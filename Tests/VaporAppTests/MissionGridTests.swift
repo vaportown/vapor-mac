@@ -14,10 +14,10 @@ func missionPage(_ host: String, id: String, next: String? = nil) throws -> Miss
 }
 
 func missionPage(_ host: String, ids: [String], next: String? = nil, running: Bool = false,
-                 result: String? = nil, status: MissionStatus = .active) throws -> MissionPage {
+                 result: String? = nil, status: MissionStatus = .active, runID: String? = nil) throws -> MissionPage {
     let rows: [[String: Any]] = ids.map { id in [
         "id": id, "host": host, "revision": 1, "status": status.rawValue, "balance_microfuel": 12,
-        "last_result": result as Any, "active_run_id": (running ? id : nil) as Any,
+        "last_result": result as Any, "active_run_id": (running ? (runID ?? id) : nil) as Any,
         "pending_wake": false, "goals": [], "brief": [
             "title": "Review " + id, "project": "fixture", "cwd": "/fixture", "instructions": "Review",
             "work_class": "routine", "daily_microfuel": 20, "capacity_microfuel": 30,
@@ -106,6 +106,57 @@ private actor DeferredMissionPage {
         await model.missionGrid.load(source) { _, _ in throw URLError(.cannotConnectToHost) }
         XCTAssertTrue(model.missionGrid.failed)
         XCTAssertEqual(model.layout(store).sessions.map(\.id), ["other", "run"])
+    }
+
+    // spec[verify mission.grid.section]
+    func testFilterCannotResolveAnAmbiguousRun() async throws {
+        let store = missionStore([session("run")])
+        let model = MainWindowModel(defaults: nil)
+        await model.missionGrid.load(MissionGridScope(store)) { _, _ in
+            try missionPage("desk", ids: ["first", "second"], running: true, runID: "run")
+        }
+        func sections() -> MissionGridSections { model.gridSections(store, rows: model.arrangement(store)) }
+        for filter in ["", "first", "second"] {
+            model.filter = filter
+            XCTAssertTrue(sections().managers.isEmpty, filter)
+        }
+        store.state.tasks[0].facets["vapor.mission"] = .object(["mission_id": .string("first"), "run_id": .string("run")])
+        XCTAssertTrue(sections().managers.isEmpty)
+        model.filter = "first"
+        XCTAssertEqual(sections().orderedManagers.map(\.id), ["run"])
+    }
+
+    // spec[verify mission.grid.section]
+    func testKeyboardArrangesTheCellThatContainsTheSelectionAtBothWidths() async throws {
+        for compact in [true, false] {
+            let run = session("run")
+            let store = missionStore([run, session("other")])
+            let model = MainWindowModel(defaults: nil)
+            model.compactLayout = compact
+            let grid = model.missionGrid
+            await grid.load(MissionGridScope(store)) { _, _ in
+                try missionPage("desk", ids: ["run", "zeta"], running: true)
+            }
+            let key = try XCTUnwrap(grid.rows.first?.gridKey)
+            XCTAssertEqual(key.id, "run")
+            model.moveSelection(by: 1, store: store, across: true)
+            let task = try XCTUnwrap(model.selectedTask(store))
+            XCTAssertEqual(task.hostIdentity, run.hostIdentity)
+            XCTAssertEqual(model.cellMenuID(task, store: store), key.subject)
+            XCTAssertFalse(model.canStep(task, by: -1, store: store))
+            XCTAssertTrue(model.canStep(task, by: 1, store: store))
+            model.step(task, by: 1, store: store)
+            XCTAssertEqual(grid.rows.map(\.id), ["zeta", "run"])
+            model.togglePin(task, store: store)
+            XCTAssertTrue(grid.isPinned(key))
+            XCTAssertFalse(store.marks.isPinned(task))
+            XCTAssertFalse(model.canStep(task, by: 1, store: store))
+            model.filter = "Compile build"
+            XCTAssertEqual(model.cellMenuID(task, store: store), "main.session.\(task.hostIdentity)")
+            model.togglePin(task, store: store)
+            XCTAssertTrue(grid.isPinned(key))
+            XCTAssertTrue(store.marks.isPinned(task))
+        }
     }
 
     // spec[verify mission.grid.section]
@@ -266,6 +317,40 @@ private actor DeferredMissionPage {
         host.rootView = try cell("## Result\n\n- Review **tests**")
         let expected = reference.replacingOccurrences(of: "Review tests", with: "Result • Review tests")
         _ = try SnapshotRenderer.element(in: host, id: id, text: expected)
+    }
+
+    // spec[verify mission.grid.section] spec[verify markdown.rich.shared]
+    func testMissionManagerPreservesCommandsAndFormatsQuestions() throws {
+        _ = NSApplication.shared
+        let message = "echo **value** `command`"
+        func run(_ kind: AttentionKind) -> TaskRecord {
+            TaskRecord(id: "run", prompt: "Review", title: "Review", provider: .codex,
+                       cwd: "/fixture", project: "fixture", rexSession: "rex", state: .waiting,
+                       headline: "", createdAtSecs: 1, updatedAtSecs: 2,
+                       attention: TaskAttention(kind: kind, message: message, sinceSecs: 2))
+        }
+        let mission = try XCTUnwrap(missionPage("desk", ids: ["run"], running: true).missions.first)
+        func cell(_ kind: AttentionKind) -> some View {
+            let task = run(kind)
+            return VaporMissionCell(mission, host: nil, density: .standard, selected: false, needsYou: true,
+                                    manager: (task, SessionDisplay(task))) {}
+                .environment(\.accessibilityEnabled, true)
+        }
+        let host = NSHostingView(rootView: cell(.question))
+        let rect = NSRect(x: 0, y: 0, width: 380, height: 180)
+        let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.contentView = nil }
+        host.sizingOptions = []
+        host.frame = rect
+        window.contentView = host
+        let id = "vapor.grid.mission.desk.run"
+        let card = try SnapshotRenderer.element(in: host, id: id)
+        let label = try XCTUnwrap(card.accessibilityLabel?()).replacingOccurrences(of: message, with: "echo value command")
+        XCTAssertTrue(label.contains("Question: echo value command"))
+        _ = try SnapshotRenderer.element(in: host, id: id, text: label)
+        host.rootView = cell(.permission)
+        let command = label.replacingOccurrences(of: "Question: echo value command", with: "Permission: " + message)
+        _ = try SnapshotRenderer.element(in: host, id: id, text: command)
     }
 
     // spec[verify mission.grid.section] spec[verify session.grid.activity]

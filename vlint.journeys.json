@@ -89,7 +89,7 @@
         },
         {
           "action": "Withdraw the summary while the history reader returns its last page.",
-          "expect": "The old chapter and turn disappear. Reload chapter history stays available.",
+          "expect": "The old chapter and turn disappear. You can retry the chapter read.",
           "image": "session-chapters-withdrawn.png"
         },
         {

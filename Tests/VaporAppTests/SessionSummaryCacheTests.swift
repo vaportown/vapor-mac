@@ -97,7 +97,7 @@ final class SessionSummaryCacheTests: XCTestCase {
             return try query.read(JSONSerialization.data(withJSONObject: page))
         }
         try inspect(panel) { host in
-            let retry = try SnapshotRenderer.element(in: host, text: "Reload chapter history", enabled: true)
+            let retry = try SnapshotRenderer.element(in: host, text: "Retry chapter history", enabled: true)
             XCTAssertNoThrow(try SnapshotRenderer.rejectChapterText(["Tested the packages.", "The packages passed.", "Check signatures"], in: host))
             _ = try SnapshotRenderer.element(in: host, text: "Couldn’t load chapter history.")
             XCTAssertEqual(retry.accessibilityPerformPress?(), true)
@@ -205,6 +205,44 @@ final class SessionSummaryCacheTests: XCTestCase {
         XCTAssertFalse(cache.readerCheck(for: row.hostIdentity, active: true).eligible)
     }
 
+    // spec[verify session.timeline.chapter-reader] spec[verify session.summary.generated+2]
+    func testForegroundReaderRecoversAfterTimeoutWithoutPollingAHealthyDigest() throws {
+        let host = DaemonFeatures(version: nil, features: ["history-chapters-v1", "history-session-summaries-v2"], host: "studio")
+        let row = task("book")
+        let batch = try XCTUnwrap(SessionSummaryRequest(tasks: [row], features: host, local: true))
+        let compact = try XCTUnwrap(batch.read(data(batch)).first)
+        let request = try XCTUnwrap(SessionChapterRequest(task: row, features: host, local: true))
+        var time = ContinuousClock.now
+        let cache = SessionSummaryCache(read: { request in try self.data(request) }, wait: { _ in }, now: { time })
+        cache.setVisible([row.hostIdentity], in: UUID())
+        cache.update(local: true, features: host, tasks: [row])
+        var attempts = 0
+        let panel = SessionChapterPanel(request: request, updatedAt: 1, summary: compact) { query in
+            attempts += 1
+            if attempts == 1 { throw URLError(.timedOut) }
+            let page: [String: Any] = [
+                "host_id": "studio", "task_id": "book", "state": "ready", "source": "supplied_digests",
+                "trail_session_id": "codex:22635b11502532f4bbc60355",
+                "chapters": [["first_turn": 1, "last_turn": 3, "title": "Check build book", "summary": "Tested the packages."]],
+                "latest_turn": ["turn": 3, "exchange_id": "e3", "summary": "The packages passed."]
+            ]
+            return try query.read(JSONSerialization.data(withJSONObject: page))
+        }
+        try inspect(Reader(visit: Visit(), panel: panel, cache: cache, id: row.hostIdentity)) { view in
+            _ = try SnapshotRenderer.element(in: view, text: "Couldn’t load chapter history.")
+            time += .seconds(20)
+            cache.recheckIfDue { false }
+            _ = try SnapshotRenderer.element(in: view, text: "Couldn’t load chapter history.")
+            XCTAssertEqual(attempts, 1)
+            cache.recheckIfDue { true }
+            _ = try SnapshotRenderer.element(in: view, text: "Chapter summaries")
+            time += .seconds(20)
+            cache.recheckIfDue { true }
+            try SnapshotRenderer.rejectChapterText(["Couldn’t load chapter history.", "Reload chapter history", "Retry chapter history"], in: view)
+            XCTAssertEqual(attempts, 2)
+        }
+    }
+
     // spec[verify session.timeline.from-trail]
     func testMissionReloadKeepsTheFirstVerifiedReceipt() throws {
         let host = DaemonFeatures(version: nil, features: ["history-chapters-v1"], host: "studio")
@@ -223,10 +261,16 @@ final class SessionSummaryCacheTests: XCTestCase {
             ]
             return try query.read(JSONSerialization.data(withJSONObject: page))
         }
-        try inspect(panel) { host in
+        var time = ContinuousClock.now
+        let cache = SessionSummaryCache(read: { _ in XCTFail("Unexpected compact read"); return Data() },
+                                        wait: { _ in }, now: { time })
+        cache.setVisible([mission.hostIdentity], in: UUID())
+        cache.update(local: true, features: host, tasks: [mission])
+        try inspect(Reader(visit: Visit(), panel: panel, cache: cache, id: mission.hostIdentity)) { host in
             _ = try SnapshotRenderer.element(in: host, text: "Completed.")
-            let reload = try SnapshotRenderer.element(in: host, text: "Reload chapter history", enabled: true)
-            XCTAssertEqual(reload.accessibilityPerformPress?(), true)
+            try SnapshotRenderer.rejectChapterText(["Reload chapter history", "Retry chapter history"], in: host)
+            time += .seconds(20)
+            cache.recheckIfDue { true }
             _ = try SnapshotRenderer.element(in: host, text: "Couldn’t load chapter history.")
             try SnapshotRenderer.rejectChapterText(["Completed.", "Interrupted."], in: host)
         }

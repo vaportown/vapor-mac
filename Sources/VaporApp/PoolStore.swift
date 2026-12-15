@@ -680,7 +680,7 @@ final class PoolStore {
                 refreshTasksAndProjects()
                 maybeAutoSyncUsage(maxAgeSecs: 45)
             }
-            refreshBrowserStatus()
+            recheckVisibleBrowser()
             if featureRead != .reading { refreshDaemonFeatures() }
         } else if !isPopoverOpen && !isMainWindowOpen {
             stopTickTimer()
@@ -762,7 +762,10 @@ final class PoolStore {
     private var wakeObserver: NSObjectProtocol?
     private var tickTask: Task<Void, Never>?
     private(set) var refreshTasksTask: Task<Void, Never>?
-    private var refreshBrowserTask: Task<Void, Never>?
+    @ObservationIgnored private var refreshBrowserTask: Task<Void, Never>?
+    @ObservationIgnored private var browserReadInProgress = false
+    @ObservationIgnored private var browserCheckAt: ContinuousClock.Instant?
+    @ObservationIgnored private var browserSettingsOpen = false
     private var cloudAuthPollTask: Task<Void, Never>?
     private var cloudHostLinkTask: Task<Void, Error>?
     private var cloudHostLinkOperation: UUID?
@@ -3598,9 +3601,31 @@ final class PoolStore {
         }
     }
 
-    func refreshBrowserStatus() {
+    func showBrowserSettings(_ visible: Bool) {
+        browserSettingsOpen = visible
+        recheckVisibleBrowser()
+    }
+
+    private func recheckVisibleBrowser() {
+        // The popover has no BrowserSection until its first tab appears.
+        // Use the shared foreground clock even when no rows are mounted.
+        let visible = isPopoverOpen || (browserSettingsOpen && isMainWindowOpen && NSApp?.isActive == true)
+        recheckBrowser(visible: allowConnections && visible, now: .now)
+    }
+
+    @discardableResult
+    func recheckBrowser(visible: Bool, now: ContinuousClock.Instant) -> Task<Void, Never>? {
+        guard visible, !isBusy, !isOpeningBrowser, refreshBrowserTask == nil,
+              !browserReadInProgress, browserCheckAt.map({ now >= $0 }) ?? true else { return nil }
+        browserCheckAt = now + .seconds(15)
+        refreshBrowserStatus()
+        return refreshBrowserTask
+    }
+
+    private func refreshBrowserStatus() {
         refreshBrowserTask?.cancel()
         refreshBrowserTask = Task { [weak self] in
+            guard !Task.isCancelled else { return }
             await self?.performBrowserStatusRefresh(cancelExistingTask: false)
         }
     }
@@ -3612,6 +3637,13 @@ final class PoolStore {
         }
         browserRefreshGeneration &+= 1
         let generation = browserRefreshGeneration
+        browserReadInProgress = true
+        defer {
+            if browserRefreshGeneration == generation {
+                browserReadInProgress = false
+                if !cancelExistingTask { refreshBrowserTask = nil }
+            }
+        }
 
         let baseURL = browserBaseURL
         let decoder = JSONDecoder()
@@ -3945,6 +3977,7 @@ final class PoolStore {
                     self.summaries.recheckIfDue { [weak self] in
                         NSApp?.isActive == true && self?.canReadLocalChapters == true
                     }
+                    self.recheckVisibleBrowser()
                     self.maybeAutoSyncUsage(maxAgeSecs: 90, minAttemptGapSecs: 60)
                 }
             }

@@ -4,6 +4,7 @@
 import AppKit
 import SwiftUI
 import XCTest
+@testable import VaporApp
 @testable import VaporUI
 
 final class MarkdownLinkTests: XCTestCase {
@@ -81,69 +82,126 @@ final class MarkdownLinkTests: XCTestCase {
         XCTAssertEqual(MarkdownWebLink.matches(run).count, MarkdownWebLink.limit)
     }
 
+    @MainActor private func elements(in host: NSView) -> [NSObject] {
+        host.layoutSubtreeIfNeeded()
+        host.window?.displayIfNeeded()
+        var nodes = [NSObject]()
+        var seen = Set<ObjectIdentifier>()
+        func walk(_ node: NSObject) {
+            guard seen.insert(ObjectIdentifier(node)).inserted else { return }
+            nodes.append(node)
+            for child in SnapshotRenderer.accessibilityChildren(of: node) { walk(child) }
+        }
+        walk(host)
+        return nodes
+    }
+
+    @MainActor private func contains(_ text: String, in nodes: [NSObject]) -> Bool {
+        nodes.contains { node in
+            node.responds(to: NSSelectorFromString("accessibilityValue"))
+                && node.value(forKey: "accessibilityValue") as? String == text
+        }
+    }
+
+    @MainActor private func press(_ name: String, in nodes: [NSObject]) throws {
+        let button = try XCTUnwrap(nodes.first { ($0 as AnyObject).accessibilityIdentifier?() == "vapor.markdown." + name }, name)
+        XCTAssertEqual((button as AnyObject).accessibilityPerformPress?(), true, name)
+    }
+
     // spec[verify markdown.link.person-opens] spec[verify markdown.link.target-shown]
     @MainActor func testSavedForumReleasesRevealTargetsAndOpenOnlyOnConfirmation() throws {
         _ = NSApplication.shared
         let first = "https://github.com/vaportown/vapor-mac/releases/tag/v1.2.3"
         let second = "https://github.com/vaportown/vapor/releases/tag/v2"
         let notes = "https://example.invalid/notes"
-        let source = "Mac release " + first + " Host release " + second + " `" + first + "`"
+        let source = "Mac release " + first + " Host release " + second + " `" + first + "`\n\nPlease [read notes](\(notes))."
+        let names = ["vaportown/vapor-mac v1.2.3", "vaportown/vapor v2", "read notes"]
+        for width in [CGFloat(298), 720] {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 530),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            var opened = [URL]()
+            func post(_ text: String) -> some View {
+                ForumPostBody(source: text)
+                    .environment(\.accessibilityEnabled, true)
+                    .environment(\.openURL, OpenURLAction { url in opened.append(url); return .handled })
+            }
+            let host = NSHostingView(rootView: post(source))
+            window.contentView = host
+            let body = elements(in: host)
+            let links = body.filter { ($0 as AnyObject).accessibilityRole?() == .link }
+            // AppKit exposes the label of a native text link across releases.
+            // Its identifier is optional and can omit the destination entirely.
+            XCTAssertEqual(links.compactMap { ($0 as AnyObject).accessibilityLabel?() }, names)
+            XCTAssertTrue(contains("Please read notes.", in: body))
+            XCTAssertTrue(opened.isEmpty)
+
+            func reveal(_ name: String, _ address: String) throws -> [NSObject] {
+                let available = elements(in: host)
+                let link = try XCTUnwrap(available.first {
+                    ($0 as AnyObject).accessibilityIdentifier?() == "vapor.markdown.link"
+                        && ($0 as AnyObject).accessibilityLabel?() == name
+                }, name)
+                XCTAssertEqual((link as AnyObject).accessibilityPerformPress?(), true, name)
+                let deadline = ContinuousClock.now + .seconds(2)
+                var controls = elements(in: host)
+                while !contains(address, in: controls), ContinuousClock.now < deadline {
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+                    controls = elements(in: host)
+                }
+                XCTAssertTrue(contains(address, in: controls), address)
+                XCTAssertTrue(opened.isEmpty)
+                return controls
+            }
+            try press("dismiss", in: reveal(names[0], first))
+            try press("dismiss", in: reveal(names[1], second))
+            try press("open", in: reveal(names[2], notes))
+            XCTAssertEqual(opened.map(\.absoluteString), [notes])
+            opened.removeAll()
+            try press("open", in: reveal(names[0], first))
+            XCTAssertEqual(opened.map(\.absoluteString), [first])
+            opened.removeAll()
+            _ = try reveal(names[1], second)
+            host.rootView = post("Updated post.")
+            let changed = elements(in: host)
+            XCTAssertTrue(contains("Updated post.", in: changed))
+            XCTAssertFalse(contains(second, in: changed))
+            XCTAssertFalse(changed.contains { ($0 as AnyObject).accessibilityIdentifier?() == "vapor.markdown.open" })
+            XCTAssertTrue(opened.isEmpty)
+            XCTAssertFalse(window.isVisible)
+        }
+    }
+
+    // spec[verify markdown.link.scheme-confirm] spec[verify markdown.link.person-opens]
+    @MainActor func testOnlyWebLinksOfferCopyAndOpenActions() throws {
+        _ = NSApplication.shared
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 298, height: 460),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
+        let first = "https://github.com/vaportown/vapor-mac/releases/tag/v1.2.3"
         var opened = [URL]()
         var copied = [String]()
-        func mount(_ content: some View) -> [NSObject] {
-            let host = NSHostingView(rootView: content.environment(\.accessibilityEnabled, true)
-                .environment(\.openURL, OpenURLAction { url in opened.append(url); return .handled }))
-            window.contentView = host
-            host.layoutSubtreeIfNeeded()
-            window.displayIfNeeded()
-            var nodes = [NSObject]()
-            var seen = Set<ObjectIdentifier>()
-            func walk(_ node: NSObject) {
-                guard seen.insert(ObjectIdentifier(node)).inserted else { return }
-                nodes.append(node)
-                for key in ["accessibilityChildren", "accessibilityChildrenInNavigationOrder"] {
-                    guard node.responds(to: NSSelectorFromString(key)), let list = node.value(forKey: key) as? NSArray else { continue }
-                    for case let child as NSObject in list { walk(child) }
-                }
-            }
-            walk(host)
-            return nodes
-        }
-        let post = mount(ForumPostBody(source: source + "\n\nPlease [read notes](\(notes))."))
-        let links = post.filter { ($0 as AnyObject).accessibilityRole?() == .link }
-        XCTAssertEqual(links.compactMap { ($0 as AnyObject).accessibilityIdentifier?() }, [first, second, notes])
-        XCTAssertEqual((try XCTUnwrap(links.last) as AnyObject).accessibilityLabel?(), "read notes")
-        XCTAssertTrue(post.contains { node in
-            node.responds(to: NSSelectorFromString("accessibilityValue"))
-                && node.value(forKey: "accessibilityValue") as? String == "Please read notes."
-        })
-        XCTAssertTrue(opened.isEmpty)
         let destination = try XCTUnwrap(URL(string: first))
         var selected: MarkdownWebLink?
         let reveal = MarkdownLinkActions.reveal(Binding(get: { selected }, set: { selected = $0 }))
         reveal(try XCTUnwrap(URL(string: "file:///preview")))
         XCTAssertNil(selected)
         reveal(destination)
-        let actions = MarkdownLinkActions(link: try XCTUnwrap(selected), dismiss: { selected = nil },
-                                          copy: { copied.append($0) })
-        let controls = mount(actions)
-        XCTAssertTrue(controls.contains { node in
-            node.responds(to: NSSelectorFromString("accessibilityValue"))
-                && node.value(forKey: "accessibilityValue") as? String == first
-        })
-        func press(_ name: String) throws {
-            let button = try XCTUnwrap(controls.first { ($0 as AnyObject).accessibilityIdentifier?() == "vapor.markdown." + name })
-            XCTAssertEqual((button as AnyObject).accessibilityPerformPress?(), true)
-        }
-        try press("copyReference")
-        try press("copyLink")
+        let page = MarkdownLinkActions(link: try XCTUnwrap(selected), dismiss: { selected = nil },
+                                       copy: { copied.append($0) })
+            .environment(\.accessibilityEnabled, true)
+            .environment(\.openURL, OpenURLAction { url in opened.append(url); return .handled })
+        let host = NSHostingView(rootView: page)
+        window.contentView = host
+        let controls = elements(in: host)
+        XCTAssertTrue(contains(first, in: controls))
+        try press("copyReference", in: controls)
+        try press("copyLink", in: controls)
         XCTAssertEqual(copied, ["v1.2.3", first])
         XCTAssertTrue(opened.isEmpty)
-        try press("open")
+        try press("open", in: controls)
         XCTAssertEqual(opened, [destination])
         XCTAssertNil(selected)
         XCTAssertFalse(window.isVisible)

@@ -14,8 +14,8 @@
   "apps.spaces": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "On 24530d0 with the workspace changes, traced Tools to Spaces, invitation acceptance, the reader, and the review of a copy. SpacesFlowTests passed for sign-out, a changed reader, a lost receipt, and explicit installation of a signed design. SpaceServiceTests confined the request to the chosen fields. A failed read offers Retry and sends no post.",
-    "fingerprint": "6452a14340ef109527281799d774621a54c35c71fc308b3784b26c134d9809b2"
+    "evidence": "On babbea1 with the connection recovery text, followed the Spaces entry through invitations, item review, the local view, and optional signed design installation. SpacesFlowTests and SpaceServiceTests passed, including changed membership, sign-out, a missed response, and outgoing fields. Retry repeats a failed read and stays out of pending writes.",
+    "fingerprint": "825be3897804fa3a5f11b8c1e9d98a1a11ce79823c0749fca71c248a1d4581c6"
   },
   "browser.bundle": {
     "assessment": "supported",
@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "On a1006a0b with separate Home windows and a final control lookup, vlint 0.9.3 map and map --summary listed 30 journeys and eight commands. Traced VLINT_WALK_DIR through all eight runners. Matched the four compact images, 27 iOS preview paths, and ordered share, writing, and access lists of 3, 8, and 11 images. All 127 Home paths matched the prior capture set. vlint rejected version 2 and a missing action. It accepted a note and an extra step. All 467 Cumulus cases passed.",
-    "fingerprint": "0254e950e8d34649d62ba05126a93d510f7881b8e01a6dee8fa8c6e2dbe07de5"
+    "evidence": "On babbea1 with the chapter reader and accessibility changes, vlint 0.9.3 map --summary listed 30 journeys and eight commands. Checked the output directory in the Mac and iOS runners, including the share replay. All 123 distinct images for the 127 illustrated steps in the 22 Home journeys were present in a fresh capture. SessionSummaryCacheTests, PublicWorkflowTests, and MarkdownLinkTests passed.",
+    "fingerprint": "27f79f4aee915ccbee33d8ffc4a4f0a1ae410132da15204f056faf121630c97a"
   },
   "mac.minimum": {
     "assessment": "supported",

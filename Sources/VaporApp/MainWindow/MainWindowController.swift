@@ -435,7 +435,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
                     return
                 }
                 model.compactShowsDetail = false
-                overlayCoordinator.keyboardContextMenuID = "main.session.\(task.hostIdentity)"
+                overlayCoordinator.keyboardContextMenuID = model.cellMenuID(task, store: store)
             }
         case .openBrowser:
             Task { await store.openVaporBrowser() }

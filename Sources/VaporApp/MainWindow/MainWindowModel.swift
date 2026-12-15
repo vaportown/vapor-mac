@@ -572,6 +572,14 @@ final class MainWindowModel {
 
     // MARK: - Arranging cells
 
+    // spec[impl mission.grid.section]
+    /// Keyboard commands follow the visible card. Opening a session in Rex
+    /// and steering it continue to use the selected session itself.
+    func cellMenuID(_ task: TaskRecord, store: PoolStore) -> String {
+        let sections = gridSections(store, rows: arrangement(store))
+        return sections.owner(of: task)?.subject ?? "main.session.\(task.hostIdentity)"
+    }
+
     /// Moves a cell to `index` of `section` (rules in `SessionGrid.move`).
     func move(_ task: TaskRecord, to section: GridSection, index: Int, store: PoolStore) {
         apply(SessionGrid.move(task.hostIdentity, to: section, index: index, layout: layout(store), marks: store.marks.marks), store)
@@ -579,7 +587,13 @@ final class MainWindowModel {
 
     /// Moves a cell `delta` places within its section (a row is `gridColumns` places).
     func step(_ task: TaskRecord, by delta: Int, store: PoolStore) {
-        apply(SessionGrid.step(task.hostIdentity, by: delta, layout: layout(store), marks: store.marks.marks), store)
+        guard !showsArchive else { return }
+        let sections = gridSections(store, rows: arrangement(store))
+        if let key = sections.owner(of: task) {
+            missionGrid.step(key, by: delta, scope: missionGrid.dragScope)
+        } else {
+            apply(SessionGrid.step(task.hostIdentity, by: delta, layout: sections.layout, marks: store.marks.marks), store)
+        }
     }
 
     /// A dragged cell dropped on `target` takes its place.
@@ -588,13 +602,22 @@ final class MainWindowModel {
     }
 
     func canStep(_ task: TaskRecord, by delta: Int, store: PoolStore) -> Bool {
-        !showsArchive && SessionGrid.canStep(task.hostIdentity, by: delta, layout: layout(store))
+        guard !showsArchive else { return false }
+        let sections = gridSections(store, rows: arrangement(store))
+        if let key = sections.owner(of: task) { return missionGrid.neighbor(of: key, by: delta) != nil }
+        return SessionGrid.canStep(task.hostIdentity, by: delta, layout: sections.layout)
     }
 
     /// Pin puts the cell at the end of Pinned; Unpin returns it to the end of Sessions,
     /// or to Recent when it has finished.
     func togglePin(_ task: TaskRecord, store: PoolStore) {
-        let layout = layout(store)
+        guard !showsArchive else { return }
+        let sections = gridSections(store, rows: arrangement(store))
+        if let key = sections.owner(of: task) {
+            missionGrid.togglePin(key, scope: missionGrid.dragScope)
+            return
+        }
+        let layout = sections.layout
         let change = store.marks.isPinned(task)
             ? SessionGrid.unpin(task.hostIdentity, layout: layout, marks: store.marks.marks)
             : SessionGrid.pin(task.hostIdentity, layout: layout, marks: store.marks.marks)

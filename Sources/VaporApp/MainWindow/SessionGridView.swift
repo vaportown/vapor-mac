@@ -534,11 +534,10 @@ private struct MissionGridCell: View {
         let grid = model.missionGrid
         let key = mission.gridKey
         let selected = manager.map { model.pane == .sessions && model.selection == $0.hostIdentity } ?? false
-        let display = manager.map { store.display($0) }
-        let summary = display.flatMap { $0.showingPreview ? $0.latestTurn ?? $0.status : $0.status }
+        let details = manager.map { (task: $0, display: store.display($0)) }
         let card = VaporMissionCell(mission, host: host, density: density, selected: selected || model.pane == .mission(key),
                                     pinned: grid.isPinned(key), managerModel: manager?.model, needsYou: manager?.needsYou == true,
-                                    managerStatus: manager.map { status($0, display: display) }, managerSummary: summary,
+                                    managerStatus: details.map { status($0.task, display: $0.display) }, manager: details,
                                     openSession: manager.map { task in { open(task, on: key) } }) {
             model.request(.pane(.mission(key)), store: store)
         }
@@ -565,10 +564,10 @@ private struct MissionGridCell: View {
         .accessibilityAction(named: "Move later") { grid.step(key, by: 1, scope: scope) }
     }
 
-    private func status(_ task: TaskRecord, display: SessionDisplay?) -> String {
+    private func status(_ task: TaskRecord, display: SessionDisplay) -> String {
         switch TaskPresentation.mark(for: task) {
         case .launching: "Launching"
-        case .working: display?.progress ?? "Working"
+        case .working: display.progress ?? "Working"
         case .failed: "Failed"
         default: TaskPresentation.section(for: task).title
         }

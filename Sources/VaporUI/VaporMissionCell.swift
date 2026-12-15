@@ -13,13 +13,13 @@ public struct VaporMissionCell: View {
     let managerModel: String?
     let needsYou: Bool
     let managerStatus: String?
-    let managerSummary: String?
+    let manager: (task: TaskRecord, display: SessionDisplay)?
     let openSession: (() -> Void)?
     let open: () -> Void
 
     public init(_ mission: VaporMission, host: String?, density: GridDensity,
                 selected: Bool, pinned: Bool = false, managerModel: String? = nil, needsYou: Bool,
-                managerStatus: String? = nil, managerSummary: String? = nil,
+                managerStatus: String? = nil, manager: (task: TaskRecord, display: SessionDisplay)? = nil,
                 openSession: (() -> Void)? = nil, open: @escaping () -> Void) {
         self.mission = mission
         self.host = host
@@ -29,7 +29,7 @@ public struct VaporMissionCell: View {
         self.managerModel = managerModel
         self.needsYou = needsYou
         self.managerStatus = managerStatus
-        self.managerSummary = managerSummary
+        self.manager = manager
         self.openSession = openSession
         self.open = open
     }
@@ -53,10 +53,7 @@ public struct VaporMissionCell: View {
                     if let managerModel {
                         Text(managerModel).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted).lineLimit(1)
                     }
-                    if let result = managerSummary ?? mission.lastResult, !result.isEmpty {
-                        // spec[impl markdown.rich.shared]
-                        VaporMarkdownPreview(result).font(VaporFont.regular(11)).lineLimit(density == .large ? 5 : 2).privacySensitive()
-                    }
+                    summary.font(VaporFont.regular(11)).lineLimit(density == .large ? 5 : 2).privacySensitive()
                     Spacer(minLength: 0)
                     Text(MissionWorkspaceModel.fuelBalance(mission.balanceMicrofuel) + " · Daily " + MissionFuel.format(mission.brief.dailyMicrofuel))
                         .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted).lineLimit(1)
@@ -87,6 +84,17 @@ public struct VaporMissionCell: View {
                 .accessibilityLabel("Open session for " + mission.brief.title)
                 .accessibilityIdentifier("vapor.grid.mission.session." + mission.host + "." + mission.id)
             }
+        }
+    }
+
+    // spec[impl markdown.rich.shared]
+    @ViewBuilder private var summary: some View {
+        if let manager, manager.display.showingPreview, let turn = manager.display.latestTurn {
+            VaporMarkdownPreview(turn)
+        } else if let manager, let text = manager.display.status {
+            manager.display.rowText(text, task: manager.task)
+        } else if let result = mission.lastResult, !result.isEmpty {
+            VaporMarkdownPreview(result)
         }
     }
 

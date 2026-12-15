@@ -200,8 +200,8 @@ final class SpacesModel {
             switch failure {
             case .signIn: message = "Sign in to Vapor to open Spaces."
             case .unavailable: message = "That space or item is unavailable."
-            case .limit: message = "Wait a minute before refreshing Spaces."
-            default: message = "Could not load Spaces. Check your connection and refresh."
+            case .limit: message = "Wait a minute before trying again."
+            default: message = "Could not load Spaces. Check your connection and choose Retry."
             }
         }
     }

@@ -492,8 +492,11 @@ private struct MarkdownEntry: View {
     }
 
     // Keep each paragraph selectable, including text on both sides of a link.
-    private func text(_ runs: [MarkdownRun], font: Font? = nil) -> Text {
+    private func text(_ runs: [MarkdownRun], font: Font? = nil) -> some View {
         var value = AttributedString()
+        #if os(macOS)
+        var actions = [MarkdownWebLink.Caption]()
+        #endif
         let prose = font ?? bodyFont
         let code = codeFont
         // A single SDK run can contain hundreds of short web addresses.
@@ -528,6 +531,9 @@ private struct MarkdownEntry: View {
                         run.foregroundColor = VaporTheme.accent
                     }
                     run.link = link.url
+                    #if os(macOS)
+                    actions.append(.init(name: text, link: link))
+                    #endif
                 }
                 value.append(run)
             }
@@ -543,7 +549,11 @@ private struct MarkdownEntry: View {
             }
             append(String(part.text[start...]))
         }
+        #if os(macOS)
+        return MarkdownParagraph(value: value, actions: actions)
+        #else
         return Text(value)
+        #endif
     }
 
     @ViewBuilder private var contents: some View {

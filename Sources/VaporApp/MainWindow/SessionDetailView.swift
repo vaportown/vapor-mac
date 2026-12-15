@@ -51,7 +51,7 @@ struct SessionDetailView: View {
                 let local = store.canReadLocalChapters && store.isMainWindowOpen
                 let summary = local || !store.allowConnections ? store.summaries.summary(task) : nil
                 if let scope = SessionChapterRequest(task: task, features: store.daemonFeatures, local: local) {
-                    let check = selected && !scope.tracksSummary
+                    let check = selected
                         ? store.summaries.readerCheck(for: task.hostIdentity, active: NSApp?.isActive == true) : nil
                     // The batch follows this conversation. An activity change
                     // does not change the chapter the person is reading.

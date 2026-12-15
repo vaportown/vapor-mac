@@ -144,6 +144,10 @@ struct MissionGridSections {
 
     var orderedManagers: [TaskRecord] { missions.compactMap { managers[$0.gridKey] } }
 
+    func owner(of task: TaskRecord) -> MissionGridKey? {
+        managers.first { $0.value.hasSameArchiveBinding(as: task) }?.key
+    }
+
     @MainActor
     func manager(for mission: VaporMission, rows: MainWindowModel.GridArrangement) -> TaskRecord? {
         guard let manager = managers[mission.gridKey] else { return nil }
@@ -190,10 +194,9 @@ final class MissionGrid {
             return MissionGridSections(missions: [], showsMissions: false, layout: layout)
         }
         let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
-        let visible = rows.filter {
-            ($0.status == .ended) == archived && scope.includes($0.host) &&
-                (query.isEmpty || $0.brief.title.localizedCaseInsensitiveContains(query) ||
-                    $0.brief.project.localizedCaseInsensitiveContains(query))
+        let inScope = rows.filter { ($0.status == .ended) == archived && scope.includes($0.host) }
+        let visible = query.isEmpty ? inScope : inScope.filter {
+            $0.brief.title.localizedCaseInsensitiveContains(query) || $0.brief.project.localizedCaseInsensitiveContains(query)
         }
         var result = MissionGridSections(missions: visible, showsMissions: !visible.isEmpty || failed || !more.isEmpty, layout: layout)
         guard !archived, !visible.isEmpty else { return result }
@@ -204,8 +207,10 @@ final class MissionGrid {
         guard !runs.isEmpty else { return result }
         let candidates = store.gridPresentation.tasks.lazy.filter { runs.contains($0.id) }
         let tasks = Dictionary(grouping: candidates, by: \.id)
+        // A hidden Mission is still a competing claim to a visible run.
+        let visibleKeys = Set(visible.map(\.gridKey))
         var linked: [String: MissionGridKey] = [:]
-        for mission in visible {
+        for mission in inScope {
             guard let id = mission.activeRunId, let candidates = tasks[id],
                   let manager = Self.manager(id, on: mission.host, in: candidates, local: !scope.mode.isCloudRelay),
                   manager.state.isActive, !manager.isTerminalSession, !store.marks.isArchived(manager),
@@ -219,7 +224,7 @@ final class MissionGrid {
                 result.managers[previous] = nil
                 continue
             }
-            result.managers[mission.gridKey] = manager
+            if visibleKeys.contains(mission.gridKey) { result.managers[mission.gridKey] = manager }
         }
         if !result.managers.isEmpty {
             let grouped = Set(result.managers.values.map(\.hostIdentity))
@@ -248,11 +253,15 @@ final class MissionGrid {
         return rows.filter { ($0.status == .ended) == archived && isPinned($0.gridKey) == pin }.map(\.gridKey)
     }
 
-    func step(_ key: MissionGridKey, by delta: Int, scope: UUID) {
-        guard scope == dragScope else { return }
+    func neighbor(of key: MissionGridKey, by delta: Int) -> MissionGridKey? {
         let group = group(for: key)
-        guard let index = group.firstIndex(of: key), group.indices.contains(index + delta) else { return }
-        _ = move(key.subject, onto: group[index + delta].subject)
+        guard let index = group.firstIndex(of: key), group.indices.contains(index + delta) else { return nil }
+        return group[index + delta]
+    }
+
+    func step(_ key: MissionGridKey, by delta: Int, scope: UUID) {
+        guard scope == dragScope, let target = neighbor(of: key, by: delta) else { return }
+        _ = move(key.subject, onto: target.subject)
     }
 
     private func move(_ subject: String, onto target: String?) -> Bool {

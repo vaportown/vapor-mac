@@ -135,6 +135,35 @@ struct MarkdownWebLink: Equatable, Sendable {
     }
 }
 
+#if os(macOS)
+/// The selectable paragraph owns pointer interaction. Give VoiceOver
+/// a separate Link for each destination with the same preview-first action.
+// spec[impl markdown.link.target-shown] spec[impl markdown.link.person-opens]
+struct MarkdownParagraph: View {
+    let value: AttributedString
+    let actions: [MarkdownWebLink.Caption]
+
+    var body: some View {
+        if actions.isEmpty {
+            Text(value)
+        } else {
+            Text(value).accessibilityRepresentation {
+                VStack(alignment: .leading) {
+                    Text(verbatim: String(value.characters))
+                    ForEach(actions.indices, id: \.self) { index in
+                        let caption = actions[index]
+                        Link(destination: caption.link.url) { Text(verbatim: caption.name) }
+                            .accessibilityIdentifier("vapor.markdown.link")
+                            .accessibilityHint("Review the full address before opening")
+                    }
+                }
+                .accessibilityElement(children: .contain)
+            }
+        }
+    }
+}
+#endif
+
 // spec[impl markdown.link.target-shown] spec[impl markdown.link.person-opens]
 struct MarkdownLinkActions: View {
     let link: MarkdownWebLink

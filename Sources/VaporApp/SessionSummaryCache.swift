@@ -212,8 +212,8 @@ final class SessionSummaryCache {
                tasks: store.state.filteredTasks, force: force)
     }
 
-    /// Only the open reader observes this clock when an older host cannot
-    /// bind compact replies. Hidden sessions do not launch history reads.
+    /// An open reader can recover after a timeout even when its compact
+    /// summary stays the same. Hidden sessions do not launch history reads.
     struct ReaderCheck {
         let revision: UInt64
         let eligible: Bool
@@ -240,8 +240,7 @@ final class SessionSummaryCache {
     func update(local: Bool, features: DaemonFeatures?, tasks: [TaskRecord], force: Bool = false) {
         let visible = Set(surfaces.values.flatMap(\.visible))
         let candidates = Set(surfaces.values.flatMap(\.candidates))
-        if local, !visible.isEmpty, let features, features.features.contains("history-chapters-v1"),
-           !features.features.contains(SessionSummaryRequest.boundFeature) {
+        if local, !visible.isEmpty, let features, features.features.contains("history-chapters-v1") {
             if readerCheckAt == nil { readerCheckAt = now().advanced(by: Self.interval) }
         } else {
             readerCheckAt = nil
