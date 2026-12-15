@@ -252,19 +252,23 @@ public struct ForumConnection: Hashable, Sendable {
     }
 }
 
-/// Retain the coordinates of a confirmed reply without keeping its text.
+/// Remember where a reply was saved without keeping its text.
 public struct ForumReplyReceipt: Sendable {
     private let project: Data
     private let threadID: Data
     private let postID: Data
+    /// A local write can finish before the host receives it.
+    public let savedLocally: Bool
 
     public init(_ post: ForumPost) {
+        savedLocally = false
         project = Data(post.project.utf8)
         threadID = Data(post.threadId.utf8)
         postID = Data(post.id.utf8)
     }
 
     init(thread: ForumThread, id: String) {
+        savedLocally = true
         project = Data(thread.project.utf8)
         threadID = Data(thread.id.utf8)
         postID = Data(id.utf8)

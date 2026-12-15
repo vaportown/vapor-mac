@@ -3,7 +3,7 @@
 
 import AppKit
 import SwiftUI
-import VaporMacCore
+@testable import VaporMacCore
 #if DEBUG
 @testable import VaporApp
 #endif
@@ -44,6 +44,34 @@ final class SessionForumQuestionTests: XCTestCase {
     }
 
     #if DEBUG
+    // spec[verify field.forum.discussions]
+    func testAnOffPageReplyDistinguishesASaveFromAHostConfirmation() throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        let thread = ForumThread(id: "t", project: "docs", title: "Review", status: "open",
+                                 authorLabel: "Owner", createdAt: 1, updatedAt: 13)
+        let posts = (1...13).map { ForumPost(id: "p\($0)", threadId: thread.id, project: thread.project,
+                                           authorLabel: "Owner", bodyMd: "Reply", createdAt: UInt64($0)) }
+        let snapshot = ForumSnapshot(threads: [thread], posts: posts)
+        XCTAssertEqual(snapshot.postPages(for: thread).count, 2)
+        let local = ForumReplyReceipt(thread: thread, id: posts[12].id)
+        let remote = ForumReplyReceipt(posts[12])
+        for (receipt, expected) in [(remote, "Reply posted"), (local, "Reply saved on this device")] {
+            let view = VStack {
+                ForumThreadReader(thread: thread, snapshot: snapshot, client: nil, hostId: nil,
+                                  scroll: VaporScrollController(), postActions: nil, lastReply: receipt)
+            }.environment(\.accessibilityEnabled, true)
+            let host = NSHostingView(rootView: view)
+            let frame = NSRect(x: 0, y: 0, width: 320, height: 1600)
+            let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            defer { window.contentView = nil }
+            window.contentView = host
+            host.frame = frame
+            _ = try SnapshotRenderer.element(in: host, text: "Page 1 of 2")
+            XCTAssertEqual(labels(in: host).intersection(["Reply posted", "Reply saved on this device"]), [expected])
+        }
+    }
+
     // spec[verify field.forum.discussions]
     func testSelectedPassOffersAnExplicitMissionAnswerAtBothWidths() throws {
         _ = NSApplication.shared
