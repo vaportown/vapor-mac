@@ -18,8 +18,9 @@ final class KeepAwakeController {
     private let keepUnlockedPreferenceKey = "keepUnlocked"
     private let acquire: () -> IOPMAssertionID?
     private let acquireDisplay: () -> IOPMAssertionID?
+    private let release: (IOPMAssertionID) -> Void
     private let isAlive: (IOPMAssertionID) -> Bool
-    private let startHandoff: (Bool) -> Void
+    private let startHandoff: (Bool) -> Bool
     private let reclaimHandoff: () -> Void
     private let workspaceCenter: NotificationCenter
     private(set) var isEnabled: Bool
@@ -36,18 +37,20 @@ final class KeepAwakeController {
         handoffURL: URL? = nil,
         acquire: @escaping () -> IOPMAssertionID? = requestIdleSystemAssertion,
         acquireDisplay: @escaping () -> IOPMAssertionID? = requestIdleDisplayAssertion,
+        release: @escaping (IOPMAssertionID) -> Void = releasePowerAssertion,
         isAlive: @escaping (IOPMAssertionID) -> Bool = isPowerAssertionAlive,
-        startHandoff: ((Bool) -> Void)? = nil,
+        startHandoff: ((Bool) -> Bool)? = nil,
         reclaimHandoff: (() -> Void)? = nil,
         workspaceCenter: NotificationCenter = NSWorkspace.shared.notificationCenter
     ) {
         self.defaults = defaults
         self.acquire = acquire
         self.acquireDisplay = acquireDisplay
+        self.release = release
         self.isAlive = isAlive
         self.startHandoff = startHandoff ?? { keepUnlocked in
-            guard let handoffURL else { return }
-            _ = KeepAwakeHandoff.start(keepUnlocked: keepUnlocked, url: handoffURL)
+            guard let handoffURL else { return false }
+            return KeepAwakeHandoff.start(keepUnlocked: keepUnlocked, url: handoffURL) != nil
         }
         self.reclaimHandoff = reclaimHandoff ?? {
             guard let handoffURL else { return }
@@ -60,8 +63,8 @@ final class KeepAwakeController {
 
     isolated deinit {
         removeWorkspaceObservers()
-        if let assertionID { IOPMAssertionRelease(assertionID) }
-        if let displayAssertionID { IOPMAssertionRelease(displayAssertionID) }
+        if let assertionID { release(assertionID) }
+        if let displayAssertionID { release(displayAssertionID) }
     }
 
     func start() {
@@ -78,12 +81,21 @@ final class KeepAwakeController {
     func setEnabled(_ enabled: Bool) {
         isEnabled = enabled
         defaults?.set(enabled, forKey: preferenceKey)
+        if !enabled {
+            cancelRelaunchHandoff()
+        }
         updateAssertion()
     }
 
     func setKeepUnlockedEnabled(_ enabled: Bool) {
+        let changed = isKeepUnlockedEnabled != enabled
         isKeepUnlockedEnabled = enabled
         defaults?.set(enabled, forKey: keepUnlockedPreferenceKey)
+        if changed {
+            // Drop any previously prepared handoff so it cannot keep the display unlocked
+            // after the toggle changed or carry stale flags into a later relaunch.
+            cancelRelaunchHandoff()
+        }
         updateAssertion()
     }
 
@@ -103,11 +115,12 @@ final class KeepAwakeController {
     /// keeping the display and system awake across the restart gap until the new app starts.
     func prepareForRelaunch() {
         guard running && isEnabled && !systemPoweringOff && !handoffPrepared else { return }
-        startHandoff(isKeepUnlockedEnabled)
-        handoffPrepared = true
+        if startHandoff(isKeepUnlockedEnabled) {
+            handoffPrepared = true
+        }
     }
 
-    /// Stops a prepared relaunch bridge if termination was cancelled before exit.
+    /// Stops a prepared relaunch bridge if termination was cancelled or an update aborted.
     func cancelRelaunchHandoff() {
         guard handoffPrepared else { return }
         handoffPrepared = false
@@ -126,25 +139,65 @@ final class KeepAwakeController {
         updateAssertion()
     }
 
+    nonisolated static func defaultSenderPID(_ appleEvent: NSAppleEventDescriptor) -> pid_t? {
+        guard let descriptor = appleEvent.attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr)) else {
+            return nil
+        }
+        let pid = descriptor.int32Value
+        return pid > 0 ? pid : nil
+    }
+
     /// External quit Apple events (`kAEQuitApplication`) without a system logout, restart, or
-    /// shutdown reason come from Sparkle's updater or scripted relaunches rather than a user's
-    /// in-app Quit command. Bridging those prevents macOS ScreenSaverDaemon from locking an idle
-    /// Mac during the restart gap.
-    static func shouldBridgeTermination(appleEvent: NSAppleEventDescriptor?) -> Bool {
+    /// shutdown reason and not sent by interactive user shell apps (Dock, Command-Tab switcher,
+    /// loginwindow, Activity Monitor, Finder, or SystemUIServer) come from updaters or scripted
+    /// relaunches. Bridging those prevents macOS ScreenSaverDaemon from locking an idle Mac
+    /// during the restart gap.
+    static func shouldBridgeTermination(
+        appleEvent: NSAppleEventDescriptor?,
+        senderPID: (NSAppleEventDescriptor) -> pid_t? = defaultSenderPID,
+        senderBundleIdentifier: (pid_t) -> String? = defaultSenderBundleIdentifier
+    ) -> Bool {
         guard let appleEvent,
               appleEvent.eventClass == AEEventClass(kCoreEventClass),
               appleEvent.eventID == AEEventID(kAEQuitApplication)
         else {
             return false
         }
-        if let reason = appleEvent.paramDescriptor(forKeyword: AEKeyword(kAEQuitReason))?.typeCodeValue {
-            let systemReasons: [OSType] = [
-                OSType(kAELogOut),
-                OSType(kAEReallyLogOut),
-                OSType(kAERestart),
-                OSType(kAEShutDown),
+        let systemReasons: Set<OSType> = [
+            OSType(kAELogOut),
+            OSType(kAEReallyLogOut),
+            OSType(kAERestart),
+            OSType(kAEShutDown),
+            OSType(kAEQuitAll),
+            OSType(kAEShowRestartDialog),
+            OSType(kAEShowShutdownDialog),
+        ]
+        for descriptor in [
+            appleEvent.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason)),
+            appleEvent.paramDescriptor(forKeyword: AEKeyword(kAEQuitReason)),
+        ] {
+            guard let descriptor else { continue }
+            let enumCode = descriptor.enumCodeValue
+            if enumCode != 0 && systemReasons.contains(enumCode) {
+                return false
+            }
+            let typeCode = descriptor.typeCodeValue
+            if typeCode != 0 && systemReasons.contains(typeCode) {
+                return false
+            }
+        }
+        if let pid = senderPID(appleEvent),
+           pid > 0,
+           let bundleID = senderBundleIdentifier(pid)?.lowercased()
+        {
+            let interactiveQuitSenders: Set<String> = [
+                "com.apple.dock",
+                "com.apple.loginwindow",
+                "com.apple.activitymonitor",
+                "com.apple.finder",
+                "com.apple.systemuiserver",
             ]
-            if systemReasons.contains(reason) {
+            if interactiveQuitSenders.contains(bundleID) {
                 return false
             }
         }
@@ -210,7 +263,7 @@ final class KeepAwakeController {
                 assertionID = acquire()
             }
         } else if let assertionID {
-            IOPMAssertionRelease(assertionID)
+            release(assertionID)
             self.assertionID = nil
         }
 
@@ -219,7 +272,7 @@ final class KeepAwakeController {
                 displayAssertionID = acquireDisplay()
             }
         } else if let displayAssertionID {
-            IOPMAssertionRelease(displayAssertionID)
+            release(displayAssertionID)
             self.displayAssertionID = nil
         }
     }
@@ -236,8 +289,8 @@ enum KeepAwakeHandoff {
 
     struct Receipt: Codable, Equatable {
         var pid: Int32
-        var startSec: Int64
-        var startUsec: Int32
+        var startSec: UInt64
+        var startUsec: UInt64
         var savedAt: Double
     }
 
@@ -264,36 +317,53 @@ enum KeepAwakeHandoff {
             return nil
         }
 
-        // Wait briefly until powerd registers caffeinate's assertion(s) so there is zero
-        // unprotected gap when Vapor releases its own assertions during termination.
-        let deadline = Date().addingTimeInterval(overlapWaitLimit)
-        while Date() < deadline {
+        // Wait briefly on a monotonic clock until powerd registers caffeinate's assertion(s)
+        // so there is zero unprotected gap when Vapor releases its own assertions during exit.
+        let deadlineNs = monotonicNowNs() + UInt64(overlapWaitLimit * 1_000_000_000)
+        while monotonicNowNs() < deadlineNs {
             if processHoldsPowerAssertions(pid: pid, requireDisplay: keepUnlocked) {
                 break
             }
-            if kill(pid, 0) != 0 {
+            var status: Int32 = 0
+            if waitpid(pid, &status, WNOHANG) != 0 {
                 return nil
             }
             Thread.sleep(forTimeInterval: 0.01)
         }
 
-        guard let info = bsdProcessInfo(pid: pid), processComm(info) == "caffeinate" else {
+        var status: Int32 = 0
+        if waitpid(pid, &status, WNOHANG) != 0 {
+            return nil
+        }
+        guard let info = bsdProcessInfo(pid: pid),
+              info.pbi_status != UInt32(SZOMB),
+              processComm(info) == "caffeinate"
+        else {
+            terminateAndReapOwnedChild(pid: pid)
             return nil
         }
         let receipt = Receipt(
             pid: pid,
-            startSec: Int64(info.pbi_start_tvsec),
-            startUsec: Int32(info.pbi_start_tvusec),
+            startSec: info.pbi_start_tvsec,
+            startUsec: info.pbi_start_tvusec,
             savedAt: Date().timeIntervalSince1970
         )
-        if let url, let data = try? JSONEncoder().encode(receipt) {
-            try? SessionMarksFile.writePrivately(data, to: url, fileManager: fileManager)
+        if let url {
+            do {
+                let data = try JSONEncoder().encode(receipt)
+                try SessionMarksFile.writePrivately(data, to: url, fileManager: fileManager)
+            } catch {
+                // Never leave an un-reclaimable caffeinate process behind when the receipt cannot
+                // be recorded for the relaunched app.
+                terminateAndReapOwnedChild(pid: pid)
+                return nil
+            }
         }
         return receipt
     }
 
     @discardableResult
-    static func reclaim(url: URL?, fileManager: FileManager = .default) -> Bool {
+    static func reclaim(url: URL?) -> Bool {
         guard let url else { return false }
         var statInfo = stat()
         guard lstat(url.path, &statInfo) == 0 else { return false }
@@ -301,13 +371,23 @@ enum KeepAwakeHandoff {
         defer { if unlink(url.path) != 0 { rmdir(url.path) } }
         guard statInfo.st_mode & S_IFMT == S_IFREG,
               statInfo.st_uid == getuid(),
+              statInfo.st_size >= 0,
               statInfo.st_size <= off_t(maxReceiptBytes)
         else {
             return false
         }
-        let fd = open(url.path, O_RDONLY | O_NOFOLLOW)
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
         guard fd >= 0 else { return false }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var fdStat = stat()
+        guard fstat(fd, &fdStat) == 0,
+              fdStat.st_mode & S_IFMT == S_IFREG,
+              fdStat.st_uid == getuid(),
+              fdStat.st_size >= 0,
+              fdStat.st_size <= off_t(maxReceiptBytes)
+        else {
+            return false
+        }
         guard let data = try? handle.read(upToCount: maxReceiptBytes + 1),
               data.count <= maxReceiptBytes,
               let receipt = try? JSONDecoder().decode(Receipt.self, from: data)
@@ -321,9 +401,10 @@ enum KeepAwakeHandoff {
     static func stop(receipt: Receipt) -> Bool {
         guard receipt.pid > 1,
               let info = bsdProcessInfo(pid: receipt.pid),
+              info.pbi_status != UInt32(SZOMB),
               info.pbi_uid == getuid(),
-              Int64(info.pbi_start_tvsec) == receipt.startSec,
-              Int32(info.pbi_start_tvusec) == receipt.startUsec,
+              info.pbi_start_tvsec == receipt.startSec,
+              info.pbi_start_tvusec == receipt.startUsec,
               processComm(info) == "caffeinate"
         else {
             return false
@@ -332,39 +413,78 @@ enum KeepAwakeHandoff {
         // If this process spawned the handoff itself (e.g. a cancelled quit or test),
         // reap the child so it never lingers as a zombie.
         if info.pbi_ppid == UInt32(getpid()) {
-            var status: Int32 = 0
-            let deadline = Date().addingTimeInterval(0.5)
-            while Date() < deadline {
-                if waitpid(receipt.pid, &status, WNOHANG) != 0 {
-                    break
-                }
-                Thread.sleep(forTimeInterval: 0.01)
-            }
+            reapOwnedChild(pid: receipt.pid)
         }
         return true
+    }
+
+    private static func terminateAndReapOwnedChild(pid: pid_t) {
+        _ = kill(pid, SIGTERM)
+        reapOwnedChild(pid: pid)
+    }
+
+    private static func reapOwnedChild(pid: pid_t) {
+        var status: Int32 = 0
+        let deadlineNs = monotonicNowNs() + 500_000_000
+        while monotonicNowNs() < deadlineNs {
+            if waitpid(pid, &status, WNOHANG) != 0 {
+                break
+            }
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+    }
+
+    private static func monotonicNowNs() -> UInt64 {
+        clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
     }
 
     private static func spawnDetached(executable: String, arguments: [String]) -> pid_t? {
         var fileActions: posix_spawn_file_actions_t?
         guard posix_spawn_file_actions_init(&fileActions) == 0 else { return nil }
         defer { posix_spawn_file_actions_destroy(&fileActions) }
-        _ = posix_spawn_file_actions_addopen(&fileActions, STDIN_FILENO, "/dev/null", O_RDONLY, 0)
-        _ = posix_spawn_file_actions_addopen(&fileActions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0)
-        _ = posix_spawn_file_actions_addopen(&fileActions, STDERR_FILENO, "/dev/null", O_WRONLY, 0)
+        guard posix_spawn_file_actions_addopen(&fileActions, STDIN_FILENO, "/dev/null", O_RDONLY, 0) == 0,
+              posix_spawn_file_actions_addopen(&fileActions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0) == 0,
+              posix_spawn_file_actions_addopen(&fileActions, STDERR_FILENO, "/dev/null", O_WRONLY, 0) == 0
+        else {
+            return nil
+        }
 
         var attr: posix_spawnattr_t?
         guard posix_spawnattr_init(&attr) == 0 else { return nil }
         defer { posix_spawnattr_destroy(&attr) }
-        let flags = Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT)
-        _ = posix_spawnattr_setflags(&attr, flags)
 
-        let cArgs = arguments.map { strdup($0) } + [nil]
-        defer { for ptr in cArgs { free(ptr) } }
-        let cEnv = [strdup("PATH=/usr/bin:/bin"), nil]
-        defer { for ptr in cEnv { free(ptr) } }
+        var defaultSignals = sigset_t()
+        var emptyMask = sigset_t()
+        sigfillset(&defaultSignals)
+        sigemptyset(&emptyMask)
+        let flags = Int16(
+            POSIX_SPAWN_SETSID
+                | POSIX_SPAWN_CLOEXEC_DEFAULT
+                | POSIX_SPAWN_SETSIGDEF
+                | POSIX_SPAWN_SETSIGMASK
+        )
+        guard posix_spawnattr_setsigdefault(&attr, &defaultSignals) == 0,
+              posix_spawnattr_setsigmask(&attr, &emptyMask) == 0,
+              posix_spawnattr_setflags(&attr, flags) == 0
+        else {
+            return nil
+        }
+
+        var rawArgs: [UnsafeMutablePointer<CChar>?] = []
+        rawArgs.reserveCapacity(arguments.count + 1)
+        defer { for ptr in rawArgs { free(ptr) } }
+        for arg in arguments {
+            guard let dup = strdup(arg) else { return nil }
+            rawArgs.append(dup)
+        }
+        rawArgs.append(nil)
+
+        guard let pathEnv = strdup("PATH=/usr/bin:/bin") else { return nil }
+        var rawEnv: [UnsafeMutablePointer<CChar>?] = [pathEnv, nil]
+        defer { for ptr in rawEnv { free(ptr) } }
 
         var pid: pid_t = 0
-        let status = posix_spawn(&pid, executable, &fileActions, &attr, cArgs, cEnv)
+        let status = posix_spawn(&pid, executable, &fileActions, &attr, &rawArgs, &rawEnv)
         guard status == 0, pid > 0 else { return nil }
         return pid
     }
@@ -382,6 +502,14 @@ enum KeepAwakeHandoff {
             return String(decoding: bytes, as: UTF8.self)
         }
     }
+}
+
+private func defaultSenderBundleIdentifier(_ pid: pid_t) -> String? {
+    NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+}
+
+private func releasePowerAssertion(_ id: IOPMAssertionID) {
+    IOPMAssertionRelease(id)
 }
 
 private func isPowerAssertionAlive(_ id: IOPMAssertionID) -> Bool {

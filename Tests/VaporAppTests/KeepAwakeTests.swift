@@ -324,8 +324,12 @@ final class KeepAwakeTests: XCTestCase {
                 events.append("acquire_disp_1")
                 return IOPMAssertionID(102)
             },
+            release: { id in
+                events.append("release:\(id)")
+            },
             startHandoff: { keepUnlocked in
                 events.append("start_handoff:\(keepUnlocked)")
+                return true
             },
             reclaimHandoff: {
                 events.append("reclaim_1")
@@ -334,18 +338,25 @@ final class KeepAwakeTests: XCTestCase {
         )
         first.start()
         first.setKeepUnlockedEnabled(true)
-        // Multiple triggers (e.g., beforeRelaunch + updaterWillRelaunchApplication + Quit AppleEvent)
-        // must only spawn one handoff bridge.
+        // Multiple triggers (beforeRelaunch, updaterWillRelaunchApplication, Quit AppleEvent)
+        // must only spawn one handoff bridge, and it must start before Vapor releases assertions.
         first.prepareForRelaunch()
         first.prepareForRelaunch()
         first.stop()
 
         XCTAssertEqual(
             events,
-            ["acquire_sys_1", "reclaim_1", "acquire_disp_1", "start_handoff:true"]
+            [
+                "acquire_sys_1",
+                "reclaim_1",
+                "acquire_disp_1",
+                "start_handoff:true",
+                "release:101",
+                "release:102",
+            ]
         )
 
-        // Relaunched instance acquires its own assertions FIRST, then reclaims the handoff bridge.
+        // Relaunched instance acquires its own assertions first, then reclaims the handoff bridge.
         var launchEvents: [String] = []
         let relaunched = KeepAwakeController(
             defaults: nil,
@@ -357,6 +368,9 @@ final class KeepAwakeTests: XCTestCase {
                 launchEvents.append("acquire_disp_2")
                 return IOPMAssertionID(202)
             },
+            release: { id in
+                launchEvents.append("release:\(id)")
+            },
             reclaimHandoff: {
                 launchEvents.append("reclaim_2")
             },
@@ -364,8 +378,62 @@ final class KeepAwakeTests: XCTestCase {
         )
         relaunched.setKeepUnlockedEnabled(true)
         relaunched.start()
-        defer { relaunched.stop() }
         XCTAssertEqual(launchEvents, ["acquire_sys_2", "acquire_disp_2", "reclaim_2"])
+        relaunched.stop()
+    }
+
+    func testToggleOffOrFailedStartAllowsRetryAndReclaimsWhenDisabledAtLaunch() {
+        var attempts = 0
+        var reclaims = 0
+        let center = NotificationCenter()
+        let controller = KeepAwakeController(
+            defaults: nil,
+            acquire: { IOPMAssertionID(311) },
+            acquireDisplay: { IOPMAssertionID(312) },
+            release: { _ in },
+            startHandoff: { _ in
+                attempts += 1
+                return attempts > 1
+            },
+            reclaimHandoff: { reclaims += 1 },
+            workspaceCenter: center
+        )
+        controller.start()
+        defer { controller.stop() }
+        controller.setKeepUnlockedEnabled(true)
+        XCTAssertEqual(reclaims, 1)
+
+        // First handoff attempt fails; a later trigger must be allowed to retry.
+        controller.prepareForRelaunch()
+        XCTAssertEqual(attempts, 1)
+        controller.prepareForRelaunch()
+        XCTAssertEqual(attempts, 2)
+
+        // Turning Keep unlocked off while a handoff is prepared cancels it immediately.
+        controller.setKeepUnlockedEnabled(false)
+        XCTAssertEqual(reclaims, 2)
+
+        // Re-preparing succeeds again now that the stale handoff was cleared.
+        controller.prepareForRelaunch()
+        XCTAssertEqual(attempts, 3)
+
+        // Turning Keep awake off while a handoff is prepared also cancels it immediately.
+        controller.setEnabled(false)
+        XCTAssertEqual(reclaims, 3)
+
+        // Starting a fresh controller with Keep awake off still reclaims any leftover handoff.
+        var disabledReclaims = 0
+        let disabled = KeepAwakeController(
+            defaults: nil,
+            acquire: { IOPMAssertionID(313) },
+            release: { _ in },
+            reclaimHandoff: { disabledReclaims += 1 },
+            workspaceCenter: center
+        )
+        disabled.setEnabled(false)
+        disabled.start()
+        defer { disabled.stop() }
+        XCTAssertEqual(disabledReclaims, 1)
     }
 
     func testCancelledRelaunchAndPowerOffStopHandoffAndReleaseAssertions() {
@@ -376,7 +444,11 @@ final class KeepAwakeTests: XCTestCase {
             defaults: nil,
             acquire: { IOPMAssertionID(301) },
             acquireDisplay: { IOPMAssertionID(302) },
-            startHandoff: { _ in starts += 1 },
+            release: { _ in },
+            startHandoff: { _ in
+                starts += 1
+                return true
+            },
             reclaimHandoff: { reclaims += 1 },
             workspaceCenter: center
         )
@@ -417,6 +489,7 @@ final class KeepAwakeTests: XCTestCase {
                 aliveIDs.insert(id)
                 return id
             },
+            release: { aliveIDs.remove($0) },
             isAlive: { aliveIDs.contains($0) },
             workspaceCenter: center
         )
@@ -436,10 +509,10 @@ final class KeepAwakeTests: XCTestCase {
     }
 
     func testShouldBridgeTerminationDistinguishesExternalQuitFromUserQuitAndLogout() {
-        // User Cmd-Q or menu Quit produces no Quit AppleEvent.
+        // User Command-Q or menu Quit produces no Quit AppleEvent.
         XCTAssertFalse(KeepAwakeController.shouldBridgeTermination(appleEvent: nil))
 
-        // Plain kAEQuitApplication (Sparkle Autoupdate or scripted relaunch) bridges assertions.
+        // Plain kAEQuitApplication from an updater or scripted relaunch bridges assertions.
         let plainQuit = NSAppleEventDescriptor(
             eventClass: AEEventClass(kCoreEventClass),
             eventID: AEEventID(kAEQuitApplication),
@@ -447,27 +520,79 @@ final class KeepAwakeTests: XCTestCase {
             returnID: AEReturnID(kAutoGenerateReturnID),
             transactionID: AETransactionID(kAnyTransactionID)
         )
-        XCTAssertTrue(KeepAwakeController.shouldBridgeTermination(appleEvent: plainQuit))
+        XCTAssertTrue(
+            KeepAwakeController.shouldBridgeTermination(
+                appleEvent: plainQuit,
+                senderPID: { _ in 4242 },
+                senderBundleIdentifier: { _ in "org.sparkle-project.Sparkle.Updater" }
+            )
+        )
 
-        // System logout, restart, and shutdown must never bridge assertions.
+        // Interactive quits from Dock, Command-Tab switcher, Activity Monitor, Finder, or
+        // loginwindow must not bridge assertions.
+        for sender in [
+            "com.apple.dock",
+            "com.apple.loginwindow",
+            "com.apple.ActivityMonitor",
+            "com.apple.finder",
+            "com.apple.SystemUIServer",
+        ] {
+            XCTAssertFalse(
+                KeepAwakeController.shouldBridgeTermination(
+                    appleEvent: plainQuit,
+                    senderPID: { _ in 4242 },
+                    senderBundleIdentifier: { _ in sender }
+                ),
+                sender
+            )
+        }
+
+        // System logout, restart, shutdown, and quit-all reasons (whether delivered as
+        // event attributes with typeEnumerated or parameters with typeCode) must never bridge.
         for reason: OSType in [
             OSType(kAELogOut),
             OSType(kAEReallyLogOut),
             OSType(kAERestart),
             OSType(kAEShutDown),
+            OSType(kAEQuitAll),
+            OSType(kAEShowRestartDialog),
+            OSType(kAEShowShutdownDialog),
         ] {
-            let systemQuit = NSAppleEventDescriptor(
+            let attrQuit = NSAppleEventDescriptor(
                 eventClass: AEEventClass(kCoreEventClass),
                 eventID: AEEventID(kAEQuitApplication),
                 targetDescriptor: nil,
                 returnID: AEReturnID(kAutoGenerateReturnID),
                 transactionID: AETransactionID(kAnyTransactionID)
             )
-            systemQuit.setParam(
+            attrQuit.setAttribute(
+                NSAppleEventDescriptor(enumCode: reason),
+                forKeyword: AEKeyword(kAEQuitReason)
+            )
+            XCTAssertFalse(
+                KeepAwakeController.shouldBridgeTermination(
+                    appleEvent: attrQuit,
+                    senderBundleIdentifier: { _ in nil }
+                )
+            )
+
+            let paramQuit = NSAppleEventDescriptor(
+                eventClass: AEEventClass(kCoreEventClass),
+                eventID: AEEventID(kAEQuitApplication),
+                targetDescriptor: nil,
+                returnID: AEReturnID(kAutoGenerateReturnID),
+                transactionID: AETransactionID(kAnyTransactionID)
+            )
+            paramQuit.setParam(
                 NSAppleEventDescriptor(typeCode: reason),
                 forKeyword: AEKeyword(kAEQuitReason)
             )
-            XCTAssertFalse(KeepAwakeController.shouldBridgeTermination(appleEvent: systemQuit))
+            XCTAssertFalse(
+                KeepAwakeController.shouldBridgeTermination(
+                    appleEvent: paramQuit,
+                    senderBundleIdentifier: { _ in nil }
+                )
+            )
         }
     }
 
@@ -483,7 +608,7 @@ final class KeepAwakeTests: XCTestCase {
         )
         defer { _ = KeepAwakeHandoff.stop(receipt: receipt) }
 
-        // Receipt exists privately on disk, and caffeinate already holds BOTH assertions in powerd.
+        // Receipt exists privately on disk, and caffeinate already holds both assertions in powerd.
         XCTAssertTrue(FileManager.default.fileExists(atPath: receiptURL.path))
         var unmanaged: Unmanaged<CFDictionary>?
         XCTAssertEqual(IOPMCopyAssertionsByProcess(&unmanaged), kIOReturnSuccess)
@@ -493,7 +618,7 @@ final class KeepAwakeTests: XCTestCase {
         XCTAssertTrue(types.contains(kIOPMAssertionTypePreventUserIdleSystemSleep))
         XCTAssertTrue(types.contains(kIOPMAssertionTypePreventUserIdleDisplaySleep))
 
-        // Tampered start timestamp must NOT signal the process.
+        // Tampered start timestamp must not signal the process.
         var tampered = receipt
         tampered.startSec += 1
         XCTAssertFalse(KeepAwakeHandoff.stop(receipt: tampered))
@@ -519,5 +644,24 @@ final class KeepAwakeTests: XCTestCase {
         XCTAssertFalse(KeepAwakeHandoff.reclaim(url: receiptURL))
         XCTAssertFalse(FileManager.default.fileExists(atPath: receiptURL.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: targetURL.path))
+
+        // Corrupt JSON, oversized files, and empty directories are removed cleanly.
+        try Data("not json".utf8).write(to: receiptURL)
+        XCTAssertFalse(KeepAwakeHandoff.reclaim(url: receiptURL))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: receiptURL.path))
+
+        try Data(repeating: 0x41, count: 5000).write(to: receiptURL)
+        XCTAssertFalse(KeepAwakeHandoff.reclaim(url: receiptURL))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: receiptURL.path))
+
+        try FileManager.default.createDirectory(at: receiptURL, withIntermediateDirectories: false)
+        XCTAssertFalse(KeepAwakeHandoff.reclaim(url: receiptURL))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: receiptURL.path))
+
+        // Unwritable receipt destination must kill and reap caffeinate instead of leaking it.
+        let blockingDir = dir.appendingPathComponent("non-empty-dir", isDirectory: true)
+        try FileManager.default.createDirectory(at: blockingDir, withIntermediateDirectories: false)
+        try Data("x".utf8).write(to: blockingDir.appendingPathComponent("child"))
+        XCTAssertNil(KeepAwakeHandoff.start(keepUnlocked: true, durationSeconds: 15, url: blockingDir))
     }
 }

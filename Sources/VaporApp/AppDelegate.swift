@@ -266,9 +266,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 NSApplication.shared.activate(ignoringOtherApps: true)
                 self?.updaterController?.checkForUpdates(nil)
             }
-            delegate.onWillRelaunch = { [weak self] in
-                self?.keepAwake.prepareForRelaunch()
-            }
             updaterDelegate = delegate
             updaterController = SPUStandardUpdaterController(
                 startingUpdater: true,
@@ -382,6 +379,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         store.onDictationHoldChange = { [weak self] holds in
             self?.updateGate.dictationActiveChanged(holds)
+        }
+        updaterDelegate?.onWillRelaunch = { [weak self] in
+            self?.keepAwake.prepareForRelaunch()
+        }
+        updaterDelegate?.onUpdateAborted = { [weak self] in
+            self?.keepAwake.cancelRelaunchHandoff()
         }
         updateGate.beforeRelaunch = { [weak self] in
             self?.store.keepDraftForRelaunch()
