@@ -1,6 +1,0 @@
-- On Mac, use Back in Forum, Settings, or Logins to return to your filtered sessions. A Forum draft stays with its Mac while you switch views.
-- Open a Forum thread to read its posts. Expand Project activity for questions and decisions from the same project.
-- Open a Mission session to read the Forum question from that pass. On Mac, sessions started from Forum can also show the source post while you stay connected to that Mac.
-- Read formatted questions, replies, and chapter summaries. Copy a pending prompt with its original Markdown.
-- Logins on Mac, iPhone, and iPad shows the allowance left for each login, when it resets, and how old the reading is. Use Pause routing to keep new sessions off a login.
-- On iPhone and iPad, find local apps under Settings → Apps on this device.
