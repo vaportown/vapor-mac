@@ -29,19 +29,28 @@ final class CompanionSessionRowTests: XCTestCase {
 
     // spec[verify markdown.rich.shared] spec[verify session.grid.activity]
     func testCompanionRowFormatsOnlyTheQuestionWhenTheRequestChanges() throws {
-        let message = "Run **tests** and `lint`?"
+        let message = "## Checks\n\n- Run **tests** and `lint`?"
         func row(_ kind: AttentionKind) -> some View {
             let record = task(.waiting, attention: .init(kind: kind, message: message, sinceSecs: 2))
-            return VaporTaskRowContent(task: record, nowSecs: 3).environment(\.accessibilityEnabled, true)
+            let display = SessionDisplay(record)
+            return VStack {
+                VaporTaskRowContent(task: record, nowSecs: 3)
+                display.rowText(display.status ?? "", task: record)
+            }.environment(\.accessibilityEnabled, true)
         }
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 280, height: 155),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 280, height: 180),
                               styleMask: .borderless, backing: .buffered, defer: false)
         let host = NSHostingView(rootView: row(.question))
+        host.sizingOptions = []
+        host.frame = window.contentLayoutRect
         window.contentView = host
         defer { window.contentView = nil }
-        _ = try SnapshotRenderer.element(in: host, text: "Run tests and lint?")
+        _ = try SnapshotRenderer.element(in: host, text: "Checks • Run tests and lint?")
+        _ = try SnapshotRenderer.element(in: host, text: "Question: Checks • Run tests and lint?")
         host.rootView = row(.permission)
-        _ = try SnapshotRenderer.element(in: host, text: message)
+        let literal = TaskPresentation.oneLine(message)
+        _ = try SnapshotRenderer.element(in: host, text: literal)
+        _ = try SnapshotRenderer.element(in: host, text: "Permission: " + literal)
     }
 
     // spec[verify session.grid.activity]

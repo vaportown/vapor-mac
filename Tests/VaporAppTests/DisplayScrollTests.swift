@@ -312,7 +312,13 @@ final class DisplayScrollTests: XCTestCase {
                        provider: index.isMultiple(of: 2) ? .codex : .claude, cwd: "/tmp/vapor-fixture", project: "vapor", rexSession: "fixture",
                        state: .working, headline: headline, createdAtSecs: now - 1200 - UInt64(index), updatedAtSecs: now - UInt64(index))
         }
-        let tasks = (0..<100).map { task($0, headline: "Compiling the selected workspace") }
+        // spec[verify session.grid.activity]
+        // Arbitrary headlines both display as Working. Exercise a visible
+        // change with the same public activity markers as a live session.
+        let initial = "Reading files", updated = "Editing files"
+        let tasks = (0..<100).map { task($0, headline: initial) }
+        XCTAssertEqual(SessionDisplay(tasks[0]).progress, initial)
+        XCTAssertEqual(SessionDisplay(task(0, headline: updated)).progress, updated)
         let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
         var windowModel: MainWindowModel?
         let host = NSHostingView(rootView: SnapshotRenderer.makeMainWindow(store: store) { model, _ in windowModel = model })
@@ -356,10 +362,10 @@ final class DisplayScrollTests: XCTestCase {
               visibleRow(in: clip, documentHeight: document.bounds.height, count: ids.count) != nil else {
             return XCTFail("Expected the full single-column list at its first row")
         }
-        let probe = ScrollDisplayProbe(scroll: scroll, cadence: cadence, ids: ids) { index, tick in
+        let probe = ScrollDisplayProbe(scroll: scroll, cadence: cadence, ids: ids) { index, _ in
             guard store.state.tasks.indices.contains(index), store.state.tasks[index].hostIdentity == ids[index],
-                  store.state.tasks[index].state == .working else { return nil }
-            store.state.tasks[index] = task(index, headline: "Checking workspace file \(tick)")
+                  store.state.tasks[index].state == .working, store.state.tasks[index].headline == initial else { return nil }
+            store.state.tasks[index] = task(index, headline: updated)
             return store.state.tasks[index].hostIdentity
         }
         let link = host.displayLink(target: probe, selector: #selector(ScrollDisplayProbe.tick))

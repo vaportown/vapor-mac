@@ -42,7 +42,8 @@ struct SessionDetailView: View {
                                         accepting: task.acceptsSessionInput,
                                         visible: store.isMainWindowOpen,
                                         state: task.state,
-                                        current: { store.isMainWindowOpen && inputMount == mount })
+                                        current: { store.isMainWindowOpen && inputMount == mount },
+                                        openInRex: canOpen ? { Task { await store.focusTask(task) } } : nil)
                         .id(mount)
                 }
                 let local = store.canReadLocalChapters && store.isMainWindowOpen

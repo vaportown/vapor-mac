@@ -342,6 +342,19 @@ public struct VaporSlotRenderer<DefaultContent: View>: View {
                 onAction: onAction
             )
 
+        // spec[impl field.forum.discussions] spec[impl markdown.rich.shared]
+        case .forumEntry(let title, let body, let byline):
+            VStack(alignment: .leading, spacing: 4) {
+                VaporMarkdown(title, size: 13).bold().accessibilityAddTraits(.isHeader)
+                if let body, !body.isEmpty { VaporMarkdown(body) }
+                if let byline, !byline.isEmpty {
+                    Text(verbatim: byline).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                }
+            }
+            .padding(11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 8))
+
         case .keyValueCard(let title, let rows):
             VStack(alignment: .leading, spacing: 6) {
                 if let title, !title.isEmpty {

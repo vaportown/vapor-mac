@@ -17,6 +17,9 @@ struct SessionInputControl: View {
     let visible: Bool
     let state: TaskState
     let current: @MainActor () -> Bool
+    var openInRex: (() -> Void)?
+    @FocusState private var writing: Bool
+    @State private var checked = false
     @State private var refresh = 0
     @State private var correction: String?
 
@@ -58,6 +61,7 @@ struct SessionInputControl: View {
                        interruption: active ? editor.interruptedRead : 0)) {
             guard active else { return }
             await editor.read(in: state, while: current)
+            if !Task.isCancelled && current() { checked = true }
         }
         .task(id: Follow(turn: turn, resume: turn == nil ? 0 : editor.resumeChecks)) {
             if let turn { await editor.follow(turn, while: current) }
@@ -65,43 +69,56 @@ struct SessionInputControl: View {
     }
 
     private var composer: some View {
+        let checking = !checked || editor.loading
         let request = editor.intent
         let queue = editor.timing == .queue
         let title = queue ? "Queue" : "Reply"
         let prompt = queue ? "Queue for the next turn" : "Reply to this session"
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
-                TextField(prompt, text: $editor.draft)
-                    .textFieldStyle(.plain)
-                    .font(VaporFont.regular(12))
-                    .foregroundStyle(VaporTheme.ink)
-                    .padding(.horizontal, 8)
-                    .frame(minWidth: 68, minHeight: 28)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(VaporTheme.fieldBg))
-                    .accessibilityIdentifier("vapor.session.input.text")
-                    .accessibilityLabel(prompt)
-                    .onChange(of: editor.draft) { _, _ in correction = nil }
-                    .onSubmit { submit(request) }
+                if editor.timing != nil || !editor.draft.isEmpty || writing {
+                    TextField(prompt, text: $editor.draft)
+                        .textFieldStyle(.plain)
+                        .font(VaporFont.regular(12))
+                        .foregroundStyle(VaporTheme.ink)
+                        .padding(.horizontal, 8)
+                        .frame(minWidth: 68, minHeight: 28)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(VaporTheme.fieldBg))
+                        .accessibilityIdentifier("vapor.session.input.text")
+                        .accessibilityLabel(prompt)
+                        .onChange(of: editor.draft) { _, _ in correction = nil }
+                        .onSubmit { submit(request) }
+                        .focused($writing)
+                }
                 if editor.timing != nil {
                     Button(title) { submit(request) }
                         .buttonStyle(VaporActionButtonStyle(variant: .accent, compact: true))
                         .fixedSize()
                         .disabled(!editor.canSubmit)
                         .accessibilityIdentifier("vapor.session.input.send")
-                } else if editor.loading {
-                    Text("Checking…")
+                } else if checking {
+                    Text("Checking session…")
                 } else {
-                    Button("Check session") { refresh += 1 }
+                    if editor.draft.isEmpty, !writing, editor.items.isEmpty, let openInRex {
+                        Button("Open in Rex") {
+                            guard current() else { return }
+                            openInRex()
+                        }
+                        .fixedSize()
+                        .accessibilityIdentifier("vapor.session.input.openRex")
+                    }
+                    Button("Check session") { checked = false; refresh += 1 }
                         .fixedSize()
                         .accessibilityIdentifier("vapor.session.input.retry")
                 }
             }
-            if let correction {
+            .frame(minHeight: 28)
+            if let correction, editor.timing != nil {
                 Text(correction)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("vapor.session.input.correction")
-            } else if editor.timing == nil && !editor.loading {
-                Text("No prompt confirmed. Check the session or continue in its terminal.")
+            } else if editor.timing == nil && !checking && editor.items.isEmpty {
+                Text("No reply prompt available. Continue in this session’s terminal.")
                     .fixedSize(horizontal: false, vertical: true)
             } else if !editor.needsStatusCheck {
                 if editor.timing != nil && !editor.canSubmit && !editor.draft.isEmpty && editor.sending == nil {

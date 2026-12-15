@@ -440,6 +440,7 @@ struct IOSTasksView: View {
                     missionAnswer = review
                     store.beginMission()
                 })
+                    .id(task.hostIdentity)
                     .environment(\.vaporProjectLabels, VaporAppCoreBridge.shared.labels(for: visibleTasks, width: Float(pane.size.width)))
             }
         }
@@ -1659,6 +1660,7 @@ private struct IOSSessionDetail: View {
     let onAnswer: @MainActor (MissionAnswerReview) -> Void
 
     @State private var copiedSession: String?
+    @State private var revealRequest = 0
 
     private var mac: String {
         guard let hostName, !hostName.isEmpty, hostName != task.hostId else { return "your Mac" }
@@ -1689,8 +1691,7 @@ private struct IOSSessionDetail: View {
         let requestFirst = activity.needsYou || !current
         let card = IOSSessionActivityCard(store: store, activity: activity)
         let prompt = VaporSubmittedPrompt(task.prompt, isTitle: promptIsTitle) { UIPasteboard.general.string = $0 }
-            .id(task.hostIdentity)
-        return VaporSmoothScrollView {
+        return VaporSmoothScrollView(scrollToTopTrigger: revealRequest) {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 12) {
                     if current {
@@ -1721,6 +1722,9 @@ private struct IOSSessionDetail: View {
                         }
                     }
                 }
+                // A submitted prompt can fill several screens. Keep the verified question by the header.
+                .sessionForumQuestion(task: task, client: current ? client : nil, onAnswer: onAnswer)
+                .id(store.accountVisit)
                 // Move a request above the title without remounting the prompt reader.
                 VStack(alignment: .leading, spacing: 8) {
                     if requestFirst {
@@ -1730,7 +1734,6 @@ private struct IOSSessionDetail: View {
                     if promptIsTitle { prompt }
                     if !requestFirst { card }
                 }
-                .sessionForumQuestion(task: task, client: current ? client : nil, onAnswer: onAnswer)
                 if current { VaporSessionSlot(.sessionDetailAttentionCard, task: task) }
                 VaporSessionSlot(.sessionDetailBodyCards, task: task, onAction: { id in
                     if id == "session.copy_prompt" { UIPasteboard.general.string = task.prompt }
@@ -1764,6 +1767,9 @@ private struct IOSSessionDetail: View {
             .padding(IOSMetric.gutter)
         }
         .background(VaporTheme.panelBg)
+        .onChange(of: activity.needsYou ? task.attention : nil) { _, request in
+            if request != nil { revealRequest &+= 1 }
+        }
     }
 }
 

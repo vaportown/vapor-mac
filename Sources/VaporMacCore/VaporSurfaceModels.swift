@@ -249,6 +249,8 @@ public indirect enum VaporViewNode: Codable, Equatable, Hashable, Sendable {
         questions: [ForumQuestion] = [],
         decisions: [ForumDecision] = []
     )
+    /// Complete Forum prose has its own presentation. The byline and ordinary card values stay literal.
+    case forumEntry(title: String, body: String?, byline: String?)
     case keyValueCard(title: String?, rows: [VaporKeyValueRow])
     case statusBanner(
         tone: VaporBadgeTone,
@@ -288,6 +290,9 @@ public indirect enum VaporViewNode: Codable, Equatable, Hashable, Sendable {
         case let .threadView(thread, posts, questions, decisions):
             guard case let .threadView(otherThread, otherPosts, otherQuestions, otherDecisions) = rhs else { return false }
             return (thread, posts, questions, decisions) == (otherThread, otherPosts, otherQuestions, otherDecisions)
+        case let .forumEntry(title, body, byline):
+            guard case let .forumEntry(otherTitle, otherBody, otherByline) = rhs else { return false }
+            return (title, body, byline) == (otherTitle, otherBody, otherByline)
         case let .keyValueCard(title, rows):
             guard case let .keyValueCard(otherTitle, otherRows) = rhs else { return false }
             return (title, rows) == (otherTitle, otherRows)
@@ -364,7 +369,7 @@ public indirect enum VaporViewNode: Codable, Equatable, Hashable, Sendable {
             return children.contains(where: \.containsDefaultSlot)
         case .sectionList(let sections):
             return sections.contains { $0.rows.contains(where: \.containsDefaultSlot) }
-        case .sessionAvatar, .badgePill, .threadView, .keyValueCard, .statusBanner, .actionButton, .canvas2D, .isolatedWebSurface:
+        case .sessionAvatar, .badgePill, .threadView, .forumEntry, .keyValueCard, .statusBanner, .actionButton, .canvas2D, .isolatedWebSurface:
             return false
         }
     }

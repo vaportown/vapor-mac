@@ -356,24 +356,32 @@ actor MarkdownPreview {
 /// its font and line limit. Keep the authored text for editing and copying.
 public struct VaporMarkdownPreview: View {
     private let input: MarkdownPreview.Input
+    private let prefix: String
 
-    public init(_ source: String) { input = MarkdownPreview.Input(source) }
+    public init(_ source: String) { self.init(source, prefix: "") }
+
+    init(_ source: String, prefix: String) {
+        input = MarkdownPreview.Input(source)
+        self.prefix = prefix
+    }
 
     public var body: some View {
         if let text = input.plainText {
-            Text(verbatim: text)
+            Text(verbatim: prefix.isEmpty ? text : prefix + text)
         } else {
-            Formatted(input: input)
+            Formatted(input: input, prefix: prefix)
         }
     }
 
     private struct Formatted: View {
         let input: MarkdownPreview.Input
+        let prefix: String
         @State private var row: MarkdownPreview.Row?
 
         var body: some View {
             let cached = row?.cached(for: input)
-            Text(cached ?? AttributedString(input.fallback))
+            let value = cached ?? AttributedString(input.fallback)
+            Text(prefix.isEmpty ? value : AttributedString(prefix) + value)
                 .task(id: input) {
                     guard cached == nil, let ready = await MarkdownPreview.shared.render(input),
                           !Task.isCancelled else { return }

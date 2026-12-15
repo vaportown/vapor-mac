@@ -201,6 +201,7 @@ enum IOSPreview {
 
     static func workspace(_ scenario: IOSPreviewScenario) -> PoolState {
         let question = scenario == .tasks || scenario == .pool || scenario == .sessionDetail
+        let scrolled = scenario == .sessionRowActions && ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "scrolled"
         return PoolState(
             connection: .connected(hasInitialSnapshot: true),
             accounts: [account(host: "studio"), account(host: "laptop")],
@@ -210,7 +211,9 @@ enum IOSPreview {
                      prompt: scenario == .sessionDetail ? "Check whether reconnecting can send a relay request twice." : nil,
                      question: question),
                 task(id: "studio-build", host: "studio", title: "Build iOS companion", state: .working,
-                     headline: "Running commands", terminal: scenario == .terminalDetail),
+                     headline: "Running commands",
+                     prompt: scrolled ? String(repeating: "Compare both test runs and list the changes.\n\n", count: 40) : nil,
+                     terminal: scenario == .terminalDetail),
                 task(id: "laptop-docs", host: "laptop", title: "Update documentation", state: .idle, headline: "Ready"),
             ],
             projects: [
@@ -229,7 +232,7 @@ enum IOSPreview {
     /// Hold each synthetic update until the test has inspected the open session.
     @ViewBuilder static func activityControl(in store: IOSPoolStore, for task: TaskRecord) -> some View {
         if store.isPreview, IOSPreviewScenario.current == .sessionRowActions,
-           ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "1",
+           ["1", "scrolled"].contains(ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? ""),
            task.hostId == "studio", task.id == "studio-build", (now..<(now + 5)).contains(store.nowSecs) {
             let tick = store.nowSecs
             Button("Next") {

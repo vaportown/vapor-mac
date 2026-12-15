@@ -8,7 +8,7 @@ import VaporUI
 /// How the connection reads on screen, shared by every surface.
 extension PoolStore {
     var isConnected: Bool {
-        if case .connected = state.connection { return true }
+        if case .connected = gridPresentation.connection { return true }
         return false
     }
 

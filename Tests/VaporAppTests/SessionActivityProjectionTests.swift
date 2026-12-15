@@ -62,6 +62,51 @@ final class SessionActivityProjectionTests: XCTestCase {
     }
 
     // spec[verify session.grid.activity] spec[verify session.grid.stable-order]
+    func testWorkspaceFollowsTheHostWhileCellsFollowActivity() {
+        let first = row("first", created: 110)
+        let second = row("second")
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [first, second])
+        let model = MainWindowModel(defaults: nil)
+        let rows = model.arrangement(store)
+        nonisolated(unsafe) var window = 0, cell = 0
+        func observe() {
+            withObservationTracking {
+                _ = MissionGridScope(store)
+                _ = model.workspaceConnected(store)
+                _ = store.promptRoute
+                _ = store.visiblePendingDispatches
+            } onChange: { window += 1 }
+        }
+
+        observe()
+        withObservationTracking { _ = rows[second.hostIdentity] } onChange: { cell += 1 }
+        store.state.tasks[1] = row(second.id, headline: "Checking")
+        XCTAssertEqual(window, 0)
+        XCTAssertEqual(cell, 1)
+        let question = TaskAttention(kind: .question, message: "Which build?", sinceSecs: 501)
+        let waiting = row(second.id, state: .waiting, updated: 501, attention: question)
+        _ = PoolReducer.reduce(state: &store.state, event: .taskUpdated(waiting), nowSecs: now)
+        XCTAssertEqual(window, 0)
+        XCTAssertEqual(store.state.tasks.first, waiting)
+        XCTAssertEqual(rows[second.hostIdentity], waiting)
+        XCTAssertEqual(model.layout(store).sessions, [first, waiting])
+
+        store.state.connection = .disconnected
+        XCTAssertEqual(window, 1)
+        XCTAssertFalse(model.workspaceConnected(store))
+        observe()
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        XCTAssertEqual(window, 2)
+        observe()
+        store.state.accounts.removeAll()
+        XCTAssertEqual(window, 3)
+        observe()
+        store.state.tasks = [first, first]
+        XCTAssertEqual(window, 4)
+        XCTAssertNil(store.sessionArrangement)
+    }
+
+    // spec[verify session.grid.activity] spec[verify session.grid.stable-order]
     func testGridObserversFollowOnlyTheirOwnHostAndRow() throws {
         let first = row("shared", host: "café")
         let second = row("shared", host: "cafe\u{301}", wrapper: "café")
@@ -131,6 +176,10 @@ final class SessionActivityProjectionTests: XCTestCase {
             let hit = try XCTUnwrap(store.sessionArrangement)
             XCTAssertEqual(hit.inputs.revision, store.state.sessionListRevision)
             XCTAssertEqual(model.layout(store).sessions[index], next)
+            let sharesRecords = store.state.tasks.withUnsafeBufferPointer { source in
+                hit.layout.sessions.withUnsafeBufferPointer { source.baseAddress == $0.baseAddress }
+            }
+            XCTAssertTrue(sharesRecords)
         }
         let warm = model.layout(store)
         XCTAssertEqual(warm, fresh(model, store))

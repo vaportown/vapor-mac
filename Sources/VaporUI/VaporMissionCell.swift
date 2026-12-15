@@ -45,7 +45,8 @@ public struct VaporMissionCell: View {
                         Text(managerModel).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted).lineLimit(1)
                     }
                     if let result = mission.lastResult, !result.isEmpty {
-                        Text(result).font(VaporFont.regular(11)).lineLimit(density == .large ? 5 : 2)
+                        // spec[impl markdown.rich.shared]
+                        VaporMarkdownPreview(result).font(VaporFont.regular(11)).lineLimit(density == .large ? 5 : 2)
                     }
                     Spacer(minLength: 0)
                     Text(MissionWorkspaceModel.fuelBalance(mission.balanceMicrofuel) + " · Daily " + MissionFuel.format(mission.brief.dailyMicrofuel))
