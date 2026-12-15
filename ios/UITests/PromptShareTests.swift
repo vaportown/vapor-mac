@@ -22,7 +22,7 @@ final class PromptShareTests: XCTestCase {
         app.launchEnvironment["VAPOR_IOS_SAMPLE_SHARE"] = "1"
         app.launch()
         let compose = app.buttons["New session"]
-        XCTAssertTrue(compose.waitForExistence(timeout: 12))
+        XCTAssertTrue(compose.waitForExistence(timeout: 12), "New session was missing on first launch.")
         compose.tap()
         return (app, id)
     }
@@ -114,17 +114,17 @@ final class PromptShareTests: XCTestCase {
         let add = app.buttons["vapor.share.add"]
         let prompt = app.textViews["vapor.compose.prompt"]
         let text = "A note from the share sheet."
-        XCTAssertTrue(share.waitForExistence(timeout: 5))
+        XCTAssertTrue(share.waitForExistence(timeout: 5), "The text share action was missing on the empty draft.")
         share.tap()
         chooseVapor(in: app)
         finishShare(app.buttons["vapor.share.cancel"], in: app)
         app.terminate()
         app.launch()
         let compose = app.buttons["New session"]
-        XCTAssertTrue(compose.waitForExistence(timeout: 12))
-        XCTAssertFalse(review.exists)
+        XCTAssertTrue(compose.waitForExistence(timeout: 12), "New session was missing after cancelling the share and reopening Vapor.")
+        XCTAssertFalse(review.exists, "A cancelled share offered a review after relaunch.")
         compose.tap()
-        XCTAssertTrue(share.waitForExistence(timeout: 5))
+        XCTAssertTrue(share.waitForExistence(timeout: 5), "The text share action was missing after cancellation.")
         XCTAssertFalse(add.exists, "Cancel must leave the draft without a shared item to add.")
         share.tap()
         let save = chooseVapor(in: app)
@@ -133,12 +133,12 @@ final class PromptShareTests: XCTestCase {
         app.launch()
         XCTAssertTrue(review.waitForExistence(timeout: 8), "Saved selection missing. \(app.debugDescription)")
         review.tap()
-        XCTAssertTrue(add.waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts[text].exists)
-        XCTAssertTrue(prompt.waitForExistence(timeout: 8))
+        XCTAssertTrue(add.waitForExistence(timeout: 8), "Opening the saved note did not offer Add.")
+        XCTAssertTrue(app.staticTexts[text].exists, "Review did not show the saved note.")
+        XCTAssertTrue(prompt.waitForExistence(timeout: 8), "The prompt was missing while reviewing the note.")
         XCTAssertEqual(prompt.value as? String ?? "", "")
         add.tap()
-        XCTAssertTrue(add.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(add.waitForNonExistence(timeout: 8), "Add was present after adding the note to the draft.")
         XCTAssertEqual(prompt.value as? String, text)
     }
 }

@@ -291,6 +291,8 @@ public enum TaskPresentation {
         return nil
     }
 
+    package static let idleStatus = "Waiting for your next message"
+
     /// What the task last reported, cleaned up for one line. `nil` when it adds nothing.
     public static func statusText(_ task: TaskRecord) -> String? {
         if let attention = task.attention, task.needsYou {
@@ -307,7 +309,7 @@ public enum TaskPresentation {
         case .working, .waiting:
             return headline.isEmpty ? nil : headline
         case .idle:
-            return headline.isEmpty || headline == "Ready" ? "Waiting for your next message" : headline
+            return headline.isEmpty || headline == "Ready" ? idleStatus : headline
         case .failed:
             return headline.isEmpty ? "Failed" : headline
         case .exited:

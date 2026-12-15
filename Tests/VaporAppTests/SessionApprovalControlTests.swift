@@ -20,10 +20,11 @@ final class SessionApprovalControlTests: XCTestCase {
     private var mount: SessionApprovalMount { .init(subject: subject, pid: 1024) }
 
     private func session(host: String = "desk", id: String = "task-3", wrapper: String = "wrapper-1",
-                         state: TaskState = .idle, headline: String = "", attention: TaskAttention? = nil) -> TaskRecord {
+                         state: TaskState = .idle, headline: String = "", attention: TaskAttention? = nil,
+                         rex: String = "", origin: TaskOrigin? = nil) -> TaskRecord {
         TaskRecord(id: id, prompt: "", title: "", provider: .codex, cwd: "/fixture",
-                   project: "fixture", rexSession: "", sessionId: wrapper, pid: 1024,
-                   state: state, headline: headline, createdAtSecs: 17, updatedAtSecs: 18, hostId: host, attention: attention)
+                   project: "fixture", rexSession: rex, sessionId: wrapper, pid: 1024,
+                   state: state, headline: headline, createdAtSecs: 17, updatedAtSecs: 18, hostId: host, attention: attention, origin: origin)
     }
 
     private func response(revision: Int, enabled: Bool, applied: Bool, session: String = "wrapper-1",
@@ -725,6 +726,43 @@ final class SessionApprovalControlTests: XCTestCase {
         XCTAssertEqual(editor.items.first?.phase, .cancelled)
         XCTAssertEqual(cancelled, sent)
         XCTAssertNil(store.lastDispatch)
+    }
+
+    // spec[verify naming.compat.features]
+    func testPendingHostUpdateExplainsMissingRepliesOnlyForThisLocalSession() throws {
+        let detail = try approvalDetail(), store = detail.store
+        store.state.tasks = [detail.task]
+        store.state.hosts = [host()]
+        store.sessionsLoaded = true
+        XCTAssertNil(detail.replyGuidance)
+        let pending = DaemonFeatures(version: "old", features: [SessionApprovalMount.feature],
+                                     updatePending: .init(version: "next"), liveSessions: 1, host: "desk")
+        store.daemonFeatures = pending
+        XCTAssertNil(detail.inputMount)
+        XCTAssertTrue(try XCTUnwrap(detail.replyGuidance).contains("update"))
+        for (row, destination) in [(session(rex: "work"), "Rex"), (session(origin: .terminal), "terminal")] {
+            store.state.tasks = [row]
+            let panel = SessionDetailView(task: row, store: store, model: detail.model)
+            XCTAssertTrue(try XCTUnwrap(panel.replyGuidance).contains(destination))
+        }
+        store.state.tasks = [detail.task]
+        detail.model.select("another")
+        XCTAssertNil(detail.replyGuidance)
+        detail.model.select(detail.task.hostIdentity)
+        store.state.tasks = [session(wrapper: "replacement")]
+        XCTAssertNil(detail.replyGuidance)
+        store.state.tasks = [detail.task]
+        store.state.hosts = [host(online: false)]
+        XCTAssertNil(detail.replyGuidance)
+        store.state.hosts = [host()]
+        let pass = session(wrapper: "mission-" + String(repeating: "f", count: 32))
+        store.state.tasks = [pass]
+        XCTAssertNil(SessionDetailView(task: pass, store: store, model: detail.model).replyGuidance)
+        store.state.tasks = [detail.task]
+        store.daemonFeatures = .init(version: "old", features: [SessionApprovalMount.feature, SessionInput.feature],
+                                     updatePending: pending.updatePending, host: "desk")
+        XCTAssertNil(detail.replyGuidance)
+        XCTAssertNotNil(detail.inputMount)
     }
 
     // spec[verify naming.compat.features]

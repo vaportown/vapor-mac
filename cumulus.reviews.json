@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "On d699b457 with the two session tests in the access and CI runs, vlint 0.9.3 map and map --summary listed 30 journeys and eight commands. Traced VLINT_WALK_DIR through the runners. All 127 Home paths matched the render, including the compact composer. Matched iOS, native test, and menu paths to their writers. The added selectors name two compiled SessionRowActionTests and add no image paths. A missing action and version 2 failed. An extra step and a note passed.",
-    "fingerprint": "f8691fc9d0f73779deec4f7ea2c4ee93742852b573120f11e276c4a2dd76e616"
+    "evidence": "On a1006a0b with separate Home windows and a final control lookup, vlint 0.9.3 map and map --summary listed 30 journeys and eight commands. Traced VLINT_WALK_DIR through all eight runners. Matched the four compact images, 27 iOS preview paths, and ordered share, writing, and access lists of 3, 8, and 11 images. All 127 Home paths matched the prior capture set. vlint rejected version 2 and a missing action. It accepted a note and an extra step. All 467 Cumulus cases passed.",
+    "fingerprint": "0254e950e8d34649d62ba05126a93d510f7881b8e01a6dee8fa8c6e2dbe07de5"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -134,8 +134,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "On bf317dae with the simulator wait changes, compared extension, review, and restored captures in PromptShareTests with replay-ios-share.py and vlint.journeys.json. The iPhone composer places IOSSharedPromptReview above the editor. Add to draft calls PromptShareTransfer.append, which claims the item for this pairing and writes before finishing. All 32 Mac inbox and draft tests passed, including interrupted transfer, failed write then retry, and pairing changes. The system picker replay runs separately on iPhone CI.",
-    "fingerprint": "ebba7374fdcf1994fdb952b270d15753034a32eb551bfab3ae269a0c65d4e078"
+    "evidence": "Compared PromptShareTests at 80f870e6 with the named Share assertions. Only failure messages changed. Run 49499577878 used the same Share sources. Its extension, review and restored images show Save to Vapor, Add to draft above the original text, and one appended URL after relaunch, in the order replay-ios-share.py and vlint.journeys.json specify. The iPhone composer puts sharedContent above the editor. PromptShareTransfer claims, appends and finishes the item for that draft. All 33 CurrentPromptDraftTests and both PromptShareInboxTests passed on Mac, including interrupted writes, a failed save and a different pairing. The separate text cancellation test failed without identifying the step in run 49507869142.",
+    "fingerprint": "60a0df024a38d8ccb7bdb8decf08278efa81f36db283acfd72c488502ed2823e"
   },
   "shortcut.notation": {
     "assessment": "supported",

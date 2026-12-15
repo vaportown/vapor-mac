@@ -478,7 +478,18 @@ final class SessionInputs {
 extension PoolStore {
     // spec[impl naming.compat.features]
     func inputMount(_ task: TaskRecord, listed: Bool = false) -> SessionApprovalMount? {
-        guard supportsSessionInput, task.createdAtSecs <= Int64.max else { return nil }
+        guard supportsSessionInput else { return nil }
+        return inputTarget(task, listed: listed)
+    }
+
+    func waitingForReplyUpdate(_ task: TaskRecord) -> Bool {
+        task.acceptsSessionInput && !state.subscriptionRequired && daemonFeatures?.updatePending != nil
+            && daemonFeatures?.features.contains(SessionInput.feature) == false
+            && inputTarget(task, listed: false) != nil
+    }
+
+    private func inputTarget(_ task: TaskRecord, listed: Bool) -> SessionApprovalMount? {
+        guard task.createdAtSecs <= Int64.max else { return nil }
         // Mission passes use a private mailbox instead of the session input channel.
         for id in [task.id, task.sessionId ?? ""] where id.hasPrefix("mission-") {
             if SessionInput.isID(String(id.dropFirst("mission-".count))) { return nil }

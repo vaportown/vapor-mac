@@ -67,6 +67,16 @@ final class SessionSummaryCache {
         let filtering: Bool
         let revisions: [String: Revision]
 
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            guard lhs.visible == rhs.visible, lhs.filtering == rhs.filtering, lhs.revisions == rhs.revisions else { return false }
+            if lhs.requests == rhs.requests { return true }
+            // One host, one selection per task. A live headline can reorder the
+            // menu across batch boundaries without changing any reader binding.
+            guard lhs.requests.first?.hostID == rhs.requests.first?.hostID else { return false }
+            let bindings = Dictionary(uniqueKeysWithValues: lhs.requests.flatMap(\.tasks).map { ($0.taskID, $0) })
+            return rhs.requests.allSatisfy { $0.tasks.allSatisfy { bindings[$0.taskID] == $0 } }
+        }
+
         struct Revision: Equatable {
             let state: TaskState
             let updated: UInt64
