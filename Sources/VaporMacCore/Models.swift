@@ -1051,11 +1051,20 @@ extension TaskOrigin: Codable {
 /// different bytes, and either part of a row key may contain a colon.
 /// spec[impl sync.compat.released-apps+2]
 public enum SessionIdentity {
+    /// A live update checks the prompts and titles of the visible rows. Most
+    /// share storage with the previous frame. Compare other spellings byte for byte.
     public static func same(_ lhs: String?, _ rhs: String?) -> Bool {
         switch (lhs, rhs) {
-        case let (a?, b?): a.utf8.elementsEqual(b.utf8)
-        case (nil, nil): true
-        default: false
+        case (var a?, var b?):
+            return a.withUTF8 { left in
+                b.withUTF8 { right in
+                    guard left.count == right.count else { return false }
+                    guard let x = left.baseAddress, let y = right.baseAddress else { return left.isEmpty }
+                    return x == y || memcmp(x, y, left.count) == 0
+                }
+            }
+        case (nil, nil): return true
+        default: return false
         }
     }
 

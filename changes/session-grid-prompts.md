@@ -1,0 +1,1 @@
+- Scrolling the Mac grid during live updates takes less work when sessions have long prompts.

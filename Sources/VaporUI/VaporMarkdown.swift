@@ -4,6 +4,7 @@
 import Combine
 import SwiftUI
 import VaporCoreBindings
+import VaporMacCore
 
 /// Swift strings can compare equal with different byte offsets. Use the
 /// same equality for SwiftUI input changes and the reader's cached body.
@@ -11,15 +12,7 @@ struct MarkdownSource: Equatable {
     let text: String
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        var left = lhs.text
-        var right = rhs.text
-        return left.withUTF8 { a in
-            right.withUTF8 { b in
-                guard a.count == b.count else { return false }
-                guard let x = a.baseAddress, let y = b.baseAddress else { return a.isEmpty }
-                return x == y || memcmp(x, y, a.count) == 0
-            }
-        }
+        SessionIdentity.same(lhs.text, rhs.text)
     }
 }
 

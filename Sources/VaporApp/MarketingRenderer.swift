@@ -38,8 +38,8 @@ enum MarketingRenderer {
             ("dispatch.png", {
                 let store = makeStore(
                     nowSecs: now,
-                    accounts: Array(pool(nowSecs: now).prefix(3)),
-                    tasks: menuTasks,
+                    accounts: Array(pool(nowSecs: now).prefix(2)),
+                    tasks: Array(menuTasks.dropFirst()),
                     dispatchPrompt: "add retries to the webhook sender"
                 )
                 return AnyView(SnapshotRenderer.makeRoot(store: store))
@@ -49,12 +49,12 @@ enum MarketingRenderer {
                 let store = makeStore(nowSecs: now, accounts: pool(nowSecs: now), tasks: [])
                 return AnyView(SnapshotRenderer.makeRoot(store: store))
             }),
-            // What each agent is doing, and which one is waiting on you.
+            // A command needs a decision in the terminal. Show its login and usage.
             ("tasks.png", {
                 let store = makeStore(
                     nowSecs: now,
-                    accounts: [pool(nowSecs: now)[1]],
-                    tasks: menuTasks,
+                    accounts: [pool(nowSecs: now)[2]],
+                    tasks: Array(menuTasks.prefix(1)),
                     browserTabs: []
                 )
                 return AnyView(SnapshotRenderer.makeRoot(store: store))
