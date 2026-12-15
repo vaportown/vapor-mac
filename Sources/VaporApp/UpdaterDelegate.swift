@@ -18,6 +18,7 @@ final class UpdaterDelegate: NSObject, SPUUpdaterDelegate, SPUStandardUserDriver
     /// Holds an update's relaunch while a recording is open.
     private let gate: UpdateRecordingGate
     var onInstall: (() -> Void)?
+    var onWillRelaunch: (() -> Void)?
 
     init(store: PoolStore, gate: UpdateRecordingGate) {
         self.store = store
@@ -29,6 +30,10 @@ final class UpdaterDelegate: NSObject, SPUUpdaterDelegate, SPUStandardUserDriver
         // Holds the relaunch while a recording is open.
         nonisolated(unsafe) let relaunch = installHandler
         return MainActor.assumeIsolated { gate.shouldPostpone(relaunch: relaunch) }
+    }
+
+    nonisolated func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
+        MainActor.assumeIsolated { onWillRelaunch?() }
     }
 
     // MARK: - Channels
