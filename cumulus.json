@@ -117,10 +117,16 @@
       "review": "Run the guide commands with the CI release and a trusted clone containing the locked commit. Compare the displayed rule with that commit. In a disposable copy, change the index and its local digest together. Both checks must reject it. Restore the files and compare the rule probe with a date edit."
     },
     "review.scope": {
-      "statement": "The first Mac review command includes edits to tracked passages. CI requires evidence for every claim.",
+      "statement": "The Mac review commands include edits to tracked passages. CI requires evidence for every claim. Pull requests compare coverage with the base and fail on lost coverage and excluded documents. Candidates for unmarked edits are advisory.",
       "sources": [
         {"path": "AGENTS.md", "line": "cumulus affected --since origin/main --selectors --json"},
-        {"path": ".github/workflows/ci.yml", "range": {"start": "- name: Install Cumulus", "end": "cumulus check --require-reviews --summary"}, "url": "https://github.com/vaportown/cumulus/releases"}
+        {"path": ".github/workflows/ci.yml", "range": {"start": "- name: Install Cumulus", "end": "cumulus check --require-reviews --summary"}, "url": "https://github.com/vaportown/cumulus/releases"},
+        {"path": ".github/workflows/ci.yml", "range": {"start": "on:", "end": "concurrency:"}},
+        {"path": ".github/workflows/ci.yml", "range": {"start": "detect-mac-changes:", "end": "- name: Check names and citations against the pinned spec"}},
+        {"path": ".github/workflows/ci.yml", "line": "fetch-depth: 0"},
+        {"path": ".github/workflows/ci.yml", "range": {"start": "cumulus check --require-reviews --summary", "end": "- name: Check changed paths"}},
+        {"path": ".github/workflows/ci.yml", "line": "run: cumulus coverage --since \"$BASE\" --fail-on-loss --fail-on-exclusion --candidates"},
+        {"path": ".github/workflows/ci.yml", "range": {"start": "required:", "end": "case \"$RUN_MAC/$MAC\" in"}}
       ],
       "targets": [
         {"path": "AGENTS.md", "quote": "Use [Cumulus]", "context": "line"},
@@ -129,7 +135,7 @@
         {"path": "AGENTS.md", "quote": "CI requires evidence for every claim."}
       ],
       "maxAgeDays": 365,
-      "review": "Use the minimum Cumulus release and compare it with the CI pin. In a disposable checkout, edit each command and the minimum version separately. Expect only review.scope to reopen. Write the proposed review map to a temporary file and confirm the input stays intact. Qualify the README shortcut sentence without changing its quote. Expect dispatch.diagram in the full report and the check. Compare with --changes-only. Try a nearby heading edit and a change to ShortcutBinding.default separately."
+      "review": "Use the minimum Cumulus release and compare it with the CI pin. In a disposable checkout, edit each command and the minimum version separately. Expect only review.scope to reopen. Write the proposed review map to a temporary file and confirm the input stays intact. Qualify the README shortcut sentence without changing its quote. Expect dispatch.diagram in the full report and the check. Compare with --changes-only. Try a nearby heading edit and a change to ShortcutBinding.default separately. Try a split paragraph, an excluded document, an exact move, a missing base, an unmarked term in both directions, and an unrelated heading. Check the Required result after a failed or skipped detection job."
     },
     "mac.minimum": {
       "statement": "The Mac app requires macOS 14 or later.",
@@ -151,7 +157,8 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/session-grid/start", "quote": "macOS "},
         {"path": "vlint.journeys.json", "pointer": "/journeys/dispatch-failure-recovery/start", "quote": "macOS "},
         {"path": "vlint.journeys.json", "pointer": "/journeys/menu-bar-opens-app/start", "quote": "macOS "},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/missions/start", "quote": "macOS "}
+        {"path": "vlint.journeys.json", "pointer": "/journeys/missions/start", "quote": "macOS "},
+        {"path": "README.md", "quote": "**From Terminal on macOS", "context": "line"}
       ]
     },
     "browser.shortcut": {
@@ -364,14 +371,18 @@
         {"path": "Sources/VaporApp/MainWindow/MainWindowModel.swift", "range": {"start": "enum MainSettingsSection: String, CaseIterable, Identifiable {", "end": "case .general: return \"General\""}},
         {"path": "Sources/VaporApp/MainWindow/MainWindowView.swift", "line": "Text(\"Vapor \\(VaporMacVersion.current) (\\(VaporMacVersion.buildNumber))\")"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/main-window-sessions/steps/11/image", "equals": "35-main-settings-accounts.png"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/main-window-sessions/steps/11/action"}
+        {"path": "vlint.journeys.json", "pointer": "/journeys/main-window-sessions/steps/11/action"},
+        {"path": "Sources/VaporApp/AccountsSection.swift", "line": "id: \"signin-reset.\\(account.id)\", title: \"Sign in to claude.ai…\", glyph: .key, action: { perform(.signIn) }"},
+        {"path": "Sources/VaporApp/AccountsSection.swift", "line": "id: held ? \"unhold.\\(account.id)\" : \"hold.\\(account.id)\", title: held ? \"Resume routing\" : \"Pause routing\","},
+        {"path": "Sources/VaporApp/AccountsSection.swift", "line": "id: \"remove.\\(account.id)\", title: \"Remove harness\","}
       ],
       "targets": [
         {"path": "README.md", "quote": "<strong>Claim resets and hold harnesses.</strong>", "context": "line"},
         {"path": "README.md", "quote": "- **[Reset claiming]", "context": "line"},
         {"path": "AGENTS.md", "quote": "Verify **Check for reset**", "context": "line"},
         {"path": "AGENTS.md", "quote": "The Harnesses Settings checkpoint", "context": "line"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/main-window-sessions/steps/11/expect", "quote": "Harnesses shows"}
+        {"path": "vlint.journeys.json", "pointer": "/journeys/main-window-sessions/steps/11/expect", "quote": "Harnesses shows"},
+        {"path": "README.md", "quote": "<td><img alt=\"A harness menu", "context": "line"}
       ],
       "terms": ["Check for reset", "Claim reset", "Reset claimed", "98% weekly usage"],
       "maxAgeDays": 180,
@@ -401,7 +412,7 @@
       "review": "Compare the sign-in reason and the two notice actions in PoolStore with the offscreen fixture. Confirm both use the shared message. Inspect the warning in the recovery replay without connecting to a host, signing in, or retrying a claim."
     },
     "session.archive": {
-      "statement": "Archive offers Stop for a working session. The Mac records the archive after its host confirms closure. Unarchive returns the entry to the grid on this Mac.",
+      "statement": "Archive offers Stop for a working session. The Mac records the archive after its host confirms closure. Unarchive returns the entry to the grid on this Mac. Archived sessions appear newest first. Each page adds up to 24 sessions. The archive menu offers only Unarchive.",
       "sources": [
         {"path": "Sources/VaporMacCore/KeyChord.swift", "line": "public static let showArchived = KeyChord([.command, .shift], \"A\")"},
         {"path": "Sources/VaporMacCore/KeyChord.swift", "line": "public static let archive = KeyChord(.command, \"⌫\", spoken: \"Delete\")"},
@@ -414,21 +425,34 @@
         {"path": "Sources/VaporApp/SessionArchive.swift"},
         {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "guard allowConnections else { return nil }", "end": "return outcome"}},
         {"path": "Tests/VaporAppTests/SessionGridAppTests.swift", "range": {"start": "func testArchiveLeavesAWorkingSessionVisibleAndOffersStop() throws {", "end": "private func controlStore() -> PoolStore {"}},
-        {"path": "Tests/VaporAppTests/SessionGridAppTests.swift", "range": {"start": "func testOnlyTheOwningHostsConfirmedCloseRecordsTheArchive() async throws {", "end": "XCTAssertFalse(s.marks.isArchived(missing))"}}
+        {"path": "Tests/VaporAppTests/SessionGridAppTests.swift", "range": {"start": "func testOnlyTheOwningHostsConfirmedCloseRecordsTheArchive() async throws {", "end": "XCTAssertFalse(s.marks.isArchived(missing))"}},
+        {"path": "Sources/VaporMacCore/SessionGrid.swift", "line": "public static let recentPage = 24"},
+        {"path": "Sources/VaporMacCore/SessionGrid.swift", "range": {"start": "let shown = (open + ended).filter { lookup.mark(for: $0)?.archivedAtMs != nil }", "end": "return a != b ? a > b : $0.hostIdentity < $1.hostIdentity"}},
+        {"path": "Sources/VaporApp/MainWindow/MainWindowModel.swift", "line": "var archiveShown = SessionGrid.recentPage"},
+        {"path": "Sources/VaporApp/MainWindow/SessionGridView.swift", "range": {"start": "} else if model.showsArchive {", "end": "missionSection(missions)"}},
+        {"path": "Sources/VaporApp/MainWindow/SessionGridView.swift", "line": "Button(\"Show more\") { model.archiveShown += SessionGrid.recentPage }"},
+        {"path": "Sources/VaporApp/MainWindow/MainSidebarView.swift", "range": {"start": "if model.showsArchive {", "end": ".accessibilityIdentifier(\"vapor.grid.archive.back\")"}},
+        {"path": "Sources/VaporApp/SnapshotRenderer+Grid.swift", "range": {"start": "(\"76-grid-archive.png\", wide, {", "end": "(\"78-grid-compact-cells.png\", wide, {"}},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/session-grid/steps/6/image", "equals": "76-grid-archive.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/session-grid/steps/6/action"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/session-grid/steps/7/image", "equals": "77-grid-archive-menu.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/session-grid/steps/7/action"}
       ],
       "dependsOn": ["host.release"],
       "targets": [
         {"path": "README.md", "quote": "Archiving can close a session", "context": "line"},
         {"path": "README.md", "quote": "If the session is starting or working", "context": "line"},
         {"path": "README.md", "quote": "If the host asks you to resolve", "context": "line"},
-        {"path": "README.md", "quote": "Choose **Unarchive**", "context": "line"}
+        {"path": "README.md", "quote": "Choose **Unarchive**", "context": "line"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/session-grid/steps/6/expect", "quote": "The grid lists archived sessions"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/session-grid/steps/7/expect", "quote": "Unarchive"}
       ],
       "terms": ["Unarchive", "Stop this session", "archived sessions"],
       "maxAgeDays": 180,
-      "review": "Run the working, host confirmation, and menu cases in SessionGridAppTests. Check the shortcuts with selection and typing. Follow Stop and Archive through the selected host, including a connection change, an older host, and a pane that is already closed. Check the pinned daemon’s state/archive.rs for pane closure. Unarchive should change the grid without launching a process."
+      "review": "Run the working, host confirmation, and menu cases in SessionGridAppTests. Check the shortcuts with selection and typing. Follow Stop and Archive through the selected host, including a connection change, an older host, and a pane that is already closed. Check the pinned daemon’s state/archive.rs for pane closure. Unarchive should change the grid without launching a process. Check the timestamp sort, initial count, and Show more operation separately from the two sessions in the replay. Compare the archive and its menu with the captured results."
     },
     "session.prompts": {
-      "statement": "The session filter searches earlier prompts. Recent prompts can reopen an unsent draft or a copy of the last prompt for editing. Sending needs a separate action.",
+      "statement": "The session filter searches earlier prompts. Recent prompts can reopen an unsent draft or a copy of the last prompt for editing. Sending needs a separate action. The compact composer keeps the history control. The history view shows prompt excerpts, projects, dates, and filters.",
       "sources": [
         {"path": "Sources/VaporMacCore/KeyChord.swift", "range": {"start": "public static let newSession = KeyChord(.command, \"N\")", "end": "public static let filter = KeyChord(.command, \"K\")"}},
         {"path": "Sources/VaporMacCore/KeyChord.swift", "line": "public static let pin = KeyChord(.command, \"P\")"},
@@ -441,7 +465,18 @@
         {"path": "Sources/VaporUI/VaporDraftHistory.swift", "range": {"start": "Text(sent ? \"Last sent\" : \"Unsent draft\")", "end": ".disabled(!canEdit() || draft.hasMarkedText || draft.hasUnfinishedSpeech)"}},
         {"path": "Sources/VaporMacCore/CurrentPromptDraft.swift", "range": {"start": "public func previous(_ kind: Previous) -> Preview? {", "end": "case .submitted: restoreSubmittedDraft()"}},
         {"path": "Sources/VaporMacCore/CurrentPromptDraft.swift", "range": {"start": "public func restoreSubmittedDraft() {", "end": "replaceDocument(submitted)"}},
-        {"path": "Sources/VaporMacCore/CurrentPromptDraft.swift", "range": {"start": "public func recoverClearedDraft() {", "end": "entries.body = cleared"}}
+        {"path": "Sources/VaporMacCore/CurrentPromptDraft.swift", "range": {"start": "public func recoverClearedDraft() {", "end": "entries.body = cleared"}},
+        {"path": "Sources/VaporUI/VaporComposerHistory.swift", "range": {"start": "let availableProjects = local ? (device?.projects ?? []) : projects", "end": "Text(row.excerpt).font(VaporFont.regular(13)).foregroundStyle(VaporTheme.ink)"}},
+        {"path": "Sources/VaporMacCore/ComposerHistory.swift", "range": {"start": "public mutating func setDays(from first: Date, through last: Date, calendar: Calendar = .current) {", "end": "static func oneEdit(_ lhs: String, _ rhs: String) -> Bool {"}},
+        {"path": "Sources/VaporApp/SnapshotRenderer.swift", "range": {"start": "(\"composer-prompt-history.png\", NSSize(width: 410, height: 470), {", "end": "(\"49-session-history-retry.png\", MainWindowMetrics.compactPreviewSize, {"}},
+        {"path": "Sources/VaporApp/SnapshotRenderer+Grid.swift", "range": {"start": "(\"79-grid-narrow-composer.png\", CGSize(width: 264, height: 148), {", "end": "(\"83-grid-marks-set-aside.png\", size, {"}},
+        {"path": "Sources/VaporApp/DispatchBar.swift", "range": {"start": "func controlRow(speech: SpeechControl) -> some View {", "end": "private var destination: some View {"}},
+        {"path": "Sources/VaporApp/DispatchBar.swift", "range": {"start": "private func speechControl(_ speech: SpeechControl) -> some View {", "end": ".accessibilityIdentifier(\"vapor.dispatch.send\")"}},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/compose-prompt-history/steps/0/image", "equals": "composer-prompt-history.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/compose-prompt-history/steps/0/action"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/session-grid/steps/12/image", "equals": "79-grid-narrow-composer.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/session-grid/steps/12/action"},
+        {"path": "Tests/VaporAppTests/ModelPickerTests.swift", "range": {"start": "XCTAssertTrue(store.currentDraft.canRestoreSubmitted)", "end": "try await checkpoint(\"menu-model-refused\", in: menu)"}}
       ],
       "targets": [
         {"path": "README.md", "quote": "To find yesterday’s session", "context": "line"},
@@ -449,11 +484,14 @@
         {"path": "README.md", "quote": "Under **Unsent draft**", "context": "line"},
         {"path": "README.md", "quote": "Under **Last sent**", "context": "line"},
         {"path": "README.md", "quote": "Review the project, attachments", "context": "line"},
-        {"path": "README.md", "quote": "`⌘P` pins a session", "context": "line"}
+        {"path": "README.md", "quote": "`⌘P` pins a session", "context": "line"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/compose-prompt-history/steps/0/expect", "quote": "Available prompts show"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/session-grid/steps/12/expect", "quote": "Antigravity fits"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/send-from-menu/steps/0/expect", "quote": "Recent prompts"}
       ],
       "terms": ["Recent prompts", "Use a copy", "Use draft", "Unsent draft"],
       "maxAgeDays": 180,
-      "review": "Trace the keys, filter fields, and preview buttons. Check that a preview opens for editing and leaves the agent alone. Run CurrentPromptDraftTests with unfinished text, a changed filter, and a missing destination. Check the grid’s order, archive marks, and recent page size."
+      "review": "Trace the keys, filter fields, and preview buttons. Check that a preview opens for editing and leaves the agent alone. Run CurrentPromptDraftTests with unfinished text, a changed filter, and a missing destination. Check the grid’s order, archive marks, and recent page size. Compare both offscreen captures with the controls and filters and run the local composer history tests."
     },
     "dispatch.diagram": {
       "statement": "The Mac diagram shows the default menu shortcut, the shortcut to open the window, and how to send a prompt to Rex. A terminal session can run without Rex.",
@@ -487,7 +525,14 @@
         {"path": "Sources/VaporMacCore/RexDistribution.swift", "range": {"start": "public enum SetupStep: String, CaseIterable, Sendable {", "end": "case harness"}},
         {"path": "Sources/VaporMacCore/RexDistribution.swift", "line": "public var next: SetupStep? { SetupStep.allCases.first { !isDone($0) } }"},
         {"path": "Tests/VaporMacCoreTests/RexDistributionTests.swift", "range": {"start": "func testChecklistOffersTheNextStepAndGatesDispatchOnRex() {", "end": "XCTAssertEqual(SetupChecklist(serviceReady: false, rexInstalled: true, harnessCount: 1).next, .service)"}},
-        {"path": "Sources/VaporApp/OnboardingWindow.swift", "range": {"start": "card(done: checklist.isDone(.harness), title: checklist.harnesses.title,", "end": "Button(store.accountSyncOperation == nil ? \"Find on this Mac\" : \"Looking…\") {"}}
+        {"path": "Sources/VaporApp/OnboardingWindow.swift", "range": {"start": "card(done: checklist.isDone(.harness), title: checklist.harnesses.title,", "end": "Button(store.accountSyncOperation == nil ? \"Find on this Mac\" : \"Looking…\") {"}},
+        {"path": "Sources/VaporApp/SetupSection.swift", "range": {"start": "Button(store.rexInstallPhase.label) { store.installRex() }", "end": ".accessibilityIdentifier(\"vapor.setup.installRex\")"}},
+        {"path": "Sources/VaporApp/OnboardingWindow.swift", "range": {"start": "card(done: checklist.rexInstalled, title: rexTitle(installed: checklist.rexInstalled),", "end": "Button(\"Download Page\") { store.openRexDownloadPage() }"}},
+        {"path": "Sources/VaporApp/PoolStore+Setup.swift", "range": {"start": "func installRex() {", "end": "let url = try await RexInstaller.install { phase in"}},
+        {"path": "Sources/VaporApp/RexInstaller.swift", "line": "case .idle: return \"Install Rex\""},
+        {"path": "Sources/VaporApp/RexInstaller.swift", "line": "try RexAppcast.verify(try Data(contentsOf: dmg, options: .mappedIfSafe), release: release)"},
+        {"path": "Sources/VaporApp/RexInstaller.swift", "range": {"start": "static func checkSignature(of app: URL) throws {", "end": "guard SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess else {"}},
+        {"path": "Sources/VaporMacCore/RexDistribution.swift", "range": {"start": "public static func verify(_ archive: Data, release: RexRelease,", "end": "else { throw RexInstallError.badSignature }"}}
       ],
       "dependsOn": ["host.release"],
       "targets": [
@@ -637,6 +682,171 @@
       "terms": ["vapor mission pool", "vapor mission share", "0.7.2 or later"],
       "maxAgeDays": 90,
       "review": "Check the Mac fallback and compare supportsCompletePoolWeights in vaportown/vaportown with the stated Cloud Relay minimum. Include stable builds, build metadata, and prereleases. Confirm the two local subcommands and share controls. Trace the Mac and iOS host update notices and check that a failed request clears the previous weights."
+    },
+    "rex.requirements": {
+      "statement": "The menu setup uses Rex. Its stable Apple silicon feed specifies macOS 15 or later for the release in the fixture. The Mac app and terminal instructions have a separate minimum.",
+      "scope": "The stable arm64 feed, the release fixture, and local setup. Check the feed again before changing the system requirements.",
+      "sources": [
+        {"path": "Sources/VaporMacCore/RexDistribution.swift", "line": "public static let appcastURL = URL(string: \"https://dl.superlogical.com/public/rex-app/stable-arm64/appcast.xml\")!", "url": "https://dl.superlogical.com/public/rex-app/stable-arm64/appcast.xml"},
+        {"path": "Sources/VaporMacCore/RexDistribution.swift", "range": {"start": "public func runs(on os: OperatingSystemVersion, isArm64: Bool) -> Bool {", "end": ">= (need.majorVersion, need.minorVersion, need.patchVersion)"}},
+        {"path": "Sources/VaporMacCore/RexDistribution.swift", "line": "case .noCompatibleRelease: return \"Rex needs a Mac with Apple silicon and macOS 15 or later.\""},
+        {"path": "Sources/VaporMacCore/RexDistribution.swift", "range": {"start": "public static func newestInstallable(_ releases: [RexRelease], os: OperatingSystemVersion,", "end": ".max { $0.build < $1.build }"}},
+        {"path": "Sources/VaporMacCore/RexDistribution.swift", "range": {"start": "case \"sparkle:minimumSystemVersion\": minimumSystemVersion = value", "end": "minimumSystemVersion: minimumSystemVersion, hardwareRequirements: hardware))"}},
+        {"path": "Tests/VaporMacCoreTests/Fixtures/rex-stable-appcast.xml", "url": "https://dl.superlogical.com/public/rex-app/stable-arm64/appcast.xml"},
+        {"path": "Tests/VaporMacCoreTests/RexDistributionTests.swift", "range": {"start": "func testReadsSuperlogicalsStableFeed() throws {", "end": "releases, os: OperatingSystemVersion(majorVersion: 14, minorVersion: 7, patchVersion: 0), isArm64: true))"}},
+        {"path": "Tests/VaporMacCoreTests/RexDistributionTests.swift", "range": {"start": "func testChecklistOffersTheNextStepAndGatesDispatchOnRex() {", "end": "XCTAssertEqual(SetupChecklist(serviceReady: false, rexInstalled: true, harnessCount: 1).next, .service)"}},
+        {"path": "Sources/VaporApp/RexInstaller.swift", "range": {"start": "static func install(session: URLSession = .shared,", "end": "else { throw RexInstallError.noCompatibleRelease }"}}
+      ],
+      "targets": [
+        {"path": "README.md", "quote": "**From the menu bar on macOS", "context": "line"},
+        {"path": "README.md", "quote": "(for session dispatch) | Programmable terminal", "context": "line"},
+        {"path": "README.md", "quote": "when dispatching new prompts into", "context": "line"}
+      ],
+      "terms": ["macOS 15", "Rex needs", "minimumSystemVersion"],
+      "maxAgeDays": 30,
+      "review": "Compare the version, build, minimum, and architecture in the stable feed with the test fixture. Run RexDistributionTests. Check the selection and diagnostic for macOS 14 and for Intel. Confirm that local dispatch needs Rex and the CLI works without it. Compare the two setup headings separately. Trace the operating system and processor inputs from the installer to release selection."
+    },
+    "panel.controls": {
+      "statement": "The menu bar panel keeps its own prompt controls and an Open App button. It lists Needs you, Working, and Ready above Harnesses. When the installed local service is offline the panel offers Start Daemon and Retry, and Open App stays available.",
+      "scope": "The Mac home panel and the local offline fixture. The footer shortcut depends on the recorded binding and service state.",
+      "sources": [
+        {"path": "Sources/VaporApp/PoolView.swift", "range": {"start": "var body: some View {", "end": "onCompose: { store.browsePromptHistory() })"}},
+        {"path": "Sources/VaporApp/PoolView.swift", "range": {"start": "store.dismissNotice()", "end": "bottomBar"}},
+        {"path": "Sources/VaporApp/PoolView.swift", "range": {"start": "private var bottomBar: some View {", "end": "return state.shownBinding?.chord"}},
+        {"path": "Sources/VaporApp/PoolView.swift", "range": {"start": "private var content: some View {", "end": "AccountsSection(store: store, overlayCoordinator: overlayCoordinator)"}},
+        {"path": "Sources/VaporApp/DispatchBar.swift", "range": {"start": "func controlRow(speech: SpeechControl) -> some View {", "end": "private var promptTools: some View {"}},
+        {"path": "Sources/VaporApp/DispatchBar.swift", "range": {"start": "let title = expanded ? \"Collapse prompt\" : \"Expand prompt\"", "end": ".accessibilityIdentifier(\"vapor.dispatch.send\")"}},
+        {"path": "Sources/VaporApp/DaemonRecoveryView.swift", "range": {"start": "} else if store.usesManagedHostEndpoint {", "end": "Text(\"Install vapor & vapord locally to manage your harnesses.\")"}},
+        {"path": "Sources/VaporApp/PoolStore+Presentation.swift", "range": {"start": "var connectionSubtitle: String {", "end": "return \"\\(service) offline\""}},
+        {"path": "Sources/VaporApp/SessionListMotion.swift", "range": {"start": "struct SessionListSection: Identifiable {", "end": "return visible"}},
+        {"path": "Sources/VaporMacCore/PanelShortcut.swift", "line": "public static let `default` = ShortcutBinding(keyCode: ShortcutKeys.v, modifiers: [.command, .shift], key: \"V\")"},
+        {"path": "Sources/VaporMacCore/KeyChord.swift", "line": "public static let openApp = KeyChord(.command, \"O\")"},
+        {"path": "Sources/VaporApp/AppDelegate.swift", "range": {"start": "let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])", "end": "self.showMainWindow()"}},
+        {"path": "Sources/VaporApp/AppDelegate.swift", "range": {"start": "func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {", "end": "self?.showMainWindow()"}},
+        {"path": "Sources/VaporApp/AppDelegate.swift", "range": {"start": "if NSApp.currentEvent?.modifierFlags.contains(.option) == true {", "end": "showMainWindow(on: anchor?.screen)"}},
+        {"path": "Sources/VaporApp/SnapshotRenderer.swift", "range": {"start": "(\"01-home-accounts-first.png\", {", "end": "(\"02-home-with-active-sessions.png\", {"}},
+        {"path": "Sources/VaporApp/SnapshotRenderer.swift", "range": {"start": "(\"07-home-offline.png\", {", "end": "(\"08-cloud-host-control.png\", {"}},
+        {"path": "Sources/VaporApp/SnapshotRenderer.swift", "range": {"start": "(\"17-home-needs-you.png\", {", "end": "(\"21-composer-attachments.png\", {"}},
+        {"path": "Sources/VaporApp/SnapshotRenderer.swift", "range": {"start": "(\"30-main-needs-you.png\", size, {", "end": "(\"30a-main-needs-you-open.png\", size, {"}},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/home-harnesses-and-sessions/steps/0/image", "equals": "01-home-accounts-first.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/home-harnesses-and-sessions/steps/0/action"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/home-harnesses-and-sessions/steps/4/image", "equals": "17-home-needs-you.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/home-harnesses-and-sessions/steps/4/action"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/browser-open-and-recovery/steps/5/image", "equals": "07-home-offline.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/browser-open-and-recovery/steps/5/action"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/main-window-sessions/steps/0/image", "equals": "30-main-needs-you.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/main-window-sessions/steps/0/action"}
+      ],
+      "targets": [
+        {"path": "AGENTS.md", "quote": "its prompt is one box", "context": "line"},
+        {"path": "README.md", "quote": "at the foot of the menu", "context": "line"},
+        {"path": "README.md", "quote": "in the menu footer to filter", "context": "line"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/home-harnesses-and-sessions/steps/0/expect", "quote": "The prompt sits flush"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/home-harnesses-and-sessions/steps/4/expect", "quote": "Needs you is the first"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/browser-open-and-recovery/steps/5/expect", "quote": "Open App stays"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/main-window-sessions/steps/0/expect", "quote": "The prompt sits above"}
+      ],
+      "terms": ["Open App", "Start Daemon", "Keep awake", "Command-Shift-V"],
+      "maxAgeDays": 180,
+      "review": "Compare the menu, waiting, offline, and session window replays with the panel layout, shortcut, and open-window handlers. Use the offscreen Home replay. Check the offline state with the local daemon installed, and compare it with setup when the executable is missing. Check both compact and wide controls. Run PanelShortcutTests and MainWindowKeysTests."
+    },
+    "dispatch.recovery": {
+      "statement": "When a local launch has a receipt, Check launch looks up the original request on the same Mac. A matching session replaces the pending row. Sending a separate request can start another session.",
+      "scope": "The local menu, session window, and host release selected by the Mac installer. The replay uses synthetic requests.",
+      "dependsOn": ["host.release"],
+      "sources": [
+        {"path": "Sources/VaporMacCore/PendingDispatch.swift", "line": "public var mayStillStart: Bool { self == .timedOut || self == .interrupted || self == .unconfirmed }"},
+        {"path": "Sources/VaporMacCore/PendingDispatch.swift", "range": {"start": "case checkLaunch = \"Check launch\"", "end": "public var retryLabel: String { recovery.rawValue }"}},
+        {"path": "Sources/VaporMacCore/PendingDispatch.swift", "range": {"start": "public static func isValidLaunchID(_ id: String, on host: String?) -> Bool {", "end": ": \"Vapor is waiting for this Mac to confirm the launch.\""}},
+        {"path": "Sources/VaporMacCore/PendingDispatch.swift", "range": {"start": "public mutating func requeue(_ id: String, nowSecs: UInt64, knownSessions: Set<String>? = nil) -> PendingDispatch? {", "end": "pending[index].knownSessions = knownSessions"}},
+        {"path": "Sources/VaporApp/PendingDispatchActions.swift"},
+        {"path": "Sources/VaporApp/MainWindow/PendingDispatchDetailView.swift", "range": {"start": "private func recoveryButton(_ recovery: PendingDispatch.Recovery, choices: PendingDispatchActions) -> some View {", "end": "label.button(perform: perform)"}},
+        {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "private func currentAttempt(_ attempt: PendingDispatch) -> PendingDispatch? {", "end": "await send(pending, mayRestoreDraft: selectedProvider == nil)"}},
+        {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "private func send(_ pending: PendingDispatch, mayRestoreDraft: Bool) async {", "end": "if cause.mayStillStart, currentDestination {"}},
+        {"path": "Sources/VaporApp/NativeModelDispatch.swift", "range": {"start": "static func start(_ request: DispatchRequest, endpoint: DaemonEndpoint,", "end": "static func refusal(in data: Data) -> VaporClientError? {"}},
+        {"path": "Tests/VaporAppTests/ModelPickerTests.swift", "range": {"start": "func testMenuSendChecksOriginalLaunch() async throws {", "end": "try await checkpoint(\"menu-launch-found\", in: menu)"}},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/send-from-menu/run", "equals": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.ModelPickerTests/testMenuSendChecksOriginalLaunch"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/send-from-menu/steps", "each": "/image", "equals": ["menu-model-refused.png", "menu-launch-unconfirmed.png", "menu-check-launch.png", "menu-launch-found.png"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/send-from-menu/steps", "each": "/action"},
+        {"path": "Sources/VaporMacCore/PendingDispatchFile.swift"},
+        {"path": "Sources/VaporApp/PendingDispatchStore.swift"},
+        {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "if !dispatchFile.restored.isEmpty {", "end": "recorder.record(level: .info, event: \"dispatch_rows_restored\", detail: \"rows=\\(ledger.pending.count)\")"}},
+        {"path": "Sources/VaporMacCore/PendingDispatch.swift", "range": {"start": "public func isIdle(on connection: String) -> Bool {", "end": "public var unsettled: [PendingDispatch] {"}},
+        {"path": "Sources/VaporMacCore/PendingDispatch.swift", "range": {"start": "public func visible(selectedHostId: String?, connection: String? = nil) -> [PendingDispatch] {", "end": "static func sameProject(_ lhs: String?, _ rhs: String?) -> Bool {"}},
+        {"path": "Sources/VaporApp/SnapshotRenderer+Dispatch.swift", "range": {"start": "(\"86-dispatch-no-answer-panel.png\", wide, {", "end": "(\"87-dispatch-refused-panel.png\", wide, {"}},
+        {"path": "Sources/VaporApp/SnapshotRenderer+Dispatch.swift", "range": {"start": "(\"98-dispatch-check-launch.png\", wide, {", "end": "(\"99-dispatch-unknown-connection.png\", wide, {"}},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/dispatch-failure-recovery/steps/2/image", "equals": "86-dispatch-no-answer-panel.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/dispatch-failure-recovery/steps/2/action"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/dispatch-failure-recovery/steps/7/image", "equals": "98-dispatch-check-launch.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/dispatch-failure-recovery/steps/7/action"},
+        {"path": "Sources/VaporMacCore/VaporClient.swift", "range": {"start": "public func prepareDispatch(_ selection: SessionModelPreference, hostId: String?) async throws", "end": "return host"}},
+        {"path": "Sources/VaporMacCore/Models.swift", "range": {"start": "public func confirmsLaunch(on host: String?, allowMissingHost: Bool = false) -> Bool {", "end": "return !host.isEmpty && actual.utf8.elementsEqual(host.utf8)"}}
+      ],
+      "targets": [
+        {"path": "README.md", "quote": "If a launch is unconfirmed,", "context": "line"},
+        {"path": "README.md", "quote": "If you lost the launch reply,", "context": "line"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/send-from-menu/start", "quote": "On a Mac"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/send-from-menu/steps/0/expect", "quote": "The menu shows why"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/send-from-menu/steps/1/expect", "quote": "The editor clears."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/send-from-menu/steps/2/expect", "quote": "The session window shows"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/send-from-menu/steps/3/expect", "quote": "Vapor checks the original request"},
+        {"path": "README.md", "quote": "If the host supports launch receipts", "context": "line"},
+        {"path": "AGENTS.md", "quote": "Check launch reads the original receipt", "context": "line"},
+        {"path": "AGENTS.md", "quote": "Check launch reads the saved receipt", "context": "line"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/dispatch-failure-recovery/steps/2/expect", "quote": "The selected cell leaves"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/dispatch-failure-recovery/steps/7/expect", "quote": "Check launch looks up"}
+      ],
+      "terms": ["Check launch", "Send again", "unanswered launch", "lost the launch reply"],
+      "maxAgeDays": 180,
+      "review": "Run ModelPickerTests and the pending dispatch tests. Use offscreen fixtures only. Compare the four menu checkpoint labels, both draft lines, the model, host, original request ID, and number of sends. Exercise refusal, timeout, restart, a mismatched receipt, and missing host support. Check the CLI arguments and the pinned daemon’s lookup before it starts a session. Follow a queued row through restoration, a connection change, and a failed write. Compare the panels with and without a receipt. Run the sequence, file, and timeout tests. Check both advertised receipt capabilities, the local endpoint, and a reply from another host."
+    },
+    "share.draft": {
+      "statement": "Save to Vapor stages a web link. The iPhone app waits for Add to draft before it appends the link. Reopening the prompt after a relaunch keeps the original writing and one copy of the link.",
+      "scope": "The share extension and one paired draft in the dedicated simulator replay.",
+      "sources": [
+        {"path": "ios/Share/ShareViewController.swift"},
+        {"path": "Sources/VaporIOS/IOSSharedPromptReview.swift"},
+        {"path": "Sources/VaporMacCore/PromptShareTransfer.swift"},
+        {"path": "Sources/VaporMacCore/PromptShareInbox.swift"},
+        {"path": "Sources/VaporIOS/IOSPoolStore.swift", "range": {"start": "var promptShareInbox: PromptShareInbox? {", "end": "return PromptShareInbox.device"}},
+        {"path": "Sources/VaporMacCore/CurrentPromptDraft.swift", "range": {"start": "func appendSharedItem(_ text: String, capture: ReviewedCapture?, id: UUID) -> Bool {", "end": "public func recoverClearedDraft() {"}},
+        {"path": "Tests/VaporMacCoreTests/PromptShareInboxTests.swift"},
+        {"path": "ios/UITests/PromptShareTests.swift"},
+        {"path": "scripts/replay-ios-share.py", "line": "\"share\": (\"PromptShareTests\", (\"ios-share-extension\", \"ios-share-review\", \"ios-share-restored\")),"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-share-to-prompt/run", "equals": ["bash", "scripts/replay-ios.sh", "share"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-share-to-prompt/sources", "equals": ["ios/Share/ShareViewController.swift", "Sources/VaporIOS/IOSSharedPromptReview.swift", "Sources/VaporMacCore/PromptShareTransfer.swift", "ios/UITests/PromptShareTests.swift"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-share-to-prompt/steps", "each": "/image", "equals": ["ios-share-extension.png", "ios-share-review.png", "ios-share-restored.png"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-share-to-prompt/steps", "each": "/action"},
+        {"path": "Sources/VaporIOS/IOSTasksView.swift", "range": {"start": "sharedContent", "end": "editor(height: height)"}},
+        {"path": "Sources/VaporIOS/IOSTasksView.swift", "range": {"start": "if let inbox = store.promptShareInbox {", "end": "IOSSharedPromptReview(store: store, draft: store.currentDraft, inbox: inbox)"}},
+        {"path": "scripts/replay-ios-share.py", "line": "selected = list(journeys.values()) if journey == \"ci\" else [journeys[journey]]"},
+        {"path": ".github/workflows/ci.yml", "line": "run: bash scripts/replay-ios.sh ci"}
+      ],
+      "targets": [
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-share-to-prompt/start", "quote": "A fresh iPhone simulator"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-share-to-prompt/steps/0/expect", "quote": "The extension shows"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-share-to-prompt/steps/1/expect", "quote": "The link awaits"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-share-to-prompt/steps/2/expect", "quote": "The same prompt contains"}
+      ],
+      "terms": ["Save to Vapor", "Add to draft", "one copy of the link", "ios-share-to-prompt"],
+      "maxAgeDays": 180,
+      "review": "Inspect the three captures in PromptShareTests and their order in the runner and the journey map. Run the share inbox tests and the draft recovery cases on Mac. Interrupt transfer before and after the draft write, retry a failed save, and check another pairing. Leave the system share sheet replay to the dedicated iPhone simulator runner. Trace the share review from the inbox into the composer and check its position relative to the editor."
+    },
+    "shortcut.notation": {
+      "statement": "KeyChord writes Command, Control, Option, and Shift in that order before the key. A recorded shortcut uses the same order in keycaps, symbols, and speech. Repository verification rejects reversed pairs and modifier symbols in Swift code under Sources outside the catalog.",
+      "scope": "Shortcut labels and the files read by the notation check. A comment may show a symbol. The order check also reads comments.",
+      "sources": [
+        {"path": "Sources/VaporMacCore/KeyChord.swift", "range": {"start": "public var caps: [Cap] { modifiers.caps + [.key(key)] }", "end": "KeyChord(modifiers, key, spoken: ShortcutKeys.spokenName(for: keyCode, label: key))"}},
+        {"path": "Sources/VaporUI/VaporTheme.swift", "range": {"start": "public struct VaporKeycapGroup: View {", "end": "VaporKeycapGroup(keys)"}},
+        {"path": "scripts/check-shortcut-notation.py"},
+        {"path": "scripts/verify-repo.sh", "line": "python3 scripts/check-shortcut-notation.py"}
+      ],
+      "targets": [
+        {"path": "AGENTS.md", "quote": "- **One way to write a keyboard shortcut**", "context": "line"}
+      ],
+      "terms": ["KeyChord", "VaporKeycapGroup", "ShortcutBinding.chord"],
+      "review": "Compare a recorded binding with the modifier list in KeyChord, keycap order, spoken names, and tooltip. Run KeyChordTests and scripts/test-check-shortcut-notation.py. Check the files scanned and the call from scripts/verify-repo.sh.",
+      "maxAgeDays": 180
     }
   }
 }
