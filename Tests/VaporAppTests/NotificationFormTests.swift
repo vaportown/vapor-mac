@@ -12,6 +12,18 @@ import XCTest
 
 private let requestID = "ntf_fixture1"
 private struct FormFixture {
+    static func approval(generation: Int = 0, kind: String = "approval", path: String = "mailbox",
+                         action: String = "allow_once", surface: String = "mac", body: String = "Read **logs**",
+                         session: String = "existing-session", resolved: Bool = false) throws -> NotificationFormRecord {
+        var json: [String: Any] = ["id": requestID, "title": "Review build", "body": body,
+            "updated": "2026-12-11T00:00:0\(generation).000Z", "session_id": session,
+            "state": resolved ? "resolved" : "open",
+            "request": ["answer_path": path, "answer": ["kind": kind],
+                        "actions": [["id": action, "label": "Allow once", "surfaces": [surface]]]]]
+        if resolved { json["resolution"] = ["reason": "answered", "action": action] }
+        return try JSONDecoder().decode(NotificationFormRecord.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+
     static func record(id: String = requestID, generation: Int = 0, resolved: String? = nil,
                        surface: [String] = [], path: String = "mailbox", body: String? = nil) throws -> NotificationFormRecord {
         var json: [String: Any] = ["id": id, "title": "Select a **synthetic** `target`", "state": resolved == nil ? "open" : "resolved",
@@ -42,7 +54,11 @@ private actor FormFixtureHost {
         writes.append(answer.request_id)
         if loseBefore { loseBefore = false; throw URLError(.timedOut) }
         if record.state != .resolved, record.updated == answer.seen_updated {
-            record = try FormFixture.record(id: id, resolved: answer.value?.display ?? "")
+            if record.request?.answer?.kind == "approval" {
+                record = try FormFixture.approval(generation: 1, action: answer.action, resolved: true)
+            } else {
+                record = try FormFixture.record(id: id, resolved: answer.value?.display ?? "")
+            }
         }
         if loseAfter { loseAfter = false; throw URLError(.networkConnectionLost) }
         return record
@@ -126,6 +142,50 @@ final class NotificationFormTests: XCTestCase {
         hosting.frame = rect
         defer { window.contentView = nil }
         _ = try await control("Check Requests in the Vapor menu.", in: hosting)
+    }
+
+    private func sessionAccess(_ fixture: FormFixtureHost) throws -> NotificationFormAccess {
+        let item = try JSONDecoder().decode(NotificationFormList.Item.self, from: Data(
+            #"{"id":"ntf_fixture1","title":"Review build","session_id":"existing-session","updated":"2026-12-11T00:00:00.000Z"}"#.utf8))
+        let owner = NotificationFormAccess(host: "desk", mountID: "local", surface: "mac",
+            receiptKey: { _ in String(repeating: "a", count: 32) }, list: { _ in throw CocoaError(.userCancelled) },
+            show: { try await fixture.show($0) }, answer: { try await fixture.answer($0, $1) })
+        XCTAssertNil(fixture.access().sessionRequest(item, taskID: "existing-session") { true })
+        return try XCTUnwrap(owner.sessionRequest(item, taskID: "existing-session") { true })
+    }
+
+    // spec[verify notification.answer.seen-version] spec[verify needs-you.answer.once]
+    func testLocalSessionReviewsOneDeclaredApprovalAndRecoversTheAnswer() async throws {
+        let original = try FormFixture.approval()
+        let fixture = FormFixtureHost(original)
+        let access = try sessionAccess(fixture)
+        let id = original.id
+        let display = NotificationFormDisplay()
+        await display.read(id, access: access)
+        XCTAssertEqual(display.phase, .current)
+        XCTAssertEqual(display.record?.actions(for: "mac").map(\.id), ["allow_once"])
+        let input = try XCTUnwrap(NotificationFormSubmission(record: original, access: access, action: "allow_once"))
+        for changed in try [FormFixture.approval(generation: 1), FormFixture.approval(kind: "text"),
+                            FormFixture.approval(action: "allow_always"), FormFixture.approval(surface: "ios"),
+                            FormFixture.approval(path: "keys"), FormFixture.approval(session: "another"),
+                            FormFixture.approval(body: "Review a different build")] {
+            await fixture.update(changed)
+            do {
+                _ = try await access.answer(id, input)
+                XCTFail("An offer changed before the person confirmed it.")
+            } catch {}
+        }
+        let early = await fixture.writes
+        XCTAssertTrue(early.isEmpty)
+        await fixture.update(original)
+        await fixture.fail(before: false)
+        await display.submit(input, id: id, access: access)
+        XCTAssertEqual(display.phase, .unconfirmed)
+        await display.read(id, access: access)
+        XCTAssertEqual(display.record?.resolution?.action, "allow_once")
+        await display.retry(id, access: access)
+        let writes = await fixture.writes
+        XCTAssertEqual(writes, [input.request_id])
     }
 
     func testSessionQuestionNeedsTheSameTaskAndTheReviewedGeneration() async throws {
@@ -298,8 +358,8 @@ final class NotificationFormTests: XCTestCase {
         _ = try await control("notification-row-ntf_oldest", in: hosted)
     }
 
-    private func mountForm(_ fixture: FormFixtureHost, width: CGFloat) -> (NSWindow, NSView) {
-        let root = NotificationFormView(access: fixture.access(), notificationID: requestID)
+    private func mountForm(_ fixture: FormFixtureHost, width: CGFloat, access: NotificationFormAccess? = nil) -> (NSWindow, NSView) {
+        let root = NotificationFormView(access: access ?? fixture.access(), notificationID: requestID)
             .environment(\.accessibilityEnabled, true).environment(\.scenePhase, .active)
         let rect = NSRect(x: 0, y: 0, width: width, height: 570)
         let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
@@ -307,6 +367,24 @@ final class NotificationFormTests: XCTestCase {
         window.contentView = hosting
         hosting.frame = rect
         return (window, hosting)
+    }
+
+    // spec[verify notification.needs-you.declared]
+    func testSessionApprovalNeedsASecondPressAndCanBeCancelled() async throws {
+        for width: CGFloat in [284, 620] {
+            let fixture = try FormFixtureHost(FormFixture.approval())
+            let (window, hosting) = try mountForm(fixture, width: width, access: sessionAccess(fixture))
+            defer { window.contentView = nil }
+            for name in ["allow_once", "cancel", "allow_once", "confirm"] {
+                let button = try await control("notification-form-" + name, in: hosting)
+                let writes = await fixture.writes
+                XCTAssertTrue(writes.isEmpty)
+                XCTAssertTrue((button as AnyObject).accessibilityPerformPress?() == true)
+            }
+            _ = try await control("notification-form-disposition", in: hosting)
+            let writes = await fixture.writes
+            XCTAssertEqual(writes.count, 1)
+        }
     }
 
     // spec[verify markdown.rich.shared]

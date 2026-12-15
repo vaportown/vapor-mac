@@ -109,7 +109,7 @@ struct SessionRequests: View {
                     }
                 }
                 .sheet(item: $selected) { item in
-                    if let scoped = access.question(item, taskID: task.id, isCurrent: { @MainActor [weak owner = store, task] in
+                    if let scoped = access.sessionRequest(item, taskID: task.id, isCurrent: { @MainActor [weak owner = store, task] in
                         guard let store = owner, store.sessionApprovalRevision == epoch, store.notificationForms != nil,
                               SessionIdentity.same(store.confirmedApprovalHost, task.hostId) else { return false }
                         return store.state.filteredTasks.contains {
