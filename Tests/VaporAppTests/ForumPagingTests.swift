@@ -41,14 +41,14 @@ private final class ThreadTransport: URLProtocol, @unchecked Sendable {
 @MainActor
 final class ForumPagingTests: XCTestCase {
     private func reader(posts: [[String: Any]], client: VaporClient? = nil, questions: [[String: Any]] = [],
-                        decisions: [[String: Any]] = []) throws -> NSWindow {
+                        decisions: [[String: Any]] = [], selected: String? = "t") throws -> NSWindow {
         let data = try JSONSerialization.data(withJSONObject: [
             "tasks": [], "questions": questions, "decisions": decisions, "posts": posts,
             "threads": [["id": "t", "project": "demo", "title": "Build **report**", "status": "open",
                          "created_by": "Agent", "created_at_secs": 1, "updated_at_secs": 30]]
         ])
         let snapshot = try JSONDecoder().decode(ForumSnapshot.self, from: data)
-        let root = VaporForumWorkspaceView(snapshot: snapshot, selectedThreadId: .constant("t"), filter: .constant(""),
+        let root = VaporForumWorkspaceView(snapshot: snapshot, selectedThreadId: .constant(selected), filter: .constant(""),
                                             threadClient: client, hostId: "east",
                                             postActions: { _ in AnyView(Text("Quote saved post")) })
             .environment(\.accessibilityEnabled, true)
@@ -77,6 +77,25 @@ final class ForumPagingTests: XCTestCase {
             RunLoop.main.run(until: Date().addingTimeInterval(0.01))
         } while Date() < deadline
         return try XCTUnwrap(find(id, in: view), id)
+    }
+
+    // spec[verify field.forum.discussions] spec[verify markdown.rich.shared]
+    func testForumListFormatsDecisionsAndPeerQuestionsWithoutChangingAttribution() throws {
+        let window = try reader(posts: [], questions: [
+            ["id": "q", "project": "demo", "audience": "peer", "author": "Agent **A**",
+             "question": "Use `staging`?", "created_at_secs": 1, "updated_at_secs": 1]
+        ], decisions: [
+            ["id": "d", "project": "demo", "title": "## Use `main`", "status": "kept",
+             "summary": "First **stable** build", "author": "Owner", "created_at_secs": 1, "updated_at_secs": 1]
+        ], selected: nil)
+        defer { window.close() }
+        let view = try XCTUnwrap(window.contentView)
+        _ = try waitFor("Use main", in: view)
+        _ = try waitFor("First stable build", in: view)
+        _ = try waitFor("Use staging?", in: view)
+        _ = try waitFor("by Agent **A**", in: view)
+        XCTAssertNil(find("Answer", in: view))
+        XCTAssertNil(find("View question", in: view))
     }
 
     // spec[verify field.forum.discussions] spec[verify markdown.rich.shared]

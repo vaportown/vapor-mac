@@ -85,7 +85,7 @@ final class PoolStore {
         }
         guard inputs.revision != state.sessionListRevision else { return }
         guard inputs.query.isEmpty, !inputs.archived, inputs.marksRevision == marks.revision,
-              let refreshed = arrangement.layout.refreshingActivity(state.filteredTasks, lookup: marks.lookup) else {
+              let refreshed = arrangement.refreshingActivity(state.filteredTasks, lookup: marks.lookup) else {
             sessionArrangement = nil
             return
         }
@@ -93,6 +93,56 @@ final class PoolStore {
                                                 marksRevision: inputs.marksRevision, archived: false,
                                                 query: inputs.query, titleRevision: nil)
         arrangement.refresh(inputs: current, layout: refreshed)
+    }
+
+    // Rows have their own observers. Keep the window and the grid document
+    // subscribed to layout, project names and host changes.
+    @ObservationIgnored private var gridInputs: GridInputs?
+
+    private struct GridInputs {
+        let accounts: [AccountRecord]
+        let leases: [Lease]
+        let hosts: [HostSummary]
+        let connection: ConnectionState
+        let selected: String?
+        let subscription: Bool
+        let current: Bool
+        let projects: [String]
+
+        init(_ state: PoolState) {
+            accounts = state.accounts
+            leases = state.leases
+            hosts = state.hosts
+            connection = state.connection
+            selected = state.selectedHostId
+            subscription = state.subscriptionRequired
+            current = state.hasCurrentHosts
+            projects = state.tasks.map(\.project)
+        }
+
+        func matches(_ state: PoolState) -> Bool {
+            func same<T>(_ left: [T], _ right: [T]) -> Bool {
+                left.withUnsafeBufferPointer { a in
+                    right.withUnsafeBufferPointer { b in a.count == b.count && a.baseAddress == b.baseAddress }
+                }
+            }
+            return same(accounts, state.accounts) && same(leases, state.leases) && same(hosts, state.hosts)
+                && connection == state.connection && subscription == state.subscriptionRequired
+                && current == state.hasCurrentHosts && SessionIdentity.same(selected, state.selectedHostId)
+                && projects.elementsEqual(state.tasks) { SessionIdentity.same($0, $1.project) }
+        }
+    }
+
+    var gridPresentation: PoolState {
+        access(keyPath: \.gridPresentation)
+        if gridInputs == nil && _state.tasks.count <= PoolState.maxTrackedTasks { gridInputs = GridInputs(_state) }
+        return _state
+    }
+
+    private func updateGridInputs(previous: MainWindowModel.GridArrangement?) {
+        if let inputs = gridInputs, let previous, previous === sessionArrangement,
+           previous.layout.sessions.count == state.tasks.count, inputs.matches(state) { return }
+        withMutation(keyPath: \.gridPresentation) { gridInputs = nil }
     }
 
     var state = PoolState() {
@@ -106,7 +156,9 @@ final class PoolStore {
                !SessionIdentity.same(marks.localHostId, state.hosts[0].hostId) {
                 marks.localHostId = state.hosts[0].hostId
             }
+            let previous = sessionArrangement
             refreshSessionArrangement()
+            updateGridInputs(previous: previous)
             // A dispatched session can arrive by event or refresh before its HTTP reply:
             // link it to its queued row right away so the two never show side by side.
             // Free once dispatched sessions are done, and never reads `oldValue`, which
@@ -527,7 +579,7 @@ final class PoolStore {
         }
     }
     private var dispatchHost: String? {
-        state.selectedHostId ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil)
+        gridPresentation.selectedHostId ?? (gridPresentation.hosts.count == 1 ? gridPresentation.hosts[0].hostId : nil)
     }
     private var speechDestination: SpeechDestination {
         SpeechDestination(mode: connectionMode, host: dispatchHost, draft: ObjectIdentifier(currentDraft))
@@ -713,7 +765,9 @@ final class PoolStore {
     private var inFlightCount = 0
 
     var endpoint: DaemonEndpoint {
-        DaemonEndpoint.parse(daemonURLString) ?? DaemonEndpoint.defaultLocal
+        let address = daemonURLString
+        let local = DaemonEndpoint.defaultLocal
+        return address == local.rawString ? local : DaemonEndpoint.parse(address) ?? local
     }
 
     var connectionMode: RelayConnectionMode {
@@ -977,7 +1031,7 @@ final class PoolStore {
     /// The queued and failed prompts to draw: the ones sent on this connection, for the
     /// Mac picker's choice.
     var visiblePendingDispatches: [PendingDispatch] {
-        pendingDispatches.visible(selectedHostId: state.selectedHostId, connection: connectionMode.connectionKey)
+        pendingDispatches.visible(selectedHostId: gridPresentation.selectedHostId, connection: connectionMode.connectionKey)
     }
 
     /// The daemon did not answer a request that asks it for work.

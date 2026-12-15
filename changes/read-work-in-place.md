@@ -1,0 +1,4 @@
+- Read Markdown in Mission results, session questions, and saved Forum decisions. Permission requests keep the exact text of the action.
+- When a session can’t accept a reply, check again or open its Rex pane from the window or menu bar. Your draft stays in place.
+- On iPhone, see the Mission question above the launch prompt and return to a new question when it arrives.
+- The Mac grid updates the rows that changed as work arrives. Live headlines can change without rebuilding the window.

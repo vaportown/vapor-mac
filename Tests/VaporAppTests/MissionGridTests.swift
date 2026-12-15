@@ -13,10 +13,12 @@ func missionPage(_ host: String, id: String, next: String? = nil) throws -> Miss
     try missionPage(host, ids: [id], next: next)
 }
 
-func missionPage(_ host: String, ids: [String], next: String? = nil, running: Bool = false) throws -> MissionPage {
+func missionPage(_ host: String, ids: [String], next: String? = nil, running: Bool = false,
+                 result: String? = nil) throws -> MissionPage {
     let rows: [[String: Any]] = ids.map { id in [
         "id": id, "host": host, "revision": 1, "status": "active", "balance_microfuel": 12,
-        "active_run_id": (running ? id : nil) as Any, "pending_wake": false, "goals": [], "brief": [
+        "last_result": result as Any, "active_run_id": (running ? id : nil) as Any,
+        "pending_wake": false, "goals": [], "brief": [
             "title": "Review " + id, "project": "fixture", "cwd": "/fixture", "instructions": "Review",
             "work_class": "routine", "daily_microfuel": 20, "capacity_microfuel": 30,
             "estimate_microfuel": 1, "wake": ["kind": "manual"]
@@ -57,6 +59,29 @@ private actor DeferredMissionPage {
         }
         return MissionGridScope(mode: .cloudRelay(baseURL: URL(string: "https://relay.invalid")!, token: token),
                                 host: host, hosts: hosts, online: online)
+    }
+
+    // spec[verify markdown.rich.shared] spec[verify mission.grid.section]
+    func testGridReadsTheFormattedMissionResultAndUpdatesTheSameCell() throws {
+        func cell(_ result: String) throws -> some View {
+            let mission = try XCTUnwrap(missionPage("desk", ids: ["run"], result: result).missions.first)
+            return VaporMissionCell(mission, host: nil, density: .standard, selected: false, needsYou: false) {}
+                .environment(\.accessibilityEnabled, true)
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 290, height: 180),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: try cell("Review tests"))
+        host.sizingOptions = []
+        host.frame = window.contentLayoutRect
+        window.contentView = host
+        defer { window.contentView = nil }
+        let id = "vapor.grid.mission.desk.run"
+        let row = try SnapshotRenderer.element(in: host, id: id)
+        let reference = try XCTUnwrap(row.accessibilityLabel?())
+        XCTAssertTrue(reference.contains("Review tests"))
+        host.rootView = try cell("## Result\n\n- Review **tests**")
+        let expected = reference.replacingOccurrences(of: "Review tests", with: "Result • Review tests")
+        _ = try SnapshotRenderer.element(in: host, id: id, text: expected)
     }
 
     // spec[verify mission.grid.section] spec[verify session.grid.activity]

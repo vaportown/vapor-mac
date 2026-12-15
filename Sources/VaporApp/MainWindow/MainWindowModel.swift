@@ -95,7 +95,7 @@ final class MainWindowModel {
     }
 
     func workspaceWait(_ store: PoolStore, restoringField: Bool) -> WorkspaceWait? {
-        guard store.isConnected, !store.state.subscriptionRequired else { return nil }
+        guard store.isConnected, !store.gridPresentation.subscriptionRequired else { return nil }
         let mission = showsMissions || isMissionPane
         if (mission || restoringField || store.wakeHosts != nil) && !store.canReadMissions { return .hosts }
         if !mission && store.wakeHosts != nil && !store.sessionsCurrent { return .sessions }
@@ -274,6 +274,22 @@ final class MainWindowModel {
             return row
         }
 
+        // The position index already proves uniqueness. When every task is
+        // open and in grid order, keep the incoming array instead of indexing
+        // and copying the same records. A moved row uses the normal join.
+        func refreshingActivity(_ tasks: [TaskRecord], lookup: SessionMarks.Lookup) -> SessionGridLayout? {
+            if !tasks.isEmpty, tasks.count <= PoolState.maxTrackedTasks,
+               layout.pinned.isEmpty, layout.recent.isEmpty, layout.archived.isEmpty,
+               tasks.count == positions.count, tasks.count == layout.sessions.count,
+               layout.sessions.elementsEqual(tasks, by: { old, next in
+                   old.createdAtSecs == next.createdAtSecs && old.state.isActive && next.state.isActive
+                       && SessionIdentity.same(old.id, next.id) && SessionIdentity.same(old.hostId, next.hostId)
+               }) {
+                return SessionGridLayout(sessions: tasks)
+            }
+            return layout.refreshingActivity(tasks, lookup: lookup)
+        }
+
         // refreshingActivity proved membership and order. Compare only
         // rows a cell has requested. An offscreen change withdraws the
         // snapshot until the row next comes into view.
@@ -296,8 +312,16 @@ final class MainWindowModel {
     }
 
     func arrangement(_ store: PoolStore) -> GridArrangement {
+        arrangement(store, state: store.state)
+    }
+
+    func gridDocument(_ store: PoolStore) -> GridArrangement {
+        arrangement(store, state: store.gridPresentation)
+    }
+
+    private func arrangement(_ store: PoolStore, state: PoolState) -> GridArrangement {
         let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
-        let inputs = GridInputs(revision: store.state.sessionListRevision, host: store.state.selectedHostId.map { Data($0.utf8) },
+        let inputs = GridInputs(revision: state.sessionListRevision, host: state.selectedHostId.map { Data($0.utf8) },
                                 marksRevision: store.marks.revision, archived: showsArchive, query: Data(filter.utf8),
                                 titleRevision: query.isEmpty ? nil : store.summaries.titleRevision)
         if let arrangement = store.sessionArrangement, arrangement.inputs == inputs { return arrangement }
@@ -319,9 +343,15 @@ final class MainWindowModel {
         drawn(store)
     }
 
+    func selectionOrder(_ store: PoolStore) -> [String] {
+        drawn(gridDocument(store).layout).map(\.hostIdentity)
+    }
+
     /// The cells on screen, in the order the keyboard walks them.
-    func drawn(_ store: PoolStore) -> [TaskRecord] {
-        SessionGrid.drawnOrder(layout(store), archived: showsArchive, recentShown: showsArchive ? archiveShown : recentShown)
+    func drawn(_ store: PoolStore) -> [TaskRecord] { drawn(layout(store)) }
+
+    private func drawn(_ layout: SessionGridLayout) -> [TaskRecord] {
+        SessionGrid.drawnOrder(layout, archived: showsArchive, recentShown: showsArchive ? archiveShown : recentShown)
     }
 
     func selectedTask(_ store: PoolStore) -> TaskRecord? {

@@ -23,8 +23,8 @@ struct SessionGridView: View {
             let width = Self.contentWidth(geo.size.width)
             let density = model.compactLayout ? GridDensity.list : model.density.effective(width: Double(width))
             let columns = model.compactLayout ? 1 : model.density.columns(width: Double(width))
-            let rows = model.arrangement(store)
-            let snapshot = store.state
+            let snapshot = store.gridPresentation
+            let rows = model.gridDocument(store)
             SessionGridDocument(store: store, model: model, overlayCoordinator: overlayCoordinator, rows: rows,
                                 source: MissionGridScope(store), pending: model.drawnPending(store),
                                 allInSessions: rows.layout.sessions.count == snapshot.tasks.count,
@@ -34,7 +34,7 @@ struct SessionGridView: View {
                 .onAppear { model.gridColumns = columns }
                 .onChange(of: columns) { _, value in model.gridColumns = value }
         }
-        .onChange(of: store.state.filteredTasks.map(\.project)) { _, _ in
+        .onChange(of: store.gridPresentation.filteredTasks.map(\.project)) { _, _ in
             store.marks.noteProjects(in: store.state.filteredTasks)
         }
         .onAppear { store.marks.noteProjects(in: store.state.filteredTasks) }
@@ -835,7 +835,7 @@ struct SessionCell: View {
     @ViewBuilder
     private func lineText(_ display: SessionDisplay, lines: Int) -> some View {
         if let line = display.status, !line.isEmpty {
-            display.rowText(line)
+            display.rowText(line, task: task)
                 .font(VaporFont.regular(11))
                 .foregroundStyle(mark == .needsYou ? VaporTheme.ink.opacity(0.88) : (mark == .failed ? VaporTheme.err.opacity(0.9) : VaporTheme.inkMuted))
                 .lineLimit(lines)
@@ -947,12 +947,12 @@ enum GridMenu {
         func sameSession(as other: Self) -> Bool {
             task.hasSameArchiveBinding(as: other.task) && task.provider == other.task.provider &&
                 SessionIdentity.same(task.accountId, other.task.accountId) &&
-                task.project.utf8.elementsEqual(other.task.project.utf8) &&
+                SessionIdentity.same(task.project, other.task.project) &&
                 SessionIdentity.Native(task) == SessionIdentity.Native(other.task)
         }
 
         static func == (lhs: Self, rhs: Self) -> Bool {
-            lhs.sameSession(as: rhs) && lhs.control == rhs.control && lhs.task.prompt.utf8.elementsEqual(rhs.task.prompt.utf8)
+            lhs.sameSession(as: rhs) && lhs.control == rhs.control && SessionIdentity.same(lhs.task.prompt, rhs.task.prompt)
         }
     }
 
