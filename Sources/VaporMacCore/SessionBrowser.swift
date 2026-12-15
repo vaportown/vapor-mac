@@ -204,26 +204,23 @@ public enum SessionFacts {
 
 /// The accounts folded into one line, for surfaces where sessions come first.
 public enum AccountsSummary {
-    /// For example `5 of 6 ready · 5h 82%`: how many accounts can take work, and the
-    /// fullest short window among those that can, which is the one that runs out first.
+    /// Meters describe individual logins. A window on one provider says
+    /// nothing about the usage left on another.
     public static func line(accounts: [AccountRecord], mentionsReset: Bool = true) -> String {
         lines(accounts: accounts, mentionsReset: mentionsReset).full
     }
 
-    /// The narrow version ends before the meter, so it cannot show a partial percentage.
+    // spec[impl harness.quota.shared-meters]
+    public static func readiness(candidates: [AccountRecord], total: Int, now: UInt64) -> String {
+        guard total > 0 else { return "No harnesses yet" }
+        let ready = candidates.filter { AccountAvailability.isReady($0, now: now) }.count
+        if ready == 0 { return "None ready" }
+        return ready == total ? "\(ready) ready" : "\(ready) of \(total) ready"
+    }
+
     public static func lines(accounts: [AccountRecord], mentionsReset: Bool) -> (full: String, readiness: String) {
-        guard !accounts.isEmpty else {
-            let empty = "No harnesses yet"
-            return (empty, empty)
-        }
-        let ready = accounts.filter { $0.readiness.isReady }
-        let readiness = ready.count == accounts.count
-            ? "\(accounts.count) ready"
-            : "\(ready.count) of \(accounts.count) ready"
+        let readiness = readiness(candidates: accounts, total: accounts.count, now: UInt64(Date().timeIntervalSince1970))
         var parts = [readiness]
-        if let tightest = ready.compactMap({ $0.usage?.fiveHour?.percentUsed }).max() {
-            parts.append("5h \(Int(tightest.rounded()))%")
-        }
         if mentionsReset, accounts.contains(where: { $0.usage?.earnedResetAvailable == true }) {
             parts.append("reset available")
         }
@@ -233,8 +230,8 @@ public enum AccountsSummary {
     /// True when something about the accounts wants the person: none can take work, or a
     /// reset is waiting to be claimed.
     public static func wantsAttention(accounts: [AccountRecord]) -> Bool {
-        guard !accounts.isEmpty else { return true }
-        return !accounts.contains(where: { $0.readiness.isReady })
+        let now = UInt64(Date().timeIntervalSince1970)
+        return !accounts.contains(where: { AccountAvailability.isReady($0, now: now) })
             || accounts.contains(where: { $0.usage?.earnedResetAvailable == true })
     }
 }

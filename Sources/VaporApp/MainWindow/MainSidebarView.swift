@@ -259,30 +259,34 @@ struct MainSidebarView: View {
             VaporHairline(subtle: true)
 
             HStack(spacing: 2) {
-                Button {
-                    model.request(.settings(.accounts), store: store)
-                } label: {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(status.dot)
-                            .frame(width: 6, height: 6)
+                LiveClock(store: store) { now in
+                    let label = status.label(at: now)
+                    Button {
+                        model.request(.settings(.accounts), store: store)
+                    } label: {
+                        let title = Text("Logins").font(VaporFont.regular(12))
                         ViewThatFits(in: .horizontal) {
-                            Text(status.full).fixedSize()
-                            Text(status.readiness)
+                            if status.showsCount {
+                                HStack(spacing: 6) {
+                                    title
+                                    Text(label)
+                                        .font(VaporFont.regular(11))
+                                        .foregroundStyle(VaporTheme.inkMuted)
+                                }
+                                .fixedSize()
+                            }
+                            title
                         }
-                        .font(VaporFont.regular(11))
-                        .foregroundStyle(VaporTheme.inkMuted)
-                        .lineLimit(1)
+                        .padding(.horizontal, 6)
+                        .frame(height: 28)
+                        .contentShape(Rectangle())
                     }
-                    .padding(.horizontal, 6)
-                    .frame(height: 28)
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .help("Provider logins and usage\n\(label)")
+                    .accessibilityLabel("Provider logins and usage")
+                    .accessibilityValue(label)
+                    .accessibilityIdentifier("vapor.main.status")
                 }
-                .buttonStyle(.plain)
-                .help("Provider logins and usage\n\(status.full)")
-                .accessibilityLabel("Provider logins and usage")
-                .accessibilityValue(status.full)
-                .accessibilityIdentifier("vapor.main.status")
 
                 Spacer(minLength: 4)
 
@@ -343,20 +347,33 @@ struct MainSidebarView: View {
         return items
     }
 
-    /// Keep the grid header and prompt independent of unrelated session events.
+    // Resolve the selected Mac once per snapshot. Only the button observes quota resets.
     struct HarnessStatus: Equatable {
-        let full: String
-        let readiness: String
-        let dot: Color
+        var showsCount: Bool { notice == nil && total > 0 }
+        private let notice: String?
+        private let candidates: [AccountRecord]
+        private let total: Int
 
         @MainActor init(store: PoolStore, accounts: [AccountRecord]) {
-            dot = store.statusDotColor
-            if store.isConnected, !store.isDaemonAnsweringSlowly {
-                (full, readiness) = AccountsSummary.lines(accounts: accounts, mentionsReset: false)
+            total = accounts.count
+            if !store.isConnected || store.isDaemonAnsweringSlowly {
+                notice = store.connectionSubtitle
+                candidates = []
+            } else if !store.state.hasCurrentHosts {
+                notice = "Awaiting connection"
+                candidates = []
             } else {
-                let subtitle = store.connectionSubtitle
-                (full, readiness) = (subtitle, subtitle)
+                notice = nil
+                let state = store.state
+                candidates = accounts.filter { account in
+                    let target = AccountActionTarget(row: account, origin: store.connectionMode, hosts: state.hosts)
+                    return target.unavailableReason(in: state) == nil
+                }
             }
+        }
+
+        func label(at now: UInt64) -> String {
+            notice ?? AccountsSummary.readiness(candidates: candidates, total: total, now: now)
         }
     }
 }

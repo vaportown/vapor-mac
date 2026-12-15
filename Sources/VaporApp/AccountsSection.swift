@@ -71,6 +71,13 @@ struct AccountActionTarget {
         return state.uniqueHost(hostID)?.online == true
     }
 
+    func unavailableReason(in state: PoolState) -> String? {
+        guard state.hasCurrentHosts else { return "Awaiting connection" }
+        guard current(in: state, mode: origin) != nil else { return "Login unavailable" }
+        if canUseHost(in: state) { return nil }
+        return state.uniqueHost(hostID)?.online == false ? "Mac offline" : "Mac unavailable"
+    }
+
     func matches(_ account: AccountRecord) -> Bool {
         SessionIdentity.same(account.id, row.id) && account.provider == row.provider
             && SessionIdentity.same(account.hostId, row.hostId)
@@ -330,18 +337,11 @@ struct AccountsSection: View {
         }
     }
 
-    private func unavailableReason(_ target: AccountActionTarget, in state: PoolState) -> String? {
-        guard state.hasCurrentHosts else { return "Awaiting connection" }
-        guard target.current(in: state, mode: store.connectionMode) != nil else { return "Login unavailable" }
-        if target.canUseHost(in: state) { return nil }
-        return state.uniqueHost(target.hostID)?.online == false ? "Mac offline" : "Mac unavailable"
-    }
-
     private func accountRow(_ account: AccountRecord, now: UInt64, detailAbove: Bool) -> some View {
         let state = store.state
         let target = AccountActionTarget(row: account, origin: store.connectionMode, hosts: state.hosts)
         let host = target.isLocal ? "This Mac" : state.uniqueHost(target.hostID)?.name ?? "Remote Mac"
-        let unavailable = unavailableReason(target, in: state)
+        let unavailable = target.unavailableReason(in: state)
         let available = unavailable == nil
         let reading = AccountReading(account, now: now, unavailable: unavailable)
         let title = store.accountTitle(account)
@@ -411,7 +411,7 @@ struct AccountsSection: View {
                     LiveClock(store: store) { tick in
                         if let row = target.current(in: store.state, mode: store.connectionMode) {
                             AccountHoverCard(account: row, title: store.accountTitle(row), plan: login?.plan, now: tick,
-                                             unavailable: unavailableReason(target, in: store.state))
+                                             unavailable: target.unavailableReason(in: store.state))
                         }
                     }
                 }
