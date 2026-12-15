@@ -372,7 +372,9 @@ struct PermissionRow: View {
 
     @ViewBuilder
     private func trailing(_ status: PermissionStatus, busy: Bool) -> some View {
-        if status.isGranted {
+        if permissions.waiting(kind) {
+            Text("Checking…").font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+        } else if status.isGranted {
             Text("Allowed")
                 .font(VaporFont.regular(11))
                 .foregroundStyle(VaporTheme.ok)
