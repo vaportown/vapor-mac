@@ -33,6 +33,14 @@ extension PoolStore {
         if url != rexAppURL { rexAppURL = url }
     }
 
+    // A custom loopback address can forward to another machine.
+    var findLoginsAction: String { usesManagedHostEndpoint ? HarnessSetupInventory.findAction : "Find on host" }
+    var loginDiscoveryDetail: String {
+        usesManagedHostEndpoint ? HarnessSetupInventory.firstLoginDetail : "Look for provider logins on the connected host."
+    }
+    var findLoginsLabel: String { accountSyncOperation == nil ? findLoginsAction : "Looking…" }
+    var canFindLogins: Bool { accountSyncOperation == nil && verifyingAccount == nil }
+
     func findSetupHarnesses() async {
         guard setupChecklist?.harnesses == .observed(enrolled: 0, ready: 0) else { return }
         await importLocalAccounts()

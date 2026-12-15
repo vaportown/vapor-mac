@@ -69,7 +69,7 @@ final class ComposerViewportTests: XCTestCase {
         _ = NSApplication.shared
         let first = "café", next = "cafe\u{301}"
         for menu in [true, false] {
-            let store = SnapshotRenderer.makeStore(nowSecs: 1_000, page: .pool, tasks: [], dispatchPrompt: "Keep this draft")
+            let store = SnapshotRenderer.makeStore(nowSecs: 1_000, tasks: [], dispatchPrompt: "Keep this draft")
             store.state.hosts = [first, next].map {
                 HostSummary(hostId: $0, name: "Studio", online: true, lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
             }
@@ -161,7 +161,7 @@ final class ComposerViewportTests: XCTestCase {
         let prompt = String(repeating: "Review the selected branch and list the changes.\n", count: 24)
         let margin = VaporTheme.horizontalMargin
         for style: DispatchBar.Style in [.flush, .field] {
-            let store = SnapshotRenderer.makeStore(nowSecs: 1_000, page: .pool, tasks: [], dispatchPrompt: prompt)
+            let store = SnapshotRenderer.makeStore(nowSecs: 1_000, tasks: [], dispatchPrompt: prompt)
             let view = DispatchBar(store: store, overlayCoordinator: VaporOverlayCoordinator(), style: style)
             let host = NSHostingView(rootView: view)
             let frame = NSRect(x: 0, y: 0, width: 420, height: 350)

@@ -59,7 +59,7 @@ private actor DeferredMissionPage {
     }
 
     func testGridMissionNavigationWaitsForConsentAcrossBothWidths() throws {
-        let s = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, page: .pool, tasks: [])
+        let s = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, tasks: [])
         let start = try XCTUnwrap(missionPage("desk", id: "edit").missions.first).gridKey
         let other = try XCTUnwrap(missionPage("desk", id: "other").missions.first).gridKey
         let destinations: [MainWindowModel.Navigation.Destination] = [
@@ -98,7 +98,7 @@ private actor DeferredMissionPage {
     }
 
     func testFilterFocusWaitsForTheNewSidebarAndCanBeTakenOnlyOnce() throws {
-        let s = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, page: .pool, tasks: [])
+        let s = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, tasks: [])
         let window = MainWindowModel(defaults: nil)
         window.showsSessionHistory = true
         window.request(.filter, store: s)
@@ -130,7 +130,7 @@ private actor DeferredMissionPage {
         let renderer = ImageRenderer(content: VaporMissionCell(mission, host: "Host B", density: .standard,
                                                                selected: true, needsYou: true, open: {}).frame(width: 220))
         XCTAssertNotNil(renderer.cgImage)
-        XCTAssertTrue(window.handleEscape(store: SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, page: .pool, tasks: [])))
+        XCTAssertTrue(window.handleEscape(store: SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, tasks: [])))
         XCTAssertEqual(window.pane, .sessions)
         XCTAssertFalse(window.compactShowsDetail)
     }

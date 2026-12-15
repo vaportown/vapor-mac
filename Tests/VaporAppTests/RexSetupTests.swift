@@ -361,7 +361,7 @@ final class RexSetupTests: XCTestCase {
             BrowserTab(tabId: "b", profile: "home", url: "https://example.test/notes", title: "Notes", epoch: 1),
             BrowserTab(tabId: "c", profile: "", url: "https://www.example.test/check", title: " ", epoch: 1),
         ]
-        let store = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, page: .pool, tasks: [], browserTabs: tabs)
+        let store = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, tasks: [], browserTabs: tabs)
         func button(_ root: NSView, _ id: String, _ label: String) throws -> AnyObject {
             let item = try XCTUnwrap(element(root, id), id)
             XCTAssertEqual(item.accessibilityRole?(), .button)
@@ -505,7 +505,7 @@ final class RexSetupTests: XCTestCase {
         let (store, session) = makeStore(rex: URL(fileURLWithPath: "/Applications/Rex.app"))
         defer { session.invalidateAndCancel() }
         store.state.connection = .connected(hasInitialSnapshot: true)
-        let section = AccountsSection(store: store, overlayCoordinator: VaporOverlayCoordinator())
+        let section = ProviderLoginsSection(store: store, overlayCoordinator: VaporOverlayCoordinator())
         XCTAssertTrue(section.setupOffersFirstHarness)
         var settings = section
         settings.detailed = true
@@ -553,7 +553,7 @@ extension RexSetupTests {
     func testWorkspaceBackReturnsToFilteredSessionsWithoutAConnection() throws {
         for width in [MainWindowMetrics.minimumSize.width, 920] {
             for pane in [MainPane.forum, .settings, .pool] {
-                let store = SnapshotRenderer.makeStore(nowSecs: 1_000, page: .pool, tasks: [])
+                let store = SnapshotRenderer.makeStore(nowSecs: 1_000, tasks: [])
                 var displayed: MainWindowModel?
                 let content = SnapshotRenderer.makeMainWindow(store: store) { model, _ in
                     model.filter = "migration"
@@ -595,7 +595,7 @@ extension RexSetupTests {
         }
         let displayed = session("caf\u{e9}", "Review the launch notes before sending them to the team", "release", rex: "one")
         let next = session("cafe\u{301}", "Next", "site", rex: "")
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [displayed, next])
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [displayed, next])
         let view = SnapshotRenderer.makeMainWindow(store: store) { model, _ in
             // Keep the viewport compact throughout. A separate resize test
             // checks that entering compact detail flushes the panel delay.
@@ -643,7 +643,7 @@ extension RexSetupTests {
     @MainActor
     func testLeavingAMissionOffersBothChoicesInsideTheWindow() throws {
         for width in [MainWindowMetrics.minimumSize.width, 920] {
-            let store = SnapshotRenderer.makeStore(nowSecs: 1_000, page: .pool, tasks: [])
+            let store = SnapshotRenderer.makeStore(nowSecs: 1_000, tasks: [])
             let model = MainWindowModel(defaults: nil)
             model.showsMissions = true
             model.hasMissionInput = true
@@ -768,7 +768,7 @@ extension RexSetupTests {
 
     @MainActor
     func testSettingsTabsAndReadinessFitTheSmallestSplit() throws {
-        let store = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, page: .pool, tasks: [])
+        let store = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, tasks: [])
         let view = SnapshotRenderer.makeMainWindow(store: store) { model, _ in
             model.showSettings(.accounts)
             model.chosenGridWidth = 300

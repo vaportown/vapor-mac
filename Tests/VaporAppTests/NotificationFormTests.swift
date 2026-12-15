@@ -155,7 +155,7 @@ final class NotificationFormTests: XCTestCase {
                                   rexSession: "", rexWindow: "", rexBlock: "", accountId: "fixture", sessionId: "s",
                                   state: .waiting, headline: "Waiting", createdAtSecs: 1, updatedAtSecs: 2,
                                   attention: TaskAttention(kind: kind, message: message, sinceSecs: 2))
-            let store = SnapshotRenderer.makeStore(nowSecs: 1_000, page: .pool, tasks: [task])
+            let store = SnapshotRenderer.makeStore(nowSecs: 1_000, tasks: [task])
             let view = SnapshotRenderer.makeMainWindow(store: store) { model, _ in
                 model.compactLayout = true
                 model.select(task.hostIdentity, store: store, pushCompactDetail: true)

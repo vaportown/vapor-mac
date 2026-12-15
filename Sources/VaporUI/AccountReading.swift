@@ -53,7 +53,7 @@ public struct AccountReading {
             let active = count == 0 ? nil : "\(count) active session\(count == 1 ? "" : "s")"
             status = [Self.readiness(account, now: now), active].compactMap { $0 }.joined(separator: " · ")
         }
-        guard let usage = account.usage, usage.observedAtSecs > 0, usage.observedAtSecs <= now else {
+        guard !account.isPreviousLogin, let usage = account.usage, usage.observedAtSecs > 0, usage.observedAtSecs <= now else {
             fresh = false
             age = nil
             meters = []
@@ -93,7 +93,7 @@ public struct AccountReading {
         switch account.readiness {
         case .ready: return exhausted ? "Limit reached" : "Ready"
         case .held: return "Paused"
-        case .signedOut: return "Signed out"
+        case .signedOut: return account.isPreviousLogin ? "Previous login" : "Signed out"
         case .unknown: return "Unverified"
         case .limited:
             if let reason = AccountAvailability.managedReason(for: account) {

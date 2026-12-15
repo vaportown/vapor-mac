@@ -56,7 +56,7 @@ final class SessionMarksLocationTests: XCTestCase {
     func testRendererStoresKeepTheirMarksInMemory() {
         let real = SessionMarksFile.defaultURL()
         let marketing = MarketingRenderer.makeStore(nowSecs: 1_765_000_000, accounts: [], tasks: [])
-        let snapshot = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, page: .pool, tasks: [])
+        let snapshot = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, tasks: [])
         let plain = PoolStore(environment: ["VAPOR_MAC_LOG_PATH": "/dev/null"], allowConnections: false)
         for store in [marketing, snapshot, plain] {
             XCTAssertNil(store.marks.fileURL)

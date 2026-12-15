@@ -68,6 +68,7 @@ struct MainWindowView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @State private var loginScroll = VaporScrollController()
     @State private var fieldVisible = false
     @State private var quoteRecovery = FieldQuoteRecovery()
     @State private var composerID = UUID()
@@ -271,7 +272,7 @@ struct MainWindowView: View {
                     let accounts = store.state.filteredAccounts
                     MainSidebarView(store: store, model: model, overlayCoordinator: overlayCoordinator,
                                     isCompact: compact, route: store.promptRoute, composerID: composerID,
-                                    needsSetup: accounts.isEmpty,
+                                    needsSetup: !accounts.contains { !$0.isPreviousLogin },
                                     status: compact ? nil : .init(store: store, accounts: accounts),
                                     showsComposer: !panel || keepsRecordingEditor)
                     if compact { compactModeBar }
@@ -419,10 +420,10 @@ struct MainWindowView: View {
 
     @ViewBuilder
     private var compactPoolView: some View {
-        VaporSmoothScrollView {
+        VaporSmoothScrollView(controller: loginScroll) {
             VStack(alignment: .leading, spacing: 10) {
                 if store.isConnected {
-                    AccountsSection(store: store, overlayCoordinator: overlayCoordinator, detailed: true)
+                    ProviderLoginsSection(store: store, overlayCoordinator: overlayCoordinator, detailed: true)
                 } else {
                     DaemonRecoveryView(store: store, onShowSettings: { model.request(.settings(.general), store: store) })
                 }
@@ -432,6 +433,7 @@ struct MainWindowView: View {
             .padding(.bottom, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
+            .loginViewport(loginScroll)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }

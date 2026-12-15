@@ -266,6 +266,20 @@
       "expect": ["dispatch.diagram"],
       "expectBroken": ["dispatch.diagram"]
     },
+    "setup.find-on-mac": {
+      "path": "Sources/VaporMacCore/RexDistribution.swift",
+      "before": "public static let findAction = \"Find on this Mac\"",
+      "after": "public static let findAction = \"Find nearby\"",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": ["dispatch.diagram"]
+    },
+    "docs.login-actions": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "Choose <em>Find on this Mac</em> under <em>Set up</em>",
+      "after": "Choose <em>Find nearby</em> under <em>Set up</em>",
+      "expect": ["dispatch.diagram"]
+    },
     "setup.finder": {
       "path": "Sources/VaporApp/RexInstaller.swift",
       "before": "NSWorkspace.shared.open(kept)",
@@ -1187,7 +1201,7 @@
       "expect": ["host.update"]
     },
     "host.button": {
-      "path": "Sources/VaporApp/AccountsSection.swift",
+      "path": "Sources/VaporApp/ProviderLoginsSection.swift",
       "before": "store.installLocalDaemon(updating: version)",
       "after": "store.installLocalDaemon()",
       "expect": ["host.update"]
@@ -1705,21 +1719,21 @@
       "expect": ["journeys.replay"]
     },
     "reset.local-host": {
-      "path": "Sources/VaporApp/AccountsSection.swift",
+      "path": "Sources/VaporApp/ProviderLoginsSection.swift",
       "before": "guard origin.isLocalLoopback, let destination else { return false }",
       "after": "guard let destination else { return false }",
       "expect": ["reset.request", "reset.sign-in"],
       "expectBroken": []
     },
     "reset.browser-alone": {
-      "path": "Sources/VaporApp/AccountsSection.swift",
+      "path": "Sources/VaporApp/ProviderLoginsSection.swift",
       "before": "store.localBrowserPath != nil || store.localClaudeResetPath != nil",
       "after": "store.localBrowserPath != nil && store.localClaudeResetPath != nil",
       "expect": ["reset.request", "reset.sign-in"],
       "expectBroken": []
     },
     "reset.sign-in-label": {
-      "path": "Sources/VaporApp/AccountsSection.swift",
+      "path": "Sources/VaporApp/ProviderLoginsSection.swift",
       "before": "title: \"Sign in to claude.ai…\"",
       "after": "title: \"Connect browser…\"",
       "expect": ["reset.request", "reset.sign-in"]
@@ -1739,41 +1753,41 @@
       "expectBroken": []
     },
     "reset.weekly-threshold": {
-      "path": "Sources/VaporApp/AccountsSection.swift",
+      "path": "Sources/VaporApp/ProviderLoginsSection.swift",
       "before": "(account.usage?.weekly?.used ?? 0) >= 9_800",
       "after": "(account.usage?.weekly?.used ?? 0) > 9_800",
       "expect": ["reset.request"],
       "expectBroken": ["reset.request"]
     },
     "reset.check-label": {
-      "path": "Sources/VaporApp/AccountsSection.swift",
+      "path": "Sources/VaporApp/ProviderLoginsSection.swift",
       "before": "title: \"Check for reset\"",
       "after": "title: \"Check usage\"",
       "expect": ["reset.request"],
       "expectBroken": []
     },
     "reset.check-action": {
-      "path": "Sources/VaporApp/AccountsSection.swift",
+      "path": "Sources/VaporApp/ProviderLoginsSection.swift",
       "before": "action: { perform(.reset(via: nil)) }",
       "after": "action: { perform(.signIn) }",
       "expect": ["reset.request"],
       "expectBroken": []
     },
     "reset.claim-label": {
-      "path": "Sources/VaporApp/AccountsSection.swift",
+      "path": "Sources/VaporApp/ProviderLoginsSection.swift",
       "before": "Button(\"Claim reset\")",
       "after": "Button(\"Redeem reset\")",
       "expect": ["reset.request"]
     },
     "reset.claim-action": {
-      "path": "Sources/VaporApp/AccountsSection.swift",
+      "path": "Sources/VaporApp/ProviderLoginsSection.swift",
       "before": "store.claimReset(target)",
       "after": "store.syncUsage(userInitiated: true)",
       "expect": ["reset.request"],
       "expectBroken": []
     },
     "reset.menu-offer": {
-      "path": "Sources/VaporApp/AccountsSection.swift",
+      "path": "Sources/VaporApp/ProviderLoginsSection.swift",
       "before": "current.usage?.earnedResetAvailable == true else { return }",
       "after": "current.usage != nil else { return }",
       "expect": ["reset.request"]
@@ -1800,7 +1814,7 @@
       "expectBroken": ["reset.request"]
     },
     "reset.nearby-menu": {
-      "path": "Sources/VaporApp/AccountsSection.swift",
+      "path": "Sources/VaporApp/ProviderLoginsSection.swift",
       "before": "glyph: held ? .play : .pause",
       "after": "glyph: held ? .play : .play",
       "expect": []
@@ -2296,20 +2310,20 @@
     "docs.reset.image": {
       "kind": "document",
       "path": "README.md",
-      "before": "Manage offers sign-in, Pause routing, and Remove harness for a Claude login.",
+      "before": "Manage offers sign-in, Pause routing, and Remove login for a Claude login.",
       "after": "Manage offers only one action for a Claude login.",
       "expect": ["reset.request"]
     },
     "reset.menu-pause": {
-      "path": "Sources/VaporApp/AccountsSection.swift",
+      "path": "Sources/VaporApp/ProviderLoginsSection.swift",
       "before": "title: held ? \"Resume routing\" : \"Pause routing\"",
       "after": "title: held ? \"Pause routing\" : \"Resume routing\"",
       "expect": ["reset.request", "reset.sign-in"],
       "expectBroken": ["reset.request", "reset.sign-in"]
     },
     "reset.menu-remove": {
-      "path": "Sources/VaporApp/AccountsSection.swift",
-      "before": "title: \"Remove harness\",",
+      "path": "Sources/VaporApp/ProviderLoginsSection.swift",
+      "before": "title: \"Remove login\",",
       "after": "title: \"Remove session\",",
       "expect": ["reset.request", "reset.sign-in"],
       "expectBroken": ["reset.request", "reset.sign-in"]

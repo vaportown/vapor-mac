@@ -14,7 +14,7 @@ final class HomeComposerTests: XCTestCase {
         _ = NSApplication.shared
         VaporFonts.register()
         let now: UInt64 = 1_765_000_000
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool,
+        let store = SnapshotRenderer.makeStore(nowSecs: now,
                                                tasks: SnapshotRenderer.gridTasks(count: 8, nowSecs: now))
         store.dispatchPrompt = "Review the invitation"
         store.dispatchPrompt = ""
@@ -158,7 +158,7 @@ final class HomeComposerTests: XCTestCase {
     }
 
     func testWritingFromAnotherPaneWaitsForFieldConfirmationAndRestoresThePreviousSize() throws {
-        let store = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, page: .pool, tasks: [])
+        let store = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, tasks: [])
         let model = MainWindowModel(defaults: nil)
         model.fieldDrafts = [UUID()]
         model.request(.write(.expanded), store: store)

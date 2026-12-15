@@ -118,7 +118,6 @@ enum MarketingRenderer {
         accounts: [AccountRecord],
         tasks: [TaskRecord],
         dispatchPrompt: String = "",
-        page: PopoverPage = .pool,
         browserTabs: [BrowserTab]? = nil
     ) -> PoolStore {
         // No marks file: a render keeps its marks in memory, with a fixed clock so the
@@ -132,7 +131,6 @@ enum MarketingRenderer {
         )
         store.marks.replaceForJourney(SessionMarks(), now: Date(timeIntervalSince1970: TimeInterval(nowSecs)))
         store.nowSecs = nowSecs
-        store.page = page
         store.dispatchPrompt = dispatchPrompt
         store.localDaemonPath = "/usr/local/bin/vapord"
         // Fixed helper state, so the Settings line does not depend on the machine that renders.

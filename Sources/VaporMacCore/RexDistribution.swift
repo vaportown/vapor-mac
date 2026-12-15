@@ -197,34 +197,40 @@ public enum SetupStep: String, CaseIterable, Sendable {
 
 /// Harness counts from one current host snapshot, without account identities or model promises.
 public enum HarnessSetupInventory: Equatable, Sendable {
+    // spec[impl onboarding.harness.several]
+    public static let findAction = "Find on this Mac"
+    public static let addAction = "Add login"
+    public static let firstLoginDetail = "Use a Claude Code, Codex, or Antigravity login from this Mac, or sign in to add one."
+
     case awaitingSnapshot
     case hostUncertain
     case observed(enrolled: Int, ready: Int)
 
     public init(accounts: [AccountRecord], now: UInt64) {
-        let ready = accounts.filter { AccountAvailability.isReady($0, now: now) }.count
-        self = .observed(enrolled: accounts.count, ready: ready)
+        let logins = accounts.lazy.filter { !$0.isPreviousLogin }
+        let ready = logins.filter { AccountAvailability.isReady($0, now: now) }.count
+        self = .observed(enrolled: logins.count, ready: ready)
     }
 
     public var title: String {
         switch self {
-        case .awaitingSnapshot: return "Waiting for harness status"
-        case .hostUncertain: return "Local harness status unavailable"
-        case .observed(0, _): return "Add a harness"
-        case .observed(let enrolled, 0): return enrolled == 1 ? "1 harness added, none ready" : "\(enrolled) harnesses added, none ready"
+        case .awaitingSnapshot: return "Waiting for login status"
+        case .hostUncertain: return "Local login status unavailable"
+        case .observed(0, _): return "Add a login"
+        case .observed(let enrolled, 0): return enrolled == 1 ? "1 login added, none ready" : "\(enrolled) logins added, none ready"
         case .observed(let enrolled, let ready):
-            if enrolled == ready { return ready == 1 ? "1 harness ready" : "\(ready) harnesses ready" }
-            return "\(ready) of \(enrolled) harnesses ready"
+            if enrolled == ready { return ready == 1 ? "1 login ready" : "\(ready) logins ready" }
+            return "\(ready) of \(enrolled) logins ready"
         }
     }
 
     public var detail: String {
         switch self {
-        case .awaitingSnapshot: return "The Vapor service reports harness status after it connects."
-        case .hostUncertain: return "Vapor needs a snapshot from this host to check its harnesses."
-        case .observed(0, _): return "Find a Claude, Codex, or Antigravity subscription already signed in on this Mac, or add a harness."
+        case .awaitingSnapshot: return "The Vapor service reports login status after it connects."
+        case .hostUncertain: return "Vapor needs a snapshot from this host to check its logins."
+        case .observed(0, _): return Self.firstLoginDetail
         case .observed(_, 0): return "Open Logins to review sign-in, holds and usage."
-        case .observed: return "The host reports these harnesses ready."
+        case .observed: return "These logins can start sessions."
         }
     }
 
@@ -271,7 +277,7 @@ public struct SetupChecklist: Equatable, Sendable {
         guard inventory.needsReview else { return }
 
         var counts: [HarnessBlocker: Int] = [:]
-        for account in accounts {
+        for account in accounts where !account.isPreviousLogin {
             let blocker = HarnessBlocker(unavailable: account, now: now)
             counts[blocker, default: 0] += 1
         }

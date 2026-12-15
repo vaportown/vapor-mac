@@ -1,7 +1,9 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import AppKit
 import Foundation
+import SwiftUI
 import XCTest
 @testable import VaporMacCore
 @testable import VaporApp
@@ -226,6 +228,8 @@ final class UsageSyncTests: XCTestCase {
         defer { session.invalidateAndCancel() }
         let work = Task { await store.importLocalAccounts() }
         try await waitForRequests(1)
+        XCTAssertFalse(store.canFindLogins)
+        XCTAssertEqual(store.findLoginsLabel, "Looking…")
         await store.importLocalAccounts()
         XCTAssertEqual(UsageSyncProtocol.fixture.recorded().count, 1)
         UsageSyncProtocol.fixture.release()
@@ -233,6 +237,56 @@ final class UsageSyncTests: XCTestCase {
         XCTAssertEqual(UsageSyncProtocol.fixture.recorded().map { $0.url?.path }, ["/v1/accounts/import", "/v1/probe"])
         XCTAssertNotNil(store.accountInventory)
         XCTAssertNil(store.accountSyncOperation)
+        XCTAssertTrue(store.canFindLogins)
+        XCTAssertEqual(store.findLoginsLabel, "Find on this Mac")
+    }
+
+    #if DEBUG
+    @MainActor
+    func testLateDiscoveryDoesNotCancelAnotherProvidersSignIn() async throws {
+        _ = NSApplication.shared
+        let reply = Data(#"{"imported":[],"skipped":[],"inventory":[]}"#.utf8)
+        UsageSyncProtocol.fixture.reset(body: reply, hold: true)
+        let (store, session) = makeStore(mode: .local(.defaultLocal))
+        defer { UsageSyncProtocol.fixture.release(); session.invalidateAndCancel() }
+        store.daemonVersion = "0.6.6"
+        store.isInlineAddExpanded = true
+        @Bindable var state = store
+        let host = NSHostingView(rootView:
+            InlineAddAccountSection(store: store, isExpanded: $state.isInlineAddExpanded)
+                .environment(\.accessibilityEnabled, true))
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 396, height: 260),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        defer { window.contentView = nil }
+        func press(_ title: String) throws {
+            let action = try SnapshotRenderer.element(in: host, text: title, enabled: true)
+            XCTAssertEqual(action.accessibilityPerformPress?(), true, title)
+        }
+        try press("AGY")
+        try press("Find on this Mac")
+        try await waitForRequests(1)
+        try press("Codex")
+        store.harnessLogin = .starting(provider: .codex, plan: nil)
+        UsageSyncProtocol.fixture.release()
+        let deadline = Date().addingTimeInterval(2)
+        while store.accountSyncOperation != nil, Date() < deadline { await Task.yield() }
+        XCTAssertNotNil(store.accountInventory)
+        XCTAssertNil(store.accountSyncOperation)
+        XCTAssertEqual(store.harnessLogin.activeProvider, .codex)
+        XCTAssertTrue(store.isInlineAddExpanded)
+    }
+    #endif
+
+    @MainActor
+    func testFailedDiscoveryOffersTheSameAction() async {
+        UsageSyncProtocol.fixture.reset(status: 503, body: Data("{}".utf8))
+        let (store, session) = makeStore(mode: .local(.defaultLocal))
+        defer { session.invalidateAndCancel() }
+        await store.importLocalAccounts()
+        XCTAssertEqual(store.notice?.primaryAction?.label, "Find on this Mac")
+        XCTAssertEqual(UsageSyncProtocol.fixture.recorded().map { $0.url?.path }, ["/v1/accounts/import"])
     }
 
     @MainActor
@@ -274,7 +328,7 @@ final class UsageSyncTests: XCTestCase {
         await verify.value
         XCTAssertEqual(UsageSyncProtocol.fixture.recorded().count, 1)
         XCTAssertNil(store.verifyingAccount)
-        XCTAssertEqual(store.notice?.primaryAction?.label, "Sync harnesses")
+        XCTAssertEqual(store.notice?.primaryAction?.label, "Find on this Mac")
     }
 
     @MainActor

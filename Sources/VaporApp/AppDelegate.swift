@@ -459,7 +459,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // A menu's search field takes the keyboard; when the menu closes, the prompt gets
         // it back, so typing and Command-Return keep working.
         overlayCoordinator.onSearchMenuDismiss = { [weak self] in
-            guard let self, !self.isClosingPanel, self.store.page == .pool else { return }
+            guard let self, !self.isClosingPanel else { return }
             self.store.promptFocusRequest &+= 1
         }
 
@@ -503,7 +503,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 return nil
             }
             if (event.keyCode == 36 || event.keyCode == 76), modifiers == [.command],
-               self.store.page == .pool,
                MainWindowKeys.allowsWindowSend(isTyping: editor?.isEditable == true,
                                               isComposerFocused: editor is VaporComposerTextView)
             {
@@ -513,9 +512,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             guard event.keyCode == 53 else {
                 return event
             }
-            if self.store.page != .pool {
-                self.store.page = .pool
-            } else if isPanelEvent {
+            if isPanelEvent {
                 self.closePanel(reason: "escape")
             }
             return nil
@@ -796,7 +793,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             closePanel(reason: "hotkey")
             return
         }
-        store.page = .pool
         showPanel(source: "hotkey", focusPrompt: true)
     }
 
@@ -1060,39 +1056,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 }
 
-/// The menu bar panel: Home, or the page that adds a harness. Settings, updates and Quit
-/// are in the main window.
 struct RootPopoverView: View {
     let store: PoolStore
     let keepAwake: KeepAwakeController
     let overlayCoordinator: VaporOverlayCoordinator
-    var addAccountInitialLabel: String = ""
 
     init(
         store: PoolStore,
         keepAwake: KeepAwakeController,
-        overlayCoordinator: VaporOverlayCoordinator = VaporOverlayCoordinator(),
-        addAccountInitialLabel: String = ""
+        overlayCoordinator: VaporOverlayCoordinator = VaporOverlayCoordinator()
     ) {
         self.store = store
         self.keepAwake = keepAwake
         self.overlayCoordinator = overlayCoordinator
-        self.addAccountInitialLabel = addAccountInitialLabel
     }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: VaporTheme.panelCornerRadius, style: .continuous)
 
         ZStack(alignment: .topLeading) {
-            Group {
-                switch store.page {
-                case .pool:
-                    PoolView(store: store, keepAwake: keepAwake, overlayCoordinator: overlayCoordinator)
-                case .addAccount:
-                    AddAccountView(store: store, initialLabel: addAccountInitialLabel)
-                }
-            }
-            .frame(width: VaporTheme.panelWidth, height: VaporTheme.panelHeight, alignment: .top)
+            PoolView(store: store, keepAwake: keepAwake, overlayCoordinator: overlayCoordinator)
+                .frame(width: VaporTheme.panelWidth, height: VaporTheme.panelHeight, alignment: .top)
 
             VaporMenuOverlayHost(coordinator: overlayCoordinator)
                 .frame(width: VaporTheme.panelWidth, height: VaporTheme.panelHeight, alignment: .topLeading)
@@ -1108,8 +1092,5 @@ struct RootPopoverView: View {
                 .strokeBorder(VaporTheme.panelRim, lineWidth: 1)
                 .allowsHitTesting(false)
         )
-        .onChange(of: store.page) { _, _ in
-            overlayCoordinator.dismiss()
-        }
     }
 }

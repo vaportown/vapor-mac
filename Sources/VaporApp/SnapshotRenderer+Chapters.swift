@@ -19,7 +19,7 @@ extension SnapshotRenderer {
         }
         let task = conversation("11111111-1111-1111-1111-111111111111")
         let other = conversation("22222222-2222-2222-2222-222222222222")
-        let store = makeStore(nowSecs: 1_765_000_600, page: .pool, tasks: [task])
+        let store = makeStore(nowSecs: 1_765_000_600, tasks: [task])
         let features = DaemonFeatures(version: nil, features: ["history-chapters-v1", "history-session-summaries-v2"], host: "demo")
         guard let request = SessionSummaryRequest(tasks: [task], features: features, local: true),
               let replacement = SessionSummaryRequest(tasks: [other], features: features, local: true),

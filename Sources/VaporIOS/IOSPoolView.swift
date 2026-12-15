@@ -125,7 +125,7 @@ struct IOSPoolView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                if let target {
+                if let target, !account.isPreviousLogin {
                     if account.usage?.earnedResetAvailable == true {
                         Button("Claim reset") { request(.claimReset, for: target) }
                             .buttonStyle(IOSButtonStyle(variant: .primary, compact: true))
