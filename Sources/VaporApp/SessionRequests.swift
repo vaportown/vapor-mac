@@ -97,14 +97,14 @@ struct SessionRequests: View {
             if !rows.isEmpty || selected != nil {
                 VStack(alignment: .leading, spacing: 6) {
                     if task.needsYou && !rows.isEmpty {
-                        VaporSectionHeader(rows.count == 1 ? "Question in Vapor" : "Questions in Vapor")
+                        VaporSectionHeader(rows.count == 1 ? "Request in Vapor" : "Requests in Vapor")
                     }
                     ForEach(rows) { row in
                         Button { selected = row } label: {
                             Text(row.title).lineLimit(2).multilineTextAlignment(.leading)
                         }
                         .buttonStyle(VaporActionButtonStyle(compact: true))
-                        .accessibilityLabel("Answer question, " + row.title)
+                        .accessibilityLabel("Review request, " + row.title)
                         .accessibilityIdentifier("vapor.session.question." + row.id)
                     }
                 }

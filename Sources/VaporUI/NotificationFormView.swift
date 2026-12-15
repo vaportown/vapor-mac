@@ -62,7 +62,12 @@ private struct NotificationFormContent: View {
                 switch display.phase {
                 case .reading: Text("Checking the host…")
                 case .submitting: Text("Submitting answer…")
-                case .unavailable: Text("Request unavailable.")
+                case .unavailable:
+                    Text("Request unavailable.")
+                    // The Mac session reader can open questions only. The menu has the full list.
+                    if access.surface == "mac", access.list == nil {
+                        Text("Check Requests in the Vapor menu.")
+                    }
                 case .unconfirmed: Text("Answer unconfirmed. Check the host for its recorded answer.")
                 case .retryAvailable:
                     Text("The host still has this question open.")

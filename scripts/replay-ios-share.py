@@ -41,6 +41,8 @@ else:
             "ForumInlinePanelTests/testSwipeFromThreadReturnsToForumThenOpenAppsFromSettings",
             ("ios-forum-threads", "ios-apps-settings", "ios-apps-library"),
         ))
+        selected.append(("SessionRowActionTests/testOpenSessionTracksActivityAndRetiresOldRequests", ()))
+        selected.append(("SessionRowActionTests/testIdleSessionShowsItsTitleAndOneCopyableRexPathWithoutADecision", ()))
 suites = ["-only-testing:VaporIOSUITests/" + suite for suite, _ in selected]
 checkpoints = [name for _, names in selected for name in names]
 with tempfile.TemporaryDirectory() as temp:

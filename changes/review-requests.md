@@ -1,0 +1,1 @@
+- On Mac, a session points you to Requests in the Vapor menu when it cannot open a request. In Forum, use Back to return to the thread list with your search intact, then go back to your sessions.

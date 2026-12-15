@@ -226,16 +226,19 @@ enum IOSPreview {
     }
 
     #if targetEnvironment(simulator)
-    /// Advance the selected row while the person stays in the session, without another tap.
-    static func playActivity(in store: IOSPoolStore, for task: TaskRecord) async {
-        guard store.isPreview, IOSPreviewScenario.current == .sessionRowActions,
-              ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "1",
-              task.hostId == "studio", task.id == "studio-build" else { return }
-        for step in 1...5 {
-            do { try await Task.sleep(for: .seconds(3)) } catch { return }
-            guard store.sessionSelection.detail?.matches(task) == true else { return }
-            store.nowSecs = now + UInt64(step)
-            advanceActivity(&store.state, step: step)
+    /// Hold each synthetic update until the test has inspected the open session.
+    @ViewBuilder static func activityControl(in store: IOSPoolStore, for task: TaskRecord) -> some View {
+        if store.isPreview, IOSPreviewScenario.current == .sessionRowActions,
+           ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "1",
+           task.hostId == "studio", task.id == "studio-build", (now..<(now + 5)).contains(store.nowSecs) {
+            let tick = store.nowSecs
+            Button("Next") {
+                guard store.nowSecs == tick, store.sessionSelection.detail?.matches(task) == true else { return }
+                store.nowSecs = tick + 1
+                advanceActivity(&store.state, step: Int(tick + 1 - now))
+            }
+            .buttonStyle(.ios(.ghost))
+            .accessibilityIdentifier("ios.preview.next")
         }
     }
 
