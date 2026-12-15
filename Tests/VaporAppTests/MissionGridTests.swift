@@ -77,6 +77,84 @@ private actor DeferredMissionPage {
         return store
     }
 
+    // spec[verify mission.grid.section] spec[verify session.grid.activity]
+    func testMissionResultKeepsSessionPlacementUntilItsRunChanges() async throws {
+        let store = missionStore([session("run"), session("other")])
+        let model = MainWindowModel(defaults: nil)
+        let grid = model.missionGrid
+        let source = MissionGridScope(store)
+        await grid.load(source) { _, _ in try missionPage("desk", ids: ["run"], running: true) }
+        nonisolated(unsafe) var changes = 0
+        let first = withObservationTracking {
+            model.layout(store).sessions.map(\.id)
+        } onChange: { changes += 1 }
+        XCTAssertEqual(first, ["other"])
+        await grid.refresh(source) { _, _ in try missionPage("desk", ids: ["run"], running: true, result: "Tests passed") }
+        XCTAssertEqual(grid.rows.first?.lastResult, "Tests passed")
+        XCTAssertEqual(changes, 0)
+        await grid.refresh(source) { _, _ in try missionPage("desk", ids: ["run"], running: true, runID: "other") }
+        XCTAssertEqual(changes, 1)
+        XCTAssertEqual(model.layout(store).sessions.map(\.id), ["run"])
+    }
+
+    #if DEBUG
+    // spec[verify mission.grid.section] spec[verify session.grid.activity]
+    func testRefreshingAPagedMissionUpdatesItsCardWithoutRebuildingSessions() async throws {
+        _ = NSApplication.shared
+        let store = missionStore((0..<24).map { session("session-\($0)") })
+        let model = MainWindowModel(defaults: nil)
+        let grid = model.missionGrid
+        let source = MissionGridScope(store)
+        await grid.load(source) { _, _ in try missionPage("desk", ids: ["work"], next: "two", result: "First pass") }
+        let overlay = VaporOverlayCoordinator()
+        let root = SessionGridView(store: store, model: model, overlayCoordinator: overlay)
+            .environment(overlay)
+            .environment(\.accessibilityEnabled, true)
+        let host = NSHostingView(rootView: root)
+        let frame = NSRect(x: 0, y: 0, width: 890, height: 739)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let measurement = SessionGridMeasurement()
+        let previous = SessionGridMeasurement.active
+        SessionGridMeasurement.active = measurement
+        defer { SessionGridMeasurement.active = previous }
+        host.sizingOptions = []
+        host.frame = frame
+        window.contentView = host
+        let id = "vapor.grid.mission.desk.work"
+        func label(moreEnabled: Bool) async throws -> String {
+            for _ in 0..<6 {
+                host.layoutSubtreeIfNeeded()
+                await withCheckedContinuation { continuation in
+                    DispatchQueue.main.async { continuation.resume() }
+                }
+            }
+            let more = try SnapshotRenderer.element(in: host, text: "Show more Missions", inScroll: true)
+            XCTAssertEqual(more.isAccessibilityEnabled?(), moreEnabled)
+            let card = try SnapshotRenderer.element(in: host, id: id, inScroll: true)
+            return card.accessibilityLabel?() ?? ""
+        }
+        let first = try await label(moreEnabled: true)
+        XCTAssertTrue(first.contains("First pass"))
+        XCTAssertGreaterThan(measurement.cellBodies, 0)
+        let count = measurement.cellBodies
+        let delayed = DeferredMissionPage()
+        let reading = Task { await grid.refresh(source) { _, _ in await delayed.read() } }
+        await delayed.waitForRead()
+        XCTAssertTrue(grid.busy)
+        let waiting = try await label(moreEnabled: false)
+        XCTAssertEqual(waiting, first)
+        XCTAssertEqual(measurement.cellBodies, count)
+        await delayed.deliver(try missionPage("desk", ids: ["work"], next: "two", result: "Tests passed"))
+        await reading.value
+        let updated = try await label(moreEnabled: true)
+        XCTAssertTrue(updated.contains("Tests passed"))
+        XCTAssertFalse(grid.busy)
+        XCTAssertEqual(measurement.cellBodies, count)
+    }
+    #endif
+
     // spec[verify mission.grid.section]
     func testOnlyAVisibleMissionGroupsItsLiveSession() async throws {
         let run = session("run"), other = session("other")
@@ -399,7 +477,7 @@ private actor DeferredMissionPage {
         XCTAssertEqual(rows.layout.sessions.count, 2)
         nonisolated(unsafe) var changes = 0
         let first = withObservationTracking {
-            sections.manager(for: mission, rows: rows)
+            sections.manager(for: mission.gridKey, rows: rows)
         } onChange: { changes += 1 }
         XCTAssertEqual(first?.model, "First")
         store.state.tasks[1] = task("other", "Changed", waiting: true)
@@ -407,7 +485,7 @@ private actor DeferredMissionPage {
         store.state.tasks[0] = task("run", "Second", waiting: true)
         XCTAssertEqual(changes, 1)
         XCTAssertTrue(rows === model.arrangement(store))
-        let waiting = try XCTUnwrap(sections.manager(for: mission, rows: rows))
+        let waiting = try XCTUnwrap(sections.manager(for: mission.gridKey, rows: rows))
         XCTAssertEqual(waiting.model, "Second")
         XCTAssertTrue(waiting.needsYou)
         XCTAssertNil(MissionGrid.manager(mission.activeRunId, on: mission.host, in: store.state.tasks, local: false))
@@ -417,7 +495,7 @@ private actor DeferredMissionPage {
         store.state.tasks[1] = named
         let rebound = model.arrangement(store)
         XCTAssertFalse(rows === rebound)
-        XCTAssertNil(model.gridSections(store, rows: rebound).manager(for: mission, rows: rebound))
+        XCTAssertNil(model.gridSections(store, rows: rebound).manager(for: mission.gridKey, rows: rebound))
         XCTAssertEqual(MissionGrid.manager(mission.activeRunId, on: mission.host, in: store.state.tasks, local: false), named)
         store.state.tasks[0] = task("unrelated", "Other")
         var marks = SessionMarks()
@@ -426,7 +504,7 @@ private actor DeferredMissionPage {
         let partial = model.arrangement(store)
         XCTAssertEqual(partial.layout.sessions.count, 1)
         let grouped = model.gridSections(store, rows: partial)
-        XCTAssertEqual(grouped.manager(for: mission, rows: partial), named)
+        XCTAssertEqual(grouped.manager(for: mission.gridKey, rows: partial), named)
         XCTAssertTrue(grouped.layout.pinned.isEmpty)
         XCTAssertTrue(store.marks.isPinned(named))
     }

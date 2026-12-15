@@ -4,13 +4,44 @@
 import SwiftUI
 import VaporMacCore
 
+/// Only Browse extensions starts a read. The owner resets this view when
+/// the selected host changes. An open review keeps its own package bytes.
+struct RegistryListing {
+    private var visit: UUID?
+    private(set) var packages: [RegistryPackage]?
+    private(set) var problem: String?
+    var opened: Bool { visit != nil }
+
+    mutating func browse() {
+        visit = UUID()
+        problem = nil
+    }
+
+    func request(active: Bool, connected: Bool, reviewing: Bool) -> UUID? {
+        active && connected && !reviewing ? visit : nil
+    }
+
+    mutating func receive(_ result: [RegistryPackage]?, problem: String? = nil, for request: UUID) {
+        guard request == visit else { return }
+        if let result, packages != result { packages = result }
+        self.problem = problem
+    }
+
+    mutating func beginReview(_ package: RegistryPackage) -> Bool {
+        guard packages?.contains(package) == true else { return false }
+        visit = UUID()
+        return true
+    }
+}
+
 public struct SignedRegistryView: View {
     public let client: VaporClient
     public let hostId: String?
     public let hostName: String
     private let enabled: Bool
     private let onDevice: Bool
-    @State private var packages: [RegistryPackage]?
+    @Environment(\.scenePhase) private var scene
+    @State private var listing = RegistryListing()
     @State private var preview: RegistryPreview?
     @State private var grants: [RegistryPreview.Grant] = []
     @State private var busy = false
@@ -25,6 +56,8 @@ public struct SignedRegistryView: View {
     }
 
     public var body: some View {
+        let canBrowse = enabled && (onDevice || !client.mode.isCloudRelay || hostId != nil)
+        let request = listing.request(active: scene == .active, connected: canBrowse, reviewing: busy || preview != nil)
         VStack(alignment: .leading, spacing: 9) {
             VaporSectionHeader(onDevice ? "Extensions on this device" : "Extensions on the selected Mac")
             if !onDevice && client.mode.isCloudRelay && hostId == nil {
@@ -34,7 +67,7 @@ public struct SignedRegistryView: View {
                     RegistryApprovalCard(preview: preview, grants: grants, destination: hostName,
                         onApprove: { Task { await install(preview) } }, onCancel: { self.preview = nil })
                 } else {
-                    ForEach(packages ?? [], id: \.self) { package in
+                    ForEach(listing.packages ?? [], id: \.self) { package in
                         HStack {
                             VStack(alignment: .leading) {
                                 Text(package.id)
@@ -45,9 +78,19 @@ public struct SignedRegistryView: View {
                                 .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                         }
                     }
-                    if packages?.isEmpty == true { Text("The registry has no published packages.") }
-                    Button(packages == nil ? "Browse extensions" : "Reload registry") { Task { await load() } }
-                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                    if listing.packages?.isEmpty == true && listing.problem == nil {
+                        Text("The registry has no published packages.")
+                    }
+                    if let problem = listing.problem {
+                        Text(verbatim: problem).foregroundStyle(VaporTheme.warn)
+                        Button("Retry") { listing.browse() }
+                            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                    } else if !listing.opened {
+                        Button("Browse extensions") { listing.browse() }
+                            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                    } else if request != nil && listing.packages == nil {
+                        ProgressView().controlSize(.small)
+                    }
                 }
             }
             if busy { ProgressView().controlSize(.small) }
@@ -56,25 +99,32 @@ public struct SignedRegistryView: View {
         .disabled(busy || !enabled)
         .font(VaporFont.regular(12))
         .frame(maxWidth: .infinity, alignment: .leading)
+        .task(id: request) {
+            guard let request else { return }
+            while !Task.isCancelled {
+                await load(request)
+                do { try await Task.sleep(for: .seconds(120)) } catch { return }
+            }
+        }
     }
 
-    private func load() async {
-        guard !busy else { return }
-        busy = true
-        status = nil
-        defer { busy = false }
+    private func load(_ request: UUID) async {
+        var result: [RegistryPackage]?
+        var problem: String?
         do {
             if onDevice {
                 let local = try VaporAppCoreBridge.deviceRuntime(for: client.mode).localSignedPackages()
-                do {
-                    let remote = try await availablePackages()
-                    packages = Array(Set(local + remote)).sorted { ($0.id, $0.version, $0.sha256) < ($1.id, $1.version, $1.sha256) }
-                } catch {
-                    packages = local
-                    status = error.localizedDescription
-                }
-            } else { packages = try await client.registry(hostId: hostId) }
-        } catch { status = error.localizedDescription }
+                result = local
+                let remote = try await availablePackages()
+                result = Array(Set(local + remote)).sorted { ($0.id, $0.version, $0.sha256) < ($1.id, $1.version, $1.sha256) }
+            } else {
+                result = try await client.registry(hostId: hostId)
+            }
+        } catch {
+            problem = error.localizedDescription
+        }
+        guard !Task.isCancelled else { return }
+        listing.receive(result, problem: problem, for: request)
     }
 
     private func availablePackages() async throws -> [RegistryPackage] {
@@ -101,7 +151,7 @@ public struct SignedRegistryView: View {
     }
 
     private func review(_ package: RegistryPackage) async {
-        guard !busy else { return }
+        guard !busy, preview == nil, listing.beginReview(package) else { return }
         busy = true
         status = nil
         defer { busy = false }
@@ -123,7 +173,11 @@ public struct SignedRegistryView: View {
                 try VaporAppCoreBridge.deviceRuntime(for: client.mode).installReviewedLocalPackage(candidate)
             } else { try await client.installApprovedPackage(candidate, hostId: hostId) }
             status = candidate.id + " " + candidate.version + " installed on " + hostName + "."
-        } catch { status = error.localizedDescription + " Review the package again before installing." }
+        } catch RegistryError.mismatchedPackage {
+            status = RegistryError.mismatchedPackage.errorDescription
+        } catch {
+            status = error.localizedDescription + " Review the package again before installing."
+        }
     }
 }
 

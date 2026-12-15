@@ -1,0 +1,2 @@
+- Scroll the session grid while a Mission updates. A new result or fuel balance updates its card without rebuilding the surrounding session cards.
+- Choose Browse extensions to see available packages. The list updates while open and pauses during a review.

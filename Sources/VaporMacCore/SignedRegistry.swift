@@ -81,7 +81,7 @@ public enum RegistryError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .permissions: return "This extension requests permissions that this version of Vapor cannot review."
-        case .mismatchedPackage: return "The package changed. Reload the registry and review it again."
+        case .mismatchedPackage: return "The package changed. Review the latest version."
         case .version: return "This registry requires a newer version of Vapor."
         }
     }

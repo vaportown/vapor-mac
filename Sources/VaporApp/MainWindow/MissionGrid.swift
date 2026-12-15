@@ -134,10 +134,36 @@ struct MissionGridRead: Equatable {
     let workspaceOpen: Bool
 }
 
+/// Order, filtering, and session ownership depend on the placement.
+/// Reading the fuel or result belongs to the card alone.
+@MainActor @Observable
+final class MissionGridItem {
+    let gridKey: MissionGridKey
+    let status: MissionStatus
+    let activeRunId: String?
+    let title: String
+    let project: String
+    fileprivate(set) var mission: VaporMission
+
+    init(_ mission: VaporMission) {
+        gridKey = mission.gridKey
+        status = mission.status
+        activeRunId = mission.activeRunId
+        title = mission.brief.title
+        project = mission.brief.project
+        self.mission = mission
+    }
+
+    func matches(_ next: VaporMission) -> Bool {
+        gridKey == next.gridKey && status == next.status && SessionIdentity.same(activeRunId, next.activeRunId)
+            && title == next.brief.title && project == next.brief.project
+    }
+}
+
 /// Keep the session arrangement intact so activity can update one row.
 /// Only sessions reachable through a visible Mission leave their own section.
 struct MissionGridSections {
-    let missions: [VaporMission]
+    let missions: [MissionGridItem]
     let showsMissions: Bool
     var layout: SessionGridLayout
     var managers: [MissionGridKey: TaskRecord] = [:]
@@ -149,8 +175,8 @@ struct MissionGridSections {
     }
 
     @MainActor
-    func manager(for mission: VaporMission, rows: MainWindowModel.GridArrangement) -> TaskRecord? {
-        guard let manager = managers[mission.gridKey] else { return nil }
+    func manager(for key: MissionGridKey, rows: MainWindowModel.GridArrangement) -> TaskRecord? {
+        guard let manager = managers[key] else { return nil }
         // A Mission can match the filter even when its session does not.
         return rows[manager.hostIdentity] ?? manager
     }
@@ -160,7 +186,19 @@ struct MissionGridSections {
 final class MissionGrid {
     typealias Read = @Sendable (String?, String?) async throws -> MissionPage
     private(set) var scope: MissionGridScope?
-    private(set) var rows: [VaporMission] = []
+    private var items: [MissionGridItem] = []
+    private(set) var rows: [VaporMission] {
+        get { items.map(\.mission) }
+        set {
+            guard items.elementsEqual(newValue, by: { $0.matches($1) }) else {
+                items = newValue.map(MissionGridItem.init)
+                return
+            }
+            for (item, mission) in zip(items, newValue) where item.mission != mission {
+                item.mission = mission
+            }
+        }
+    }
     private(set) var more: [Data: String] = [:]
     private(set) var failed = false
     private(set) var busy = false
@@ -194,9 +232,9 @@ final class MissionGrid {
             return MissionGridSections(missions: [], showsMissions: false, layout: layout)
         }
         let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
-        let inScope = rows.filter { ($0.status == .ended) == archived && scope.includes($0.host) }
+        let inScope = items.filter { ($0.status == .ended) == archived && scope.includes($0.gridKey.host) }
         let visible = query.isEmpty ? inScope : inScope.filter {
-            $0.brief.title.localizedCaseInsensitiveContains(query) || $0.brief.project.localizedCaseInsensitiveContains(query)
+            $0.title.localizedCaseInsensitiveContains(query) || $0.project.localizedCaseInsensitiveContains(query)
         }
         var result = MissionGridSections(missions: visible, showsMissions: !visible.isEmpty || failed || !more.isEmpty, layout: layout)
         guard !archived, !visible.isEmpty else { return result }
@@ -212,11 +250,11 @@ final class MissionGrid {
         var linked: [String: MissionGridKey] = [:]
         for mission in inScope {
             guard let id = mission.activeRunId, let candidates = tasks[id],
-                  let manager = Self.manager(id, on: mission.host, in: candidates, local: !scope.mode.isCloudRelay),
+                  let manager = Self.manager(id, on: mission.gridKey.host, in: candidates, local: !scope.mode.isCloudRelay),
                   manager.state.isActive, !manager.isTerminalSession, !store.marks.isArchived(manager),
                   !store.pendingDispatches.hides(manager) else { continue }
             if let binding = manager.facets["vapor.mission"] {
-                guard SessionIdentity.same(binding["mission_id"]?.stringValue, mission.id),
+                guard SessionIdentity.same(binding["mission_id"]?.stringValue, mission.gridKey.id),
                       SessionIdentity.same(binding["run_id"]?.stringValue, manager.id) else { continue }
             }
             // Conflicting Mission claims leave the session in its own row.
@@ -381,7 +419,7 @@ final class MissionGrid {
         for (index, key) in later.enumerated() { observed[key] = back + index }
         if !nextPage { firstPages.formUnion(readHosts) }
         let arranged = marks.arrange(combined.sorted { observed[$0.gridKey, default: 0] < observed[$1.gridKey, default: 0] })
-        if rows != arranged { rows = arranged }
+        rows = arranged
         pageDepth = hadFailure ? depth.merging(loaded, uniquingKeysWith: max) : loaded
         more = pending
         failed = hadFailure
