@@ -39,7 +39,7 @@ struct IOSPromptEditor: UIViewRepresentable {
         private func observeHistory(in editor: UITextView) {
             promptUndo.observeSystemManager(editor.undoManager) { [weak self, weak editor] displayed in
                 // Leave in-progress keyboard edits and marked text to UIKit.
-                guard let self, let editor, !self.isInstalling, self.pendingEdit == nil,
+                guard let self, let editor, !self.isInstalling,
                       editor.text.utf8.elementsEqual(displayed.utf8) else { return }
                 self.updateText(in: editor)
             }
@@ -96,11 +96,14 @@ struct IOSPromptEditor: UIViewRepresentable {
         }
 
         func updateText(in editor: UITextView) {
-            guard editor.markedTextRange == nil else { return }
+            guard !isInstalling, editor.markedTextRange == nil else { return }
             observeHistory(in: editor)
             let before = PromptEditorUndo.Snapshot(editor.text, selection: editor.selectedRange)
+            let changed = !before.text.utf8.elementsEqual(parent.text.utf8)
+            if changed, promptUndo.hasUncommittedChange(before.text, in: parent.draft) { return }
             let outgoing = promptUndo.prepare(before, draft: parent.draft, manager: editor.undoManager)
-            guard !before.text.utf8.elementsEqual(parent.text.utf8) else { return }
+            guard changed else { return }
+            pendingEdit = nil
             install(parent.text, in: editor)
             editor.selectedRange = (outgoing ?? before).selection(afterApplying: parent.text)
             // This update can observe the new text before SwiftUI rebuilds the parent.

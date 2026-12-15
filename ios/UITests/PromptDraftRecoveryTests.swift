@@ -93,9 +93,22 @@ final class PromptDraftRecoveryTests: XCTestCase {
         capture("ios-prompt-brief", in: app)
         title.tap()
         title.typeText("Review")
+        let first = title.value as? String
+        if first != "Review" { capture("ios-title-first-read", in: app) }
+        let complete = app.textFields.matching(NSPredicate(format: "label == %@ AND value == %@", "Title", "Review")).firstMatch
+        guard complete.waitForExistence(timeout: 5) else {
+            capture("ios-title-after-wait", in: app)
+            return XCTFail("Expected Review. First read \(first ?? "<missing>"), last read \(title.value as? String ?? "<missing>").")
+        }
+        app.buttons["Back"].tap()
+        let alert = app.alerts.firstMatch
+        let keep = alert.buttons["Keep editing"]
+        XCTAssertTrue(keep.waitForExistence(timeout: 5))
+        keep.tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
         XCTAssertEqual(title.value as? String, "Review")
         app.buttons["Back"].tap()
-        let discard = app.alerts.firstMatch.buttons["Discard edits"]
+        let discard = alert.buttons["Discard edits"]
         XCTAssertTrue(discard.waitForExistence(timeout: 5))
         discard.tap()
         let prompt = app.textViews["vapor.compose.prompt"]
