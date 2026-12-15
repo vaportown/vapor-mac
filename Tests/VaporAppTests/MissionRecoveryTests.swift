@@ -29,7 +29,7 @@ private final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
         private var explicitCursor = true
         private var requests: [(Int, String?)] = []
         private var poolNeedsUpdate = false
-        enum QuestionRead { case unanswered, answered, expired, otherHost, otherProject, otherQuestion, changedBody }
+        enum QuestionRead { case unanswered, answered, lostReceipt, conflict, changedWake, expired, otherHost, otherProject, otherQuestion, changedBody }
         private var questionRead: QuestionRead?
         private var passReads = 0
         func passReadCount() -> Int { lock.withLock { passReads } }
@@ -88,7 +88,7 @@ private final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
                 guard URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains(
                     URLQueryItem(name: "host_id", value: "studio")) == true else { throw VaporClientError.invalidURL }
                 func row() -> [String: Any] {
-                    if questionRead != nil {
+                    if questionRead != nil, questionRead != .changedWake {
                         // Vapor 0.7.3 list and detail after a 500-fuel pass on a 400-fuel balance.
                         return ["id":"welcome", "host":"studio", "revision":5, "status":"active", "pending_wake":false,
                                 "balance_microfuel": -99_965_278, "goals":[], "next_work_class":"complex",
@@ -126,6 +126,11 @@ private final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
                         throw VaporClientError.invalidURL
                     }
                     answers += 1
+                    if questionRead == .lostReceipt {
+                        questionRead = .conflict
+                        throw URLError(.networkConnectionLost)
+                    }
+                    if questionRead == .conflict { return (409, Data()) }
                     let changed = questionRead == .otherQuestion
                     outage = questionRead == .expired ? 0 : nil
                     result = ["id":"q-preset", "project":"app", "audience":"owner", "author":"mission",
@@ -144,9 +149,9 @@ private final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
                         "project": questionRead == .otherProject ? "docs" : "app", "audience":"owner", "author":"mission",
                         "question":"Which preset opens the guide?", "created_at_secs":12, "updated_at_secs":23]
                     if questionRead == .changedBody { question["question"] = "A different prompt" }
-                    else if questionRead != .unanswered {
+                    else if questionRead != .unanswered, questionRead != .changedWake {
                         question["answer"] = "Lantern"
-                        question["promoted_decision_id"] = "decision-1"
+                        if questionRead != .conflict { question["promoted_decision_id"] = "decision-1" }
                     }
                     result = ["host": questionRead == .otherHost ? "other" : "studio", "question":question]
                 case "studio-days":
@@ -1043,6 +1048,104 @@ final class MissionRecoveryTests: XCTestCase {
         XCTAssertTrue(server.evidence().0.isEmpty)
     }
 
+    private func answerReview(_ client: VaporClient) async throws -> (ForumQuestion, MissionAnswerReview) {
+        let row = TaskRecord(id: "run", prompt: "", title: "", provider: .codex, cwd: "/work/app", project: "app",
+                             rexSession: "", state: .exited, headline: "", createdAtSecs: 1, updatedAtSecs: 2, hostId: "studio",
+                             facets: ["vapor.mission": ["mission_id": "welcome", "run_id": "run"]])
+        let pass = try XCTUnwrap(SessionQuestionPass(row, mode: client.mode))
+        let question = try await client.missionQuestion(host: "studio", project: "app", id: "q-preset")
+        let review = try XCTUnwrap(MissionAnswerReview(pass, question: question))
+        return (question, review)
+    }
+
+    // spec[verify field.forum.discussions]
+    func testLostAnswerReceiptRequiresAReadBeforeRetry() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MissionTestProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let server = MissionTestProtocol.host
+        defer { server.reset() }
+        let client = VaporClient(mode: .cloudRelay(baseURL: .init(string: "https://relay.example/api/relay")!, token: "preview"), session: session)
+        for outcome in [MissionTestProtocol.Host.QuestionRead.lostReceipt, .conflict, .unanswered] {
+            server.reset()
+            server.question(.unanswered)
+            let (_, review) = try await answerReview(client)
+            let model = MissionWorkspaceModel(client: client, host: "studio", answerReview: outcome == .conflict ? nil : review)
+            try await model.open("welcome")
+            model.answer = outcome == .conflict ? "Daylight" : "Lantern"
+            model.keep = true
+            server.question(outcome == .conflict ? .conflict : .lostReceipt)
+            model.submitAnswer { true }
+            try await finish(model)
+            let warning = try XCTUnwrap(model.alert)
+            XCTAssertFalse(warning.contains("NSURLErrorDomain") || warning.contains("HTTP 409"))
+            XCTAssertTrue(model.needsAnswerCheck)
+            XCTAssertEqual(server.answerCount(), 1)
+            XCTAssertNil(model.linkedQuestion?.answer)
+            if outcome == .conflict { model.answer += " (edited)" }
+            let draft = model.answer
+            let reads = server.questionReadCount()
+            model.submitAnswer { true }
+            if model.answerReview != nil { model.submitAnswer(checkOnly: true) { false } }
+            XCTAssertFalse(model.busy)
+            XCTAssertEqual(server.questionReadCount(), reads)
+            if outcome == .unanswered {
+                for failure in [MissionTestProtocol.Host.QuestionRead.expired, .otherHost, .changedBody, .changedWake] {
+                    server.question(failure)
+                    model.submitAnswer(checkOnly: true) { true }
+                    try await finish(model)
+                    XCTAssertNotNil(model.alert)
+                    XCTAssertTrue(model.needsAnswerCheck)
+                    XCTAssertNil(model.linkedQuestion?.answer)
+                    XCTAssertEqual(model.answer, draft)
+                }
+                server.question(.unanswered)
+            }
+            let before = server.questionReadCount()
+            model.submitAnswer(checkOnly: true) { true }
+            try await finish(model)
+            XCTAssertNil(model.alert)
+            XCTAssertFalse(model.needsAnswerCheck)
+            XCTAssertEqual(server.questionReadCount(), before + 1)
+            XCTAssertEqual(server.answerCount(), 1)
+            XCTAssertEqual(model.answer, draft)
+            XCTAssertTrue(model.keep)
+            if outcome == .unanswered {
+                XCTAssertNil(model.linkedQuestion?.answer)
+                model.submitAnswer { true }
+                try await finish(model)
+                XCTAssertEqual(server.answerCount(), 2)
+                XCTAssertFalse(model.hasUnsentInput)
+            }
+            XCTAssertEqual(model.linkedQuestion?.answer, "Lantern")
+            if outcome != .unanswered {
+                XCTAssertFalse(model.canRefresh)
+                try await model.refreshLive("welcome")
+                XCTAssertEqual(model.answer, draft)
+                XCTAssertTrue(model.keep)
+                XCTAssertEqual(model.draftMatchesAnswer, outcome == .lostReceipt)
+                model.answer = "Lantern "
+                XCTAssertFalse(model.draftMatchesAnswer)
+                model.answer = draft
+                model.notes = "Other edits"
+                let stale = try XCTUnwrap(model.requestDeparture(.discardAnswer))
+                let discard = try XCTUnwrap(model.requestDeparture(.discardAnswer))
+                model.discardAndLeave(stale)
+                XCTAssertEqual(model.answer, draft)
+                model.discardAndLeave(discard)
+                XCTAssertTrue(model.answer.isEmpty)
+                XCTAssertFalse(model.keep)
+                XCTAssertEqual(model.notes, "Other edits")
+                XCTAssertFalse(model.canRefresh)
+                model.notes = ""
+                XCTAssertTrue(model.canRefresh)
+                XCTAssertEqual(model.linkedQuestion?.answer, "Lantern")
+                XCTAssertEqual(server.answerCount(), 1)
+            }
+        }
+    }
+
     // spec[verify field.forum.discussions]
     func testAnswerFromSessionRechecksQuestionAndAccessBeforeSending() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -1055,12 +1158,7 @@ final class MissionRecoveryTests: XCTestCase {
         server.reset()
         server.question(.unanswered)
         let client = VaporClient(mode: .cloudRelay(baseURL: .init(string: "https://relay.example/api/relay")!, token: "preview"), session: session)
-        let row = TaskRecord(id: "run", prompt: "", title: "", provider: .codex, cwd: "/work/app", project: "app",
-                             rexSession: "", state: .exited, headline: "", createdAtSecs: 1, updatedAtSecs: 2, hostId: "studio",
-                             facets: ["vapor.mission": ["mission_id": "welcome", "run_id": "run"]])
-        let pass = try XCTUnwrap(SessionQuestionPass(row, mode: client.mode))
-        let question = try await client.missionQuestion(host: "studio", project: "app", id: "q-preset")
-        let review = try XCTUnwrap(MissionAnswerReview(pass, question: question))
+        let (question, review) = try await answerReview(client)
         let journal = MissionCommandJournal(root: root)
         let model = MissionWorkspaceModel(client: client, host: "studio", journal: journal, answerReview: review)
         let other = VaporClient(mode: .cloudRelay(baseURL: .init(string: "https://relay.example/api/relay")!, token: "other"), session: session)

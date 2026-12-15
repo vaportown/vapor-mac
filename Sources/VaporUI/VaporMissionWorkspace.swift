@@ -193,11 +193,11 @@ struct MissionPageView: View {
             .onPreferenceChange(VaporFieldDrafts.self) {
                 if model.fieldDrafts != $0 { departure = nil; model.fieldDrafts = $0 }
             }
-            .alert("Discard unsaved edits?", isPresented: Binding(
+            .alert(departure?.answerOnly == true ? "Discard your answer draft?" : "Discard unsaved edits?", isPresented: Binding(
                 get: { departure != nil }, set: { if !$0 { departure = nil } }
             ), presenting: departure) { request in
-                Button("Keep editing", role: .cancel) {}
-                Button("Discard edits", role: .destructive) { model.discardAndLeave(request) }
+                Button(request.answerOnly ? "Keep draft" : "Keep editing", role: .cancel) {}
+                Button(request.answerOnly ? "Discard draft" : "Discard edits", role: .destructive) { model.discardAndLeave(request) }
             }
             .onAppear {
                 guard !frozen else { return }
@@ -468,6 +468,18 @@ struct MissionPageView: View {
         if let answer = question.answer {
             sectionTitle("Answer")
             VaporMarkdown(answer)
+            if !model.answer.isEmpty || model.keep {
+                if model.draftMatchesAnswer {
+                    Text("Your draft matches this answer.").foregroundStyle(VaporTheme.secondaryInk)
+                } else if !model.answer.isEmpty {
+                    sectionTitle("Your draft")
+                    Text(verbatim: model.answer).textSelection(.enabled)
+                }
+                if model.keep, question.keptDecisionId?.isEmpty != false {
+                    Text("The host didn’t confirm a project decision.").foregroundStyle(VaporTheme.warn)
+                }
+                action("Discard draft…") { departure = model.requestDeparture(.discardAnswer) }
+            }
         } else if question.isUnansweredOwnerQuestion {
             field("Answer", $model.answer, multiline: true)
                 .onChange(of: !model.busy, initial: true) { _, ready in
@@ -480,9 +492,12 @@ struct MissionPageView: View {
                 Toggle("Keep as project decision", isOn: $model.keep)
                     .toggleStyle(VaporToggleStyle())
                     .font(VaporFont.regular(12))
-                action("Send answer", primary: true) { model.submitAnswer(authorized: answerAuthorized) }
-                    .disabled(model.answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                              || (model.answerReview != nil && answerAuthorized?() != true))
+                let check = model.needsAnswerCheck
+                action(check ? "Check answer" : "Send answer", primary: true) {
+                    model.submitAnswer(checkOnly: check, authorized: answerAuthorized)
+                }
+                .disabled((!check && model.answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                          || (model.answerReview != nil && answerAuthorized?() != true))
             }
         }
         VaporHairline()

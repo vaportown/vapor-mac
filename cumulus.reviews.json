@@ -32,8 +32,8 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "On bf317dae with the host installer, compared both diagrams and their text alternative with the Mac panel and window shortcuts. PanelShortcutTests and PanelShortcutStorageTests passed. Verified the signed Sparkle feed against build 88. At 90295b96, dispatch.rs uses four panes and chooses space before a finished pane. The CLI can start a direct terminal session without Rex.",
-    "fingerprint": "2b8c5adedc5d61378d987942484f60870a0207637ab361fcd82b4be5ad651297"
+    "evidence": "Compared both diagrams and their text alternative with the shortcuts and menu handlers on 0eec7e43 with the menu patch. The same patch on 90ecba9 passed the two-login draft test. Both logins for each provider kept the text and attachment and queued no send. MainWindowModel and PoolStore pass the provider. The host review at 90295b96 confirmed four panes, free space before a finished pane, and direct terminal starts without Rex.",
+    "fingerprint": "dd9e0149410d350154d6396cabf61cd1d20ee69693be966b67f595602c48b244"
   },
   "dispatch.recovery": {
     "assessment": "supported",
@@ -74,8 +74,8 @@
   "mac.minimum": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "On a7a9c5f with the Mac controls, Package.swift sets macOS v14 and scripts/bundle-app.sh writes LSMinimumSystemVersion 14.0. The README, replay prerequisites, and agent guidance describe the app target separately from the macOS 15 requirement for Rex.",
-    "fingerprint": "daf3ecfd3418f79faa02cf1a0ed076e22698866fb3c225d5e596bebf48424319"
+    "evidence": "On 0eec7e43 with the README edits, Package.swift sets macOS v14 and scripts/bundle-app.sh writes LSMinimumSystemVersion 14.0. The README, agent guide, and seven replay prerequisites agree. Rex requires macOS 15. VaporOverlayScrollView uses AppKit. Only DisplayScrollTests requests a frame rate.",
+    "fingerprint": "703bdc114ff6f170c6958e0f1b7cd32b63d1e9d5676b716ecf7485ec50dd338d"
   },
   "panel.controls": {
     "assessment": "supported",
@@ -98,8 +98,8 @@
   "reset.sign-in": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "With the login changes on aa4893e2, replay 14 fit all five Claude actions. The README example shows the same Manage menu without a reset offer. ProviderLoginsSection and PoolStore require a current local login, a connected host, and a local browser. The arguments select that login, the Claude usage page, and the Return to agent prompt. Verified without signing in.",
-    "fingerprint": "f8f4b60a799e95d518452a48d2d9261e91d0b385fa8ea40ba9bbee117a5e3c1c"
+    "evidence": "On b796fdbc with the menu patch, replay 14 showed five aligned actions. The README capture showed four without a reset offer. Both showed a pencil beside Use any Claude login. ProviderLoginsSection and PoolStore require a current local login, a connected host, and a local browser. The arguments select that login, the Claude usage page, and the Return to agent prompt. Verified without signing in.",
+    "fingerprint": "763addefe002c278521d6969d868851af4b7c0c544e0fa3cffaa2739d492873c"
   },
   "review.scope": {
     "assessment": "supported",

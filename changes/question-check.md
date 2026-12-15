@@ -1,0 +1,1 @@
+- If sending a Forum answer from a Mission loses its confirmation, choose **Check answer** to see what the host saved. Compare the answer with your draft before you discard it.
