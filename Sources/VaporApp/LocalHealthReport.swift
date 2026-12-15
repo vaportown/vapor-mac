@@ -121,7 +121,8 @@ struct LocalHealthReport: Decodable {
                 ("client_moved_on", "Client moved on"), ("different_request", "Another request appeared"),
                 ("menu_disappeared", "Menu disappeared"), ("other_dialog", "Another dialog appeared"),
                 ("client_exited", "Client exited"), ("client_switched", "Session switched clients"),
-                ("interrupted", "Session ended without a complete screen"), ("unmeasured", "No closing event recorded")
+                ("interrupted", "Session ended without a complete screen"), ("session_ended", "Session ended before a final report"),
+                ("unmeasured", "No closing event recorded")
             ]) { "\($1) (\($0))" }
             var rows: [Row] = []
             if let stages { rows.append(Row("Withdrawals across all modes", stages)) }

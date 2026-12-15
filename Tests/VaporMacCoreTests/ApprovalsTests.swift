@@ -135,6 +135,33 @@ final class ApprovalsTests: XCTestCase {
         }
     }
 
+    // spec[verify timeline.approval.shown]
+    func testAClientObservationBeatsSessionClosureInEitherOrder() throws {
+        func closed(on event: String, at time: UInt64) throws -> ApprovalRecord {
+            let data = try JSONEncoder().encode(record(state: .withdrawn, decidedAt: time))
+            var row = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            row["withdrawn_on"] = event
+            return try JSONDecoder().decode(ApprovalRecord.self, from: JSONSerialization.data(withJSONObject: row))
+        }
+        let inferred = try closed(on: "session_ended", at: 1_010)
+        let observed = try closed(on: "other_dialog", at: 1_004)
+        let unknown = try closed(on: "future_event", at: 1_012)
+        let legacy = record(state: .withdrawn, decidedAt: 1_014)
+        XCTAssertEqual(ApprovalPresentation.closingEvent(inferred), "The session ended")
+        for receipts in [[inferred, observed], [observed, inferred], [unknown, observed, legacy], [legacy, observed, unknown]] {
+            var log = SessionActivityLog()
+            let key = SessionKey(hostId: "a", sessionId: "wrap-1")
+            log.apply(record(state: .escalated), hostId: key.hostId)
+            for receipt in receipts { log.apply(receipt, hostId: key.hostId) }
+            XCTAssertNil(log.escalated(for: key))
+            XCTAssertEqual(log.approvals[key]?[observed.approvalId], observed)
+            let answer = record(state: .answered, decidedAt: 1_003)
+            log.apply(answer, hostId: key.hostId)
+            log.apply(inferred, hostId: key.hostId)
+            XCTAssertEqual(log.approvals[key]?[observed.approvalId], answer)
+        }
+    }
+
     func testApprovalsAndSwitchesShareOneTimelineNewestFirst() {
         var state = connected()
         _ = PoolReducer.reduce(state: &state, event: .approvalUpdated(record("wrap-1/1", state: .approved, requestedAt: 1_000, decidedAt: 1_002)), nowSecs: 1_002)
@@ -218,6 +245,59 @@ final class ApprovalsTests: XCTestCase {
         }
         for state in [ApprovalState.reviewing, .approved, .answered, .other("unknown")] {
             XCTAssertNil(ApprovalPresentation.lastReason(record(state: state, rationale: "Earlier decision")))
+        }
+    }
+
+    // spec[verify timeline.approval.shown]
+    func testWithdrawalEventAndEarlierReviewSurviveTheEventRoundTrip() throws {
+        let data = Data(#"""
+        {"type":"approval_updated","approval_id":"wrap-1/1","session_id":"wrap-1","provider":"codex","account_id":"work","kind":"command","summary":"cargo test","cwd":"/work","state":"withdrawn","rationale":"Choose the test suite.","requested_at_secs":1,"decided_at_secs":4,"withdrawn_on":"other_dialog"}
+        """#.utf8)
+        let event = try JSONDecoder().decode(PoolEvent.self, from: data)
+        guard case .approvalUpdated(let record) = event else { return XCTFail("Expected an approval request") }
+        XCTAssertEqual(record.state, .withdrawn)
+        XCTAssertEqual(record.rationale, "Choose the test suite.")
+        XCTAssertEqual(ApprovalPresentation.outcome(record), "No answer confirmed")
+        XCTAssertEqual(ApprovalPresentation.lastReason(record), "Vapor last reported “Choose the test suite.”")
+        let encoded = try JSONEncoder().encode(event)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertEqual(object["withdrawn_on"] as? String, "other_dialog")
+        XCTAssertEqual(ApprovalPresentation.closingEvent(record), "Another dialog replaced the request")
+        XCTAssertEqual(try JSONDecoder().decode(PoolEvent.self, from: encoded), event)
+    }
+
+    // spec[verify timeline.approval.shown]
+    func testClosingEventNeedsAnObservedWithdrawal() throws {
+        func decode(_ state: ApprovalState, _ end: Any?) throws -> ApprovalRecord {
+            let bytes = try JSONEncoder().encode(record(state: state))
+            var object = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+            object["withdrawn_on"] = end
+            return try JSONDecoder().decode(ApprovalRecord.self, from: JSONSerialization.data(withJSONObject: object))
+        }
+
+        let events = [
+            "client_moved_on": "The client moved on",
+            "different_request": "Another request replaced this one",
+            "menu_disappeared": "The menu disappeared",
+            "other_dialog": "Another dialog replaced the request",
+            "client_exited": "The client exited",
+            "client_switched": "The session switched clients",
+            "interrupted": "The session ended without a complete final screen",
+            "session_ended": "The session ended",
+        ]
+        for (key, message) in events {
+            let closed = try decode(.withdrawn, key)
+            XCTAssertEqual(ApprovalPresentation.closingEvent(closed), message)
+            XCTAssertNil(ApprovalPresentation.reviewMessage(closed))
+        }
+        for end: Any? in [nil, NSNull(), "unmeasured", "future_event", 42, ["event": "client_exited"]] {
+            let closed = try decode(.withdrawn, end)
+            XCTAssertEqual(ApprovalPresentation.outcome(closed), "No answer confirmed")
+            XCTAssertNil(ApprovalPresentation.closingEvent(closed))
+        }
+        for state in [ApprovalState.approved, .answered, .escalated, .reviewing, .other("new")] {
+            let request = try decode(state, "client_exited")
+            XCTAssertNil(ApprovalPresentation.closingEvent(request))
         }
     }
 

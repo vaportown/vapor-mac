@@ -277,14 +277,15 @@ final class ApprovalHealthTests: XCTestCase, @unchecked Sendable {
     // spec[verify health.review.outcomes]
     func testEventsSurviveAnUnknownWithdrawalStage() throws {
         let sample = try matched([]) { a in
-            a["withdrawn"] = 5
-            a["withdrawn_at"] = ["unknown stage": 5]
+            a["withdrawn"] = 6
+            a["withdrawn_at"] = ["unknown stage": 6]
             a["withdrawn_on"] = ["client_moved_on": 1, "different_request": 1, "other_dialog": 1,
-                                 "client_switched": 1, "interrupted": 1]
+                                 "client_switched": 1, "interrupted": 1, "session_ended": 1]
         }
         let data = try XCTUnwrap(LocalHealthReport.ApprovalTiming(sample.development.current, for: .mac))
         let expected = "Client moved on (1) · Another request appeared (1) · Another dialog appeared (1) · "
-            + "Session switched clients (1) · Session ended without a complete screen (1)"
+            + "Session switched clients (1) · Session ended without a complete screen (1) · "
+            + "Session ended before a final report (1)"
         XCTAssertEqual(data.observations, [.init("Withdrawal events across all modes", expected)])
     }
 

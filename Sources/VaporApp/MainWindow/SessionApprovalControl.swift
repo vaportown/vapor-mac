@@ -219,12 +219,18 @@ struct SessionApprovalControl: View {
                         ForEach(Array(decisions.prefix(5)), id: \.approvalId) { decision in
                             let outcome = ApprovalPresentation.outcome(decision, nowSecs: nowSecs)
                             let summary = ApprovalPresentation.summaryLine(decision)
+                            let event = ApprovalPresentation.closingEvent(decision)
                             let reason = ApprovalPresentation.lastReason(decision)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(outcome).font(VaporFont.regular(12))
                                 Text(summary).font(VaporFont.regular(11))
                                     .foregroundStyle(VaporTheme.inkMuted)
                                     .fixedSize(horizontal: false, vertical: true)
+                                if let event {
+                                    Text(event).font(VaporFont.regular(11))
+                                        .foregroundStyle(VaporTheme.inkMuted)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
                                 if let reason {
                                     Text(reason).font(VaporFont.regular(11))
                                         .foregroundStyle(VaporTheme.inkMuted)
@@ -232,7 +238,7 @@ struct SessionApprovalControl: View {
                                 }
                             }
                             .accessibilityElement(children: .ignore)
-                            .accessibilityLabel([outcome, summary, reason].compactMap { $0 }.joined(separator: ". "))
+                            .accessibilityLabel([outcome, summary, event, reason].compactMap { $0 }.joined(separator: ". "))
                             .accessibilityIdentifier("vapor.session.approve.decision." + decision.approvalId)
                         }
                     }
