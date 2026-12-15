@@ -94,9 +94,9 @@ final class DaemonFeatureRefreshTests: XCTestCase {
         defer { session.invalidateAndCancel() }
         store.connectionModeOverride = .local(.defaultLocal)
         store.daemonVersion = "0.7.19"
-        let incomplete = DaemonFeatures(version: "0.7.19", features: [
-            "history-turn-completion-v1", "local-forum-quotes-v1", "sessions-list-read-v1", "view-subscriptions-v1"
-        ])
+        let filter = "local-forum-quotes-origin-session-v1"
+        let incomplete = DaemonFeatures(version: "0.7.19",
+                                        features: DaemonCapabilitySet.requiredFeatures.filter { $0 != filter }.sorted())
         store.daemonFeatures = incomplete
         XCTAssertTrue(store.daemonCapabilities.needsUpdate)
         XCTAssertTrue(store.daemonUpdateMessage?.contains("Update vapord") == true)
@@ -120,7 +120,7 @@ final class DaemonFeatureRefreshTests: XCTestCase {
         }
 
         store.connectionModeOverride = .local(.defaultLocal)
-        store.daemonFeatures = DaemonFeatures(version: "0.7.19", features: incomplete.features + ["local-forum-quotes-origin-session-v1"])
+        store.daemonFeatures = DaemonFeatures(version: "0.7.19", features: incomplete.features + [filter])
         XCTAssertFalse(store.daemonCapabilities.needsUpdate)
         store.installLocalDaemon(updating: "0.7.19", launchScript: capture)
         XCTAssertEqual(scripts.count, 1)

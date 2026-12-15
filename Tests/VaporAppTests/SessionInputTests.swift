@@ -29,6 +29,7 @@ final class SessionInputTests: XCTestCase {
             calls.append(op)
             let body = try XCTUnwrap(JSONSerialization.jsonObject(with: input) as? [String: Any])
             if op == "read" {
+                if let hold { await hold() }
                 var target = body
                 if wrongSubject { target["session_id"] = "other" }
                 var offer: [String: Any] = [
@@ -197,6 +198,92 @@ final class SessionInputTests: XCTestCase {
         }
         XCTAssertEqual(editor.draft, "Next draft")
         XCTAssertEqual(cli.calls.filter { $0 == "send" }.count, 8)
+    }
+
+    func testSurvivingSurfaceRereadsOnlyAfterTheLatestOfferReadIsInterrupted() async throws {
+        let cli = CLI()
+        let editor = SessionInput(subject: subject, run: cli.run)
+        editor.draft = "Use the next prompt"
+        await editor.read { true }
+        let stale = try XCTUnwrap(editor.intent)
+        let first = editor.interruptedRead
+        var menu = true
+        cli.hold = { menu = false }
+        await editor.read { menu }
+        XCTAssertNil(editor.intent)
+        XCTAssertFalse(editor.loading)
+        XCTAssertNotEqual(editor.interruptedRead, first)
+
+        cli.hold = nil
+        cli.revision = 8
+        if editor.interruptedRead != first { await editor.read { true } }
+        XCTAssertEqual(editor.intent?.promptRevision, 8)
+        await editor.send(stale) { true }
+        XCTAssertTrue(cli.outgoing.isEmpty)
+
+        let recovered = editor.interruptedRead
+        menu = true
+        cli.hold = {
+            cli.hold = nil
+            await editor.read { true }
+            menu = false
+        }
+        await editor.read { menu }
+        XCTAssertEqual(editor.intent?.promptRevision, 8)
+        cli.wrongSubject = true
+        await editor.read { true }
+        XCTAssertNil(editor.intent)
+        XCTAssertEqual(editor.interruptedRead, recovered, "Superseded and invalid responses cannot start a retry")
+
+        cli.wrongSubject = false
+        cli.hold = { withUnsafeCurrentTask { $0?.cancel() } }
+        await Task { await editor.read { true } }.value
+        XCTAssertNil(editor.intent)
+        XCTAssertEqual(editor.interruptedRead, recovered + 1)
+        cli.hold = { editor.invalidate() }
+        await editor.read { true }
+        XCTAssertEqual(editor.interruptedRead, recovered + 1, "Invalidation retires an in-flight read")
+        XCTAssertEqual(editor.draft, "Use the next prompt")
+    }
+
+    func testBusyStatusReadLeavesTheSurvivingSurfaceItsRemainingChecks() async throws {
+        for manual in [false, true] {
+            let cli = CLI()
+            let editor = SessionInput(subject: subject, run: cli.run)
+            editor.draft = "Wait for the next turn"
+            await editor.read { true }
+            await editor.send(try XCTUnwrap(editor.intent)) { true }
+            let queued = try XCTUnwrap(editor.items.first)
+            let turn = try XCTUnwrap(editor.followUp(in: .working))
+            let start = editor.resumeChecks
+            var window = true
+            cli.hold = {
+                cli.hold = nil
+                // A second surface reaches its deadline while the window's CLI is stalled.
+                await editor.follow(turn, while: { true }) { _ in }
+                XCTAssertEqual(editor.resumeChecks, start)
+                window = false
+            }
+            if manual {
+                await editor.check(queued) { window }
+            } else {
+                await editor.follow(turn, while: { window }) { _ in }
+            }
+            XCTAssertEqual(cli.calls, ["read", "send", "status"])
+            XCTAssertEqual(editor.resumeChecks, start + 1)
+            var waits: [Duration] = []
+            await editor.follow(turn, while: { true }) { delay in
+                waits.append(delay)
+                if delay == .seconds(3) { cli.phase = "submitted" }
+            }
+            XCTAssertEqual(waits, manual ? [.seconds(1), .seconds(2), .seconds(3)] : [.seconds(2), .seconds(3)])
+            XCTAssertEqual(editor.items.first?.phase, .submitted)
+            XCTAssertNil(editor.followUp(in: .working))
+            XCTAssertEqual(cli.calls.filter { $0 == "status" }.count, manual ? 4 : 3)
+            XCTAssertEqual(editor.resumeChecks, start + 1, "Uncontested reads never restart the schedule")
+            XCTAssertEqual(cli.calls.filter { $0 == "send" }.count, 1)
+            XCTAssertTrue(cli.outgoing.allSatisfy { $0["request_id"] as? String == queued.id })
+        }
     }
 
     func testMenuAndWindowShareOneBoundedFollowUpForTheHeadOfTheQueue() async throws {

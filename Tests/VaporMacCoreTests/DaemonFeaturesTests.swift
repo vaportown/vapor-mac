@@ -14,12 +14,12 @@ final class DaemonFeaturesTests: XCTestCase {
     func testNewDaemonIsGatedOnItsMetaFeatureList() throws {
         let features = try meta("""
         {"host":"mac","features":[{"name":"events","levels":[]},{"name":"rename","levels":[]},{"name":"history-turn-completion-v1","levels":[]},
-         {"name":"local-forum-quotes-v1","levels":[]},{"name":"local-forum-quotes-origin-session-v1","levels":[]},{"name":"sessions-list-read-v1","levels":[]},{"name":"view-subscriptions-v1","levels":[]}],
+         {"name":"local-forum-quotes-v1","levels":[]},{"name":"local-forum-quotes-origin-session-v1","levels":[]},{"name":"sessions-list-read-v1","levels":[]},{"name":"view-subscriptions-v1","levels":[]},{"name":"local-session-input-v1","levels":[]}],
          "log":{"id":"l","head":3,"lost":0},"version":"0.8.0","daemonProtocol":{"min":1,"max":1},
          "updatePending":null,"liveSessions":2}
         """)
         XCTAssertEqual(features.features, ["events", "rename", "history-turn-completion-v1",
-                                           "local-forum-quotes-v1", "local-forum-quotes-origin-session-v1", "sessions-list-read-v1", "view-subscriptions-v1"])
+                                           "local-forum-quotes-v1", "local-forum-quotes-origin-session-v1", "sessions-list-read-v1", "view-subscriptions-v1", "local-session-input-v1"])
         let set = DaemonCapabilitySet(healthVersion: "0.8.0", features: features)
         for feature in DaemonFeature.allCases { XCTAssertTrue(set.supports(feature), feature.rawValue) }
         XCTAssertFalse(set.needsUpdate)
@@ -52,18 +52,46 @@ final class DaemonFeaturesTests: XCTestCase {
                                      ("0.7.33-rc.1", true), ("0.7.33-local.1.gabcdef", true),
                                      ("0.7.33", true), ("0.7.33+build.1", true),
                                      ("0.7.34-rc.1", true), ("0.7.34-local.1.gabcdef", true),
-                                     ("0.7.34", false), ("0.7.34+build.1", false), ("0.7.35", false)] {
+                                     ("0.7.34", true), ("0.7.34+build.1", true),
+                                     ("0.7.35-rc.1", true), ("0.7.35-local.1.gabcdef", true),
+                                     ("0.7.35", false), ("0.7.35+build.1", false), ("0.7.36", false)] {
             for (features, missing) in [([turn, quotes], "Field"), ([turn, origin], "Field"), ([quotes, origin], "Turn-completion"), ([turn, quotes, origin], "Reviewed Sessions")] {
                 let partial = DaemonFeatures(version: version, features: features)
                 let set = DaemonCapabilitySet(healthVersion: version, features: partial)
                 XCTAssertEqual(set.needsUpdate, canUpgrade, version)
                 XCTAssertTrue(set.updateMessage?.contains(canUpgrade ? "Update vapord" : missing) == true, version)
             }
-            let complete = DaemonFeatures(version: version, features: [turn, quotes, origin, "sessions-list-read-v1", "view-subscriptions-v1"])
+            let complete = DaemonFeatures(version: version, features: [turn, quotes, origin, "sessions-list-read-v1", "view-subscriptions-v1", "local-session-input-v1"])
             let backport = DaemonCapabilitySet(healthVersion: version, features: complete)
             XCTAssertFalse(backport.needsUpdate, version)
             XCTAssertNil(backport.updateMessage, version)
         }
+    }
+
+    func testManagedHostMissingOnlySessionInput() {
+        let previous = ["history-turn-completion-v1", "local-forum-quotes-v1", "local-forum-quotes-origin-session-v1",
+                        "sessions-list-read-v1", "view-subscriptions-v1", "local-session-vapor-approve-v1"]
+        let target = String(LocalDaemonDiscovery.pinnedRelease.dropFirst())
+        func host(_ version: String, replies: Bool = false, managed: Bool = true, pending: Bool = false) -> DaemonCapabilitySet {
+            let meta = DaemonFeatures(version: version, features: previous + (replies ? ["local-session-input-v1"] : []),
+                                      updatePending: pending ? .init(version: target) : nil)
+            return DaemonCapabilitySet(healthVersion: version, features: meta, managesDefaultHost: managed)
+        }
+
+        let earlier = host("0.7.34")
+        XCTAssertTrue(earlier.needsUpdate)
+        XCTAssertTrue(earlier.updateMessage?.contains("Update vapord") == true)
+        for ready in [host(target, replies: true), host("0.7.34", replies: true), host("0.7.34", managed: false)] {
+            XCTAssertFalse(ready.needsUpdate)
+            XCTAssertNil(ready.updateMessage)
+        }
+        let staged = host("0.7.34", pending: true)
+        XCTAssertFalse(staged.needsUpdate)
+        XCTAssertEqual(staged.pendingVersion, target)
+        XCTAssertTrue(staged.updateMessage?.contains("installed") == true)
+        let unavailable = host(target)
+        XCTAssertFalse(unavailable.needsUpdate)
+        XCTAssertTrue(unavailable.updateMessage?.contains("Session replies") == true)
     }
 
     func testPendingUpdateWaitsForSessions() throws {

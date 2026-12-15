@@ -32,14 +32,14 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "On a7a9c5f with the controls, matched both diagram themes and the README alternative with Command-Shift-V, Command-O, Command-Return, and Sparkle startup. A custom shortcut replaces the default hint. Setup calls installRex. At host v0.7.34 (8a466c6) dispatch.rs looks for room before a finished pane and defaults to four panes. The direct terminal commands run without Rex. The shortcut and setup tests pass.",
-    "fingerprint": "3a949bd90f2ee081acf1d1b3ee7525d75bcc6cd1e159e1a9315fc2479b0d4c87"
+    "evidence": "The two diagrams, README shortcut text, and the shortcut and setup handlers match the reviewed dd9ad4b6 release. Command-Shift-V opens the panel by default, Command-O opens the window, and Command-Return sends. RexInstaller checks the update and app signatures and offers Finder for manual installation. In the 661225ed trial, dispatch.rs retains the four-pane limit and uses room before replacing a finished pane. A direct terminal launch works without Rex.",
+    "fingerprint": "e51140622ec81a7b7614d883d26be7bf530b5c1d1dc8946c44ca47255364fc11"
   },
   "dispatch.recovery": {
     "assessment": "supported",
-    "date": "2026-12-14",
-    "evidence": "At 974ea71 all 24 ModelPicker tests, 19 DispatchTimeout tests, and 71 pending dispatch store, file, sequence, and ledger tests passed. The four offscreen menu captures covered a refusal, a lost response, Check launch, and the recovered session. Both draft lines and Astra survived refusal. The check reused the second request ID on the same Mac with --check-receipt. Compared 86, 98, and 99 for a timeout, a receipt, and an unknown connection. At host v0.7.34 (8a466c6) only a start may proceed past a missing receipt. Matched both capability checks with the default local endpoint and the host comparison in confirmsLaunch. The provider receipt test passed after reopening the queue. The model tests rejected missing and mismatched hosts.",
-    "fingerprint": "17324f9b5d479715f30c6dee7770340d5d8c9887385bd04c89b227a471763f07"
+    "date": "2026-12-15",
+    "evidence": "The v0.7.35 pin passed 24 ModelPicker, 19 DispatchTimeout, and 3 PendingDispatchStore tests. Replays 86, 98, and 99 on dd9ad4b6 distinguish a late reply, a request with a receipt, and an unknown connection. In the 661225ed trial, command.rs requires an ID for --check-receipt. In state.rs only Start can launch from a missing receipt. The Mac checks the original host and reuses the request ID.",
+    "fingerprint": "b8cb677cf8065e55975afd023901b1304fe66fdabeddd31b929f30aa0256011e"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -49,21 +49,21 @@
   },
   "host.install": {
     "assessment": "supported",
-    "date": "2026-12-14",
-    "evidence": "The 17 installer cases passed with v0.7.34. Temporary homes and stub downloads covered app-only setup and --with-vapor. Only --start-new-host requested startup on a fresh install. Setup left active hosts and package manager installations in place.",
-    "fingerprint": "243fd6657e9bf2e240b572337e4cb2301e5c70815ccd61d8323d20d38f143252"
+    "date": "2026-12-15",
+    "evidence": "All 17 installer tests passed with the v0.7.35 pin and stub downloads. App-only setup leaves the host alone. The --with-vapor path installs it. Only --start-new-host requests service startup on a fresh install. A managed host follows the update path.",
+    "fingerprint": "dd6378c7a49f8069ef8c42a0d34bd3f4b45a9596401938b837fbee62607fa26f"
   },
   "host.release": {
     "assessment": "supported",
-    "date": "2026-12-14",
-    "evidence": "The Swift and shell pins both select v0.7.34. Eleven onboarding tests and 17 installer cases passed. They check the version in the fresh download, the bundled host-only command, its fallback, and the update request.",
-    "fingerprint": "5bbe92f070646bb4ba4f46dec0d3ae895d49d0dce490609ee5b4ebb88e2db504"
+    "date": "2026-12-15",
+    "evidence": "On dd9ad4b6 with the host update, LocalDaemonDiscovery.pinnedRelease and install.sh both select v0.7.35. All 11 onboarding and 17 installer tests passed. The shell and bundled installer requested the pinned version on fresh installation and update.",
+    "fingerprint": "b3d6b9eac9649e0ea1d889e4eb8d0b6599a7a966a0f96752955d3c020176425f"
   },
   "host.update": {
     "assessment": "supported",
-    "date": "2026-12-14",
-    "evidence": "The Mac opens the bundled installer in Terminal for a local update to v0.7.34. Seven daemon feature tests and 17 installer cases passed. The tests cover a loaded service, a running process, an occupied port, an older pair, prerelease versions, and keeping matching or newer pairs in place.",
-    "fingerprint": "24622eeab0617f0c837f11ceb250346979cd5410430672273114ea19df7296ce"
+    "date": "2026-12-15",
+    "evidence": "With the v0.7.35 pin, the 8 capability, 4 refresh, and 17 installer tests passed. They covered a different endpoint, a service with an update pending, a loaded service, an occupied port, and matching and newer pairs. The local action opens the bundled Terminal script. The host check runs again at launch.",
+    "fingerprint": "623fbbf3dad038448b5b9a877920e67bf0fe056d67a4a8d88e78158cc4279489"
   },
   "journeys.replay": {
     "assessment": "supported",
@@ -115,15 +115,15 @@
   },
   "rotation.handoff": {
     "assessment": "supported",
-    "date": "2026-12-14",
-    "evidence": "In the 0.7.34 candidate 64f92679, swap.rs checks the replacement, then checks the original limit, progress, input, and transcript before redirecting the pane. The extended terminal tests passed. Claude Code and Codex select up to 20 public turns. A handoff may include terminal output and the source transcript path. Managed Codex omits that path. An Antigravity quota report does not trigger this switch.",
-    "fingerprint": "8f0a53f0738196217717be77b7009bdb9996b30d2564a5dfa9dbeee2832222ff"
+    "date": "2026-12-15",
+    "evidence": "In the 661225ed trial, swap.rs checks the replacement and rechecks the original limit, activity, input, and transcript before switching the pane. Claude Code and Codex each limit the handoff to 20 public turns. Codex omits a managed profile’s source path. An Antigravity quota report alone does not switch the pane. The extended terminal cases passed on 7446ace9.",
+    "fingerprint": "8dcde74c782b324e9b76bcdcd777f21e64cfc5e1037d8e74cff4583093bd83dd"
   },
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "Checked SessionGrid, SessionGridApp, typing and selection shortcuts, and the host confirmation path on a7a9c5f with one hover menu. Host v0.7.34 at 8a466c6 checks the wrapper and pane in state/archive.rs and requires a separate Stop. Pending, changed host, and older hosts cannot confirm a close. Replays 76 and 77 show two archived sessions and only Unarchive. Descending archive time and the 24 item page limit are unchanged.",
-    "fingerprint": "57804c274b84acb716cd1fc688ffa25d967f4ae0313e915ee917ff2325f62678"
+    "evidence": "All 37 SessionGridAppTests passed on the build with the v0.7.35 pin. Replays 76 and 77 on dd9ad4b6 show the two archived entries and Unarchive. SessionGrid sorts descending and MainWindowModel and Show more use 24 entries. In the 661225ed trial, state/archive.rs checks host, wrapper, and pane and requires a separate Stop for active work. The app waits for confirmation before storing a local mark.",
+    "fingerprint": "3427774822b81824cbd8429937144aae7e3812070e2c9261f0030937e483eda2"
   },
   "session.prompts": {
     "assessment": "supported",

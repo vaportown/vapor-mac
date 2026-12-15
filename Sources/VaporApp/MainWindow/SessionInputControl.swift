@@ -22,6 +22,12 @@ struct SessionInputControl: View {
     private struct Read: Equatable {
         let state: TaskState?
         let refresh: Int
+        let interruption: Int
+    }
+
+    private struct Follow: Equatable {
+        let turn: SessionInput.FollowUp?
+        let resume: Int
     }
 
     var body: some View {
@@ -43,11 +49,12 @@ struct SessionInputControl: View {
         .foregroundStyle(VaporTheme.inkMuted)
         .buttonStyle(VaporActionButtonStyle(compact: true))
         .privacySensitive()
-        .task(id: Read(state: active ? state : nil, refresh: refresh)) {
+        .task(id: Read(state: active ? state : nil, refresh: refresh,
+                       interruption: active ? editor.interruptedRead : 0)) {
             guard active else { return }
             await editor.read(while: current)
         }
-        .task(id: turn) {
+        .task(id: Follow(turn: turn, resume: turn == nil ? 0 : editor.resumeChecks)) {
             if let turn { await editor.follow(turn, while: current) }
         }
     }

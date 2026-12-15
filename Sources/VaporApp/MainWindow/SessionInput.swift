@@ -9,7 +9,7 @@ import VaporMacCore
 /// its own request ID. A lost reply can be checked, never sent a second time.
 @MainActor @Observable
 final class SessionInput {
-    static let feature = "local-session-input-v1"
+    static let feature = DaemonCapabilitySet.sessionInput
     struct Target: Codable, Equatable {
         let subject: SessionApprovalSubject
         let instance, generation: String
@@ -61,6 +61,7 @@ final class SessionInput {
     private var offerID = UUID()
     private var edit = UUID()
     private var reading: UUID?
+    private(set) var interruptedRead = 0
     private(set) var items: [Item] = []
     enum Operation: String { case send, status, cancel }
     private struct Request: Equatable {
@@ -73,7 +74,8 @@ final class SessionInput {
         let id: String
         let state: TaskState
     }
-    @ObservationIgnored private var schedule: (turn: FollowUp, next: Int)?
+    @ObservationIgnored private var schedule: (turn: FollowUp, next: Int, blocked: Bool)?
+    private(set) var resumeChecks = 0
     private(set) var sending: String?
     var draft = "" {
         didSet { if !draft.utf8.elementsEqual(oldValue.utf8) { edit = UUID() } }
@@ -145,7 +147,13 @@ final class SessionInput {
         let reply: Offer? = await call("read", subject)
         guard reading == id else { return }
         reading = nil
-        guard current(), !Task.isCancelled, let reply, reply.target.subject == subject,
+        // The other surface lost its offer when this read began. Only an
+        // interrupted latest read can ask it to check the prompt again.
+        guard current(), !Task.isCancelled else {
+            interruptedRead &+= 1
+            return
+        }
+        guard let reply, reply.target.subject == subject,
               Self.isID(reply.target.instance), Self.isID(reply.target.generation) else { return }
         offerID = id
         offer = reply
@@ -175,8 +183,11 @@ final class SessionInput {
         guard current(), !Task.isCancelled, items.contains(item), item.unsettled,
               !cancel || item.phase == .queued,
               busy[item.id] == nil || (cancel && operation(item) == .status) else { return }
-        await exchange(item.id, operation: cancel ? .cancel : .status,
-                       body: Key(subject: subject, request_id: item.id))
+        await lookup(item.id, cancel: cancel)
+    }
+
+    private func lookup(_ id: String, cancel: Bool = false) async {
+        await exchange(id, operation: cancel ? .cancel : .status, body: Key(subject: subject, request_id: id))
     }
 
     private static let delays = [1, 2, 3]
@@ -198,17 +209,21 @@ final class SessionInput {
                 wait: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) async {
         guard current(), !Task.isCancelled, let head = nextCheck, head.id == turn.id else { return }
         if schedule?.turn != turn {
-            schedule = (turn, head.phase == .queued ? 0 : schedule?.next ?? 0)
+            schedule = (turn, head.phase == .queued ? 0 : schedule?.next ?? 0, false)
         }
         for (index, seconds) in Self.delays.enumerated() {
-            guard schedule?.turn == turn else { return }
+            guard current(), !Task.isCancelled, schedule?.turn == turn else { return }
             guard schedule?.next == index else { continue }
             do { try await wait(.seconds(seconds)) } catch { return }
             guard current(), !Task.isCancelled, schedule?.turn == turn,
                   let item = nextCheck, item.id == turn.id else { return }
             guard schedule?.next == index else { continue }
+            guard busy[item.id] == nil else {
+                schedule?.blocked = true
+                return
+            }
             schedule?.next = index + 1
-            await check(item, while: current)
+            await lookup(item.id)
         }
     }
 
@@ -219,6 +234,14 @@ final class SessionInput {
         let reply: Receipt? = await call(operation.rawValue, body)
         guard busy[id] == request else { return }
         busy[id] = nil
+        // Wake a waiting surface only if a check is due for this same turn.
+        // A manual check or a cancellation may have owned the request.
+        defer {
+            if schedule?.turn.id == id, schedule?.blocked == true {
+                schedule?.blocked = false
+                resumeChecks &+= 1
+            }
+        }
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         // A missing status is not a claim. Keep Cancel and the remaining
         // checks until a matching receipt says the wrapper took the turn.
