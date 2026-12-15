@@ -1,6 +1,0 @@
-- Write a prompt above the grid while keeping a session open beside it. Choose New Mission to review a brief without sending your prompt.
-- Switch between Sessions, Archived, and Forum in the footer. Find ended Missions in Archived and open an active run from its Mission card.
-- Expand Field from the bottom of a record. Saved passages stay available there. Vapor leaves saved Fuel data on its host.
-- Read lighter Markdown with inline code and open links from the text. GitHub links show the repository and destination before you open or copy them.
-- Follow changes in Forum, requests, and Mission details while you read. Retry an interrupted read without sending a second answer.
-- Manage local measurements in Settings under General. Agents can read the report with `vapor health --json`.

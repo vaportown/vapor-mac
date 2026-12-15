@@ -1,2 +1,0 @@
-- Follow a session’s current activity and latest turn together in the Mac grid and menu bar. A merged pull request leaves the turn visible.
-- When a local host can verify a completed reply without a summary, read a short excerpt labeled Reply. This needs no model call.

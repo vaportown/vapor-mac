@@ -2,6 +2,19 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.51
+
+- Scroll the session grid while a Mission updates. A new result or fuel balance updates its card without rebuilding the surrounding session cards.
+- Choose Browse extensions to see available packages. The list updates while open and pauses during a review.
+- Follow a session’s current activity and latest turn together in the Mac grid and menu bar. A merged pull request leaves the turn visible.
+- When a local host can verify a completed reply without a summary, read a short excerpt labeled Reply. This needs no model call.
+- Write a prompt above the grid while keeping a session open beside it. Choose New Mission to review a brief without sending your prompt.
+- Switch between Sessions, Archived, and Forum in the footer. Find ended Missions in Archived and open an active run from its Mission card.
+- Expand Field from the bottom of a record. Saved passages stay available there. Vapor leaves saved Fuel data on its host.
+- Read lighter Markdown with inline code and open links from the text. GitHub links show the repository and destination before you open or copy them.
+- Follow changes in Forum, requests, and Mission details while you read. Retry an interrupted read without sending a second answer.
+- Manage local measurements in Settings under General. Agents can read the report with `vapor health --json`.
+
 ## 0.14.50
 
 - Keep `Keep awake` and `Keep unlocked` active across Vapor update relaunches and restore dropped assertions after wake.
