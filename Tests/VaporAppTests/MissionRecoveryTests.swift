@@ -1071,7 +1071,7 @@ final class MissionRecoveryTests: XCTestCase {
             server.reset()
             server.question(.unanswered)
             let (_, review) = try await answerReview(client)
-            let model = MissionWorkspaceModel(client: client, host: "studio", answerReview: outcome == .conflict ? nil : review)
+            var model = MissionWorkspaceModel(client: client, host: "studio", answerReview: outcome == .conflict ? nil : review)
             try await model.open("welcome")
             model.answer = outcome == .conflict ? "Daylight" : "Lantern"
             model.keep = true
@@ -1129,6 +1129,20 @@ final class MissionRecoveryTests: XCTestCase {
                 XCTAssertFalse(model.draftMatchesAnswer)
                 model.answer = draft
                 model.notes = "Other edits"
+                if outcome == .conflict {
+                    let hold = MissionWorkspaceModel.Interruption()
+                    _ = hold.attach(model)
+                    hold.detach(model)
+                    model = MissionWorkspaceModel(client: client, host: "studio")
+                    XCTAssertTrue(hold.attach(model))
+                    await hold.recover(model)
+                    XCTAssertEqual(model.answer, draft)
+                    XCTAssertEqual(model.notes, "Other edits")
+                    XCTAssertEqual(model.linkedQuestion?.answer, "Lantern")
+                    model.submitAnswer()
+                    XCTAssertFalse(model.busy)
+                    XCTAssertEqual(server.answerCount(), 1)
+                }
                 let stale = try XCTUnwrap(model.requestDeparture(.discardAnswer))
                 let discard = try XCTUnwrap(model.requestDeparture(.discardAnswer))
                 model.discardAndLeave(stale)

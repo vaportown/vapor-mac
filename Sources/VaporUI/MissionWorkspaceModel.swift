@@ -233,7 +233,10 @@ final class MissionWorkspaceModel {
                     if saved.editor == nil {
                         detail = try await page.readDetail(fresh, strict: true)
                         if !saved.answer.isEmpty {
-                            guard let question = detail?.question, question.isUnansweredOwnerQuestion,
+                            // The stamp includes the stored answer. An unchanged comparison can
+                            // reopen read-only, but a question answered while offline cannot.
+                            guard let question = detail?.question, question.responder == "owner",
+                                  question.answer?.isEmpty != true,
                                   let previous = saved.question, Self.stamp(question) == previous else {
                                 throw VaporClientError.invalidResponse
                             }
