@@ -292,17 +292,21 @@ struct MainSidebarView: View {
 
                 let count = store.forumSnapshot.unansweredOwnerQuestions.count
                 if count > 0 {
-                    Button(count == 1 ? "1 question" : "\(count) questions") {
+                    Button {
                         model.request(.pane(.forum), store: store)
+                    } label: {
+                        Text(count == 1 ? "1 question" : "\(count) questions")
+                            .font(VaporFont.regular(12))
+                            .foregroundStyle(VaporTheme.warn)
+                            .fixedSize()
+                            .frame(minHeight: 28)
+                            .contentShape(Rectangle())
                     }
-                    .font(VaporFont.regular(12))
-                    .foregroundStyle(VaporTheme.warn)
-                    .frame(minHeight: 28)
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("vapor.main.questions")
                 }
 
-                workspaceMenu
+                workspaceMenu.fixedSize()
             }
             .padding(.leading, 8)
             .padding(.trailing, 6)

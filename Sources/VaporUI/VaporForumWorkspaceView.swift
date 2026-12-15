@@ -439,10 +439,12 @@ public struct VaporForumWorkspaceView: View {
 
     private func handleNodeAction(_ actionId: String) {
         if actionId.hasPrefix("forum.thread.") {
+            selectedQuestionId = nil
             selectedThreadId = String(actionId.dropFirst("forum.thread.".count))
         } else if actionId.hasPrefix("forum.question.") {
             let qid = String(actionId.dropFirst("forum.question.".count))
             if let q = snapshot.questions.first(where: { SessionIdentity.same($0.id, qid) }) {
+                selectedThreadId = nil
                 selectedQuestionId = q.id
             }
         }

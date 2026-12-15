@@ -59,7 +59,7 @@ final class RecordLayoutTests: XCTestCase {
             }
             let thread = "vapor.forum.thread.t"
             XCTAssertTrue(try item(thread).accessibilityPerformPress?() == true)
-            let action = try item(back, label: "Back to Forum")
+            _ = try item(back, label: "Back to Forum")
             XCTAssertNil(button(in: view, id: "vapor.forum.back"))
             let target = ForumDrafts.Destination(.reply, project: "demo", id: "t")
             store.forumDrafts[target].text = "Review **first**"
@@ -67,7 +67,14 @@ final class RecordLayoutTests: XCTestCase {
             try escape()
             XCTAssertFalse(menus.isMenuOpen)
             XCTAssertEqual(store.selectedForumThreadId, "t")
-            XCTAssertTrue(action.accessibilityPerformPress?() == true)
+            // A missing record may return on refresh. Keep the reader chosen in the meantime.
+            let saved = store.forumSnapshot
+            store.forumSnapshot.threads = []
+            XCTAssertTrue(try SnapshotRenderer.element(in: view, text: "Answer").accessibilityPerformPress?() == true)
+            _ = try item(back, label: "Back to Forum")
+            XCTAssertNil(store.selectedForumThreadId)
+            store.forumSnapshot = saved
+            XCTAssertTrue(try item(back, label: "Back to Forum").accessibilityPerformPress?() == true)
             XCTAssertEqual(model.pane, .forum)
             XCTAssertNil(store.selectedForumThreadId)
             XCTAssertEqual(store.forumDrafts[target].text, "Review **first**")
@@ -84,6 +91,12 @@ final class RecordLayoutTests: XCTestCase {
             _ = try item(back, label: "Back to Forum")
             let answer = ForumDrafts.Destination(.answer(Data("Build again?".utf8)), project: "demo", id: "q")
             store.forumDrafts[answer].text = "Yes, on Mac."
+            store.forumSnapshot.questions = []
+            XCTAssertTrue(try item(thread).accessibilityPerformPress?() == true)
+            _ = try item(back, label: "Back to Forum")
+            store.forumSnapshot = saved
+            _ = try item("vapor.forum.projectContext")
+            XCTAssertEqual(store.forumDrafts[target].text, "Review **first**")
             try escape()
             _ = try item(thread)
             XCTAssertEqual(model.pane, .forum)
