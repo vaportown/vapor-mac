@@ -1,1 +1,0 @@
-- Open General settings or Welcome while macOS checks microphone access or login items. Each permission updates as its answer arrives.
