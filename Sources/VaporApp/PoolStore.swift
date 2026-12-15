@@ -362,6 +362,9 @@ final class PoolStore {
         }
     }
     private(set) var daemonFeaturesTask: Task<Void, Never>?
+    @ObservationIgnored private var featureHost: String?
+    private enum FeatureRead { case idle, reading, missed }
+    @ObservationIgnored private var featureRead = FeatureRead.idle
     var browserStatus: BrowserStatus = .notInstalled
     var isOpeningBrowser = false
     /// Where Rex is installed on this Mac, refreshed when the panel opens and after an install.
@@ -599,7 +602,7 @@ final class PoolStore {
                 maybeAutoSyncUsage(maxAgeSecs: 45)
             }
             refreshBrowserStatus()
-            refreshDaemonFeatures()
+            if featureRead != .reading { refreshDaemonFeatures() }
         } else if !isPopoverOpen && !isMainWindowOpen {
             stopTickTimer()
         }
@@ -1656,6 +1659,7 @@ final class PoolStore {
             if let shown = errorMessage, shown == connectionErrorMessage { errorMessage = nil }
             connectionErrorMessage = nil
             recorder.record(level: .info, event: "ws_connected")
+            if featureRead == .missed { refreshDaemonFeatures() }
             if isPopoverOpen || isMainWindowOpen { maybeAutoSyncUsage(maxAgeSecs: 45) }
         case .reconnecting(let attempt, _):
             recorder.record(level: .warn, event: "ws_disconnected", detail: "attempt=\(attempt)")
@@ -1663,6 +1667,7 @@ final class PoolStore {
         default: break
         }
         if let error = result.accessError { _ = handleReadDenial(error) }
+        if result.confirmedHosts { reconcileFeatureHost() }
         if let version = result.daemonVersion { daemonVersion = version }
         if case .connected(hasInitialSnapshot: true) = state.connection, connectionMode.isLocalLoopback,
            !autoDiscoveryAttempted, !hasDaemonURLEnvOverride, !UserDefaults.standard.bool(forKey: discoveryDefaultsKey) {
@@ -1773,6 +1778,7 @@ final class PoolStore {
             }
             if case .success(let rows) = hosts {
                 PoolReducer.setHosts(state: &self.state, hosts: rows)
+                self.reconcileFeatureHost()
                 if self.sessionsCurrent { self.wakeHosts = nil }
             }
         }
@@ -3316,7 +3322,20 @@ final class PoolStore {
                             managesDefaultHost: usesManagedHostEndpoint)
     }
 
-    /// Reads `/v2/meta` from the local daemon: when its version changes, when the panel opens,
+    /// A replacement daemon can report the same version. Consume only accepted
+    /// host lists, including the HTTP fallback, and retire the old read before reuse.
+    // spec[impl naming.compat.features]
+    private func reconcileFeatureHost() {
+        guard allowConnections, usesManagedHostEndpoint, state.hosts.count == 1,
+              let row = state.hosts.first, row.online, !row.hostId.isEmpty else { return }
+        let previous = featureHost ?? daemonFeatures?.host
+        featureHost = row.hostId
+        guard let previous, !SessionIdentity.same(previous, row.hostId) else { return }
+        daemonFeatures = nil
+        refreshDaemonFeatures()
+    }
+
+    /// Reads `/v2/meta` from the local daemon when its host or version changes, when the panel opens,
     /// and after an update starts. Also polled while an update is pending, so the note clears
     /// once vapord has restarted into it. `followUps` keeps polling every 15 s, that many times,
     /// until the update shows up as staged or no longer needed.
@@ -3324,17 +3343,38 @@ final class PoolStore {
         guard allowConnections else { return }
         daemonFeaturesTask?.cancel()
         guard connectionMode.isLocalLoopback, daemonVersion != nil else {
+            featureRead = .idle
+            featureHost = nil
             daemonFeatures = nil
             return
         }
         let activeClient = client
         let version = daemonVersion
+        featureRead = .reading
         daemonFeaturesTask = Task { [weak self] in
-            let result: DaemonFeatures??
-            do { result = .some(try await activeClient.fetchFeatures()) } catch { result = .none }
-            guard let self, !Task.isCancelled, self.client.mode == activeClient.mode, self.daemonVersion == version else { return }
-            // A failed request keeps what was known; a daemon without the route has no list.
-            if let result { self.daemonFeatures = result }
+            // Retry one transient or out-of-date response. A daemon without the
+            // route returns nil, so it needs no retry on each health or host frame.
+            var read = false
+            for _ in 0..<2 {
+                guard !Task.isCancelled, self?.connectionMode == activeClient.mode else { break }
+                let features: DaemonFeatures?
+                do { features = try await activeClient.fetchFeatures() }
+                catch VaporClientError.transportUnavailable, VaporClientError.requestTimedOut,
+                      VaporClientError.httpError(500...599, _) { continue }
+                catch { break }
+                guard let self, !Task.isCancelled, self.connectionMode == activeClient.mode, self.daemonVersion == version else { break }
+                if self.usesManagedHostEndpoint, let host = features?.host, let expected = self.featureHost,
+                   !SessionIdentity.same(host, expected) {
+                    self.daemonFeatures = nil
+                    continue
+                }
+                self.daemonFeatures = features
+                read = true
+                break
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.featureRead = read ? .idle : .missed
+            guard self.connectionMode == activeClient.mode, self.daemonVersion == version else { return }
             if self.daemonFeatures?.updatePending != nil {
                 try? await Task.sleep(for: .seconds(60))
                 if !Task.isCancelled { self.refreshDaemonFeatures() }

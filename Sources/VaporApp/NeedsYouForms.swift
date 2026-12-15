@@ -10,10 +10,9 @@ extension PoolStore {
     /// the installed local-person client. The CLI rechecks the selected host and
     /// capability when each read or explicitly confirmed answer runs.
     var notificationForms: NotificationFormAccess? {
-        guard allowConnections, usesManagedHostEndpoint, isConnected, !state.subscriptionRequired,
+        guard allowConnections, usesManagedHostEndpoint,
               let features = daemonFeatures, features.features.contains("local-notification-answer-v1"),
-              let host = features.host, state.hosts.count == 1, state.hosts[0].online,
-              host.utf8.elementsEqual(state.hosts[0].hostId.utf8) else { return nil }
+              let host = features.host, state.hosts.count == 1, state.uniqueHost(host)?.online == true else { return nil }
         return Self.localNotificationForms(host: host)
     }
 

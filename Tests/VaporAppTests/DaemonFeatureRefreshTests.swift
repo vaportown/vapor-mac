@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import Foundation
+import os
 import XCTest
 import VaporMacCore
 @testable import VaporApp
 
 private final class MetadataProbe: URLProtocol, @unchecked Sendable {
+    static let replies = OSAllocatedUnfairLock(initialState: [(Int, String)]())
     static let requested = Notification.Name("DaemonFeatureRefreshTests.requested")
     static let cancelled = Notification.Name("DaemonFeatureRefreshTests.cancelled")
     static let offlineEndpoint = "http://127.0.0.1:32541"
@@ -21,11 +23,26 @@ private final class MetadataProbe: URLProtocol, @unchecked Sendable {
         }
         NotificationCenter.default.post(name: Self.requested, object: url)
         if url.absoluteString == Self.heldEndpoint + "/v2/meta" { return }
-        let status = request.httpMethod == "GET" ? 200 : 405
+        let status: Int, body: Data
+        if url.absoluteString == DaemonEndpoint.defaultLocal.rawString + "/v2/meta" {
+            let next = Self.replies.withLock { $0.isEmpty ? nil : $0.removeFirst() }
+            guard let next else {
+                XCTFail("Unexpected extra metadata request")
+                client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+                return
+            }
+            status = next.0
+            body = Data("""
+            {"version":"fixture","host":"\(next.1)","features":["local-notification-answer-v1","local-session-vapor-approve-v1","local-session-input-v1"]}
+            """.utf8)
+        } else {
+            status = request.httpMethod == "GET" ? 200 : 405
+            body = Data(#"{"version":"fixture","features":["example"]}"#.utf8)
+        }
         let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
                                        headerFields: ["Content-Type": "application/json"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(#"{"version":"fixture","features":["example"]}"#.utf8))
+        client?.urlProtocol(self, didLoad: body)
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {
@@ -130,5 +147,82 @@ final class DaemonFeatureRefreshTests: XCTestCase {
         XCTAssertTrue(oldTask.isCancelled)
         XCTAssertEqual(store.daemonFeatures?.version, "fixture")
         XCTAssertEqual(store.daemonCapabilities.features?.features, ["example"])
+    }
+
+    // spec[verify naming.compat.features]
+    @MainActor
+    func testLiveQuestionsRecoverAfterMissedMetadataAndSameVersionHostReplacement() async throws {
+        let (store, session) = makeStore(allowConnections: true, endpoint: DaemonEndpoint.defaultLocal.rawString)
+        defer { session.invalidateAndCancel() }
+        let first = "desk-K", next = "desk-\u{212A}"
+        MetadataProbe.replies.withLock {
+            $0 = [(503, ""), (200, first), (200, next), (200, next),
+                  (503, ""), (503, ""), (200, "back"), (404, ""), (405, "")]
+        }
+        defer { MetadataProbe.replies.withLock { $0.removeAll() } }
+        func hosts(_ id: String, started: Int = 1) throws {
+            let row = HostSummary(hostId: id, name: "Desk", online: true, lastSeenSecs: 1, projectCount: 1, activeTasks: 1)
+            let payload: [String: Any] = ["kind": "http", "resource": "hosts", "status": 200,
+                                          "sequence": 2, "started_sequence": started,
+                                          "body": try JSONSerialization.jsonObject(with: JSONEncoder().encode([row]))]
+            store.receive(try JSONDecoder().decode(SurfaceFrame.self, from: JSONSerialization.data(withJSONObject: payload)))
+        }
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.sessionsLoaded = true
+        try hosts(first)
+        store.daemonVersion = "fixture"
+        await store.daemonFeaturesTask?.value
+        XCTAssertTrue(store.supportsSessionInput)
+        XCTAssertEqual(store.notificationForms.map { Data($0.host.utf8) }, Data(first.utf8))
+        let revision = store.sessionApprovalRevision
+
+        try hosts(next)
+        XCTAssertNil(store.confirmedApprovalHost)
+        XCTAssertNil(store.notificationForms)
+        XCTAssertFalse(store.supportsSessionInput)
+        try hosts(next)
+        store.daemonVersion = "fixture"
+        await store.daemonFeaturesTask?.value
+        XCTAssertTrue(store.supportsSessionInput)
+        XCTAssertGreaterThan(store.sessionApprovalRevision, revision)
+        XCTAssertEqual(store.notificationForms.map { Data($0.host.utf8) }, Data(next.utf8))
+
+        // Both lists arrive before the next render. Reusing the old capabilities
+        // here would make a control available before the new read returned.
+        try hosts(first)
+        try hosts(next)
+        XCTAssertNil(store.daemonFeatures)
+        XCTAssertNil(store.notificationForms)
+        await store.daemonFeaturesTask?.value
+        XCTAssertTrue(store.supportsSessionInput)
+
+        try hosts("back")
+        await store.daemonFeaturesTask?.value
+        XCTAssertNil(store.daemonFeatures)
+        for _ in 0..<3 { try hosts("back"); store.daemonVersion = "fixture" }
+        await store.daemonFeaturesTask?.value
+        XCTAssertEqual(MetadataProbe.replies.withLock { $0.count }, 3)
+        store.receive(try JSONDecoder().decode(SurfaceFrame.self, from: Data(#"{"kind":"connected","sequence":1}"#.utf8)))
+        await store.daemonFeaturesTask?.value
+        XCTAssertEqual(store.daemonFeatures?.host, "back")
+        XCTAssertNil(store.notificationForms)
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        try hosts("stale", started: 0)
+        XCTAssertFalse(store.state.hasCurrentHosts)
+        XCTAssertNil(store.notificationForms, "Cached host rows cannot open the requests list")
+        try hosts("back")
+        await store.daemonFeaturesTask?.value
+        XCTAssertEqual(store.notificationForms?.host, "back", "The list can reopen without a session or a waiting question")
+        XCTAssertFalse(store.supportsSessionInput)
+        XCTAssertEqual(MetadataProbe.replies.withLock { $0.count }, 2)
+
+        for (host, left) in [("legacy", 1), ("older", 0)] {
+            try hosts(host)
+            await store.daemonFeaturesTask?.value
+            XCTAssertNil(store.daemonFeatures)
+            for _ in 0..<3 { try hosts(host); store.daemonVersion = "fixture" }
+            await store.daemonFeaturesTask?.value
+            XCTAssertEqual(MetadataProbe.replies.withLock { $0.count }, left)
+        }
     }
 }

@@ -80,8 +80,8 @@
   "panel.controls": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "On a7a9c5f with the panel changes, replay 01 puts the prompt above Provider logins. Replay 17 orders Needs you, Working, Ready, then logins. In 07 Start Daemon, Retry, and Open App remain available. In 10 setup offers installation. Replay 30 shows the window prompt above sessions. Checked Open App, the configured shortcut, and Keep awake against the handlers. Toolbar tests cover 300 and 396 point panels and 360 and 620 point windows.",
-    "fingerprint": "d83c7aa03f524e187be8c324f066fe854e71275a364a9bb48b3ada67c2050fac"
+    "evidence": "On 12358a24 with the provider count change, PoolView keeps Open App and the prompt in the menu. PoolStore+Presentation preserves the offline service label. In the Home replay, 01 shows Provider logins below the prompt, 17 orders Needs you, Working, and Ready before logins, and 07 offers Start Daemon, Retry, and Open App. In 30 the prompt remains above six sessions. The keyboard command and Keep awake handlers match the guide.",
+    "fingerprint": "4af4c3b40d3002f5764380668853e41f1b437ec7e3a7031f07c7992aaad9f68c"
   },
   "reset.recovery": {
     "assessment": "supported",
