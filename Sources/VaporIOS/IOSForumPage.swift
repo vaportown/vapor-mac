@@ -353,7 +353,7 @@ struct IOSForumPage: View {
                 guard current(target), writeID == id, visit == store.accountVisit else { return false }
                 await refresh(target)
             }
-            // The post was confirmed before refresh. A switch or access refusal retires the write.
+            // A switch or access refusal retires both local and host receipts.
             guard current(target), writeID == id else { return false }
             lastReply = receipt
             return true

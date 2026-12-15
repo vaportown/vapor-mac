@@ -122,11 +122,11 @@ struct ForumThreadReader: View {
     }
 
     @ViewBuilder private func confirmation(visible: [String]) -> some View {
-        if lastReply?.needsNotice(in: thread, visible: visible) == true {
-            Text("Reply posted")
+        if let lastReply, lastReply.needsNotice(in: thread, visible: visible) {
+            Text(lastReply.savedLocally ? "Reply saved on this device" : "Reply posted")
                 .font(VaporFont.regular(12))
-                .foregroundStyle(VaporTheme.ok)
-                .accessibilityIdentifier("vapor.forum.replyPosted")
+                .foregroundStyle(lastReply.savedLocally ? VaporTheme.inkMuted : VaporTheme.ok)
+                .accessibilityIdentifier(lastReply.savedLocally ? "vapor.forum.replySaved" : "vapor.forum.replyPosted")
         }
     }
 

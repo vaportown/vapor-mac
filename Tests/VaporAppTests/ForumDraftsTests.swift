@@ -28,6 +28,21 @@ import XCTest
         XCTAssertTrue(drafts.canSubmit(reply))
     }
 
+    // spec[verify compose.send.observed-revision]
+    func testAConfirmationDoesNotDescribeANewerDraft() throws {
+        let drafts = ForumDrafts()
+        for text in ["Second", "First"] {
+            drafts[reply].text = "First"
+            let send = try XCTUnwrap(drafts.begin(reply))
+            drafts[reply].text = ""
+            drafts[reply].text = text
+            drafts.finish(send, confirmed: true)
+            XCTAssertNil(drafts.confirmedReply)
+            XCTAssertEqual(drafts[reply].text, text)
+            XCTAssertTrue(drafts.canSubmit(reply))
+        }
+    }
+
     func testQuestionAndProjectHaveIndependentDraftsEvenWithTheSameIdentifier() {
         let drafts = ForumDrafts()
         drafts[answer].text = "Answer"

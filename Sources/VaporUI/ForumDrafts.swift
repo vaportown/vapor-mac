@@ -76,10 +76,10 @@ import Observation
         let destination = submission.destination
         guard sending == destination, submission.sequence == sequence else { return }
         sending = nil
-        if confirmed && destination.kind == .reply { confirmedReply = destination }
         if !confirmed {
             unconfirmed.insert(destination)
         } else if !editedWhileSending {
+            if destination.kind == .reply { confirmedReply = destination }
             entries[destination] = nil
         }
     }
