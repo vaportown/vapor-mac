@@ -8,6 +8,49 @@ import FoundationNetworking
 #endif
 
 final class CompanionAppStoreTests: XCTestCase {
+    // spec[verify approval-request.left-needs-you]
+    func testOnlyCurrentSessionRequestsReachTheBadgeAndNeedsYouSection() {
+        func row(_ host: String, _ state: TaskState = .waiting) -> TaskRecord {
+            TaskRecord(id: "same", prompt: "", title: "", provider: .codex, cwd: "",
+                       project: "fixture", rexSession: "", state: state, headline: "",
+                       createdAtSecs: 1, updatedAtSecs: 2, hostId: host,
+                       attention: .init(kind: .permission, message: "Allow?", sinceSecs: 2))
+        }
+        let online = HostSummary(hostId: "studio", name: "Studio", online: true, lastSeenSecs: 2,
+                                 projectCount: 1, activeTasks: 1)
+        let offline = HostSummary(hostId: "air", name: "Air", online: false, lastSeenSecs: 1,
+                                  projectCount: 1, activeTasks: 1)
+        let live = row("studio"), saved = row("air"), done = row("retired", .exited)
+        var state = PoolState(connection: .connected(hasInitialSnapshot: true), tasks: [saved, live, done],
+                              hosts: [online, offline])
+        var groups = TaskGroups()
+        groups.needsYou = [saved, live]
+        groups.done = [done]
+        let mixed = CompanionSessionActivity(state, hasSessionList: true)
+        XCTAssertEqual(mixed.counts.sessions, 1)
+        XCTAssertEqual(mixed.counts.needsYou, 1)
+        let sections = mixed.sections(groups)
+        XCTAssertEqual(sections.map(\.id), [.needsYou, nil, .done])
+        XCTAssertEqual(sections.map(\.rows), [[live], [saved], [done]])
+        state.selectedHostId = "air"
+        XCTAssertEqual(CompanionSessionActivity(state, hasSessionList: true).counts.needsYou, 0)
+        state.selectedHostId = nil
+        func expectPaused(_ activity: CompanionSessionActivity) {
+            XCTAssertEqual(activity.counts.sessions, 0)
+            XCTAssertEqual(activity.counts.needsYou, 0)
+            XCTAssertEqual(activity.sections(groups).map(\.rows), [[saved, live], [done]])
+            XCTAssertEqual(activity.sections(groups).first?.title, "Updates paused")
+        }
+        expectPaused(CompanionSessionActivity(state, hasSessionList: false))
+        state.connection = .reconnecting(attempt: 1, nextRetrySecs: 1)
+        expectPaused(CompanionSessionActivity(state, hasSessionList: true))
+        state.connection = .connected(hasInitialSnapshot: true)
+        state.hosts.append(online)
+        expectPaused(CompanionSessionActivity(state, hasSessionList: true))
+        state.hosts.removeLast()
+        XCTAssertEqual(CompanionSessionActivity(state, hasSessionList: true).counts.needsYou, 1)
+    }
+
     // spec[verify ui.empty.next-action]
     func testCloudRelayOnlyReopensOnConfirmedAccess() throws {
         var check = CompanionAccessCheck()

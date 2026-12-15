@@ -25,7 +25,7 @@ private final class ThreadTransport: URLProtocol, @unchecked Sendable {
         if url.host == "legacy-host.example" {
             text = #"{"kind":"thread_view","thread_id":"t","posts":[{"id":"p","author":"Old host","body":"First page"}]}"#
         } else if hasStart && url.host != "legacy-relay.example" {
-            text = #"{"kind":"thread_view","thread_id":"t","start":{"post":"p2","offset":0},"posts":[{"id":"p2","author":"Later","body":"More replies"}]}"#
+            text = #"{"kind":"thread_view","thread_id":"t","start":{"post":"p2","offset":0},"posts":[{"id":"p2","author":"Later","body":"**More replies**"}]}"#
         } else {
             text = #"{"kind":"thread_view","thread_id":"t","posts":[{"id":"p","author":"Preview","body":"```vapor-view-v1\n{}\n```"}],"next":{"post":"p2","offset":0}}"#
         }
@@ -40,10 +40,11 @@ private final class ThreadTransport: URLProtocol, @unchecked Sendable {
 
 @MainActor
 final class ForumPagingTests: XCTestCase {
-    private func reader(posts: [[String: Any]], client: VaporClient? = nil, questions: [[String: Any]] = []) throws -> NSWindow {
+    private func reader(posts: [[String: Any]], client: VaporClient? = nil, questions: [[String: Any]] = [],
+                        decisions: [[String: Any]] = []) throws -> NSWindow {
         let data = try JSONSerialization.data(withJSONObject: [
-            "tasks": [], "questions": questions, "decisions": [], "posts": posts,
-            "threads": [["id": "t", "project": "demo", "title": "Build report", "status": "open",
+            "tasks": [], "questions": questions, "decisions": decisions, "posts": posts,
+            "threads": [["id": "t", "project": "demo", "title": "Build **report**", "status": "open",
                          "created_by": "Agent", "created_at_secs": 1, "updated_at_secs": 30]]
         ])
         let snapshot = try JSONDecoder().decode(ForumSnapshot.self, from: data)
@@ -89,11 +90,34 @@ final class ForumPagingTests: XCTestCase {
         ])
         defer { window.close() }
         let view = try XCTUnwrap(window.contentView)
+        _ = try waitFor("Build report", in: view)
         _ = try waitFor("On the build", in: view)
         XCTAssertNil(find("Question · demo", in: view))
         XCTAssertTrue(try waitFor("vapor.forum.projectContext", in: view).accessibilityPerformPress?() == true)
         _ = try waitFor("Check release?", in: view)
         _ = try waitFor("Check the log.", in: view)
+    }
+
+    // spec[verify field.forum.discussions] spec[verify markdown.rich.shared]
+    func testOnlyAnExactKeptAnswerReplacesItsDuplicateDecision() throws {
+        let question: [String: Any] = ["id": "q", "project": "demo", "audience": "owner", "author": "Agent",
+            "question": "Use `staging`?", "answer": "**Yes**.", "answered_by": "Owner", "promoted_decision_id": "d",
+            "created_at_secs": 1, "updated_at_secs": 2]
+        let decision: [String: Any] = ["id": "d", "project": "demo", "title": "Use `staging`?", "status": "kept",
+            "summary": "**Yes**.", "author": "Owner", "created_at_secs": 2, "updated_at_secs": 2]
+        for change in [[:], ["id": "other"], ["author": "Other"], ["summary": "**Wait**."], ["title": "Use `test`?"]] {
+            let row = decision.merging(change) { _, new in new }
+            let window = try reader(posts: [], questions: [question], decisions: [row])
+            defer { window.close() }
+            let view = try XCTUnwrap(window.contentView)
+            XCTAssertTrue(try waitFor("vapor.forum.projectContext", in: view).accessibilityPerformPress?() == true)
+            _ = try waitFor("Use staging?", in: view)
+            _ = try waitFor("Yes.", in: view)
+            _ = try waitFor(change.isEmpty ? "Kept decision" : "Answered", in: view)
+            XCTAssertEqual(find("KEPT DECISIONS", in: view) == nil, change.isEmpty)
+            if change["title"] != nil { _ = try waitFor("Use test?", in: view) }
+            if change["summary"] != nil { _ = try waitFor("Wait.", in: view) }
+        }
     }
 
     // spec[verify forum.view.documents]
@@ -115,7 +139,7 @@ final class ForumPagingTests: XCTestCase {
         XCTAssertNil(find("vapor.forum.previous", in: view))
     }
 
-    // spec[verify forum.view.documents]
+    // spec[verify forum.view.documents] spec[verify markdown.rich.shared]
     func testHostPreviewReadsAndReturnsWithoutAttachingSavedPostActions() throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [ThreadTransport.self]
@@ -139,6 +163,8 @@ final class ForumPagingTests: XCTestCase {
         _ = try waitFor("```vapor-view-v1\n{}\n```", in: view)
         try press("vapor.forum.nextBelow")
         _ = try waitFor("Later", in: view)
+        _ = try waitFor("More replies", in: view)
+        XCTAssertNil(find("**More replies**", in: view))
         XCTAssertNil(find("vapor.forum.next", in: view))
         XCTAssertNil(find("Quote saved post", in: view))
         XCTAssertNil(find("vapor.forum.markdown", in: view))

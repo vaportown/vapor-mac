@@ -766,6 +766,39 @@ extension RexSetupTests {
         XCTAssertTrue(RecordingProtocol.recorded.isEmpty)
     }
 
+    // spec[verify ui.button.group-label]
+    @MainActor
+    func testSidebarFooterKeepsAllThreeActionsOnOneLine() throws {
+        let minimum = MainWindowMetrics.sidebarWidth
+        for (width, sidebar, count) in [(620, minimum, 1), (960, minimum, 100), (960, minimum + 32, 42), (1440, 500, 7)] {
+            let store = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, tasks: [])
+            store.forumSnapshot.questions = try (0..<count).map { id in
+                let data = #"{"id":"q\#(id)","project":"demo","question":"Review?","audience":"owner","author":"Agent","created_at_secs":1,"updated_at_secs":2}"#
+                return try JSONDecoder().decode(ForumQuestion.self, from: Data(data.utf8))
+            }
+            let view = SnapshotRenderer.makeMainWindow(store: store) { model, _ in
+                model.showSettings(.accounts)
+                model.chosenGridWidth = sidebar
+            }
+            let window = mount(view, width: CGFloat(width))
+            defer { window.contentView = nil }
+            let root = try XCTUnwrap(window.contentView)
+            func frame(_ id: String) throws -> NSRect {
+                let rect = try XCTUnwrap(element(root, id)?.accessibilityFrame?(), id)
+                XCTAssertEqual(rect.height, 28, accuracy: 0.5, id)
+                return rect
+            }
+            let login = try frame("vapor.main.status")
+            let action = try frame("vapor.main.questions")
+            let menu = try frame("vapor.main.workspace")
+            XCTAssertTrue(containsText(root, "Logins"))
+            XCTAssertTrue(containsText(root, "2 of 3 ready"))
+            XCTAssertLessThan(login.maxX, action.minX)
+            XCTAssertLessThan(action.maxX, menu.minX)
+            XCTAssertLessThanOrEqual(menu.maxX - window.frame.minX, sidebar)
+        }
+    }
+
     @MainActor
     func testSettingsTabsAndReadinessFitTheSmallestSplit() throws {
         let store = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, tasks: [])

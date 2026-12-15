@@ -354,6 +354,13 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             return nil
         }
 
+        // Leave the editor before leaving the visible Forum page.
+        if model.pane == .forum, event.keyCode == MainWindowKeys.escapeKey, textView?.isEditable == true,
+           event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty {
+            window.makeFirstResponder(nil)
+            return nil
+        }
+
         let intent = MainWindowKeys.intent(
             keyCode: event.keyCode,
             characters: event.charactersIgnoringModifiers ?? "",

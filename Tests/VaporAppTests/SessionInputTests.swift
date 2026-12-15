@@ -1,0 +1,701 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import XCTest
+import VaporMacCore
+@testable import VaporApp
+
+@MainActor
+final class SessionInputTests: XCTestCase {
+    private let subject = SessionApprovalSubject(hostID: "desk", taskID: "task-3", createdAtSecs: 17, sessionID: "wrapper-1")
+
+    @MainActor private final class CLI {
+        let instance = String(repeating: "a", count: 32)
+        var generation = String(repeating: "b", count: 32)
+        var idle = true
+        var revision: UInt64? = 7
+        var phase = "queued"
+        var wrongSubject = false
+        var wrongID = false
+        var loseReply = false
+        var calls: [String] = []
+        var outgoing: [[String: Any]] = []
+        var hold: (() async -> Void)?
+
+        func run(_ args: [String], _ input: Data, _ endpoint: DaemonEndpoint) async throws -> Data {
+            let op = args[2]
+            XCTAssertEqual(args, ["sessions", "input", op, "--stdin"])
+            XCTAssertEqual(endpoint, .defaultLocal)
+            calls.append(op)
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: input) as? [String: Any])
+            if op == "read" {
+                if let hold { await hold() }
+                var target = body
+                if wrongSubject { target["session_id"] = "other" }
+                var offer: [String: Any] = [
+                    "idle": idle, "target": ["subject": target, "generation": generation, "instance": instance]
+                ]
+                offer["prompt_revision"] = revision
+                return try JSONSerialization.data(withJSONObject: offer)
+            }
+            outgoing.append(body)
+            let id = try XCTUnwrap(body["request_id"] as? String)
+            XCTAssertNotNil(id.range(of: "^[a-f0-9]{32}$", options: .regularExpression))
+            if op == "send", body["prompt_revision"] as? UInt64 != revision {
+                throw VaporClientError.httpError(statusCode: 409, message: "Prompt changed")
+            }
+            if let hold { await hold() }
+            if loseReply { throw URLError(.timedOut) }
+            return try JSONSerialization.data(withJSONObject: ["request_id": wrongID ? instance : id, "phase": phase])
+        }
+    }
+
+    func testOneLineUsesTheSameByteLimitAndCommandExclusionsAsTheHost() {
+        let limit = String(repeating: "é", count: 250)
+        for line in ["Try another folder", limit, "Is 4/5 enough?", "x#y"] {
+            XCTAssertTrue(SessionInput.valid(line))
+        }
+        for line in ["", " ", " leading", "trailing ", limit + "x", "/stop", "!who", "#memo", "Vapor: hi",
+                     "/\u{301}stop", "x@host", "a\rb", "a\nb", "a\u{1b}", "a\u{85}", "a\u{ad}", "a\u{200d}",
+                     "a\u{2028}", "a\u{2029}", "a\u{202e}", "\u{3000}a", "x\u{e0001}"] {
+            XCTAssertFalse(SessionInput.valid(line), String(reflecting: line))
+        }
+    }
+
+    func testReplyThenQueuePreserveTheWrapperAndNeverStartAnotherSession() async throws {
+        let cli = CLI()
+        let session = SessionInput(subject: subject, run: cli.run)
+        session.draft = "Check the smaller folder"
+        XCTAssertNil(session.intent)
+        await session.read { true }
+        let reply = try XCTUnwrap(session.intent)
+        await session.send(reply) { true }
+        await session.send(reply) { true }
+        XCTAssertEqual(cli.calls, ["read", "send"])
+        let body = try XCTUnwrap(cli.outgoing.first)
+        XCTAssertEqual(Set(body.keys), ["target", "text", "timing", "request_id", "prompt_revision"])
+        XCTAssertEqual(body["timing"] as? String, "reply")
+        XCTAssertEqual(body["prompt_revision"] as? UInt64, 7)
+        XCTAssertEqual(body["text"] as? String, "Check the smaller folder")
+        let target = try XCTUnwrap(body["target"] as? [String: Any])
+        XCTAssertEqual(target["instance"] as? String, cli.instance)
+        XCTAssertEqual(target["generation"] as? String, cli.generation)
+        let received = try XCTUnwrap(target["subject"] as? [String: Any])
+        XCTAssertEqual(try JSONDecoder().decode(SessionApprovalSubject.self,
+                       from: JSONSerialization.data(withJSONObject: received)), subject)
+        let first = try XCTUnwrap(session.items.first)
+        XCTAssertEqual(first.phase, .queued)
+        session.draft = first.text
+        XCTAssertNil(session.intent, "The same pending text cannot be queued from a second surface")
+        cli.idle = false
+        cli.revision = 8
+        await session.read { true }
+        session.draft = "Report the result"
+        let next = try XCTUnwrap(session.intent)
+        await session.send(next) { true }
+        let second = try XCTUnwrap(session.items.last)
+        XCTAssertEqual(session.items.map(\.text), ["Check the smaller folder", "Report the result"])
+        XCTAssertNotEqual(first.id, second.id)
+        XCTAssertEqual(cli.outgoing.last?["timing"] as? String, "queue")
+        XCTAssertEqual(cli.outgoing.last?["prompt_revision"] as? UInt64, 8)
+        cli.phase = "cancelled"
+        await session.check(second, cancel: true) { true }
+        XCTAssertEqual(cli.outgoing.last?["request_id"] as? String, second.id)
+        XCTAssertEqual(session.items.last?.phase, .cancelled)
+        cli.phase = "submitted"
+        await session.check(first) { true }
+        await session.check(first, cancel: true) { true }
+        XCTAssertEqual(session.items.first?.phase, .submitted)
+        XCTAssertEqual(cli.calls, ["read", "send", "read", "send", "cancel", "status"])
+        XCTAssertEqual(Set(try XCTUnwrap(cli.outgoing.last).keys), ["subject", "request_id"])
+        XCTAssertEqual(cli.outgoing.last?["request_id"] as? String, first.id)
+    }
+
+    func testOldReplyCannotFollowAChangeOfPromptOnTheSameIdleWrapper() async throws {
+        let cli = CLI()
+        let editor = SessionInput(subject: subject, run: cli.run)
+        editor.draft = "For this prompt only"
+        await editor.read { true }
+        let old = try XCTUnwrap(editor.intent)
+        cli.revision = UInt64.max
+        await editor.read { true }
+        await editor.send(old) { true }
+        XCTAssertTrue(cli.outgoing.isEmpty)
+        let displayed = try XCTUnwrap(editor.intent)
+        cli.revision = nil
+        await editor.read { true }
+        XCTAssertNil(editor.intent)
+        cli.revision = UInt64.max
+        await editor.read { true }
+        await editor.send(displayed) { true }
+        XCTAssertTrue(cli.outgoing.isEmpty)
+        XCTAssertEqual(editor.draft, "For this prompt only")
+        await editor.send(try XCTUnwrap(editor.intent)) { true }
+        XCTAssertEqual(cli.outgoing.first?["prompt_revision"] as? UInt64, UInt64.max)
+        XCTAssertEqual(cli.outgoing.count, 1)
+    }
+
+    func testTimeoutAndMismatchedReceiptsDoNotResendOrConsumeANewerEdit() async throws {
+        let cli = CLI()
+        let session = SessionInput(subject: subject, run: cli.run)
+        await session.read { true }
+        session.draft = "Review the output"
+        let intent = try XCTUnwrap(session.intent)
+        cli.loseReply = true
+        cli.hold = {
+            session.draft = "Another draft"
+            await session.send(intent) { true }
+        }
+        await session.send(intent) { true }
+        cli.hold = nil
+        cli.loseReply = false
+        let lost = try XCTUnwrap(session.items.first)
+        XCTAssertEqual(lost.phase, .unknown)
+        XCTAssertNil(session.timing)
+        XCTAssertEqual(lost.text, "Review the output")
+        XCTAssertEqual(session.draft, "Another draft")
+        session.draft = lost.text
+        XCTAssertNil(session.intent, "A lost acknowledgement does not invite a duplicate")
+        await session.check(lost, cancel: true) { true }
+        cli.wrongID = true
+        cli.phase = "submitted"
+        await session.check(lost) { true }
+        XCTAssertEqual(session.items.first?.phase, .unknown)
+        cli.wrongID = false
+        cli.phase = "outcome_unknown"
+        await session.check(lost) { true }
+        XCTAssertEqual(session.items.first?.phase, .unknown)
+        cli.phase = "submitted"
+        await session.check(lost) { true }
+        XCTAssertEqual(session.items.first?.phase, .submitted)
+        XCTAssertEqual(cli.calls, ["read", "send", "status", "status", "status"])
+        XCTAssertTrue(cli.outgoing.allSatisfy { ($0["request_id"] as? String) == lost.id })
+    }
+
+    func testOnlyUnclaimedTurnsCanBeCancelledAndTheQueueIsBounded() async throws {
+        let cli = CLI()
+        let editor = SessionInput(subject: subject, run: cli.run)
+        cli.idle = false
+        await editor.read { true }
+        for index in 0..<8 {
+            editor.draft = "Turn \(index)"
+            await editor.send(try XCTUnwrap(editor.intent)) { true }
+        }
+        editor.draft = "Next draft"
+        XCTAssertNil(editor.intent)
+        let first = try XCTUnwrap(editor.items.first)
+        editor.dismiss(first)
+        XCTAssertEqual(editor.items.count, 8)
+        cli.phase = "submitted"
+        await editor.check(first, cancel: true) { true }
+        XCTAssertEqual(editor.items.first?.phase, .submitted, "The wrapper took it before the cancellation")
+        XCTAssertNotNil(editor.intent)
+        for (index, phase) in [(1, SessionInput.Phase.expired), (2, .refused)] {
+            let item = editor.items[index]
+            cli.phase = phase.rawValue
+            await editor.check(item) { true }
+            XCTAssertEqual(editor.items[index].phase, phase)
+        }
+        XCTAssertEqual(editor.draft, "Next draft")
+        XCTAssertEqual(cli.calls.filter { $0 == "send" }.count, 8)
+    }
+
+    func testSurvivingSurfaceRereadsOnlyAfterTheLatestOfferReadIsInterrupted() async throws {
+        let cli = CLI()
+        let editor = SessionInput(subject: subject, run: cli.run)
+        editor.draft = "Use the next prompt"
+        await editor.read { true }
+        let stale = try XCTUnwrap(editor.intent)
+        let first = editor.interruptedRead
+        var menu = true
+        cli.hold = { menu = false }
+        await editor.read { menu }
+        XCTAssertNil(editor.intent)
+        XCTAssertFalse(editor.loading)
+        XCTAssertNotEqual(editor.interruptedRead, first)
+
+        cli.hold = nil
+        cli.revision = 8
+        if editor.interruptedRead != first { await editor.read { true } }
+        XCTAssertEqual(editor.intent?.promptRevision, 8)
+        await editor.send(stale) { true }
+        XCTAssertTrue(cli.outgoing.isEmpty)
+
+        let recovered = editor.interruptedRead
+        menu = true
+        cli.hold = {
+            cli.hold = nil
+            await editor.read { true }
+            menu = false
+        }
+        await editor.read { menu }
+        XCTAssertEqual(editor.intent?.promptRevision, 8)
+        cli.wrongSubject = true
+        await editor.read { true }
+        XCTAssertNil(editor.intent)
+        XCTAssertEqual(editor.interruptedRead, recovered, "Superseded and invalid responses cannot start a retry")
+
+        cli.wrongSubject = false
+        cli.hold = { withUnsafeCurrentTask { $0?.cancel() } }
+        await Task { await editor.read { true } }.value
+        XCTAssertNil(editor.intent)
+        XCTAssertEqual(editor.interruptedRead, recovered + 1)
+        cli.hold = { editor.invalidate() }
+        await editor.read { true }
+        XCTAssertEqual(editor.interruptedRead, recovered + 1, "Invalidation retires an in-flight read")
+        XCTAssertEqual(editor.draft, "Use the next prompt")
+    }
+
+    func testBusyStatusReadLeavesTheSurvivingSurfaceItsRemainingChecks() async throws {
+        for manual in [false, true] {
+            let cli = CLI()
+            let editor = SessionInput(subject: subject, run: cli.run)
+            editor.draft = "Wait for the next turn"
+            await editor.read { true }
+            await editor.send(try XCTUnwrap(editor.intent)) { true }
+            let queued = try XCTUnwrap(editor.items.first)
+            let turn = try XCTUnwrap(editor.followUp(in: .working))
+            let start = editor.resumeChecks
+            var window = true
+            cli.hold = {
+                cli.hold = nil
+                // A second surface reaches its deadline while the window's CLI is stalled.
+                await editor.follow(turn, while: { true }) { _ in }
+                XCTAssertEqual(editor.resumeChecks, start)
+                window = false
+            }
+            if manual {
+                await editor.check(queued) { window }
+            } else {
+                await editor.follow(turn, while: { window }) { _ in }
+            }
+            XCTAssertEqual(cli.calls, ["read", "send", "status"])
+            XCTAssertEqual(editor.resumeChecks, start + 1)
+            var waits: [Duration] = []
+            await editor.follow(turn, while: { true }) { delay in
+                waits.append(delay)
+                if delay == .seconds(3) { cli.phase = "submitted" }
+            }
+            XCTAssertEqual(waits, manual ? [.seconds(1), .seconds(2), .seconds(3)] : [.seconds(2), .seconds(3)])
+            XCTAssertEqual(editor.items.first?.phase, .submitted)
+            XCTAssertNil(editor.followUp(in: .working))
+            XCTAssertEqual(cli.calls.filter { $0 == "status" }.count, manual ? 4 : 3)
+            XCTAssertEqual(editor.resumeChecks, start + 1, "Uncontested reads never restart the schedule")
+            XCTAssertEqual(cli.calls.filter { $0 == "send" }.count, 1)
+            XCTAssertTrue(cli.outgoing.allSatisfy { $0["request_id"] as? String == queued.id })
+        }
+    }
+
+    func testMenuAndWindowShareOneBoundedFollowUpForTheHeadOfTheQueue() async throws {
+        let cli = CLI()
+        let editor = SessionInput(subject: subject, run: cli.run)
+        cli.idle = false
+        await editor.read { true }
+        for text in ["First", "Second"] {
+            editor.draft = text
+            await editor.send(try XCTUnwrap(editor.intent)) { true }
+        }
+        let first = try XCTUnwrap(editor.items.first)
+        let work = try XCTUnwrap(editor.followUp(in: .working))
+        var visible = true
+        await editor.follow(work, while: { visible }) { _ in visible = false }
+        XCTAssertEqual(cli.calls, ["read", "send", "send"], "Closing the surface prevented the request")
+
+        var delays: [Duration] = []
+        await editor.follow(work, while: { true }) { _ in
+            // Both surfaces observed the queue before the first status read.
+            await editor.follow(work, while: { true }) { delays.append($0) }
+        }
+        XCTAssertEqual(delays, [.seconds(1), .seconds(2), .seconds(3)])
+        XCTAssertEqual(cli.calls.filter { $0 == "status" }.count, 3)
+        XCTAssertTrue(cli.outgoing.dropFirst(2).allSatisfy { $0["request_id"] as? String == first.id })
+        let idle = try XCTUnwrap(editor.followUp(in: .idle))
+        await editor.follow(idle, while: { true }) { delay in
+            if delay == .seconds(2) { cli.phase = "submitted" }
+        }
+        XCTAssertEqual(cli.calls.filter { $0 == "status" }.count, 5)
+        XCTAssertEqual(editor.items.map(\.phase), [.submitted, .queued])
+        XCTAssertNotEqual(editor.followUp(in: .idle), idle)
+    }
+
+    func testAClaimKeepsTheRemainingChecksWithoutAllowingAnotherSend() async throws {
+        for settles in [true, false] {
+            let cli = CLI()
+            let editor = SessionInput(subject: subject, run: cli.run)
+            await editor.read { true }
+            for line in ["Next turn", "Queued behind it"] {
+                editor.draft = line
+                await editor.send(try XCTUnwrap(editor.intent)) { true }
+            }
+            let first = try XCTUnwrap(editor.items.first)
+            let turn = try XCTUnwrap(editor.followUp(in: .idle))
+            cli.phase = "outcome_unknown"
+            var visible = true
+            await editor.follow(turn, while: { visible }) { delay in
+                if delay == .seconds(2) { visible = false }
+            }
+            XCTAssertEqual(editor.items[0].phase, .unknown)
+            editor.draft = first.text
+            XCTAssertNil(editor.intent)
+            await editor.check(editor.items[0], cancel: true) { true }
+
+            let changed = try XCTUnwrap(editor.followUp(in: .working))
+            XCTAssertEqual(changed.id, first.id)
+            var delays: [Duration] = []
+            await editor.follow(changed, while: { true }) { delay in
+                delays.append(delay)
+                if settles && delay == .seconds(3) { cli.phase = "submitted" }
+            }
+            XCTAssertEqual(delays, [.seconds(2), .seconds(3)])
+            XCTAssertEqual(cli.calls, ["read", "send", "send", "status", "status", "status"])
+            XCTAssertTrue(cli.outgoing.dropFirst(2).allSatisfy { $0["request_id"] as? String == first.id })
+            XCTAssertEqual(editor.items.map(\.phase), [settles ? .submitted : .unknown, .queued])
+            XCTAssertEqual(editor.followUp(in: .idle)?.id, editor.items.last?.id)
+        }
+    }
+
+    func testCancelCanOvertakeAStatusCheckWithoutRevivingTheQueuedTurn() async throws {
+        let cli = CLI()
+        let editor = SessionInput(subject: subject, run: cli.run)
+        cli.idle = false
+        await editor.read { true }
+        editor.draft = "Wait for a free prompt"
+        await editor.send(try XCTUnwrap(editor.intent)) { true }
+        let item = try XCTUnwrap(editor.items.first)
+        cli.hold = {
+            cli.hold = nil
+            cli.phase = "cancelled"
+            await editor.check(item, cancel: true) { true }
+            cli.phase = "queued"
+        }
+        await editor.check(item) { true }
+        XCTAssertEqual(cli.calls, ["read", "send", "status", "cancel"])
+        XCTAssertEqual(editor.items.first?.phase, .cancelled)
+    }
+
+    func testStaleOrMalformedTargetsAndLateReceiptsCannotArmAnotherVisit() async throws {
+        let cli = CLI()
+        let session = SessionInput(subject: subject, run: cli.run)
+        session.draft = "Read this"
+        cli.wrongSubject = true
+        await session.read { true }
+        XCTAssertNil(session.intent)
+        cli.wrongSubject = false
+        cli.generation = String(repeating: "F", count: 32)
+        await session.read { true }
+        XCTAssertNil(session.intent)
+        cli.generation = String(repeating: "a", count: 32)
+        await session.read { true }
+        let first = try XCTUnwrap(session.intent)
+        cli.generation = String(repeating: "b", count: 32)
+        await session.read { true }
+        await session.send(first) { true }
+        let current = try XCTUnwrap(session.intent)
+        await session.send(current) { false }
+        XCTAssertTrue(cli.outgoing.isEmpty)
+        cli.phase = "submitted"
+        cli.hold = { session.invalidate() }
+        await session.send(current) { true }
+        XCTAssertEqual(session.items.first?.phase, .unknown)
+        XCTAssertNil(session.intent)
+        XCTAssertEqual(cli.calls.filter { $0 == "send" }.count, 1)
+    }
+
+    func testChangedIdlePromptAndSubmittedReplyNeedANewOfferWithoutLeaving() async throws {
+        let cli = CLI()
+        let editor = SessionInput(subject: subject, run: cli.run)
+        editor.draft = "Check this prompt"
+        await editor.read { true }
+        let old = try XCTUnwrap(editor.intent)
+        cli.revision = 8
+        await editor.send(old) { true }
+        let unknown = try XCTUnwrap(editor.items.first)
+        XCTAssertEqual(unknown.phase, .unknown)
+        XCTAssertNil(editor.timing, "Show Check session on the same idle row")
+        cli.loseReply = true
+        await editor.check(unknown) { true }
+        cli.loseReply = false
+        XCTAssertEqual(cli.outgoing.last?["request_id"] as? String, unknown.id)
+        editor.dismiss(unknown)
+        editor.draft = unknown.text
+        XCTAssertNil(editor.intent)
+        await editor.send(old) { true }
+        await editor.read { true }
+        XCTAssertEqual(cli.calls, ["read", "send", "status", "read"])
+        let fresh = try XCTUnwrap(editor.intent)
+        XCTAssertEqual(fresh.promptRevision, 8)
+        cli.phase = "submitted"
+        await editor.send(fresh) { true }
+        XCTAssertEqual(editor.items.last?.phase, .submitted)
+        XCTAssertNil(editor.timing)
+        XCTAssertEqual(cli.calls.last, "send")
+    }
+
+    func testSubmissionUsesUpAnIdleOfferButNotANewerOne() async throws {
+        for refreshed in [false, true] {
+            let cli = CLI()
+            let editor = SessionInput(subject: subject, run: cli.run)
+            editor.draft = "First turn"
+            await editor.read { true }
+            await editor.send(try XCTUnwrap(editor.intent)) { true }
+            editor.draft = "Second turn"
+            if refreshed {
+                cli.revision = 8
+                await editor.read { true }
+            }
+            cli.phase = "submitted"
+            await editor.check(try XCTUnwrap(editor.items.first)) { true }
+            XCTAssertEqual(editor.intent?.promptRevision, refreshed ? 8 : nil)
+            XCTAssertEqual(editor.draft, "Second turn")
+        }
+    }
+
+    func testLosingStatusKeepsTheKnownQueueAndItsRemainingChecks() async throws {
+        let cli = CLI()
+        let editor = SessionInput(subject: subject, run: cli.run)
+        editor.draft = "Next turn"
+        await editor.read { true }
+        await editor.send(try XCTUnwrap(editor.intent)) { true }
+        let queued = try XCTUnwrap(editor.items.first)
+        let follow = try XCTUnwrap(editor.followUp(in: .idle))
+        cli.loseReply = true
+        var steps = 0
+        await editor.follow(follow, while: { true }) { _ in
+            steps += 1
+            XCTAssertEqual(editor.items.first, queued)
+            if steps == 3 {
+                cli.loseReply = false
+                cli.wrongID = true
+            }
+        }
+        XCTAssertEqual(steps, 3)
+        XCTAssertEqual(editor.items.first, queued)
+        await editor.follow(follow, while: { true }) { _ in XCTFail("Budget exhausted") }
+        cli.wrongID = false
+        cli.phase = "cancelled"
+        await editor.check(queued, cancel: true) { true }
+        XCTAssertEqual(editor.items.first?.phase, .cancelled)
+        XCTAssertEqual(cli.calls, ["read", "send", "status", "status", "status", "cancel"])
+        XCTAssertTrue(cli.outgoing.allSatisfy { $0["request_id"] as? String == queued.id })
+    }
+
+    func testRecoverOnlyKeysBeforeDeliveryAndRecheckOnDemand() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let mount = SessionApprovalMount(subject: subject, pid: 21)
+        let cli = CLI()
+        let editor = SessionInputs(file: file, run: cli.run).editor(mount)
+        await editor.read { true }
+        editor.draft = "Keep this text in memory"
+        cli.hold = { XCTAssertTrue(FileManager.default.fileExists(atPath: file.path)) }
+        await editor.send(try XCTUnwrap(editor.intent)) { true }
+        cli.hold = nil
+        let sent = try XCTUnwrap(editor.items.first)
+        let stored = try Data(contentsOf: file)
+        let keys = try XCTUnwrap(JSONSerialization.jsonObject(with: stored) as? [[String: Any]])
+        XCTAssertEqual(keys.count, 1)
+        let persisted = try XCTUnwrap(keys.first?["subject"] as? [String: Any])
+        XCTAssertEqual(Set(persisted.keys), ["host_id", "task_id", "session_id", "created_at_secs"])
+        XCTAssertEqual(Set(try XCTUnwrap(keys.first).keys), ["request_id", "subject"])
+        XCTAssertFalse(String(decoding: stored, as: UTF8.self).contains(sent.text))
+        let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+        XCTAssertEqual(attributes[.posixPermissions] as? Int, 0o600)
+        let next = SessionInputs(file: file, run: cli.run)
+        XCTAssertTrue(next.hasReceipts(mount))
+        let other = SessionApprovalSubject(hostID: "other", taskID: subject.taskID, createdAtSecs: 17, sessionID: "wrapper-1")
+        XCTAssertTrue(next.editor(.init(subject: other, pid: 21)).items.isEmpty)
+        let resumed = next.editor(mount)
+        let old = try XCTUnwrap(resumed.items.first)
+        XCTAssertEqual(old.id, sent.id)
+        XCTAssertTrue(old.text.isEmpty)
+        XCTAssertEqual(old.phase, .unknown)
+        XCTAssertNil(resumed.followUp(in: .idle))
+        await resumed.check(old) { false }
+        await resumed.check(old, cancel: true) { true }
+        XCTAssertEqual(cli.calls, ["read", "send"])
+        await resumed.check(old) { true }
+        let confirmed = try XCTUnwrap(resumed.items.first)
+        XCTAssertEqual(confirmed.phase, .queued)
+        cli.phase = "cancelled"
+        await resumed.check(confirmed, cancel: true) { true }
+        XCTAssertEqual(cli.calls, ["read", "send", "status", "cancel"])
+        XCTAssertTrue(cli.outgoing.allSatisfy { $0["request_id"] as? String == sent.id })
+        XCTAssertFalse(SessionInputs(file: file, run: cli.run).hasReceipts(mount))
+    }
+
+    func testCappedListRestoresOnlyTheDraftForTheSameLiveSession() async throws {
+        let cli = CLI()
+        let mount = SessionApprovalMount(subject: subject, pid: 21)
+        let text = "Check  the smaller folder"
+        func task(_ id: String, at time: UInt64, pid: UInt32 = 21, state: TaskState = .working) -> TaskRecord {
+            TaskRecord(id: id, prompt: "", title: "", provider: .codex, cwd: "/fixture", project: "fixture",
+                rexSession: "", sessionId: id == subject.taskID ? subject.sessionID : id,
+                pid: pid, state: state, headline: "", createdAtSecs: 17, updatedAtSecs: time, hostId: "desk")
+        }
+        let newer = (0..<PoolState.maxTrackedTasks).map { task("other-\($0)", at: 20) }
+        enum Visit: CaseIterable { case same, replaced, finished, revoked, disconnected, removed }
+        for visit in Visit.allCases {
+            let inputs = SessionInputs(run: cli.run)
+            var state = PoolState()
+            state.connection = .connected(hasInitialSnapshot: true)
+            state.hosts = [.init(hostId: "desk", name: "desk", online: true, lastSeenSecs: 18,
+                                 projectCount: 1, activeTasks: 101)]
+            state.tasks = [task(subject.taskID, at: 18)]
+            let first = inputs.editor(mount)
+            first.draft = text
+            await first.read { true }
+            let stale = try XCTUnwrap(first.intent)
+            inputs.expanded = mount
+            PoolReducer.setTasks(state: &state, tasks: visit == .removed ? [] : newer + state.tasks)
+            XCTAssertFalse(state.tasks.contains { $0.id == subject.taskID })
+            inputs.retainActive(in: state)
+            XCTAssertNil(inputs.expanded)
+            XCTAssertNil(first.intent)
+            switch visit {
+            case .replaced: state.tasks = [task(subject.taskID, at: 21, pid: 22)]
+            case .finished: state.tasks = [task(subject.taskID, at: 21, state: .exited)]
+            case .revoked: state.subscriptionRequired = true
+            case .disconnected: inputs.invalidate()
+            case .same: state.tasks.removeLast()
+            case .removed: break
+            }
+            inputs.retainActive(in: state)
+            state.subscriptionRequired = false
+            state.tasks = [task(subject.taskID, at: 22)]
+            inputs.retainActive(in: state)
+            let restored = inputs.editor(mount)
+            XCTAssertEqual(restored.draft, visit == .same ? text : "", "\(visit)")
+            XCTAssertNil(restored.intent)
+            await restored.send(stale) { true }
+            XCTAssertTrue(cli.outgoing.isEmpty)
+            if visit == .same {
+                await restored.read { true }
+                XCTAssertNotNil(restored.intent)
+                await restored.send(stale) { true }
+                XCTAssertTrue(cli.outgoing.isEmpty)
+            }
+        }
+    }
+
+    func testDisplacedDraftWaitsForItsMatchingReceipt() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let cli = CLI()
+        cli.idle = false
+        cli.loseReply = true
+        let inputs = SessionInputs(file: file, run: cli.run)
+        let mount = SessionApprovalMount(subject: subject, pid: 21)
+        let editor = inputs.editor(mount)
+        await editor.read { true }
+        editor.draft = "Review  the output"
+        await editor.send(try XCTUnwrap(editor.intent)) { true }
+        let pending = try XCTUnwrap(editor.items.first)
+        editor.draft = pending.text
+        let saved = try Data(contentsOf: file)
+        var state = PoolState()
+        func task(_ id: String) -> TaskRecord {
+            TaskRecord(id: id, prompt: "", title: "", provider: .codex, cwd: "/fixture", project: "fixture",
+                rexSession: "", sessionId: id == subject.taskID ? subject.sessionID : id,
+                pid: 21, state: .working, headline: "", createdAtSecs: 17, updatedAtSecs: 20, hostId: "desk")
+        }
+        for _ in 0..<2 {
+            state.tasks = (0..<PoolState.maxTrackedTasks).map { task("other-\($0)") }
+            inputs.retainActive(in: state)
+            state.tasks = [task(subject.taskID)]
+            inputs.retainActive(in: state)
+        }
+        let restored = inputs.editor(mount)
+        await restored.read { true }
+        XCTAssertEqual(restored.draft, pending.text)
+        XCTAssertNil(restored.intent)
+        let receipt = try XCTUnwrap(restored.items.first)
+        XCTAssertEqual(receipt.id, pending.id)
+        await restored.check(receipt) { true }
+        XCTAssertNil(restored.intent)
+        XCTAssertEqual(try Data(contentsOf: file), saved)
+        cli.loseReply = false
+        cli.phase = "expired"
+        await restored.check(receipt) { true }
+        XCTAssertNotNil(restored.intent)
+        XCTAssertEqual(cli.calls, ["read", "send", "read", "status", "status"])
+    }
+
+    func testASessionOutsideTheGridRetainsItsPendingReceipt() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let mount = SessionApprovalMount(subject: subject, pid: 21)
+        let cli = CLI()
+        let inputs = SessionInputs(file: file, run: cli.run)
+        let editor = inputs.editor(mount)
+        await editor.read { true }
+        editor.draft = "Keep the queued turn"
+        await editor.send(try XCTUnwrap(editor.intent)) { true }
+        let sent = try XCTUnwrap(editor.items.first)
+        func task(_ id: String, at time: UInt64, state: TaskState = .working) -> TaskRecord {
+            TaskRecord(id: id, prompt: "", title: "", provider: .codex, cwd: "/fixture",
+                project: "fixture", rexSession: "", sessionId: id == subject.taskID ? subject.sessionID : id,
+                pid: 21, state: state, headline: "", createdAtSecs: 17, updatedAtSecs: time, hostId: "desk")
+        }
+        var state = PoolState()
+        state.connection = .connected(hasInitialSnapshot: true)
+        state.hosts = [.init(hostId: "desk", name: "desk", online: true, lastSeenSecs: 18, projectCount: 1, activeTasks: 101)]
+        let newer = (0..<PoolState.maxTrackedTasks).map { task("other-\($0)", at: 20) }
+        state.tasks = PoolReducer.sortAndCapTasks(newer + [task(subject.taskID, at: 18)])
+        XCTAssertFalse(state.tasks.contains { $0.id == subject.taskID })
+        inputs.retainActive(in: state)
+        state.tasks.removeLast()
+        state.tasks.append(task(subject.taskID, at: 21, state: .unknown("provider-state")))
+        inputs.retainActive(in: state)
+        state.tasks.removeLast()
+        inputs.retainActive(in: state)
+        let reopened = SessionInputs(file: file, run: cli.run)
+        state.tasks.append(task(subject.taskID, at: 22))
+        reopened.retainActive(in: state)
+        XCTAssertEqual(reopened.editor(mount).items.map(\.id), [sent.id])
+        XCTAssertEqual(cli.calls, ["read", "send"])
+        state.tasks[state.tasks.count - 1] = task(subject.taskID, at: 23, state: .exited)
+        reopened.retainActive(in: state)
+        XCTAssertFalse(SessionInputs(file: file, run: cli.run).hasReceipts(mount))
+    }
+
+    func testDamagedReceiptFileKeepsDraftAndPreventsUnrecoverableSubmission() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let bad = Data("bad data".utf8)
+        try bad.write(to: file)
+        let cli = CLI()
+        let editor = SessionInputs(file: file, run: cli.run).editor(.init(subject: subject, pid: 21))
+        editor.draft = "Keep the draft"
+        await editor.read { true }
+        await editor.send(try XCTUnwrap(editor.intent)) { true }
+        XCTAssertEqual(cli.calls, ["read"])
+        XCTAssertEqual(editor.draft, "Keep the draft")
+        XCTAssertTrue(editor.items.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: file), bad)
+    }
+
+    func testMissionPassHasNoSessionInputTarget() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PoolStore(session: URLSession(configuration: .ephemeral),
+            environment: ["VAPOR_DAEMON_URL": "http://127.0.0.1:1", "VAPOR_MAC_LOG_PATH": root.appendingPathComponent("log").path,
+                          "VAPOR_MAC_STATE_PATH": root.appendingPathComponent("state").path],
+            loadCloudToken: { nil }, connectionModeOverride: .local(.defaultLocal), locateRex: { nil })
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.state.hosts = [.init(hostId: "desk", name: "desk", online: true, lastSeenSecs: 18, projectCount: 1, activeTasks: 1)]
+        store.sessionsLoaded = true
+        store.daemonFeatures = .init(version: "fixture", features: [SessionApprovalMount.feature, SessionInput.feature], host: "desk")
+        let pass = "mission-" + String(repeating: "a", count: 32)
+        for (id, wrapper, allowed) in [(pass, pass, false), ("task-3", pass, false), (pass, "wrapper", false),
+                                       ("mission-not-a-pass", "wrapper", true)] {
+            let task = TaskRecord(id: id, prompt: "", title: "", provider: .codex, cwd: "/fixture",
+                project: "fixture", rexSession: "", sessionId: wrapper, pid: 21, state: .working, headline: "",
+                createdAtSecs: 17, updatedAtSecs: 18, hostId: "desk")
+            store.state.tasks = [task]
+            for listed in [false, true] {
+                XCTAssertEqual(store.inputMount(task, listed: listed) != nil, allowed)
+            }
+        }
+    }
+}

@@ -82,6 +82,56 @@ public struct CompanionAccessCheck: Sendable {
     }
 }
 
+/// A saved session remains browsable when its Mac stops reporting activity.
+/// spec[impl approval-request.left-needs-you]
+public struct CompanionSessionActivity {
+    private let state: PoolState?
+
+    public init(_ state: PoolState, hasSessionList: Bool) {
+        self.state = hasSessionList ? state : nil
+    }
+
+    public func isCurrent(_ task: TaskRecord) -> Bool {
+        state?.uniqueHost(task.hostId)?.online == true
+    }
+
+    public var counts: (sessions: Int, needsYou: Int) {
+        guard let state else { return (0, 0) }
+        var sessions = 0, needsYou = 0
+        for task in state.filteredTasks where task.state.isActive && isCurrent(task) {
+            sessions += 1
+            if task.needsYou { needsYou += 1 }
+        }
+        return (sessions, needsYou)
+    }
+
+    public struct Section: Identifiable {
+        public let id: TaskSection?
+        public let rows: [TaskRecord]
+        public var title: String {
+            guard let id else { return "Updates paused" }
+            return TaskPresentation.header(for: id, count: rows.count)
+        }
+    }
+
+    /// Keep the SDK's search results and row order within each section.
+    public func sections(_ groups: TaskGroups) -> [Section] {
+        var sections: [Section] = []
+        var paused: [TaskRecord] = []
+        for id in TaskSection.allCases where id != .done {
+            var rows: [TaskRecord] = []
+            for task in groups.tasks(in: id) {
+                if isCurrent(task) { rows.append(task) }
+                else { paused.append(task) }
+            }
+            if !rows.isEmpty { sections.append(Section(id: id, rows: rows)) }
+        }
+        if !paused.isEmpty { sections.append(Section(id: nil, rows: paused)) }
+        if !groups.done.isEmpty { sections.append(Section(id: .done, rows: groups.done)) }
+        return sections
+    }
+}
+
 /// Keep saved Macs available for browsing. Sending and quota actions
 /// require a current list and an unambiguous destination.
 public struct CompanionMacChoices: Sendable {

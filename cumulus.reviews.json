@@ -8,8 +8,8 @@
   "apps.local": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "Reviewed the navigation and device-only library on dd9ad4b6 with these changes. MainSettingsView.swift opens the local library in Tools. The Mac replay rendered Reading list with two items under Next and Read and By tag selected at compact width. On an iPhone 16 simulator, the signed-out screen exposed Open Apps. The interaction test opened Settings, Apps on this device, and the library. The empty, item, design, and sharing captures matched the fixture. The iPhone SE showed the same signed-out entry and the grouping controls.",
-    "fingerprint": "6fc5620c31ebae2278ed4dfabd11ba857d42431226834873fe620a904c45f0a2"
+    "evidence": "On bf317dae with session controls, VaporIOSApp changes only the tab counts. Traced Open Apps through OnboardingSignInView and the device library through IOSSettingsView. MainSettingsView opens the Mac library in Tools. All four AppsJourneyTests passed, including the compact layout and editing without export. The device library and sign-in replays use these routes.",
+    "fingerprint": "c3f1dbd719f51bf589d2a3faf76c615087dd2a532509a9770acf742f89461668"
   },
   "apps.spaces": {
     "assessment": "supported",
@@ -32,14 +32,14 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "On f46a61b with the login changes, both diagrams and the text alternative match the Mac shortcuts and Sparkle setup. The usage meters show reset times on hover. Traced RexInstaller through signature verification and Finder. All 20 Rex setup tests passed. Host v0.7.34 (8a466c6) prefers space before reusing a finished pane and defaults to four panes. Direct terminal sessions run without Rex.",
-    "fingerprint": "b1eeab69989f6b3b5354754aa8357326533850ae986710ec366acd207556d76c"
+    "evidence": "On bf317dae with the host installer, compared both diagrams and their text alternative with the Mac panel and window shortcuts. PanelShortcutTests and PanelShortcutStorageTests passed. Verified the signed Sparkle feed against build 88. At 90295b96, dispatch.rs uses four panes and chooses space before a finished pane. The CLI can start a direct terminal session without Rex.",
+    "fingerprint": "2b8c5adedc5d61378d987942484f60870a0207637ab361fcd82b4be5ad651297"
   },
   "dispatch.recovery": {
     "assessment": "supported",
-    "date": "2026-12-14",
-    "evidence": "At 974ea71 all 24 ModelPicker tests, 19 DispatchTimeout tests, and 71 pending dispatch store, file, sequence, and ledger tests passed. The four offscreen menu captures covered a refusal, a lost response, Check launch, and the recovered session. Both draft lines and Astra survived refusal. The check reused the second request ID on the same Mac with --check-receipt. Compared 86, 98, and 99 for a timeout, a receipt, and an unknown connection. At host v0.7.34 (8a466c6) only a start may proceed past a missing receipt. Matched both capability checks with the default local endpoint and the host comparison in confirmsLaunch. The provider receipt test passed after reopening the queue. The model tests rejected missing and mismatched hosts.",
-    "fingerprint": "17324f9b5d479715f30c6dee7770340d5d8c9887385bd04c89b227a471763f07"
+    "date": "2026-12-15",
+    "evidence": "The v0.7.35 pin passed 24 ModelPicker, 19 DispatchTimeout, and 3 PendingDispatchStore tests. Replays 86, 98, and 99 on dd9ad4b6 distinguish a late reply, a request with a receipt, and an unknown connection. In the 661225ed trial, command.rs requires an ID for --check-receipt. In state.rs only Start can launch from a missing receipt. The Mac checks the original host and reuses the request ID.",
+    "fingerprint": "b8cb677cf8065e55975afd023901b1304fe66fdabeddd31b929f30aa0256011e"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -49,21 +49,21 @@
   },
   "host.install": {
     "assessment": "supported",
-    "date": "2026-12-14",
-    "evidence": "The 17 installer cases passed with v0.7.34. Temporary homes and stub downloads covered app-only setup and --with-vapor. Only --start-new-host requested startup on a fresh install. Setup left active hosts and package manager installations in place.",
-    "fingerprint": "243fd6657e9bf2e240b572337e4cb2301e5c70815ccd61d8323d20d38f143252"
+    "date": "2026-12-15",
+    "evidence": "All 17 installer tests passed with the v0.7.35 pin and stub downloads. App-only setup leaves the host alone. The --with-vapor path installs it. Only --start-new-host requests service startup on a fresh install. A managed host follows the update path.",
+    "fingerprint": "dd6378c7a49f8069ef8c42a0d34bd3f4b45a9596401938b837fbee62607fa26f"
   },
   "host.release": {
     "assessment": "supported",
-    "date": "2026-12-14",
-    "evidence": "The Swift and shell pins both select v0.7.34. Eleven onboarding tests and 17 installer cases passed. They check the version in the fresh download, the bundled host-only command, its fallback, and the update request.",
-    "fingerprint": "5bbe92f070646bb4ba4f46dec0d3ae895d49d0dce490609ee5b4ebb88e2db504"
+    "date": "2026-12-15",
+    "evidence": "On dd9ad4b6 with the host update, LocalDaemonDiscovery.pinnedRelease and install.sh both select v0.7.35. All 11 onboarding and 17 installer tests passed. The shell and bundled installer requested the pinned version on fresh installation and update.",
+    "fingerprint": "b3d6b9eac9649e0ea1d889e4eb8d0b6599a7a966a0f96752955d3c020176425f"
   },
   "host.update": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "On aa4893e2 with the login changes, PoolStore opens the bundled installer in Terminal for a managed local update to v0.7.34. Replay 52 offered Update daemon with stop instructions and 54 kept the action hidden. All 12 host and restart cases in test-host-install.py passed, covering loaded services, running processes, an occupied port, mismatched pairs, and preserving matching current or newer pairs.",
-    "fingerprint": "2e933579ae1530d3029b2195a30c005b7ec08b82f8918b0cbce1044f6a25649f"
+    "evidence": "On bf317dae with the installer pin, ProviderLoginsSection calls installLocalDaemon for Update daemon. PoolStore checks the host and version before opening Terminal. LocalDaemonDiscovery and install.sh agree on v0.7.35. All 17 synthetic installer tests passed, including loaded service, running process, occupied port, matching current pair, and newer pair.",
+    "fingerprint": "88a58ff05690501e5067312d771aad729214704983fdc5e7ecb1aeeb9be99a60"
   },
   "journeys.replay": {
     "assessment": "supported",
@@ -115,15 +115,15 @@
   },
   "rotation.handoff": {
     "assessment": "supported",
-    "date": "2026-12-14",
-    "evidence": "In the 0.7.34 candidate 64f92679, swap.rs checks the replacement, then checks the original limit, progress, input, and transcript before redirecting the pane. The extended terminal tests passed. Claude Code and Codex select up to 20 public turns. A handoff may include terminal output and the source transcript path. Managed Codex omits that path. An Antigravity quota report does not trigger this switch.",
-    "fingerprint": "8f0a53f0738196217717be77b7009bdb9996b30d2564a5dfa9dbeee2832222ff"
+    "date": "2026-12-15",
+    "evidence": "In the 661225ed trial, swap.rs checks the replacement and rechecks the original limit, activity, input, and transcript before switching the pane. Claude Code and Codex each limit the handoff to 20 public turns. Codex omits a managed profile’s source path. An Antigravity quota report alone does not switch the pane. The extended terminal cases passed on 7446ace9.",
+    "fingerprint": "8dcde74c782b324e9b76bcdcd777f21e64cfc5e1037d8e74cff4583093bd83dd"
   },
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "Checked SessionGrid, SessionGridApp, typing and selection shortcuts, and the host confirmation path on a7a9c5f with one hover menu. Host v0.7.34 at 8a466c6 checks the wrapper and pane in state/archive.rs and requires a separate Stop. Pending, changed host, and older hosts cannot confirm a close. Replays 76 and 77 show two archived sessions and only Unarchive. Descending archive time and the 24 item page limit are unchanged.",
-    "fingerprint": "57804c274b84acb716cd1fc688ffa25d967f4ae0313e915ee917ff2325f62678"
+    "evidence": "All 37 SessionGridAppTests passed on the build with the v0.7.35 pin. Replays 76 and 77 on dd9ad4b6 show the two archived entries and Unarchive. SessionGrid sorts descending and MainWindowModel and Show more use 24 entries. In the 661225ed trial, state/archive.rs checks host, wrapper, and pane and requires a separate Stop for active work. The app waits for confirmation before storing a local mark.",
+    "fingerprint": "3427774822b81824cbd8429937144aae7e3812070e2c9261f0030937e483eda2"
   },
   "session.prompts": {
     "assessment": "supported",

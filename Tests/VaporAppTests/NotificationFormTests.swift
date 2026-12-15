@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import AppKit
+import Observation
+import os
 import SwiftUI
 import XCTest
 @testable import VaporApp
@@ -12,7 +14,7 @@ private let requestID = "ntf_fixture1"
 private struct FormFixture {
     static func record(id: String = requestID, generation: Int = 0, resolved: String? = nil,
                        surface: [String] = [], path: String = "mailbox", body: String? = nil) throws -> NotificationFormRecord {
-        var json: [String: Any] = ["id": id, "title": "Select a synthetic target", "state": resolved == nil ? "open" : "resolved",
+        var json: [String: Any] = ["id": id, "title": "Select a **synthetic** `target`", "state": resolved == nil ? "open" : "resolved",
             "updated": "2026-12-11T00:00:0\(generation).000Z", "session_id": "existing-session", "mission_id": "fixture-mission",
             "request": ["answer_path": path, "actions": [["id": "choose", "label": "Choose target", "surfaces": surface]],
                         "answer": ["kind": "choice", "options": ["Storage", "Renderer"]]]]
@@ -53,6 +55,61 @@ private actor FormFixtureHost {
 
 @MainActor
 final class NotificationFormTests: XCTestCase {
+    func testQuestionRowsObserveOnlyChangesToTheirSession() throws {
+        let list = SessionRequestList()
+        let data = Data(#"{"id":"ntf_fixture1","title":"Test","session_id":"a","updated":"2026-12-11T00:00:00.000Z"}"#.utf8)
+        let row = try JSONDecoder().decode(NotificationFormList.Item.self, from: data)
+        let a = Data("a".utf8), b = Data("b".utf8)
+        let changed = OSAllocatedUnfairLock(initialState: 0)
+        func observe(_ key: Data) {
+            withObservationTracking {
+                _ = list[row: key]
+            } onChange: {
+                changed.withLock { $0 += 1 }
+            }
+        }
+        observe(a)
+        observe(b)
+        list.publish([a: [row]])
+        XCTAssertEqual(changed.withLock { $0 }, 1)
+        observe(a)
+        list.publish([a: [row]])
+        XCTAssertEqual(changed.withLock { $0 }, 1)
+        list.publish([:])
+        XCTAssertEqual(changed.withLock { $0 }, 2)
+        XCTAssertTrue(list[row: a].isEmpty)
+    }
+
+    func testSessionQuestionNeedsTheSameTaskAndTheReviewedGeneration() async throws {
+        let original = try FormFixture.record()
+        let host = FormFixtureHost(original)
+        let item = try JSONDecoder().decode(NotificationFormList.Item.self, from: Data(
+            #"{"id":"ntf_fixture1","title":"Test","session_id":"existing-session","updated":"2026-12-11T00:00:00.000Z"}"#.utf8))
+        let local = NotificationFormAccess(host: "fixture", mountID: "mac", surface: "mac",
+            receiptKey: { _ in String(repeating: "c", count: 32) }, list: { _ in throw CocoaError(.userCancelled) },
+            show: { try await host.show($0) }, answer: { try await host.answer($0, $1) })
+        XCTAssertNil(local.question(item, taskID: "different") { true })
+        let active = try XCTUnwrap(local.question(item, taskID: "existing-session") { true })
+        let departed = try XCTUnwrap(local.question(item, taskID: "existing-session") { false })
+        let input = try XCTUnwrap(NotificationFormSubmission(record: original, access: active,
+                                                              action: "choose", value: .single("Renderer")))
+        let display = NotificationFormDisplay()
+        await display.read(item.id, access: departed)
+        XCTAssertEqual(display.phase, .unavailable)
+        await display.read(item.id, access: active)
+        XCTAssertEqual(display.phase, .current)
+        try await host.update(FormFixture.record(generation: 1))
+        await display.submit(input, id: item.id, access: active)
+        XCTAssertEqual(display.phase, .unconfirmed)
+        let early = await host.writes
+        XCTAssertTrue(early.isEmpty)
+        await host.update(original)
+        let settled = try await active.answer(item.id, input)
+        XCTAssertEqual(settled.resolution?.value, .single("Renderer"))
+        let writes = await host.writes
+        XCTAssertEqual(writes, [input.request_id])
+    }
+
     func testReviewedAnswerStaysWithItsRequestAndConnection() async throws {
         let original = try FormFixture.record()
         let other = try FormFixture.record(id: "ntf_other")
@@ -193,16 +250,42 @@ final class NotificationFormTests: XCTestCase {
         _ = try await control("notification-row-ntf_oldest", in: hosted)
     }
 
-    func testMountedMacFormReviewsExactMissionThenConfirmsOneAnswer() async throws {
-        let fixture = try FormFixtureHost(FormFixture.record(body: "Review **one** target."))
+    private func mountForm(_ fixture: FormFixtureHost, width: CGFloat) -> (NSWindow, NSView) {
         let root = NotificationFormView(access: fixture.access(), notificationID: requestID)
             .environment(\.accessibilityEnabled, true).environment(\.scenePhase, .active)
-        let rect = NSRect(x: 0, y: 0, width: 395, height: 570)
+        let rect = NSRect(x: 0, y: 0, width: width, height: 570)
         let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
         let hosting = NSHostingView(rootView: root)
         window.contentView = hosting
         hosting.frame = rect
+        return (window, hosting)
+    }
+
+    // spec[verify markdown.rich.shared]
+    func testApprovalKeepsCommandPunctuationInTitleBodyAndDetail() async throws {
+        for kind in ["approval", "text"] {
+            let data = Data(#"""
+            {"id":"ntf_fixture1","title":"Allow `build`?","body":"Read `*.txt`","detail":"Match `**`",
+             "state":"open","updated":"2026-12-11T00:00:00.000Z",
+             "request":{"answer_path":"mailbox","answer":{"kind":"\#(kind)"},"actions":[{"id":"allow_once","label":"Allow once"}]}}
+            """#.utf8)
+            let fixture = try FormFixtureHost(JSONDecoder().decode(NotificationFormRecord.self, from: data))
+            let (window, hosting) = mountForm(fixture, width: 284)
+            defer { window.contentView = nil }
+            for text in ["Allow `build`?", "Read `*.txt`", "Match `**`"] {
+                _ = try await control(text, in: hosting)
+            }
+            let writes = await fixture.writes
+            XCTAssertTrue(writes.isEmpty)
+        }
+    }
+
+    // spec[verify markdown.rich.shared]
+    func testMountedMacFormReviewsExactMissionThenConfirmsOneAnswer() async throws {
+        let fixture = try FormFixtureHost(FormFixture.record(body: "Review **one** target."))
+        let (window, hosting) = mountForm(fixture, width: 395)
         defer { window.contentView = nil }
+        _ = try await control("Select a synthetic target", in: hosting)
         _ = try await control("Review one target.", in: hosting)
         for id in ["notification-form-option-0", "notification-form-choose"] {
             let control = try await control(id, in: hosting)

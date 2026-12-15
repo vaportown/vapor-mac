@@ -32,23 +32,31 @@ private final class FieldForumReader: URLProtocol, @unchecked Sendable {
 }
 
 final class FieldForumTransportTests: XCTestCase {
+    // spec[verify field.forum.discussions]
     @MainActor func testSameReaderKeepsItsPageAcrossACompactSheetRoundTrip() {
         let subject = FieldSubject(kind: .mission, id: "m", host: "east", project: "paper")
         let mode = RelayConnectionMode.cloudRelay(baseURL: URL(string: "https://scoped.example")!, token: "demo")
         let reading = FieldForumReading(subject, mode: mode)
-        reading.thread = "thread"
-        reading.question = "question"
         reading.filter = "draft"
         reading.snapshot = ForumSnapshot()
         for sheet in [true, false] {
+            reading.question = "question"
             reading.expandedSheet = sheet
             XCTAssertTrue(reading.matches(subject, mode: mode))
-            XCTAssertEqual(reading.thread, "thread")
             XCTAssertEqual(reading.question, "question")
+            XCTAssertNil(reading.thread)
+            // Opening a thread from Saved passages must replace the question.
+            reading.thread = "thread"
+            reading.expandedSheet = !sheet
+            XCTAssertEqual(reading.thread, "thread")
+            XCTAssertNil(reading.question)
             XCTAssertEqual(reading.filter, "draft")
             XCTAssertEqual(reading.snapshot, ForumSnapshot())
             XCTAssertEqual(reading.refresh, 0)
         }
+        reading.thread = nil
+        XCTAssertNil(reading.thread)
+        XCTAssertNil(reading.question)
         XCTAssertFalse(reading.matches(subject, mode: nil))
         XCTAssertFalse(reading.matches(.init(kind: .session, id: "m", host: "east", project: "paper"), mode: mode))
     }

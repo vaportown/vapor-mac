@@ -1,0 +1,472 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import Foundation
+import Observation
+import VaporMacCore
+
+/// Both surfaces edit the same draft. A turn leaves the draft only when it gets
+/// its own request ID. A lost reply can be checked, never sent a second time.
+@MainActor @Observable
+final class SessionInput {
+    static let feature = DaemonCapabilitySet.sessionInput
+    struct Target: Codable, Equatable {
+        let subject: SessionApprovalSubject
+        let instance, generation: String
+    }
+    private struct Offer: Decodable {
+        let target: Target
+        let prompt_revision: UInt64
+        let idle: Bool
+    }
+    enum Timing: String, Encodable { case reply, queue }
+    struct Intent: Equatable {
+        let target: Target
+        let promptRevision: UInt64
+        let timing: Timing
+        let edit: UUID
+    }
+    private struct Send: Encodable {
+        let target: Target
+        let prompt_revision: UInt64
+        let request_id: String
+        let timing: Timing
+        let text: String
+    }
+    struct Key: Codable, Hashable {
+        let subject: SessionApprovalSubject
+        let request_id: String
+    }
+    enum Phase: String, Decodable {
+        case queued, submitted, refused, cancelled, expired
+        case unknown = "outcome_unknown"
+    }
+    private struct Receipt: Decodable {
+        let request_id: String
+        let phase: Phase
+    }
+    struct Item: Identifiable, Equatable {
+        let id: String
+        let text: String
+        var phase: Phase
+        var offerID: UUID?
+        var unsettled: Bool { phase == .queued || phase == .unknown }
+    }
+
+    private let subject: SessionApprovalSubject
+    private let run: SessionApprovalModel.Run
+    private let receipts: SessionReplyKeys?
+    private(set) var receiptError: String?
+    private var offer: Offer?
+    private var offerID = UUID()
+    private var edit = UUID()
+    private var reading: UUID?
+    private(set) var interruptedRead = 0
+    private(set) var items: [Item] = []
+    enum Operation: String { case send, status, cancel }
+    private struct Request: Equatable {
+        let operation: Operation
+        let token = UUID()
+    }
+    private var busy: [String: Request] = [:]
+    func operation(_ item: Item) -> Operation? { busy[item.id]?.operation }
+    struct FollowUp: Equatable {
+        let id: String
+        let state: TaskState
+    }
+    @ObservationIgnored private var schedule: (turn: FollowUp, next: Int, blocked: Bool)?
+    private(set) var resumeChecks = 0
+    private(set) var sending: String?
+    var draft = "" {
+        didSet { if !draft.utf8.elementsEqual(oldValue.utf8) { edit = UUID() } }
+    }
+
+    init(subject: SessionApprovalSubject, receipts: SessionReplyKeys? = nil, run: @escaping SessionApprovalModel.Run) {
+        self.receipts = receipts
+        items = receipts?.pending[subject, default: []].map { Item(id: $0, text: "", phase: .unknown) } ?? []
+        self.subject = subject
+        self.run = run
+    }
+
+    // Match vapor_proto::session_input::valid_text, including scalar prefixes
+    // and byte limits. Never silently strip part of a pasted instruction.
+    static func fits(_ text: String) -> Bool { text.utf8.prefix(501).count <= 500 }
+
+    static func valid(_ text: String) -> Bool { correction(for: text) == nil }
+
+    static func correction(for text: String) -> String? {
+        let scalars = text.unicodeScalars
+        guard let first = scalars.first else { return "Enter a reply." }
+        guard fits(text) else { return "Shorten the reply to 500 bytes." }
+        if "/!#".unicodeScalars.contains(first) || text.utf8.starts(with: "Vapor:".utf8) {
+            return "Run commands in the terminal."
+        }
+        for scalar in scalars {
+            switch scalar {
+            case "@": return "Remove @ or use the terminal."
+            case "\r", "\n", "\u{85}", "\u{2028}", "\u{2029}": return "Keep the reply on one line."
+            default: break
+            }
+            switch scalar.properties.generalCategory {
+            case .control, .format: return "Remove hidden characters or use the terminal."
+            default: break
+            }
+        }
+        if first.properties.isWhitespace { return "Remove the space at the start." }
+        if scalars.last?.properties.isWhitespace == true { return "Remove the space at the end." }
+        return nil
+    }
+
+    nonisolated static func isID(_ value: String) -> Bool {
+        value.utf8.count == 32 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
+    var loading: Bool { reading != nil }
+
+    var timing: Timing? {
+        guard let offer else { return nil }
+        return offer.idle && !items.contains(where: \.unsettled) ? .reply : .queue
+    }
+
+    fileprivate var pendingDraftID: String? {
+        items.first { $0.unsettled && $0.text.utf8.elementsEqual(draft.utf8) }?.id
+    }
+
+    // A lost reply must keep blocking the same draft after an eviction.
+    // Only the request ID goes to disk. A fresh check resolves its status.
+    fileprivate func restoreDraft(_ text: String, pendingID: String?) {
+        draft = text
+        guard let pendingID else { return }
+        let item = Item(id: pendingID, text: text, phase: .unknown)
+        if let index = items.firstIndex(where: { $0.id == pendingID }) {
+            items[index] = item
+        } else if receipts == nil {
+            items.append(item)
+        }
+    }
+
+    var canSubmit: Bool {
+        timing != nil && sending == nil && !draft.isEmpty &&
+            items.filter { $0.phase != .submitted }.count < 8 && pendingDraftID == nil
+    }
+
+    var intent: Intent? {
+        guard canSubmit, let offer, let timing, Self.valid(draft) else { return nil }
+        return Intent(target: offer.target, promptRevision: offer.prompt_revision, timing: timing, edit: edit)
+    }
+
+    func invalidate() {
+        edit = UUID()
+        reading = nil
+        offer = nil
+        busy.removeAll()
+        schedule = nil
+        sending = nil
+    }
+
+    private func call<T: Decodable>(_ operation: String, _ body: some Encodable) async -> T? {
+        guard let data = try? await run(["sessions", "input", operation, "--stdin"],
+                                        JSONEncoder().encode(body), .defaultLocal),
+              data.count <= 4096 else { return nil }
+        return try? JSONDecoder().decode(T.self, from: data)
+    }
+
+    func read(while current: () -> Bool) async {
+        guard current(), !Task.isCancelled else { return }
+        let id = UUID()
+        reading = id
+        // Retire a stale press across failed reads, even if a later read returns the same prompt.
+        edit = UUID()
+        offer = nil
+        let reply: Offer? = await call("read", subject)
+        guard reading == id else { return }
+        reading = nil
+        // The other surface lost its offer when this read began. Only an
+        // interrupted latest read can ask it to check the prompt again.
+        guard current(), !Task.isCancelled else {
+            interruptedRead &+= 1
+            return
+        }
+        guard let reply, reply.target.subject == subject,
+              Self.isID(reply.target.instance), Self.isID(reply.target.generation) else { return }
+        offerID = id
+        offer = reply
+    }
+
+    func send(_ displayed: Intent, while current: () -> Bool) async {
+        guard current(), !Task.isCancelled, displayed == intent else { return }
+        let id = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
+        let request = Send(target: displayed.target, prompt_revision: displayed.promptRevision,
+                           request_id: id, timing: displayed.timing, text: draft)
+        // A quit between issuing the command and receiving its receipt must
+        // leave a way to inspect this exact turn. An unsaved turn stays a draft.
+        if receipts?.add(Key(subject: subject, request_id: id)) == false {
+            receiptError = "Couldn’t save the reply ID. Your draft hasn’t been sent."
+            return
+        }
+        receiptError = nil
+        items.removeAll { $0.phase == .submitted }
+        items.append(Item(id: id, text: draft, phase: .unknown, offerID: offerID))
+        draft = ""
+        sending = id
+        await exchange(id, operation: .send, body: request)
+        if sending == id { sending = nil }
+    }
+
+    func check(_ item: Item, cancel: Bool = false, while current: () -> Bool) async {
+        guard current(), !Task.isCancelled, items.contains(item), item.unsettled,
+              !cancel || item.phase == .queued,
+              busy[item.id] == nil || (cancel && operation(item) == .status) else { return }
+        await lookup(item.id, cancel: cancel)
+    }
+
+    private func lookup(_ id: String, cancel: Bool = false) async {
+        await exchange(id, operation: cancel ? .cancel : .status, body: Key(subject: subject, request_id: id))
+    }
+
+    private static let delays = [1, 2, 3]
+
+    // The host reports outcome_unknown between claiming and acknowledging
+    // a turn. Finish its scheduled checks before advancing to the next turn.
+    private var nextCheck: Item? {
+        items.first { $0.phase == .queued || ($0.phase == .unknown && $0.id == schedule?.turn.id) }
+    }
+
+    func followUp(in state: TaskState) -> FollowUp? {
+        nextCheck.map { FollowUp(id: $0.id, state: state) }
+    }
+
+    // The wrapper takes one turn at a time. Check the first queued reply after
+    // 1, 3, and 6 seconds, and again when the session changes state. Both windows
+    // claim each step here before awaiting the CLI. Closing a view cancels its wait.
+    func follow(_ turn: FollowUp, while current: () -> Bool,
+                wait: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) async {
+        guard current(), !Task.isCancelled, let head = nextCheck, head.id == turn.id else { return }
+        if schedule?.turn != turn {
+            schedule = (turn, head.phase == .queued ? 0 : schedule?.next ?? 0, false)
+        }
+        for (index, seconds) in Self.delays.enumerated() {
+            guard current(), !Task.isCancelled, schedule?.turn == turn else { return }
+            guard schedule?.next == index else { continue }
+            do { try await wait(.seconds(seconds)) } catch { return }
+            guard current(), !Task.isCancelled, schedule?.turn == turn,
+                  let item = nextCheck, item.id == turn.id else { return }
+            guard schedule?.next == index else { continue }
+            guard busy[item.id] == nil else {
+                schedule?.blocked = true
+                return
+            }
+            schedule?.next = index + 1
+            await lookup(item.id)
+        }
+    }
+
+    private func exchange(_ id: String, operation: Operation, body: some Encodable) async {
+        // Cancel can overtake a slow status read. Its late snapshot must not restore the queue.
+        let request = Request(operation: operation)
+        busy[id] = request
+        let reply: Receipt? = await call(operation.rawValue, body)
+        guard busy[id] == request else { return }
+        busy[id] = nil
+        // Wake a waiting surface only if a check is due for this same turn.
+        // A manual check or a cancellation may have owned the request.
+        defer {
+            if schedule?.turn.id == id, schedule?.blocked == true {
+                schedule?.blocked = false
+                resumeChecks &+= 1
+            }
+        }
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        // A missing status is not a claim. Keep Cancel and the remaining
+        // checks until a matching receipt says the wrapper took the turn.
+        let phase = reply.flatMap { $0.request_id == id ? $0.phase : nil }
+        if operation == .status && phase == nil {
+            if items[index].phase == .queued || schedule?.next != Self.delays.count { return }
+        }
+        items[index].phase = phase ?? .unknown
+        // An idle prompt may advance without a task state change. Request a
+        // fresh read in place, without discarding a later read by the other view.
+        let consumedPrompt = offer?.idle == true && (phase == .submitted || phase == .refused || phase == .expired)
+        if items[index].offerID == offerID, phase != .queued, operation == .send || consumedPrompt {
+            offer = nil
+        }
+        if !items[index].unsettled { forget(id) }
+        if phase == .queued || (phase == .unknown && schedule?.next != Self.delays.count) { return }
+        if schedule?.turn.id == id { schedule = nil }
+    }
+
+    private func forget(_ id: String) {
+        receiptError = receipts?.remove(Key(subject: subject, request_id: id)) == false
+            ? "Couldn’t update this receipt. Check its status again if you reopen Vapor." : nil
+    }
+
+    func dismiss(_ item: Item) {
+        guard item.phase != .queued, busy[item.id] == nil, items.contains(item) else { return }
+        if item.unsettled { forget(item.id) }
+        items.removeAll { $0 == item }
+    }
+}
+
+/// The host owns the queue. Keep only the lookup keys, in delivery order.
+/// Opening a session after relaunch never sends text or initiates a cancellation.
+@MainActor
+final class SessionReplyKeys {
+    typealias Key = SessionInput.Key
+    private let file: URL
+    private var readable = true
+    private(set) var pending: [SessionApprovalSubject: [String]] = [:]
+
+    init(file: URL) {
+        self.file = file
+        guard FileManager.default.fileExists(atPath: file.path) else { return }
+        guard let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 1_048_576,
+              let data = try? Data(contentsOf: file), data.count <= 1_048_576,
+              let keys = try? JSONDecoder().decode([Key].self, from: data),
+              keys.count <= 1024, Set(keys).count == keys.count,
+              keys.allSatisfy({ key in
+                  let target = key.subject
+                  return SessionInput.isID(key.request_id) && target.createdAtSecs <= Int64.max
+                      && [target.hostID, target.taskID, target.sessionID].allSatisfy(CompletionScope.identifier)
+              }) else {
+            readable = false
+            return
+        }
+        for key in keys { pending[key.subject, default: []].append(key.request_id) }
+    }
+
+    func add(_ key: Key) -> Bool {
+        var next = pending
+        next[key.subject, default: []].append(key.request_id)
+        return save(next)
+    }
+
+    func remove(_ key: Key) -> Bool {
+        var next = pending
+        next[key.subject]?.removeAll { $0 == key.request_id }
+        if next[key.subject]?.isEmpty == true { next[key.subject] = nil }
+        return save(next)
+    }
+
+    // The grid is capped. A missing row may have a live queue, even if
+    // another row was removed and the list is below its limit again.
+    func retireFinished(in state: PoolState) {
+        guard !pending.isEmpty, state.hasCurrentHosts else { return }
+        var next = pending
+        for task in state.tasks where task.state == .exited || task.state == .failed {
+            guard let host = task.hostId, let wrapper = task.sessionId,
+                  state.uniqueHost(host)?.online == true else { continue }
+            next[.init(hostID: host, taskID: task.id, createdAtSecs: task.createdAtSecs, sessionID: wrapper)] = nil
+        }
+        if next.count != pending.count { _ = save(next) }
+    }
+
+    private func save(_ next: [SessionApprovalSubject: [String]]) -> Bool {
+        let keys = next.flatMap { subject, ids in ids.map { Key(subject: subject, request_id: $0) } }
+        guard readable, keys.count <= 1024 else { return false }
+        do {
+            try SessionMarksFile.writePrivately(JSONEncoder().encode(keys), to: file)
+            pending = next
+            return true
+        } catch {
+            return false
+        }
+    }
+}
+
+/// Store a draft only for a conversation that someone opens. Both the menu
+/// and the window can disappear or change rows while the host is replying.
+@MainActor @Observable
+final class SessionInputs {
+    @ObservationIgnored private var rows: [SessionApprovalSubject: (pid: UInt32, editor: SessionInput)] = [:]
+    @ObservationIgnored private var displaced: [(subject: SessionApprovalSubject, pid: UInt32, text: String, pendingID: String?)] = []
+    @ObservationIgnored private var retained: SessionListRevision?
+    private let run: SessionApprovalModel.Run
+    var expanded: SessionApprovalMount?
+
+    private let receipts: SessionReplyKeys?
+
+    init(file: URL? = nil, run: @escaping SessionApprovalModel.Run = CloudHostLinker.runInstalledCLI) {
+        receipts = file.map { SessionReplyKeys(file: $0) }
+        self.run = run
+    }
+
+    func editor(_ mount: SessionApprovalMount) -> SessionInput {
+        if let row = rows[mount.subject], row.pid == mount.pid { return row.editor }
+        let editor = SessionInput(subject: mount.subject, receipts: receipts, run: run)
+        rows[mount.subject] = (mount.pid, editor)
+        return editor
+    }
+
+    func invalidate() {
+        expanded = nil
+        displaced.removeAll()
+        for row in rows.values { row.editor.invalidate() }
+    }
+
+    func hasReceipts(_ mount: SessionApprovalMount) -> Bool {
+        guard let row = rows[mount.subject], row.pid == mount.pid else {
+            return receipts?.pending[mount.subject] != nil
+        }
+        return !row.editor.items.isEmpty
+    }
+
+    func retainActive(in state: PoolState) {
+        guard !rows.isEmpty || !displaced.isEmpty || receipts?.pending.isEmpty == false,
+              state.subscriptionRequired || retained != state.sessionListRevision else { return }
+        retained = state.sessionListRevision
+        let tasks = state.subscriptionRequired ? [] : state.tasks
+        receipts?.retireFinished(in: state)
+        func listed(_ subject: SessionApprovalSubject) -> TaskRecord? {
+            tasks.first { SessionIdentity.same($0.id, subject.taskID) && SessionIdentity.same($0.hostId, subject.hostID) }
+        }
+        func matches(_ task: TaskRecord, _ subject: SessionApprovalSubject, _ pid: UInt32) -> Bool {
+            task.state.isActive && task.pid == pid && task.createdAtSecs == subject.createdAtSecs
+                && SessionIdentity.same(task.sessionId, subject.sessionID)
+        }
+
+        // A full list can push a live wrapper out of view. Keep only bounded
+        // draft text for this connection. A returning row must read a new offer.
+        if state.subscriptionRequired { displaced.removeAll() }
+        displaced.removeAll { draft in
+            guard let task = listed(draft.subject) else { return false }
+            if matches(task, draft.subject, draft.pid) {
+                let editor = SessionInput(subject: draft.subject, receipts: receipts, run: run)
+                editor.restoreDraft(draft.text, pendingID: draft.pendingID)
+                rows[draft.subject] = (draft.pid, editor)
+            }
+            return true
+        }
+        for (subject, row) in rows {
+            if let task = listed(subject) {
+                if matches(task, subject, row.pid) { continue }
+            } else if tasks.count == PoolState.maxTrackedTasks, !row.editor.draft.isEmpty,
+                      SessionInput.fits(row.editor.draft) {
+                if displaced.count == PoolState.maxTrackedTasks { displaced.removeFirst() }
+                displaced.append((subject, row.pid, row.editor.draft, row.editor.pendingDraftID))
+            }
+            row.editor.invalidate()
+            rows[subject] = nil
+            if expanded?.subject == subject { expanded = nil }
+        }
+    }
+}
+
+extension PoolStore {
+    // spec[impl naming.compat.features]
+    func inputMount(_ task: TaskRecord, listed: Bool = false) -> SessionApprovalMount? {
+        guard supportsSessionInput, task.createdAtSecs <= Int64.max else { return nil }
+        // Mission passes use a private mailbox instead of the session input channel.
+        for id in [task.id, task.sessionId ?? ""] where id.hasPrefix("mission-") {
+            if SessionInput.isID(String(id.dropFirst("mission-".count))) { return nil }
+        }
+        // Rendering every menu row must not scan the entire list for each one.
+        // At action time require one current match, including the prompt state.
+        let matches = listed ? [task] : state.tasks.filter {
+            SessionIdentity.same($0.id, task.id) && SessionIdentity.same($0.hostId, task.hostId)
+        }
+        guard matches.count == 1, let live = matches.first, live.state == task.state,
+              live.needsYou == task.needsYou else { return nil }
+        return SessionApprovalMount.selected(task: task, features: daemonFeatures,
+            managed: confirmedApprovalHost != nil, currentTasks: matches, hostRevision: sessionApprovalRevision)
+    }
+}

@@ -135,6 +135,18 @@ public struct VaporHostFilterBar: View {
 
 // MARK: - Shared Task Row Content
 
+extension SessionDisplay {
+    // spec[impl markdown.rich.shared]
+    @MainActor @ViewBuilder
+    package func rowText(_ value: String) -> some View {
+        if statusIsProse {
+            VaporMarkdownPreview(value)
+        } else {
+            Text(verbatim: value)
+        }
+    }
+}
+
 /// Observe the shared clock only in the label that changes on each tick.
 private struct SessionRowTimestamp: View {
     let updatedAt: UInt64
@@ -151,6 +163,7 @@ public struct VaporTaskRowContent: View {
     public var nowSecs: UInt64 { clock() }
     public var hostName: String?
     public var hideTimestamp: Bool
+    private let activityIsCurrent: Bool
     public var compact: Bool
     public var modelDescriptor: TaskModelDescriptor?
     public var showProject: Bool
@@ -179,6 +192,7 @@ public struct VaporTaskRowContent: View {
         clock: @escaping @MainActor () -> UInt64,
         hostName: String? = nil,
         hideTimestamp: Bool = false,
+        activityIsCurrent: Bool = true,
         compact: Bool = false,
         modelDescriptor: TaskModelDescriptor? = nil,
         showProject: Bool = false,
@@ -189,6 +203,7 @@ public struct VaporTaskRowContent: View {
         self.clock = clock
         self.hostName = hostName
         self.hideTimestamp = hideTimestamp
+        self.activityIsCurrent = activityIsCurrent
         self.compact = compact
         self.modelDescriptor = modelDescriptor
         self.showProject = showProject
@@ -200,8 +215,12 @@ public struct VaporTaskRowContent: View {
         let display = SessionDisplay(task)
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: compact ? 8 : 10) {
-                VaporSessionSlot(.sessionRowLeadingVisual, task: task,
-                                 providerSlot: ProviderPaletteSlot.slot(for: task.provider).rawValue) {
+                if activityIsCurrent {
+                    VaporSessionSlot(.sessionRowLeadingVisual, task: task,
+                                     providerSlot: ProviderPaletteSlot.slot(for: task.provider).rawValue) {
+                        VaporProviderBadge(provider: task.provider, compact: compact)
+                    }
+                } else {
                     VaporProviderBadge(provider: task.provider, compact: compact)
                 }
 
@@ -237,13 +256,15 @@ public struct VaporTaskRowContent: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                VaporSessionSlot(.sessionRowBadges, task: task)
-                VaporSessionSlot(.sessionRowTrailingActions, task: task, onAction: onAction)
-                SessionRowTimestamp(updatedAt: task.updatedAtSecs, clock: clock)
-                    .font(VaporFont.regular(compact ? 11.5 : 12))
-                    .monospacedDigit()
-                    .foregroundStyle(VaporTheme.inkMuted)
-                    .opacity(hideTimestamp ? 0 : 1)
+                if activityIsCurrent {
+                    VaporSessionSlot(.sessionRowBadges, task: task)
+                    VaporSessionSlot(.sessionRowTrailingActions, task: task, onAction: onAction)
+                    SessionRowTimestamp(updatedAt: task.updatedAtSecs, clock: clock)
+                        .font(VaporFont.regular(compact ? 11.5 : 12))
+                        .monospacedDigit()
+                        .foregroundStyle(VaporTheme.inkMuted)
+                        .opacity(hideTimestamp ? 0 : 1)
+                }
             }
 
             if let callout = callout(for: display) {
@@ -258,7 +279,7 @@ public struct VaporTaskRowContent: View {
                     }
 
                     if !callout.body.isEmpty && callout.body != callout.label {
-                        Text(verbatim: callout.body)
+                        display.rowText(callout.body)
                             .font(VaporFont.regular(compact ? 11.5 : 12))
                             .foregroundStyle(VaporTheme.ink.opacity(0.88))
                             .lineLimit(2)
@@ -278,6 +299,7 @@ public struct VaporTaskRowContent: View {
 
     // spec[impl session.grid.activity]
     func callout(for display: SessionDisplay) -> (label: String, body: String, color: Color)? {
+        guard activityIsCurrent else { return nil }
         if task.needsYou, let attention = task.attention {
             return (attention.kind.label, TaskPresentation.oneLine(attention.message), VaporTheme.warn)
         }

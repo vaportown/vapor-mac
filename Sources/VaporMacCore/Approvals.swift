@@ -326,12 +326,58 @@ public struct SessionActivityLog: Equatable, Sendable {
     /// Last time each session changed, used to drop the oldest session past the limit.
     private var touchedAt: [SessionKey: UInt64] = [:]
 
+    // A new socket can replace its feed and visible tasks. Keep evidence
+    // beside the open records it describes, never a prompt or transcript.
+    fileprivate struct Pending: Equatable, Sendable {
+        struct Wait: Equatable, Sendable {
+            let taskID: String
+            let hostID: String?
+            let request: TaskAttention
+            let ids: Set<String>
+        }
+        var ids: Set<String>
+        var wait: Wait?
+    }
+    fileprivate var pending: [SessionKey: Pending] = [:]
+    var hasPendingApprovals: Bool { !pending.isEmpty }
+
+    mutating func rememberOpenApprovals(_ tasks: [TaskRecord]) {
+        guard !approvals.isEmpty else { pending.removeAll(); return }
+        let waiting = tasks.filter { $0.needsYou && $0.attention?.kind == .permission }
+        var next: [SessionKey: Pending] = [:]
+        for (key, records) in approvals {
+            let ids = Set(records.values.lazy.filter { !$0.state.isFinal }.map(\.approvalId))
+            guard !ids.isEmpty else { continue }
+            let matches = waiting.filter { SessionKey(task: $0)?.matches(key) == true }
+            let current = matches.first { SessionKey(task: $0) == key } ?? (matches.count == 1 ? matches.first : nil)
+            // A new record can arrive before its task and then lose the
+            // socket again. Never attach that record to the older wait.
+            var wait = pending[key]?.wait
+            if wait?.ids.isDisjoint(with: ids) == true { wait = nil }
+            if let current, let request = current.attention,
+               !SessionIdentity.same(current.id, wait?.taskID) || !SessionIdentity.same(current.hostId, wait?.hostID)
+                || request.sinceSecs != wait?.request.sinceSecs || !SessionIdentity.same(request.message, wait?.request.message) {
+                wait = Pending.Wait(taskID: current.id, hostID: current.hostId, request: request, ids: ids)
+            }
+            next[key] = Pending(ids: ids, wait: wait)
+        }
+        pending = next
+    }
+
+    mutating func confirmOpenApprovals(keeping waiting: [SessionKey]) {
+        dropOpen(keeping: waiting, among: pending.mapValues(\.ids))
+        pending.removeAll()
+    }
+
     public init() {}
 
     /// Applies a newer copy of a request. A copy that would undo a final answer, such as a
     /// `reviewing` that arrives after `approved`, is out of order and ignored.
     public mutating func apply(_ record: ApprovalRecord, hostId: String?) {
         let key = SessionKey(hostId: hostId, sessionId: record.sessionId)
+        // A record delivered by this socket is independent of the older wait.
+        pending[key]?.ids.remove(record.approvalId)
+        if pending[key]?.ids.isEmpty == true { pending[key] = nil }
         var rows = approvals[key] ?? [:]
         if let existing = rows[record.approvalId] {
             if existing.state == .approved || existing.state == .answered { return }
@@ -441,6 +487,7 @@ public struct SessionActivityLog: Equatable, Sendable {
               let oldest = touchedAt.min(by: { $0.value < $1.value })?.key else { return }
         touchedAt[oldest] = nil
         approvals[oldest] = nil
+        pending[oldest] = nil
         switches[oldest] = nil
         copies[oldest] = nil
     }
@@ -584,7 +631,7 @@ public struct NeedsYouNotificationSnapshot: Sendable {
     private var rows: [String: Row] = [:]
     // Collect only during the first list after a gap. The notification tracker
     // does not need session IDs once the approval evidence has been consumed.
-    private var permissionWaits: [String: SessionKey]?
+    private var permissionWaits: [String: (session: SessionKey, request: TaskAttention)]?
 
     public init(_ tasks: [TaskRecord]) {
         self.init(tasks, collectingPermissionWaits: false)
@@ -597,7 +644,31 @@ public struct NeedsYouNotificationSnapshot: Sendable {
 
     mutating func takePermissionWaits() -> [SessionKey] {
         defer { permissionWaits = nil }
-        return permissionWaits.map { Array($0.values) } ?? []
+        return permissionWaits?.values.map(\.session) ?? []
+    }
+
+    // spec[impl approval-request.left-needs-you]
+    // A wrapper can replace a permission during a disconnect, even within one
+    // second. The text distinguishes those waits. The socket removes fresh
+    // records from the set of unconfirmed IDs.
+    func retireReplacedPermissions(in activity: inout SessionActivityLog, removedFrom previous: [TaskRecord] = []) {
+        var retired: [SessionKey: Set<String>] = [:]
+        for (key, held) in activity.pending {
+            guard let wait = held.wait,
+                  let id = identifier(id: wait.taskID, host: wait.hostID, onlyTracked: false) else { continue }
+            let before = wait.request
+            if let current = permissionWaits?[id] {
+                if current.session.matches(key), current.request.sinceSecs == before.sinceSecs,
+                   SessionIdentity.same(current.request.message, before.message) { continue }
+            } else if !previous.contains(where: { SessionIdentity.same($0.id, wait.taskID) && SessionKey(task: $0)?.matches(key) == true }) {
+                // Absence from a fallback list alone cannot settle a request.
+                continue
+            }
+            retired[key] = held.ids.intersection(wait.ids)
+            let remaining = held.ids.subtracting(wait.ids)
+            activity.pending[key] = remaining.isEmpty ? nil : .init(ids: remaining, wait: nil)
+        }
+        if !retired.isEmpty { activity.dropOpen(keeping: [], among: retired) }
     }
 
     public var openIdentifiers: Set<String> {
@@ -656,7 +727,12 @@ public struct NeedsYouNotificationSnapshot: Sendable {
             rows[prior] = nil
             permissionWaits?[prior] = nil
         }
-        permissionWaits?[identifier] = task.needsYou && task.attention?.kind == .permission ? SessionKey(task: task) : nil
+        if permissionWaits != nil, task.needsYou, let request = task.attention, request.kind == .permission,
+           let key = SessionKey(task: task) {
+            permissionWaits?[identifier] = (key, request)
+        } else {
+            permissionWaits?[identifier] = nil
+        }
         if onlyTracked && !task.needsYou {
             rows.removeValue(forKey: identifier)
         } else {

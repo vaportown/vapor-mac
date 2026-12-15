@@ -146,6 +146,12 @@ enum IOSPreview {
         store.cloudToken = "fixture-only"
         store.billing = CloudBillingStatus(email: "dev@example.test", plan: "pro", active: true)
         store.state = workspace(scenario)
+        #if targetEnvironment(simulator)
+        if scenario == .sessionRowActions, ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "paused" {
+            advanceActivity(&store.state, step: 2)
+            advanceActivity(&store.state, step: 3)
+        }
+        #endif
         switch scenario {
         case .noMacs:
             store.state = PoolState(connection: .connected(hasInitialSnapshot: true))
@@ -218,6 +224,44 @@ enum IOSPreview {
             selectedHostId: "studio", metadata: ["preview": "synthetic"], lastSnapshotAtSecs: now
         )
     }
+
+    #if targetEnvironment(simulator)
+    /// Advance the selected row while the person stays in the session, without another tap.
+    static func playActivity(in store: IOSPoolStore, for task: TaskRecord) async {
+        guard store.isPreview, IOSPreviewScenario.current == .sessionRowActions,
+              ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "1",
+              task.hostId == "studio", task.id == "studio-build" else { return }
+        for step in 1...5 {
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            guard store.sessionSelection.detail?.matches(task) == true else { return }
+            store.nowSecs = now + UInt64(step)
+            advanceActivity(&store.state, step: step)
+        }
+    }
+
+    private static func advanceActivity(_ state: inout PoolState, step: Int) {
+        guard let row = state.tasks.first(where: { $0.hostId == "studio" && $0.id == "studio-build" }) else { return }
+        let timestamp = now + UInt64(step)
+        let attention: TaskAttention?
+        switch step {
+        case 1: attention = TaskAttention(kind: .question, message: "Run the **tests** again?", sinceSecs: timestamp)
+        case 2: attention = TaskAttention(kind: .permission, message: "Review **the**  file change.", sinceSecs: timestamp)
+        case 3:
+            state.connection = .reconnecting(attempt: 1, nextRetrySecs: 1)
+            return
+        default:
+            state.connection = .connected(hasInitialSnapshot: true)
+            attention = nil
+        }
+        // Older clients can resume with the prior question or request as their headline.
+        let headline = step == 5 ? "Editing files" : attention?.message ?? row.headline
+        let changed = TaskRecord(id: row.id, prompt: row.prompt, title: row.title, provider: row.provider,
+            cwd: row.cwd, project: row.project, rexSession: row.rexSession, rexWindow: row.rexWindow,
+            state: attention == nil ? .working : .waiting, headline: headline, createdAtSecs: row.createdAtSecs,
+            updatedAtSecs: timestamp, hostId: row.hostId, attention: attention)
+        _ = PoolReducer.reduce(state: &state, event: .taskUpdated(changed), nowSecs: timestamp, hostId: row.hostId)
+    }
+    #endif
 
     /// Exercise the native editor and its recording boundaries without an audio input.
     static func prepareDocument(in draft: CurrentPromptDraft) async {

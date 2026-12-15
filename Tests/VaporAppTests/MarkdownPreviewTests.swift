@@ -21,12 +21,28 @@ final class MarkdownPreviewTests: XCTestCase {
         XCTAssertTrue(raw.utf8.elementsEqual(input.source.text.utf8))
     }
 
+    // spec[verify markdown.rich.shared] spec[verify markdown.text.invisible-shown]
+    func testPlainRowsAgreeWithTheSharedRenderer() async {
+        let boundary = String(repeating: "x", count: 512)
+        for text in ["Question: Don't skip  step 2 (a/b)?", "See https://example.invalid/path", boundary] {
+            let input = MarkdownPreview.Input(text)
+            XCTAssertEqual(input.plainText, text)
+            let rendered = await MarkdownPreview.shared.render(input)
+            XCTAssertEqual(rendered?.cached(for: input), AttributedString(text))
+        }
+        for text in ["1. List", "A **word**", "A &amp; B", "A [link](url)", "A\u{202e}B",
+                     "A\nB", "A ", boundary + "x", boundary + boundary + "x"] {
+            XCTAssertNil(MarkdownPreview.Input(text).plainText)
+        }
+    }
+
     // spec[verify markdown.source.utf8] spec[verify markdown.text.invisible-shown]
     func testRecycledRowRejectsAnOlderBodyEvenWithCanonicalUnicode() async throws {
         let first = MarkdownPreview.Input("é **Result**")
         let next = MarkdownPreview.Input("e\u{301} **Result**")
         let result = await MarkdownPreview.shared.render(first)
         XCTAssertNil(result?.cached(for: next))
+        XCTAssertNil(result?.cached(for: MarkdownPreview.Input("A plain replacement")))
         XCTAssertNotNil(result?.cached(for: MarkdownPreview.Input("é **Result**")))
         let replacement = MarkdownPreview.Input("## Host\u{202e}\n\n`a\u{1b}`")
         XCTAssertNil(result?.cached(for: replacement))

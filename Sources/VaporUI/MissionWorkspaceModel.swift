@@ -330,10 +330,13 @@ final class MissionWorkspaceModel {
     private let client: VaporClient
     private let changed: @MainActor () -> Void
     private let journal: MissionCommandJournal
+    let answerReview: MissionAnswerReview?
 
-    init(client: VaporClient, host: String?, journal: MissionCommandJournal = .shared, changed: @escaping @MainActor () -> Void = {}) {
+    init(client: VaporClient, host: String?, journal: MissionCommandJournal = .shared,
+         answerReview: MissionAnswerReview? = nil, changed: @escaping @MainActor () -> Void = {}) {
         self.changed = changed
         self.journal = journal
+        self.answerReview = answerReview
         self.client = client
         self.host = host
     }
@@ -391,6 +394,7 @@ final class MissionWorkspaceModel {
     var linkedQuestion: ForumQuestion? {
         guard let current, SessionIdentity.same(current.host, host), current.brief.wake.kind == .question,
               let question, SessionIdentity.same(question.project, current.brief.project), question.id == current.brief.wake.questionId else { return nil }
+        if let answerReview, !answerReview.matches(current, mode: client.mode) || !answerReview.matches(question) { return nil }
         return question
     }
 
@@ -442,6 +446,7 @@ final class MissionWorkspaceModel {
         do { try await refreshLive(record.id, whileReading: true) }
         catch {
             guard !Task.isCancelled, reading, interaction == ticket, current == record else { return }
+            if answerReview != nil && !VaporClientError.canRetryDraftRead(error) { question = nil }
             readAlert = error.localizedDescription
         }
     }
@@ -493,14 +498,20 @@ final class MissionWorkspaceModel {
 
     func open(_ id: String) async throws {
         guard let host else { return }
+        if answerReview != nil { question = nil }
         let mission = try await client.mission(host: host, id: id)
         try Task.checkCancellation()
         guard SessionIdentity.same(self.host, host) else { return }
+        if let answerReview, !answerReview.matches(mission, mode: client.mode) {
+            alert = "The Mission has changed. Reopen it from Missions to review its questions."
+            return
+        }
         try await showDetail(mission)
     }
 
     func openFromGrid(_ id: String) async throws {
         guard let host else { throw VaporClientError.invalidResponse }
+        if let answerReview, !answerReview.matches(host: host, id: id, mode: client.mode) { throw VaporClientError.invalidResponse }
         pending = try await journal.pending(client.mode, host: host)
         try Task.checkCancellation()
         do { try await open(id) } catch VaporClientError.httpError(404, _) {
@@ -543,6 +554,7 @@ final class MissionWorkspaceModel {
                 try Task.checkCancellation()
             }
         }
+        guard answerReview == nil else { return detail }
         do { detail.history = try await client.missionPasses(host: mission.host, mission: mission.id) }
         catch {
             if strict { throw error }
@@ -553,7 +565,7 @@ final class MissionWorkspaceModel {
     }
 
     private func apply(_ detail: Detail) {
-        if question != detail.question { question = detail.question }
+        if answerReview != nil || question != detail.question { question = detail.question }
         if question?.answer != nil { answer = ""; keep = false }
         if let page = detail.history { apply(page, after: nil) }
         readAlert = detail.failures.isEmpty ? nil : detail.failures.joined(separator: "\n")
@@ -570,6 +582,10 @@ final class MissionWorkspaceModel {
         let updated = try await client.mission(host: host, id: id)
         try Task.checkCancellation()
         guard acceptsUpdate() else { return }
+        if let answerReview, !answerReview.matches(updated, mode: client.mode) {
+            question = nil
+            return
+        }
         let reuse = prior.revision == updated.revision && prior.brief.wake == updated.brief.wake
         let detail = try await readDetail(updated, cached: reuse ? linkedQuestion : nil)
         guard acceptsUpdate() else { return }
@@ -753,24 +769,29 @@ final class MissionWorkspaceModel {
         }
     }
 
-    func submitAnswer() {
-        guard let host, let question = linkedQuestion, let current, question.isUnansweredOwnerQuestion else { return }
+    func submitAnswer(authorized: (@MainActor () -> Bool)? = nil) {
+        func permitted() -> Bool { answerReview == nil || authorized?() == true }
+        guard pending == nil, permitted(), let host, let question = linkedQuestion, let current,
+              question.isUnansweredOwnerQuestion else { return }
         let submitted = answer
         let text = submitted.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         let keepDecision = keep
         work {
-            guard SessionIdentity.same(self.host, host), self.current == current, self.linkedQuestion == question else { return }
+            guard permitted(), SessionIdentity.same(self.host, host), self.current == current, self.linkedQuestion == question else { return }
             let reply = try await self.client.answerForumQuestion(questionId: question.id, payload: .init(answer: text, keepDecision: keepDecision),
                                                                   hostId: host, project: question.project)
             try Task.checkCancellation()
-            guard SessionIdentity.same(self.host, host), self.current == current, self.linkedQuestion == question else { return }
-            guard reply.confirmsAnswer(to: question) else { throw VaporClientError.invalidResponse }
+            guard permitted(), SessionIdentity.same(self.host, host), self.current == current, self.linkedQuestion == question else { return }
+            guard reply.confirmsAnswer(to: question), self.answerReview?.matches(reply) != false else {
+                throw VaporClientError.invalidResponse
+            }
             guard self.answer.utf8.elementsEqual(submitted.utf8), self.keep == keepDecision else { return }
             self.question = reply
             self.answer = ""
             self.keep = false
-            try await self.refreshLive(current.id)
+            // A session visit has its receipt. Only the full Mission needs a new pass and budget read.
+            if self.answerReview == nil { try await self.refreshLive(current.id) }
         }
     }
 }

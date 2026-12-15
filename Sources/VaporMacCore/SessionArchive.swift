@@ -11,13 +11,15 @@ extension SessionIdentity {
     /// facet must match, including the bytes of its opaque identifiers.
     package struct Native: Hashable, Sendable {
         private let facet: JSONValue?
+        // Keep the full facet and compare opaque IDs by their exact bytes.
+        // A binding can be checked several times while a row is visible.
+        private let id: Data?
+        private let account: Data?
 
-        package init(_ task: TaskRecord) { facet = task.facets["vapor.native_session"] }
-
-        package static func == (lhs: Self, rhs: Self) -> Bool {
-            lhs.facet == rhs.facet &&
-            same(lhs.facet?["id"]?.stringValue, rhs.facet?["id"]?.stringValue) &&
-            same(lhs.facet?["account_id"]?.stringValue, rhs.facet?["account_id"]?.stringValue)
+        package init(_ task: TaskRecord) {
+            facet = task.facets["vapor.native_session"]
+            id = facet?["id"]?.stringValue.map { Data($0.utf8) }
+            account = facet?["account_id"]?.stringValue.map { Data($0.utf8) }
         }
     }
 }

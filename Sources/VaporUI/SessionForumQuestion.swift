@@ -8,9 +8,9 @@ import VaporMacCore
 /// Its checkpoint names a question it depends on, regardless of who asked it.
 // spec[ref field.forum.discussions]
 struct SessionQuestionPass: Hashable, Sendable {
-    private let subject: FieldSubject
-    private let mode: RelayConnectionMode
-    private let mission: String
+    fileprivate let subject: FieldSubject
+    fileprivate let mode: RelayConnectionMode
+    fileprivate let mission: String
     private let createdAt: UInt64
     // A checkpoint can arrive while the detail stays open. Ignore streaming
     // changes to the headline, title, and update time.
@@ -62,17 +62,62 @@ struct SessionQuestionPass: Hashable, Sendable {
     }
 }
 
+/// A checkpoint is historical. A live Mission must name the same question
+/// before its editor can offer an answer.
+// spec[ref field.forum.discussions]
+public struct MissionAnswerReview: Sendable {
+    public let id = UUID()
+    private let pass: SessionQuestionPass
+    private let question: ForumQuestion
+    public let host: String
+    var mission: String { pass.mission }
+
+    init?(_ pass: SessionQuestionPass, question: ForumQuestion) {
+        guard question.isUnansweredOwnerQuestion, let host = pass.subject.host,
+              SessionIdentity.same(pass.subject.project, question.project) else { return nil }
+        self.pass = pass
+        self.question = question
+        self.host = host
+    }
+
+    public func canOpen(_ selected: TaskRecord?, in state: PoolState, mode: RelayConnectionMode) -> Bool {
+        guard let selected, SessionQuestionPass(selected, mode: mode) == pass,
+              CompanionMacChoices(state).permitsMissionSession(host) else { return false }
+        var matches = state.tasks.lazy.filter { SessionIdentity.same($0.hostIdentity, selected.hostIdentity) }.makeIterator()
+        guard let row = matches.next(), matches.next() == nil else { return false }
+        return SessionQuestionPass(row, mode: mode) == pass
+    }
+
+    func matches(host: String, id: String, mode: RelayConnectionMode) -> Bool {
+        mode == pass.mode && SessionIdentity.same(host, self.host) && id == mission
+    }
+
+    func matches(_ record: VaporMission, mode: RelayConnectionMode) -> Bool {
+        matches(host: record.host, id: record.id, mode: mode)
+            && SessionIdentity.same(record.brief.project, question.project)
+            && record.brief.wake.kind == .question && SessionIdentity.same(record.brief.wake.questionId, question.id)
+    }
+
+    func matches(_ fresh: ForumQuestion) -> Bool {
+        SessionIdentity.same(fresh.id, question.id) && SessionIdentity.same(fresh.project, question.project)
+            && SessionIdentity.same(fresh.question, question.question) && SessionIdentity.same(fresh.author, question.author)
+            && fresh.createdAt == question.createdAt && fresh.responder == "owner"
+    }
+}
+
 public extension View {
     /// Attach to the selected session's header. A nil client closes the reader.
-    func sessionForumQuestion(task: TaskRecord, client: VaporClient?) -> some View {
+    func sessionForumQuestion(task: TaskRecord, client: VaporClient?,
+                              onAnswer: @escaping @MainActor (MissionAnswerReview) -> Void) -> some View {
         modifier(SessionForumQuestion(source: client.flatMap { SessionQuestionPass(task, mode: $0.mode) },
-                                      client: client))
+                                      client: client, onAnswer: onAnswer))
     }
 }
 
 private struct SessionForumQuestion: ViewModifier {
     let source: SessionQuestionPass?
     let client: VaporClient?
+    let onAnswer: @MainActor (MissionAnswerReview) -> Void
 
     private enum Phase {
         case loading(String?), retry(String?), ready(SessionQuestionPass.Page)
@@ -100,7 +145,8 @@ private struct SessionForumQuestion: ViewModifier {
                 case .ready(.older(let cursor)):
                     Button("Check older passes") { self.result = (result.source, .loading(cursor)) }
                 case .ready(.opened(let question)):
-                    Question(question: question).id(result.source)
+                    Question(question: question, review: MissionAnswerReview(result.source, question: question),
+                             onAnswer: onAnswer).id(result.source)
                 }
             }
             .buttonStyle(VaporActionButtonStyle(variant: .secondary))
@@ -116,6 +162,8 @@ private struct SessionForumQuestion: ViewModifier {
 
     private struct Question: View {
         let question: ForumQuestion
+        let review: MissionAnswerReview?
+        let onAnswer: @MainActor (MissionAnswerReview) -> Void
         @State private var expanded = false
 
         var body: some View {
@@ -125,6 +173,8 @@ private struct SessionForumQuestion: ViewModifier {
                 if let answer = question.answer {
                     Button(expanded ? "Hide answer" : "Read answer") { expanded.toggle() }
                     if expanded { VaporMarkdown(answer) }
+                } else if let review {
+                    Button("Answer in Mission") { onAnswer(review) }
                 } else {
                     Text("Waiting for an answer").foregroundStyle(VaporTheme.inkMuted)
                 }

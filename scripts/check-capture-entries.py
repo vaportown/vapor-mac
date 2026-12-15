@@ -397,6 +397,8 @@ ENVIRONMENT_NAMES = {
     "VAPOR_BLOBS_DIR", "VAPOR_BROWSER_URL", "VAPOR_DAEMON_URL", "VAPOR_DRIVE_DIR", "VAPOR_REVIEWED_FILES", "VAPOR_IOS_DRAFT_TEST_ID", "VAPOR_IOS_PREVIEW_SCENARIO",
     # The disposable iPhone journey enables a synthetic link in its own composer.
     "VAPOR_IOS_SAMPLE_SHARE",
+    # Only the Debug simulator can advance the synthetic session-row-actions fixture.
+    "VAPOR_IOS_ACTIVITY_UPDATES",
     # Debug simulator only, in the session-row-actions fixture with a draft test ID.
     "VAPOR_IOS_DRAFT_MALFORMED_REPLY",
     "VAPOR_LOCAL_MLX_URL", "VAPOR_MAC_LOG_PATH", "VAPOR_MAC_MAIN_WINDOW", "VAPOR_MAC_MAIN_WINDOW_SCRIPT", "VAPOR_MAC_MAIN_WINDOW_SHOT",

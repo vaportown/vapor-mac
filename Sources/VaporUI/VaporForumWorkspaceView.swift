@@ -4,6 +4,23 @@
 import SwiftUI
 import VaporMacCore
 
+/// Only a visible Forum detail in the standalone window supplies its Back action.
+/// Other workspace pages, including an extension opened by link, supply no action.
+package struct VaporForumBack: PreferenceKey, Equatable {
+    package static let defaultValue: Self? = nil
+    package static func reduce(value: inout Self?, nextValue: () -> Self?) { value = nextValue() ?? value }
+    package static func == (lhs: Self, rhs: Self) -> Bool { lhs.visit == rhs.visit }
+
+    fileprivate let visit: UUID
+    fileprivate let thread: Binding<String?>
+    fileprivate let question: Binding<String?>
+
+    @MainActor package func perform() {
+        thread.wrappedValue = nil
+        question.wrappedValue = nil
+    }
+}
+
 // MARK: - Shared Native `Forum` Workspace Page (macOS Regular/Compact + iOS)
 
 /// Renders the `@vapor/forum` workspace tab via `VaporSmoothScrollView` and `VaporSlotRenderer`.
@@ -13,6 +30,18 @@ public struct VaporForumWorkspaceView: View {
     @Binding public var filter: String
     public var onAnswerQuestion: (@MainActor (ForumQuestion, String, Bool) async -> Bool)?
     public var onPostReply: (@MainActor (ForumThread, String) async -> Bool)?
+
+    @State private var visit = UUID()
+    private var usesWindowBack = false
+    private var back: VaporForumBack {
+        VaporForumBack(visit: visit, thread: $selectedThreadId, question: selectedQuestion ?? $localQuestionId)
+    }
+
+    package func windowNavigation() -> Self {
+        var copy = self
+        copy.usesWindowBack = true
+        return copy
+    }
 
     private let postActions: (@MainActor (ForumPost) -> AnyView)?
     private let lastReply: ForumReplyReceipt?
@@ -156,7 +185,7 @@ public struct VaporForumWorkspaceView: View {
                                                     hostId: hostId, filter: searchable ? filter : "",
                                                     canAnswer: onAnswerQuestion != nil)
         return VStack(spacing: 0) {
-            if reading || searchable {
+            if reading ? !usesWindowBack : searchable {
                 headerBar(reading: reading)
                 VaporHairline(subtle: true)
             }
@@ -186,6 +215,7 @@ public struct VaporForumWorkspaceView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
+        .preference(key: VaporForumBack.self, value: usesWindowBack && reading && handoff == nil ? back : nil)
         .background(VaporTheme.panelBg)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("vapor.forum.workspace")
@@ -224,10 +254,7 @@ public struct VaporForumWorkspaceView: View {
     private func headerBar(reading: Bool) -> some View {
         HStack(spacing: 8) {
             if reading {
-                FieldPageButton {
-                    selectedThreadId = nil
-                    selectedQuestionId = nil
-                } label: {
+                FieldPageButton(action: back.perform) {
                     HStack(spacing: 4) {
                         VaporGlyphIcon(glyph: .chevronLeft, size: 12)
                         Text("Threads")
@@ -304,10 +331,8 @@ public struct VaporForumWorkspaceView: View {
                     .foregroundStyle(VaporTheme.inkMuted)
             }
 
-            Text(thread.title)
-                .font(VaporFont.bold(15))
-                .foregroundStyle(VaporTheme.ink)
-                .fixedSize(horizontal: false, vertical: true)
+            // spec[impl markdown.rich.shared]
+            VaporMarkdown(thread.title, size: 15).bold().accessibilityAddTraits(.isHeader)
 
             let target = ForumDrafts.Destination(.reply, project: thread.project, id: thread.id)
             ForumThreadReader(thread: thread, snapshot: snapshot, client: threadClient, hostId: hostId,
@@ -336,12 +361,14 @@ public struct VaporForumWorkspaceView: View {
                 .accessibilityIdentifier("vapor.forum.projectContext")
                 .buttonStyle(VaporActionButtonStyle(variant: .secondary))
                 if expanded {
-                    ForEach(questions) { question in questionCard(question) }
-                    if !decisions.isEmpty {
+                    let kept = keptAnswers(questions, decisions)
+                    ForEach(questions) { question in questionCard(question, kept: kept) }
+                    let separate = decisions.filter { !kept.contains(Data($0.id.utf8)) }
+                    if !separate.isEmpty {
                         VaporSectionHeader("Kept decisions", dotColor: VaporTheme.ok)
-                        ForEach(decisions) { decision in
+                        ForEach(separate) { decision in
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(decision.title).font(VaporFont.bold(13))
+                                VaporMarkdown(decision.title, size: 13).bold().accessibilityAddTraits(.isHeader)
                                 VaporMarkdown(decision.rationale)
                             }
                         }
@@ -351,17 +378,35 @@ public struct VaporForumWorkspaceView: View {
         }
     }
 
-    private func questionCard(_ q: ForumQuestion) -> some View {
+    // spec[impl field.forum.discussions]
+    // A saved decision can repeat the same question and answer. Keep both
+    // versions when the link is ambiguous or the paired copies disagree.
+    private func keptAnswers(_ questions: [ForumQuestion], _ decisions: [ForumDecision]) -> Set<Data> {
+        let links = Dictionary(grouping: questions, by: { Data(($0.keptDecisionId ?? "").utf8) })
+        let records = Dictionary(grouping: decisions, by: { Data($0.id.utf8) })
+        return Set(records.compactMap { id, rows in
+            guard !id.isEmpty, rows.count == 1, let decision = rows.first, decision.status == .kept,
+                  let owners = links[id], owners.count == 1, let q = owners.first,
+                  let answer = q.answer, !answer.isEmpty, let author = q.answeredBy, !author.isEmpty,
+                  SessionIdentity.same(q.project, decision.project), SessionIdentity.same(q.question, decision.title),
+                  SessionIdentity.same(answer, decision.rationale), SessionIdentity.same(author, decision.author)
+            else { return nil }
+            return id
+        })
+    }
+
+    private func questionCard(_ q: ForumQuestion, kept: Set<Data>? = nil) -> some View {
         let target = ForumDrafts.Destination(.answer(Data(q.question.utf8)), project: q.project, id: q.id)
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let answered = q.answer?.isEmpty == false
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                VaporGlyphIcon(glyph: .warning, size: 12).foregroundStyle(VaporTheme.warn)
+                if !answered { VaporGlyphIcon(glyph: .warning, size: 12).foregroundStyle(VaporTheme.warn) }
                 Text("Question · \(q.project)")
                     .font(VaporFont.regular(10))
                     .tracking(0.8)
-                    .foregroundStyle(VaporTheme.warn)
+                    .foregroundStyle(answered ? VaporTheme.inkMuted : VaporTheme.warn)
             }
             // spec[impl markdown.rich.shared]
             VaporMarkdown(q.question)
@@ -369,7 +414,10 @@ public struct VaporForumWorkspaceView: View {
             if let answer = q.answer, !answer.isEmpty {
                 HStack(spacing: 6) {
                     VaporGlyphIcon(glyph: .check, size: 11).foregroundStyle(VaporTheme.ok)
-                    Text("Answered").font(VaporFont.bold(12)).foregroundStyle(VaporTheme.ok)
+                    let saved = q.keptDecisionId.map {
+                        (kept ?? keptAnswers(snapshot.questions, snapshot.decisions)).contains(Data($0.utf8))
+                    } == true
+                    Text(saved ? "Kept decision" : "Answered").font(VaporFont.bold(12)).foregroundStyle(VaporTheme.ok)
                 }
                 VaporMarkdown(answer)
                 if drafts.sending != target, !drafts[target].text.isEmpty {
@@ -385,16 +433,18 @@ public struct VaporForumWorkspaceView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(shape.fill(VaporTheme.warn.opacity(0.10)))
-        .overlay(shape.strokeBorder(VaporTheme.warn.opacity(0.32), lineWidth: 0.5))
+        .background(shape.fill(answered ? VaporTheme.fieldBg : VaporTheme.warn.opacity(0.10)))
+        .overlay(shape.strokeBorder(answered ? VaporTheme.ruleSubtle : VaporTheme.warn.opacity(0.32), lineWidth: 0.5))
     }
 
     private func handleNodeAction(_ actionId: String) {
         if actionId.hasPrefix("forum.thread.") {
+            selectedQuestionId = nil
             selectedThreadId = String(actionId.dropFirst("forum.thread.".count))
         } else if actionId.hasPrefix("forum.question.") {
             let qid = String(actionId.dropFirst("forum.question.".count))
             if let q = snapshot.questions.first(where: { SessionIdentity.same($0.id, qid) }) {
+                selectedThreadId = nil
                 selectedQuestionId = q.id
             }
         }

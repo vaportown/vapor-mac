@@ -287,6 +287,21 @@ actor MarkdownPreview {
             truncated = prefix.utf8.count < text.utf8.count
         }
 
+        /// An ordinary line needs no parser, task, or second layout. Start with
+        /// a letter to exclude lists and keep all markup and controls on the SDK.
+        var plainText: String? {
+            let scalars = source.text.unicodeScalars
+            guard !truncated, source.text.utf8.count <= 512, let first = scalars.first,
+                  first.isASCII, first.properties.isAlphabetic, scalars.last != " ",
+                  scalars.allSatisfy({
+                      switch $0 {
+                      case "A"..."Z", "a"..."z", "0"..."9", " ", "!", "'", "(", ")", ",", "-", ".", "/", ":", "?": true
+                      default: false
+                      }
+                  }) else { return nil }
+            return source.text
+        }
+
         var fallback: String {
             let visible = MarkdownReading.literalPreview(source.text, limit: 512)
             return visible.replacingOccurrences(of: "\n", with: " ")
@@ -348,18 +363,30 @@ actor MarkdownPreview {
 /// its font and line limit. Keep the authored text for editing and copying.
 public struct VaporMarkdownPreview: View {
     private let input: MarkdownPreview.Input
-    @State private var row: MarkdownPreview.Row?
 
     public init(_ source: String) { input = MarkdownPreview.Input(source) }
 
     public var body: some View {
-        let cached = row?.cached(for: input)
-        Text(cached ?? AttributedString(input.fallback))
-            .task(id: input) {
-                guard cached == nil, let ready = await MarkdownPreview.shared.render(input),
-                      !Task.isCancelled else { return }
-                row = ready
-            }
+        if let text = input.plainText {
+            Text(verbatim: text)
+        } else {
+            Formatted(input: input)
+        }
+    }
+
+    private struct Formatted: View {
+        let input: MarkdownPreview.Input
+        @State private var row: MarkdownPreview.Row?
+
+        var body: some View {
+            let cached = row?.cached(for: input)
+            Text(cached ?? AttributedString(input.fallback))
+                .task(id: input) {
+                    guard cached == nil, let ready = await MarkdownPreview.shared.render(input),
+                          !Task.isCancelled else { return }
+                    row = ready
+                }
+        }
     }
 }
 

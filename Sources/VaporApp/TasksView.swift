@@ -42,6 +42,7 @@ struct TasksView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .summaryDocument(store, renderWindow: renderWindow)
+        .sessionRequestUpdates(store, visible: store.isPopoverOpen)
         // Every arrival, departure, reorder and state change animates on one spring,
         // whether it came from ⌘↩, the daemon's reply, an event or a refresh.
         .animation(reduceMotion ? nil : SessionListMotion.spring, value: rows.flatMap { $0.items.map(\.motionSignature) })
@@ -79,7 +80,8 @@ struct TasksView: View {
                             .matchedGeometryEffect(id: item.id, in: rowSpace)
                     case .task(let task, _):
                         SessionRenderSlot(window: renderWindow, id: task.hostIdentity,
-                                          keep: overlayCoordinator.keyboardContextMenuID == "task." + task.hostIdentity) {
+                                          keep: overlayCoordinator.keyboardContextMenuID == "task." + task.hostIdentity
+                                              || store.sessionInputs.expanded?.subject.taskID == task.id) {
                             TaskRowView(task: task, store: store, showHostBadge: showHostBadges, overlayCoordinator: overlayCoordinator)
                                 .matchedGeometryEffect(id: item.id, in: rowSpace)
                         }
@@ -133,6 +135,7 @@ private struct MenuSessionRow: View {
     let hostName: String?
     @State var isHovering = false
     @State private var controlChangedAt: Date?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @Environment(\.vaporSessionSlotProjection) private var slots
 
@@ -144,17 +147,43 @@ private struct MenuSessionRow: View {
     }
 
     var body: some View {
+        let mount = store.inputMount(task, listed: true)
+        VStack(alignment: .leading, spacing: 6) {
+            row(mount: mount)
+            SessionRequests(task: task, store: store)
+            if let mount, store.sessionInputs.expanded == mount {
+                SessionInputControl(editor: store.sessionInputs.editor(mount), accepting: task.acceptsSessionInput,
+                                    visible: true, state: task.state,
+                                    current: { store.sessionInputs.expanded == mount && store.inputMount(task) == mount })
+                    .id(mount)
+                    .transition(VaporMotion.inlineReveal(reduceMotion: reduceMotion))
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 8)
+            }
+        }
+    }
+
+    private var permission: Bool { task.needsYou && task.attention?.kind == .permission }
+
+    private func row(mount: SessionApprovalMount?) -> some View {
         let handleSlotAction = SessionActions.slotHandler(for: task, store: store)
         let segments = metaSegments(hostName: hostName, modelLabel: modelLabel, status: display.status)
-        let meta = display.latestTurn != nil || display.showingPreview ? (display.status ?? segments.line) : segments.line
+        let expanded = mount != nil && store.sessionInputs.expanded == mount
+        let request = expanded && task.needsYou
+        let useStatus = task.needsYou || display.latestTurn != nil || display.showingPreview
+        let detail = useStatus ? (display.status ?? segments.line) : segments.line
+        let meta = permission ? "Permission · " + display.title : detail
         let reportsLanding = TaskPresentation.landingStatus(task) != nil
         let since = (task.needsYou ? task.attention?.sinceSecs : nil) ?? task.updatedAtSecs
 
-        HStack(spacing: 0) {
+        let message = permission ? task.attention?.message.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        let heading = message.map { $0.isEmpty ? "Permission requested" : $0 } ?? display.title
+
+        func inspect() -> some View {
             Button {
                 if NSApp.currentEvent?.modifierFlags.contains(.option) == true {
                     guard canFocus else { return }
-                    Task { await store.focusTask(task) }
+                    openInRex()
                 } else {
                     // spec[impl session.menu-bar.opens-app]
                     store.openMainWindow(pane: .sessions, selecting: task.hostIdentity)
@@ -168,10 +197,12 @@ private struct MenuSessionRow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
                             VaporSessionSlot(.sessionRowTitle, task: task) {
-                                Text(verbatim: display.title)
+                                Text(verbatim: heading)
                                     .font(VaporFont.regular(12))
                                     .foregroundStyle(VaporTheme.ink)
-                                    .lineLimit(1)
+                                    .lineLimit(permission ? (expanded ? nil : 2) : 1)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: permission)
                                     .truncationMode(.tail)
                                     .privacySensitive()
                             }
@@ -193,12 +224,14 @@ private struct MenuSessionRow: View {
                                 if reportsLanding {
                                     LandingMetaLine(segments: segments, isStuck: mark == .failed)
                                 } else {
-                                    Text(verbatim: meta)
+                                    display.rowText(meta)
                                         .font(VaporFont.regular(10.5))
                                         .foregroundStyle(
                                             mark == .needsYou ? VaporTheme.ink.opacity(0.86) : VaporTheme.inkMuted
                                         )
-                                        .lineLimit(1)
+                                        .lineLimit(request ? nil : 1)
+                                        .fixedSize(horizontal: false, vertical: request)
+                                        .multilineTextAlignment(.leading)
                                         .truncationMode(.tail)
                                         .modifier(SummaryShimmer(active: display.showingPreview))
                                         .privacySensitive()
@@ -207,10 +240,9 @@ private struct MenuSessionRow: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-
                     VaporSessionSlot(.sessionRowBadges, task: task)
                     VaporSessionSlot(.sessionRowTrailingActions, task: task, onAction: handleSlotAction)
-                    if !isHovering {
+                    if permission || !isHovering {
                         LiveClock(store: store) { now in
                             Text(VaporTheme.relativeTime(since: since, nowSecs: now))
                                 .font(VaporFont.regular(10.5))
@@ -228,20 +260,59 @@ private struct MenuSessionRow: View {
             .buttonStyle(.plain)
             .help(helpText)
             .accessibilityIdentifier("vapor.task.\(task.id)")
-            .accessibilityLabel(accessibilityText(display, meta: meta))
+            .accessibilityLabel(accessibilityText(display, meta: detail))
             .accessibilityAction(named: Text(verbatim: dismissHelp)) { performRowAction() }
+        }
 
-            // spec[impl ui.button.effect] Reserve room for the action so it
-            // never obscures the title or an approval request.
-            if isHovering {
-                Button(dismissHelp, action: performRowAction)
-                    .buttonStyle(VaporActionButtonStyle(
-                        variant: TaskRowControl.control(for: task) == nil ? .secondary : .destructive,
-                        compact: true))
-                    .fixedSize()
-                    .help(dismissHelp)
-                    .padding(.trailing, 6)
-                    .accessibilityHidden(true)
+        let replies = Group {
+            if let mount, task.acceptsSessionInput || store.sessionInputs.hasReceipts(mount) {
+                let open = store.sessionInputs.expanded == mount
+                let action = !task.acceptsSessionInput ? "Replies…" : task.state == .working ? "Queue…" : "Reply…"
+                Button(open ? "Hide" : action) {
+                    guard store.inputMount(task) == mount else { return }
+                    withAnimation(VaporMotion.animation(VaporMotion.reveal, reduceMotion: reduceMotion)) {
+                        store.sessionInputs.expanded = open ? nil : mount
+                    }
+                }
+                .buttonStyle(VaporActionButtonStyle(compact: true))
+                .fixedSize()
+                .accessibilityLabel(open ? "Hide reply" : action + " " + display.title)
+                .accessibilityIdentifier("vapor.session.input.expand")
+                .padding(.trailing, 6)
+            }
+        }
+
+        // spec[impl ui.row.context-actions] A menu keeps Close away from Open
+        // and leaves the whole row available for the permission request.
+        return Group {
+            if permission {
+                VStack(alignment: .leading, spacing: 0) {
+                    inspect()
+                    HStack(spacing: 0) {
+                        permissionDestination
+                        replies
+                        Spacer(minLength: 0)
+                        if isHovering { permissionMenu }
+                    }
+                    .frame(minHeight: 28)
+                    .padding(.leading, 34) // Leading inset, avatar, and title spacing.
+                    .padding(.bottom, 6)
+                }
+            } else {
+                HStack(spacing: 0) {
+                    inspect()
+                    if isHovering {
+                        Button(dismissHelp, action: performRowAction)
+                            .buttonStyle(VaporActionButtonStyle(
+                                variant: TaskRowControl.control(for: task) == nil ? .secondary : .destructive,
+                                compact: true))
+                            .fixedSize()
+                            .help(dismissHelp)
+                            .padding(.trailing, 6)
+                            .accessibilityHidden(true)
+                    }
+                    replies
+                }
             }
         }
         .background(rowBackground)
@@ -249,6 +320,7 @@ private struct MenuSessionRow: View {
         .onHover { hovering in
             isHovering = hovering
         }
+        .onChange(of: permission) { _, _ in controlChangedAt = Date() }
         .onChange(of: TaskRowControl.control(for: task)) { _, _ in controlChangedAt = Date() }
         .vaporContextMenu(id: "task.\(task.hostIdentity)", coordinator: overlayCoordinator) {
             var items: [VaporMenuItem] = []
@@ -259,7 +331,7 @@ private struct MenuSessionRow: View {
                         title: "Open in Rex",
                         detail: VaporShortcut.optionClick,
                         glyph: .external,
-                        action: { Task { await store.focusTask(task) } }
+                        action: openInRex
                     )
                 )
             }
@@ -286,9 +358,66 @@ private struct MenuSessionRow: View {
                     )
                 )
             }
-            return VaporSessionMenu.items(node: slots.node(.sessionRowContextMenu, task: task), defaults: items,
-                                          hasPrompt: !task.prompt.isEmpty, onAction: handleSlotAction)
+            var menu = VaporSessionMenu.items(node: slots.node(.sessionRowContextMenu, task: task), defaults: items,
+                                               hasPrompt: !task.prompt.isEmpty, onAction: handleSlotAction)
+            if permission, let control = TaskRowControl.control(for: task) {
+                let generation = store.connectionGeneration
+                menu.append(VaporMenuItem(id: "control." + task.id, title: dismissHelp,
+                                           glyph: control == .stop ? .stop : .close,
+                                           isDestructive: true, isDividerBefore: true) {
+                    Task {
+                        guard store.sessionsCurrent, store.connectionGeneration == generation,
+                              let row = VaporSessionSlotProjection.actionTarget(task, in: store.state.filteredTasks,
+                                                                                selectedHost: store.state.selectedHostId),
+                              row.attention == task.attention, TaskRowControl.control(for: row) == control else { return }
+                        switch control {
+                        case .stop: await store.stopTask(row)
+                        case .close: await store.closeTask(row)
+                        }
+                    }
+                })
+            }
+            return menu
         }
+    }
+
+    @ViewBuilder
+    private var permissionDestination: some View {
+        let local = store.connectionMode.isLocalLoopback
+        let host = task.hostId ?? store.state.hosts.first?.hostId
+        if canFocus && local && store.sessionsCurrent && store.state.hasCurrentHosts
+            && (store.state.hosts.isEmpty || store.state.uniqueHost(host)?.online == true) {
+            Button("Open in Rex", action: openInRex)
+                .buttonStyle(VaporActionButtonStyle(compact: true))
+                .fixedSize()
+                .accessibilityIdentifier("vapor.session.permission.rex")
+                .padding(.trailing, 6)
+        } else {
+            let hint = local ? "Answer in the session’s terminal" : "Answer on the Mac running this session"
+            Text(local ? "Use terminal" : "Answer on the host Mac")
+                .font(VaporFont.regular(10.5))
+                .foregroundStyle(VaporTheme.inkMuted)
+                .fixedSize()
+                .padding(.trailing, 8)
+                .help(hint)
+                .accessibilityLabel(hint)
+                .accessibilityIdentifier("vapor.session.permission.terminal")
+        }
+    }
+
+    private var permissionMenu: some View {
+        Button {
+            overlayCoordinator.keyboardContextMenuID = "task." + task.hostIdentity
+        } label: {
+            VaporGlyphIcon(glyph: .ellipsis, size: 16)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(VaporToolButtonStyle())
+        .vaporActionHint("Session actions", id: "vapor.task.hint." + task.hostIdentity, in: overlayCoordinator)
+        .accessibilityLabel("Actions for " + display.title)
+        .accessibilityIdentifier("vapor.session.permission.actions")
+        .padding(.trailing, 6)
     }
 
     private func metaSegments(hostName: String?, modelLabel: String?, status: String?) -> TaskPresentation.MetaSegments {
@@ -324,6 +453,10 @@ private struct MenuSessionRow: View {
         case .close: return "Close in Rex"
         case nil: return VaporAction.archive.style.label
         }
+    }
+
+    private func openInRex() {
+        Task { await store.focusTask(task) }
     }
 
     private func performRowAction() {

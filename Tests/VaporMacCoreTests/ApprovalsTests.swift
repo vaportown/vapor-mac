@@ -689,6 +689,81 @@ final class ApprovalsTests: XCTestCase {
         XCTAssertTrue(snapshot.openIdentifiers.isEmpty)
     }
 
+    // spec[verify approval-request.left-needs-you]
+    func testReconnectDoesNotAttributeAnOlderCommandToAReplacementPermission() throws {
+        let wait = TaskAttention(kind: .permission, message: "Waiting for approval", sinceSecs: 1_000)
+        func reconnect(_ attention: TaskAttention, event: Bool = false, fresh: Bool = false, offscreen: Bool = false) throws -> String? {
+            var state = PoolState(), feed = SurfaceFeed()
+            @discardableResult func apply(_ raw: String) throws -> SurfaceUpdate {
+                try feed.apply(JSONDecoder().decode(SurfaceFrame.self, from: Data(raw.utf8)), state: &state, now: 2_000)
+            }
+            var before = task(attention: wait)
+            before.hostId = "mac"
+            PoolReducer.setTasks(state: &state, tasks: [before])
+            state.activity.apply(record(state: .escalated, summary: "old command"), hostId: nil)
+            try apply(#"{"kind":"connected","sequence":3}"#)
+            let snapshot = PoolSnapshot(generatedAtSecs: 1_000, accounts: [])
+            let body = String(decoding: try JSONEncoder().encode(PoolEvent.snapshot(snapshot)), as: UTF8.self)
+            try apply(#"{"kind":"event","sequence":4,"body":\#(body)}"#)
+            if fresh {
+                let next = record("wrap-1/2", state: .escalated, summary: "new command", requestedAt: 1_001)
+                let value = String(decoding: try JSONEncoder().encode(PoolEvent.approvalUpdated(next)), as: UTF8.self)
+                try apply(#"{"kind":"event","sequence":5,"body":\#(value)}"#)
+            }
+            var after = task(attention: attention, updatedAt: 1_001)
+            after.hostId = "mac"
+            if event {
+                let value = String(decoding: try JSONEncoder().encode(PoolEvent.taskUpdated(after)), as: UTF8.self)
+                let update = try apply(#"{"kind":"event","sequence":6,"body":\#(value)}"#)
+                XCTAssertEqual(update.intents.count, 1)
+                XCTAssertFalse(try XCTUnwrap(update.intents.first).body.contains("old command"))
+                XCTAssertEqual(state.escalatedApproval(for: after)?.summary, fresh ? "new command" : nil)
+            }
+            var list = [event ? before : after]
+            if offscreen {
+                list += (0..<PoolState.maxTrackedTasks).map { task("other-\($0)", session: "wrap-other-\($0)", updatedAt: 2_002) }
+            }
+            let rows = String(decoding: try JSONEncoder().encode(list), as: UTF8.self)
+            try apply(#"{"kind":"http","sequence":7,"started_sequence":3,"status":200,"resource":"tasks","body":\#(rows)}"#)
+            if offscreen { XCTAssertFalse(state.tasks.contains { $0.id == after.id }) }
+            else { XCTAssertEqual(state.tasks.first?.attention, attention) }
+            return state.escalatedApproval(for: after)?.summary
+        }
+        let later = TaskAttention(kind: .permission, message: wait.message, sinceSecs: 1_001)
+        let replaced = TaskAttention(kind: .permission, message: "Request 2. " + wait.message, sinceSecs: wait.sinceSecs)
+        XCTAssertNil(try reconnect(later))
+        XCTAssertNil(try reconnect(replaced))
+        XCTAssertNil(try reconnect(later, event: true))
+        XCTAssertNil(try reconnect(later, offscreen: true))
+        XCTAssertEqual(try reconnect(wait, offscreen: true), "old command")
+        XCTAssertEqual(try reconnect(wait), "old command")
+        XCTAssertEqual(try reconnect(later, fresh: true), "new command")
+        XCTAssertEqual(try reconnect(later, event: true, fresh: true), "new command")
+    }
+
+    func testOnlyANewerEventOnTheSameHostCanRetireAPermission() throws {
+        var state = PoolState(), feed = SurfaceFeed()
+        func apply(_ raw: String) throws {
+            _ = try feed.apply(JSONDecoder().decode(SurfaceFrame.self, from: Data(raw.utf8)), state: &state, now: 2_000)
+        }
+        let wait = TaskAttention(kind: .permission, message: "Waiting for approval", sinceSecs: 1_000)
+        var a = task(attention: wait), b = a
+        a.hostId = "caf\u{e9}"
+        b.hostId = "cafe\u{301}"
+        PoolReducer.setTasks(state: &state, tasks: [a, b])
+        state.activity.apply(record(state: .escalated, summary: "A"), hostId: a.hostId)
+        state.activity.apply(record(state: .escalated, summary: "B"), hostId: b.hostId)
+        try apply(#"{"kind":"connected","sequence":3}"#)
+        for (index, replacement) in [task(updatedAt: 1_001), task(updatedAt: 999), task(updatedAt: 1_001)].enumerated() {
+            var next = replacement
+            if index != 0 { next.hostId = a.hostId }
+            let body = String(decoding: try JSONEncoder().encode(PoolEvent.taskUpdated(next)), as: UTF8.self)
+            try apply(#"{"kind":"event","sequence":\#(index + 4),"body":\#(body)}"#)
+            XCTAssertEqual(state.escalatedApproval(for: a)?.summary, index < 2 ? "A" : nil)
+            XCTAssertEqual(state.escalatedApproval(for: b)?.summary, "B")
+        }
+    }
+
     func testANewSocketRequestSurvivesTheFirstListEvenBeforeTaskAttention() throws {
         var state = PoolState(), feed = SurfaceFeed()
         func apply(_ raw: String) throws {
@@ -744,5 +819,100 @@ final class ApprovalsTests: XCTestCase {
 
         XCTAssertEqual(state.activity(for: task()).map(\.id), ["approval:wrap-1/2"], "the open copy is gone, the answer stays")
         XCTAssertEqual(state.escalatedApproval(for: second)?.approvalId, "wrap-2/1", "still waiting, so kept")
+    }
+
+    // spec[verify approval-request.left-needs-you]
+    func testFallbackCannotAttachAnOldCommandToAReplacementWait() throws {
+        enum Scenario: CaseIterable { case unchanged, replaced, missing, redial, socket, fresh, interrupted, beforeTask }
+        for scenario in Scenario.allCases {
+            var state = PoolState(), feed = SurfaceFeed()
+            @discardableResult func apply(_ raw: String) throws -> SurfaceUpdate {
+                try feed.apply(JSONDecoder().decode(SurfaceFrame.self, from: Data(raw.utf8)), state: &state, now: 2_000)
+            }
+            let before = task(attention: .init(kind: .permission, message: "Request A", sinceSecs: 1_000))
+            let after = scenario == .unchanged ? before
+                : task(attention: .init(kind: .permission, message: "Request B", sinceSecs: 1_002), updatedAt: 1_002)
+            try apply(#"{"kind":"connected","sequence":1}"#)
+            PoolReducer.setTasks(state: &state, tasks: [before])
+            state.activity.apply(record(state: .escalated, summary: "old command"), hostId: nil)
+            let rows = String(decoding: try JSONEncoder().encode([after]), as: UTF8.self)
+            try apply(#"{"kind":"reconnecting","sequence":2,"attempt":3,"delay_ms":15000}"#)
+            let missing = [.missing, .redial, .socket, .fresh, .interrupted, .beforeTask].contains(scenario)
+            let fallback = missing ? "[]" : rows
+            try apply(#"{"kind":"http","sequence":3,"started_sequence":2,"status":200,"resource":"tasks","body":\#(fallback)}"#)
+            if missing {
+                XCTAssertTrue(state.tasks.isEmpty)
+                XCTAssertEqual(state.activity(for: before).count, 1, "An absent fallback row proves nothing")
+            } else {
+                XCTAssertEqual(state.escalatedApproval(for: after)?.summary, scenario == .unchanged ? "old command" : nil)
+            }
+            try apply(#"{"kind":"connected","sequence":4}"#)
+            if scenario == .redial {
+                try apply(#"{"kind":"reconnecting","sequence":5,"attempt":4,"delay_ms":15000}"#)
+                try apply(#"{"kind":"http","sequence":6,"started_sequence":5,"status":200,"resource":"tasks","body":\#(rows)}"#)
+                XCTAssertNil(state.escalatedApproval(for: after))
+                try apply(#"{"kind":"connected","sequence":7}"#)
+            }
+            if [.fresh, .interrupted, .beforeTask].contains(scenario) {
+                let next = record("wrap-1/2", state: .escalated, summary: "new command", requestedAt: 1_002)
+                let value = String(decoding: try JSONEncoder().encode(PoolEvent.approvalUpdated(next)), as: UTF8.self)
+                try apply(#"{"kind":"event","sequence":8,"body":\#(value)}"#)
+            }
+            if scenario == .socket || scenario == .interrupted {
+                let value = String(decoding: try JSONEncoder().encode(PoolEvent.taskUpdated(after)), as: UTF8.self)
+                try apply(#"{"kind":"event","sequence":9,"body":\#(value)}"#)
+                XCTAssertEqual(state.escalatedApproval(for: after)?.summary, scenario == .socket ? nil : "new command")
+            }
+            if scenario == .interrupted {
+                try apply(#"{"kind":"reconnecting","sequence":10,"attempt":2,"delay_ms":15000}"#)
+                let third = task(attention: .init(kind: .permission, message: "Request C", sinceSecs: 1_003), updatedAt: 1_003)
+                let later = String(decoding: try JSONEncoder().encode([third]), as: UTF8.self)
+                try apply(#"{"kind":"http","sequence":11,"started_sequence":10,"status":200,"resource":"tasks","body":\#(later)}"#)
+                XCTAssertNil(state.escalatedApproval(for: third))
+                try apply(#"{"kind":"connected","sequence":12}"#)
+                try apply(#"{"kind":"http","sequence":13,"started_sequence":12,"status":200,"resource":"tasks","body":\#(later)}"#)
+                XCTAssertNil(state.escalatedApproval(for: third))
+                continue
+            }
+            if scenario == .beforeTask {
+                try apply(#"{"kind":"reconnecting","sequence":9,"attempt":1,"delay_ms":500}"#)
+                try apply(#"{"kind":"connected","sequence":10}"#)
+            }
+            try apply(#"{"kind":"http","sequence":11,"started_sequence":10,"status":200,"resource":"tasks","body":\#(rows)}"#)
+            XCTAssertEqual(state.tasks.first?.attention, after.attention)
+            let current = scenario == .unchanged ? "old command" : [.fresh, .beforeTask].contains(scenario) ? "new command" : nil
+            XCTAssertEqual(state.escalatedApproval(for: after)?.summary, current, String(describing: scenario))
+            XCTAssertEqual(state.activity(for: after).count, current == nil ? 0 : 1, String(describing: scenario))
+        }
+    }
+
+    // spec[verify approval-request.left-needs-you]
+    func testWakeDropsThePreviousPermissionButKeepsTheSwitchAndReobservedID() throws {
+        for refreshed in [false, true] {
+            var state = PoolState(), feed = SurfaceFeed()
+            func apply(_ raw: String) throws {
+                _ = try feed.apply(JSONDecoder().decode(SurfaceFrame.self, from: Data(raw.utf8)), state: &state, now: 2_000)
+            }
+            let a = task(attention: .init(kind: .permission, message: "First", sinceSecs: 1_000))
+            let b = task(attention: .init(kind: .permission, message: "Second", sinceSecs: 1_001), updatedAt: 1_001)
+            PoolReducer.setTasks(state: &state, tasks: [a])
+            state.activity.apply(record(state: .escalated, summary: "old command"), hostId: nil)
+            state.activity.apply(HandoffReceipt(sessionId: "wrap-1", swapEpoch: 1, fromAccount: "agy-work",
+                                                toAccount: "claude-1", toProvider: .claude, committedAtSecs: 999), hostId: nil)
+            PoolReducer.markDisconnected(state: &state)
+            state.tasks = []
+            feed = SurfaceFeed()
+            try apply(#"{"kind":"connected","sequence":1}"#)
+            if refreshed {
+                let fresh = record(state: .escalated, summary: "new command", requestedAt: 1_001)
+                let value = String(decoding: try JSONEncoder().encode(PoolEvent.approvalUpdated(fresh)), as: UTF8.self)
+                try apply(#"{"kind":"event","sequence":2,"body":\#(value)}"#)
+            }
+            let rows = String(decoding: try JSONEncoder().encode([b]), as: UTF8.self)
+            try apply(#"{"kind":"http","sequence":3,"started_sequence":1,"status":200,"resource":"tasks","body":\#(rows)}"#)
+            XCTAssertEqual(state.escalatedApproval(for: b)?.summary, refreshed ? "new command" : nil)
+            XCTAssertEqual(state.activity(for: b).last?.id, "switch:wrap-1:1")
+            XCTAssertEqual(state.activity(for: b).count, refreshed ? 2 : 1)
+        }
     }
 }

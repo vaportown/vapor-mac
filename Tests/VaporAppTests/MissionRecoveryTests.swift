@@ -29,8 +29,10 @@ private final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
         private var explicitCursor = true
         private var requests: [(Int, String?)] = []
         private var poolNeedsUpdate = false
-        enum QuestionRead { case unanswered, answered, expired, otherHost, otherProject, otherQuestion }
+        enum QuestionRead { case unanswered, answered, expired, otherHost, otherProject, otherQuestion, changedBody }
         private var questionRead: QuestionRead?
+        private var passReads = 0
+        func passReadCount() -> Int { lock.withLock { passReads } }
         private var questionReads = 0
         private var answers = 0
         func answerCount() -> Int { lock.withLock { answers } }
@@ -44,7 +46,7 @@ private final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
         func seenLimits() -> [Int] { lock.withLock { requests.map(\.0) } }
         func seenCursors() -> [String?] { lock.withLock { requests.map(\.1) } }
 
-        func reset() { lock.withLock { writes = []; revision = 2; eventKey = nil; grants = 0; pageLimit = nil; requests = []; reportedHost = "studio"; poolNeedsUpdate = false; questionRead = nil; questionReads = 0; answers = 0; outage = nil } }
+        func reset() { lock.withLock { writes = []; revision = 2; eventKey = nil; grants = 0; pageLimit = nil; requests = []; reportedHost = "studio"; poolNeedsUpdate = false; questionRead = nil; questionReads = 0; passReads = 0; answers = 0; outage = nil } }
         func evidence() -> ([Data], Int) { lock.withLock { (writes, grants) } }
 
         private var reportedHost = "studio"
@@ -141,7 +143,8 @@ private final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
                     var question: [String: Any] = ["id": questionRead == .otherQuestion ? "other" : "q-preset",
                         "project": questionRead == .otherProject ? "docs" : "app", "audience":"owner", "author":"mission",
                         "question":"Which preset opens the guide?", "created_at_secs":12, "updated_at_secs":23]
-                    if questionRead != .unanswered {
+                    if questionRead == .changedBody { question["question"] = "A different prompt" }
+                    else if questionRead != .unanswered {
                         question["answer"] = "Lantern"
                         question["promoted_decision_id"] = "decision-1"
                     }
@@ -163,7 +166,7 @@ private final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
                     brief["cwd"] = "/work/docs"
                     other["brief"] = brief
                     result = other
-                case "passes": result = ["host":"studio", "passes":[]]
+                case "passes": passReads += 1; result = ["host":"studio", "passes":[]]
                 case "commands":
                     let body = try payload(request)
                     let input = try JSONSerialization.jsonObject(with: body) as? [String: Any]
@@ -1038,6 +1041,87 @@ final class MissionRecoveryTests: XCTestCase {
         XCTAssertEqual(model.alert, "Check the pending request.")
         XCTAssertEqual(model.linkedQuestion?.answer, "Lantern")
         XCTAssertTrue(server.evidence().0.isEmpty)
+    }
+
+    // spec[verify field.forum.discussions]
+    func testAnswerFromSessionRechecksQuestionAndAccessBeforeSending() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MissionTestProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let server = MissionTestProtocol.host
+        server.reset()
+        server.question(.unanswered)
+        let client = VaporClient(mode: .cloudRelay(baseURL: .init(string: "https://relay.example/api/relay")!, token: "preview"), session: session)
+        let row = TaskRecord(id: "run", prompt: "", title: "", provider: .codex, cwd: "/work/app", project: "app",
+                             rexSession: "", state: .exited, headline: "", createdAtSecs: 1, updatedAtSecs: 2, hostId: "studio",
+                             facets: ["vapor.mission": ["mission_id": "welcome", "run_id": "run"]])
+        let pass = try XCTUnwrap(SessionQuestionPass(row, mode: client.mode))
+        let question = try await client.missionQuestion(host: "studio", project: "app", id: "q-preset")
+        let review = try XCTUnwrap(MissionAnswerReview(pass, question: question))
+        let journal = MissionCommandJournal(root: root)
+        let model = MissionWorkspaceModel(client: client, host: "studio", journal: journal, answerReview: review)
+        let other = VaporClient(mode: .cloudRelay(baseURL: .init(string: "https://relay.example/api/relay")!, token: "other"), session: session)
+        for (owner, host, id) in [(other, "studio", "welcome"), (client, "elsewhere", "welcome"), (client, "studio", "docs")] {
+            let wrong = MissionWorkspaceModel(client: owner, host: host, journal: journal, answerReview: review)
+            do {
+                try await wrong.openFromGrid(id)
+                XCTFail("A different account, host, or Mission opened the editor")
+            } catch VaporClientError.invalidResponse {}
+            XCTAssertNil(wrong.current)
+        }
+        for changed in [MissionTestProtocol.Host.QuestionRead.expired, .otherHost, .otherQuestion, .otherProject, .changedBody] {
+            server.question(changed)
+            try await model.openFromGrid("welcome")
+            XCTAssertNil(model.linkedQuestion)
+            model.answer = "Do not send"
+            model.submitAnswer { true }
+            XCTAssertFalse(model.busy)
+            model.answer = ""
+        }
+        server.question(.unanswered)
+        try await model.openFromGrid("welcome")
+        XCTAssertEqual(model.linkedQuestion, question)
+        server.reset() // The Mission switched to a manual wake while its detail was open.
+        try await model.open("welcome")
+        XCTAssertNil(model.linkedQuestion)
+        server.question(.unanswered)
+        try await model.open("welcome")
+        XCTAssertEqual(model.linkedQuestion, question)
+        server.failReads(403)
+        await model.refreshWhileReading()
+        XCTAssertNil(model.linkedQuestion)
+        server.failReads(nil)
+        try await model.open("welcome")
+        XCTAssertEqual(model.linkedQuestion, question)
+        XCTAssertEqual(server.answerCount(), 0)
+        model.answer = "Lantern"
+        @MainActor final class Access { var allowed = true }
+        let access = Access()
+        model.submitAnswer { access.allowed }
+        access.allowed = false
+        try await finish(model)
+        XCTAssertEqual(server.answerCount(), 0)
+        XCTAssertEqual(model.answer, "Lantern")
+        server.question(.expired) // The answer succeeds, then the host stops responding.
+        model.submitAnswer { true }
+        try await finish(model)
+        XCTAssertEqual(server.answerCount(), 1)
+        XCTAssertTrue(model.answer.isEmpty)
+        XCTAssertEqual(model.linkedQuestion?.answer, "Lantern")
+        XCTAssertNil(model.alert)
+        server.failReads(403)
+        await model.refreshWhileReading()
+        XCTAssertNil(model.linkedQuestion)
+        XCTAssertEqual(server.answerCount(), 1)
+        XCTAssertEqual(server.passReadCount(), 0)
+        server.failReads(nil)
+        server.question(.unanswered)
+        let ordinary = MissionWorkspaceModel(client: client, host: "studio", journal: journal)
+        try await ordinary.open("welcome")
+        XCTAssertEqual(server.passReadCount(), 1)
     }
 
     func testAnsweredForumWakeOnOlderHostRecoversWithoutChangingTheMissionRevision() async throws {

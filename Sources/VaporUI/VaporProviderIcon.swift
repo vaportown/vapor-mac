@@ -446,11 +446,20 @@ public enum VaporProviderArtwork {
     }
 }
 
-private struct VaporProviderVectorShape: Shape {
-    let artwork: VaporSVGPathParser.ParsedArtwork
+struct VaporProviderVectorShape: Shape {
+    private let artwork: VaporSVGPathParser.ParsedArtwork
+    private let frame: CGRect
+    private let fitted: Path
+
+    init(artwork: VaporSVGPathParser.ParsedArtwork, size: CGFloat) {
+        self.artwork = artwork
+        frame = CGRect(x: 0, y: 0, width: size, height: size)
+        fitted = artwork.swiftUIPath(in: frame)
+    }
 
     func path(in rect: CGRect) -> Path {
-        artwork.swiftUIPath(in: rect)
+        // Hover hit tests reuse the fitted mark. SwiftUI can round a fractional frame to pixels.
+        rect == frame ? fitted : artwork.swiftUIPath(in: rect)
     }
 }
 
@@ -469,7 +478,7 @@ public struct VaporProviderIcon: View {
     public var body: some View {
         let resolvedTint = tint ?? VaporTheme.providerColor(provider)
         if let artwork = VaporProviderArtwork.parsedArtwork(for: provider) {
-            VaporProviderVectorShape(artwork: artwork)
+            VaporProviderVectorShape(artwork: artwork, size: size)
                 .fill(resolvedTint, style: FillStyle(eoFill: true, antialiased: true))
                 .frame(width: size, height: size)
         } else {

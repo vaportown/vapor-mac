@@ -26,14 +26,25 @@ struct SessionDetailView: View {
             VStack(alignment: .leading, spacing: 18) {
                 let selected = model.selection == task.hostIdentity && model.panelSelection == task.hostIdentity
                 let active = selected && store.allowConnections && store.isMainWindowOpen && store.sessionsCurrent
-                    && CompanionMacChoices(store.state).permitsMissionSession(task.hostId)
+                    && !store.selectionNeedsSessionList && CompanionMacChoices(store.state).permitsMissionSession(task.hostId)
                 VStack(alignment: .leading, spacing: 18) {
                     VaporSessionSlot(.sessionDetailAttentionCard, task: task, onAction: handleSlotAction) {
                         if let attention = task.attention, task.needsYou { attentionCard(attention) }
                     }
                     if !task.needsYou { statusBlock }
                 }
-                .sessionForumQuestion(task: task, client: active ? store.client : nil)
+                .sessionForumQuestion(task: task, client: active ? store.client : nil) { [connection = store.connectionGeneration] review in
+                    model.request(.answerMission(review, connection: connection), store: store)
+                }
+                SessionRequests(task: task, store: store)
+                if let mount = inputMount {
+                    SessionInputControl(editor: store.sessionInputs.editor(mount),
+                                        accepting: task.acceptsSessionInput,
+                                        visible: store.isMainWindowOpen,
+                                        state: task.state,
+                                        current: { store.isMainWindowOpen && inputMount == mount })
+                        .id(mount)
+                }
                 let local = store.canReadLocalChapters && store.isMainWindowOpen
                 let summary = local || !store.allowConnections ? store.summaries.summary(task) : nil
                 if let scope = SessionChapterRequest(task: task, features: store.daemonFeatures, local: local) {
@@ -92,6 +103,7 @@ struct SessionDetailView: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .sessionRequestUpdates(store, visible: store.isMainWindowOpen)
         .focusable()
         .focusEffectDisabled()
         .focused($hasFocus)
@@ -105,6 +117,12 @@ struct SessionDetailView: View {
         .id(task.hostIdentity)
     }
 
+    var inputMount: SessionApprovalMount? {
+        guard model.selection == task.hostIdentity, model.panelSelection == task.hostIdentity,
+              !model.sessionsCovered else { return nil }
+        return store.inputMount(task)
+    }
+
     var approvalMount: SessionApprovalMount? {
         guard model.selection == task.hostIdentity, model.panelSelection == task.hostIdentity else { return nil }
         return SessionApprovalMount.selected(task: task, features: store.daemonFeatures,
@@ -113,6 +131,11 @@ struct SessionDetailView: View {
     }
 
     // MARK: - Needs you
+
+    // A form identifies the session, but has no link to the terminal prompt.
+    var terminalDirection: String {
+        canOpen ? "Answer in Rex" : "This session runs in a terminal outside Rex. Answer it there."
+    }
 
     private func attentionCard(_ attention: TaskAttention) -> some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -153,14 +176,14 @@ struct SessionDetailView: View {
                         Task { await store.focusTask(task) }
                     } label: {
                         HStack(spacing: 6) {
-                            Text("Answer in Rex")
+                            Text(terminalDirection)
                             VaporKeycapGroup(VaporShortcut.openInRex, highlighted: true)
                         }
                     }
                     .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
                     .accessibilityIdentifier("vapor.main.detail.answer")
                 } else {
-                    Text("This session runs in a terminal outside Rex. Answer it there.")
+                    Text(terminalDirection)
                         .font(VaporFont.regular(11.5))
                         .foregroundStyle(VaporTheme.inkMuted)
                 }

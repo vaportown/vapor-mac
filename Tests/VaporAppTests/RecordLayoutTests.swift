@@ -22,6 +22,104 @@ final class RecordLayoutTests: XCTestCase {
         return nil
     }
 
+    // spec[verify ui.navigation.compact-detail] spec[verify field.forum.discussions]
+    func testForumBackLeavesOnlyTheVisibleReaderAndKeepsTheDraft() throws {
+        let data = #"""
+        {"tasks":[],"posts":[],"decisions":[],
+         "threads":[{"id":"t","project":"demo","title":"Build report","status":"open","created_by":"Agent","created_at_secs":1,"updated_at_secs":2}],
+         "questions":[{"id":"q","project":"demo","question":"Build again?","audience":"owner","author":"Agent","created_at_secs":1,"updated_at_secs":2}]}
+        """#
+        for compact in [true, false] {
+            let store = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, tasks: [])
+            store.forumSnapshot = try JSONDecoder().decode(ForumSnapshot.self, from: Data(data.utf8))
+            store.forumFilter = "build"
+            let controller = MainWindowController(store: store, managesActivationPolicy: false,
+                                                  canCheckForUpdates: { false }, onCheckForUpdates: {}, onQuit: {})
+            let model = controller.model
+            model.showForum()
+            let menus = controller.overlayCoordinator
+            let rect = CGRect(origin: .zero, size: compact ? MainWindowMetrics.compactPreviewSize : MainWindowMetrics.defaultSize)
+            let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+            let root = MainWindowView(store: store, model: model, overlayCoordinator: menus,
+                                      canCheckForUpdates: false, onCheckForUpdates: {}, onQuit: {})
+            let view = NSHostingView(rootView: root.environment(\.accessibilityEnabled, true))
+            view.sizingOptions = []
+            window.contentView = view
+            view.frame = rect
+            defer { window.contentView = nil }
+            let back = compact ? "vapor.compact.back" : "vapor.panel.back"
+            func escape() throws {
+                let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                    timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
+                    charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: MainWindowKeys.escapeKey))
+                XCTAssertNil(controller.handleKeyDown(event, in: window))
+            }
+            func item(_ id: String, label: String? = nil) throws -> AnyObject {
+                try SnapshotRenderer.element(in: view, id: id, text: label)
+            }
+            let thread = "vapor.forum.thread.t"
+            XCTAssertTrue(try item(thread).accessibilityPerformPress?() == true)
+            _ = try item(back, label: "Back to Forum")
+            XCTAssertNil(button(in: view, id: "vapor.forum.back"))
+            let target = ForumDrafts.Destination(.reply, project: "demo", id: "t")
+            store.forumDrafts[target].text = "Review **first**"
+            menus.open(id: "workspace-pages", anchorRect: .zero, items: [VaporMenuItem(id: "a", title: "Page") {}])
+            try escape()
+            XCTAssertFalse(menus.isMenuOpen)
+            XCTAssertEqual(store.selectedForumThreadId, "t")
+            // A missing record may return on refresh. Keep the reader chosen in the meantime.
+            let saved = store.forumSnapshot
+            store.forumSnapshot.threads = []
+            XCTAssertTrue(try SnapshotRenderer.element(in: view, text: "Answer").accessibilityPerformPress?() == true)
+            _ = try item(back, label: "Back to Forum")
+            XCTAssertNil(store.selectedForumThreadId)
+            store.forumSnapshot = saved
+            XCTAssertTrue(try item(back, label: "Back to Forum").accessibilityPerformPress?() == true)
+            XCTAssertEqual(model.pane, .forum)
+            XCTAssertNil(store.selectedForumThreadId)
+            XCTAssertEqual(store.forumDrafts[target].text, "Review **first**")
+            XCTAssertEqual(store.forumFilter, "build")
+            _ = try item(thread)
+            let field = try XCTUnwrap(SnapshotRenderer.visibleTextField(in: view, placeholder: "Search Forum"))
+            XCTAssertTrue(window.makeFirstResponder(field))
+            XCTAssertNotNil(field.currentEditor())
+            try escape()
+            XCTAssertNil(field.currentEditor())
+            XCTAssertEqual(model.pane, .forum)
+            XCTAssertEqual(store.forumFilter, "build")
+            XCTAssertTrue(try SnapshotRenderer.element(in: view, text: "Answer").accessibilityPerformPress?() == true)
+            _ = try item(back, label: "Back to Forum")
+            let answer = ForumDrafts.Destination(.answer(Data("Build again?".utf8)), project: "demo", id: "q")
+            store.forumDrafts[answer].text = "Yes, on Mac."
+            store.forumSnapshot.questions = []
+            XCTAssertTrue(try item(thread).accessibilityPerformPress?() == true)
+            _ = try item(back, label: "Back to Forum")
+            store.forumSnapshot = saved
+            _ = try item("vapor.forum.projectContext")
+            XCTAssertEqual(store.forumDrafts[target].text, "Review **first**")
+            try escape()
+            _ = try item(thread)
+            XCTAssertEqual(model.pane, .forum)
+            XCTAssertEqual(store.forumDrafts[answer].text, "Yes, on Mac.")
+            _ = try item(back, label: "Back to sessions")
+            try escape()
+            XCTAssertEqual(model.pane, .sessions)
+            XCTAssertFalse(window.isVisible)
+
+            // A workspace link waiting for its catalog must not act on the previous thread.
+            model.showForum()
+            store.selectedForumThreadId = "t"
+            _ = try item(back, label: "Back to Forum")
+            let url = try XCTUnwrap(URL(string: "vapor://workspace/page?id=notes&plugin_id=example%2Fnotes"))
+            let link = try XCTUnwrap(WorkspacePageLink(url))
+            model.request(.page(.init(link: link, mode: store.client.mode)), store: store)
+            try escape()
+            XCTAssertEqual(model.pane, .sessions)
+            XCTAssertEqual(store.selectedForumThreadId, "t")
+            XCTAssertEqual(store.forumDrafts[target].text, "Review **first**")
+        }
+    }
+
     func testHistoryPickerOwnsKeysWithAndWithoutSearchFocus() throws {
         let store = PoolStore(environment: [:], allowConnections: false)
         let controller = MainWindowController(store: store, managesActivationPolicy: false,

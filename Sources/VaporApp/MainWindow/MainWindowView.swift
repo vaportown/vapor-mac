@@ -144,7 +144,14 @@ struct MainWindowView: View {
                     VaporMissionWorkspace(client: store.client, hosts: store.missionHosts, host: store.state.selectedHostId,
                                           projects: store.state.projects, online: workspaceOnline, allowFieldReads: store.allowConnections,
                                           seed: model.missionSeed, prompt: store.isChoosingFiles || store.dictationHoldsRelaunch ? nil : store.currentDraft,
-                                          close: { model.request(.closeMissions, store: store) }) { task in
+                                          answerReview: model.missionAnswer,
+                                          answerAuthorized: { [visit = store.missionVisit, connection = store.connectionGeneration,
+                                                               target = model.missionAnswer?.id] in
+                    guard let host = model.missionAnswer?.host, target == model.missionAnswer?.id else { return false }
+                    return model.showsMissions && visit == store.missionVisit && connection == store.connectionGeneration
+                        && store.allowConnections && store.isMainWindowOpen && workspaceOnline && !store.selectionNeedsSessionList
+                        && CompanionMacChoices(store.state).permitsMissionSession(host)
+                }, close: { model.request(.closeMissions, store: store) }) { task in
                         Task { await store.focusTask(task) }
                     }.waiting(waitingView)
                         .padding(.top, model.titlebarHeight)
@@ -163,6 +170,7 @@ struct MainWindowView: View {
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .environment(\.vaporFieldWindowWidth, geo.size.width)
+            .onPreferenceChange(VaporForumBack.self) { model.forumBack = $0 }
             .onPreferenceChange(VaporFieldVisible.self) { fieldVisible = $0 }
             .onAppear { model.compactLayout = viewport == .compact }
             .onChange(of: viewport == .compact) { _, compact in model.compactLayout = compact }
@@ -196,7 +204,8 @@ struct MainWindowView: View {
             alignment: .topLeading
         )
         .background(VaporTheme.panelBg)
-        .vaporSessionSlots(tasks: store.state.filteredTasks, client: store.allowConnections ? store.client : nil, hostId: store.state.selectedHostId)
+        .vaporSessionSlots(tasks: store.state.filteredTasks, client: store.allowConnections ? store.client : nil,
+                           hostId: store.state.selectedHostId, visible: store.isMainWindowOpen)
         .environment(overlayCoordinator)
         .environment(\.vaporFieldQuoteAccess, fieldQuoteAccess)
         .environment(\.vaporQuoteRecovery, quoteRecovery)
@@ -302,7 +311,6 @@ struct MainWindowView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     if compact { compactModeBar } else { hintBar }
                 }
-                .environment(\.vaporProjectLabels, VaporAppCoreBridge.shared.labels(for: store.state.filteredTasks, width: Float(width - grid)))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .background(VaporTheme.panelBg)
                 .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
@@ -310,6 +318,9 @@ struct MainWindowView: View {
                 .accessibilityIdentifier("vapor.panel")
             }
         }
+        .environment(\.vaporProjectLabels, SessionGridView.projectLabels(
+            store.state, marks: store.marks.lookup, archived: model.showsArchive, window: width, grid: grid
+        ))
         .animation(reduceMotion ? nil : SessionListMotion.spring, value: panel)
     }
 
@@ -322,14 +333,14 @@ struct MainWindowView: View {
         }
     }
 
+    private var backTitle: String {
+        model.pane == .forum && model.forumBack != nil ? "Back to Forum" : "Back to sessions"
+    }
+
     // spec[impl ui.button.group-label]
-    private func backToSessions(compact: Bool) -> some View {
+    private func backButton(compact: Bool) -> some View {
         Button {
-            // Leave a separate workspace without dropping a pending launch.
-            // In compact detail, pop the selection back to its list.
-            let target: MainWindowModel.Navigation.Destination = model.pane == .sessions
-                ? .list(clearSelection: false) : .pane(.sessions)
-            model.request(target, store: store)
+            model.back(store: store)
         } label: {
             HStack(spacing: 4) {
                 VaporGlyphIcon(glyph: .chevronLeft, size: 12)
@@ -338,8 +349,8 @@ struct MainWindowView: View {
         }
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
         .fixedSize()
-        .help("Back to sessions")
-        .accessibilityLabel("Back to sessions")
+        .help(backTitle)
+        .accessibilityLabel(backTitle)
         .accessibilityIdentifier(compact ? "vapor.compact.back" : "vapor.panel.back")
     }
 
@@ -351,7 +362,7 @@ struct MainWindowView: View {
             Color.clear.frame(width: max(0, model.windowButtonsInset - 8))
 
             if needsWorkspaceBack {
-                backToSessions(compact: true)
+                backButton(compact: true)
             }
 
             switch model.pane {
@@ -476,7 +487,7 @@ struct MainWindowView: View {
     private var detailStrip: some View {
         HStack(spacing: 8) {
             if model.pane != .sessions && needsWorkspaceBack {
-                backToSessions(compact: false)
+                backButton(compact: false)
             }
             switch model.pane {
             case .mission:
@@ -593,6 +604,7 @@ struct MainWindowView: View {
                     AnyView(ForumPostSessionActions(post: post, store: store, menus: overlayCoordinator))
                 }
             )
+            .windowNavigation()
             .task(id: store.forumRefreshID) {
                 guard destination == store.currentForumConnection else { return }
                 if case .failed = store.forumReadState { return }
@@ -644,7 +656,7 @@ struct MainWindowView: View {
     /// The composer shows its own send shortcut.
     private var hints: [Hint] {
         let close: Hint = ([VaporShortcut.escape], "Close")
-        let back: Hint = ([VaporShortcut.escape], "Back to sessions")
+        let back: Hint = ([VaporShortcut.escape], backTitle)
         let newSession: Hint = ([VaporShortcut.newSession], "New session")
         switch model.pane {
         case .mission: return [close, newSession]

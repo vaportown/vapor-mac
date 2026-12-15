@@ -1,7 +1,10 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import AppKit
 import Foundation
+import SwiftUI
+import VaporUI
 import XCTest
 import VaporMacCore
 @testable import VaporApp
@@ -129,6 +132,55 @@ final class OpenInRexTests: XCTestCase {
     /// Lets the unstructured task that brings Rex forward run.
     private func settle() async {
         for _ in 0..<20 { await Task.yield() }
+    }
+
+    // spec[verify session.menu-bar.opens-app] spec[verify ui.row.context-actions]
+    func testMenuPermissionOffersItsOwnPaneBesideInspection() async throws {
+        let store = makeStore()
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.sessionsLoaded = true
+        let request = TaskAttention(kind: .permission, message: "Run the tests?", sinceSecs: 12)
+        func row(_ pane: String, hovered: Bool, width: CGFloat) -> NSView {
+            let task = TaskRecord(id: "await", prompt: "", title: "Check the release", provider: .codex,
+                                  cwd: "/fixture", project: "demo", rexSession: pane, state: .waiting,
+                                  headline: "", createdAtSecs: 1, updatedAtSecs: 12, attention: request)
+            store.state.tasks = [task]
+            let view = TaskRowView(task: task, store: store, showHostBadge: false,
+                                   overlayCoordinator: VaporOverlayCoordinator(), isHovering: hovered)
+            return NSHostingView(rootView: view.frame(width: width).environment(\.accessibilityEnabled, true))
+        }
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 396, height: 120),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.contentView = nil }
+        let outside = row("", hovered: false, width: 248)
+        window.contentView = outside
+        XCTAssertNotNil(try? SnapshotRenderer.element(in: outside, id: "vapor.task.await"))
+        XCTAssertNotNil(try? SnapshotRenderer.element(in: outside, id: "vapor.session.permission.terminal"), "Missing terminal direction")
+        for width: CGFloat in [248, 396] {
+            var resting: NSRect?
+            for hovered in [false, true] {
+                let view = row("session:await", hovered: hovered, width: width)
+                window.contentView = view
+                let inspect = try SnapshotRenderer.element(in: view, id: "vapor.task.await")
+                let open = try XCTUnwrap(try? SnapshotRenderer.element(in: view, id: "vapor.session.permission.rex",
+                                                                       text: "Open in Rex", enabled: true), "Missing Open in Rex")
+                let frame = try XCTUnwrap(open.accessibilityFrame?())
+                XCTAssertLessThanOrEqual(frame.maxY, try XCTUnwrap(inspect.accessibilityFrame?()).minY)
+                XCTAssertTrue(try XCTUnwrap(inspect.accessibilityLabel?()).contains(request.message))
+                if let resting { XCTAssertEqual(frame, resting) }
+                resting = frame
+                if hovered && width == 396 {
+                    XCTAssertTrue(rex.scripts.isEmpty)
+                    FocusProtocol.fixture.set("await", .init(body: found("await", shown: true)))
+                    let opened = expectation(description: "Focused the requested pane")
+                    rex.beforeActivation = { opened.fulfill() }
+                    XCTAssertTrue(open.accessibilityPerformPress?() == true)
+                    await fulfillment(of: [opened], timeout: 3)
+                    XCTAssertEqual(rex.scripts.count, 1)
+                    XCTAssertEqual(store.state.tasks.first?.attention, request)
+                }
+            }
+        }
     }
 
     func testRexComesForwardOnceTheDaemonHasShownTheSession() async {

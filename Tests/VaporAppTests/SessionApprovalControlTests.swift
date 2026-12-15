@@ -5,6 +5,7 @@ import AppKit
 import SwiftUI
 import XCTest
 import VaporMacCore
+import VaporUI
 @testable import VaporApp
 
 @MainActor
@@ -18,10 +19,11 @@ final class SessionApprovalControlTests: XCTestCase {
     private let subject = SessionApprovalSubject(hostID: "desk", taskID: "task-3", createdAtSecs: 17, sessionID: "wrapper-1")
     private var mount: SessionApprovalMount { .init(subject: subject, pid: 1024) }
 
-    private func session(host: String = "desk", id: String = "task-3", wrapper: String = "wrapper-1") -> TaskRecord {
+    private func session(host: String = "desk", id: String = "task-3", wrapper: String = "wrapper-1",
+                         state: TaskState = .idle, headline: String = "", attention: TaskAttention? = nil) -> TaskRecord {
         TaskRecord(id: id, prompt: "", title: "", provider: .codex, cwd: "/fixture",
                    project: "fixture", rexSession: "", sessionId: wrapper, pid: 1024,
-                   state: .idle, headline: "", createdAtSecs: 17, updatedAtSecs: 18, hostId: host)
+                   state: state, headline: headline, createdAtSecs: 17, updatedAtSecs: 18, hostId: host, attention: attention)
     }
 
     private func response(revision: Int, enabled: Bool, applied: Bool, session: String = "wrapper-1",
@@ -77,14 +79,14 @@ final class SessionApprovalControlTests: XCTestCase {
         .init(hostId: id, name: id, online: online, lastSeenSecs: 18, projectCount: 1, activeTasks: 1)
     }
 
-    private func approvalDetail() throws -> SessionDetailView {
+    private func approvalDetail(inputs: SessionInputs = SessionInputs()) throws -> SessionDetailView {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         addTeardownBlock { try FileManager.default.removeItem(at: root) }
         let store = PoolStore(session: URLSession(configuration: .ephemeral),
             environment: ["VAPOR_DAEMON_URL": "http://127.0.0.1:1", "VAPOR_MAC_LOG_PATH": root.appendingPathComponent("log").path,
                           "VAPOR_MAC_STATE_PATH": root.appendingPathComponent("state").path],
-            connectionModeOverride: .local(.defaultLocal), locateRex: { nil })
+            connectionModeOverride: .local(.defaultLocal), locateRex: { nil }, sessionInputs: inputs)
         let row = session()
         store.state.connection = .connected(hasInitialSnapshot: true)
         store.daemonFeatures = .init(version: "fixture", features: ["local-session-vapor-approve-v1"], host: "desk")
@@ -544,6 +546,229 @@ final class SessionApprovalControlTests: XCTestCase {
         }
     }
 
+    // The menu must offer an action on the row before any command runs.
+    func testMenuCanReachTheSelectedConversationWithoutOpeningTheWindow() async throws {
+        var calls: [String] = []
+        let inputs = SessionInputs { args, body, _ in
+            calls.append(args[2])
+            let data = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            if args[2] == "read" {
+                let token = String(repeating: "a", count: 32)
+                return try JSONSerialization.data(withJSONObject: [
+                    "idle": true, "prompt_revision": 7, "target": ["subject": data, "generation": token, "instance": token]
+                ])
+            }
+            XCTAssertEqual(args[2], "send")
+            XCTAssertEqual(data["text"] as? String, "Check this session")
+            let key = try XCTUnwrap(data["request_id"] as? String)
+            return try JSONSerialization.data(withJSONObject: ["request_id": key, "phase": "submitted"])
+        }
+        let detail = try approvalDetail(inputs: inputs), store = detail.store
+        store.state.tasks = [detail.task]
+        store.state.hosts = [host()]
+        store.sessionsLoaded = true
+        store.daemonFeatures = .init(version: "fixture", features: [
+            "local-session-vapor-approve-v1", "local-session-input-v1"
+        ], host: "desk")
+        let mount = try XCTUnwrap(detail.inputMount)
+        let row = TaskRowView(task: detail.task, store: store, showHostBadge: false, overlayCoordinator: VaporOverlayCoordinator())
+        let view = NSHostingView(rootView: row.environment(\.scenePhase, .active).environment(\.accessibilityEnabled, true))
+        view.sizingOptions = []
+        let frame = NSRect(x: 0, y: 0, width: 300, height: 150)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = view
+        defer { window.contentView = nil }
+        view.frame = frame
+        _ = try await element("vapor.task.task-3", in: view)
+        let expand = try await element("vapor.session.input.expand", in: view)
+        XCTAssertTrue(calls.isEmpty)
+        XCTAssertTrue(expand.accessibilityPerformPress?() == true)
+        _ = try await element("vapor.session.input.send", in: view)
+        let field = try XCTUnwrap(SnapshotRenderer.visibleTextField(in: view, placeholder: "Reply to this session"))
+        XCTAssertEqual(attribute("accessibilityPlaceholderValue", of: field) as? String, "Reply to this session")
+        XCTAssertTrue(window.makeFirstResponder(field))
+        let input = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        let editor = inputs.editor(mount)
+        input.insertText("Check ", replacementRange: input.selectedRange())
+        XCTAssertNil(editor.intent)
+        let invalid = try await element("vapor.session.input.send", in: view)
+        XCTAssertTrue(invalid.accessibilityPerformPress?() == true)
+        _ = try await element("vapor.session.input.correction", in: view, text: "Remove the space at the end.")
+        XCTAssertEqual(editor.draft, "Check ")
+        XCTAssertEqual(calls, ["read"])
+        input.insertText("this session", replacementRange: input.selectedRange())
+        XCTAssertEqual(editor.draft, "Check this session")
+        XCTAssertNil(store.lastDispatch)
+        XCTAssertTrue(store.dispatchPrompt.isEmpty)
+        XCTAssertEqual(calls, ["read"])
+        // A wide detail for this row sees the same draft. Do not mount unrelated
+        // policy and health readers in this isolated test.
+        let control = SessionInputControl(editor: editor, accepting: true, visible: true, state: .idle,
+                                          current: { detail.inputMount == mount })
+        let wide = NSHostingView(rootView: control.environment(\.accessibilityEnabled, true))
+        wide.sizingOptions = []
+        window.setContentSize(NSSize(width: 520, height: 180))
+        window.contentView = wide
+        wide.frame = NSRect(x: 0, y: 0, width: 520, height: 180)
+        let send = try await element("vapor.session.input.send", in: wide)
+        XCTAssertEqual(SnapshotRenderer.visibleTextField(in: wide, placeholder: "Reply to this session")?.stringValue, "Check this session")
+        XCTAssertTrue(send.accessibilityPerformPress?() == true)
+        _ = try await element("vapor.session.input.status", in: wide, text: "Submitted")
+        XCTAssertEqual(editor.items.first?.phase, .submitted)
+        XCTAssertEqual(calls.filter { $0 == "send" }.count, 1)
+        XCTAssertTrue(editor.draft.isEmpty)
+        XCTAssertNil(store.lastDispatch)
+    }
+
+    func testAnUnrelatedFormInTheSameSessionKeepsTheTerminalDirections() async throws {
+        let detail = try approvalDetail(), store = detail.store
+        let question = TaskAttention(kind: .question, message: "Which folder?", sinceSecs: 10)
+        let task = session(state: .waiting, attention: question)
+        let rex = TaskRecord(id: task.id, prompt: "", title: "", provider: .codex, cwd: "/fixture",
+                             project: "fixture", rexSession: "work", sessionId: task.sessionId, pid: task.pid,
+                             state: .waiting, headline: "", createdAtSecs: 17, updatedAtSecs: 18,
+                             hostId: "desk", attention: question)
+        store.state.tasks = [task]
+        store.state.hosts = [host()]
+        store.sessionsLoaded = true
+        store.daemonFeatures = .init(version: "fixture", features: ["local-notification-answer-v1"], host: "desk")
+        let access = PoolStore.localNotificationForms(host: "desk", receiptKey: { _ in "unused" }, run: { args, _ in
+            guard args == ["notification", "form", "list", "--stdin"] else { throw CocoaError(.fileReadUnknown) }
+            return Data(#"{"items":[{"id":"ntf_fixture1","title":"Choose a test suite","session_id":"task-3","updated":"2026-12-11T00:00:00.000Z"}],"needs_you":1}"#.utf8)
+        })
+        let watch = Task { await store.sessionRequests.watch(access) }
+        defer { watch.cancel() }
+        let clock = ContinuousClock(), end = clock.now + .seconds(3)
+        while store.sessionRequests.questions(task, access: access).isEmpty && clock.now < end { await Task.yield() }
+        XCTAssertEqual(store.sessionRequests.questions(task, access: access).map(\.title), ["Choose a test suite"])
+        XCTAssertTrue(store.sessionRequests.questions(session(id: "other"), access: access).isEmpty)
+        let outside = SessionDetailView(task: task, store: store, model: detail.model)
+        XCTAssertTrue(outside.terminalDirection.contains("Answer it there"))
+        store.state.tasks = [rex]
+        let inside = SessionDetailView(task: rex, store: store, model: detail.model)
+        XCTAssertEqual(inside.terminalDirection, "Answer in Rex")
+        store.state.hosts = [host(online: false)]
+        XCTAssertNil(store.confirmedApprovalHost)
+        XCTAssertEqual(inside.terminalDirection, "Answer in Rex")
+    }
+
+    func testMenuQueuesBehindLiveWorkAndCanCancelAtAQuestion() async throws {
+        var sent: [String] = []
+        var cancelled: [String] = []
+        let inputs = SessionInputs { args, body, _ in
+            let data = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            if args[2] == "read" {
+                let token = String(repeating: "a", count: 32)
+                return try JSONSerialization.data(withJSONObject: [
+                    "idle": false, "prompt_revision": 8, "target": ["subject": data, "generation": token, "instance": token]
+                ])
+            }
+            let key = try XCTUnwrap(data["request_id"] as? String)
+            switch args[2] {
+            case "send":
+                XCTAssertEqual(data["timing"] as? String, "queue")
+                sent.append(key)
+            case "cancel": cancelled.append(key)
+            case "status": break
+            default: XCTFail("Unexpected command")
+            }
+            return try JSONSerialization.data(withJSONObject: ["request_id": key, "phase": cancelled.isEmpty ? "queued" : "cancelled"])
+        }
+        let detail = try approvalDetail(inputs: inputs), store = detail.store
+        let working = session(state: .working, headline: "Reading files")
+        store.state.tasks = [working]
+        store.state.hosts = [host()]
+        store.sessionsLoaded = true
+        store.daemonFeatures = .init(version: "fixture", features: [
+            "local-session-vapor-approve-v1", "local-session-input-v1"
+        ], host: "desk")
+        let mount = try XCTUnwrap(store.inputMount(working))
+        let editor = inputs.editor(mount)
+        editor.draft = "Try a smaller example"
+        let frame = NSRect(x: 0, y: 0, width: 300, height: 245)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.contentView = nil }
+        func show(_ task: TaskRecord) -> NSView {
+            let row = TaskRowView(task: task, store: store, showHostBadge: false, overlayCoordinator: VaporOverlayCoordinator())
+            let view = NSHostingView(rootView: row.environment(\.scenePhase, .active).environment(\.accessibilityEnabled, true))
+            view.sizingOptions = []
+            window.contentView = view
+            view.frame = frame
+            return view
+        }
+        let view = show(working)
+        let row = try await element("vapor.task.task-3", in: view)
+        XCTAssertTrue(try XCTUnwrap(row.accessibilityLabel?()).contains("Reading files"))
+        let expand = try await element("vapor.session.input.expand", in: view)
+        XCTAssertTrue(expand.accessibilityPerformPress?() == true)
+        let button = try await element("vapor.session.input.send", in: view)
+        let queueField = try XCTUnwrap(SnapshotRenderer.visibleTextField(in: view, placeholder: "Queue for the next turn"))
+        XCTAssertEqual(attribute("accessibilityPlaceholderValue", of: queueField) as? String, "Queue for the next turn")
+        XCTAssertEqual(button.accessibilityLabel?(), "Queue")
+        XCTAssertTrue(button.accessibilityPerformPress?() == true)
+        _ = try await element("vapor.session.input.cancel", in: view)
+        XCTAssertEqual(sent.count, 1)
+        let waiting = session(state: .waiting, attention: .init(kind: .question, message: "Which example?", sinceSecs: 10))
+        store.state.tasks = [waiting]
+        inputs.expanded = nil
+        let question = show(waiting)
+        let replies = try await element("vapor.session.input.expand", in: question)
+        XCTAssertTrue(replies.accessibilityPerformPress?() == true)
+        let cancel = try await element("vapor.session.input.cancel", in: question)
+        let waitingRow = try await element("vapor.task.task-3", in: question)
+        let description = try XCTUnwrap(waitingRow.accessibilityLabel?())
+        XCTAssertTrue(description.contains("Which example?"))
+        XCTAssertFalse(description.contains("Standard"), "Use the space for the question")
+        XCTAssertNil(SnapshotRenderer.visibleTextField(in: question, placeholder: "Queue for the next turn"))
+        XCTAssertTrue(cancel.accessibilityPerformPress?() == true)
+        _ = try await element("vapor.session.input.status", in: question, text: "Cancelled")
+        XCTAssertEqual(editor.items.first?.phase, .cancelled)
+        XCTAssertEqual(cancelled, sent)
+        XCTAssertNil(store.lastDispatch)
+    }
+
+    // spec[verify naming.compat.features]
+    func testSessionInputRechecksTheHostRowAndCapabilityAcrossVisits() throws {
+        let detail = try approvalDetail(), store = detail.store
+        store.state.tasks = [detail.task]
+        store.state.hosts = [host()]
+        store.sessionsLoaded = true
+        let supported = DaemonFeatures(version: nil, features: [
+            "local-session-vapor-approve-v1", "local-session-input-v1"
+        ], host: "desk")
+        let older = store.daemonFeatures
+        XCTAssertNil(detail.inputMount)
+        store.daemonFeatures = supported
+        let first = try XCTUnwrap(detail.inputMount)
+        let draft = store.sessionInputs.editor(first)
+        draft.draft = "Keep this text"
+        detail.model.select("another")
+        XCTAssertNil(detail.inputMount)
+        detail.model.select(detail.task.hostIdentity)
+        XCTAssertTrue(store.sessionInputs.editor(try XCTUnwrap(detail.inputMount)) === draft)
+        store.daemonFeatures = older
+        XCTAssertNil(detail.inputMount)
+        store.daemonFeatures = supported
+        XCTAssertNotEqual(detail.inputMount, first)
+        let second = try XCTUnwrap(detail.inputMount)
+        store.connectionModeOverride = .local(try XCTUnwrap(DaemonEndpoint.parse("http://127.0.0.1:29992")))
+        XCTAssertNil(detail.inputMount)
+        store.connectionModeOverride = .local(.defaultLocal)
+        XCTAssertNotEqual(detail.inputMount, second)
+        store.state.hosts = [host(), host()]
+        XCTAssertNil(detail.inputMount)
+        store.state.hosts = [host()]
+        store.state.tasks = [detail.task, detail.task]
+        XCTAssertNil(detail.inputMount)
+        let other = session(wrapper: "another")
+        store.state.tasks = [other]
+        XCTAssertNil(detail.inputMount)
+        XCTAssertTrue(store.sessionInputs.editor(try XCTUnwrap(store.inputMount(other))).draft.isEmpty)
+        XCTAssertFalse(session(state: .waiting).acceptsSessionInput)
+        let permission = TaskAttention(kind: .permission, message: "Review", sinceSecs: 10)
+        XCTAssertFalse(session(state: .working, attention: permission).acceptsSessionInput)
+    }
+
     private func mounted(_ model: SessionApprovalModel, decisions: [ApprovalRecord] = [],
                          size: NSSize = NSSize(width: 320, height: 140)) -> (NSWindow, NSView) {
         let control = SessionApprovalControl(mount: mount, decisions: decisions, current: { true }, model: model)
@@ -563,9 +788,12 @@ final class SessionApprovalControlTests: XCTestCase {
         return object?.perform(getter)?.takeUnretainedValue()
     }
 
-    private func element(_ id: String, in host: NSView) async throws -> AnyObject {
+    private func element(_ id: String, in host: NSView, text: String? = nil) async throws -> AnyObject {
         func find(_ element: AnyObject) -> AnyObject? {
-            if element.accessibilityIdentifier?() == id { return element }
+            if element.accessibilityIdentifier?() == id {
+                if text == nil || text == attribute("accessibilityValue", of: element) as? String
+                    || text == element.accessibilityLabel?() { return element }
+            }
             let children = attribute("accessibilityChildrenInNavigationOrder", of: element) as? NSArray
                 ?? attribute("accessibilityChildren", of: element) as? NSArray
             for child in children ?? [] {
