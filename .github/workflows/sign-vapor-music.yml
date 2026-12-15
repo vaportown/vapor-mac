@@ -1,0 +1,104 @@
+name: Sign Vapor Music
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sign-vapor-music
+  cancel-in-progress: false
+
+# A release requires a reviewed pin change here. Never accept a ref, archive,
+# command, or bundle identifier as dispatch input.
+env:
+  MUSIC_SOURCE: "0000000000000000000000000000000000000000"
+  MUSIC_VERSION: "0.1.0"
+
+jobs:
+  build:
+    if: github.repository == 'vaportown/vapor-mac' && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: macos-26 # cost-lint: native-surface
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          repository: vaportown/vapor-music
+          ref: ${{ env.MUSIC_SOURCE }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the approved commit, tag, and version
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$MUSIC_SOURCE"
+          git merge-base --is-ancestor "$MUSIC_SOURCE" origin/main
+          test "$(git rev-parse "refs/tags/desktop-v$MUSIC_VERSION^{commit}")" = "$MUSIC_SOURCE"
+          test "$(plutil -extract version raw desktop/package.json)" = "$MUSIC_VERSION"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24"
+      - name: Build and test without signing credentials
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          npm run studio:build
+          npm ci --prefix desktop --ignore-scripts
+          npm test --prefix desktop
+          npm run package --prefix desktop
+          COPYFILE_DISABLE=1 tar -czf "$RUNNER_TEMP/music.tar.gz" -C 'desktop/out/Vapor Music-darwin-arm64' 'Vapor Music.app'
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: candidate
+          path: ${{ runner.temp }}/music.tar.gz
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  sign:
+    needs: build
+    if: github.repository == 'vaportown/vapor-mac' && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: macos-26 # cost-lint: native-surface
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Reject stale dispatches and moved tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/vaportown/vapor-mac/commits/main --jq .sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/vaportown/vapor-music/commits/refs/tags/desktop-v$MUSIC_VERSION" --jq .sha)" = "$MUSIC_SOURCE"
+          test "$(gh api "repos/vaportown/vapor-music/compare/$MUSIC_SOURCE...main" --jq .merge_base_commit.sha)" = "$MUSIC_SOURCE"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: candidate
+          path: ${{ runner.temp }}/candidate
+      - name: Inspect the bundle without launching it
+        run: |
+          python3 -I scripts/test-sign-vapor-music.py
+          python3 -I scripts/sign-vapor-music.py prepare
+      - name: Sign and notarize on an isolated runner
+        env:
+          APPLE_DEVELOPER_ID_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 }}
+          APPLE_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: python3 -I scripts/sign-vapor-music.py sign
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: Vapor-Music-darwin-arm64-signed
+          path: |
+            dist/Vapor-Music-darwin-arm64.dmg
+            dist/Vapor-Music-darwin-arm64.zip
+            dist/source.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
