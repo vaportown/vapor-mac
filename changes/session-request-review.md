@@ -1,1 +1,0 @@
-- Review a one-time request from a session on your Mac. Check the command and recipient before sending your answer.

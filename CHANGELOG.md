@@ -2,6 +2,18 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.49
+
+- Vapor leaves paste shortcuts free by default. Open the panel from the menu bar, or choose Option-Space or a custom shortcut in **Settings → General → Shortcut**. Updates keep your choice.
+- If a session can’t accept a reply, choose **Check session** to try again without losing your draft. With no draft or pending reply, choose **Open in Rex** to continue in the terminal.
+- Review a one-time request from a session on your Mac. Check the command and recipient before sending your answer.
+- Read formatted Markdown in Mission results, session questions, and saved Forum decisions. Permission requests show the exact action.
+- On iPhone, find the Mission question above the original prompt. The session scrolls back to the top when a new question arrives.
+- As agents work, the session grid updates only the rows that change.
+- Antigravity lists Gemini usage first and labels the third-party Claude allowance **3P Claude**.
+- See how long a login is paused. To use it sooner, choose **Resume routing** under **Manage**.
+- Vapor marks unverified Claude sign-ins and keeps showing a verified Codex email until the profile’s login file changes.
+
 ## 0.14.48
 
 - Choose **Use any Claude login** under **Manage** to open your draft with its attachments. Vapor picks an eligible Claude login when you send. Codex and Antigravity offer the same choice.
