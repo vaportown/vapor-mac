@@ -127,8 +127,36 @@ public struct ApprovalJudge: Codable, Equatable, Hashable, Sendable {
     }
 }
 
+/// What the client or host observed when the request closed without a confirmed answer.
+/// spec[impl timeline.approval.shown]
+public enum ApprovalWithdrawal: String, Codable, Sendable {
+    case clientMovedOn = "client_moved_on"
+    case differentRequest = "different_request"
+    case menuDisappeared = "menu_disappeared"
+    case otherDialog = "other_dialog"
+    case clientExited = "client_exited"
+    case clientSwitched = "client_switched"
+    case interrupted
+    case sessionEnded = "session_ended"
+    case unmeasured
+
+    public init(from decoder: any Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        self = (try? value.decode(String.self)).flatMap(Self.init(rawValue:)) ?? .unmeasured
+    }
+
+    /// A wrapper can report its final screen after the host has seen the session end.
+    fileprivate var rank: Int {
+        switch self {
+        case .unmeasured: return 0
+        case .sessionEnded: return 1
+        default: return 2
+        }
+    }
+}
+
 /// One approval request from a wrapped client (`approval_updated` on `/v1/events`). The
-/// daemon sends the whole record each time it changes; the newest copy wins.
+/// daemon sends the whole record each time it changes.
 public struct ApprovalRecord: Codable, Equatable, Hashable, Sendable {
     public let approvalId: String
     /// The wrapper's session id, the same value as `TaskRecord.sessionId`.
@@ -142,8 +170,14 @@ public struct ApprovalRecord: Codable, Equatable, Hashable, Sendable {
     public let state: ApprovalState
     public let judge: ApprovalJudge?
     public let rationale: String?
+    public let withdrawnOn: ApprovalWithdrawal?
     public let requestedAtSecs: UInt64
     public let decidedAtSecs: UInt64?
+
+    /// Prefer a confirmed answer, then an observed withdrawal, then an inferred one.
+    fileprivate var precedence: (Int, Int) {
+        (state.rank, state == .withdrawn ? (withdrawnOn?.rank ?? 0) : 0)
+    }
 
     enum CodingKeys: String, CodingKey {
         case approvalId = "approval_id"
@@ -153,6 +187,7 @@ public struct ApprovalRecord: Codable, Equatable, Hashable, Sendable {
         case kind, summary
         case clientReason = "client_reason"
         case cwd, state, judge, rationale
+        case withdrawnOn = "withdrawn_on"
         case requestedAtSecs = "requested_at_secs"
         case decidedAtSecs = "decided_at_secs"
     }
@@ -169,6 +204,7 @@ public struct ApprovalRecord: Codable, Equatable, Hashable, Sendable {
         state: ApprovalState,
         judge: ApprovalJudge? = nil,
         rationale: String? = nil,
+        withdrawnOn: ApprovalWithdrawal? = nil,
         requestedAtSecs: UInt64,
         decidedAtSecs: UInt64? = nil
     ) {
@@ -183,6 +219,7 @@ public struct ApprovalRecord: Codable, Equatable, Hashable, Sendable {
         self.state = state
         self.judge = judge
         self.rationale = rationale
+        self.withdrawnOn = withdrawnOn
         self.requestedAtSecs = requestedAtSecs
         self.decidedAtSecs = decidedAtSecs
     }
@@ -200,6 +237,7 @@ public struct ApprovalRecord: Codable, Equatable, Hashable, Sendable {
         try container.encode(state, forKey: .state)
         try container.encodeIfPresent(judge, forKey: .judge)
         try container.encodeIfPresent(rationale, forKey: .rationale)
+        try container.encodeIfPresent(withdrawnOn, forKey: .withdrawnOn)
         try container.encode(requestedAtSecs, forKey: .requestedAtSecs)
         try container.encodeIfPresent(decidedAtSecs, forKey: .decidedAtSecs)
     }
@@ -343,8 +381,8 @@ public struct SessionActivityLog: Equatable, Sendable {
         var rows = approvals[key] ?? [:]
         if let existing = rows[record.approvalId] {
             if existing.state == .approved || existing.state == .answered { return }
-            if record.state.rank < existing.state.rank { return }
-            if record.state.rank == existing.state.rank,
+            if record.precedence < existing.precedence { return }
+            if record.precedence == existing.precedence,
                let old = existing.decidedAtSecs, let new = record.decidedAtSecs, new < old { return }
         }
         rows[record.approvalId] = record
@@ -495,6 +533,23 @@ public enum ApprovalPresentation {
         case .answered: return "You answered"
         case .withdrawn: return "No answer confirmed"
         case .other(let raw): return raw.capitalized
+        }
+    }
+
+    /// A review explains the handoff. Only an observed event can explain how it ended.
+    /// spec[impl timeline.approval.shown]
+    public static func closingEvent(_ record: ApprovalRecord) -> String? {
+        guard record.state == .withdrawn, let event = record.withdrawnOn else { return nil }
+        switch event {
+        case .clientMovedOn: return "The client moved on"
+        case .differentRequest: return "Another request replaced this one"
+        case .menuDisappeared: return "The menu disappeared"
+        case .otherDialog: return "Another dialog replaced the request"
+        case .clientExited: return "The client exited"
+        case .clientSwitched: return "The session switched clients"
+        case .interrupted: return "The session ended without a complete final screen"
+        case .sessionEnded: return "The session ended"
+        case .unmeasured: return nil
         }
     }
 

@@ -1,0 +1,1 @@
+- Activity and Recent decisions show what closed a request before Vapor could confirm an answer, such as a client exit or another dialog. You can also see why the reviewer asked you to decide.
