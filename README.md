@@ -188,7 +188,7 @@ A `key_value_card` holds one to eight label/value rows. A `stack` has `"axis":"v
 ## Share an app with a friend
 
 <!-- claim[apps.local] -->
-On Mac, open **Settings** → **Tools** → **Open Apps on this Mac**. On iPhone or iPad, you can also tap **Open Apps** before signing in. Choose **New app**, give it a name, and choose **Add item**. Try a reading list with one book. Open **Edit app** to show books as cards or group them by tag.
+On Mac, open **Settings** → **Tools** → **Open Apps on this Mac**. On iPhone or iPad, open **Settings** → **Apps on this device**. Before signing in, tap **Open Apps**. Choose **New app**, give it a name, and choose **Add item**. Try a reading list with one book. Open **Edit app** to show books as cards or group them by tag.
 
 <!-- claim[apps.exchange] -->
 Choose **Share** to review the design. **Share app** creates a signed file you can send to a friend. They choose **Open app**, review the file, and choose **Add app**. Their list starts empty. Books and favorites stay on each device.

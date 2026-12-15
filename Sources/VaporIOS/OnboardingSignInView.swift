@@ -35,7 +35,7 @@ struct OnboardingSignInView: View {
                         .font(VaporFont.bold(28))
                         .foregroundStyle(VaporTheme.ink)
 
-                    Text("Use Apps on this device, or sign in to follow sessions and get quota alerts.")
+                    Text("Sign in to follow sessions and get quota alerts.")
                         .font(IOSType.body)
                         .foregroundStyle(VaporTheme.inkMuted)
                         .multilineTextAlignment(.center)
@@ -43,10 +43,6 @@ struct OnboardingSignInView: View {
                 }
 
                 if !store.isSigningIn {
-                    Button("Open Apps", action: openApps)
-                        .buttonStyle(IOSButtonStyle(variant: .secondary, fill: true))
-                        .padding(.horizontal, 24)
-                        .accessibilityIdentifier("ios.onboarding.apps")
                     Text("For sessions, install Vapor on your Mac or Linux computer first.")
                         .font(IOSType.body)
                         .foregroundStyle(VaporTheme.ink)
@@ -123,6 +119,12 @@ struct OnboardingSignInView: View {
                             .foregroundStyle(VaporTheme.inkMuted)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 24)
+                        if !store.isSigningIn {
+                            Button("Open Apps", action: openApps)
+                                .buttonStyle(.ios(.ghost))
+                                .accessibilityHint("Open apps saved on this device.")
+                                .accessibilityIdentifier("ios.onboarding.apps")
+                        }
                         IOSAccountPortalLink(store: store, inSettings: false)
                     }
                 }

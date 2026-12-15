@@ -160,15 +160,21 @@ final class MarkdownReading: ObservableObject {
         return true
     }
 
-    // Bound the bytes before calling the SDK, even for a single huge
-    // grapheme. Keep punctuation and make invisible controls visible.
-    // spec[impl markdown.text.invisible-shown]
-    static func literalPreview(_ text: String, limit: Int) -> String {
+    nonisolated static func prefix(_ text: String, limit: Int) -> String {
+        if text.utf8.count <= limit { return text }
         var prefix = ""
         for scalar in text.unicodeScalars {
             guard prefix.utf8.count + scalar.utf8.count <= limit else { break }
             prefix.unicodeScalars.append(scalar)
         }
+        return prefix
+    }
+
+    // Bound the bytes before calling the SDK, even for a single huge
+    // grapheme. Keep punctuation and make invisible controls visible.
+    // spec[impl markdown.text.invisible-shown]
+    nonisolated static func literalPreview(_ text: String, limit: Int) -> String {
+        var prefix = prefix(text, limit: limit)
         var visible = markdownSource(source: prefix)
         // A control can expand to a dozen bytes. Shorten the input so the
         // visible excerpt ends with a complete mark.
@@ -263,6 +269,97 @@ final class MarkdownReading: ObservableObject {
             cost = next
         }
         return entries
+    }
+}
+
+/// A row keeps its own last result. The shared worker serializes short SDK
+/// reads and holds no messages between calls.
+actor MarkdownPreview {
+    static let shared = MarkdownPreview()
+
+    struct Input: Equatable, Sendable {
+        let source: MarkdownSource
+        let truncated: Bool
+
+        init(_ text: String) {
+            let prefix = MarkdownReading.prefix(text, limit: 1_024)
+            source = MarkdownSource(text: prefix)
+            truncated = prefix.utf8.count < text.utf8.count
+        }
+
+        var fallback: String {
+            let visible = MarkdownReading.literalPreview(source.text, limit: 512)
+            return visible.replacingOccurrences(of: "\n", with: " ")
+                + (truncated || source.text.utf8.count > 512 ? "…" : "")
+        }
+    }
+
+    struct Row: Sendable {
+        let input: Input
+        let value: AttributedString
+
+        func cached(for input: Input) -> AttributedString? {
+            self.input == input ? value : nil
+        }
+    }
+
+    // spec[impl markdown.rich.shared] spec[impl markdown.remote.no-fetch]
+    func render(_ input: Input) -> Row? {
+        guard !Task.isCancelled else { return nil }
+        var value = AttributedString()
+        var bytes = 0
+        var parts = 0
+        var clipped = false
+        func append(_ text: String, _ style: InlinePresentationIntent = []) {
+            guard !text.isEmpty, !clipped else { return }
+            bytes += text.utf8.count
+            parts += 1
+            guard bytes <= 1_536, parts <= 32 else { clipped = true; return }
+            var part = AttributedString(text.replacingOccurrences(of: "\n", with: " "))
+            if !style.isEmpty { part.inlinePresentationIntent = style }
+            value.append(part)
+        }
+        for block in markdownDocument(source: input.source.text) {
+            if clipped { break }
+            if block.kind == .rule { continue }
+            if parts > 0 { append(block.marker.isEmpty ? " · " : " ") }
+            if !block.marker.isEmpty { append(block.marker + " ") }
+            let bold = block.kind == .heading || block.kind == .tableHeader
+            let groups = block.cells.isEmpty ? [block.runs] : block.cells.map(\.runs)
+            for (index, runs) in groups.enumerated() {
+                if index > 0 { append(" · ") }
+                for run in runs {
+                    var style: InlinePresentationIntent = []
+                    if run.strong || bold { style.insert(.stronglyEmphasized) }
+                    if run.emphasis { style.insert(.emphasized) }
+                    if run.strike { style.insert(.strikethrough) }
+                    if run.code || run.destination { style.insert(.code) }
+                    append(run.text, style)
+                }
+            }
+        }
+        if value.characters.isEmpty { value = AttributedString(input.fallback) }
+        else if clipped || input.truncated { value.append(AttributedString("…")) }
+        return Row(input: input, value: value)
+    }
+}
+
+/// A noninteractive excerpt of saved prose. The enclosing row supplies
+/// its font and line limit. Keep the authored text for editing and copying.
+public struct VaporMarkdownPreview: View {
+    private let input: MarkdownPreview.Input
+    @State private var row: MarkdownPreview.Row?
+
+    public init(_ source: String) { input = MarkdownPreview.Input(source) }
+
+    public var body: some View {
+        let cached = row?.cached(for: input)
+        Text(cached ?? AttributedString(input.fallback))
+            .task(id: input) {
+                guard cached == nil, let ready = await MarkdownPreview.shared.render(input),
+                      !Task.isCancelled else { return }
+                row = ready
+            }
     }
 }
 

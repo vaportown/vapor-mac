@@ -166,6 +166,29 @@ final class ForumSessionTests: XCTestCase {
                                                       project: "demo", cwd: ForumFixture.project.path)])
         XCTAssertEqual(store.dispatchPrompt, "Unrelated composer draft")
         XCTAssertEqual(store.notice?.tone, .success)
+
+        func task(host: String = ForumFixture.host, created: UInt64 = 2, project: String = "demo") -> TaskRecord {
+            TaskRecord(id: "fixture-session", prompt: "Another prompt", title: "Work", provider: .codex,
+                       cwd: ForumFixture.project.path, project: project, rexSession: "demo", state: .working,
+                       headline: "", createdAtSecs: created, updatedAtSecs: 7, hostId: host)
+        }
+        XCTAssertEqual(store.forumSource(for: task()), post)
+        XCTAssertNil(store.forumSource(for: task(host: ForumFixture.host.decomposedStringWithCanonicalMapping)))
+        XCTAssertNil(store.forumSource(for: task(created: 3)))
+        XCTAssertNil(store.forumSource(for: task(project: "different")))
+        store.forumSnapshot.posts.append(post)
+        XCTAssertNil(store.forumSource(for: task()))
+        store.forumSnapshot.posts.removeLast()
+        let original = store.forumSnapshot
+        let bytes = try JSONEncoder().encode(original)
+        let changed = String(decoding: bytes, as: UTF8.self).replacingOccurrences(of: "demo", with: "different")
+        store.forumSnapshot = try JSONDecoder().decode(ForumSnapshot.self, from: Data(changed.utf8))
+        XCTAssertEqual(store.forumSnapshot.posts.first?.project, "different")
+        XCTAssertNil(store.forumSource(for: task(project: "different")))
+        store.forumSnapshot = original
+        store.state.selectedHostId = "other"
+        XCTAssertNil(store.forumSource(for: task()))
+        XCTAssertTrue(store.forumStarts.isEmpty)
     }
 
     // spec[verify forum.human.starts-session] spec[verify ui.action.confirm-spend]
@@ -183,6 +206,7 @@ final class ForumSessionTests: XCTestCase {
             let (sent, reads) = ForumFixture.daemon.evidence()
             XCTAssertEqual(reads, 1, "\(reply)")
             XCTAssertEqual(sent.count, reply == .aliasReader || reply == .aliasFolder ? 0 : 1, "\(reply)")
+            XCTAssertTrue(store.forumStarts.isEmpty)
             XCTAssertEqual(store.notice?.tone, .warning, "\(reply)")
             if !sent.isEmpty { XCTAssertTrue(store.notice?.message.contains("Check Sessions") == true, "\(reply)") }
         }

@@ -548,6 +548,42 @@ extension RexSetupTests {
         return window
     }
 
+    // spec[verify ui.button.group-label] spec[verify field.forum.discussions]
+    @MainActor
+    func testWorkspaceBackReturnsToFilteredSessionsWithoutAConnection() throws {
+        for width in [MainWindowMetrics.minimumSize.width, 920] {
+            for pane in [MainPane.forum, .settings, .pool] {
+                let store = SnapshotRenderer.makeStore(nowSecs: 1_000, page: .pool, tasks: [])
+                var displayed: MainWindowModel?
+                let content = SnapshotRenderer.makeMainWindow(store: store) { model, _ in
+                    model.filter = "migration"
+                    model.request(.pane(pane), store: store)
+                    displayed = model
+                }
+                let model = try XCTUnwrap(displayed)
+                let window = mount(content, width: width)
+                defer { withExtendedLifetime(window) {} }
+                let view = try XCTUnwrap(window.contentView)
+                XCTAssertEqual(model.pane, pane)
+                XCTAssertFalse(containsText(view, "@vapor/forum"))
+                guard let back = findElement(view, matching: { $0.accessibilityLabel?() == "Back to sessions" }) else {
+                    XCTFail("No return from \(pane) at \(width) points")
+                    continue
+                }
+                let frame = try XCTUnwrap(back.accessibilityFrame?())
+                XCTAssertGreaterThan(frame.width, 40)
+                if width == MainWindowMetrics.minimumSize.width {
+                    let left = window.convertFromScreen(frame).minX
+                    XCTAssertEqual(left, model.windowButtonsInset, accuracy: 1, "Keep Back next to the window controls")
+                }
+                XCTAssertTrue(back.accessibilityPerformPress?() == true)
+                XCTAssertEqual(model.pane, .sessions)
+                XCTAssertEqual(model.filter, "migration")
+                XCTAssertFalse(model.compactShowsDetail)
+            }
+        }
+    }
+
     // spec[verify ui.button.group-label]
     @MainActor
     func testCompactHeaderFollowsTheDisplayedMacWhileTheArrowSelectionMoves() throws {
@@ -579,7 +615,8 @@ extension RexSetupTests {
         XCTAssertLessThanOrEqual(backWidth, 72)
         XCTAssertTrue(containsText(narrow, store.display(displayed).title))
         XCTAssertFalse(containsText(narrow, store.display(next).title))
-        XCTAssertNotNil(element(narrow, "vapor.compact.rex"))
+        let compactRex = try XCTUnwrap(element(narrow, "vapor.compact.rex"))
+        XCTAssertEqual(compactRex.accessibilityHelp?(), "Open in Rex")
         XCTAssertFalse(containsText(narrow, "Project release"), "The chip must yield to the title")
 
         let changed = SnapshotRenderer.makeMainWindow(store: store) { model, _ in
@@ -590,6 +627,17 @@ extension RexSetupTests {
         let wide = try XCTUnwrap(wideWindow.contentView)
         XCTAssertTrue(containsText(wide, "Project site"))
         XCTAssertNil(element(wide, "vapor.compact.rex"))
+
+        // spec[verify session.panel.terminal-button]
+        let panel = SessionHeaderView(task: displayed, store: store, model: MainWindowModel(defaults: nil),
+                                      overlayCoordinator: VaporOverlayCoordinator())
+        let panelWindow = mount(panel, width: 390)
+        defer { withExtendedLifetime(panelWindow) {} }
+        let header = try XCTUnwrap(panelWindow.contentView)
+        let rex = try XCTUnwrap(element(header, "vapor.panel.rex"))
+        XCTAssertEqual(rex.accessibilityHelp?(), "Open in Rex")
+        XCTAssertGreaterThan(try XCTUnwrap(rex.accessibilityFrame?()).width, 32)
+        XCTAssertGreaterThan(try XCTUnwrap(element(header, "vapor.main.detail.title")?.accessibilityFrame?()).width, 70)
     }
 
     @MainActor

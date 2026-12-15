@@ -1,6 +1,13 @@
 {
   "version": 1,
   "cases": {
+    "apps.ios-settings": {
+      "path": "Sources/VaporIOS/IOSSettingsView.swift",
+      "before": "IOSActionRow(title: \"Apps on this device\", chevron: true) { store.navigate(.tab(.apps)) }",
+      "after": "IOSActionRow(title: \"Apps on this device\", chevron: true) { store.navigate(.tab(.tasks)) }",
+      "expect": ["apps.local"],
+      "expectBroken": ["apps.local"]
+    },
     "apps.ios-access": {
       "path": "Sources/VaporIOS/OnboardingSignInView.swift",
       "before": "Button(\"Open Apps\", action: openApps)",
@@ -41,8 +48,8 @@
     },
     "apps.start": {
       "path": "README.md",
-      "before": "before signing in. Choose **New app**",
-      "after": "after signing in. Choose **New app**",
+      "before": "Before signing in, tap **Open Apps**.",
+      "after": "After signing in, tap **Open Apps**.",
       "expect": [
         "apps.local"
       ],
@@ -876,7 +883,7 @@
     "replay.ios-access-action": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-access-and-hosts/steps/7/action",
-      "value": "Open Pool and choose Mac Studio.",
+      "value": "Open Logins and choose Mac Studio.",
       "expect": ["journeys.replay"],
       "expectBroken": []
     },

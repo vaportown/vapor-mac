@@ -60,7 +60,22 @@ struct IOSForumPage: View {
                 .strokeBorder(VaporTheme.rule, lineWidth: 0.75))
     }
 
+    // spec[impl ui.navigation.compact-detail]
     var body: some View {
+        GeometryReader { pane in
+            workspace
+                .vaporBackSwipe(width: pane.size.width, perform: showThreads)
+                .accessibilityAction(.escape, showThreads)
+        }
+    }
+
+    private func showThreads() {
+        guard !showingNewThread else { return }
+        selection = nil
+        selectedQuestion = nil
+    }
+
+    private var workspace: some View {
         VStack(spacing: 0) {
             IOSHeader("Forum") {
                 if canStartThread && !showingNewThread {
@@ -107,7 +122,7 @@ struct IOSForumPage: View {
                 VaporHairline()
             }
             VaporForumWorkspaceView(snapshot: snapshot, selectedThreadId: $selection, filter: $filter,
-                selectedQuestion: $selectedQuestion, client: readerClient, hostId: readerHost,
+                drafts: store.forumDrafts, selectedQuestion: $selectedQuestion, client: readerClient, hostId: readerHost,
                 handoff: Binding(get: { store.workspacePageHandoff }, set: { store.workspacePageHandoff = $0 }),
                 lastReply: lastReply,
                 readState: readState, onRetry: { [scope] in await refresh(scope) },
@@ -165,6 +180,7 @@ struct IOSForumPage: View {
         .onReceive(NotificationCenter.default.publisher(for: .vaporPairedWorkspaceSuspended).receive(on: RunLoop.main)) { note in
             guard fromCurrentReplica(note) else { return }
             suspended = true
+            store.forumDrafts = ForumDrafts()
             store.confirmedCache?.clear()
             clear()
         }
@@ -237,6 +253,7 @@ struct IOSForumPage: View {
                 store.confirmedCache?.clear(name: cacheName(host))
             }
             clear()
+            store.forumDrafts = ForumDrafts()
             hostDenied = true
             firstRead = .failed(error.companionDescription)
             return true

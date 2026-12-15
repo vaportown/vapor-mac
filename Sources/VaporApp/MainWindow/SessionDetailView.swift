@@ -24,17 +24,19 @@ struct SessionDetailView: View {
         let handleSlotAction = SessionActions.slotHandler(for: task, store: store)
         VaporSmoothScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                VaporSessionSlot(.sessionDetailAttentionCard, task: task, onAction: handleSlotAction) {
-                    if let attention = task.attention, task.needsYou { attentionCard(attention) }
+                let selected = model.selection == task.hostIdentity && model.panelSelection == task.hostIdentity
+                let active = selected && store.allowConnections && store.isMainWindowOpen && store.sessionsCurrent
+                    && CompanionMacChoices(store.state).permitsMissionSession(task.hostId)
+                VStack(alignment: .leading, spacing: 18) {
+                    VaporSessionSlot(.sessionDetailAttentionCard, task: task, onAction: handleSlotAction) {
+                        if let attention = task.attention, task.needsYou { attentionCard(attention) }
+                    }
+                    if !task.needsYou { statusBlock }
                 }
-                // A waiting session's card already says its state and for how long.
-                if !task.needsYou {
-                    statusBlock
-                }
+                .sessionForumQuestion(task: task, client: active ? store.client : nil)
                 let local = store.canReadLocalChapters && store.isMainWindowOpen
                 let summary = local || !store.allowConnections ? store.summaries.summary(task) : nil
                 if let scope = SessionChapterRequest(task: task, features: store.daemonFeatures, local: local) {
-                    let selected = model.selection == task.hostIdentity && model.panelSelection == task.hostIdentity
                     let check = selected && !scope.tracksSummary
                         ? store.summaries.readerCheck(for: task.hostIdentity, active: NSApp?.isActive == true) : nil
                     SessionChapterPanel(request: scope, updatedAt: task.updatedAtSecs, summary: summary, check: check,
@@ -51,6 +53,15 @@ struct SessionDetailView: View {
                     }, nowSecs: activity.isEmpty ? nil : store.nowSecs,
                        current: { approvalMount == mount }).id(mount)
                 }
+                let source = active ? store.forumSource(for: task) : nil
+                if let source {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Started from Forum").font(VaporFont.bold(12))
+                        VaporMarkdown(source.bodyMd)
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("vapor.session.forumSource")
+                }
                 if !activity.isEmpty {
                     SessionActivityView(
                         entries: activity,
@@ -62,7 +73,9 @@ struct SessionDetailView: View {
                     LocalHealthSection(context: context, visible: store.allowConnections && store.isMainWindowOpen)
                 }
                 if hasPrompt {
-                    VaporSubmittedPrompt(task.prompt) { SessionActions.copy($0) }
+                    let prompt = VaporSubmittedPrompt(task.prompt) { SessionActions.copy($0) }
+                    if source == nil { prompt }
+                    else { DisclosureGroup("Launch prompt") { prompt }.id(task.hostIdentity) }
                 }
                 factsBlock
                 VaporSubmittedPrompt.draftBrief(hasPrompt: hasPrompt) {
@@ -117,12 +130,18 @@ struct SessionDetailView: View {
                     .foregroundStyle(VaporTheme.inkMuted)
             }
 
-            Text(attention.message)
-                .font(VaporFont.regular(13))
-                .foregroundStyle(VaporTheme.ink)
-                .lineSpacing(3)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
+            // spec[impl markdown.rich.shared]
+            // Never reinterpret the action a permission asks someone to approve.
+            if attention.kind == .question {
+                VaporMarkdown(attention.message, size: 13)
+            } else {
+                Text(verbatim: attention.message)
+                    .font(VaporFont.regular(13))
+                    .foregroundStyle(VaporTheme.ink)
+                    .lineSpacing(3)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             if attention.kind == .permission, let approval = store.state.escalatedApproval(for: task) {
                 escalatedApproval(approval)
@@ -331,7 +350,8 @@ struct SessionHeaderView: View {
                 .summaryRow(task)
                 .summaryDocument(store)
 
-            rexButton
+            OpenInRexButton(task: task, store: store)
+                .accessibilityIdentifier("vapor.panel.rex")
             SessionCompletionBell(task: task, store: store, coordinator: overlayCoordinator)
 
             Spacer(minLength: 8)
@@ -374,25 +394,23 @@ struct SessionHeaderView: View {
             .accessibilityIdentifier("vapor.panel.close")
         }
     }
+}
 
-    /// spec[impl session.panel.terminal-button]
-    /// Brings the session's pane forward in Rex. A session started in another terminal
-    /// has no pane, so the button stays and says why it cannot.
-    private var rexButton: some View {
+/// spec[impl session.panel.terminal-button]
+/// Keep the terminal action legible beside the title in both window layouts.
+struct OpenInRexButton: View {
+    let task: TaskRecord
+    let store: PoolStore
+
+    var body: some View {
         let canOpen = SessionActions.canOpenInRex(task)
-        return Button {
+        Button("Rex") {
             Task { await store.focusTask(task) }
-        } label: {
-            VaporGlyphIcon(glyph: .terminal, size: 14)
-                .foregroundStyle(canOpen ? VaporTheme.ink : VaporTheme.inactiveInk)
-                .frame(width: 28, height: 28)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(VaporToolButtonStyle())
+        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+        .fixedSize()
         .disabled(!canOpen)
-        .help(canOpen ? "Open in Rex" : "Started outside Rex")
         .accessibilityLabel("Open in Rex")
-        .accessibilityHint(canOpen ? "" : "Started outside Rex")
-        .accessibilityIdentifier("vapor.panel.rex")
+        .help(canOpen ? "Open in Rex" : "Started outside Rex")
     }
 }

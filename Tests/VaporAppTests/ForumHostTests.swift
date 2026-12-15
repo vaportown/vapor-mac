@@ -5,6 +5,7 @@ import Foundation
 @testable import VaporMacCore
 import XCTest
 @testable import VaporApp
+@testable import VaporUI
 
 /// All requests, including the read after a write, use a synthetic transport.
 private final class ForumHostProtocol: URLProtocol, @unchecked Sendable {
@@ -459,6 +460,30 @@ final class ForumHostTests: XCTestCase {
         let posted = await store.postForumReply(thread: thread, bodyMd: "Run")
         XCTAssertTrue(posted)
         XCTAssertEqual(ForumHostProtocol.requests.filter { $0.httpMethod == "POST" }.count, 1)
+    }
+
+    // spec[verify compose.send.observed-revision] spec[verify field.forum.discussions]
+    @MainActor func testLeavingForumKeepsADraftOnThisMacAndRetiresLateSendsWithTheHost() async throws {
+        let (store, session) = fixture()
+        defer { session.invalidateAndCancel() }
+        await store.openForum()
+        let thread = try XCTUnwrap(store.forumSnapshot.threads.first)
+        let destination = ForumDrafts.Destination(.reply, project: thread.project, id: thread.id)
+        let model = MainWindowModel(defaults: nil)
+        model.request(.pane(.forum), store: store)
+        let original = store.forumDrafts
+        original[destination].text = "Review **both** versions"
+        model.request(.pane(.sessions), store: store)
+        model.request(.pane(.forum), store: store)
+        XCTAssertEqual(store.forumDrafts[destination].text, "Review **both** versions")
+        let pending = try XCTUnwrap(original.begin(destination))
+        store.state.hosts = [host("B")]
+        XCTAssertTrue(store.forumDrafts[destination].text.isEmpty)
+        store.forumDrafts[destination].text = "Different Mac"
+        original.finish(pending, confirmed: true)
+        XCTAssertEqual(store.forumDrafts[destination].text, "Different Mac")
+        XCTAssertNil(store.forumDrafts.confirmedReply)
+        XCTAssertFalse(ForumHostProtocol.requests.contains { $0.httpMethod == "POST" })
     }
 
     @MainActor func testChangingTheMacInvalidatesTheSnapshotBeforeAnotherViewAppears() async throws {

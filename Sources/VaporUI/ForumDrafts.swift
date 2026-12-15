@@ -2,13 +2,21 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import Foundation
+import Observation
 
 /// The workspace follows one connection. A project can contain several threads
 /// and questions with a draft in progress in each one.
 /// spec[impl compose.send.observed-revision] spec[impl writing.body.exact]
-struct ForumDrafts {
+@MainActor @Observable public final class ForumDrafts {
+    public init() {}
+
     struct Destination: Hashable {
-        enum Kind { case reply, answer }
+        enum Kind: Hashable {
+            case reply
+            // The same ID can recur after a refresh. Never carry an answer
+            // or the choice to keep it to a different question.
+            case answer(Data)
+        }
         let kind: Kind
         private let project: Data
         private let id: Data
@@ -54,7 +62,7 @@ struct ForumDrafts {
         sending == nil && !self[destination].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    mutating func begin(_ destination: Destination) -> Submission? {
+    func begin(_ destination: Destination) -> Submission? {
         guard canSubmit(destination) else { return nil }
         sequence &+= 1
         editedWhileSending = false
@@ -64,7 +72,7 @@ struct ForumDrafts {
         return Submission(destination: destination, body: self[destination], sequence: sequence)
     }
 
-    mutating func finish(_ submission: Submission, confirmed: Bool) {
+    func finish(_ submission: Submission, confirmed: Bool) {
         let destination = submission.destination
         guard sending == destination, submission.sequence == sequence else { return }
         sending = nil

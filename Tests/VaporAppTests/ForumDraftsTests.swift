@@ -4,12 +4,12 @@
 import XCTest
 @testable import VaporUI
 
-final class ForumDraftsTests: XCTestCase {
+@MainActor final class ForumDraftsTests: XCTestCase {
     private let reply = ForumDrafts.Destination(.reply, project: "docs", id: "one")
-    private let answer = ForumDrafts.Destination(.answer, project: "docs", id: "one")
+    private let answer = ForumDrafts.Destination(.answer(Data("Publish?".utf8)), project: "docs", id: "one")
 
     func testReturningToAThreadRestoresOnlyThatThreadsReply() throws {
-        var drafts = ForumDrafts()
+        let drafts = ForumDrafts()
         let other = ForumDrafts.Destination(.reply, project: "docs", id: "two")
         drafts[reply].text = "Reply to one"
         XCTAssertFalse(drafts.canSubmit(other))
@@ -29,19 +29,24 @@ final class ForumDraftsTests: XCTestCase {
     }
 
     func testQuestionAndProjectHaveIndependentDraftsEvenWithTheSameIdentifier() {
-        var drafts = ForumDrafts()
+        let drafts = ForumDrafts()
         drafts[answer].text = "Answer"
         drafts[answer].keepDecision = true
         XCTAssertTrue(drafts[reply].text.isEmpty)
         XCTAssertFalse(drafts[reply].keepDecision)
-        XCTAssertTrue(drafts[.init(.answer, project: "build", id: "one")].text.isEmpty)
+        XCTAssertTrue(drafts[.init(.answer(Data("Publish?".utf8)), project: "build", id: "one")].text.isEmpty)
+        let revised = ForumDrafts.Destination(.answer(Data("Remove?".utf8)), project: "docs", id: "one")
+        XCTAssertTrue(drafts[revised].text.isEmpty)
+        XCTAssertFalse(drafts[revised].keepDecision)
+        XCTAssertFalse(drafts.canSubmit(revised))
+        XCTAssertTrue(drafts[answer].keepDecision)
         drafts[.init(.reply, project: "café", id: "one")].text = "Review"
         XCTAssertTrue(drafts[.init(.reply, project: "cafe\u{301}", id: "one")].text.isEmpty)
     }
 
     // spec[verify compose.send.observed-revision]
     func testAnswerCapturesTheDecisionAndKeepsEditsWhileAwaitingConfirmation() throws {
-        var drafts = ForumDrafts()
+        let drafts = ForumDrafts()
         drafts[answer].text = "First"
         drafts[answer].keepDecision = true
         let first = try XCTUnwrap(drafts.begin(answer))
@@ -62,7 +67,7 @@ final class ForumDraftsTests: XCTestCase {
     // spec[verify writing.body.exact] spec[verify compose.send.observed-revision]
     func testUnconfirmedPostPreservesMarkdownAndAnOldCallbackCannotClearARetry() throws {
         let source = "    quoted code\n"
-        var drafts = ForumDrafts()
+        let drafts = ForumDrafts()
         drafts[reply].text = " \n "
         XCTAssertNil(drafts.begin(reply))
         drafts[reply].text = source

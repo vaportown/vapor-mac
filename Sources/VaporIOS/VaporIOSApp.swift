@@ -178,8 +178,7 @@ private struct IOSOwnerWindow: View {
         case .tasks: .sessions
         case .pool: .pool
         case .forum: .forum
-        case .apps: .apps
-        case .settings, .hosts: .settings
+        case .apps, .settings, .hosts: .settings
         }
         return VStack(spacing: 0) {
             GeometryReader { geometry in
@@ -228,11 +227,12 @@ private struct IOSOwnerWindow: View {
         case .hosts: IOSHostsView(store: store)
         case .forum: IOSForumPage(store: store).id(store.forumSelection.visit)
         case .apps:
+            let close = { store.navigate(.tab(.settings)) }
             #if DEBUG
-            if store.isPreview { IOSAppsPreview(store: store) }
-            else { NativeAppsPage(model: localApps, account: store.spacesAccount) }
+            if store.isPreview { IOSAppsPreview(store: store, close: close) }
+            else { NativeAppsPage(model: localApps, account: store.spacesAccount, close: close) }
             #else
-            NativeAppsPage(model: localApps, account: store.spacesAccount)
+            NativeAppsPage(model: localApps, account: store.spacesAccount, close: close)
             #endif
         case .settings:
             IOSSettingsView(store: store, onRequestPushRegister: pushDelegate.requestAuthorizationAndRegister, openReviewedSessions: openReviewedSessions)

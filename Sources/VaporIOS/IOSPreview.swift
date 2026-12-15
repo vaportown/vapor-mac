@@ -71,10 +71,10 @@ enum IOSPreviewScenario: String, CaseIterable {
 /// Both entry points use the shipping Apps view and a disposable library.
 struct IOSAppsPreview: View {
     let store: IOSPoolStore
-    let close: (() -> Void)?
+    let close: () -> Void
     @State private var journey: AppsJourney?
 
-    init(store: IOSPoolStore, close: (() -> Void)? = nil) {
+    init(store: IOSPoolStore, close: @escaping () -> Void) {
         self.store = store
         self.close = close
     }
@@ -85,11 +85,10 @@ struct IOSAppsPreview: View {
                 .task {
                     guard let scenario = IOSPreviewScenario.current,
                           let scene = AppsJourney.Scene(rawValue: scenario.rawValue) else { return }
-                    // Let the tab finish its first layout before the runner captures the phone.
+                    // Let the page finish its first layout before the runner captures the phone.
                     try? await Task.sleep(for: .milliseconds(400))
                     guard !Task.isCancelled else { return }
-                    let correctEntry = (scene == .empty) == (close != nil)
-                    IOSPreview.writeCheckpoint(store, appsReady: correctEntry && journey.matches(scene))
+                    IOSPreview.writeCheckpoint(store, appsReady: journey.matches(scene))
                 }
         } else {
             Color.clear.task {

@@ -407,10 +407,12 @@ struct IOSTasksView: View {
 
     private func detailPane(_ task: TaskRecord, closeTitle: String) -> some View {
         let mode = store.client.mode
-        return VaporFieldDetail(subject: FieldSubject(task, mode: mode, hosts: store.state.hosts), client: !store.isPreview && missionsOnline ? store.client : nil,
+        let canRead = !store.isPreview && store.isSignedIn && store.macChoices.permitsMissionSession(task.hostId)
+        let reader = canRead ? store.client : nil
+        return VaporFieldDetail(subject: FieldSubject(task, mode: mode, hosts: store.state.hosts), client: reader,
                                 projects: store.state.projects) {
             GeometryReader { pane in
-                IOSSessionDetail(task: task, hostName: store.state.hostName(for: task.hostId),
+                IOSSessionDetail(task: task, client: reader, hostName: store.state.hostName(for: task.hostId),
                                    projectSlot: projectSlot(task.project),
                                    archiveBusy: archive.busy,
                                    onArchive: { Task { await archive.perform(task, action: .archive, in: store, mode: mode) } },
@@ -1608,6 +1610,7 @@ private struct IOSNewTaskSheet: View {
 
 private struct IOSSessionDetail: View {
     let task: TaskRecord
+    let client: VaporClient?
     let hostName: String?
     var projectSlot: Int?
     let archiveBusy: Bool
@@ -1658,6 +1661,7 @@ private struct IOSSessionDetail: View {
                         }
                     }
                 }
+                .sessionForumQuestion(task: task, client: client)
 
                 VaporSessionSlot(.sessionDetailAttentionCard, task: task) {
                     if let status = display.status, status != task.state.displayLabel {

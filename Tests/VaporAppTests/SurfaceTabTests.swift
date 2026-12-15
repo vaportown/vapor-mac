@@ -72,6 +72,8 @@ final class SurfaceTabTests: XCTestCase {
         XCTAssertTrue(forum.attention)
         XCTAssertEqual(forum.description, "13 unanswered questions")
         XCTAssertEqual(VaporSurfaceTab.forum.badge(questions: 1).description, "1 unanswered question")
+        XCTAssertEqual(VaporSurfaceTab.pool.title, "Logins")
+        XCTAssertEqual(VaporSurfaceTab.pool.rawValue, "pool")
         for tab in [VaporSurfaceTab.pool, .settings] {
             let empty = tab.badge(sessions: 5, needsYou: 3, questions: 7)
             XCTAssertNil(empty.text)

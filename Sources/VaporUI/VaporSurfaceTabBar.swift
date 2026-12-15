@@ -7,12 +7,12 @@ import VaporMacCore
 public enum VaporSurfaceTab: String, CaseIterable {
     case sessions, pool, forum, apps, settings
 
-    public var title: String { rawValue.capitalized }
+    public var title: String { self == .pool ? "Logins" : rawValue.capitalized }
 
     public var glyph: VaporGlyph {
         switch self {
         case .sessions: .terminal
-        case .pool: .pulse
+        case .pool: .key
         case .forum: .forum
         case .apps: .apps
         case .settings: .gear

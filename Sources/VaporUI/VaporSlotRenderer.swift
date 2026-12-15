@@ -386,14 +386,20 @@ public struct VaporSlotRenderer<DefaultContent: View>: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
                     Circle().fill(tint).frame(width: 6, height: 6)
-                    Text(title)
-                        .font(VaporFont.bold(12))
-                        .foregroundStyle(tone == .neutral ? VaporTheme.ink : tint)
+                    Group {
+                        if actionId?.hasPrefix("forum.question.") == true { VaporMarkdownPreview(title).lineLimit(3) }
+                        else { Text(verbatim: title) }
+                    }
+                    .font(VaporFont.bold(12))
+                    .foregroundStyle(tone == .neutral ? VaporTheme.ink : tint)
                 }
-                Text(message)
-                    .font(VaporFont.regular(11.5))
-                    .foregroundStyle(VaporTheme.inkMuted)
-                    .fixedSize(horizontal: false, vertical: true)
+                Group {
+                    if actionId?.hasPrefix("forum.question.") == true { VaporMarkdownPreview(message).lineLimit(3) }
+                    else { Text(verbatim: message) }
+                }
+                .font(VaporFont.regular(11.5))
+                .foregroundStyle(VaporTheme.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
 
                 if let actionLabel, let actionId {
                     Button(actionLabel) {
@@ -506,53 +512,58 @@ private struct VaporForumThreadNodeView: View {
     let onAction: (@MainActor (String) -> Void)?
 
     var body: some View {
+        if let onAction {
+            FieldPageButton {
+                onAction("forum.thread.\(thread.id)")
+            } label: { preview }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("vapor.forum.thread.\(thread.id)")
+        } else {
+            preview
+        }
+    }
+
+    private var preview: some View {
         let unansweredCount = questions.filter(\.isUnansweredOwnerQuestion).count
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
 
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 7) {
-
-                Text(thread.title)
-                    .font(VaporFont.bold(12.5))
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                VaporMarkdownPreview(thread.title)
+                    .font(VaporFont.bold(14))
                     .foregroundStyle(VaporTheme.ink)
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
-
-                VaporMonoChip(text: thread.status)
-            }
-
-            HStack(spacing: 6) {
-                Text(thread.project)
-                    .font(VaporFont.regular(11))
-                    .foregroundStyle(VaporTheme.accent)
-                Text("· \(thread.authorLabel)")
-                    .font(VaporFont.regular(11))
-                    .foregroundStyle(VaporTheme.inkMuted)
-                if !posts.isEmpty {
-                    Text("· \(posts.count) post\(posts.count == 1 ? "" : "s")")
-                        .font(VaporFont.regular(11))
-                        .foregroundStyle(VaporTheme.inkSubtle)
+                if thread.status != "open" { VaporMonoChip(text: thread.status) }
+                if onAction != nil {
+                    VaporGlyphIcon(glyph: .chevronRight, size: 15)
+                        .foregroundStyle(VaporTheme.inkMuted).accessibilityHidden(true)
                 }
+            }
+            if let latest = posts.last {
+                ForumPostBody(source: latest.bodyMd, preview: true)
+                    .font(VaporFont.reading(13))
+                    .foregroundStyle(VaporTheme.ink)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 6) {
+                Text(verbatim: thread.project).foregroundStyle(VaporTheme.accent)
+                Text("· \(posts.last?.authorLabel ?? thread.authorLabel)")
+                    .foregroundStyle(VaporTheme.inkMuted)
                 if unansweredCount > 0 {
                     VaporMonoChip(text: "\(unansweredCount) needs you", tint: VaporTheme.warn)
                 }
             }
-
-            if let latest = posts.last {
-                Text(latest.bodyMd)
-                    .font(VaporFont.reading(11.5))
-                    .foregroundStyle(VaporTheme.ink.opacity(0.88))
-                    .lineSpacing(2)
-                    .lineLimit(decisions.isEmpty ? 3 : nil)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            .font(VaporFont.regular(11))
+            .lineLimit(1)
 
             if !decisions.isEmpty {
                 VaporHairline(subtle: true)
                 ForEach(decisions.prefix(3)) { dec in
                     HStack(spacing: 6) {
                         VaporGlyphIcon(glyph: .check, size: 11).foregroundStyle(VaporTheme.ok)
-                        Text("\(dec.title) — \(dec.rationale)")
+                        VaporMarkdownPreview("\(dec.title) · \(dec.rationale)")
                             .font(VaporFont.regular(11))
                             .foregroundStyle(VaporTheme.inkMuted)
                             .lineLimit(2)
@@ -570,9 +581,6 @@ private struct VaporForumThreadNodeView: View {
             )
         )
         .contentShape(shape)
-        .onTapGesture {
-            onAction?("forum.thread.\(thread.id)")
-        }
     }
 }
 

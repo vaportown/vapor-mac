@@ -7,6 +7,7 @@
       "statement": "Apps creates a private library on the device. A person can open it before signing in, name an app, save an item, and edit its layout.",
       "sources": [
         {"path": "Sources/VaporApp/MainWindow/MainSettingsView.swift", "line": "Button(\"Open Apps on this Mac\") { model.request(.pane(.apps), store: store) }"},
+        {"path": "Sources/VaporIOS/IOSSettingsView.swift", "line": "IOSActionRow(title: \"Apps on this device\", chevron: true) { store.navigate(.tab(.apps)) }"},
         {"path": "Sources/VaporIOS/OnboardingSignInView.swift", "line": "Button(\"Open Apps\", action: openApps)"},
         {"path": "Sources/VaporIOS/VaporIOSApp.swift", "line": "NativeAppsPage(model: localApps) { showLocalApps = false }"},
         {"path": "Sources/VaporIOS/VaporIOSApp.swift", "range": {"start": "let selected: VaporSurfaceTab = switch store.selectedTab {", "end": "store.navigate(.tab(destination))"}},
@@ -252,7 +253,8 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/compose-above-sessions/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps", "each": "/image", "equals": ["ios-recent-search.png", "ios-recent-preview.png", "ios-attach-hint.png", "ios-send-failure.png", "ios-send-unconfirmed.png", "ios-send-repeat.png", "ios-mission-action.png", "ios-prompt-brief.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps", "each": "/action"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps", "each": "/image", "equals": ["ios-access-retry.png", "ios-settings-retry.png", "ios-harness-settings.png", "ios-connected-macs.png", "ios-switched-sessions.png", "ios-session-mac-picker.png", "ios-saved-macs.png", "ios-pool-owners.png"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps", "each": "/image", "equals": ["ios-access-retry.png", "ios-settings-retry.png", "ios-harness-settings.png", "ios-connected-macs.png", "ios-switched-sessions.png", "ios-session-mac-picker.png", "ios-saved-macs.png", "ios-pool-owners.png", "ios-forum-threads.png", "ios-apps-settings.png", "ios-apps-library.png"]},
+        {"path": "scripts/replay-ios-share.py", "line": "\"ForumInlinePanelTests/testSwipeFromThreadReturnsToForumThenOpenAppsFromSettings\","},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps", "each": "/action"}
       ],
       "terms": ["journey map", "vlint map", "vlint walk", "VLINT_WALK_DIR", "vlint/releases/download"],
@@ -295,7 +297,10 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps/4/expect", "quote": "Only its sessions"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps/5/expect", "quote": "The picker marks"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps/6/expect", "quote": "Saved Macs remain"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps/7/expect", "quote": "Both harnesses name"}
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps/7/expect", "quote": "Both harnesses name"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps/8/expect", "quote": "Forum stays selected"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps/9/expect", "quote": "Settings lists Apps"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps/10/expect", "quote": "The library offers"}
       ]
     },
     "browser.bundle": {

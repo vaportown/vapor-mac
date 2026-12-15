@@ -336,6 +336,11 @@ final class CompanionAppStoreTests: XCTestCase {
                                           lastSeenSecs: 2, projectCount: 0, activeTasks: 0)]
         XCTAssertFalse(CompanionMacChoices(state).permitsMissions)
         XCTAssertFalse(CompanionMacChoices(state).permitsMissionSession(other.hostId))
+        // All Macs can list work while the Mac that owns the Forum question is offline.
+        state.selectedHostId = nil
+        XCTAssertTrue(CompanionMacChoices(state).permitsMissions)
+        XCTAssertTrue(CompanionMacChoices(state).permitsMissionSession(first.hostId))
+        XCTAssertFalse(CompanionMacChoices(state).permitsMissionSession(other.hostId))
         state.hosts = [first]
         XCTAssertFalse(CompanionMacChoices(state).permitsMissionSession(other.hostId))
         state.selectedHostId = first.hostId
