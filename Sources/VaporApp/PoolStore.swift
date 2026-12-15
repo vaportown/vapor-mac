@@ -284,6 +284,7 @@ final class PoolStore {
         didSet { providerChoiceRevision &+= 1 }
     }
     @ObservationIgnored private let modelDefaults: UserDefaults?
+    @ObservationIgnored let identityDefaults: UserDefaults
     var modelPreference: SessionModelPreference {
         didSet {
             selectedProvider = nil
@@ -745,7 +746,8 @@ final class PoolStore {
          appBuild: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
          launchedAt: Date = Date(), notificationDefaults: UserDefaults = .standard,
          notificationDelivery: any SessionNotificationDelivering = NotificationManager.shared,
-         modelDefaults: UserDefaults? = nil, rexPresenter: RexPresenter = .live,
+         modelDefaults: UserDefaults? = nil, identityDefaults: UserDefaults = .standard,
+         rexPresenter: RexPresenter = .live,
          sessionInputs: SessionInputs? = nil,
          runModelCLI: @escaping ForumSessionTarget.CLIRunner = CloudHostLinker.runModelCLI) {
         self.sessionInputs = sessionInputs ?? SessionInputs(
@@ -753,6 +755,7 @@ final class PoolStore {
         self.runModelCLI = runModelCLI
         self.notificationDelivery = notificationDelivery
         self.modelDefaults = modelDefaults
+        self.identityDefaults = identityDefaults
         self.modelPreference = modelDefaults.map(SessionModelPreference.init(defaults:)) ?? .init()
         let env = environment ?? ProcessInfo.processInfo.environment
         let defaults = UserDefaults.standard

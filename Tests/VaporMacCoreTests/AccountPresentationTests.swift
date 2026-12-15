@@ -89,7 +89,7 @@ final class AccountPresentationTests: XCTestCase {
             .init(tone: .warn, text: "cooldown 30m")
         )
 
-        // Unverified Claude sign-in shows "unverified", never bare "limited".
+        // Unverified Claude sign-in shows "unverified" and dedicated recovery guidance.
         let unverifiedClaude = makeAccount(
             id: "claude:local",
             readiness: .limited(resetsAtSecs: nil, reason: "Claude sign-in unverified")
@@ -98,23 +98,37 @@ final class AccountPresentationTests: XCTestCase {
             AccountPresentation.readinessBadge(for: unverifiedClaude, usedUp: false, hasUsage: false, now: now),
             .init(tone: .warn, text: "unverified")
         )
+        XCTAssertEqual(
+            AccountAvailability.recovery(for: unverifiedClaude, now: now),
+            "Run Claude Code or sign in on the Mac that runs your sessions to verify this login."
+        )
 
-        // Timed hold until reset shows "paused <duration>" even when usage meters have room.
+        // Timed hold until reset shows "paused <duration>", counts as held, and offers resume guidance.
         let timedHold = makeAccount(
             readiness: .limited(resetsAtSecs: now + 7_200, reason: "Held until reset: weekly limit hit")
         )
+        XCTAssertTrue(timedHold.readiness.isHeld)
         XCTAssertEqual(
             AccountPresentation.readinessBadge(for: timedHold, usedUp: false, hasUsage: true, now: now),
             .init(tone: .subtle, text: "paused 2h")
+        )
+        XCTAssertEqual(
+            AccountAvailability.recovery(for: timedHold, now: now),
+            "Resume routing in the login menu when this login can take work."
         )
 
         // Timed non-exhausted limit keeps its reset countdown visible beside usage meters.
         let timedLimited = makeAccount(
             readiness: .limited(resetsAtSecs: now + 3_600, reason: "Quota exceeded")
         )
+        XCTAssertFalse(timedLimited.readiness.isHeld)
         XCTAssertEqual(
             AccountPresentation.readinessBadge(for: timedLimited, usedUp: false, hasUsage: true, now: now),
             .init(tone: .warn, text: "limited 1h")
+        )
+        XCTAssertEqual(
+            AccountPresentation.readinessBadge(for: timedLimited, usedUp: true, hasUsage: false, now: now),
+            .init(tone: .err, text: "1h")
         )
 
         // Genuine quota limit without usage meters shows the reset countdown or "limited".
@@ -140,7 +154,21 @@ final class AccountPresentationTests: XCTestCase {
         let lines = AccountPresentation.lines(for: usage, now: now, provider: .antigravity)
         XCTAssertEqual(lines.map(\.label), ["Gemini 5-hour", "3P Claude 5-hour"])
 
-        let nonClaudeThirdParty = QuotaGroup(name: "3p", models: ["GPT-5"], fiveHour: open, weekly: nil)
+        // Mixed-case group names and Gemini prefixes still normalize and order Gemini first.
+        let mixedCase = UsageSnapshot(
+            observedAtSecs: now,
+            groups: [
+                QuotaGroup(name: "3P", models: ["Claude Sonnet 5.5"], fiveHour: open, weekly: nil),
+                QuotaGroup(name: "gemini-pro", models: ["Gemini 4 Pro"], fiveHour: open, weekly: nil),
+                QuotaGroup(name: "Gemini", models: ["Gemini 4 Neon"], fiveHour: open, weekly: nil),
+            ]
+        )
+        XCTAssertEqual(
+            AccountPresentation.lines(for: mixedCase, now: now, provider: .antigravity).map(\.label),
+            ["Gemini-Pro 5-hour", "Gemini 5-hour", "3P Claude 5-hour"]
+        )
+
+        let nonClaudeThirdParty = QuotaGroup(name: "3P", models: ["GPT-5"], fiveHour: open, weekly: nil)
         XCTAssertEqual(AccountPresentation.groupDisplayName(for: nonClaudeThirdParty), "3P")
     }
 }

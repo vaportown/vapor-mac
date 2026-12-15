@@ -38,19 +38,21 @@ extension PoolStore {
     /// The daemon reports a Codex email only briefly after reading it. Keep it for as long
     /// as the profile's login file is unchanged, so the row does not fall back to "Codex".
     func rememberEmails() {
-        var remembered = UserDefaults.standard.dictionary(forKey: Self.rememberedEmailsKey) as? [String: [String]] ?? [:]
+        let defaults: UserDefaults = identityDefaults
+        var remembered = defaults.dictionary(forKey: Self.rememberedEmailsKey) as? [String: [String]] ?? [:]
         let before = remembered
         for account in state.filteredAccounts {
             guard let email = trailRunways.nativeLogin(for: account, at: nowSecs)?.email,
                   let stamp = Self.loginStamp(account) else { continue }
             remembered[account.id] = [email, stamp]
         }
-        if remembered != before { UserDefaults.standard.set(remembered, forKey: Self.rememberedEmailsKey) }
+        if remembered != before { defaults.set(remembered, forKey: Self.rememberedEmailsKey) }
     }
 
     private func rememberedEmail(_ account: AccountRecord) -> String? {
+        let defaults: UserDefaults = identityDefaults
         guard account.provider == .codex, !account.id.hasPrefix("codex:managed:"),
-              let value = (UserDefaults.standard.dictionary(forKey: Self.rememberedEmailsKey) as? [String: [String]])?[account.id],
+              let value = (defaults.dictionary(forKey: Self.rememberedEmailsKey) as? [String: [String]])?[account.id],
               value.count == 2, value[1] == Self.loginStamp(account) else { return nil }
         return value[0]
     }

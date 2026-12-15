@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.dont_write_bytecode = True
@@ -139,8 +140,7 @@ class ProfileTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("openssl"), "needs openssl to make a fixture profile")
 class DecodeTests(unittest.TestCase):
-    @staticmethod
-    def _fixture_cert_hashes():
+    def _fixture_cert_hashes(self):
         if sys.platform != "darwin" or not shutil.which("security"):
             return None
         result = subprocess.run(
@@ -148,24 +148,45 @@ class DecodeTests(unittest.TestCase):
             capture_output=True,
             text=True,
         )
+        self.assertIn(
+            result.returncode,
+            (0, 44),
+            f"security find-certificate failed ({result.returncode}): {result.stderr.strip()}",
+        )
         return [line.strip() for line in result.stdout.splitlines() if line.startswith("SHA-1 hash:")]
+
+    def _keychain_list(self):
+        if sys.platform != "darwin" or not shutil.which("security"):
+            return None
+        result = subprocess.run(
+            ["security", "list-keychains"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+
+    @staticmethod
+    def _make_signed_fixture(scratch, profile):
+        fixture = copy.deepcopy(profile)
+        fixture["Name"] = "Fixture"
+        (scratch / "content.plist").write_bytes(plistlib.dumps(fixture))
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=fixture",
+                        "-days", "1", "-keyout", scratch / "key.pem", "-out", scratch / "cert.pem"],
+                       check=True, capture_output=True)
+        subprocess.run(["openssl", "cms", "-sign", "-nodetach", "-binary", "-outform", "DER",
+                        "-in", scratch / "content.plist", "-signer", scratch / "cert.pem",
+                        "-inkey", scratch / "key.pem", "-out", scratch / "fixture.provisionprofile"],
+                       check=True, capture_output=True)
+        return scratch / "fixture.provisionprofile"
 
     def test_fixture_profile_round_trips_and_garbage_fails(self):
         profile, _ = committed()
         before_certs = self._fixture_cert_hashes()
         with tempfile.TemporaryDirectory() as scratch:
             scratch = pathlib.Path(scratch)
-            fixture = copy.deepcopy(profile)
-            fixture["Name"] = "Fixture"
-            (scratch / "content.plist").write_bytes(plistlib.dumps(fixture))
-            subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=fixture",
-                            "-days", "1", "-keyout", scratch / "key.pem", "-out", scratch / "cert.pem"],
-                           check=True, capture_output=True)
-            subprocess.run(["openssl", "cms", "-sign", "-nodetach", "-binary", "-outform", "DER",
-                            "-in", scratch / "content.plist", "-signer", scratch / "cert.pem",
-                            "-inkey", scratch / "key.pem", "-out", scratch / "fixture.provisionprofile"],
-                           check=True, capture_output=True)
-            self.assertEqual(GATE.decode_profile(scratch / "fixture.provisionprofile")["Name"], "Fixture")
+            signed = self._make_signed_fixture(scratch, profile)
+            self.assertEqual(GATE.decode_profile(signed)["Name"], "Fixture")
             if before_certs is not None:
                 self.assertEqual(
                     self._fixture_cert_hashes(),
@@ -175,6 +196,37 @@ class DecodeTests(unittest.TestCase):
             (scratch / "garbage.provisionprofile").write_bytes(b"not a profile")
             with self.assertRaises(GATE.ProvisioningError):
                 GATE.decode_profile(scratch / "garbage.provisionprofile")
+
+    @unittest.skipUnless(
+        sys.platform == "darwin" and shutil.which("security"),
+        "needs macOS security CLI to exercise fallback",
+    )
+    def test_security_fallback_decodes_without_touching_login_keychain(self):
+        profile, _ = committed()
+        before_certs = self._fixture_cert_hashes()
+        before_keychains = self._keychain_list()
+        real_which = shutil.which
+
+        def hide_openssl(cmd, *args, **kwargs):
+            if cmd == "openssl":
+                return None
+            return real_which(cmd, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as scratch:
+            scratch = pathlib.Path(scratch)
+            signed = self._make_signed_fixture(scratch, profile)
+            with mock.patch.object(GATE.shutil, "which", side_effect=hide_openssl):
+                self.assertEqual(GATE.decode_profile(signed)["Name"], "Fixture")
+            self.assertEqual(
+                self._fixture_cert_hashes(),
+                before_certs,
+                "security fallback must never import signer certificates into the macOS keychain",
+            )
+            self.assertEqual(
+                self._keychain_list(),
+                before_keychains,
+                "security fallback must never alter the user's keychain search list",
+            )
 
 
 LAUNCHER = r'''

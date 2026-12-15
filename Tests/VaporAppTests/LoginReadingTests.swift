@@ -310,9 +310,21 @@ final class LoginReadingTests: XCTestCase {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vapor-codex-email-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
-        try Data("{}".utf8).write(to: dir.appendingPathComponent("auth.json"))
+        let authURL = dir.appendingPathComponent("auth.json")
+        try Data("{}".utf8).write(to: authURL)
 
-        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [])
+        let suite = "town.vapor.tests.identity.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = PoolStore(
+            environment: ["VAPOR_DAEMON_URL": "http://127.0.0.1:7845"],
+            allowConnections: false,
+            loadCloudToken: { nil },
+            identityDefaults: defaults
+        )
+        store.nowSecs = now
+
         let profile = AccountRecord(
             id: "codex:codex-5",
             label: "codex-5",
@@ -320,16 +332,46 @@ final class LoginReadingTests: XCTestCase {
             configDir: dir.path,
             readiness: .ready
         )
-        store.state.accounts = [profile]
+        let managed = AccountRecord(
+            id: "codex:managed:" + String(repeating: "b", count: 64),
+            label: "Codex work",
+            provider: .codex,
+            configDir: dir.path,
+            readiness: .ready
+        )
+        store.state.accounts = [profile, managed]
         let payload = """
-        {"accounts":[{"id":"codex:codex-5","provider":"codex","label":"codex-5","config_dir":"\(dir.path)","readiness":"ready","active_sessions":0,"active_frontier_sessions":0,"supports_images":true,"facets":{"vapor-native-login":{"email":"builder@example.test","plan":"promax","observed_at_secs":\(now)}}}]}
+        {"accounts":[
+          {"id":"codex:codex-5","provider":"codex","label":"codex-5","config_dir":"\(dir.path)","readiness":"ready","active_sessions":0,"active_frontier_sessions":0,"supports_images":true,"facets":{"vapor-native-login":{"email":"builder@example.test","plan":"promax","observed_at_secs":\(now)}}},
+          {"id":"\(managed.id)","provider":"codex","label":"Codex work","config_dir":"\(dir.path)","readiness":"ready","active_sessions":0,"active_frontier_sessions":0,"supports_images":true,"facets":{"vapor-native-login":{"email":"managed@example.test","plan":"pro","observed_at_secs":\(now)}}}
+        ]}
         """
         store.trailRunways = try JSONDecoder().decode(TrailRunways.self, from: Data(payload.utf8))
         store.rememberEmails()
         XCTAssertEqual(store.accountTitle(profile), "builder@example.test")
 
+        // Across a snapshot gap, local profiles keep their remembered email while managed seats do not.
         store.trailRunways = TrailRunways()
         XCTAssertEqual(store.accountTitle(profile), "builder@example.test")
+        XCTAssertEqual(store.accountTitle(managed), "Codex work")
+
+        // Changing auth.json mtime invalidates the remembered email.
+        let futureDate = Date(timeIntervalSinceNow: 60)
+        try FileManager.default.setAttributes([.modificationDate: futureDate], ofItemAtPath: authURL.path)
+        XCTAssertEqual(store.accountTitle(profile), "codex-5")
+
+        // Unverified Claude sign-in stays Unverified even if a recent exhausted reading is cached.
+        let unverifiedClaude = AccountRecord(
+            id: "claude:unverified",
+            label: "claude@example.test",
+            provider: .claude,
+            readiness: .limited(resetsAtSecs: nil, reason: "Claude sign-in unverified"),
+            usage: UsageSnapshot(
+                observedAtSecs: now,
+                fiveHour: QuotaWindow(used: 10_000, resetsAtSecs: now + 3_600, windowSecs: 18_000)
+            )
+        )
+        XCTAssertEqual(AccountReading(unverifiedClaude, now: now).status, "Unverified")
     }
 
     func testVerificationAndUnknownUsageHaveSeparateStatesOnFirstLoadAndReconnect() {

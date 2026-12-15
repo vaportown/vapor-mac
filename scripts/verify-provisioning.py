@@ -66,10 +66,25 @@ def decode_profile(path):
                     f"cannot create temporary keychain to decode {path}: "
                     f"{created.stderr.decode(errors='replace').strip()}"
                 )
-            result = subprocess.run(
-                ["security", "cms", "-D", "-k", str(temp_keychain), "-i", str(path)],
-                capture_output=True,
-            )
+            try:
+                unlocked = subprocess.run(
+                    ["security", "unlock-keychain", "-p", "", str(temp_keychain)],
+                    capture_output=True,
+                )
+                if unlocked.returncode != 0:
+                    raise ProvisioningError(
+                        f"cannot unlock temporary keychain to decode {path}: "
+                        f"{unlocked.stderr.decode(errors='replace').strip()}"
+                    )
+                result = subprocess.run(
+                    ["security", "cms", "-D", "-k", str(temp_keychain), "-i", str(path)],
+                    capture_output=True,
+                )
+            finally:
+                subprocess.run(
+                    ["security", "delete-keychain", str(temp_keychain)],
+                    capture_output=True,
+                )
     else:
         raise ProvisioningError("decoding a provisioning profile needs `openssl` or `security`")
     if result.returncode != 0 or not result.stdout:

@@ -172,8 +172,14 @@ public enum AccountReadiness: Equatable, Hashable, Sendable {
     }
 
     public var isHeld: Bool {
-        if case .held = self { return true }
-        return false
+        switch self {
+        case .held:
+            return true
+        case .limited(_, let reason):
+            return reason.hasPrefix("Held until ")
+        default:
+            return false
+        }
     }
 
     public var isSignedOut: Bool {
