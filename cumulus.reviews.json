@@ -50,8 +50,8 @@
   "host.install": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "All 17 installer tests passed with the v0.7.35 pin and stub downloads. App-only setup leaves the host alone. The --with-vapor path installs it. Only --start-new-host requests service startup on a fresh install. A managed host follows the update path.",
-    "fingerprint": "dd6378c7a49f8069ef8c42a0d34bd3f4b45a9596401938b837fbee62607fa26f"
+    "evidence": "At 1b8c11c, all 17 test-host-install.py cases passed, including the managed upgrade guard. Four stubbed installs requested the host only with --with-vapor and ran daemon install only with both flags. The signed 0.14.51 app installed in a temporary Applications directory without a host or LaunchAgent.",
+    "fingerprint": "a99d1a53c2a472637a1d5c5574e8319d0c6ca9479c9094a7df6ea7a810d9badc"
   },
   "host.release": {
     "assessment": "supported",

@@ -58,6 +58,21 @@ If a package manager installed your host, use it to update the host. For an inst
 
 To install the Mac app alone, omit `-s -- --with-vapor`. You can also open the disk image or ZIP archive from [Releases](https://github.com/vaportown/vapor-mac/releases/latest) and drag `Vapor.app` into `/Applications`. Mac app updates use Sparkle.
 
+### Ask your agent
+
+<!-- watch[host.install] -->
+```text
+Set up Vapor for Mac from https://github.com/vaportown/vapor-mac.
+Check the OS, CPU, /Applications, and ~/Applications.
+Reuse an installed Vapor.app. If an update or permission is
+needed, stop and tell me what to do.
+On a new supported Mac, inspect the repository’s scripts/install.sh
+and use it with --app-dir "$HOME/Applications" for the app alone.
+Omit --with-vapor and --start-new-host. Verify the app signature
+and version. Show me its path and how to open it in Finder.
+Leave the service, Rex, sign-ins, and permissions to me.
+```
+
 ### Local search model
 
 Vapor embeds search queries, prompts, and summaries directly with the four-bit EmbeddingGemma 2 model installed on the Mac, even when a local worker handles other inference. For unattended setup, run the installed app’s model installer. It verifies the model files and exits without opening a window. Existing sessions can keep running.
