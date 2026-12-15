@@ -16,7 +16,7 @@ products="$(vapor_development_products -c "$configuration")"
 test -s "$products/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
 if [[ -n "${2:-}" ]]; then
   suite="${2%%.*}"
-  case "$suite" in VaporAppTests|VaporMLTests|VaporMacCoreTests|VaporMacSpeechTests|VaporMacComposeTests|VaporMacCaptureTests|VaporMacSpeechServiceTests|VaporSpeechXPCTests) ;; *) echo "Unknown test bundle." >&2; exit 2 ;; esac
+  case "$suite" in VaporAppTests|VaporMLTests|VaporMacCoreTests|VaporMacSpeechTests|VaporMacComposeTests|VaporMacCaptureTests|VaporMacSpeechServiceTests|VaporSpeechXPCTests|VaporTabLinkTests) ;; *) echo "Unknown test bundle." >&2; exit 2 ;; esac
   xcrun xctest -XCTest "$2" "$products/$suite.xctest"
 else
   # Run isolated non-AppKit bundles concurrently, then run VaporAppTests uncontended.
@@ -35,6 +35,7 @@ parallel_suites = [
     "VaporMacSpeechServiceTests",
     "VaporSpeechXPCTests",
     "VaporMLTests",
+    "VaporTabLinkTests",
 ]
 
 def run_suite(suite):

@@ -1,0 +1,115 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+#if DEBUG && targetEnvironment(simulator)
+import CryptoKit
+import Foundation
+import UIKit
+import VaporTabLink
+
+/// A synthetic Mac and phone in one simulator process. No relay, Keychain, camera, or OS prompts.
+@available(iOS 26, *)
+@MainActor final class TabFixture {
+    private let host: TabHost
+    private let context: TabContext
+    private let phone = P256.Signing.PrivateKey()
+    private let offer = UUID()
+    private var revision: UInt64 = 0
+    private(set) var selectedSlot: Int?
+    private(set) var pin: IOSTabPin?
+    private(set) var commands: [TabCommand] = []
+    private(set) var proofs: [Bool] = []
+    var connected = true
+    var authenticated = true
+    var changeNextPoll = false
+    var loseNextResponse = false
+    var beforeSign: (() async -> Void)?
+    var afterRequest: ((TabCommand) async -> Void)?
+
+    init() throws {
+        let mac = P256.Signing.PrivateKey()
+        host = try TabHost(hostPublicKey: mac.publicKey.x963Representation, peer: nil) {
+            try mac.signature(for: $0).derRepresentation
+        }
+        context = try TabContext(ownerID: "fixture", hostID: "mac", hostDeviceID: "desktop", deviceID: "phone")
+    }
+
+    func actions() -> IOSTabActions {
+        IOSTabActions(hostID: context.hostID, allowed: { self.connected }, load: { self.pin },
+                      save: { self.pin = $0 }, forget: { self.pin = nil },
+                      generate: { IOSTabKey(representation: Data(), publicKey: self.phone.publicKey.x963Representation) },
+                      sign: { _, bytes, pairing in
+                          self.proofs.append(pairing)
+                          await self.beforeSign?()
+                          guard self.authenticated else { throw IOSTabError.presence }
+                          return try self.phone.signature(for: bytes).derRepresentation
+                      }, exchange: { try await self.receive($0) })
+    }
+
+    func invitation() throws -> String { try host.beginPairing(now: Date()) }
+
+    private func receive(_ bytes: Data) async throws -> Data {
+        let event = try host.receive(bytes, context: context, offered: pin == nil ? nil : offer, now: Date())
+        switch event {
+        case .paired(_, let reply), .reply(let reply): return reply
+        case .command(_, let command):
+            commands.append(command)
+            await afterRequest?(command)
+            let response: TabReply
+            switch command {
+            case .stop, .returnToAgent:
+                response = .ended
+                revision = 0
+                selectedSlot = nil
+            case .poll where revision > 0 && !changeNextPoll:
+                response = .unchanged
+            default:
+                changeNextPoll = false
+                if case let .tap(x, y, _) = command {
+                    let point = CGPoint(x: x * 960, y: y * 720)
+                    if let slot = (0..<3).first(where: { Self.slotRect($0).contains(point) }) { selectedSlot = slot }
+                }
+                revision += 1
+                response = .frame(try page(revision))
+            }
+            let reply = try host.respond(response, now: Date())
+            if loseNextResponse {
+                loseNextResponse = false
+                throw URLError(.networkConnectionLost)
+            }
+            return reply
+        }
+    }
+
+    static func slotRect(_ index: Int) -> CGRect {
+        CGRect(x: 72, y: CGFloat(310 + 110 * index), width: 816, height: 88)
+    }
+
+    func page(_ revision: UInt64) throws -> TabFrame {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 960, height: 720), format: format)
+        let jpeg = renderer.jpegData(withCompressionQuality: 0.92) { renderer in
+            let draw: (String, CGFloat, CGFloat, CGFloat, UIColor) -> Void = { text, x, y, size, color in
+                text.draw(at: CGPoint(x: x, y: y), withAttributes: [
+                    .font: UIFont.systemFont(ofSize: size, weight: .medium), .foregroundColor: color
+                ])
+            }
+            let blue = UIColor(red: 0.04, green: 0.27, blue: 0.61, alpha: 1)
+            UIColor.white.setFill()
+            renderer.fill(CGRect(x: 0, y: 0, width: 960, height: 720))
+            draw("Team calendar", 72, 64, 32, blue)
+            draw("Pick a meeting time", 72, 140, 52, .black)
+            draw("Tuesday, December 15", 72, 220, 30, .darkGray)
+            for (i, slot) in ["9 am", "10 am", "11 am"].enumerated() {
+                let rect = Self.slotRect(i)
+                let selected = self.selectedSlot == i
+                (selected ? blue : blue.withAlphaComponent(0.09)).setFill()
+                UIBezierPath(roundedRect: rect, cornerRadius: 12).fill()
+                draw(selected ? slot + " selected" : slot, 104, rect.minY + 22, 32, selected ? .white : blue)
+            }
+        }
+        return try TabFrame(jpeg: jpeg, width: 960, height: 720, origin: "https://calendar.example", revision: revision)
+    }
+}
+#endif

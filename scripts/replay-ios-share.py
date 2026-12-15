@@ -43,6 +43,13 @@ else:
         ))
         selected.append(("SessionRowActionTests/testOpenSessionTracksActivityAndRetiresOldRequests", ()))
         selected.append(("SessionRowActionTests/testIdleSessionShowsItsTitleAndOneCopyableRexPathWithoutADecision", ()))
+        # Pairing and the single-tab viewer require the iOS 26 CryptoKit API.
+        runtime = json.loads((output / "runner.json").read_text())["runtimeVersion"]
+        if int(runtime.split(".")[0]) >= 26:
+            selected.append(("IOSTabTests", ()))
+            selected.append(("IOSTabScreenTests", (
+                "Shared tab portrait", "Shared tab landscape", "Shared tab returned", "Shared tab stopped",
+            )))
 suites = ["-only-testing:VaporIOSUITests/" + suite for suite, _ in selected]
 checkpoints = [name for _, names in selected for name in names]
 with tempfile.TemporaryDirectory() as temp:

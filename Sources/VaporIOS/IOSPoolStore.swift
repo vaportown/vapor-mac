@@ -104,6 +104,7 @@ final class IOSPoolStore {
     var cloudToken: String? {
         didSet {
             guard !SessionIdentity.same(oldValue, cloudToken) else { return }
+            if !isPreview, oldValue != nil { IOSTabKeychain.signedOut() }
             spacesVisit = UUID()
             accountVisit = UUID()
             accessCheck = CompanionAccessCheck()

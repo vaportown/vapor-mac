@@ -46,6 +46,9 @@ CHUNKED_MAC = "Sources/VaporSpeech/ChunkedCaptureMac.swift"
 SPEECH_CAPTURE = "Sources/VaporApp/SpeechCapture.swift"
 TERMINAL = "Sources/VaporML/TerminalDictation.swift"
 PHONE = "Sources/VaporIOS/IOSTasksView.swift"
+# Attach a photo or choose Scan pairing code in a Mac's Vapor Browser sheet.
+# Each asks only for camera access after the person chooses the action.
+PHONE_CAMERAS = ("Sources/VaporIOS/IOSCapture.swift", "Sources/VaporIOS/Tab/IOSTabScanner.swift")
 PERMISSIONS = "Sources/VaporApp/PermissionCenter.swift"
 DELEGATE = "Sources/VaporApp/AppDelegate.swift"
 SESSION_VIEWPORT = "Sources/VaporApp/SessionSummaryViewport.swift"
@@ -80,7 +83,7 @@ FAMILIES = {
          "SFSpeech", "startMicrophoneCapture", "NSSpeechRecognizer", "ShazamKit", "SHManagedSession"],
         # The media coordinator sets the playback category and yields to the recorder.
         {APPLE_SPEECH, CHUNKED_MAC, SPEECH_CAPTURE, TERMINAL, PHONE, PERMISSIONS,
-         "Sources/VaporIOS/IOSCapture.swift", "Sources/VaporML/MediaAudioSession.swift"},
+         *PHONE_CAMERAS, "Sources/VaporML/MediaAudioSession.swift"},
     ),
     # XPC: the speech service's two ends and its process, which start nothing while capture is
     # off. Its executable's C main is pinned too: it hands the process to xpc_main.
@@ -422,7 +425,8 @@ PHONE_PLIST_KEYS = {
     "CFBundleInfoDictionaryVersion", "CFBundleName", "CFBundlePackageType", "CFBundleShortVersionString", "CFBundleTypeRole",
     "CFBundleURLName", "CFBundleURLSchemes", "CFBundleURLTypes", "CFBundleVersion", "ITSAppUsesNonExemptEncryption",
     "NSHumanReadableCopyright", "NSMicrophoneUsageDescription",
-    "NSCameraUsageDescription", "NSLocationWhenInUseUsageDescription", "NSCalendarsFullAccessUsageDescription", "NSMotionUsageDescription",
+    # Pairing and opening a shared tab ask the device to verify the person.
+    "NSFaceIDUsageDescription", "NSCameraUsageDescription", "NSLocationWhenInUseUsageDescription", "NSCalendarsFullAccessUsageDescription", "NSMotionUsageDescription",
     "UIAppFonts", "UIBackgroundModes", "UILaunchScreen", "UISupportedInterfaceOrientations~ipad", "VaporAPNSEnvironment",
     "VaporOfficialBuild",
 }
@@ -591,13 +595,13 @@ def scan_sources(files):
     if grid.count(drag) != 1 or any(starts_word(grid.replace(drag, b""), word)
                                     for word in FAMILIES["key monitors"][0]):
         problems.append("session grid: expected one local left mouse monitor and no other event monitor")
-    # The camera picker needs one video permission call. Keep every microphone
-    # and recording API out of that file, including other AVCapture entry points.
-    camera = files.get("Sources/VaporIOS/IOSCapture.swift", b"")
+    # Keep all other AVCapture, microphone, and recording APIs out of each camera view.
     video = b"AVCaptureDevice.requestAccess(for: .video)"
-    if camera.count(video) != 1 or any(starts_word(camera.replace(video, b""), word)
-                                       for word in FAMILIES["audio capture"][0]):
-        problems.append("phone camera: expected one video permission request and no audio capture")
+    for path in PHONE_CAMERAS:
+        camera = files.get(path, b"")
+        if camera.count(video) != 1 or any(starts_word(camera.replace(video, b""), word)
+                                           for word in FAMILIES["audio capture"][0]):
+            problems.append("phone camera: expected one video permission request and no audio capture")
     # Flags in every file that reads the launch arguments, and no literal joined there.
     flags = set().union(*(fact[1] for fact in known.values() if "launch arguments" in fact[0]))
     compare(problems, "launch flags", flags, LAUNCH_FLAGS)

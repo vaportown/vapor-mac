@@ -22,6 +22,7 @@ enum IOSPreviewScenario: String, CaseIterable {
     case appsShare = "apps-share"
     #if targetEnvironment(simulator)
     case sessionAlert = "session-alert"
+    case browserTab = "browser-tab"
     #endif
     case sessionRowActions = "session-row-actions"
     case sessionArchive = "session-archive"
@@ -371,7 +372,7 @@ enum IOSPreview {
                 && store.state.filteredTasks.filter(\.needsYou).map(\.id) == ["studio-review"]
                 && store.state.filteredAccounts.count == 1 && store.state.filteredAccounts.first?.hostId == "studio"
         #if targetEnvironment(simulator)
-        case .sessionAlert:
+        case .sessionAlert, .browserTab:
             return
         #endif
         case .accessRetry, .savedMacs:

@@ -40,7 +40,9 @@
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Vapor checks calendar blocks on this device so you can preview your busy time before adding it to a prompt.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Take a photo to review and attach to a prompt.</string>
+	<string>Scan a pairing code in Vapor Browser or take a photo to attach to a prompt.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Confirm it’s you when pairing with Vapor Browser or opening a shared tab.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 XTE Industries LLC. All rights reserved.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
