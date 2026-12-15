@@ -5,6 +5,7 @@
 import Foundation
 import SwiftUI
 import UIKit
+import UserNotifications
 import VaporMacCore
 import VaporUI
 
@@ -19,6 +20,9 @@ enum IOSPreviewScenario: String, CaseIterable {
     case appsItems = "apps-items"
     case appsDesign = "apps-design"
     case appsShare = "apps-share"
+    #if targetEnvironment(simulator)
+    case sessionAlert = "session-alert"
+    #endif
     case sessionRowActions = "session-row-actions"
     case sessionArchive = "session-archive"
     case missionDetail = "mission-detail"
@@ -147,6 +151,12 @@ enum IOSPreview {
         store.billing = CloudBillingStatus(email: "dev@example.test", plan: "pro", active: true)
         store.state = workspace(scenario)
         #if targetEnvironment(simulator)
+        if scenario == .sessionAlert {
+            Task {
+                do { try await postSessionNotificationInBackground() }
+                catch { assertionFailure("Could not schedule the test notification. \(error)") }
+            }
+        }
         if scenario == .sessionRowActions, ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "paused" {
             advanceActivity(&store.state, step: 2)
             advanceActivity(&store.state, step: 3)
@@ -229,6 +239,26 @@ enum IOSPreview {
     }
 
     #if targetEnvironment(simulator)
+    // The disposable simulator delivers this locally without a prompt or APNs registration.
+    private static func postSessionNotificationInBackground() async throws {
+        let background = NotificationCenter.default.notifications(named: UIApplication.didEnterBackgroundNotification)
+        let center = UNUserNotificationCenter.current()
+        let id = "session-test"
+        center.removeDeliveredNotifications(withIdentifiers: [id])
+        guard try await center.requestAuthorization(options: [.provisional]) else {
+            return assertionFailure("The simulator denied local notifications.")
+        }
+        for await _ in background.map({ _ in () }) {
+            let content = UNMutableNotificationContent()
+            content.interruptionLevel = .passive
+            content.title = "Session needs you"
+            content.subtitle = "Mac Studio"
+            content.userInfo = ["vapor": ["eventType": "task_updated", "hostId": "studio", "taskId": "studio-review", "status": "waiting"]]
+            try await center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+            return
+        }
+    }
+
     /// Hold each synthetic update until the test has inspected the open session.
     @ViewBuilder static func activityControl(in store: IOSPoolStore, for task: TaskRecord) -> some View {
         if store.isPreview, IOSPreviewScenario.current == .sessionRowActions,
@@ -340,6 +370,10 @@ enum IOSPreview {
             valid = store.isSignedIn && store.selectedTab == .pool && store.state.accounts.count == 2
                 && store.state.filteredTasks.filter(\.needsYou).map(\.id) == ["studio-review"]
                 && store.state.filteredAccounts.count == 1 && store.state.filteredAccounts.first?.hostId == "studio"
+        #if targetEnvironment(simulator)
+        case .sessionAlert:
+            return
+        #endif
         case .accessRetry, .savedMacs:
             // Driven by CompanionRecoveryTests through the same controls as a paired iPhone.
             return

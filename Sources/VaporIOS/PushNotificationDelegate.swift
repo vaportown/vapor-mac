@@ -93,20 +93,36 @@ final class PushNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNot
         }
     }
 
+    // spec[impl notification.reach.interfaces-and-triggers]
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse
-    ) async {
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completion: @escaping @Sendable () -> Void
+    ) {
+        // UIKit updates the scene snapshot in this callback. Swift’s async delegate
+        // bridge can call it off the main thread even after a main-actor hop.
+        let action = responseAction(for: response)
+        Task { @MainActor in
+            defer { completion() }
+            await action?()
+        }
+    }
+
+    private nonisolated func responseAction(
+        for response: UNNotificationResponse
+    ) -> (@MainActor @Sendable () async -> Void)? {
         let request = response.notification.request
         if request.content.categoryIdentifier == IOSPlaceMonitor.category {
             guard request.trigger is UNLocationNotificationTrigger, response.actionIdentifier == IOSPlaceMonitor.confirm,
-                  let id = UUID(uuidString: request.identifier) else { return }
-            await IOSPlaceMonitor.shared.respond(id, delivered: response.notification.date)
-            return
+                  let id = UUID(uuidString: request.identifier) else { return nil }
+            let delivered = response.notification.date
+            return { await IOSPlaceMonitor.shared.respond(id, delivered: delivered) }
         }
-        guard let data = try? JSONSerialization.data(withJSONObject: response.notification.request.content.userInfo),
-              let route = try? JSONDecoder().decode(PushRoute.self, from: data) else { return }
-        await MainActor.run { [weak self] in
+        let info = request.content.userInfo
+        guard JSONSerialization.isValidJSONObject(info),
+              let data = try? JSONSerialization.data(withJSONObject: info),
+              let route = try? JSONDecoder().decode(PushRoute.self, from: data) else { return nil }
+        return { [weak self] in
             guard let self, !IOSReviewedSessions.isSelected else { return }
             if let store = self.store {
                 store.handlePushRoute(route)
