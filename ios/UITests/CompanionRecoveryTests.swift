@@ -27,6 +27,35 @@ final class CompanionRecoveryTests: XCTestCase {
         return item
     }
 
+    #if DEBUG && targetEnvironment(simulator)
+    // spec[verify notification.reach.interfaces-and-triggers]
+    func testOpeningNotificationReturnsToAskingSession() {
+        launch("session-alert")
+        button("vapor.sessions.row.studio:studio-review")
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 6) || app.state == .runningBackgroundSuspended)
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let start = home.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0))
+        let end = home.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.8))
+        let alert = home.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Session needs you")).firstMatch
+        start.press(forDuration: 0.1, thenDragTo: end)
+        if !alert.waitForExistence(timeout: 8) {
+            // A notification delivered during the swipe can leave Notification Center empty.
+            XCUIDevice.shared.press(.home)
+            start.press(forDuration: 0.1, thenDragTo: end)
+            XCTAssertTrue(alert.waitForExistence(timeout: 8))
+        }
+        alert.tap()
+        let open = home.buttons["Open"]
+        if open.waitForExistence(timeout: 1) { open.tap() }
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 8))
+        // The offline preview cannot refresh a question after entering the background.
+        button("vapor.field.toggle")
+        XCTAssertTrue(app.staticTexts["Review relay changes"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Mac Studio"].exists)
+    }
+    #endif
+
     // spec[verify markdown.rich.shared]
     func testSessionQuestionPointsToTheOwningMac() {
         launch("session-detail")
