@@ -55,7 +55,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let welcomeAtLaunch = OnboardingPolicy.showsAtLaunch(
         completed: UserDefaults.standard.bool(forKey: OnboardingPolicy.completedKey),
         existingDefaultsKeys: UserDefaults.standard.dictionaryRepresentation().keys)
-    private let keepAwake = KeepAwakeController(defaults: .standard)
+    private let keepAwake = KeepAwakeController(
+        defaults: .standard,
+        handoffURL: KeepAwakeHandoff.url(besidePendingDispatches: PendingDispatchStore.appURL()))
+    private var bridgeKeepAwakeOnTerminate = false
     private var onboarding: OnboardingWindowController?
     #if DEBUG
     private let store = PoolStore(allowConnections: !MenuBarJourney.isRequested && !SpeechServiceJourney.isRequested, marksURL: SessionMarksStore.appURL(),
@@ -377,7 +380,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         store.onDictationHoldChange = { [weak self] holds in
             self?.updateGate.dictationActiveChanged(holds)
         }
-        updateGate.beforeRelaunch = { [weak self] in self?.store.keepDraftForRelaunch() }
+        updaterDelegate?.onWillRelaunch = { [weak self] in
+            self?.keepAwake.prepareForRelaunch()
+        }
+        updaterDelegate?.onUpdateAborted = { [weak self] in
+            self?.keepAwake.cancelRelaunchHandoff()
+        }
+        updateGate.beforeRelaunch = { [weak self] in
+            self?.store.keepDraftForRelaunch()
+            self?.keepAwake.prepareForRelaunch()
+        }
         updateGate.onHoldChange = { [weak self] held in
             guard let self else { return }
             if held {
@@ -723,9 +735,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        bridgeKeepAwakeOnTerminate = KeepAwakeController.shouldBridgeTermination(
+            appleEvent: NSAppleEventManager.shared().currentAppleEvent)
         guard let pending = store.finishSpeechForQuit() else { return .terminateNow }
         Task {
             let saved = await pending.value
+            if !saved {
+                bridgeKeepAwakeOnTerminate = false
+                keepAwake.cancelRelaunchHandoff()
+            }
             sender.reply(toApplicationShouldTerminate: saved)
         }
         return .terminateLater
@@ -734,6 +752,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationWillTerminate(_ notification: Notification) {
         for observer in recordingObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         store.closeMicrophone(.ownerGone)
+        if bridgeKeepAwakeOnTerminate {
+            keepAwake.prepareForRelaunch()
+        }
         keepAwake.stop()
         // The quit can no longer be cancelled: a recording the speech service holds is a quit.
         store.speechServiceLink.sayGoodbye()

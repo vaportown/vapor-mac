@@ -1,0 +1,1 @@
+- Keep `Keep awake` and `Keep unlocked` active across Vapor update relaunches and restore dropped assertions after wake.

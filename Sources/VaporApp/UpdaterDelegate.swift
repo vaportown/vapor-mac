@@ -18,6 +18,8 @@ final class UpdaterDelegate: NSObject, SPUUpdaterDelegate, SPUStandardUserDriver
     /// Holds an update's relaunch while a recording is open.
     private let gate: UpdateRecordingGate
     var onInstall: (() -> Void)?
+    var onWillRelaunch: (() -> Void)?
+    var onUpdateAborted: (() -> Void)?
 
     init(store: PoolStore, gate: UpdateRecordingGate) {
         self.store = store
@@ -29,6 +31,10 @@ final class UpdaterDelegate: NSObject, SPUUpdaterDelegate, SPUStandardUserDriver
         // Holds the relaunch while a recording is open.
         nonisolated(unsafe) let relaunch = installHandler
         return MainActor.assumeIsolated { gate.shouldPostpone(relaunch: relaunch) }
+    }
+
+    nonisolated func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
+        MainActor.assumeIsolated { onWillRelaunch?() }
     }
 
     // MARK: - Channels
@@ -85,8 +91,16 @@ final class UpdaterDelegate: NSObject, SPUUpdaterDelegate, SPUStandardUserDriver
 
     nonisolated func updater(_ updater: SPUUpdater, didAbortWithError error: any Error) {
         let error = error as NSError
-        // 1001 is "no update"; 4007 is the person cancelling. Fetch and download failures count.
-        guard error.domain == SUSparkleErrorDomain, (1000..<3000).contains(error.code), error.code != 1001 else { return }
-        MainActor.assumeIsolated { TelemetryController.shared.record(.updateChecked(.error)) }
+        MainActor.assumeIsolated {
+            onUpdateAborted?()
+            // 1001 is "no update"; 4007 is the person cancelling. Fetch and download failures count.
+            guard error.domain == SUSparkleErrorDomain, (1000..<3000).contains(error.code), error.code != 1001 else { return }
+            TelemetryController.shared.record(.updateChecked(.error))
+        }
+    }
+
+    nonisolated func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
+        guard error != nil else { return }
+        MainActor.assumeIsolated { onUpdateAborted?() }
     }
 }
