@@ -142,7 +142,7 @@ extension SnapshotRenderer {
         }
 
         let deadline = ContinuousClock.now + .seconds(2)
-        repeat {
+        while true {
             host.layoutSubtreeIfNeeded()
             var seen = Set<ObjectIdentifier>()
             @MainActor func find(_ item: NSObject) -> AnyObject? {
@@ -166,8 +166,10 @@ extension SnapshotRenderer {
                 return nil
             }
             if let hit = find(host) { return hit }
+            // Check what the last event delivered even if it occupied the main thread past the deadline.
+            guard ContinuousClock.now < deadline else { break }
             RunLoop.main.run(until: Date().addingTimeInterval(0.01))
-        } while ContinuousClock.now < deadline
+        }
         throw failure("Expected visible control or text: " + (id ?? text ?? ""))
     }
 }

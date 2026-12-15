@@ -14,10 +14,13 @@ extension SnapshotRenderer {
         defer { try? journey.close() }
         let store = makeStore(nowSecs: baseNow, tasks: [], browserTabs: [])
         store.state.accounts = []
-        let view = makeMainWindow(store: store) { model, _ in
-            model.apps = journey.model
-            model.pane = .apps
-        }.environment(\.accessibilityEnabled, true)
+        // Share the library across visits. Each window owns its navigation and accessibility tree.
+        @MainActor func appsWindow() -> some View {
+            makeMainWindow(store: store) { model, _ in
+                model.apps = journey.model
+                model.pane = .apps
+            }.environment(\.accessibilityEnabled, true)
+        }
 
         @MainActor func press(_ id: String, in host: NSView, inScroll: Bool = false) throws {
             let node = try element(in: host, id: "vapor.apps." + id, inScroll: inScroll, enabled: true)
@@ -31,12 +34,12 @@ extension SnapshotRenderer {
         let items = folder.appendingPathComponent("apps-items.png")
         let design = folder.appendingPathComponent("apps-design.png")
         let share = folder.appendingPathComponent("apps-share.png")
-        try renderPNG(view: view, to: empty, size: MainWindowMetrics.minimumSize) { host in
+        try renderPNG(view: appsWindow(), to: empty, size: MainWindowMetrics.minimumSize) { host in
             _ = try element(in: host, id: "vapor.apps.new", inScroll: true, enabled: true)
             _ = try element(in: host, id: "vapor.apps.open", inScroll: true)
             try check(.empty)
         }
-        try renderPNG(view: view, to: items, size: MainWindowMetrics.defaultSize) { host in
+        try renderPNG(view: appsWindow(), to: items, size: MainWindowMetrics.defaultSize) { host in
             // The second window reloads the library. A busy library skips population.
             _ = try element(in: host, id: "vapor.apps.new", inScroll: true, enabled: true)
             try check(.empty)
@@ -49,7 +52,7 @@ extension SnapshotRenderer {
             try check(.items)
         }
         let compact = MainWindowMetrics.compactPreviewSize
-        try renderPNG(view: view, to: share, size: compact) { host in
+        try renderPNG(view: appsWindow(), to: share, size: compact) { host in
             try press("edit", in: host, inScroll: true)
             _ = try element(in: host, id: "vapor.apps.layout.tag", inScroll: true)
             try check(.design)

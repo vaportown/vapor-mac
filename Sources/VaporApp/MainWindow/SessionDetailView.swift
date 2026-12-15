@@ -117,10 +117,19 @@ struct SessionDetailView: View {
         .id(task.hostIdentity)
     }
 
+    private var showingSession: Bool {
+        model.selection == task.hostIdentity && model.panelSelection == task.hostIdentity && !model.sessionsCovered
+    }
+
+    var replyGuidance: String? {
+        guard showingSession, store.waitingForReplyUpdate(task) else { return nil }
+        if canOpen { return "Reply in Rex until Vapor updates." }
+        if task.isTerminalSession { return "Reply in the terminal until Vapor updates." }
+        return "Replies need an update. Vapor updates when active work finishes."
+    }
+
     var inputMount: SessionApprovalMount? {
-        guard model.selection == task.hostIdentity, model.panelSelection == task.hostIdentity,
-              !model.sessionsCovered else { return nil }
-        return store.inputMount(task)
+        showingSession ? store.inputMount(task) : nil
     }
 
     var approvalMount: SessionApprovalMount? {
@@ -240,7 +249,7 @@ struct SessionDetailView: View {
         case .needsYou: return "Needs you"
         case .launching: return "Launching"
         case .working: return store.display(task).activity ?? "Working"
-        case .ready: return "Ready for the next instruction"
+        case .ready: return "Ready"
         case .done: return "Finished"
         case .failed: return "Failed"
         }
@@ -259,7 +268,8 @@ struct SessionDetailView: View {
                     .monospacedDigit()
                     .foregroundStyle(VaporTheme.inkSubtle)
             }
-            if let report = TaskPresentation.statusText(task), report != stateWord, report != store.display(task).title {
+            if let report = TaskPresentation.statusText(task), report != stateWord, report != store.display(task).title,
+               mark != .ready || report != TaskPresentation.idleStatus {
                 Text(report)
                     .font(VaporFont.reading(12))
                     .foregroundStyle(mark == .failed ? VaporTheme.err.opacity(0.9) : VaporTheme.inkMuted)
@@ -267,6 +277,14 @@ struct SessionDetailView: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, 21)
+            }
+            if let replyGuidance {
+                Text(verbatim: replyGuidance)
+                    .font(VaporFont.reading(12))
+                    .foregroundStyle(VaporTheme.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 21)
+                    .accessibilityIdentifier("vapor.session.input.update")
             }
             if !task.state.isActive, hasPrompt {
                 Button("Reuse prompt…") {

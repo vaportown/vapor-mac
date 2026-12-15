@@ -361,6 +361,36 @@ final class SessionSummaryCacheTests: XCTestCase {
         } catch is CancellationError {}
     }
 
+    // spec[verify session.grid.activity] spec[verify session.summary.generated+2]
+    func testWorkingRowsCanTradePlacesWithoutRestartingTheChapterRead() async throws {
+        var reads = 0
+        let cache = SessionSummaryCache(read: { request in
+            reads += 1
+            return try self.data(request)
+        }, wait: { _ in })
+        var state = PoolState(tasks: [task("a"), task("b")])
+        cache.setVisible(["a", "b"], in: UUID())
+        cache.update(local: true, features: features, tasks: state.tasks)
+        let initial = try XCTUnwrap(cache.refresh)
+
+        // Each new headline moves a different session to the front of the menu.
+        for tick in UInt64(3)...6 {
+            let newest = task(tick.isMultiple(of: 2) ? "a" : "b", updated: tick)
+            _ = PoolReducer.reduce(state: &state, event: .taskUpdated(newest), nowSecs: tick)
+            XCTAssertEqual(state.tasks.first?.id, newest.id)
+            cache.update(local: true, features: features, tasks: state.tasks)
+            if tick == 3 { XCTAssertFalse(initial.isCancelled) }
+            await cache.refresh?.value
+        }
+        XCTAssertEqual(reads, 1)
+        XCTAssertEqual(state.tasks.compactMap(cache.summary).count, 2)
+
+        _ = PoolReducer.reduce(state: &state, event: .taskUpdated(task("b", updated: 20)), nowSecs: 20)
+        cache.update(local: true, features: features, tasks: state.tasks)
+        await cache.refresh?.value
+        XCTAssertEqual(reads, 2)
+    }
+
     // spec[verify session.grid.activity] spec[verify session.summary.one]
     func testVisibleSurfacesShareBatchesWithoutPollingEachSession() async throws {
         var reads: [SessionSummaryRequest] = []
