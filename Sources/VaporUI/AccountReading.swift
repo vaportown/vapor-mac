@@ -78,8 +78,8 @@ public struct AccountReading {
             add(usage.fiveHour)
             add(usage.weekly)
         }
-        for group in usage.groups {
-            let name = group.name == "3p" ? "Claude" : group.name.capitalized
+        for group in AccountPresentation.orderedGroups(for: usage, provider: account.provider) {
+            let name = AccountPresentation.groupDisplayName(for: group)
             add(group.fiveHour, group: name)
             add(group.weekly, group: name)
         }

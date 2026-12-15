@@ -89,6 +89,34 @@ final class AccountPresentationTests: XCTestCase {
             .init(tone: .warn, text: "cooldown 30m")
         )
 
+        // Unverified Claude sign-in shows "unverified", never bare "limited".
+        let unverifiedClaude = makeAccount(
+            id: "claude:local",
+            readiness: .limited(resetsAtSecs: nil, reason: "Claude sign-in unverified")
+        )
+        XCTAssertEqual(
+            AccountPresentation.readinessBadge(for: unverifiedClaude, usedUp: false, hasUsage: false, now: now),
+            .init(tone: .warn, text: "unverified")
+        )
+
+        // Timed hold until reset shows "paused <duration>" even when usage meters have room.
+        let timedHold = makeAccount(
+            readiness: .limited(resetsAtSecs: now + 7_200, reason: "Held until reset: weekly limit hit")
+        )
+        XCTAssertEqual(
+            AccountPresentation.readinessBadge(for: timedHold, usedUp: false, hasUsage: true, now: now),
+            .init(tone: .subtle, text: "paused 2h")
+        )
+
+        // Timed non-exhausted limit keeps its reset countdown visible beside usage meters.
+        let timedLimited = makeAccount(
+            readiness: .limited(resetsAtSecs: now + 3_600, reason: "Quota exceeded")
+        )
+        XCTAssertEqual(
+            AccountPresentation.readinessBadge(for: timedLimited, usedUp: false, hasUsage: true, now: now),
+            .init(tone: .warn, text: "limited 1h")
+        )
+
         // Genuine quota limit without usage meters shows the reset countdown or "limited".
         let limited = makeAccount(
             readiness: .limited(resetsAtSecs: nil, reason: "Quota exceeded")
@@ -97,5 +125,22 @@ final class AccountPresentationTests: XCTestCase {
             AccountPresentation.readinessBadge(for: limited, usedUp: false, hasUsage: false, now: now),
             .init(tone: .warn, text: "limited")
         )
+    }
+
+    func testAntigravityGroupsPlaceGeminiFirstAndLabelThirdPartyClaude() {
+        let now: UInt64 = 1_000
+        let open = QuotaWindow(used: 0, resetsAtSecs: now + 3_600, windowSecs: 18_000)
+        let usage = UsageSnapshot(
+            observedAtSecs: now,
+            groups: [
+                QuotaGroup(name: "3p", models: ["Claude Opus 5.5", "Claude Sonnet 5.5"], fiveHour: open, weekly: nil),
+                QuotaGroup(name: "gemini", models: ["Gemini 4 Neon"], fiveHour: open, weekly: nil),
+            ]
+        )
+        let lines = AccountPresentation.lines(for: usage, now: now, provider: .antigravity)
+        XCTAssertEqual(lines.map(\.label), ["Gemini 5-hour", "3P Claude 5-hour"])
+
+        let nonClaudeThirdParty = QuotaGroup(name: "3p", models: ["GPT-5"], fiveHour: open, weekly: nil)
+        XCTAssertEqual(AccountPresentation.groupDisplayName(for: nonClaudeThirdParty), "3P")
     }
 }

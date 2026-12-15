@@ -291,12 +291,12 @@ final class LoginReadingTests: XCTestCase {
     func testGroupsAreIndependentAndTheOldWindowCannotFillTheNewOne() {
         let limit = QuotaWindow(used: 10_000, resetsAtSecs: now + 80, windowSecs: 18_000)
         let open = QuotaWindow(used: 0, resetsAtSecs: now + 90_000, windowSecs: 604_800)
-        let groups = [QuotaGroup(name: "gemini", models: [], fiveHour: limit, weekly: nil),
-                      QuotaGroup(name: "3p", models: [], fiveHour: nil, weekly: open)]
+        let groups = [QuotaGroup(name: "3p", models: ["Claude Opus 5.5"], fiveHour: nil, weekly: open),
+                      QuotaGroup(name: "gemini", models: ["Gemini 4 Neon"], fiveHour: limit, weekly: nil)]
         let row = AccountRecord(id: "test", label: "Studio", provider: .antigravity, readiness: .ready,
                                 usage: UsageSnapshot(observedAtSecs: now, fiveHour: limit, groups: groups))
         let reading = AccountReading(row, now: now)
-        XCTAssertEqual(reading.meters.map(\.label), ["Gemini 5h", "Claude 7d"])
+        XCTAssertEqual(reading.meters.map(\.label), ["Gemini 5h", "3P Claude 7d"])
         XCTAssertEqual(reading.meters.map(\.remaining), ["0% left", "100% left"])
         XCTAssertEqual(reading.status, "Ready")
         XCTAssertTrue(AccountReading(row, now: now - 1).meters.isEmpty)
@@ -304,6 +304,32 @@ final class LoginReadingTests: XCTestCase {
         XCTAssertFalse(older.fresh)
         XCTAssertEqual(older.meters.map(\.remaining), ["Unknown", "100% left"])
         XCTAssertTrue(older.age?.hasPrefix("Last reading") == true)
+    }
+
+    func testCodexProfileEmailRemembersVerifiedLoginAcrossSnapshots() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vapor-codex-email-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try Data("{}".utf8).write(to: dir.appendingPathComponent("auth.json"))
+
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [])
+        let profile = AccountRecord(
+            id: "codex:codex-5",
+            label: "codex-5",
+            provider: .codex,
+            configDir: dir.path,
+            readiness: .ready
+        )
+        store.state.accounts = [profile]
+        let payload = """
+        {"accounts":[{"id":"codex:codex-5","provider":"codex","label":"codex-5","config_dir":"\(dir.path)","readiness":"ready","active_sessions":0,"active_frontier_sessions":0,"supports_images":true,"facets":{"vapor-native-login":{"email":"builder@example.test","plan":"promax","observed_at_secs":\(now)}}}]}
+        """
+        store.trailRunways = try JSONDecoder().decode(TrailRunways.self, from: Data(payload.utf8))
+        store.rememberEmails()
+        XCTAssertEqual(store.accountTitle(profile), "builder@example.test")
+
+        store.trailRunways = TrailRunways()
+        XCTAssertEqual(store.accountTitle(profile), "builder@example.test")
     }
 
     func testVerificationAndUnknownUsageHaveSeparateStatesOnFirstLoadAndReconnect() {

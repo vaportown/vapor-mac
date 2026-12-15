@@ -49,7 +49,7 @@ extension PoolStore {
     }
 
     private func rememberedEmail(_ account: AccountRecord) -> String? {
-        guard account.provider == .codex, AccountDisplayFormatter.isSystemLogin(account.label),
+        guard account.provider == .codex, !account.id.hasPrefix("codex:managed:"),
               let value = (UserDefaults.standard.dictionary(forKey: Self.rememberedEmailsKey) as? [String: [String]])?[account.id],
               value.count == 2, value[1] == Self.loginStamp(account) else { return nil }
         return value[0]

@@ -139,8 +139,20 @@ class ProfileTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("openssl"), "needs openssl to make a fixture profile")
 class DecodeTests(unittest.TestCase):
+    @staticmethod
+    def _fixture_cert_hashes():
+        if sys.platform != "darwin" or not shutil.which("security"):
+            return None
+        result = subprocess.run(
+            ["security", "find-certificate", "-a", "-c", "fixture", "-Z"],
+            capture_output=True,
+            text=True,
+        )
+        return [line.strip() for line in result.stdout.splitlines() if line.startswith("SHA-1 hash:")]
+
     def test_fixture_profile_round_trips_and_garbage_fails(self):
         profile, _ = committed()
+        before_certs = self._fixture_cert_hashes()
         with tempfile.TemporaryDirectory() as scratch:
             scratch = pathlib.Path(scratch)
             fixture = copy.deepcopy(profile)
@@ -154,6 +166,12 @@ class DecodeTests(unittest.TestCase):
                             "-inkey", scratch / "key.pem", "-out", scratch / "fixture.provisionprofile"],
                            check=True, capture_output=True)
             self.assertEqual(GATE.decode_profile(scratch / "fixture.provisionprofile")["Name"], "Fixture")
+            if before_certs is not None:
+                self.assertEqual(
+                    self._fixture_cert_hashes(),
+                    before_certs,
+                    "decode_profile must never import signer certificates into the macOS keychain",
+                )
             (scratch / "garbage.provisionprofile").write_bytes(b"not a profile")
             with self.assertRaises(GATE.ProvisioningError):
                 GATE.decode_profile(scratch / "garbage.provisionprofile")
