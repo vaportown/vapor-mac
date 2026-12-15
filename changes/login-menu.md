@@ -1,1 +1,0 @@
-- Choose **Use any Claude login** under **Manage** to open your draft with its attachments. Vapor picks an eligible Claude login when you send. Codex and Antigravity offer the same choice.

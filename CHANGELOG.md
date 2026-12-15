@@ -2,6 +2,11 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.48
+
+- Choose **Use any Claude login** under **Manage** to open your draft with its attachments. Vapor picks an eligible Claude login when you send. Codex and Antigravity offer the same choice.
+- If sending a Forum answer from a Mission loses its confirmation, choose **Check answer** to see what the host saved. Compare the answer with your draft before you discard it.
+
 ## 0.14.47
 
 - Forum shows when a reply is saved on your device. If you start another reply before the first one sends, the confirmation stays off your new draft.
