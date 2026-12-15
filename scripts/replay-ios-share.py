@@ -4,6 +4,7 @@
 
 """Capture the share and access tests on replay-ios.sh's disposable simulator."""
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -31,12 +32,21 @@ checkpoints = [name for _, names in selected for name in names]
 with tempfile.TemporaryDirectory() as temp:
     result = Path(temp, journey + ".xcresult")
     images = Path(temp, "attachments")
-    attempt = subprocess.run(["xcodebuild", "-quiet", "-onlyUsePackageVersionsFromResolvedFile",
-                    "-project", "ios/VaporIOS.xcodeproj", "-scheme", "VaporIOS",
-                    "-destination", "id=" + phone, "-derivedDataPath", "dist/ios-Debug",
-                    "-resultBundlePath", result, "-parallel-testing-enabled", "NO",
-                    *suites, "ARCHS=arm64",
-                    "CODE_SIGN_IDENTITY=-", "CODE_SIGNING_REQUIRED=NO", "test"], cwd=root)
+    if os.environ.get("VAPOR_IOS_PREBUILT") == "1":
+        xctestruns = sorted((root / "dist/ios-Debug/Build/Products").glob("*.xctestrun"))
+        if len(xctestruns) != 1:
+            sys.exit(f"Expected one prebuilt .xctestrun in dist/ios-Debug/Build/Products, found {len(xctestruns)}")
+        cmd = ["xcodebuild", "-quiet", "-xctestrun", str(xctestruns[0]),
+               "-destination", "id=" + phone, "-resultBundlePath", str(result),
+               "-parallel-testing-enabled", "NO", *suites, "test-without-building"]
+    else:
+        cmd = ["xcodebuild", "-quiet", "-onlyUsePackageVersionsFromResolvedFile",
+               "-project", "ios/VaporIOS.xcodeproj", "-scheme", "VaporIOS",
+               "-destination", "id=" + phone, "-derivedDataPath", "dist/ios-Debug",
+               "-resultBundlePath", str(result), "-parallel-testing-enabled", "NO",
+               *suites, "ARCHS=arm64",
+               "CODE_SIGN_IDENTITY=-", "CODE_SIGNING_REQUIRED=NO", "test"]
+    attempt = subprocess.run(cmd, cwd=root)
     if attempt.returncode:
         if result.exists():
             summary = subprocess.run(["xcrun", "xcresulttool", "get", "test-results", "summary",

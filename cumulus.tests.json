@@ -1024,7 +1024,8 @@
       "path": "scripts/replay-ios.sh",
       "before": "\"$OUT_DIR\" \"$1\"\n    exit 0\nfi",
       "after": "\"$ROOT_DIR/dist\" \"$1\"\n    exit 0\nfi",
-      "expect": ["journeys.replay"]
+      "expect": ["journeys.replay", "share.draft"],
+      "expectBroken": ["share.draft"]
     },
     "replay.home-log": {
       "path": "scripts/replay-home.sh",
@@ -2183,8 +2184,8 @@
     },
     "review.gate-control": {
       "path": ".github/workflows/ci.yml",
-      "before": "case \"$RUN_IOS/$IOS\" in",
-      "after": "case \"$RUN_IOS/$IOS\" in # iOS",
+      "before": "case \"$RUN_IOS/$IOS/$IOS_JOURNEY\" in",
+      "after": "case \"$RUN_IOS/$IOS/$IOS_JOURNEY\" in # iOS",
       "expect": [],
       "expectBroken": []
     },
@@ -3154,9 +3155,16 @@
       "expect": ["dispatch.diagram"],
       "expectBroken": ["dispatch.diagram"]
     },
+    "share.ci-select": {
+      "path": ".github/workflows/ci.yml",
+      "before": "journey: [writing, access, share]",
+      "after": "journey: [writing, access]",
+      "expect": ["share.draft"],
+      "expectBroken": ["share.draft"]
+    },
     "share.ci-step": {
       "path": ".github/workflows/ci.yml",
-      "before": "run: bash scripts/replay-ios.sh ci",
+      "before": "run: bash scripts/replay-ios.sh \"${{ matrix.journey }}\"",
       "after": "run: bash scripts/replay-ios.sh writing",
       "expect": ["share.draft"],
       "expectBroken": ["share.draft"]

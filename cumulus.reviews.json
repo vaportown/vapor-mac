@@ -103,9 +103,9 @@
   },
   "review.scope": {
     "assessment": "supported",
-    "date": "2026-12-14",
-    "evidence": "Cumulus 0.16.0 at 7ac3b29 ran the revised guide against 974ea71. The first command included documentation edits. A shortcut qualifier reopened dispatch.diagram with no source changes. An image edit broke the ordered list and the action-only probe reopened journeys.replay without a broken requirement. The coverage gate rejected lost text, an excluded file, and an exact move. Added and removed terms were advisory. Missing base exited 2. The Required script accepted only three successes in 64 result combinations.",
-    "fingerprint": "e3affef7d79c854cb0cdd333342c2c826e04b76964401e68a78ee0071a7a51a5"
+    "date": "2026-12-15",
+    "evidence": "At 6b01153, CI pins Cumulus 0.16.0, checks all reviews and compares coverage to the base. Required rejects skipped detection and guards macOS plus both iOS jobs. All four scope tests and 463 Cumulus cases passed, including detection failure, excluded passages, and the adjacent iOS condition.",
+    "fingerprint": "2b6da3e3c3206de43cecb4242af18837c119ce34190037e7d909aa98e98d7191"
   },
   "rex.requirements": {
     "assessment": "supported",
@@ -133,9 +133,9 @@
   },
   "share.draft": {
     "assessment": "supported",
-    "date": "2026-12-14",
-    "evidence": "At 974ea71 the signed vlint 0.9.3 map listed the three captures in the same order as the share runner and PromptShareTests. The UI test asserts the original text after Save, then one copy of the link after Add to draft and relaunch. The two PromptShareInbox cases and three share cases in CurrentPromptDraftTests passed for invalid input, pairing, interrupted transfer, preserved edits, and failed writes. The composer places the inbox review above the editor. The CI step selects the share suite with the writing and recovery checks. Local tests use Mac fixtures. The share sheet needs the iPhone simulator.",
-    "fingerprint": "495df04593e25da7ceb2f681fd076aab0a0ea85337bf137bd25f320d1998ed5a"
+    "date": "2026-12-15",
+    "evidence": "At 6b01153 the CI matrix selects share and passes it through replay-ios.sh to PromptShareTests. Its three captures match the map in order. The review precedes the editor. The test requires original text after Save and one appended link after an explicit add and relaunch. Both inbox and 33 draft tests passed. Removing the share job or its argument breaks the claim in the 463-case run.",
+    "fingerprint": "b2e7ada37217701a9f10e02bc1b55a3296d3c01333718fda7d859f6b45e8b425"
   },
   "shortcut.notation": {
     "assessment": "supported",
