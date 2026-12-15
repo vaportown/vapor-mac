@@ -475,7 +475,10 @@ final class IOSPoolStore {
                 if errorMessage == CompanionStorePolicy.noAccessMessage { errorMessage = nil }
                 start()
                 #if DEBUG && targetEnvironment(simulator)
-                if isPreview { state = IOSPreview.workspace(.tasks) }
+                if isPreview {
+                    state = IOSPreview.workspace(.tasks)
+                    hasSessionList = state.hasCurrentHosts
+                }
                 #endif
             case .keepConnection:
                 startReplica()

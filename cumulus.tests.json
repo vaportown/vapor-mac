@@ -415,7 +415,7 @@
     "docs.review-minimum": {
       "kind": "document",
       "path": "AGENTS.md",
-      "before": "0.13 or later",
+      "before": "0.16 or later",
       "after": "0.10 or later",
       "expect": ["review.scope"]
     },
@@ -486,8 +486,8 @@
       "path": ".github/workflows/ci.yml",
       "before": "- name: Check changed paths",
       "after": "- name: List changed paths",
-      "expect": [],
-      "expectBroken": []
+      "expect": ["review.scope"],
+      "expectBroken": ["review.scope"]
     },
     "docs.review-heading": {
       "kind": "document",
@@ -592,7 +592,7 @@
       "path": "README.md",
       "before": "at the foot of the menu (`⌘O`",
       "after": "at the foot of the menu (`⌘I`",
-      "expect": ["dispatch.diagram"]
+      "expect": ["dispatch.diagram", "panel.controls"]
     },
     "mac.faq-shortcut": {
       "kind": "document",
@@ -647,7 +647,7 @@
       "path": "Sources/VaporApp/AppDelegate.swift",
       "before": "let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])",
       "after": "let modifiers = event.modifierFlags.intersection([.command, .control])",
-      "expect": ["browser.shortcut", "dispatch.diagram"]
+      "expect": ["browser.shortcut", "dispatch.diagram", "panel.controls"]
     },
     "browser.panel": {
       "path": "Sources/VaporApp/AppDelegate.swift",
@@ -716,8 +716,8 @@
       "path": "Sources/VaporMacCore/KeyChord.swift",
       "before": "let openApp = KeyChord(.command, \"O\")",
       "after": "let openApp = KeyChord(.command, \"A\")",
-      "expect": ["dispatch.diagram"],
-      "expectBroken": ["dispatch.diagram"]
+      "expect": ["dispatch.diagram", "panel.controls"],
+      "expectBroken": ["dispatch.diagram", "panel.controls"]
     },
     "browser.filter-key": {
       "path": "Sources/VaporMacCore/MainWindowKeys.swift",
@@ -981,8 +981,8 @@
       "path": "vlint.journeys.json",
       "before": "\"scripts/replay-ios.sh\", \"share\"",
       "after": "\"scripts/replay-ios.sh\", \"main\"",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
+      "expect": ["journeys.replay", "share.draft"],
+      "expectBroken": ["journeys.replay", "share.draft"]
     },
     "replay.home-dir": {
       "path": "scripts/replay-home.sh",
@@ -1024,7 +1024,8 @@
       "path": "scripts/replay-ios.sh",
       "before": "\"$OUT_DIR\" \"$1\"\n    exit 0\nfi",
       "after": "\"$ROOT_DIR/dist\" \"$1\"\n    exit 0\nfi",
-      "expect": ["journeys.replay"]
+      "expect": ["journeys.replay", "share.draft"],
+      "expectBroken": ["share.draft"]
     },
     "replay.home-log": {
       "path": "scripts/replay-home.sh",
@@ -1086,19 +1087,19 @@
       "path": "scripts/install.sh",
       "before": "VAPOR_PINNED_RELEASE=\"v0.",
       "after": "VAPOR_PINNED_RELEASE=\"v1.",
-      "expect": ["dispatch.diagram", "host.install", "host.release", "host.update", "rotation.handoff", "session.archive"]
+      "expect": ["dispatch.diagram", "dispatch.recovery", "host.install", "host.release", "host.update", "rotation.handoff", "session.archive"]
     },
     "host.app-pin": {
       "path": "Sources/VaporMacCore/AccountHelpers.swift",
       "before": "let pinnedRelease = \"v0.",
       "after": "let pinnedRelease = \"v1.",
-      "expect": ["dispatch.diagram", "host.install", "host.release", "host.update", "rotation.handoff", "session.archive"]
+      "expect": ["dispatch.diagram", "dispatch.recovery", "host.install", "host.release", "host.update", "rotation.handoff", "session.archive"]
     },
     "host.default-release": {
       "path": "scripts/install.sh",
       "before": "VAPOR_TAG=\"$VAPOR_PINNED_RELEASE\"",
       "after": "VAPOR_TAG=\"latest\"",
-      "expect": ["dispatch.diagram", "host.install", "host.release", "host.update", "rotation.handoff", "session.archive"]
+      "expect": ["dispatch.diagram", "dispatch.recovery", "host.install", "host.release", "host.update", "rotation.handoff", "session.archive"]
     },
     "host.start-default": {
       "path": "scripts/install.sh",
@@ -1297,7 +1298,8 @@
       "path": "scripts/replay-ios-share.py",
       "before": "list(journeys.values())",
       "after": "list(journeys.values())[:1]",
-      "expect": ["journeys.replay"]
+      "expect": ["journeys.replay", "share.draft"],
+      "expectBroken": ["share.draft"]
     },
     "replay.target-architecture": {
       "path": "scripts/replay-ios-share.py",
@@ -1490,7 +1492,7 @@
       "path": "README.md",
       "before": "Rex needs macOS 15+",
       "after": "Rex needs macOS 16+",
-      "expect": []
+      "expect": ["rex.requirements"]
     },
     "docs.minimum.build": {
       "kind": "document",
@@ -1560,14 +1562,14 @@
       "path": "AGENTS.md",
       "before": "The menu bar panel is for prompting and glancing",
       "after": "The menu bar panel supports prompting and glancing",
-      "expect": []
+      "expect": ["panel.controls"]
     },
     "docs.host.release": {
       "kind": "document",
       "path": "README.md",
       "before": "request the same host release by default.",
       "after": "request different host releases by default.",
-      "expect": ["dispatch.diagram", "host.install", "host.release", "host.update", "rotation.handoff", "session.archive"]
+      "expect": ["dispatch.diagram", "dispatch.recovery", "host.install", "host.release", "host.update", "rotation.handoff", "session.archive"]
     },
     "docs.host.install-flags": {
       "kind": "document",
@@ -1713,7 +1715,7 @@
       "path": "Sources/VaporApp/AccountsSection.swift",
       "before": "title: \"Sign in to claude.ai…\"",
       "after": "title: \"Connect browser…\"",
-      "expect": ["reset.sign-in"]
+      "expect": ["reset.request", "reset.sign-in"]
     },
     "reset.sign-in-server": {
       "path": "Sources/VaporApp/PoolStore.swift",
@@ -2081,6 +2083,1091 @@
       "before": "A failed request for shares must clear the previous allocation weights.",
       "after": "A failed request for shares must preserve the previous allocation weights.",
       "expect": ["fuel.paired"]
+    },
+    "review.depth": {
+      "path": ".github/workflows/ci.yml",
+      "before": "fetch-depth: 0",
+      "after": "fetch-depth: 1",
+      "expect": ["review.scope"],
+      "expectBroken": ["review.scope"]
+    },
+    "review.filter-pr": {
+      "path": ".github/workflows/ci.yml",
+      "before": "  pull_request:\n",
+      "after": "  pull_request:\n    paths: [README.md]\n",
+      "expect": ["review.scope"],
+      "expectBroken": []
+    },
+    "review.step-skipped": {
+      "path": ".github/workflows/ci.yml",
+      "before": "- name: Install Cumulus\n",
+      "after": "- name: Install Cumulus\n        if: false\n",
+      "expect": ["review.scope", "spec.pin"],
+      "expectBroken": []
+    },
+    "review.base": {
+      "path": ".github/workflows/ci.yml",
+      "before": "BASE: ${{ github.event.pull_request.base.sha }}",
+      "after": "BASE: ${{ github.sha }}",
+      "expect": ["review.scope"],
+      "expectBroken": []
+    },
+    "review.guard": {
+      "path": ".github/workflows/ci.yml",
+      "before": "if: github.event_name == 'pull_request'\n        env:\n          BASE:",
+      "after": "if: false\n        env:\n          BASE:",
+      "expect": ["review.scope"],
+      "expectBroken": []
+    },
+    "review.loss": {
+      "path": ".github/workflows/ci.yml",
+      "before": "cumulus coverage --since \"$BASE\" --fail-on-loss --fail-on-exclusion --candidates",
+      "after": "cumulus coverage --since \"$BASE\" --fail-on-exclusion --candidates",
+      "expect": ["review.scope"],
+      "expectBroken": ["review.scope"]
+    },
+    "docs.review-loss": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "cumulus coverage --since origin/main --fail-on-loss --fail-on-exclusion --candidates",
+      "after": "cumulus coverage --since origin/main --fail-on-exclusion --candidates",
+      "expect": ["review.scope"]
+    },
+    "review.exclusion": {
+      "path": ".github/workflows/ci.yml",
+      "before": "cumulus coverage --since \"$BASE\" --fail-on-loss --fail-on-exclusion --candidates",
+      "after": "cumulus coverage --since \"$BASE\" --fail-on-loss --candidates",
+      "expect": ["review.scope"],
+      "expectBroken": ["review.scope"]
+    },
+    "docs.review-exclusion": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "cumulus coverage --since origin/main --fail-on-loss --fail-on-exclusion --candidates",
+      "after": "cumulus coverage --since origin/main --fail-on-loss --candidates",
+      "expect": ["review.scope"]
+    },
+    "review.terms": {
+      "path": ".github/workflows/ci.yml",
+      "before": "cumulus coverage --since \"$BASE\" --fail-on-loss --fail-on-exclusion --candidates",
+      "after": "cumulus coverage --since \"$BASE\" --fail-on-loss --fail-on-exclusion",
+      "expect": ["review.scope"],
+      "expectBroken": ["review.scope"]
+    },
+    "docs.review-terms": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "cumulus coverage --since origin/main --fail-on-loss --fail-on-exclusion --candidates",
+      "after": "cumulus coverage --since origin/main --fail-on-loss --fail-on-exclusion",
+      "expect": ["review.scope"]
+    },
+    "review.swallow": {
+      "path": ".github/workflows/ci.yml",
+      "before": "run: cumulus coverage --since \"$BASE\" --fail-on-loss --fail-on-exclusion --candidates",
+      "after": "run: cumulus coverage --since \"$BASE\" --fail-on-loss --fail-on-exclusion --candidates\n        continue-on-error: true",
+      "expect": ["review.scope"],
+      "expectBroken": []
+    },
+    "review.gate-result": {
+      "path": ".github/workflows/ci.yml",
+      "before": "DETECT: ${{ needs.detect-mac-changes.result }}",
+      "after": "DETECT: success",
+      "expect": ["review.scope"],
+      "expectBroken": []
+    },
+    "review.gate-failed": {
+      "path": ".github/workflows/ci.yml",
+      "before": "success/success/success) ;;",
+      "after": "success/success/*) ;;",
+      "expect": ["review.scope"],
+      "expectBroken": []
+    },
+    "review.gate-control": {
+      "path": ".github/workflows/ci.yml",
+      "before": "case \"$RUN_IOS/$IOS/$IOS_JOURNEY\" in",
+      "after": "case \"$RUN_IOS/$IOS/$IOS_JOURNEY\" in # iOS",
+      "expect": [],
+      "expectBroken": []
+    },
+    "docs.review-empty": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "A candidate alone leaves the exit code at 0.",
+      "after": "A candidate alone sets the exit code to 1.",
+      "expect": ["review.scope"]
+    },
+    "docs.review-file": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "or in a unique exact move",
+      "after": "or in every edited move",
+      "expect": ["review.scope"]
+    },
+    "docs.minimum.terminal": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "**From Terminal on macOS 14",
+      "after": "**From Terminal on macOS 15",
+      "expect": ["mac.minimum"]
+    },
+    "docs.rex.menu": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "**From the menu bar on macOS 15",
+      "after": "**From the menu bar on macOS 14",
+      "expect": ["rex.requirements"]
+    },
+    "docs.rex.faq": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "(macOS 15+) is used",
+      "after": "(macOS 14+) is used",
+      "expect": ["dispatch.diagram", "rex.requirements"]
+    },
+    "rex.minimum": {
+      "path": "Sources/VaporMacCore/RexDistribution.swift",
+      "before": "Rex needs a Mac with Apple silicon and macOS 15",
+      "after": "Rex needs a Mac with Apple silicon and macOS 14",
+      "expect": ["rex.requirements"],
+      "expectBroken": ["rex.requirements"]
+    },
+    "rex.range": {
+      "path": "Sources/VaporMacCore/RexDistribution.swift",
+      "before": ">= (need.majorVersion, need.minorVersion, need.patchVersion)",
+      "after": "> (need.majorVersion, need.minorVersion, need.patchVersion)",
+      "expect": ["rex.requirements"],
+      "expectBroken": ["rex.requirements"]
+    },
+    "rex.arch": {
+      "path": "Sources/VaporMacCore/RexDistribution.swift",
+      "before": "contains(\"arm64\"), !isArm64",
+      "after": "contains(\"arm64\"), isArm64",
+      "expect": ["rex.requirements"],
+      "expectBroken": []
+    },
+    "rex.select": {
+      "path": "Sources/VaporMacCore/RexDistribution.swift",
+      "before": "&& $0.runs(on: os, isArm64: isArm64)",
+      "after": "",
+      "expect": ["rex.requirements"],
+      "expectBroken": []
+    },
+    "rex.feed": {
+      "path": "Tests/VaporMacCoreTests/Fixtures/rex-stable-appcast.xml",
+      "before": "<sparkle:minimumSystemVersion>15.0",
+      "after": "<sparkle:minimumSystemVersion>16.0",
+      "expect": ["rex.requirements"],
+      "expectBroken": []
+    },
+    "rex.parse": {
+      "path": "Sources/VaporMacCore/RexDistribution.swift",
+      "before": "minimumSystemVersion = value",
+      "after": "minimumSystemVersion = nil",
+      "expect": ["rex.requirements"],
+      "expectBroken": ["rex.requirements"]
+    },
+    "rex.fixture": {
+      "path": "Tests/VaporMacCoreTests/RexDistributionTests.swift",
+      "before": "XCTAssertEqual(release.minimumSystemVersion, \"15.0\")",
+      "after": "XCTAssertEqual(release.minimumSystemVersion, \"16.0\")",
+      "expect": ["rex.requirements"],
+      "expectBroken": []
+    },
+    "rex.control": {
+      "path": "Sources/VaporMacCore/RexDistribution.swift",
+      "before": "/// The download size for people",
+      "after": "/// The reported download size for people",
+      "expect": [],
+      "expectBroken": []
+    },
+    "docs.reset.image": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "Another harness shows Claim reset.",
+      "after": "The same harness shows Claim reset.",
+      "expect": ["reset.request"]
+    },
+    "reset.menu-pause": {
+      "path": "Sources/VaporApp/AccountsSection.swift",
+      "before": "title: held ? \"Resume routing\" : \"Pause routing\"",
+      "after": "title: held ? \"Pause routing\" : \"Resume routing\"",
+      "expect": ["reset.request", "reset.sign-in"],
+      "expectBroken": ["reset.request", "reset.sign-in"]
+    },
+    "reset.menu-remove": {
+      "path": "Sources/VaporApp/AccountsSection.swift",
+      "before": "title: \"Remove harness\",",
+      "after": "title: \"Remove session\",",
+      "expect": ["reset.request", "reset.sign-in"],
+      "expectBroken": ["reset.request", "reset.sign-in"]
+    },
+    "archive.page.image": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/session-grid/steps/6/image",
+      "value": "76-grid-archive.webp",
+      "expect": ["session.archive"],
+      "expectBroken": ["session.archive"]
+    },
+    "archive.page.action": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/session-grid/steps/6/action",
+      "value": "Choose Archived from Workspace. Repeat the action.",
+      "expect": ["session.archive"],
+      "expectBroken": []
+    },
+    "docs.archive.page": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/session-grid/steps/6/expect",
+      "value": "The grid lists archived sessions, newest first, 48 at a time. Back to sessions returns to the live list. Command-Delete restores the selection.",
+      "expect": ["session.archive"]
+    },
+    "archive.menu.image": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/session-grid/steps/7/image",
+      "value": "77-grid-archive-menu.webp",
+      "expect": ["session.archive"],
+      "expectBroken": ["session.archive"]
+    },
+    "archive.menu.action": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/session-grid/steps/7/action",
+      "value": "Right-click an archived cell. Repeat the action.",
+      "expect": ["session.archive"],
+      "expectBroken": []
+    },
+    "docs.archive.menu": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/session-grid/steps/7/expect",
+      "value": "Unarchive is next to Delete.",
+      "expect": ["session.archive"]
+    },
+    "archive.sort": {
+      "path": "Sources/VaporMacCore/SessionGrid.swift",
+      "before": "return a != b ? a > b : $0.hostIdentity < $1.hostIdentity",
+      "after": "return a != b ? a < b : $0.hostIdentity < $1.hostIdentity",
+      "expect": ["session.archive"],
+      "expectBroken": ["session.archive"]
+    },
+    "archive.start": {
+      "path": "Sources/VaporApp/MainWindow/MainWindowModel.swift",
+      "before": "var archiveShown = SessionGrid.recentPage",
+      "after": "var archiveShown = 10",
+      "expect": ["session.archive"],
+      "expectBroken": ["session.archive"]
+    },
+    "archive.more": {
+      "path": "Sources/VaporApp/MainWindow/SessionGridView.swift",
+      "before": "model.archiveShown += SessionGrid.recentPage",
+      "after": "model.archiveShown += 5",
+      "expect": ["session.archive"],
+      "expectBroken": ["session.archive"]
+    },
+    "archive.control": {
+      "path": "Sources/VaporApp/MainWindow/MainWindowModel.swift",
+      "before": "var recentShown = SessionGrid.recentPage",
+      "after": "var recentShown = 48",
+      "expect": [],
+      "expectBroken": []
+    },
+    "panel.empty.image": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/home-harnesses-and-sessions/steps/0/image",
+      "value": "01-home-accounts-first.webp",
+      "expect": ["panel.controls"],
+      "expectBroken": ["panel.controls"]
+    },
+    "panel.empty.action": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/home-harnesses-and-sessions/steps/0/action",
+      "value": "Open Home with no sessions. Repeat the action.",
+      "expect": ["panel.controls"],
+      "expectBroken": []
+    },
+    "docs.panel.empty": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/home-harnesses-and-sessions/steps/0/expect",
+      "value": "The prompt sits flush with the top and sides of the panel. Its bottom row shows the model picker, Expand prompt, Recent prompts, + for attachments, dictation, Command-Return, and Send. Harnesses appear below with 5h and 7d meters where available. The panel has a project picker or Settings button.",
+      "expect": ["panel.controls"]
+    },
+    "panel.waiting.image": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/home-harnesses-and-sessions/steps/4/image",
+      "value": "17-home-needs-you.webp",
+      "expect": ["panel.controls"],
+      "expectBroken": ["panel.controls"]
+    },
+    "panel.waiting.action": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/home-harnesses-and-sessions/steps/4/action",
+      "value": "Show two sessions waiting on the person, two running and one ready. Repeat the action.",
+      "expect": ["panel.controls"],
+      "expectBroken": []
+    },
+    "docs.panel.waiting": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/home-harnesses-and-sessions/steps/4/expect",
+      "value": "Needs you is the first section, amber, with the oldest request on top; each row is two lines and says the kind of request and its text. Working and Ready follow, then Harnesses. The footer holds Open App, a text button with no icon, and on the right the keys that open the panel from any app, Command-Shift-X unless the person recorded others. It has no status dot and no Settings cog: Settings are in the app window.",
+      "expect": ["panel.controls"]
+    },
+    "panel.offline.image": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/browser-open-and-recovery/steps/5/image",
+      "value": "07-home-offline.webp",
+      "expect": ["panel.controls"],
+      "expectBroken": ["panel.controls"]
+    },
+    "panel.offline.action": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/browser-open-and-recovery/steps/5/action",
+      "value": "Open Vapor while the separate vapord daemon is unavailable. Repeat the action.",
+      "expect": ["panel.controls"],
+      "expectBroken": []
+    },
+    "docs.panel.offline": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/browser-open-and-recovery/steps/5/expect",
+      "value": "Open App stays disabled in the footer. The prompt shows vapord offline in place of the model picker. Home offers Start Daemon and Retry.",
+      "expect": ["panel.controls"]
+    },
+    "panel.main.image": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/main-window-sessions/steps/0/image",
+      "value": "30-main-needs-you.webp",
+      "expect": ["panel.controls"],
+      "expectBroken": ["panel.controls"]
+    },
+    "panel.main.action": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/main-window-sessions/steps/0/action",
+      "value": "Open the main window from the panel's Open App button (or Command-O, an Option-click on the menu bar icon, or opening the app again) while two sessions wait on the person. Repeat the action.",
+      "expect": ["panel.controls"],
+      "expectBroken": []
+    },
+    "docs.panel.main": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/main-window-sessions/steps/0/expect",
+      "value": "The prompt sits above three cells under Sessions. An amber rim highlights each of the two requests. Recent counts two finished sessions. No session is selected.",
+      "expect": ["panel.controls"]
+    },
+    "docs.panel.open": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "footer holds Open App, Keep awake",
+      "after": "footer holds Settings, Keep awake",
+      "expect": ["panel.controls"]
+    },
+    "docs.panel.no-project": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "no project picker and no connection dot",
+      "after": "a project picker and a connection dot",
+      "expect": ["panel.controls"]
+    },
+    "panel.footer": {
+      "path": "Sources/VaporApp/PoolView.swift",
+      "before": "Text(\"Open App\")",
+      "after": "Text(\"Open Settings\")",
+      "expect": ["panel.controls"],
+      "expectBroken": []
+    },
+    "panel.footer-offline": {
+      "path": "Sources/VaporApp/PoolView.swift",
+      "before": "            bottomBar\n",
+      "after": "            if isConnected { bottomBar }\n",
+      "expect": ["panel.controls"],
+      "expectBroken": ["panel.controls"]
+    },
+    "panel.order": {
+      "path": "Sources/VaporApp/PoolView.swift",
+      "before": "sections: [.needsYou, .working, .ready]",
+      "after": "sections: [.ready, .working, .needsYou]",
+      "expect": ["panel.controls"],
+      "expectBroken": []
+    },
+    "panel.offline-retry": {
+      "path": "Sources/VaporApp/DaemonRecoveryView.swift",
+      "before": "Button(\"Retry\")",
+      "after": "Button(\"Connect\")",
+      "expect": ["panel.controls"],
+      "expectBroken": []
+    },
+    "panel.offline-start": {
+      "path": "Sources/VaporApp/DaemonRecoveryView.swift",
+      "before": "Button(\"Start Daemon\")",
+      "after": "Button(\"Install Daemon\")",
+      "expect": ["panel.controls"],
+      "expectBroken": []
+    },
+    "panel.command": {
+      "path": "Sources/VaporApp/AppDelegate.swift",
+      "before": "event.charactersIgnoringModifiers?.lowercased() == \"o\"",
+      "after": "event.charactersIgnoringModifiers?.lowercased() == \"p\"",
+      "expect": ["dispatch.diagram", "panel.controls"],
+      "expectBroken": []
+    },
+    "panel.option": {
+      "path": "Sources/VaporApp/AppDelegate.swift",
+      "before": "if NSApp.currentEvent?.modifierFlags.contains(.option) == true",
+      "after": "if NSApp.currentEvent?.modifierFlags.contains(.shift) == true",
+      "expect": ["panel.controls"],
+      "expectBroken": ["panel.controls"]
+    },
+    "panel.title-control": {
+      "path": "Sources/VaporApp/PoolView.swift",
+      "before": "The first-run telemetry notice",
+      "after": "The telemetry notice on first run",
+      "expect": [],
+      "expectBroken": []
+    },
+    "prompt.history.image": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/compose-prompt-history/steps/0/image",
+      "value": "composer-prompt-history.webp",
+      "expect": ["session.prompts"],
+      "expectBroken": ["session.prompts"]
+    },
+    "prompt.history.action": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/compose-prompt-history/steps/0/action",
+      "value": "Open recent prompts from the composer. Repeat the action.",
+      "expect": ["session.prompts"],
+      "expectBroken": []
+    },
+    "docs.prompt.history": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/compose-prompt-history/steps/0/expect",
+      "value": "Available prompts show their excerpts, only project names below an independent search field. Project and date filters and Back are visible.",
+      "expect": ["session.prompts"]
+    },
+    "prompt.narrow.image": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/session-grid/steps/12/image",
+      "value": "79-grid-narrow-composer.webp",
+      "expect": ["session.prompts"],
+      "expectBroken": ["session.prompts"]
+    },
+    "prompt.narrow.action": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/session-grid/steps/12/action",
+      "value": "Narrow the composer with Antigravity selected. Repeat the action.",
+      "expect": ["session.prompts"],
+      "expectBroken": []
+    },
+    "docs.prompt.narrow": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/session-grid/steps/12/expect",
+      "value": "Antigravity fits above the controls. Expand prompt, Recent prompts, + for attachments, and dictation sit on the left, with Send on the left.",
+      "expect": ["session.prompts"]
+    },
+    "prompt.filters": {
+      "path": "Sources/VaporUI/VaporComposerHistory.swift",
+      "before": "title: \"All projects\",",
+      "after": "title: \"Current project\",",
+      "expect": ["session.prompts"],
+      "expectBroken": []
+    },
+    "prompt.search": {
+      "path": "Sources/VaporUI/VaporComposerHistory.swift",
+      "before": "local ? \"Search prompts\" :",
+      "after": "local ? \"Search sessions\" :",
+      "expect": ["session.prompts"],
+      "expectBroken": []
+    },
+    "prompt.size": {
+      "path": "Sources/VaporApp/SnapshotRenderer+Grid.swift",
+      "before": "(\"79-grid-narrow-composer.png\", CGSize(width: 264",
+      "after": "(\"79-grid-narrow-composer.png\", CGSize(width: 440",
+      "expect": ["session.prompts"],
+      "expectBroken": ["session.prompts"]
+    },
+    "prompt.narrow-provider": {
+      "path": "Sources/VaporApp/SnapshotRenderer+Grid.swift",
+      "before": "s.selectedProvider = .antigravity",
+      "after": "s.selectedProvider = .codex",
+      "expect": ["session.prompts"],
+      "expectBroken": []
+    },
+    "docs.launch.receipt": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "without starting another session",
+      "after": "by starting another session",
+      "expect": ["dispatch.recovery"]
+    },
+    "docs.launch.retry": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "A second session can spend fuel again.",
+      "after": "A second session cannot spend fuel again.",
+      "expect": ["dispatch.recovery"]
+    },
+    "launch.check": {
+      "path": "Sources/VaporApp/NativeModelDispatch.swift",
+      "before": "args.append(\"--check-receipt\")",
+      "after": "args.append(\"--start\")",
+      "expect": ["dispatch.recovery"],
+      "expectBroken": []
+    },
+    "launch.reuse": {
+      "path": "Sources/VaporApp/PoolStore.swift",
+      "before": "receipt = .check(id)",
+      "after": "receipt = .start(id)",
+      "expect": ["dispatch.recovery"],
+      "expectBroken": []
+    },
+    "launch.host": {
+      "path": "Sources/VaporApp/PoolStore.swift",
+      "before": "guard let host = receiptHost, let target, host.utf8.elementsEqual(target.utf8)",
+      "after": "guard let host = receiptHost, let target, !host.utf8.elementsEqual(target.utf8)",
+      "expect": ["dispatch.recovery"],
+      "expectBroken": []
+    },
+    "launch.requeue": {
+      "path": "Sources/VaporMacCore/PendingDispatch.swift",
+      "before": "if pending[index].launchID != nil {",
+      "after": "if pending[index].launchID == nil {",
+      "expect": ["dispatch.recovery"],
+      "expectBroken": []
+    },
+    "launch.action": {
+      "path": "Sources/VaporMacCore/PendingDispatch.swift",
+      "before": "if launchID != nil { return .checkLaunch }",
+      "after": "if launchID != nil { return .sendAgain }",
+      "expect": ["dispatch.recovery"],
+      "expectBroken": []
+    },
+    "launch.key": {
+      "path": "Tests/VaporAppTests/ModelPickerTests.swift",
+      "before": "XCTAssertEqual(keys, [refusedKey, originalKey, originalKey])",
+      "after": "XCTAssertEqual(keys, [refusedKey, originalKey, refusedKey])",
+      "expect": ["dispatch.recovery"],
+      "expectBroken": []
+    },
+    "launch.dedup": {
+      "path": "Tests/VaporAppTests/ModelPickerTests.swift",
+      "before": "XCTAssertNil(store.currentDraft.previous(.submitted), \"The menu",
+      "after": "XCTAssertNotNil(store.currentDraft.previous(.submitted), \"The menu",
+      "expect": ["dispatch.recovery", "session.prompts"],
+      "expectBroken": []
+    },
+    "launch.detail": {
+      "path": "Sources/VaporApp/MainWindow/PendingDispatchDetailView.swift",
+      "before": "await store.retryDispatch(pending)",
+      "after": "await store.retryDispatch(other)",
+      "expect": ["dispatch.recovery"],
+      "expectBroken": []
+    },
+    "launch.runner": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/send-from-menu/run",
+      "value": ["bash", "scripts/replay-home.sh"],
+      "expect": ["dispatch.recovery"],
+      "expectBroken": ["dispatch.recovery"]
+    },
+    "launch.step": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/send-from-menu/steps/2/action",
+      "value": "Send the message again.",
+      "expect": ["dispatch.recovery"],
+      "expectBroken": []
+    },
+    "launch.image": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/send-from-menu/steps/3/image",
+      "value": "menu-check-launch.png",
+      "expect": ["dispatch.recovery"],
+      "expectBroken": ["dispatch.recovery"]
+    },
+    "launch.missing": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/send-from-menu/steps",
+      "value": [{"action": "Write a two-line prompt, pick Astra under Frontier, and press Send. The Mac refuses the request.", "expect": "The menu shows why the request failed. The editor keeps both lines and Astra stays selected. Recent prompts omits the duplicate copy.", "image": "menu-model-refused.png"}, {"action": "Dismiss the notice and press Send again. The Mac accepts the request, but its reply times out.", "expect": "The editor clears. One unanswered launch appears in the menu.", "image": "menu-launch-unconfirmed.png"}, {"action": "Open the unanswered launch.", "expect": "The session window shows the prompt and offers Check launch.", "image": "menu-check-launch.png"}],
+      "expect": ["dispatch.recovery"],
+      "expectBroken": ["dispatch.recovery"]
+    },
+    "launch.move": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/send-from-menu/steps",
+      "value": [{"action": "Write a two-line prompt, pick Astra under Frontier, and press Send. The Mac refuses the request.", "expect": "The menu shows why the request failed. The editor keeps both lines and Astra stays selected. Recent prompts omits the duplicate copy.", "image": "menu-model-refused.png"}, {"action": "Open the unanswered launch.", "expect": "The session window shows the prompt and offers Check launch.", "image": "menu-check-launch.png"}, {"action": "Dismiss the notice and press Send again. The Mac accepts the request, but its reply times out.", "expect": "The editor clears. One unanswered launch appears in the menu.", "image": "menu-launch-unconfirmed.png"}, {"action": "Press Check launch and return to the menu.", "expect": "Vapor checks the original request on the same Mac. One session replaces the unanswered launch without another send. The row says Requested Astra and the picker keeps Astra selected.", "image": "menu-launch-found.png"}],
+      "expect": ["dispatch.recovery"],
+      "expectBroken": ["dispatch.recovery"]
+    },
+    "launch.control": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/send-from-menu/title",
+      "value": "Review a launch",
+      "expect": [],
+      "expectBroken": []
+    },
+    "docs.launch.0": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/send-from-menu/steps/0/expect",
+      "value": "The menu shows why the request failed. The editor keeps both lines and Astra stays selected. Recent prompts shows a duplicate copy.",
+      "expect": ["dispatch.recovery", "session.prompts"]
+    },
+    "docs.launch.1": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/send-from-menu/steps/1/expect",
+      "value": "The editor clears. Two unanswered launches appears in the menu.",
+      "expect": ["dispatch.recovery"]
+    },
+    "docs.launch.2": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/send-from-menu/steps/2/expect",
+      "value": "The session window shows the prompt and offers Send again.",
+      "expect": ["dispatch.recovery"]
+    },
+    "docs.launch.3": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/send-from-menu/steps/3/expect",
+      "value": "Vapor checks the original request on the same Mac. One session replaces the unanswered launch with another send. The row says Requested Astra and the picker keeps Astra selected.",
+      "expect": ["dispatch.recovery"]
+    },
+    "dispatch.warning.image": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/dispatch-failure-recovery/steps/2/image",
+      "value": "86-dispatch-no-answer-panel.webp",
+      "expect": ["dispatch.recovery"],
+      "expectBroken": ["dispatch.recovery"]
+    },
+    "dispatch.warning.action": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/dispatch-failure-recovery/steps/2/action",
+      "value": "Click the timed-out cell. Repeat the action.",
+      "expect": ["dispatch.recovery"],
+      "expectBroken": []
+    },
+    "docs.dispatch.warning": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/dispatch-failure-recovery/steps/2/expect",
+      "value": "The selected cell leaves the actions to the panel. Edit draft comes first and is prominent. The warning beside Send again names this Mac and explains that another session cannot spend more fuel. The panel also offers Copy error, Dismiss, Open settings, and Copy diagnostics.",
+      "expect": ["dispatch.recovery"]
+    },
+    "dispatch.check.image": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/dispatch-failure-recovery/steps/7/image",
+      "value": "98-dispatch-check-launch.webp",
+      "expect": ["dispatch.recovery"],
+      "expectBroken": ["dispatch.recovery"]
+    },
+    "dispatch.check.action": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/dispatch-failure-recovery/steps/7/action",
+      "value": "Open an unconfirmed prompt with a saved launch request. Repeat the action.",
+      "expect": ["dispatch.recovery"],
+      "expectBroken": []
+    },
+    "docs.dispatch.check": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/dispatch-failure-recovery/steps/7/expect",
+      "value": "Check launch looks up the request by opening another pane. The panel warns that sending an edited prompt can open another session.",
+      "expect": ["dispatch.recovery"]
+    },
+    "docs.launch.host": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "choose **Check launch** on the Mac that sent it",
+      "after": "choose **Check launch** on any Mac",
+      "expect": ["dispatch.recovery"]
+    },
+    "docs.launch.queue": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "A prompt match cannot confirm a row that has a receipt.",
+      "after": "A prompt match confirms a row that has a receipt.",
+      "expect": ["dispatch.recovery"]
+    },
+    "docs.launch.action": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "before any action that sends another",
+      "after": "after any action that sends another",
+      "expect": ["dispatch.recovery"]
+    },
+    "launch.restore": {
+      "path": "Sources/VaporMacCore/PendingDispatch.swift",
+      "before": "row.phase = .failed(message, .interrupted)",
+      "after": "row.phase = .failed(message, .refused)",
+      "expect": ["dispatch.recovery"],
+      "expectBroken": []
+    },
+    "launch.adopt": {
+      "path": "Sources/VaporMacCore/PendingDispatch.swift",
+      "before": "guard row.launchID == nil, couldOwn",
+      "after": "guard row.launchID != nil, couldOwn",
+      "expect": ["dispatch.recovery"],
+      "expectBroken": []
+    },
+    "launch.path": {
+      "path": "Sources/VaporMacCore/PendingDispatchFile.swift",
+      "before": "\"pending-dispatches.json\"",
+      "after": "\"pending-launches.json\"",
+      "expect": ["dispatch.recovery"],
+      "expectBroken": []
+    },
+    "launch.discard": {
+      "path": "Sources/VaporApp/PendingDispatchStore.swift",
+      "before": "self.restored = rows",
+      "after": "self.restored = []",
+      "expect": ["dispatch.recovery"],
+      "expectBroken": []
+    },
+    "launch.warning": {
+      "path": "Sources/VaporApp/PendingDispatchActions.swift",
+      "before": "guard recovery == .sendAgain",
+      "after": "guard recovery == .checkLaunch",
+      "expect": ["dispatch.recovery"],
+      "expectBroken": []
+    },
+    "share.save": {
+      "path": "ios/Share/ShareViewController.swift",
+      "before": "Text(\"Save to Vapor\")",
+      "after": "Text(\"Send to Vapor\")",
+      "expect": ["share.draft"],
+      "expectBroken": []
+    },
+    "share.stage": {
+      "path": "ios/Share/ShareViewController.swift",
+      "before": "try inbox.stage(selection.body",
+      "after": "try inbox.stage(\"\"",
+      "expect": ["share.draft"],
+      "expectBroken": []
+    },
+    "share.add": {
+      "path": "Sources/VaporIOS/IOSSharedPromptReview.swift",
+      "before": "Button(\"Add to draft\")",
+      "after": "Button(\"Send\")",
+      "expect": ["share.draft"],
+      "expectBroken": []
+    },
+    "share.pairing": {
+      "path": "Sources/VaporIOS/IOSPoolStore.swift",
+      "before": "guard isSignedIn, currentDraft.shareDestination != nil",
+      "after": "guard currentDraft.shareDestination != nil",
+      "expect": ["share.draft"],
+      "expectBroken": []
+    },
+    "share.finish": {
+      "path": "Sources/VaporMacCore/PromptShareTransfer.swift",
+      "before": "try inbox.finish(item.id, for: scope)",
+      "after": "return",
+      "expect": ["share.draft"],
+      "expectBroken": []
+    },
+    "share.replay": {
+      "path": "Sources/VaporMacCore/CurrentPromptDraft.swift",
+      "before": "let replay = entries.appliedShareID == id",
+      "after": "let replay = false",
+      "expect": ["share.draft"],
+      "expectBroken": []
+    },
+    "share.flush": {
+      "path": "Sources/VaporMacCore/CurrentPromptDraft.swift",
+      "before": "persist(preservingLaunch: replay)\n        return flush()",
+      "after": "persist(preservingLaunch: replay)\n        return true",
+      "expect": ["share.draft"],
+      "expectBroken": []
+    },
+    "share.restored": {
+      "path": "ios/UITests/PromptShareTests.swift",
+      "before": "XCTAssertFalse(add.exists)",
+      "after": "XCTAssertTrue(add.exists)",
+      "expect": ["share.draft"],
+      "expectBroken": []
+    },
+    "share.runner": {
+      "path": "scripts/replay-ios-share.py",
+      "before": "(\"PromptShareTests\", (\"ios-share-extension\"",
+      "after": "(\"PromptShareTests\", (\"ios-missing-extension\"",
+      "expect": ["journeys.replay", "share.draft"],
+      "expectBroken": ["share.draft"]
+    },
+    "share.map": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-share-to-prompt/sources",
+      "value": ["ios/Share/ShareViewController.swift", "Sources/VaporIOS/IOSSharedPromptReview.swift", "Sources/VaporMacCore/PromptShareTransfer.swift"],
+      "expect": ["share.draft"],
+      "expectBroken": ["share.draft"]
+    },
+    "share.file": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-share-to-prompt/steps/0/image",
+      "value": "share.png",
+      "expect": ["share.draft"],
+      "expectBroken": ["share.draft"]
+    },
+    "share.remove": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-share-to-prompt/steps",
+      "value": [{"action": "Open the prompt again.", "expect": "The link awaits Add to draft above the original writing.", "image": "ios-share-review.png"}, {"action": "Add the link and relaunch the app.", "expect": "The same prompt contains the original writing followed by one copy of the link.", "image": "ios-share-restored.png"}],
+      "expect": ["share.draft"],
+      "expectBroken": ["share.draft"]
+    },
+    "share.order": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-share-to-prompt/steps",
+      "value": [{"action": "Add the link and relaunch the app.", "expect": "The same prompt contains the original writing followed by one copy of the link.", "image": "ios-share-restored.png"}, {"action": "Open the prompt again.", "expect": "The link awaits Add to draft above the original writing.", "image": "ios-share-review.png"}, {"action": "Choose Vapor from the system share sheet.", "expect": "The extension shows the link and offers Cancel or Save to Vapor.", "image": "ios-share-extension.png"}],
+      "expect": ["share.draft"],
+      "expectBroken": ["share.draft"]
+    },
+    "share.command": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-share-to-prompt/steps/1/action",
+      "value": "Send the link immediately.",
+      "expect": ["share.draft"],
+      "expectBroken": []
+    },
+    "share.title": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-share-to-prompt/title",
+      "value": "Share a link",
+      "expect": [],
+      "expectBroken": []
+    },
+    "docs.share.start": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-share-to-prompt/start",
+      "value": "A fresh iPhone simulator opens the real composer with an isolated pairing and an sent message.",
+      "expect": ["share.draft"]
+    },
+    "docs.share.0": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-share-to-prompt/steps/0/expect",
+      "value": "The extension shows the link and offers Send.",
+      "expect": ["share.draft"]
+    },
+    "docs.share.1": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-share-to-prompt/steps/1/expect",
+      "value": "The link awaits Add to draft instead of the original writing.",
+      "expect": ["share.draft"]
+    },
+    "docs.share.2": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-share-to-prompt/steps/2/expect",
+      "value": "The same prompt contains the original writing followed by two copies of the link.",
+      "expect": ["share.draft"]
+    },
+    "docs.shortcut.order": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "modifiers go Command, Control, Option, Shift",
+      "after": "modifiers go Shift, Command, Control, Option",
+      "expect": ["shortcut.notation"]
+    },
+    "docs.shortcut.lint": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "any modifier symbol in `Sources`",
+      "after": "any modifier symbol in `Tests`",
+      "expect": ["shortcut.notation"]
+    },
+    "shortcut.modifiers": {
+      "path": "Sources/VaporMacCore/KeyChord.swift",
+      "before": "(.control, .control, \"⌃\", \"Control\"),",
+      "after": "(.control, .control, \"C\", \"Control\"),",
+      "expect": ["shortcut.notation"],
+      "expectBroken": []
+    },
+    "shortcut.voice": {
+      "path": "Sources/VaporMacCore/KeyChord.swift",
+      "before": "modifiers.names + [spokenKey]",
+      "after": "modifiers.names + [key]",
+      "expect": ["shortcut.notation"],
+      "expectBroken": []
+    },
+    "shortcut.keycaps": {
+      "path": "Sources/VaporUI/VaporTheme.swift",
+      "before": "self.caps = chord.caps",
+      "after": "self.caps = []",
+      "expect": ["shortcut.notation"],
+      "expectBroken": []
+    },
+    "shortcut.lint-order": {
+      "path": "scripts/check-shortcut-notation.py",
+      "before": "SYMBOLS = \"⌘⌃⌥⇧\"",
+      "after": "SYMBOLS = \"⇧⌥⌃⌘\"",
+      "expect": ["shortcut.notation"],
+      "expectBroken": []
+    },
+    "shortcut.lint-call": {
+      "path": "scripts/verify-repo.sh",
+      "before": "python3 scripts/check-shortcut-notation.py",
+      "after": "true",
+      "expect": ["shortcut.notation"],
+      "expectBroken": ["shortcut.notation"]
+    },
+    "shortcut.lint-neighbor": {
+      "path": "scripts/verify-repo.sh",
+      "before": "python3 scripts/test-check-shortcut-notation.py",
+      "after": "python3 scripts/test-keyboard.py",
+      "expect": [],
+      "expectBroken": []
+    },
+    "shortcut.catalog-neighbor": {
+      "path": "Sources/VaporMacCore/KeyChord.swift",
+      "before": "The binding as Vapor writes it, made from the keys the composer listens for.",
+      "after": "The composer binding.",
+      "expect": [],
+      "expectBroken": []
+    },
+    "recovery.local-feature": {
+      "path": "Sources/VaporMacCore/VaporClient.swift",
+      "before": "features?.features.contains(\"local-dispatch-receipts-v1\") == true",
+      "after": "false",
+      "expect": ["dispatch.recovery"],
+      "expectBroken": []
+    },
+    "recovery.provider-feature": {
+      "path": "Sources/VaporMacCore/VaporClient.swift",
+      "before": "features?.features.contains(\"local-dispatch-provider-receipts-v1\") == true",
+      "after": "true",
+      "expect": ["dispatch.recovery"],
+      "expectBroken": []
+    },
+    "recovery.local-endpoint": {
+      "path": "Sources/VaporMacCore/VaporClient.swift",
+      "before": "endpoint == .defaultLocal,\n              features?",
+      "after": "endpoint != .defaultLocal,\n              features?",
+      "expect": ["dispatch.recovery"],
+      "expectBroken": []
+    },
+    "recovery.reply-host": {
+      "path": "Sources/VaporMacCore/Models.swift",
+      "before": "actual.utf8.elementsEqual(host.utf8)",
+      "after": "true",
+      "expect": ["dispatch.recovery"],
+      "expectBroken": ["dispatch.recovery"]
+    },
+    "recovery.hosts-neighbor": {
+      "path": "Sources/VaporMacCore/VaporClient.swift",
+      "before": "public func fetchHosts()",
+      "after": "public func listHosts()",
+      "expect": [],
+      "expectBroken": []
+    },
+    "share.review-view": {
+      "path": "Sources/VaporIOS/IOSTasksView.swift",
+      "before": "IOSSharedPromptReview(store: store, draft: store.currentDraft, inbox: inbox)",
+      "after": "EmptyView()",
+      "expect": ["share.draft"],
+      "expectBroken": ["share.draft"]
+    },
+    "share.review-position": {
+      "path": "Sources/VaporIOS/IOSTasksView.swift",
+      "before": "            sharedContent\n            editor(height: height)",
+      "after": "            editor(height: height)\n            sharedContent",
+      "expect": ["share.draft"],
+      "expectBroken": ["share.draft"]
+    },
+    "share.preview-neighbor": {
+      "path": "Sources/VaporIOS/IOSTasksView.swift",
+      "before": "A note from the share sheet.",
+      "after": "A shared note.",
+      "expect": [],
+      "expectBroken": []
+    },
+    "rex.installer": {
+      "path": "Sources/VaporApp/PoolStore+Setup.swift",
+      "before": "let url = try await RexInstaller.install { phase in",
+      "after": "let url = try await AnotherInstaller.install { phase in",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": ["dispatch.diagram"]
+    },
+    "rex.device": {
+      "path": "Sources/VaporApp/RexInstaller.swift",
+      "before": "os: ProcessInfo.processInfo.operatingSystemVersion, isArm64: arm64",
+      "after": "os: OperatingSystemVersion(majorVersion: 15, minorVersion: 0, patchVersion: 0), isArm64: true",
+      "expect": ["rex.requirements"],
+      "expectBroken": []
+    },
+    "rex.architecture": {
+      "path": "Sources/VaporApp/RexInstaller.swift",
+      "before": "#if arch(arm64)",
+      "after": "#if arch(x86_64)",
+      "expect": ["rex.requirements"],
+      "expectBroken": []
+    },
+    "rex.progress-neighbor": {
+      "path": "Sources/VaporApp/RexInstaller.swift",
+      "before": "await progress(.downloading(version: release.shortVersion, fraction: 0))",
+      "after": "await progress(.checking)",
+      "expect": [],
+      "expectBroken": []
+    },
+    "rex.setup-install": {
+      "path": "Sources/VaporApp/SetupSection.swift",
+      "before": "Button(store.rexInstallPhase.label) { store.installRex() }",
+      "after": "EmptyView()",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": ["dispatch.diagram"]
+    },
+    "rex.welcome-install": {
+      "path": "Sources/VaporApp/OnboardingWindow.swift",
+      "before": "Button(store.rexInstallPhase.label) { store.installRex() }",
+      "after": "EmptyView()",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": []
+    },
+    "rex.setup-label": {
+      "path": "Sources/VaporApp/RexInstaller.swift",
+      "before": "case .idle: return \"Install Rex\"",
+      "after": "case .idle: return \"Get Rex\"",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": ["dispatch.diagram"]
+    },
+    "rex.image-check": {
+      "path": "Sources/VaporApp/RexInstaller.swift",
+      "before": "try RexAppcast.verify(try Data(contentsOf: dmg, options: .mappedIfSafe), release: release)",
+      "after": "return destination",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": ["dispatch.diagram"]
+    },
+    "rex.signature": {
+      "path": "Sources/VaporMacCore/RexDistribution.swift",
+      "before": "key.isValidSignature(signature, for: archive)",
+      "after": "false",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": []
+    },
+    "rex.app-signature": {
+      "path": "Sources/VaporApp/RexInstaller.swift",
+      "before": "guard SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess else {",
+      "after": "guard false else {",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": ["dispatch.diagram"]
+    },
+    "share.ci-select": {
+      "path": ".github/workflows/ci.yml",
+      "before": "journey: [writing, access, share]",
+      "after": "journey: [writing, access]",
+      "expect": ["share.draft"],
+      "expectBroken": ["share.draft"]
+    },
+    "share.ci-step": {
+      "path": ".github/workflows/ci.yml",
+      "before": "run: bash scripts/replay-ios.sh \"${{ matrix.journey }}\"",
+      "after": "run: bash scripts/replay-ios.sh writing",
+      "expect": ["share.draft"],
+      "expectBroken": ["share.draft"]
     }
   }
 }

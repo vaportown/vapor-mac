@@ -84,12 +84,18 @@ jobs:
         uses: vaportown/vapor-spec@4545ec6b1b192fe811a389765d75593b23bbc619 # main 2026-12-08
 
       - name: Install Cumulus
-        uses: vaportown/cumulus@54335460ec7aa3dd6eb0f13f19bc8f874fbb2f8b # v0.13.0
+        uses: vaportown/cumulus@7ac3b29ce89b67d741627c3af8a85c8f06f8f4d0 # v0.16.0
 
       - name: Check documentation against the Mac sources and journey runners
         run: |
           cumulus test
           cumulus check --require-reviews --summary
+
+      - name: Check coverage and find unmarked changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: cumulus coverage --since "$BASE" --fail-on-loss --fail-on-exclusion --candidates
 
       - name: Check changed paths
         id: check
@@ -278,15 +284,31 @@ jobs:
       - name: Discard the cached app so every check reads a fresh product
         run: |
           rm -rf dist/ios-Debug/Build/Products/Debug-iphonesimulator/Vapor.app \
+            dist/ios-Debug/Build/Products/Debug-iphonesimulator/VaporIOSUITests-Runner.app \
+            dist/ios-Debug/Build/Products/*.xctestrun \
             dist/ios-Debug/Build/Intermediates.noindex/VaporIOS.build
 
       - name: Install XcodeGen for the iOS companion
         run: command -v xcodegen >/dev/null || brew install xcodegen
 
-      - name: Check iPhone setup, writing, and recovery on a disposable simulator
+      - name: Build iOS companion and UI test runner once
+        run: |
+          bash scripts/check-ios.sh Debug simulator --for-testing
+          tar -C dist/ios-Debug/Build -cf "$RUNNER_TEMP/ios-simulator-products.tar" Products
+
+      - name: Upload prebuilt iOS simulator products for journey shards
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ios-simulator-products
+          path: ${{ runner.temp }}/ios-simulator-products.tar
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Check iPhone preview projections on a disposable simulator
         env:
+          VAPOR_IOS_PREBUILT: "1"
           VLINT_WALK_DIR: ${{ runner.temp }}/ios-preview
-        run: bash scripts/replay-ios.sh ci
+        run: bash scripts/replay-ios.sh
 
       - name: Save synthetic iPhone checkpoints
         if: always()
@@ -306,10 +328,53 @@ jobs:
           path: dist/ios-Debug
           key: macos-26-ios-arm64-${{ steps.xcode.outputs.build }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
 
+  ios-journey:
+    name: iOS companion (${{ matrix.journey }})
+    needs: [detect-mac-changes, ios-compile]
+    if: needs.detect-mac-changes.outputs.run_ios == 'true'
+    runs-on: macos-26 # cost-lint: native-surface
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        journey: [writing, access, share]
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: Download prebuilt iOS simulator products
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ios-simulator-products
+          path: ${{ runner.temp }}
+
+      - name: Unpack iOS simulator products
+        run: |
+          mkdir -p dist/ios-Debug/Build
+          tar -C dist/ios-Debug/Build -xf "$RUNNER_TEMP/ios-simulator-products.tar"
+
+      - name: Replay iPhone ${{ matrix.journey }} journey on a disposable simulator
+        env:
+          VAPOR_IOS_PREBUILT: "1"
+          VLINT_WALK_DIR: ${{ runner.temp }}/ios-preview-${{ matrix.journey }}
+        run: bash scripts/replay-ios.sh "${{ matrix.journey }}"
+
+      - name: Save iPhone ${{ matrix.journey }} checkpoints
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ios-preview-${{ matrix.journey }}
+          path: |
+            ${{ runner.temp }}/ios-preview-${{ matrix.journey }}/*.png
+            ${{ runner.temp }}/ios-preview-${{ matrix.journey }}/*.json
+          if-no-files-found: error
+          retention-days: ${{ github.event_name == 'pull_request' && 1 || 7 }}
+
   required:
     name: Required
     if: always()
-    needs: [core-linux, capture-long-run, detect-mac-changes, macos-compile, ios-compile]
+    needs: [core-linux, capture-long-run, detect-mac-changes, macos-compile, ios-compile, ios-journey]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -322,9 +387,10 @@ jobs:
           RUN_IOS: ${{ needs.detect-mac-changes.outputs.run_ios }}
           MAC: ${{ needs.macos-compile.result }}
           IOS: ${{ needs.ios-compile.result }}
+          IOS_JOURNEY: ${{ needs.ios-journey.result }}
         run: |
           set -euo pipefail
-          echo "core=$CORE long=$LONG detect=$DETECT run_mac=$RUN_MAC run_ios=$RUN_IOS mac=$MAC ios=$IOS"
+          echo "core=$CORE long=$LONG detect=$DETECT run_mac=$RUN_MAC run_ios=$RUN_IOS mac=$MAC ios=$IOS ios_journey=$IOS_JOURNEY"
           case "$CORE/$LONG/$DETECT" in
             success/success/success) ;;
             *) exit 1 ;;
@@ -333,7 +399,7 @@ jobs:
             true/success|false/skipped) ;;
             *) exit 1 ;;
           esac
-          case "$RUN_IOS/$IOS" in
-            true/success|false/skipped) ;;
+          case "$RUN_IOS/$IOS/$IOS_JOURNEY" in
+            true/success/success|false/skipped/skipped) ;;
             *) exit 1 ;;
           esac

@@ -22,7 +22,19 @@ final class PermissionCenter {
     @ObservationIgnored private var isWatching = false
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var activationObserver: NSObjectProtocol?
-    @ObservationIgnored private var checkingAutomation = false
+    @ObservationIgnored private(set) var reads: [PermissionKind: Task<Void, Never>] = [:]
+    private let microphone: @Sendable () -> PermissionStatus
+    private let loginItem: @Sendable () -> PermissionStatus
+    private let changeLogin: @Sendable (Bool) throws -> Void
+
+    init(microphone: @escaping @Sendable () -> PermissionStatus = PermissionCenter.microphoneStatus,
+         loginItem: @escaping @Sendable () -> PermissionStatus = PermissionCenter.loginItemStatus,
+         changeLogin: @escaping @Sendable (Bool) throws -> Void = PermissionCenter.changeLoginItem) {
+        self.microphone = microphone
+        self.loginItem = loginItem
+        self.changeLogin = changeLogin
+    }
+
     /// Fixed statuses for offscreen snapshots, which must not read this Mac's settings.
     @ObservationIgnored private var frozen = false
     /// macOS answers about Automation only while Rex runs; this keeps its last answer.
@@ -57,60 +69,101 @@ final class PermissionCenter {
     func freeze(_ fixed: [PermissionKind: PermissionStatus]) {
         frozen = true
         stopWatching()
+        for read in reads.values { read.cancel() }
+        reads.removeAll()
         statuses = fixed
     }
 
-    func refresh() {
+    func waiting(_ kind: PermissionKind) -> Bool { !frozen && statuses[kind] == nil }
+
+    /// A privacy service can stop replying. Keep one independent read per
+    /// permission, even across repeated appearances and Welcome timer ticks.
+    func refresh(_ kinds: [PermissionKind] = PermissionKind.allCases) {
         guard !frozen else { return }
-        set(.microphone, Self.microphoneStatus())
-        set(.loginItem, Self.loginItemStatus())
-        Task {
-            set(.notifications, await Self.notificationStatus())
-            await refreshAutomation(ask: false)
+        for kind in kinds where reads[kind] == nil && !requesting.contains(kind) {
+            reads[kind] = Task {
+                let status: PermissionStatus?
+                switch kind {
+                case .microphone: status = await Self.background(microphone)
+                case .loginItem: status = await Self.background(loginItem)
+                case .notifications: status = await Self.notificationStatus()
+                case .automation: status = await Self.background { Self.automationStatus(ask: false) }
+                }
+                guard !Task.isCancelled else { return }
+                reads[kind] = nil
+                if kind == .automation { publishAutomation(status) }
+                else if let status { set(kind, status) }
+            }
         }
     }
 
-    /// Asks macOS in context, or opens the pane in System Settings once it can't ask.
-    /// `onGranted` runs when the permission ends up allowed.
+    /// Keep synchronous macOS calls off the main thread and Swift's cooperative pool.
+    private nonisolated static func background<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { result in
+            DispatchQueue.global(qos: .utility).async { result.resume(returning: work()) }
+        }
+    }
+
+    private func begin(_ kind: PermissionKind) -> Bool {
+        guard !frozen, !waiting(kind), requesting.insert(kind).inserted else { return false }
+        // A status read started before the user's action can return after it.
+        reads[kind]?.cancel()
+        reads[kind] = nil
+        return true
+    }
+
+    /// spec[impl ui.button.effect]
     func request(_ kind: PermissionKind, onGranted: (() -> Void)? = nil) {
+        guard !frozen, !requesting.contains(kind) else { return }
         let current = status(kind)
         if current.opensSettings {
             if kind == .loginItem { SMAppService.openSystemSettingsLoginItems() }
             else { NSWorkspace.shared.open(kind.settingsURL) }
             return
         }
-        guard !requesting.contains(kind), !frozen else { return }
-        requesting.insert(kind)
+        if kind == .loginItem {
+            setLaunchAtLogin(true) { error in
+                if error != nil { SMAppService.openSystemSettingsLoginItems() }
+                else if self.status(.loginItem).isGranted { onGranted?() }
+            }
+            return
+        }
+        guard begin(kind) else { return }
         Task {
+            defer { requesting.remove(kind) }
             switch kind {
             case .microphone:
                 _ = await AVCaptureDevice.requestAccess(for: .audio)
-                set(.microphone, Self.microphoneStatus())
+                set(.microphone, await Self.background(microphone))
             case .notifications:
                 _ = await NotificationManager.shared.requestAuthorization()
                 set(.notifications, await Self.notificationStatus())
-            case .loginItem:
-                do { try SMAppService.mainApp.register() } catch {
-                    // macOS can refuse outright; Login Items is where the person fixes it.
-                    SMAppService.openSystemSettingsLoginItems()
-                }
-                set(.loginItem, Self.loginItemStatus())
             case .automation:
                 await Self.launchRexInBackground()
-                await refreshAutomation(ask: true)
+                publishAutomation(await Self.background { Self.automationStatus(ask: true) })
+            case .loginItem: return
             }
-            requesting.remove(kind)
-            if status(kind).isGranted { onGranted?() }
+            if !frozen && status(kind).isGranted { onGranted?() }
         }
     }
 
-    private func refreshAutomation(ask: Bool) async {
-        guard ask || !checkingAutomation else { return }
-        checkingAutomation = true
-        defer { checkingAutomation = false }
-        let result = await Task.detached(priority: ask ? .userInitiated : .utility) {
-            Self.automationStatus(ask: ask)
-        }.value
+    func setLaunchAtLogin(_ enabled: Bool, completion: @escaping (String?) -> Void) {
+        guard enabled != status(.loginItem).isGranted, begin(.loginItem) else { return }
+        Task {
+            defer { requesting.remove(.loginItem) }
+            let (actual, error) = await Self.background { [changeLogin, loginItem] in
+                var message: String?
+                do { try changeLogin(enabled) } catch { message = error.localizedDescription }
+                return (loginItem(), message)
+            }
+            guard !frozen else { return }
+            set(.loginItem, actual)
+            completion(error)
+        }
+    }
+
+    private func publishAutomation(_ result: PermissionStatus?) {
+        guard !frozen else { return }
         if let result {
             if result == .granted || result == .denied {
                 UserDefaults.standard.set(result == .granted, forKey: Self.automationKey)
@@ -124,7 +177,7 @@ final class PermissionCenter {
     }
 
     private func set(_ kind: PermissionKind, _ status: PermissionStatus) {
-        if statuses[kind] != status { statuses[kind] = status }
+        if !frozen && statuses[kind] != status { statuses[kind] = status }
     }
 
     // MARK: - Reading each permission
@@ -137,7 +190,12 @@ final class PermissionCenter {
         }
     }
 
-    static func loginItemStatus() -> PermissionStatus {
+    private nonisolated static func changeLoginItem(_ enabled: Bool) throws {
+        if enabled { try SMAppService.mainApp.register() }
+        else { try SMAppService.mainApp.unregister() }
+    }
+
+    nonisolated static func loginItemStatus() -> PermissionStatus {
         guard NotificationManager.isBundledApp,
               !LocalDaemonDiscovery.isTranslocatedOrDMG(bundlePath: Bundle.main.bundlePath)
         else { return .unavailable("Move Vapor to Applications first.") }

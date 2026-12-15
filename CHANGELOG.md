@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.43
+
+- Open General settings or Welcome while macOS checks microphone access or login items. Each permission updates as its answer arrives.
+
 ## 0.14.42
 
 - In Mac Health, open Codex turn time to compare pending tool calls, message output, their overlap, and other time across turns with both measurements.

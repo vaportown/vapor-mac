@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import AppKit
-import ServiceManagement
 import SwiftUI
 import VaporMacCore
 import VaporUI
@@ -17,7 +16,7 @@ struct SettingsView: View {
 
     @State private var advancedExpanded = false
     @State private var urlDraft: String
-    @State private var launchAtLogin: Bool
+    private let permissions = PermissionCenter.shared
     @State private var notificationsToggle: Bool
     /// How macOS shows Vapor's notifications, for the hint under the Notifications switch.
     @State private var notificationDelivery: NotificationDelivery?
@@ -41,7 +40,6 @@ struct SettingsView: View {
         self.onCheckForUpdates = onCheckForUpdates
         self.onQuit = onQuit
         _urlDraft = State(initialValue: store.daemonURLString)
-        _launchAtLogin = State(initialValue: SMAppService.mainApp.status == .enabled)
         _notificationsToggle = State(initialValue: store.notificationsEnabled)
     }
 
@@ -83,15 +81,23 @@ struct SettingsView: View {
                             .tracking(0.8)
                             .foregroundStyle(VaporTheme.inkSubtle)
 
-                        Toggle(isOn: $launchAtLogin) {
-                            Text("Open Vapor at login")
-                                .font(VaporFont.regular(13))
-                                .foregroundStyle(VaporTheme.ink)
-                        }
-                        .toggleStyle(VaporToggleStyle())
-                        .disabled(isTranslocated || !NotificationManager.isBundledApp)
-                        .onChange(of: launchAtLogin) { _, enabled in
-                            updateLaunchAtLogin(enabled)
+                        if permissions.status(.loginItem) == .needsApproval {
+                            PermissionRow(kind: .loginItem, permissions: permissions)
+                        } else {
+                            Toggle(isOn: Binding(
+                                get: { permissions.status(.loginItem).isGranted },
+                                set: { enabled in permissions.setLaunchAtLogin(enabled) { statusNote = $0 } }
+                            )) {
+                                Text("Open Vapor at login")
+                                    .font(VaporFont.regular(13))
+                                    .foregroundStyle(VaporTheme.ink)
+                                if permissions.waiting(.loginItem) || permissions.requesting.contains(.loginItem) {
+                                    Text("Checking…").font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                                }
+                            }
+                            .toggleStyle(VaporToggleStyle())
+                            .disabled(isTranslocated || !NotificationManager.isBundledApp ||
+                                      permissions.waiting(.loginItem) || permissions.requesting.contains(.loginItem))
                         }
 
                         if isTranslocated {
@@ -132,6 +138,7 @@ struct SettingsView: View {
                     }
                     // The person may have changed the style in System Settings and come back.
                     .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                        refreshPermissions()
                         Task { notificationDelivery = await NotificationManager.shared.delivery() }
                     }
 
@@ -151,11 +158,11 @@ struct SettingsView: View {
                                 .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                                 .accessibilityIdentifier("vapor.settings.showWelcome")
                         }
-                        PermissionRow(kind: .automation, permissions: PermissionCenter.shared)
-                        PermissionRow(kind: .microphone, permissions: PermissionCenter.shared)
+                        PermissionRow(kind: .automation, permissions: permissions)
+                        PermissionRow(kind: .microphone, permissions: permissions)
                     }
                     // Read once here; only the welcome window keeps polling.
-                    .onAppear { PermissionCenter.shared.refresh() }
+                    .onAppear(perform: refreshPermissions)
 
                     VaporHairline()
 
@@ -392,19 +399,8 @@ struct SettingsView: View {
         store.reconnect()
     }
 
-    private func updateLaunchAtLogin(_ enabled: Bool) {
-        guard enabled != (SMAppService.mainApp.status == .enabled) else { return }
-        do {
-            if enabled {
-                try SMAppService.mainApp.register()
-            } else {
-                try SMAppService.mainApp.unregister()
-            }
-            statusNote = nil
-        } catch {
-            launchAtLogin = SMAppService.mainApp.status == .enabled
-            statusNote = error.localizedDescription
-        }
+    private func refreshPermissions() {
+        permissions.refresh([.microphone, .loginItem, .automation])
     }
 
     /// What the person can change in System Settings so a session that needs them reaches them.

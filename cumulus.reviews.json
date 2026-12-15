@@ -32,8 +32,14 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "On ce54fbb6, both diagrams and the text alternative distinguish a menu launch from a terminal session. The Mac uses Command-Shift-V, Command-O, and Command-Return, and Sparkle checks for releases. Setup offers the service, Rex, and Find on this Mac in order. Welcome can offer discovery earlier. RexInstaller verifies the image and app, then opens Finder if it cannot write to Applications. In the 0.7.34 candidate 64f92679, Rex looks for room in a matching tab before it tries an exited pane. The default is four panes. A terminal session can run without Rex. All 27 shortcut and seven Rex distribution tests passed.",
-    "fingerprint": "a79bbc74b5b17df10a53ab12dc62cbb64247dd1fcd85467f512e4ced08181338"
+    "evidence": "On 974ea71 both SVGs and the README alternative distinguish the menu from a terminal session. The handlers match Command-Shift-V, Command-O, and Command-Return. AppDelegate starts Sparkle. The Set up and welcome buttons call installRex. RexInstaller verifies the disk image, checks the app before and after copying, and opens the image in Finder if Applications cannot be written. The 7 distribution tests include changed bytes and a wrong key. The 18 setup tests include a blocked send. At host v0.7.34 (8a466c6), dispatch.rs defaults to four panes and looks for room before reusing a finished pane. The terminal commands can run without Rex.",
+    "fingerprint": "3c60d7bc830ebd53721abb84897185a42c617419fc1bb4ca8df045c347d5d058"
+  },
+  "dispatch.recovery": {
+    "assessment": "supported",
+    "date": "2026-12-14",
+    "evidence": "At 974ea71 all 24 ModelPicker tests, 19 DispatchTimeout tests, and 71 pending dispatch store, file, sequence, and ledger tests passed. The four offscreen menu captures covered a refusal, a lost response, Check launch, and the recovered session. Both draft lines and Astra survived refusal. The check reused the second request ID on the same Mac with --check-receipt. Compared 86, 98, and 99 for a timeout, a receipt, and an unknown connection. At host v0.7.34 (8a466c6) only a start may proceed past a missing receipt. Matched both capability checks with the default local endpoint and the host comparison in confirmsLaunch. The provider receipt test passed after reopening the queue. The model tests rejected missing and mismatched hosts.",
+    "fingerprint": "17324f9b5d479715f30c6dee7770340d5d8c9887385bd04c89b227a471763f07"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -67,9 +73,15 @@
   },
   "mac.minimum": {
     "assessment": "supported",
-    "date": "2026-12-13",
-    "evidence": "At 94dabf1, swift package dump-package reports macOS 14.0. The bundle script writes 14.0 to LSMinimumSystemVersion. The three README references, the app build guidance, and seven replay prerequisites agree. The Rex requirement applies separately. The heading and app description both give macOS 14 on Apple silicon. Editing the shortcut alone leaves the platform review intact.",
-    "fingerprint": "b6e83a4caeddaa2849d435480d97ed9c4730f49eb681137db1417bb77bb4aad6"
+    "date": "2026-12-14",
+    "evidence": "At 974ea71 swift package dump-package, the bundle’s LSMinimumSystemVersion, and vtool on the debug app all gave macOS 14.0. The arm64 Vapor CLI at the installer’s v0.7.34 pin reported a deployment target of 11.0. The Terminal setup and the app instructions agree on macOS 14. The menu path also uses Rex, whose release has a separate requirement.",
+    "fingerprint": "091fbd9d277cb712c324359fb4e5e5c5d8b103b98d4ebdc4bf133e5ebf488c87"
+  },
+  "panel.controls": {
+    "assessment": "supported",
+    "date": "2026-12-14",
+    "evidence": "At 974ea71 the offscreen Home replay showed the prompt above Harnesses in 01, then Needs you with the older request first, Working, Ready, and Harnesses in 17. In 07 the offline panel kept Open App and offered Start Daemon and Retry. In 10 the missing daemon offered installation. The window in 30 had six session cells and two requests. Matched the footer, recorded shortcut, and window handlers with PoolView and AppDelegate. PanelShortcutTests, storage tests, and MainWindowKeysTests passed.",
+    "fingerprint": "705a71a74a0e60cf3fe6bef341a1b9e234d42962841e3f002f66e945739267c9"
   },
   "reset.recovery": {
     "assessment": "supported",
@@ -79,9 +91,9 @@
   },
   "reset.request": {
     "assessment": "supported",
-    "date": "2026-12-13",
-    "evidence": "With host 0.7.26 pinned, HarnessMenu checks Claude weekly usage at 9,800 basis points without an offer. The offer button and menu call the same person-initiated claim. The handler rechecks the selected host and response before showing success for submitted or restored. The replay shows Claim reset, the Settings tab order, and three Trail estimate states. All three ClaimResetRequestTests, 17 ClaimResetHostSafetyTests, and three TrailRunwaysTests passed with synthetic inputs.",
-    "fingerprint": "88e7286070c803457b8879cb9fca0a3aa0a9414d729814d8c5f5d3f2fa8dd2f9"
+    "date": "2026-12-14",
+    "evidence": "At 974ea71 the menu checks the 9,800 weekly threshold and the offer flag. Both actions call claimReset with a selected host and a person as requester. The notice handles submitted and restored separately from the usage meter. All 3 ClaimResetRequest tests and 17 ClaimResetHostSafety tests passed with synthetic requests. Compared the harness menu image and offscreen Settings capture 35 with the action labels and tab order. No offer was redeemed.",
+    "fingerprint": "99f78a2f2bc0e5cb0f66f061e7e02c438ff31df32dcbbf8f9655fc04e0d61e8f"
   },
   "reset.sign-in": {
     "assessment": "supported",
@@ -91,9 +103,15 @@
   },
   "review.scope": {
     "assessment": "supported",
+    "date": "2026-12-15",
+    "evidence": "At 6b01153, CI pins Cumulus 0.16.0, checks all reviews and compares coverage to the base. Required rejects skipped detection and guards macOS plus both iOS jobs. All four scope tests and 463 Cumulus cases passed, including detection failure, excluded passages, and the adjacent iOS condition.",
+    "fingerprint": "2b6da3e3c3206de43cecb4242af18837c119ce34190037e7d909aa98e98d7191"
+  },
+  "rex.requirements": {
+    "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "Cumulus 0.13.0 matched action 5433546. Ten edits to the commands, version, and redirect reopened only review.scope. A shortcut qualifier reopened dispatch.diagram in the full report and the required check. The source filter missed it. Both reports caught the changed shortcut default. A nearby heading had no effect. A separate review file preserved the input.",
-    "fingerprint": "83c33c86b6195ac4a2756ad4ed015f52fcb795b204b947189e0971e4cfa8cfcb"
+    "evidence": "At 974ea71 RexDistributionTests passed with the stable feed fixture for build 2275. The public arm64 appcast on 2026-12-14 also listed Rex 1.0.0 build 2275 with minimum 15.0 and arm64. The selector rejected macOS 14.7 and Intel. The setup checklist and the 18 RexSetup tests gate local dispatch on Rex. The v0.7.34 terminal commands do not require it. Followed installRex into RexInstaller. It passes the running system version and the compiled architecture to newestInstallable before downloading.",
+    "fingerprint": "d60086e938101affdde71362fd838f154f23dbdd8a81acfdc782c63f7da48c54"
   },
   "rotation.handoff": {
     "assessment": "supported",
@@ -104,19 +122,31 @@
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "All 32 session grid app tests and 12 main window key tests passed. Command-Delete needs a selection and respects typing. Working sessions offer Stop. The Mac requires the selected host to confirm closure. Changing connections cancels the pending choice. In the 0.7.34 candidate 64f92679, state/archive.rs checks open questions, pane ownership, and whether the pane is gone. Unarchive updates the local grid without starting a session.",
-    "fingerprint": "a1252764d83530c2a54ee378bb9a7fa994e05621de15deb036cda252da97c046"
+    "evidence": "At 974ea71 the 32 SessionGrid and 32 SessionGridApp cases and 12 MainWindowKeys tests passed. Reviewed the close confirmation against state/archive.rs at host v0.7.34 (8a466c6). The offscreen archive and menu in 76 and 77 showed two sessions and only Unarchive. SessionGrid orders by descending archive time. The initial limit and Show more use recentPage, 24. Returning a session changes the local mark.",
+    "fingerprint": "43049848db226c10f3beba5a3d7dc9abe681660aca32c6f054d0aa3d65cf055d"
   },
   "session.prompts": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "On the revision based on 54d4047e, CurrentPromptDraftTests and SessionGridTests pass for changed filters, missing destinations, preserved writing, local pins, archive order, and 24 recent sessions per page. KeyChord, SessionBrowser, and SessionGrid confirm the shortcuts and search fields. The menu replay returns a refused prompt to the editor. Last sent hides only the identical draft. A text, file, or destination change makes Use a copy available for editing without sending.",
-    "fingerprint": "4b6285a877261d46d0d4d64772e709739ad5f1c3782e4490e93aa78c5c9c0b66"
+    "evidence": "At 974ea71 the 33 CurrentPromptDraft cases and the composer history, lookup, session browser, and grid tests passed. The offscreen history showed dates, projects, search, filters, and Back. Capture 79 kept the prompt controls under Antigravity at 264 points. The model refusal replay kept both lines and Astra selected. The matching submitted prompt had no duplicate preview. Opening a draft left Send as a separate action.",
+    "fingerprint": "776097064d6432b33d872caf8cd85028a554c2198222f1e996b845d0a6a25fcf"
+  },
+  "share.draft": {
+    "assessment": "supported",
+    "date": "2026-12-15",
+    "evidence": "At 6b01153 the CI matrix selects share and passes it through replay-ios.sh to PromptShareTests. Its three captures match the map in order. The review precedes the editor. The test requires original text after Save and one appended link after an explicit add and relaunch. Both inbox and 33 draft tests passed. Removing the share job or its argument breaks the claim in the 463-case run.",
+    "fingerprint": "b2e7ada37217701a9f10e02bc1b55a3296d3c01333718fda7d859f6b45e8b425"
+  },
+  "shortcut.notation": {
+    "assessment": "supported",
+    "date": "2026-12-14",
+    "evidence": "At 974ea71 KeyChord, ShortcutBinding.chord, and VaporKeycapGroup follow the same modifier list. All 6 KeyChordTests passed, including a recorded binding, spoken names, and the default panel shortcut. The verify-repo scan passed, as did all 8 notation tests with reversed pairs, symbols in Swift views, and comment controls.",
+    "fingerprint": "c13580f4616001aa82a77519b0f4695e18f88520a08932c00d304cb74428e92b"
   },
   "spec.pin": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "Cumulus 0.15.0 showed field.panel.bottom-when-narrow from vapor-spec@bafa013e0568, and both cumulus spec check --verify-pin ../vapor-spec --diff-base origin/main and tool/ci-check.sh passed. Probing field.panel.bottom-when-narrow in .spec/index.json reopened only spec.pin, while probing /date in .spec/lock.json affected no claims.",
-    "fingerprint": "89fc4c762343357d72eb95839c8641a0dba938bfae13ee2757e61e2d76683e16"
+    "evidence": "Cumulus 0.16.0 and the checker loaded from vapor-spec bafa013e passed for the Mac checkout based on 974ea71. The narrow Field rule matched behaviour/vapor-app.md at line 224. In a disposable copy both rejected an altered index even after its local digest was recalculated. An edit to the rule text reopened spec.pin and a date-only edit left it alone.",
+    "fingerprint": "0e4760492bb43ec635abe6c6d66da5daa64600e4afad13ccecccf210f83dbc63"
   }
 }
