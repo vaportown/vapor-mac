@@ -1,0 +1,1 @@
+- Cancel dictation with Escape while macOS checks the microphone. A cancelled start leaves the microphone closed.

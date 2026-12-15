@@ -127,10 +127,6 @@ struct MainSidebarView: View {
                 if showsComposer {
                     Button("Missions") { model.request(.missions, store: store) }
                         .accessibilityIdentifier("vapor.main.missions")
-                    if !isCompact {
-                        Button("Apps") { model.request(.pane(.apps), store: store) }
-                            .accessibilityIdentifier("vapor.main.apps")
-                    }
                 } else {
                     Button("New session") { model.request(.pane(.newSession), store: store) }
                         .accessibilityIdentifier("vapor.main.new")
@@ -283,8 +279,8 @@ struct MainSidebarView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Harnesses and usage\n\(status.full)")
-                .accessibilityLabel("Harnesses and usage")
+                .help("Provider logins and usage\n\(status.full)")
+                .accessibilityLabel("Provider logins and usage")
                 .accessibilityValue(status.full)
                 .accessibilityIdentifier("vapor.main.status")
 
@@ -311,7 +307,7 @@ struct MainSidebarView: View {
     }
 
     private var workspaceMenu: some View {
-        VaporMenuTrigger(id: "workspace", coordinator: overlayCoordinator, minWidth: 210, alignment: .trailing,
+        VaporMenuTrigger(id: "workspace", coordinator: overlayCoordinator, minWidth: 228, alignment: .trailing,
                          accessibilityId: "vapor.main.workspace", items: workspaceItems) { _, _ in
             HStack(spacing: 5) {
                 if !isCompact { Text("Workspace").font(VaporFont.regular(12)) }
@@ -325,32 +321,23 @@ struct MainSidebarView: View {
         .help("Workspace")
     }
 
-    private func workspaceItems() -> [VaporMenuItem] {
+    func workspaceItems() -> [VaporMenuItem] {
         var items = [
-            VaporMenuItem(id: "questions", title: "Forum", detail: VaporShortcut.forum.symbols, glyph: .forum,
+            VaporMenuItem(id: "questions", title: "Forum", shortcut: VaporShortcut.forum, glyph: .forum,
                           accessibilityId: "vapor.main.forum") { model.request(.pane(.forum), store: store) },
-            VaporMenuItem(id: "apps", title: "Apps", glyph: .apps, accessibilityId: "vapor.workspace.apps") {
-                model.request(.pane(.apps), store: store)
-            },
             VaporMenuItem(id: "history", title: "Session history", glyph: .history) { model.request(.history, store: store) },
             VaporMenuItem(id: "archive", title: model.showsArchive ? "Back to sessions" : "Archived",
-                          detail: VaporShortcut.showArchived.symbols, glyph: .archive, accessibilityId: "vapor.grid.archive") {
+                          shortcut: VaporShortcut.showArchived, glyph: .archive, accessibilityId: "vapor.grid.archive") {
                 model.request(.archive, store: store)
             },
         ]
         if !showsComposer || writing {
-            items.insert(VaporMenuItem(id: "missions", title: "Missions", accessibilityId: "vapor.main.missions") {
+            items.insert(VaporMenuItem(id: "missions", title: "Missions", glyph: .window, accessibilityId: "vapor.main.missions") {
                 model.request(.missions, store: store)
             }, at: 0)
         }
-        if !store.isOpeningBrowser {
-            items.append(VaporMenuItem(id: "browser", title: "Vapor Browser", detail: VaporShortcut.browser.symbols,
-                                       glyph: .globe, isDividerBefore: true, accessibilityId: "vapor.main.browser") {
-                Task { await store.openVaporBrowser() }
-            })
-        }
-        items.append(VaporMenuItem(id: "settings", title: "Settings", detail: VaporShortcut.settings.symbols,
-                                   glyph: .gear, accessibilityId: "vapor.main.settings") {
+        items.append(VaporMenuItem(id: "settings", title: "Settings", shortcut: VaporShortcut.settings,
+                                   glyph: .gear, isDividerBefore: true, accessibilityId: "vapor.main.settings") {
             model.request(.pane(.settings), store: store)
         })
         return items
@@ -507,7 +494,7 @@ enum SessionActions {
             items.append(VaporMenuItem(
                 id: "open.\(task.id)",
                 title: "Open in Rex",
-                detail: VaporShortcut.openInRex.symbols,
+                shortcut: VaporShortcut.openInRex,
                 glyph: .external,
                 action: request { await store.focusTask($0) }
             ))
@@ -516,7 +503,7 @@ enum SessionActions {
         items.append(VaporMenuItem(
             id: "pin.\(task.id)",
             title: pinned ? "Unpin" : "Pin",
-            detail: VaporShortcut.pin.symbols,
+            shortcut: VaporShortcut.pin,
             glyph: .pin,
             action: {
                 guard let row = current(), store.marks.isPinned(row) == pinned else { return }
@@ -569,7 +556,7 @@ enum SessionActions {
         items.append(VaporMenuItem(
             id: "archive.\(task.id)",
             title: archived ? "Unarchive" : "Archive",
-            detail: archived ? nil : VaporShortcut.archive.symbols,
+            shortcut: archived ? nil : VaporShortcut.archive,
             glyph: .archive,
             isDividerBefore: TaskRowControl.control(for: task) == nil,
             action: {

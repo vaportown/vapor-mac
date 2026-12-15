@@ -38,7 +38,7 @@ struct InlineAddAccountSection: View {
         }
     }
 
-    // MARK: - Collapsed Inline Footer Row (`+ Add harness`  ·  `Sync harnesses`)
+    // MARK: - Provider login actions
 
     private var collapsedRow: some View {
         HStack(spacing: 8) {
@@ -49,7 +49,7 @@ struct InlineAddAccountSection: View {
                     VaporGlyphIcon(glyph: .add, size: 14)
                         .foregroundStyle(isRowHovered ? VaporTheme.ink : VaporTheme.inkMuted)
                         .frame(width: 20, height: 20)
-                    Text("Add harness")
+                    Text("Add login")
                         .font(VaporFont.regular(12))
                         .foregroundStyle(isRowHovered ? VaporTheme.ink : VaporTheme.inkMuted)
                 }
@@ -58,6 +58,7 @@ struct InlineAddAccountSection: View {
             }
             .buttonStyle(.plain)
             .onHover { isRowHovered = $0 }
+            .help("Set up another provider login.")
             .accessibilityIdentifier("vapor.accounts.inlineAdd")
 
             Spacer(minLength: 8)
@@ -66,11 +67,11 @@ struct InlineAddAccountSection: View {
                 Button {
                     Task { await store.importLocalAccounts() }
                 } label: {
-                    Text(store.accountSyncOperation == nil ? "Sync harnesses" : "Syncing…")
-                        .font(VaporFont.regular(11))
-                        .foregroundStyle(isSyncHovered ? VaporTheme.ink : VaporTheme.inkSubtle)
+                    Text(store.accountSyncOperation == nil ? "Import from Mac" : "Importing…")
+                        .font(VaporFont.regular(12))
+                        .foregroundStyle(isSyncHovered ? VaporTheme.ink : VaporTheme.inkMuted)
                         .padding(.horizontal, 7)
-                        .padding(.vertical, 4)
+                        .frame(minHeight: 28)
                         .background(
                             RoundedRectangle(cornerRadius: 5, style: .continuous)
                                 .fill(isSyncHovered ? VaporTheme.rowHover : Color.clear)
@@ -154,7 +155,7 @@ struct InlineAddAccountSection: View {
     private var configureStepView: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 8) {
-                Text("Add harness")
+                Text(store.state.filteredAccounts.isEmpty ? "Add harness" : "Add login")
                     .font(VaporFont.regular(12))
                     .foregroundStyle(VaporTheme.ink)
 
@@ -199,7 +200,7 @@ struct InlineAddAccountSection: View {
                     .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
                     .accessibilityIdentifier("vapor.inlineAdd.signIn")
 
-                    Button("Sync harnesses") {
+                    Button(store.state.filteredAccounts.isEmpty ? "Sync harnesses" : "Import from Mac") {
                         Task { await store.importLocalAccounts(); closeInlineCard() }
                     }
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))

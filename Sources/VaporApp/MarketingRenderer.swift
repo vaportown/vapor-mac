@@ -61,15 +61,15 @@ enum MarketingRenderer {
             }),
             // Per-account controls.
             ("account-menu.png", {
-                // The Codex account goes first so its Claim Reset stays in view above the open menu.
+                // Open Manage on the first login, leaving its name visible.
                 let all = pool(nowSecs: now)
                 let store = makeStore(
                     nowSecs: now,
-                    accounts: [all[2], all[0], all[1], all[3]],
+                    accounts: [all[1], all[2], all[3]],
                     tasks: [],
                     browserTabs: []
                 )
-                let coordinator = SnapshotRenderer.harnessMenu(store: store, anchorY: 168)
+                let coordinator = SnapshotRenderer.harnessMenu(store: store)
                 return AnyView(SnapshotRenderer.makeRoot(store: store, overlayCoordinator: coordinator))
             }),
             // Adding another subscription without leaving the panel.

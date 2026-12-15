@@ -426,7 +426,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         case .showPool:
             model.navigate(pane: .pool, store: store)
         case .showExtensions:
-            model.request(.settings(.extensions), store: store)
+            model.request(.settings(.tools), store: store)
         case .openSessionMenu:
             if let task = model.selectedTask(store) {
                 if model.compactShowsDetail, !model.fieldDrafts.isEmpty {

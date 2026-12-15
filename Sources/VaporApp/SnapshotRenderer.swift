@@ -101,17 +101,17 @@ enum SnapshotRenderer {
             ("13-browser-empty.png", {
                 let store = makeBrowserStore(nowSecs: baseNow)
                 store.browserStatus = .running(version: LocalBrowserDiscovery.pinnedVersion, tabs: [], profiles: [])
-                return AnyView(makeRoot(store: store))
+                return makeMainWindow(store: store) { model, _ in model.showSettings(.tools) }
             }),
             ("14-browser-stopped.png", {
                 let store = makeBrowserStore(nowSecs: baseNow)
                 store.browserStatus = .stopped(binaryPath: "/fixture/vapor-browser")
-                return AnyView(makeRoot(store: store))
+                return makeMainWindow(store: store) { model, _ in model.showSettings(.tools) }
             }),
             ("15-browser-missing.png", {
                 let store = makeBrowserStore(nowSecs: baseNow)
                 store.browserStatus = .notInstalled
-                return AnyView(makeRoot(store: store))
+                return makeMainWindow(store: store) { model, _ in model.showSettings(.tools) }
             }),
             ("16-browser-open-error.png", {
                 let store = makeBrowserStore(nowSecs: baseNow)
@@ -227,7 +227,7 @@ enum SnapshotRenderer {
             ("14-account-menu-open.png", {
                 let store = makeStore(nowSecs: baseNow, page: .pool, tasks: [], browserTabs: [])
                 store.localBrowserPath = "/fixture/browser"
-                let coordinator = harnessMenu(store: store, anchorY: 112)
+                let coordinator = harnessMenu(store: store)
                 return AnyView(makeRoot(store: store, overlayCoordinator: coordinator))
             }),
             ("15-inline-add-account-open.png", {
@@ -748,7 +748,7 @@ enum SnapshotRenderer {
                     ),
                 ]
                 return makeMainWindow(store: s) { model, _ in
-                    model.showSettings(.extensions)
+                    model.showSettings(.tools)
                 }
             }),
             ("37-main-settings-general.png", size, {
@@ -818,8 +818,9 @@ enum SnapshotRenderer {
                         cwd: "", project: input.1, rexSession: "", state: .exited, headline: "",
                         createdAtSecs: baseNow - UInt64(index * 7200), updatedAtSecs: baseNow)
                 }
-                return AnyView(VaporComposerHistory(records: records, menus: VaporOverlayCoordinator(),
-                    slot: { $0 == "studio" ? 0 : 1 }, close: {})
+                let historyStore = makeStore(nowSecs: baseNow, page: .pool, tasks: records)
+                precondition(!historyStore.allowConnections)
+                return AnyView(ComposerHistoryHostView(store: historyStore, menus: VaporOverlayCoordinator(), close: {})
                     .padding(14).frame(maxHeight: .infinity, alignment: .top)
                     .background(VaporTheme.panelBg).preferredColorScheme(.dark))
             }),
@@ -1088,7 +1089,7 @@ enum SnapshotRenderer {
         return store
     }
 
-    static func harnessMenu(store: PoolStore, anchorY: CGFloat) -> VaporOverlayCoordinator {
+    static func harnessMenu(store: PoolStore) -> VaporOverlayCoordinator {
         guard let account = store.state.accounts.first(where: { $0.id == "claude:work" }) else {
             preconditionFailure("The harness menu fixture requires claude:work.")
         }
@@ -1096,7 +1097,7 @@ enum SnapshotRenderer {
         let coordinator = VaporOverlayCoordinator()
         coordinator.open(
             id: "account.\(account.hostIdentity)",
-            anchorRect: CGRect(x: 358, y: anchorY, width: 26, height: 26),
+            anchorRect: CGRect(x: 312, y: 135, width: 72, height: 28),
             minWidth: 184, maxWidth: 280, alignment: .trailing,
             items: HarnessMenu.items(for: target, in: store) { _ in }
         )

@@ -99,23 +99,23 @@ For Claude reset checks, choose **Sign in to claude.ai…** in the local harness
 <table>
   <tr>
     <td width="33%"><img alt="The menu: one session under Needs you with its permission request, two under Working, and then the harness list." src="docs/images/tasks.png" /></td>
-    <td width="33%"><img alt="Four harnesses, one line each, with 5-hour and weekly usage meters, and one browser tab below." src="docs/images/accounts.png" /></td>
+    <td width="33%"><img alt="Provider logins show the allowance left for each usage window." src="docs/images/accounts.png" /></td>
     <td width="33%"><img alt="The Vapor Browser section listing three open tabs across the work and staging profiles." src="docs/images/browser.png" /></td>
   </tr>
   <tr>
     <td><strong>Dispatch sessions.</strong> Choose <em>Auto</em> or a tier in the model picker. To request a specific model, click the arrow beside its tier and select it. Type a prompt and press <code>⌘↩</code>. Start with <code>@project</code> to name the project or let Vapor infer it. For sessions on this Mac, paste or drop files and images to attach them. Sessions waiting on you appear first under <em>Needs you</em>. Click a row to open it in the Vapor window, or Option-click it to jump to its <a href="https://www.superlogical.com/rex">Rex</a> pane.</td>
-    <td><strong>Monitor every harness.</strong> One row per harness shows 5-hour and weekly usage, time until reset, and active session count from Claude Code, Codex, and Antigravity.</td>
+    <td><strong>Monitor every harness.</strong> Under <em>Provider logins</em>, find the allowance left and the active session count for each login. Rest the pointer over a meter to see when it resets.</td>
     <td><strong>Manage browser tabs.</strong> Press <code>⌘⇧B</code> to open <a href="https://github.com/vaportown/vapor-browser">Vapor Browser</a>. Click a tab title to show it, or use the close button beside it.</td>
   </tr>
   <tr>
     <td><img alt="The Set up checklist offers Find on this Mac and Add harness." src="docs/images/first-run.png" /></td>
-    <td><img alt="The Add harness form has a client picker, an optional nickname, and a Sign in button." src="docs/images/add-account.png" /></td>
-    <td><img alt="A harness menu offers sign-in, Pause routing, and Remove harness. Another harness shows Claim reset." src="docs/images/account-menu.png" /></td>
+    <td><img alt="The sign-in form has a client picker, an optional nickname, and a Sign in button." src="docs/images/add-account.png" /></td>
+    <td><img alt="Manage offers sign-in, Pause routing, and Remove harness for a Claude login." src="docs/images/account-menu.png" /></td>
   </tr>
   <tr>
     <td><strong>Find your first harness.</strong> Choose <em>Find on this Mac</em> to use a login on this Mac. If you hide Set up, choose <em>Sync harnesses</em> in the harness list.</td>
-    <td><strong>Add a separate login.</strong> Choose <em>Add harness</em>, select Claude or Codex, and choose <em>Sign in</em>. Vapor gives the login its own profile folder. Antigravity uses one login per Mac.</td>
-    <td><strong>Claim resets and hold harnesses.</strong> Choose <em>Claim reset</em> to request an available Codex or Claude reset. <em>Pause routing</em> holds new sessions off a harness.</td>
+    <td><strong>Add a separate login.</strong> Choose <em>Add login</em> below your logins, select Claude or Codex, and choose <em>Sign in</em>. Vapor gives the login its own profile folder. Antigravity uses one login per Mac.</td>
+    <td><strong>Claim resets and hold harnesses.</strong> Under <em>Manage</em>, choose <em>Claim reset</em> to request an available Codex or Claude reset. <em>Pause routing</em> holds new sessions off a harness.</td>
   </tr>
 </table>
 
@@ -164,7 +164,7 @@ Review the project, attachments, and destination before pressing `⌘↩`. If yo
 
 ### Organize the grid
 
-`⌘P` pins a session. Drag a cell or press `⌘⌥` with an arrow key to reorder it. Use `⌘=` and `⌘-` to change the cell size. Pins, order, archive marks, and project colors stay on this Mac. **Recent** groups sessions by day and shows 24 at a time. In **Workspace**, open **Session history** to look further back or **Settings** (`⌘,`) to manage harnesses, extensions, and browser profiles.
+`⌘P` pins a session. Drag a cell or press `⌘⌥` with an arrow key to reorder it. Use `⌘=` and `⌘-` to change the cell size. Pins, order, archive marks, and project colors stay on this Mac. **Recent** groups sessions by day and shows 24 at a time. In **Workspace**, open **Session history** to look further back or **Settings** (`⌘,`) to manage provider logins. In Settings, choose **Tools** for Apps, browser tabs, and extensions.
 
 ### Archive a session
 
@@ -188,7 +188,7 @@ A `key_value_card` holds one to eight label/value rows. A `stack` has `"axis":"v
 ## Share an app with a friend
 
 <!-- claim[apps.local] -->
-Choose **Apps** in the Vapor window. On iPhone or iPad, you can also tap **Open Apps** before signing in. Choose **New app**, give it a name, and choose **Add item**. Try a reading list with one book. Open **Edit app** to show books as cards or group them by tag.
+On Mac, open **Settings** → **Tools** → **Open Apps on this Mac**. On iPhone or iPad, you can also tap **Open Apps** before signing in. Choose **New app**, give it a name, and choose **Add item**. Try a reading list with one book. Open **Edit app** to show books as cards or group them by tag.
 
 <!-- claim[apps.exchange] -->
 Choose **Share** to review the design. **Share app** creates a signed file you can send to a friend. They choose **Open app**, review the file, and choose **Add app**. Their list starts empty. Books and favorites stay on each device.
@@ -199,10 +199,10 @@ If your friend changes the layout, **Suggest edits** lets them send you that cha
 ## Share a list with friends
 
 <!-- claim[apps.spaces] -->
-Sign in to Vapor and choose **Apps** → **Spaces** → **New space**. Give the list a name, enter the name members will see, and review it. Ask a friend to choose **Copy code** in **Spaces**. Paste their code under **People** and review the invitation. Your friend chooses whether to join.
+Sign in to Vapor. In Apps, choose **Spaces** → **New space**. Give the list a name, enter the name members will see, and review it. Ask a friend to choose **Copy code** in **Spaces**. Paste their code under **People** and review the invitation. Your friend chooses whether to join.
 
 <!-- watch[apps.spaces] -->
-Choose **Add item** to write a post or **Copy from Apps** to bring in one personal item. Review the space, members, and every field before posting. Vapor stores the copy on vapor.town for current and future members. Changes to the original stay on your device. Choose **Open item** in **Spaces** to paste an address from another member.
+Choose **Add item**. Write a post or choose **Copy from Apps** to start with one personal item. Review the space, members, and every field before posting. Vapor stores the copy on vapor.town for current and future members. Changes to the original stay on your device. Choose **Open item** in **Spaces** to paste an address from another member.
 
 <!-- watch[apps.spaces] -->
 Everyone can read the list without installing a design. Under **View**, choose a personal app for your layout or offer a signed design to the group. Your view and favorites stay on this device. Joining a space gives nobody access to your sessions, harnesses, or fuel.
@@ -257,7 +257,7 @@ Choose a host on your Mac or iPhone to see its sessions, projects, and harnesses
 
 On Mac and iPhone, open **Forum** to read threads, reply, or answer a question. Once a paired iPhone finishes its first sync, you can start a thread in the Forum shared across your vapor.town account or reply to a synced discussion offline. Vapor saves each edit on the phone, shows its pending status, and syncs it when the connection returns. You can quit and reopen Vapor while edits are pending. With a Mac selected, Forum shows discussions previously confirmed by that host. Reconnect to load a discussion that has never reached the phone.
 
-In **Settings → Extensions**, review the package publisher, digest, destination, and added permissions before installing. Each device approves its own extensions. Approved workspace pages appear in the page selector above Forum. A workspace link opened from the terminal selects its page only when the host and extension match this device’s catalog.
+In **Settings → Tools**, review the package publisher, digest, destination, and added permissions before installing. Each device approves its own extensions. Approved workspace pages appear in the page selector above Forum. A workspace link opened from the terminal selects its page only when the host and extension match this device’s catalog.
 
 Dictate a prompt, think out loud, or record a meeting in the prompt box. Ask everyone before recording. Vapor transcribes speech on the device as you speak. If you need a speech model, Vapor offers a 632 MB download.
 

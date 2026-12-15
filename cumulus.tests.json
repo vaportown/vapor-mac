@@ -1393,7 +1393,7 @@
     },
     "browser.active-step": {
       "path": "vlint.journeys.json",
-      "before": "Stop an installed local browser daemon.",
+      "before": "Stop an installed local browser daemon, then open Tools in Settings.",
       "after": "Start an installed local browser daemon.",
       "expect": ["browser.shortcut"],
       "expectBroken": []
@@ -1760,10 +1760,16 @@
     },
     "reset.claim-action": {
       "path": "Sources/VaporApp/AccountsSection.swift",
-      "before": "store.claimReset(target) }\n                        }",
-      "after": "store.syncUsage(userInitiated: true) }\n                        }",
+      "before": "store.claimReset(target)",
+      "after": "store.syncUsage(userInitiated: true)",
       "expect": ["reset.request"],
       "expectBroken": []
+    },
+    "reset.menu-offer": {
+      "path": "Sources/VaporApp/AccountsSection.swift",
+      "before": "current.usage?.earnedResetAvailable == true else { return }",
+      "after": "current.usage != nil else { return }",
+      "expect": ["reset.request"]
     },
     "reset.requester": {
       "path": "Sources/VaporApp/PoolStore.swift",
@@ -1911,7 +1917,7 @@
     },
     "reset.settings-action": {
       "path": "vlint.journeys.json",
-      "before": "Open the Harnesses tab in Settings.",
+      "before": "Open the Logins tab in Settings.",
       "after": "Open Extensions.",
       "expect": ["reset.request"],
       "expectBroken": []
@@ -2283,8 +2289,8 @@
     "docs.reset.image": {
       "kind": "document",
       "path": "README.md",
-      "before": "Another harness shows Claim reset.",
-      "after": "The same harness shows Claim reset.",
+      "before": "Manage offers sign-in, Pause routing, and Remove harness for a Claude login.",
+      "after": "Manage offers only one action for a Claude login.",
       "expect": ["reset.request"]
     },
     "reset.menu-pause": {
@@ -2389,7 +2395,7 @@
       "kind": "document",
       "path": "vlint.journeys.json",
       "pointer": "/journeys/home-harnesses-and-sessions/steps/0/expect",
-      "value": "The prompt sits flush with the top and sides of the panel. Its bottom row shows the model picker, Expand prompt, Recent prompts, + for attachments, dictation, Command-Return, and Send. Harnesses appear below with 5h and 7d meters where available. The panel has a project picker or Settings button.",
+      "value": "The prompt sits flush with the top and sides of the panel. Its controls are the model picker, Expand prompt, Recent prompts, + for attachments, dictation, and Send. The usage rows show 5h and 7d readings where available. The panel has a project picker or Settings button.",
       "expect": ["panel.controls"]
     },
     "panel.waiting.image": {
@@ -2410,7 +2416,7 @@
       "kind": "document",
       "path": "vlint.journeys.json",
       "pointer": "/journeys/home-harnesses-and-sessions/steps/4/expect",
-      "value": "Needs you is the first section, amber, with the oldest request on top; each row is two lines and says the kind of request and its text. Working and Ready follow, then Harnesses. The footer holds Open App, a text button with no icon, and on the right the keys that open the panel from any app, Command-Shift-X unless the person recorded others. It has no status dot and no Settings cog: Settings are in the app window.",
+      "value": "Needs you is the first section. It shows the oldest request first. Working and Ready follow. Open App stays in the footer. The empty prompt shows the active shortcut when it fits. The default is Command-Shift-X. Typing hides the shortcut.",
       "expect": ["panel.controls"]
     },
     "panel.offline.image": {
@@ -2543,7 +2549,7 @@
       "kind": "document",
       "path": "vlint.journeys.json",
       "pointer": "/journeys/compose-prompt-history/steps/0/expect",
-      "value": "Available prompts show their excerpts, only project names below an independent search field. Project and date filters and Back are visible.",
+      "value": "Available prompts show their excerpts, only project names below an independent search field. Project and date filters and Close are visible.",
       "expect": ["session.prompts"]
     },
     "prompt.narrow.image": {
@@ -3157,8 +3163,8 @@
     },
     "share.ci-select": {
       "path": ".github/workflows/ci.yml",
-      "before": "journey: [writing, access, share]",
-      "after": "journey: [writing, access]",
+      "before": "journey: [preview, composer-history, draft-recovery, access, share]",
+      "after": "journey: [preview, composer-history, draft-recovery, access]",
       "expect": ["share.draft"],
       "expectBroken": ["share.draft"]
     },

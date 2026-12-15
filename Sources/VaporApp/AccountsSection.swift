@@ -116,6 +116,7 @@ enum HarnessMenu {
     enum Action {
         case compose
         case signIn
+        case browserSettings
         case reset(via: AccountActionTarget?)
         case routing(hold: Bool)
         case remove
@@ -125,13 +126,18 @@ enum HarnessMenu {
         target.canUseHost(in: state) || (needsResetCheck(target.row) && state.resetSibling(for: target.row) != nil)
     }
 
+    static func browserRunning(_ store: PoolStore) -> Bool {
+        if case .running = store.browserStatus { return store.localBrowserPath != nil }
+        return false
+    }
+
     private static func needsResetCheck(_ account: AccountRecord) -> Bool {
         account.provider == .claude && (account.usage?.weekly?.used ?? 0) >= 9_800 && account.usage?.earnedResetAvailable != true
     }
 
     static func items(
         for target: AccountActionTarget, in store: PoolStore, showsBrowserSettings: Bool = false,
-        perform: @escaping @MainActor (Action) -> Void
+        showsResetButton: Bool = false, perform: @escaping @MainActor (Action) -> Void
     ) -> [VaporMenuItem] {
         guard let account = target.current(in: store.state, mode: store.connectionMode) else { return [] }
         let available = target.canUseHost(in: store.state)
@@ -143,13 +149,31 @@ enum HarnessMenu {
             ))
         }
 
-        let checkReset = needsResetCheck(account)
-        if available, account.provider == .claude, target.isLocal, store.localBrowserPath != nil || store.localClaudeResetPath != nil {
-            if !showsBrowserSettings, store.localBrowserPath != nil, store.offersBrowserSetup(for: account) {
+        if available, !showsBrowserSettings, !showsResetButton,
+           account.usage?.earnedResetAvailable == true, !store.isBusy {
+            items.append(VaporMenuItem(id: "claim-reset.\(account.id)", title: "Claim reset", glyph: .refresh,
+                action: {
+                    guard !store.isBusy, let current = target.current(in: store.state, mode: store.connectionMode),
+                          current.usage?.earnedResetAvailable == true else { return }
+                    perform(.reset(via: nil))
+                }))
+        }
+        // With no reading, Settings keeps the setup step in the row.
+        if available, store.offersBrowserSetup(for: account), !showsBrowserSettings || account.usage != nil {
+            if showsBrowserSettings && !browserRunning(store) {
+                items.append(VaporMenuItem(
+                    id: "browser-reset.\(account.id)", title: "Set up Vapor Browser", detail: "For Claude resets",
+                    glyph: .gear, action: { perform(.browserSettings) }
+                ))
+            } else if store.localBrowserPath != nil {
                 items.append(VaporMenuItem(
                     id: "signin-reset.\(account.id)", title: "Sign in to claude.ai…", glyph: .key, action: { perform(.signIn) }
                 ))
             }
+        }
+
+        let checkReset = needsResetCheck(account)
+        if available, account.provider == .claude, target.isLocal, store.localBrowserPath != nil || store.localClaudeResetPath != nil {
             if checkReset {
                 items.append(VaporMenuItem(
                     id: "check-reset.\(account.id)", title: "Check for reset", glyph: .refresh,
@@ -180,13 +204,11 @@ enum HarnessMenu {
     }
 }
 
-/// The accounts in the pool with their usage, the per-account menu and Add account.
-/// Shown in Settings in the main window and, folded to one line, in the menu bar panel.
+/// Provider logins in Settings and the menu bar.
 struct AccountsSection: View {
     @Bindable var store: PoolStore
     let overlayCoordinator: VaporOverlayCoordinator
-    /// With room to spare (Settings in the main window) each account shows full-width
-    /// meters with the time until each window resets, instead of the inline pair.
+    /// Settings includes reset dates and local estimates. The menu shows dates on hover.
     var detailed = false
     var openBrowserSettings: (() -> Void)?
     private struct RunwayRead: Equatable {
@@ -219,54 +241,32 @@ struct AccountsSection: View {
 
     @ViewBuilder
     private var harnesses: some View {
-        let accounts = store.state.filteredAccounts
+        let accounts = AccountReading.grouped(store.state.filteredAccounts)
         let read: RunwayRead? = if (detailed || accounts.contains(where: { $0.provider == .antigravity || $0.provider == .codex })), case .local(let endpoint) = store.connectionMode, endpoint.isLocalLoopback {
             RunwayRead(endpoint: endpoint, meters: TrailRunways.meters(in: accounts), discovery: store.accountDiscoveryRevision, refresh: refresh)
         } else { nil }
-        let canSync = store.canSyncUsage
-        let readyCount = accounts.filter { AccountAvailability.isReady($0, now: store.nowSecs) }.count
-
         VStack(alignment: .leading, spacing: 0) {
-            VaporSectionHeader("Harnesses") {
+            HStack(spacing: 6) {
+                Text("Provider logins")
+                    .font(VaporFont.bold(13))
+                    .foregroundStyle(VaporTheme.ink)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
                 if !accounts.isEmpty {
-                    HStack(spacing: 5) {
-                        Text("\(readyCount) ready")
-                            .font(VaporFont.regular(10.5))
-                            .monospacedDigit()
-                            .foregroundStyle(VaporTheme.inkSubtle)
-
-                        LiveClock(store: store) { now in
-                            if let freshness = UsageFreshnessFormatter.formatFreshness(
-                                accounts: accounts,
-                                lastSnapshotAtSecs: store.state.lastSnapshotAtSecs,
-                                nowSecs: now,
-                                isSyncing: store.isSyncingUsage
-                            ) {
-                                Text("·")
-                                    .font(VaporFont.regular(10.5))
-                                    .foregroundStyle(VaporTheme.inkSubtle)
-
-                                Button {
-                                    Task {
-                                        await store.syncUsage(userInitiated: true)
-                                        if detailed { refresh &+= 1 }
-                                    }
-                                } label: {
-                                    Text(freshness)
-                                        .font(VaporFont.regular(10.5))
-                                        .monospacedDigit()
-                                        .foregroundStyle(VaporTheme.inkMuted)
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(!canSync)
-                                .help(canSync ? "Sync usage" : "Usage syncs automatically")
-                                .accessibilityIdentifier("vapor.accounts.freshness")
-                            }
+                    Button(store.isSyncingUsage ? "Refreshing…" : "Refresh usage") {
+                        Task {
+                            await store.syncUsage(userInitiated: true)
+                            if detailed { refresh &+= 1 }
                         }
                     }
+                    .buttonStyle(VaporActionButtonStyle())
+                    .disabled(!store.canSyncUsage || !store.state.hasCurrentHosts)
+                    .help("Ask the connected Mac for the latest usage reported by each provider.")
+                    .accessibilityIdentifier("vapor.accounts.freshness")
                 }
             }
             .padding(.horizontal, VaporTheme.horizontalMargin)
+            .padding(.vertical, 6)
 
             if store.connectionMode.isLocalLoopback {
                 discoveryStatus
@@ -280,8 +280,12 @@ struct AccountsSection: View {
                     ForEach(Array(accounts.enumerated()), id: \.element.hostIdentity) { index, account in
                         // The last rows prefer to open their card upwards; the overlay layer
                         // flips it if it would not fit.
-                        accountRow(account, detailAbove: index >= 3 && index >= accounts.count - 3)
+                        VaporHairline()
+                        LiveClock(store: store) { now in
+                            accountRow(account, now: now, detailAbove: index >= 3 && index >= accounts.count - 3)
+                        }
                     }
+                    VaporHairline()
                     InlineAddAccountSection(store: store, isExpanded: $store.isInlineAddExpanded)
                 }
                 .padding(.horizontal, VaporTheme.horizontalMargin)
@@ -311,6 +315,8 @@ struct AccountsSection: View {
         case .signIn:
             guard let current = target.current(in: store.state, mode: store.connectionMode) else { return }
             store.openBrowserSignIn(for: current, hostId: target.hostID)
+        case .browserSettings:
+            openBrowserSettings?()
         case .reset(let peer):
             Task { await store.claimReset(target, via: peer) }
         case .routing(let hold):
@@ -324,202 +330,144 @@ struct AccountsSection: View {
         }
     }
 
-    private func accountRow(_ account: AccountRecord, detailAbove: Bool) -> some View {
-        let target = AccountActionTarget(row: account, origin: store.connectionMode, hosts: store.state.hosts)
-        let hasUsage = account.usage?.fiveHour != nil || account.usage?.weekly != nil
-        let login = store.connectionMode.isLocalLoopback ? store.trailRunways.nativeLogin(for: account, at: store.nowSecs) : nil
+    private func unavailableReason(_ target: AccountActionTarget, in state: PoolState) -> String? {
+        guard state.hasCurrentHosts else { return "Awaiting connection" }
+        guard target.current(in: state, mode: store.connectionMode) != nil else { return "Login unavailable" }
+        if target.canUseHost(in: state) { return nil }
+        return state.uniqueHost(target.hostID)?.online == false ? "Mac offline" : "Mac unavailable"
+    }
+
+    private func accountRow(_ account: AccountRecord, now: UInt64, detailAbove: Bool) -> some View {
+        let state = store.state
+        let target = AccountActionTarget(row: account, origin: store.connectionMode, hosts: state.hosts)
+        let host = target.isLocal ? "This Mac" : state.uniqueHost(target.hostID)?.name ?? "Remote Mac"
+        let unavailable = unavailableReason(target, in: state)
+        let available = unavailable == nil
+        let reading = AccountReading(account, now: now, unavailable: unavailable)
         let title = store.accountTitle(account)
-        let usedUp = AccountPresentation.isUsedUp(account, now: store.nowSecs)
+        let displayTitle = title != account.provider.displayName && !title.isEmpty ? title : nil
+        let login = target.isLocal ? store.trailRunways.nativeLogin(for: account, at: now) : nil
+        let verify = available && store.canQualifyAccount(account)
 
-        return VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .center, spacing: 7) {
-                VaporProviderIcon(
-                    provider: account.provider,
-                    size: 12.5,
-                    tint: VaporTheme.providerColor(account.provider)
-                )
-                .frame(width: 14, alignment: .center)
+        return VStack(alignment: .leading, spacing: detailed ? 6 : 4) {
+            HStack(spacing: 8) {
+                let name = HStack(spacing: 6) {
+                    VaporProviderIcon(provider: account.provider, size: 15, tint: VaporTheme.providerColor(account.provider))
+                        .accessibilityHidden(true)
+                    Text(account.provider.displayName).font(VaporFont.bold(13))
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        name
+                        if let displayTitle { Text(displayTitle) }
+                    }
+                    .fixedSize()
+                    VStack(alignment: .leading, spacing: 3) {
+                        name
+                        if let displayTitle { Text(displayTitle) }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(VaporFont.regular(12.5))
+                .foregroundStyle(VaporTheme.ink)
+                Spacer(minLength: 0)
+                manage(target, title: title, enabled: available || (state.uniqueHost(target.hostID)?.online == false
+                    && HarnessMenu.hasCommands(target, in: state) && target.current(in: state, mode: store.connectionMode) != nil))
+            }
 
+            let groups = account.usage?.groups.count ?? 0
+            let groupLabel = detailed && groups > 0 ? "\(groups) quota group\(groups == 1 ? "" : "s")" : nil
+            let origin = [login?.plan, groupLabel, target.isLocal ? nil : host,
+                          detailed || !reading.fresh ? reading.age : nil].compactMap { $0 }.joined(separator: " · ")
+            ViewThatFits(in: .horizontal) {
                 HStack(spacing: 6) {
-                    Text(title)
-                        .font(VaporFont.regular(12))
-                        .foregroundStyle(usedUp || account.readiness.isHeld ? VaporTheme.inkMuted : VaporTheme.ink)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-
-                    readinessLabel(account, usedUp: usedUp, hasUsage: hasUsage)
-
-                    if account.activeSessions > 0 {
-                        Text("\(account.activeSessions) active")
-                            .font(VaporFont.regular(10.5))
-                            .monospacedDigit()
-                            .foregroundStyle(VaporTheme.inkSubtle)
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
+                    Text(reading.status).foregroundStyle(VaporTheme.ink).fixedSize()
+                    Spacer(minLength: 0)
+                    Text(origin).fixedSize()
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(reading.status).foregroundStyle(VaporTheme.ink)
+                    if !origin.isEmpty { Text(origin) }
+                }
+            }
+            .font(VaporFont.regular(11.5))
+            .fixedSize(horizontal: false, vertical: true)
+            .help("Usage comes from \(account.provider.displayName) on \(host). Reset times use your Mac’s time zone.")
 
-                if store.canQualifyAccount(account) {
-                    Button(store.verifyingAccount == account.id ? "Verifying…" : "Verify harness") {
-                        Task {
-                            guard let current = target.current(in: store.state, mode: store.connectionMode) else { return }
-                            await store.qualifyAccount(current)
+            AccountMeters(meters: reading.meters, detailed: detailed, fresh: reading.fresh)
+                .equatable()
+                .contentShape(Rectangle())
+                .onHover { inside in
+                    guard !detailed else { return }
+                    if inside { hoveredAccount = account.hostIdentity }
+                    else if hoveredAccount == account.hostIdentity { hoveredAccount = nil }
+                }
+                .vaporHoverCard(
+                    id: "account.\(account.hostIdentity)", coordinator: overlayCoordinator,
+                    isPresented: !detailed && shownDetail == account.hostIdentity, prefersAbove: detailAbove
+                ) {
+                    // The overlay can outlive the pointer entering a row. Recheck its
+                    // login and availability when the host publishes a new snapshot.
+                    LiveClock(store: store) { tick in
+                        if let row = target.current(in: store.state, mode: store.connectionMode) {
+                            AccountHoverCard(account: row, title: store.accountTitle(row), plan: login?.plan, now: tick,
+                                             unavailable: unavailableReason(target, in: store.state))
                         }
-                    }
-                    .buttonStyle(VaporActionButtonStyle(variant: .accent, compact: true))
-                    .disabled(store.verifyingAccount != nil || store.accountSyncOperation != nil)
-                    .accessibilityIdentifier("vapor.account.verify.\(account.hostIdentity)")
-                } else if account.usage?.earnedResetAvailable == true, target.canUseHost(in: store.state) {
-                    HStack(spacing: 6) {
-                        if !detailed, let usage = account.usage, let window = usage.weekly ?? usage.fiveHour {
-                            LiveClock(store: store) { now in
-                                VaporMiniMeter(title: usage.weekly != nil ? "7d" : "5h", window: window, nowSecs: now)
-                            }
-                            .fixedSize()
-                        }
-                        Button("Claim reset") {
-                            Task { await store.claimReset(target) }
-                        }
-                        .buttonStyle(VaporActionButtonStyle(variant: .accent, compact: true))
-                        .disabled(store.isBusy)
-                        .fixedSize()
-                    }
-                } else if detailed, hasUsage {
-                    EmptyView()
-                } else if let usage = account.usage, hasUsage {
-                    LiveClock(store: store) { now in
-                        HStack(spacing: 9) {
-                            if let fiveHour = usage.fiveHour {
-                                VaporMiniMeter(title: "5h", window: fiveHour, nowSecs: now)
-                            }
-                            if let weekly = usage.weekly {
-                                VaporMiniMeter(title: "7d", window: weekly, nowSecs: now)
-                            }
-                        }
-                        .opacity(account.readiness.isHeld ? 0.45 : 1.0)
-                        .fixedSize()
                     }
                 }
 
-                VaporMenuTrigger(
-                    id: "account.\(account.hostIdentity)",
-                    coordinator: overlayCoordinator,
-                    minWidth: 184,
-                    maxWidth: 280,
-                    alignment: .trailing,
-                    accessibilityId: "vapor.account.menu.\(account.hostIdentity)",
-                    items: {
-                        let generation = store.connectionGeneration
-                        return HarnessMenu.items(for: target, in: store, showsBrowserSettings: detailed && openBrowserSettings != nil) {
-                            guard store.connectionGeneration == generation else { return }
-                            perform($0, on: target)
-                        }
+            if detailed, target.isLocal, reading.fresh,
+               let estimate = store.trailRunways.description(for: account, at: now) {
+                Text("Trail estimate · \(estimate)")
+                    .help("Trail estimates time left from recent usage readings on this Mac.")
+            }
+            if detailed && available && !verify && !account.readiness.isReady && !account.readiness.isHeld,
+               !AccountAvailability.ordinaryQuotaExhausted(account, now: now),
+               let guidance = AccountAvailability.recovery(for: account, now: now) {
+                Text(guidance)
+            }
+            if verify {
+                Button(store.verifyingAccount == account.id ? "Verifying…" : "Verify harness") {
+                    Task {
+                        guard let current = target.current(in: store.state, mode: store.connectionMode) else { return }
+                        await store.qualifyAccount(current)
                     }
-                ) { isOpen, isHovered in
-                    VaporGlyphIcon(glyph: .ellipsis, size: 14.5)
-                        .foregroundStyle(isOpen || isHovered ? VaporTheme.ink : VaporTheme.inkMuted)
-                        .frame(width: 22, height: 22)
-                        .background(
-                            RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                                .fill(isOpen ? VaporTheme.tabActiveBg : (isHovered ? VaporTheme.rowHover : Color.clear))
-                        )
-                        .contentShape(RoundedRectangle(cornerRadius: 5.5, style: .continuous))
                 }
-                .fixedSize()
-                .accessibilityLabel("Manage \(title)")
-                .disabled(!HarnessMenu.hasCommands(target, in: store.state))
-            }
-            .contentShape(Rectangle())
-            .onHover { inside in
-                if inside { hoveredAccount = account.hostIdentity }
-                else if hoveredAccount == account.hostIdentity { hoveredAccount = nil }
-            }
-            // Drawn on the root overlay layer so no scroll view clips it and no pane covers it.
-            .vaporHoverCard(
-                id: "account.\(account.hostIdentity)",
-                coordinator: overlayCoordinator,
-                isPresented: !detailed && shownDetail == account.hostIdentity,
-                prefersAbove: detailAbove
-            ) {
-                AccountHoverCard(account: account, title: title, plan: login?.plan, now: store.nowSecs)
-            }
-
-            if detailed {
-                let groups = account.usage?.groups.count ?? 0
-                let notes = [
-                    login?.plan,
-                    account.provider == .antigravity && groups > 0
-                        ? (groups == 1 ? "1 quota group" : "\(groups) quota groups") : nil,
-                    store.canQualifyAccount(account) ? "Verify this harness to allow new sessions."
-                        : AccountAvailability.recovery(for: account, now: store.nowSecs)
-                ].compactMap { $0 }
-                if !notes.isEmpty {
-                    Text(notes.joined(separator: " · "))
-                        .font(VaporFont.regular(10.5))
-                        .foregroundStyle(VaporTheme.inkMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.leading, 21)
+                .buttonStyle(VaporActionButtonStyle(variant: .accent))
+                .help("Verify this work login before starting another session.")
+                .disabled(store.verifyingAccount != nil || store.accountSyncOperation != nil)
+                .accessibilityIdentifier("vapor.account.verify.\(account.hostIdentity)")
+            } else if detailed, available, account.usage?.earnedResetAvailable == true {
+                Button("Claim reset") {
+                    Task { await store.claimReset(target) }
                 }
+                    .buttonStyle(VaporActionButtonStyle(variant: .accent))
+                    .disabled(store.isBusy)
+                    .help("Ask \(account.provider.displayName) to apply the earned reset for this login.")
             }
-
-            if detailed, let openBrowserSettings, store.offersBrowserSetup(for: account) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    if case .running = store.browserStatus, store.localBrowserPath != nil {
+            if available, detailed, account.usage == nil, let openBrowserSettings, store.offersBrowserSetup(for: account) {
+                VStack(alignment: .leading, spacing: 4) {
+                    if HarnessMenu.browserRunning(store) {
                         Button("Sign in to claude.ai") {
                             guard let current = target.current(in: store.state, mode: store.connectionMode) else { return }
                             store.openBrowserSignIn(for: current, hostId: target.hostID)
                         }
-                            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                            .accessibilityIdentifier("vapor.account.webSignIn." + account.id)
+                        .accessibilityIdentifier("vapor.account.webSignIn." + account.id)
                     } else {
                         Button("Set up Vapor Browser", action: openBrowserSettings)
-                            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                             .accessibilityIdentifier("vapor.account.browserSetup." + account.id)
                     }
                     Text("Optional for Claude reset checks.")
-                        .font(VaporFont.regular(10.5))
-                        .foregroundStyle(VaporTheme.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.leading, 21)
+                .buttonStyle(VaporActionButtonStyle())
             }
-
-            if detailed, let usage = account.usage, hasUsage {
-                LiveClock(store: store) { now in
-                    VStack(alignment: .leading, spacing: 6) {
-                        if let fiveHour = usage.fiveHour {
-                            VaporPrecisionMeter(title: "5h", window: fiveHour, nowSecs: now)
-                        }
-                        if let weekly = usage.weekly {
-                            VaporPrecisionMeter(title: "7d", window: weekly, nowSecs: now)
-                        }
-                        if store.connectionMode.isLocalLoopback {
-                            let estimate = store.trailRunways.description(for: account, at: now)
-                            Text(estimate.map { "Trail · " + $0 } ?? "Trail estimate unavailable")
-                                .font(VaporFont.regular(10.5))
-                                .foregroundStyle(VaporTheme.inkMuted)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .help("Trail uses recent local meter readings. The estimate refreshes when usage changes while Harnesses is open.")
-                        }
-                    }
-                    .padding(.leading, 21)
-                    .padding(.trailing, 34)
-                    .padding(.top, 1)
-                    .padding(.bottom, 6)
-                }
-            }
-
             if let pending = pendingForceRemove, pending.target.matches(account), pending.isCurrent() {
+                Text("\(pending.activeSessions) active session\(pending.activeSessions == 1 ? "" : "s"). Force remove?")
+                    .foregroundStyle(VaporTheme.err)
                 HStack(spacing: 8) {
-                    Text("\(pending.activeSessions) active lease\(pending.activeSessions == 1 ? "" : "s"). Force remove?")
-                        .font(VaporFont.regular(11))
-                        .foregroundStyle(VaporTheme.err)
-                    Spacer()
-                    Button("Cancel") {
-                        pendingForceRemove = nil
-                    }
-                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                    Button("Cancel") { pendingForceRemove = nil }
+                        .buttonStyle(VaporActionButtonStyle())
                     Button("Force remove") {
                         pendingForceRemove = nil
                         Task {
@@ -527,46 +475,48 @@ struct AccountsSection: View {
                             _ = await store.removeAccount(pending.target, force: true)
                         }
                     }
-                    .buttonStyle(VaporActionButtonStyle(variant: .destructive, compact: true))
+                    .buttonStyle(VaporActionButtonStyle(variant: .destructive))
                 }
-                .padding(.leading, 21)
-                .padding(.vertical, 2)
             }
         }
-        .padding(.vertical, 3)
-        .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+        .font(VaporFont.regular(11.5))
+        .foregroundStyle(VaporTheme.inkMuted)
+        .padding(.vertical, detailed ? 12 : 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("vapor.account.row.\(account.id)")
     }
 
-    /// Status dot, plus a semantic label when needed.
-    private func readinessLabel(_ account: AccountRecord, usedUp: Bool, hasUsage: Bool) -> some View {
-        LiveClock(store: store) { now in
-            let badge = AccountPresentation.readinessBadge(
-                for: account,
-                usedUp: usedUp,
-                hasUsage: hasUsage,
-                now: now
-            )
-            let dot: Color = switch badge.tone {
-            case .ok: VaporTheme.ok
-            case .warn: VaporTheme.warn
-            case .err: VaporTheme.err
-            case .subtle: VaporTheme.inkSubtle
-            }
-            HStack(spacing: 4) {
-                Circle()
-                    .fill(dot)
-                    .frame(width: 5, height: 5)
-                if let text = badge.text {
-                    Text(text)
-                        .font(VaporFont.regular(10.5))
-                        .monospacedDigit()
-                        .foregroundStyle(dot)
-                        .lineLimit(1)
+    private func manage(_ target: AccountActionTarget, title: String, enabled: Bool) -> some View {
+        let key = target.row.hostIdentity
+        return VaporMenuTrigger(
+            id: "account.\(key)", coordinator: overlayCoordinator,
+            minWidth: 184, maxWidth: 280, alignment: .trailing,
+            accessibilityId: "vapor.account.menu.\(key)",
+            items: {
+                guard store.state.hasCurrentHosts else { return [] }
+                let generation = store.connectionGeneration
+                return HarnessMenu.items(for: target, in: store, showsBrowserSettings: detailed && openBrowserSettings != nil,
+                                         showsResetButton: detailed) {
+                    guard store.connectionGeneration == generation else { return }
+                    perform($0, on: target)
                 }
             }
+        ) { isOpen, isHovered in
+            HStack(spacing: 4) {
+                Text("Manage").font(VaporFont.regular(12))
+                VaporGlyphIcon(glyph: .chevronDown, size: 14)
+            }
+            .foregroundStyle(enabled ? VaporTheme.ink : VaporTheme.inactiveInk)
+            .padding(.horizontal, 8)
+            .frame(minHeight: 28)
+            .background(isOpen || isHovered ? VaporTheme.rowHover : VaporTheme.calloutBg, in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
         }
+        .fixedSize()
+        .accessibilityLabel("Manage \(title)")
+        .help(enabled ? "Show actions for \(title)." : "Connect to this Mac to manage the login.")
+        .disabled(!enabled)
     }
 
     @ViewBuilder
@@ -580,7 +530,7 @@ struct AccountsSection: View {
                 Spacer(minLength: 2)
                 if let version = store.daemonVersion, store.daemonCapabilities.needsUpdate {
                     Button("Update daemon") { store.installLocalDaemon(updating: version) }
-                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                        .buttonStyle(VaporActionButtonStyle())
                 }
             }
             .padding(.bottom, 5)
@@ -613,7 +563,7 @@ struct AccountsSection: View {
                         Button(store.accountSyncOperation == nil ? "Sync harnesses" : "Syncing harnesses…") {
                             Task { await store.importLocalAccounts() }
                         }
-                        .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
+                        .buttonStyle(VaporActionButtonStyle(variant: .inverted))
                         .disabled(store.accountSyncOperation != nil || store.verifyingAccount != nil)
                         .accessibilityIdentifier("vapor.accounts.syncLocal")
                     }
@@ -621,7 +571,7 @@ struct AccountsSection: View {
                     Button("Add harness") {
                         store.isInlineAddExpanded = true
                     }
-                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                    .buttonStyle(VaporActionButtonStyle())
                 }
             } else {
                 InlineAddAccountSection(store: store, isExpanded: $store.isInlineAddExpanded)
@@ -631,45 +581,92 @@ struct AccountsSection: View {
     }
 }
 
-/// Compact card shown while the pointer rests on an account: who it is, every quota
-/// window in words, and why it is or is not taking work.
+private struct AccountMeters: View, Equatable {
+    let meters: [AccountReading.Meter]
+    let detailed: Bool
+    let fresh: Bool
+
+    var body: some View {
+        Group {
+            if meters.isEmpty {
+                Text("Usage unavailable")
+            } else if !detailed {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 125), spacing: 12)], alignment: .leading, spacing: 4) {
+                    rows
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 4) { rows }
+            }
+        }
+        .font(VaporFont.regular(11.5))
+        .monospacedDigit()
+        .foregroundStyle(VaporTheme.inkMuted)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var rows: some View {
+        ForEach(Array(meters.enumerated()), id: \.offset) { _, meter in
+            if detailed {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        value(meter)
+                        Text(meter.reset).fixedSize().frame(minWidth: 170, alignment: .leading)
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        value(meter)
+                        Text(meter.reset)
+                    }
+                }
+            } else {
+                value(meter)
+            }
+        }
+    }
+
+    private func value(_ meter: AccountReading.Meter) -> some View {
+        HStack(spacing: 6) {
+            Text(meter.label).frame(minWidth: 15, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+            if !meter.expired && meter.window.used <= 10_000 {
+                let used = meter.window.clampedFractionUsed
+                GeometryReader { geometry in
+                    Capsule().fill(VaporTheme.rule)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(fresh ? VaporTheme.quotaColor(for: used) : VaporTheme.inkMuted)
+                                .frame(width: geometry.size.width * (1 - used))
+                        }
+                }
+                .frame(minWidth: 28, idealWidth: 36, maxWidth: .infinity, minHeight: 5, maxHeight: 5)
+                .accessibilityHidden(true)
+            }
+            Text(meter.remaining)
+                .frame(minWidth: 64, alignment: .trailing)
+                .foregroundStyle(fresh ? VaporTheme.ink : VaporTheme.inkMuted)
+                .fixedSize()
+        }
+    }
+}
+
 struct AccountHoverCard: View {
     let account: AccountRecord
     let title: String
     let plan: String?
     let now: UInt64
 
-    var body: some View {
-        let nickname = AccountDisplayFormatter.cleanLabel(account.label)
-        let repeats = nickname == title || nickname == account.provider.displayName
-        let heading = [account.provider.displayName, repeats ? nil : nickname, plan]
-            .compactMap { $0 }.joined(separator: " · ")
-        let status: String = if account.readiness.isReady {
-            AccountPresentation.isUsedUp(account, now: now) ? "No new sessions until it resets." : "Ready for new sessions."
-        } else {
-            AccountAvailability.recovery(for: account, now: now) ?? "Not taking new sessions."
-        }
+    var unavailable: String?
 
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).foregroundStyle(VaporTheme.ink)
-            Text(heading).foregroundStyle(VaporTheme.inkSubtle)
-            if let usage = account.usage {
-                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 2) {
-                    ForEach(AccountPresentation.lines(for: usage, now: now)) { line in
-                        GridRow {
-                            Text(line.label).foregroundStyle(VaporTheme.inkMuted)
-                            Text(line.value).foregroundStyle(line.exhausted ? VaporTheme.err : VaporTheme.ink)
-                        }
-                    }
-                }
-                .padding(.vertical, 2)
-            }
-            Text(status).foregroundStyle(VaporTheme.inkMuted)
+    var body: some View {
+        let reading = AccountReading(account, now: now, unavailable: unavailable)
+        let heading = [account.provider.displayName, plan].compactMap { $0 }.joined(separator: " · ")
+        VStack(alignment: .leading, spacing: 6) {
+            Text(heading).font(VaporFont.bold(12))
+            if title != account.provider.displayName { Text(title) }
+            Text(reading.status).foregroundStyle(VaporTheme.inkMuted)
+            AccountMeters(meters: reading.meters, detailed: true, fresh: reading.fresh)
+            if let age = reading.age { Text(age).foregroundStyle(VaporTheme.inkMuted) }
         }
-        .font(VaporFont.regular(10.5))
-        .monospacedDigit()
-        .lineLimit(2)
-        .padding(9)
+        .font(VaporFont.regular(11.5))
+        .foregroundStyle(VaporTheme.ink)
+        .padding(10)
         .frame(width: 270, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(VaporTheme.fieldBg))

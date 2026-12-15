@@ -1,0 +1,5 @@
+- Find Missions and session history in Workspace. Find local Apps, Vapor Browser, and extensions under Tools in Settings. The menu bar shows open browser tabs when you have them.
+- Hover over a session and choose the three dots for Open in Rex, Stop, or Close in Rex. The same menu opens on right-click.
+- See the menu bar shortcut in the empty prompt. Open Requests beside Open App to review a question.
+- Open Settings → Logins to see which logins can start work, how much usage each has left, and when it resets. An offline Mac labels its last reading.
+- Scroll the session grid without recalculating every card position on each move.

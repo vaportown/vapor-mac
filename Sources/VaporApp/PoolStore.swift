@@ -477,7 +477,16 @@ final class PoolStore {
     var forumSnapshot = ForumSnapshot()
     var selectedForumThreadId: String?
     var forumFilter = ""
-    private var dictationPending: UUID?
+    private enum DictationPermission: Equatable {
+        case checking(UUID)
+        case asking(UUID)
+
+        var awaitingAlert: Bool {
+            if case .asking = self { return true }
+            return false
+        }
+    }
+    @ObservationIgnored private var dictationPending: DictationPermission?
     private var installingSpeech = false
     /// The speech control's state, shared by every composer over the one draft.
     private(set) var speech = SpeechControl()
@@ -4125,7 +4134,7 @@ final class PoolStore {
     /// The single teardown entry: listening pauses and a start is cancelled.
     func closeMicrophone(_ reason: SpeechTeardown) {
         if reason == .ownerGone { speechResumeIn = nil }
-        updateSpeech { $0.teardown(reason, awaitingPermission: dictationPending != nil, at: Date()) }
+        updateSpeech { $0.teardown(reason, awaitingPermission: dictationPending?.awaitingAlert == true, at: Date()) }
         // Defensive: an input held outside listening is released here too.
         if speechCaptureID != nil, speech.phase != .listening, speech.phase != .processing {
             releaseMicrophone()
@@ -4547,14 +4556,24 @@ final class PoolStore {
                 }))
             return
         }
-        guard speechServices.isAuthorized() else {
-            let request = UUID()
-            dictationPending = request
-            let requestAccess = speechServices.requestAccess
+        let request = UUID()
+        dictationPending = .checking(request)
+        speechServices.checkAuthorization { [weak self] authorized in
+            guard let self, dictationPending == .checking(request), speech.phase == .arming else { return }
+            if authorized {
+                dictationPending = nil
+                openMicrophone()
+                return
+            }
             Task {
-                let granted = await requestAccess()
-                // A cancelled start (removal, a second press) cleared the request.
-                guard dictationPending == request, speech.phase == .arming else { return }
+                // A cancelled start must not raise a prompt. Only the system
+                // alert itself can take focus without cancelling this start.
+                guard dictationPending == .checking(request), speech.phase == .arming else { return }
+                enforceSpeechOwner()
+                guard speech.phase == .arming else { return }
+                dictationPending = .asking(request)
+                let granted = await speechServices.requestAccess()
+                guard dictationPending == .asking(request), speech.phase == .arming else { return }
                 dictationPending = nil
                 if granted {
                     openMicrophone()
@@ -4571,9 +4590,7 @@ final class PoolStore {
                         }))
                 }
             }
-            return
         }
-        openMicrophone()
     }
 
     /// Plays the start sound, then opens the input once: on the sound's finish, or after

@@ -83,7 +83,7 @@ final class FieldNavigationTests: XCTestCase {
         window.fieldDrafts = [UUID()]
         window.request(.closeMissions, store: store)
         let close = try XCTUnwrap(window.pendingNavigation)
-        window.request(.settings(.browser), store: store)
+        window.request(.settings(.tools), store: store)
         XCTAssertEqual(window.pendingNavigation?.id, close.id)
         window.leaveMission(close, store: store)
         XCTAssertFalse(window.showsMissions)

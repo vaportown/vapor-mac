@@ -250,6 +250,7 @@ final class SessionGridMeasurement {
     static var active: SessionGridMeasurement?
     var avatarMounts = 0
     var rebinds = 0
+    var mappedFrames = 0
     var cellBodies = 0
     var lastEditedBodies = 0
     var lastEdited: String?
@@ -257,6 +258,7 @@ final class SessionGridMeasurement {
     var composerBodies = 0
     var harnessStatusBodies = 0
 
+    func recordFrames(_ count: Int) { mappedFrames += count }
     func recordComposer() { composerBodies += 1 }
     func recordHarnessStatus() { harnessStatusBodies += 1 }
 

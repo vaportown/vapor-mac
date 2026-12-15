@@ -401,7 +401,7 @@ struct MainWindowView: View {
                 stripTitle("New session")
                 Spacer(minLength: 4)
             case .pool:
-                stripTitle("Pool")
+                stripTitle("Logins")
                 Spacer(minLength: 4)
             case .forum:
                 stripTitle("Forum")
@@ -456,10 +456,8 @@ struct MainWindowView: View {
         var body: some View {
             let selected: VaporSurfaceTab = switch model.pane {
             case .sessions, .newSession, .mission: .sessions
-            case .pool: .pool
             case .forum: .forum
-            case .apps: .apps
-            case .settings: .settings
+            case .pool, .apps, .settings: .settings
             }
             return VaporSurfaceTabBar(selected: selected, sessions: sessions, needsYou: needsYou, questions: questions) { tab in
                 switch tab {
@@ -494,7 +492,7 @@ struct MainWindowView: View {
                 stripTitle("New session")
                 Spacer()
             case .pool:
-                stripTitle("Pool")
+                stripTitle("Logins")
                 Spacer()
             case .apps:
                 stripTitle("On this device")

@@ -20,17 +20,15 @@ enum MainPane: Equatable {
 
 enum MainSettingsSection: String, CaseIterable, Identifiable {
     case accounts
-    case browser
-    case extensions
+    case tools
     case general
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .accounts: return "Harnesses"
-        case .browser: return "Browser"
-        case .extensions: return "Extensions"
+        case .accounts: return "Logins"
+        case .tools: return "Tools"
         case .general: return "General"
         }
     }

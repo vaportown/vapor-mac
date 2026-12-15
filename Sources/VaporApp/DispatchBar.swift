@@ -6,6 +6,22 @@ import SwiftUI
 import VaporMacCore
 import VaporUI
 
+/// One type size and weight for all the tools, independent of the larger click target.
+enum PromptToolIcon: String, View {
+    case expand = "arrow.up.left.and.arrow.down.right"
+    case collapse = "arrow.down.right.and.arrow.up.left"
+    case history = "clock.arrow.circlepath"
+    case attach = "plus"
+    case microphone = "mic"
+    case warning = "exclamationmark.triangle"
+
+    var body: some View {
+        Image(systemName: rawValue)
+            .font(.system(size: VaporComposerMetrics.fontSize, weight: .regular))
+            .accessibilityHidden(true)
+    }
+}
+
 /// Where a new session starts: one box that holds the prompt and, under it, the client
 /// picker, attach, dictate and send. Shared by the menu bar panel and the main window, over
 /// the one draft in the store. The session's project is never picked here: the daemon
@@ -165,24 +181,31 @@ struct DispatchBar: View {
                 onSubmit: submitDispatch,
                 onNotice: { store.showNotice(VaporNotice(tone: .warning, message: $0)) },
                 expanded: expanded,
-                minimumHeight: 54,
+                minimumHeight: style == .flush ? 2 * VaporComposerMetrics.lineHeight : 54,
                 trailingInset: VaporTheme.horizontalMargin,
                 beforeReplacingDraft: store.currentDraft.checkpointBeforeReplacement,
                 speech: composerSpeech
             )
             .id(ObjectIdentifier(store.currentDraft))
-            .overlay(alignment: .topLeading) {
-                if store.dispatchPrompt.isEmpty, store.composerAttachments.isEmpty,
-                   !store.currentDraft.hasMarkedText, store.speech.phase == .idle {
-                    ViewThatFits(in: .vertical) {
-                        Text(TranscriptActions.recordingHint).fixedSize(horizontal: false, vertical: true)
-                        Text("Dictate a prompt or meeting. Ask everyone first.").fixedSize(horizontal: false, vertical: true)
-                        EmptyView()
+            .overlay(alignment: .topTrailing) {
+                if style == .flush, store.dispatchPrompt.isEmpty, store.composerAttachments.isEmpty,
+                   !store.currentDraft.hasMarkedText, store.speech.phase == .idle,
+                   let chord = Self.panelShortcut(PanelShortcutController.shared.state) {
+                    // TextKit draws the placeholder. Reserve its full width so the hint
+                    // disappears first when a long shortcut would cover the question.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            Text(verbatim: placeholder).font(Font(VaporComposerMetrics.font)).hidden()
+                            VaporKeycapGroup(chord)
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel("Open Vapor from any app with \(chord.spoken)")
+                                .accessibilityIdentifier("vapor.dispatch.shortcut")
+                        }
+                        .fixedSize()
+                        Color.clear.frame(width: 0, height: 0)
                     }
-                    .font(VaporFont.regular(11.5))
-                    .foregroundStyle(VaporTheme.inkMuted)
-                    .padding(.leading, VaporComposerMetrics.lineFragmentPadding)
-                    .padding(.top, VaporComposerMetrics.lineHeight + 4)
+                    .frame(height: VaporComposerMetrics.lineHeight)
+                    .padding(.horizontal, VaporComposerMetrics.lineFragmentPadding)
                     .allowsHitTesting(false)
                 }
             }
@@ -190,13 +213,22 @@ struct DispatchBar: View {
         .frame(maxWidth: .infinity, minHeight: 18, alignment: .leading)
     }
 
+    static func panelShortcut(_ state: PanelShortcutState) -> KeyChord? {
+        if state.failure != nil, state.active == nil { return nil }
+        return state.shownBinding?.chord
+    }
+
     // spec[impl ui.button.effect] spec[impl ui.action.primary]
-    /// Hide the shortcut before wrapping. Keep idle tools beside the microphone.
-    /// A recording or access hint needs that space for the clock and controls.
+    /// Idle tools stay beside the microphone. A recording needs room for the clock.
     func controlRow(speech: SpeechControl) -> some View {
         ViewThatFits(in: .horizontal) {
-            if isConnected { controlLine(shortcut: true, speech: speech) }
-            controlLine(shortcut: false, speech: speech)
+            HStack(spacing: 1) {
+                destination
+                Spacer(minLength: 4)
+                promptTools
+                speechControl(speech)
+                sendButton
+            }
             if speech.isRecordingOpen || store.speechHint != nil {
                 VStack(spacing: 6) {
                     HStack(spacing: 4) {
@@ -211,45 +243,18 @@ struct DispatchBar: View {
                     }
                 }
             } else {
-                wrappedTools(sendBesideModel: false, speech: speech)
-                // Text labels can take the full row when the icon font is unavailable.
-                wrappedTools(sendBesideModel: true, speech: speech)
+                VStack(alignment: .leading, spacing: 6) {
+                    destination
+                    HStack(spacing: 1) {
+                        promptTools
+                        speechControl(speech).fixedSize()
+                        Spacer(minLength: 4)
+                        sendButton
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity)
-    }
-
-    private func wrappedTools(sendBesideModel: Bool, speech: SpeechControl) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 1) {
-                destination
-                Spacer(minLength: 4)
-                if sendBesideModel { sendButton }
-            }
-            HStack(spacing: 1) {
-                promptTools
-                speechControl(speech).fixedSize()
-                Spacer(minLength: 4)
-                if !sendBesideModel { sendButton }
-            }
-        }
-    }
-
-    private func controlLine(shortcut: Bool, speech: SpeechControl) -> some View {
-        HStack(spacing: 1) {
-            destination
-            Spacer(minLength: 4)
-            promptTools
-            speechControl(speech)
-            if shortcut {
-                VaporKeycapGroup(VaporShortcut.dispatch)
-                    .fixedSize()
-                    .opacity(canDispatch ? 1 : 0.45)
-                    .padding(.leading, 6)
-                    .accessibilityHidden(true)
-            }
-            sendButton
-        }
     }
 
     @ViewBuilder
@@ -278,37 +283,36 @@ struct DispatchBar: View {
                     store.onNavigate?(.write(.expanded))
                 }
             } label: {
-                Image(systemName: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                    .font(.system(size: 15, weight: .medium))
+                expanded ? PromptToolIcon.collapse : PromptToolIcon.expand
             }
             .buttonStyle(VaporToolButtonStyle(side: Self.controlHeight))
             .accessibilityLabel(title)
             .accessibilityIdentifier("vapor.prompt.expand")
-            .promptHelp(title, id: "expand", in: overlayCoordinator)
+            .vaporActionHint(title, id: "vapor.prompt.hint.expand", in: overlayCoordinator)
 
             Button {
                 if let toggleHistory { toggleHistory() }
                 else if history { store.browsingPromptHistory = false }
                 else { store.browsePromptHistory() }
             } label: {
-                VaporGlyphIcon(glyph: .history, size: VaporFontRegistry.isRegularAvailable ? 26 : 17)
+                PromptToolIcon.history
                     .foregroundStyle(history ? VaporTheme.accent : VaporTheme.inkMuted)
             }
             .buttonStyle(VaporToolButtonStyle(side: Self.controlHeight))
             .accessibilityLabel("Recent prompts")
             .accessibilityAddTraits(history ? .isSelected : [])
             .accessibilityIdentifier("vapor.prompt.history")
-            .promptHelp(history ? "Hide recent prompts" : "Recent prompts", id: "history", in: overlayCoordinator)
+            .vaporActionHint(history ? "Hide recent prompts" : "Recent prompts", id: "vapor.prompt.hint.history", in: overlayCoordinator)
 
             Button(action: chooseAttachments) {
-                attachment.content(iconSize: VaporFontRegistry.isRegularAvailable ? 30 : 18)
+                PromptToolIcon.attach
             }
-                .buttonStyle(VaporToolButtonStyle(side: Self.controlHeight))
-                .disabled(!attachment.isEnabled)
-                .accessibilityLabel(attachment.name)
-                .accessibilityHint(attachment.hint)
-                .accessibilityIdentifier("vapor.dispatch.attach")
-                .promptHelp(attachmentDisabledReason ?? "Attach files or folders", id: "attach", in: overlayCoordinator)
+            .buttonStyle(VaporToolButtonStyle(side: Self.controlHeight))
+            .disabled(!attachment.isEnabled)
+            .accessibilityLabel(attachment.name)
+            .accessibilityHint(attachment.hint)
+            .accessibilityIdentifier("vapor.dispatch.attach")
+            .vaporActionHint(attachmentDisabledReason ?? "Attach files or folders", id: "vapor.prompt.hint.attach", in: overlayCoordinator)
         }
         .fixedSize()
     }
@@ -322,19 +326,24 @@ struct DispatchBar: View {
             onPress: { store.toggleSpeech(from: composerID) },
             onFinish: { store.finishSpeech() }
         )
-        .promptHelp(speech.phase == .idle ? SpeechControlWords.idleTooltip : SpeechControlWords.label(speech),
-                    id: "speech", in: overlayCoordinator)
+        .vaporActionHint(speech.phase == .idle ? SpeechControlWords.idleTooltip + "\n" + TranscriptActions.recordingHint
+                         : SpeechControlWords.label(speech),
+                         id: "vapor.prompt.hint.speech", in: overlayCoordinator)
         .layoutPriority(2)
     }
 
     private var sendButton: some View {
         let send = VaporActionLabel.sendPrompt(disabledReason: Self.sendDisabledReason(store, route: route))
         let primary = VaporAction.primary([(.send, send.isEnabled)])
-        return send.button(perform: submitDispatch)
+        return Button(action: submitDispatch) { send.content() }
+            .disabled(!send.isEnabled)
+            .accessibilityLabel(send.name)
+            .accessibilityHint(send.hint)
+            .vaporActionHint(send.tooltip, id: "vapor.prompt.hint.send", in: overlayCoordinator)
             .buttonStyle(VaporActionButtonStyle(variant: send.variant(primary: primary)))
             .fixedSize()
             .accessibilityIdentifier("vapor.dispatch.send")
-            .padding(.leading, 2)
+            .padding(.leading, 6)
     }
 
     private var providerPicker: some View {
@@ -344,7 +353,7 @@ struct DispatchBar: View {
             HStack(spacing: 5) {
                 if let provider { VaporProviderIcon(provider: provider, size: 12, tint: VaporTheme.providerColor(provider)) }
                 Text(label).font(VaporFont.regular(12.5)).lineLimit(1)
-                VaporGlyphIcon(glyph: .chevronDown, size: 17).foregroundStyle(VaporTheme.inkMuted)
+                Image(systemName: "chevron.down").font(.system(size: 9)).foregroundStyle(VaporTheme.inkMuted)
             }
             .padding(.horizontal, 8).frame(height: Self.controlHeight)
             .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(VaporTheme.ruleSubtle, lineWidth: 0.5) }
@@ -354,7 +363,7 @@ struct DispatchBar: View {
         .accessibilityLabel("Model, " + label)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("vaporPanel")) } action: { overlayCoordinator.modelPickerAnchor = $0 }
         .accessibilityIdentifier("vapor.dispatch.model")
-        .promptHelp(VaporShortcut.modelPicker.labelling("Choose a model"), id: "model", in: overlayCoordinator)
+        .vaporActionHint(VaporShortcut.modelPicker.labelling("Choose a model"), id: "vapor.prompt.hint.model", in: overlayCoordinator)
         .fixedSize(horizontal: false, vertical: true).layoutPriority(1)
     }
 
@@ -498,7 +507,7 @@ extension PoolStore {
 
 /// The key window can be behind the menu bar panel. Draw hints in the panel
 /// which owns the button, even when AppKit suppresses background tooltips.
-private struct PromptHelp: ViewModifier {
+private struct VaporActionHint: ViewModifier {
     let title: String
     let id: String
     let coordinator: VaporOverlayCoordinator
@@ -514,7 +523,7 @@ private struct PromptHelp: ViewModifier {
                 do { try await Task.sleep(for: .milliseconds(320)) } catch { return }
                 visible = hovering
             }
-            .vaporHoverCard(id: "prompt." + id, coordinator: coordinator, isPresented: hovering && visible) {
+            .vaporHoverCard(id: id, coordinator: coordinator, isPresented: hovering && visible) {
                 Text(verbatim: title)
                     .font(VaporFont.regular(12))
                     .foregroundStyle(VaporTheme.ink)
@@ -524,13 +533,13 @@ private struct PromptHelp: ViewModifier {
                     .padding(.horizontal, 10).padding(.vertical, 7)
                     .background(RoundedRectangle(cornerRadius: 6).fill(VaporTheme.fieldBg))
                     .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(VaporTheme.rule, lineWidth: 0.5))
-                    .accessibilityIdentifier("vapor.prompt.hint." + id)
+                    .accessibilityIdentifier(id)
             }
     }
 }
 
-private extension View {
-    func promptHelp(_ title: String, id: String, in coordinator: VaporOverlayCoordinator) -> some View {
-        modifier(PromptHelp(title: title, id: id, coordinator: coordinator))
+extension View {
+    func vaporActionHint(_ title: String, id: String, in coordinator: VaporOverlayCoordinator) -> some View {
+        modifier(VaporActionHint(title: title, id: id, coordinator: coordinator))
     }
 }

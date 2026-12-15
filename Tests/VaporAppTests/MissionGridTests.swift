@@ -65,7 +65,7 @@ private actor DeferredMissionPage {
         let destinations: [MainWindowModel.Navigation.Destination] = [
             .list(clearSelection: false), .list(clearSelection: true), .archive, .history, .missions,
             .pane(.pool), .pane(.forum), .pane(.settings), .pane(.newSession), .pane(.mission(other)),
-            .filter, .settings(.extensions), .settings(.accounts), .closeMissions,
+            .filter, .settings(.tools), .settings(.accounts), .closeMissions,
         ]
         for compact in [true, false] {
             let window = MainWindowModel(defaults: nil)

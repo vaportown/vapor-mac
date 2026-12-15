@@ -22,7 +22,6 @@ struct SpeechControlButton: View {
     let onFinish: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isHovered = false
 
     var body: some View {
         Group {
@@ -66,26 +65,14 @@ struct SpeechControlButton: View {
 
     private func idle(at now: Date) -> some View {
         Button(action: onPress) {
-            Group {
-                if control.phase == .failed, VaporFontRegistry.isRegularAvailable {
-                    VaporGlyphIcon(glyph: .warning, size: 14)
-                } else {
-                    VaporGlyphIcon(glyph: .mic, size: VaporFontRegistry.isRegularAvailable ? 22 : 17)
-                }
+            if control.phase == .failed {
+                PromptToolIcon.warning.foregroundStyle(VaporTheme.err)
+            } else {
+                PromptToolIcon.microphone
             }
-                .font(VaporFont.regular(11))
-                .foregroundStyle(glyphColor)
-                .frame(minWidth: Self.diameter, minHeight: Self.diameter)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(isHovered && isEnabled ? VaporTheme.rowHover : Color.clear)
-                )
-                .opacity(control.phase == .processing ? 0.6 : 1)
-                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(VaporToolButtonStyle(side: Self.diameter))
         .disabled(!isEnabled || control.phase == .processing)
-        .onHover { isHovered = $0 }
         .modifier(SpeechAccessibility(control: control, now: now))
     }
 
@@ -124,7 +111,7 @@ struct SpeechControlButton: View {
     private func starting(at now: Date) -> some View {
         Button(action: onPress) {
             HStack(spacing: 6) {
-                VaporGlyphIcon(glyph: .mic, size: 22)
+                PromptToolIcon.microphone
                 Text(SpeechControlWords.starting)
                     .font(VaporFont.regular(11.5))
             }
@@ -178,11 +165,6 @@ struct SpeechControlButton: View {
     private var level: Float {
         levels.last ?? 0
     }
-
-    private var glyphColor: Color {
-        if control.phase == .failed { return VaporTheme.err }
-        return isHovered && isEnabled ? VaporTheme.ink : VaporTheme.inkMuted
-    }
 }
 
 /// The control's label says what a press does, its value says the state and time, and its
@@ -195,7 +177,9 @@ private struct SpeechAccessibility: ViewModifier {
         content
             .accessibilityLabel(SpeechControlWords.label(control))
             .accessibilityValue(SpeechControlWords.value(control, at: now))
-            .accessibilityHint(SpeechControlWords.shortcutSpoken)
+            .accessibilityHint(control.phase == .idle
+                ? SpeechControlWords.shortcutSpoken + ". " + TranscriptActions.recordingHint
+                : SpeechControlWords.shortcutSpoken)
             .accessibilityIdentifier("vapor.dispatch.dictate")
     }
 }
