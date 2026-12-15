@@ -27,6 +27,7 @@ struct SessionGridView: View {
             let snapshot = store.state
             SessionGridDocument(store: store, model: model, overlayCoordinator: overlayCoordinator, rows: rows,
                                 source: MissionGridScope(store), pending: model.drawnPending(store),
+                                allInSessions: rows.layout.sessions.count == snapshot.tasks.count,
                                 snapshot: PoolState(accounts: snapshot.accounts, leases: snapshot.leases,
                                                     hosts: snapshot.hosts, selectedHostId: snapshot.selectedHostId),
                                 density: density, columns: columns, width: width)
@@ -68,6 +69,17 @@ struct SessionGridView: View {
     }
 }
 
+extension MainWindowModel.GridArrangement {
+    // The arrangement tracks each row until membership changes. A filtered or
+    // partial list could hide another manager with the same ID.
+    func missionManager(_ mission: VaporMission, local: Bool, allInSessions: Bool, store: PoolStore) -> TaskRecord? {
+        let indexed = local && allInSessions
+        let tasks = indexed ? layout.sessions : store.state.tasks
+        guard let manager = MissionGrid.manager(mission.activeRunId, on: mission.host, in: tasks, local: local) else { return nil }
+        return indexed ? self[manager.hostIdentity] : manager
+    }
+}
+
 private struct SessionGridDocument: View {
     let store: PoolStore
     let model: MainWindowModel
@@ -75,6 +87,7 @@ private struct SessionGridDocument: View {
     let rows: MainWindowModel.GridArrangement
     let source: MissionGridScope
     let pending: [PendingDispatch]
+    let allInSessions: Bool
     let snapshot: PoolState
     let density: GridDensity
     let columns: Int
@@ -184,7 +197,7 @@ private struct SessionGridDocument: View {
             FixedCellGrid(columns: columns, cell: cellSize, gap: CGFloat(GridDensity.gap)) {
                 ForEach(missions, id: \.gridKey) { mission in
                     let host = isLocal ? nil : store.state.uniqueHost(mission.host)?.name ?? mission.host
-                    let manager = MissionGrid.manager(mission.activeRunId, on: mission.host, in: store.state.tasks, local: isLocal)
+                    let manager = rows.missionManager(mission, local: isLocal, allInSessions: allInSessions, store: store)
                     MissionGridCell(mission: mission, host: host, density: density, managerModel: manager?.model,
                                     needsYou: manager?.needsYou == true, scope: actionScope,
                                     store: store, model: model, overlayCoordinator: overlayCoordinator)

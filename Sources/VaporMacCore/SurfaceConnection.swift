@@ -132,7 +132,25 @@ public struct SurfaceFeed: Sendable {
     public mutating func requireTaskRefresh(_ generation: UInt64) {
         minimumTaskRefresh = max(minimumTaskRefresh, generation)
     }
+    /// Taking an inout reference to the observed pool invalidates its views even
+    /// when the frame changes no rows. Let both stores handle metadata first.
+    // spec[impl session.grid.activity]
+    public func metadata(_ frame: SurfaceFrame, state: PoolState) -> SurfaceUpdate? {
+        var update = SurfaceUpdate()
+        switch frame.change {
+        case .ignored, .syncDelta: break
+        case .rejected(let error): update.accessError = error
+        case .health(let health):
+            if frame.startedSequence >= minimumResourceSequence && !state.subscriptionRequired {
+                update.daemonVersion = health.version
+            }
+        default: return nil
+        }
+        return update
+    }
+
     public mutating func apply(_ frame: SurfaceFrame, state: inout PoolState, now: UInt64) -> SurfaceUpdate {
+        if let update = metadata(frame, state: state) { return update }
         var update = SurfaceUpdate()
         // The shared client schedules a fresh read of every resource on connection.
         // An older reply can arrive first. It must not clear a pending approval,
@@ -146,7 +164,7 @@ public struct SurfaceFeed: Sendable {
             // An attempt alone schedules no replacement for this fallback.
             if case .connected = state.connection { minimumResourceSequence = frame.sequence }
             state.awaitingHosts = true
-        case .hosts, .snapshot, .tasks, .projects, .health:
+        case .hosts, .snapshot, .tasks, .projects:
             guard frame.startedSequence >= minimumResourceSequence else { return update }
         default: break
         }
@@ -157,8 +175,6 @@ public struct SurfaceFeed: Sendable {
             PoolReducer.markConnected(state: &state)
         case .reconnecting(let attempt, let delay): state.connection = .reconnecting(attempt: attempt, nextRetrySecs: delay)
         case .stopped: PoolReducer.markDisconnected(state: &state)
-        case .rejected(let error): update.accessError = error
-        case .ignored, .syncDelta: break
         default:
             guard !state.subscriptionRequired else { return update }
             switch frame.change {
@@ -215,7 +231,6 @@ public struct SurfaceFeed: Sendable {
                 PoolReducer.setHosts(state: &state, hosts: rows)
                 update.confirmedCatalog = true
                 update.confirmedHosts = true
-            case .health(let health): update.daemonVersion = health.version
             default: break
             }
         }

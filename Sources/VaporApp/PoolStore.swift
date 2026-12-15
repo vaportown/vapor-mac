@@ -1641,7 +1641,8 @@ final class PoolStore {
                 self.workspaceRefresh = nil
             }
         }
-        let result = feed.apply(frame, state: &state, now: UInt64(Date().timeIntervalSince1970))
+        let result = feed.metadata(frame, state: state)
+            ?? feed.apply(frame, state: &state, now: UInt64(Date().timeIntervalSince1970))
         if result.confirmedCatalog, case .projects = frame.change { projectsCurrent = true }
         if result.needsBaseline { activeConnection?.refresh() }
         // A new admitted task frame names a new snapshot even if a removed task

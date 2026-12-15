@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import Foundation
+import Observation
 import SwiftUI
 @testable import VaporMacCore
 import VaporUI
@@ -56,6 +57,48 @@ private actor DeferredMissionPage {
         }
         return MissionGridScope(mode: .cloudRelay(baseURL: URL(string: "https://relay.invalid")!, token: token),
                                 host: host, hosts: hosts, online: online)
+    }
+
+    // spec[verify mission.grid.section] spec[verify session.grid.activity]
+    func testMissionObservesItsManagerAcrossActivityAndAmbiguity() throws {
+        let mission = try XCTUnwrap(missionPage("desk", ids: ["run"], running: true).missions.first)
+        func task(_ id: String, _ model: String, host: String? = nil, waiting: Bool = false) -> TaskRecord {
+            TaskRecord(id: id, prompt: "Review", title: "Review", provider: .codex, cwd: "/fixture", project: "fixture",
+                       rexSession: id, state: waiting ? .waiting : .working, headline: "", createdAtSecs: 1, updatedAtSecs: 2,
+                       hostId: host, model: model,
+                       attention: waiting ? TaskAttention(kind: .question, message: "Which build?", sinceSecs: 2) : nil)
+        }
+        let store = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, tasks: [task("run", "First"), task("other", "Other")])
+        let model = MainWindowModel(defaults: nil)
+        let rows = model.arrangement(store)
+        XCTAssertEqual(rows.layout.sessions.count, 2)
+        nonisolated(unsafe) var changes = 0
+        let first = withObservationTracking {
+            rows.missionManager(mission, local: true, allInSessions: true, store: store)
+        } onChange: { changes += 1 }
+        XCTAssertEqual(first?.model, "First")
+        store.state.tasks[1] = task("other", "Changed", waiting: true)
+        XCTAssertEqual(changes, 0)
+        store.state.tasks[0] = task("run", "Second", waiting: true)
+        XCTAssertEqual(changes, 1)
+        XCTAssertTrue(rows === model.arrangement(store))
+        let waiting = try XCTUnwrap(rows.missionManager(mission, local: true, allInSessions: true, store: store))
+        XCTAssertEqual(waiting.model, "Second")
+        XCTAssertTrue(waiting.needsYou)
+        XCTAssertNil(rows.missionManager(mission, local: false, allInSessions: true, store: store))
+
+        // A named run and a local run can share an ID. Neither can stand in for both.
+        let named = task("run", "Named", host: "desk")
+        store.state.tasks[1] = named
+        let rebound = model.arrangement(store)
+        XCTAssertFalse(rows === rebound)
+        XCTAssertNil(rebound.missionManager(mission, local: true, allInSessions: true, store: store))
+        XCTAssertEqual(rebound.missionManager(mission, local: false, allInSessions: true, store: store), named)
+        store.state.tasks[0] = task("unrelated", "Other")
+        model.togglePin(named, store: store)
+        let partial = model.arrangement(store)
+        XCTAssertEqual(partial.layout.sessions.count, 1)
+        XCTAssertEqual(partial.missionManager(mission, local: true, allInSessions: false, store: store), named)
     }
 
     func testGridMissionNavigationWaitsForConsentAcrossBothWidths() throws {

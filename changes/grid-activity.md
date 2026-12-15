@@ -1,0 +1,1 @@
+- The grid skips layout work for connection checks and keeps Mission cards focused on changes to their own sessions.
