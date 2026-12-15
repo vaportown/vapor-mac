@@ -1,0 +1,1 @@
+- On iPhone and iPad, keep the letters you type when the screen refreshes during an edit.
