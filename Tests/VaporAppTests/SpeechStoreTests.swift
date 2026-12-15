@@ -44,7 +44,7 @@ final class SpeechStoreTests: XCTestCase {
                 return capture
             },
             modelAvailable: { true },
-            isAuthorized: { [unowned self] in self.authorized },
+            checkAuthorization: { [unowned self] reply in reply(self.authorized) },
             requestAccess: { [unowned self] in
                 await withCheckedContinuation { self.accessRequest = $0 }
             }
@@ -343,6 +343,82 @@ final class SpeechStoreTests: XCTestCase {
     }
 
     // MARK: B2: arming and the permission alert
+
+    func testAuthorizationProbeRunsOffTheMainThread() async {
+        let granted = await withCheckedContinuation { result in
+            SpeechServices.readAuthorization({
+                XCTAssertFalse(Thread.isMainThread)
+                return true
+            }) { status in
+                XCTAssertTrue(Thread.isMainThread)
+                result.resume(returning: status)
+            }
+        }
+        XCTAssertTrue(granted)
+    }
+
+    func testADeferredCheckCannotAskOrRecordAfterAStartIsCancelled() async throws {
+        var replies: [@MainActor (Bool) -> Void] = []
+        store.speechServices.checkAuthorization = { replies.append($0) }
+        store.speechServices.requestAccess = { XCTFail("Requested after cancellation"); return false }
+        store.speechHoldBegan(from: first)
+        XCTAssertEqual(store.speech.phase, .arming)
+        store.speechHoldEnded(send: false)
+        store.toggleSpeech(from: first)
+        try XCTUnwrap(replies.first)(true)
+        XCTAssertEqual(store.speech.phase, .arming)
+        XCTAssertTrue(captures.isEmpty)
+        keys[first] = false
+        store.enforceSpeechOwner()
+        XCTAssertEqual(store.speech.phase, .idle)
+        keys[first] = true
+        store.toggleSpeech(from: first)
+        XCTAssertEqual(replies.count, 3)
+        try XCTUnwrap(replies.dropFirst().first)(false)
+        await settle()
+        XCTAssertEqual(store.speech.phase, .arming)
+        XCTAssertTrue(captures.isEmpty)
+        try XCTUnwrap(replies.last)(true)
+        XCTAssertEqual(store.speech.phase, .listening)
+        XCTAssertEqual(captures.count, 1)
+    }
+
+    func testCancellingBeforeTheRequestStartsDoesNotAskForAccess() async {
+        authorized = false
+        var requests = 0
+        store.speechServices.requestAccess = {
+            requests += 1
+            return true
+        }
+        store.toggleSpeech(from: first)
+        XCTAssertTrue(store.speechEscape())
+        await settle()
+        XCTAssertEqual(requests, 0)
+        XCTAssertEqual(store.speech.phase, .idle)
+        XCTAssertTrue(captures.isEmpty)
+    }
+
+    func testBeforeTheAlertOnlyAKeyOwnerCanAskAndDenialKeepsTheInputClosed() async {
+        authorized = false
+        var requests = 0
+        store.speechServices.requestAccess = {
+            requests += 1
+            return false
+        }
+        store.toggleSpeech(from: first)
+        keys[first] = false  // The focus notification has not arrived yet.
+        await settle()
+        XCTAssertEqual(requests, 0)
+        XCTAssertEqual(store.speech.phase, .idle)
+
+        keys[first] = true
+        store.toggleSpeech(from: first)
+        await settle()
+        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(store.speech.phase, .failed)
+        XCTAssertEqual(store.notice?.message, SpeechControlWords.microphoneOff)
+        XCTAssertTrue(captures.isEmpty)
+    }
 
     func testRemovingTheOwnerDuringThePermissionAlertNeverOpensTheMicrophone() async {
         authorized = false
@@ -654,7 +730,7 @@ final class SpeechStoreTests: XCTestCase {
                 self.captures.append(capture)
                 return capture
             },
-            modelAvailable: { true }, isAuthorized: { true }, requestAccess: { true })
+            modelAvailable: { true }, checkAuthorization: { $0(true) }, requestAccess: { true })
         store.speechServices.clock = clock.speechClock
         register(self.first)
         store.dispatchPrompt = "typed"

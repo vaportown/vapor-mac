@@ -39,7 +39,7 @@ extension SpeechCapture {
 struct SpeechServices {
     var makeCapture: @MainActor (SpeechKeywordVocabulary) -> SpeechCapture
     var modelAvailable: @MainActor () -> Bool
-    var isAuthorized: @MainActor () -> Bool
+    var checkAuthorization: @MainActor (@escaping @MainActor (Bool) -> Void) -> Void
     var requestAccess: @MainActor () async -> Bool
     var isVoiceOverRunning: @MainActor () -> Bool = { false }
     /// Plays the start sound and calls back once it has finished.
@@ -53,10 +53,24 @@ struct SpeechServices {
     /// Tests use a clock they advance by hand.
     var clock = SpeechClock.live
 
+    // The privacy service can stall. A serial queue keeps retries from tying up
+    // more threads, and only the store can decide to request access or record.
+    private static let authorizationQueue = DispatchQueue(label: "town.vapor.mac.speech.authorization", qos: .userInitiated)
+
+    static func readAuthorization(_ read: @escaping @Sendable () -> Bool,
+                                  reply: @escaping @MainActor (Bool) -> Void) {
+        authorizationQueue.async {
+            let granted = read()
+            DispatchQueue.main.async { reply(granted) }
+        }
+    }
+
     static let live = SpeechServices(
         makeCapture: { EngineSpeechCapture(vocabulary: $0) },
         modelAvailable: { NativeSpeechBackend.isAvailable() },
-        isAuthorized: { AVCaptureDevice.authorizationStatus(for: .audio) == .authorized },
+        checkAuthorization: { reply in
+            readAuthorization({ AVCaptureDevice.authorizationStatus(for: .audio) == .authorized }, reply: reply)
+        },
         requestAccess: { await AVCaptureDevice.requestAccess(for: .audio) },
         isVoiceOverRunning: { NSWorkspace.shared.isVoiceOverEnabled },
         playStartCue: { StartCuePlayer.shared.play(then: $0) }
