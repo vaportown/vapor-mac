@@ -304,23 +304,6 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      - name: Check iPhone preview projections on a disposable simulator
-        env:
-          VAPOR_IOS_PREBUILT: "1"
-          VLINT_WALK_DIR: ${{ runner.temp }}/ios-preview
-        run: bash scripts/replay-ios.sh
-
-      - name: Save synthetic iPhone checkpoints
-        if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: ios-preview
-          path: |
-            ${{ runner.temp }}/ios-preview/*.png
-            ${{ runner.temp }}/ios-preview/*.json
-          if-no-files-found: error
-          retention-days: ${{ github.event_name == 'pull_request' && 1 || 7 }}
-
       - name: Save compiled iOS dependencies
         if: github.ref == 'refs/heads/main' && steps.cache-restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
@@ -337,7 +320,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        journey: [writing, access, share]
+        journey: [preview, composer-history, draft-recovery, access, share]
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
@@ -357,17 +340,17 @@ jobs:
       - name: Replay iPhone ${{ matrix.journey }} journey on a disposable simulator
         env:
           VAPOR_IOS_PREBUILT: "1"
-          VLINT_WALK_DIR: ${{ runner.temp }}/ios-preview-${{ matrix.journey }}
+          VLINT_WALK_DIR: ${{ runner.temp }}/${{ matrix.journey == 'preview' && 'ios-preview' || format('ios-preview-{0}', matrix.journey) }}
         run: bash scripts/replay-ios.sh "${{ matrix.journey }}"
 
       - name: Save iPhone ${{ matrix.journey }} checkpoints
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: ios-preview-${{ matrix.journey }}
+          name: ${{ matrix.journey == 'preview' && 'ios-preview' || format('ios-preview-{0}', matrix.journey) }}
           path: |
-            ${{ runner.temp }}/ios-preview-${{ matrix.journey }}/*.png
-            ${{ runner.temp }}/ios-preview-${{ matrix.journey }}/*.json
+            ${{ runner.temp }}/${{ matrix.journey == 'preview' && 'ios-preview' || format('ios-preview-{0}', matrix.journey) }}/*.png
+            ${{ runner.temp }}/${{ matrix.journey == 'preview' && 'ios-preview' || format('ios-preview-{0}', matrix.journey) }}/*.json
           if-no-files-found: error
           retention-days: ${{ github.event_name == 'pull_request' && 1 || 7 }}
 

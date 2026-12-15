@@ -87,7 +87,7 @@ xcrun simctl status_bar "$TASK_DEVICE" override --time '9:41' --batteryState cha
 # The first-use slide-to-type sheet can cover a visible keyboard accessory.
 # Mark it seen on this disposable simulator before the first editor appears.
 xcrun simctl spawn "$TASK_DEVICE" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
-if [[ "${1:-}" == "writing" || "${1:-}" == "share" || "${1:-}" == "access" ]]; then
+if [[ "${1:-}" == "writing" || "${1:-}" == "composer-history" || "${1:-}" == "draft-recovery" || "${1:-}" == "share" || "${1:-}" == "access" ]]; then
     # check-ios.sh selects Metal in a child shell. Keep the same SDK cache for XCTest.
     source "$ROOT_DIR/scripts/apple-toolchain.sh"
     python3 "$ROOT_DIR/scripts/replay-ios-share.py" "$TASK_DEVICE" "$OUT_DIR" "$1"
