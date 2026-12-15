@@ -1,6 +1,20 @@
 {
   "version": 1,
   "cases": {
+    "setup.prompt": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "Omit --with-vapor and --start-new-host.",
+      "after": "Include --with-vapor and --start-new-host.",
+      "expect": ["host.install"]
+    },
+    "setup.heading": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "### Ask your agent",
+      "after": "### Give the request to your agent",
+      "expect": []
+    },
     "apps.ios-settings": {
       "path": "Sources/VaporIOS/IOSSettingsView.swift",
       "before": "IOSActionRow(title: \"Apps on this device\", chevron: true) { store.navigate(.tab(.apps)) }",
