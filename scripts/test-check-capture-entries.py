@@ -43,9 +43,12 @@ class CaptureEntryTests(unittest.TestCase):
         self.assertIn(error, entries.scan_sources({**SOURCES, path: changed}))
 
     def test_camera_permission_cannot_expand_to_audio(self):
-        for extra in ["AVCaptureDevice.requestAccess(for: .audio)", "AVAudioEngine()"]:
-            self.assertIn("phone camera: expected one video permission request and no audio capture",
-                          problems_with("Sources/VaporIOS/IOSCapture.swift", extra))
+        for path in ("Sources/VaporIOS/IOSCapture.swift", "Sources/VaporIOS/Tab/IOSTabScanner.swift"):
+            for extra in ["AVCaptureDevice.requestAccess(for: .audio)", "AVAudioEngine()",
+                          "AVCaptureDevice.requestAccess(for: .video)"]:
+                with self.subTest(path=path, extra=extra):
+                    self.assertIn("phone camera: expected one video permission request and no audio capture",
+                                  problems_with(path, extra))
 
     # The security review's three plants.
 

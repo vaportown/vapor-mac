@@ -21,6 +21,7 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: ../Sources/VaporIOS
+      - path: Fixtures/TabFixture.swift
       - path: PrivacyInfo.xcprivacy
         buildPhase: resources
       - path: ../Resources/Builtins/VaporSwift-NOTICES.txt
@@ -35,6 +36,8 @@ targets:
         embed: true
       - package: VaporMac
         product: VaporMacCore
+      - package: VaporMac
+        product: VaporTabLink
       - package: VaporMac
         product: VaporML
       - package: VaporMac
@@ -58,10 +61,9 @@ targets:
             CFBundleURLSchemes: [vapor]
         VaporAPNSEnvironment: $(APNS_ENVIRONMENT)
         VaporOfficialBuild: $(VAPOR_OFFICIAL_BUILD)
-        # Only standard TLS (URLSession and rustls) and CryptoKit for data on the device.
+        # URLSession and rustls provide TLS. CryptoKit protects local data and shared tabs.
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
-        ITSAppUsesNonExemptEncryption: false
         UISupportedInterfaceOrientations~ipad:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationPortraitUpsideDown
@@ -69,7 +71,8 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         BGTaskSchedulerPermittedIdentifiers: ["town.vapor.ios.dictation.*"]
         UIBackgroundModes: [processing, audio]
-        NSCameraUsageDescription: "Take a photo to review and attach to a prompt."
+        NSCameraUsageDescription: "Scan a pairing code in Vapor Browser or take a photo to attach to a prompt."
+        NSFaceIDUsageDescription: "Confirm it’s you when pairing with Vapor Browser or opening a shared tab."
         NSLocationWhenInUseUsageDescription: "Preview your location for a prompt or set a Mission reminder for when you arrive or leave."
         NSCalendarsFullAccessUsageDescription: "Vapor checks calendar blocks on this device so you can preview your busy time before adding it to a prompt."
         NSMotionUsageDescription: "Silence foreground alerts while this device detects a car trip. Activity stays on this device."
@@ -145,8 +148,15 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: UITests
+      - path: Fixtures/TabFixture.swift
+      - path: ../Sources/VaporIOS/Tab/IOSTabImage.swift
+      - path: ../Sources/VaporIOS/Tab/IOSTabKey.swift
+      - path: ../Sources/VaporIOS/Tab/IOSTabRelay.swift
+      - path: ../Sources/VaporIOS/Tab/IOSTabSession.swift
     dependencies:
       - target: VaporIOS
+      - package: VaporMac
+        product: VaporTabLink
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: town.vapor.ios.uitests

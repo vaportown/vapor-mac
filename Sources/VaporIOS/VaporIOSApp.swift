@@ -37,24 +37,36 @@ struct VaporIOSApp: App {
 
     var body: some Scene {
         WindowGroup {
-            if readerMode {
-                IOSReviewedSessions {
-                    IOSReviewedSessions.isSelected = false
-                    owner = Self.makeOwner()
-                    readerMode = false
+            #if DEBUG && targetEnvironment(simulator)
+            if #available(iOS 26, *), owner?.isPreview == true, IOSPreviewScenario.current == .browserTab {
+                IOSTabPreview()
+            } else {
+                workspace
+            }
+            #else
+            workspace
+            #endif
+        }
+    }
+
+    @ViewBuilder private var workspace: some View {
+        if readerMode {
+            IOSReviewedSessions {
+                IOSReviewedSessions.isSelected = false
+                owner = Self.makeOwner()
+                readerMode = false
+            }
+        } else if let owner {
+            IOSOwnerWindow(store: owner, pushDelegate: pushDelegate) {
+                IOSReviewedSessions.isSelected = true
+                if !owner.isPreview {
+                    IOSPlaceMonitor.shared.reset()
+                    PhoneAvailability.shared.monitor(false)
                 }
-            } else if let owner {
-                IOSOwnerWindow(store: owner, pushDelegate: pushDelegate) {
-                    IOSReviewedSessions.isSelected = true
-                    if !owner.isPreview {
-                        IOSPlaceMonitor.shared.reset()
-                        PhoneAvailability.shared.monitor(false)
-                    }
-                    pushDelegate.leaveWorkspace()
-                    owner.handleSceneDidEnterBackground()
-                    self.owner = nil
-                    readerMode = true
-                }
+                pushDelegate.leaveWorkspace()
+                owner.handleSceneDidEnterBackground()
+                self.owner = nil
+                readerMode = true
             }
         }
     }

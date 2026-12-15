@@ -127,6 +127,7 @@ jobs:
           IOS_PATHS=(
             ios
             Sources/VaporIOS
+            Sources/VaporTabLink
             Sources/VaporMacCore
             Sources/VaporCoreBindings
             Sources/VaporML

@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "On babbea1 with the chapter reader and accessibility changes, vlint 0.9.3 map --summary listed 30 journeys and eight commands. Checked the output directory in the Mac and iOS runners, including the share replay. All 123 distinct images for the 127 illustrated steps in the 22 Home journeys were present in a fresh capture. SessionSummaryCacheTests, PublicWorkflowTests, and MarkdownLinkTests passed.",
-    "fingerprint": "27f79f4aee915ccbee33d8ffc4a4f0a1ae410132da15204f056faf121630c97a"
+    "evidence": "On ec6053de with the shared tab suites, vlint 0.9.3 mapped 30 journeys and eight commands. Version 2 and a missing action failed. A note kept 189 steps and an extra step gave 190. Traced VLINT_WALK_DIR through the Mac, compact composer, and iOS runners. All 49 mapped iOS checkpoint names match. The access and CI runs on iOS 26 also check four tab PNGs. The simulator produced all four in each appearance.",
+    "fingerprint": "2cac3aa999c88bdefc30a07d85581590258e2fe3e464296291fa4502efdca9f2"
   },
   "mac.minimum": {
     "assessment": "supported",

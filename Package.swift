@@ -50,6 +50,10 @@ var targets: [Target] = nativeFrameworks + [
 ]
 
 #if os(macOS)
+// The phone and browser share one transport without linking either app or the Rust SDK.
+products.append(.library(name: "VaporTabLink", targets: ["VaporTabLink"]))
+targets.append(.target(name: "VaporTabLink"))
+targets.append(.testTarget(name: "VaporTabLinkTests", dependencies: ["VaporTabLink"]))
 dependencies.append(.package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.6.4"))
 dependencies.append(.package(url: "https://github.com/vaportown/vapor-ui", exact: "0.1.12"))
 dependencies.append(.package(url: "https://github.com/FluidInference/FluidAudio.git", revision: "e396cf780c4abf8e395087467c0585d3b0d17f68", traits: []))

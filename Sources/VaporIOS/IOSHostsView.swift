@@ -29,6 +29,9 @@ struct IOSHostsView: View {
                                 .accessibilityIdentifier("ios.host." + host.identityKey)
                                 .accessibilityAddTraits(selected ? .isSelected : [])
                                 .accessibilityHint("Show sessions on this Mac.")
+                                if #available(iOS 26, *), !store.isPreview {
+                                    IOSTabLauncher(store: store, host: host)
+                                }
                                 VaporHairline(subtle: true)
                             }
                         }.padding(IOSMetric.gutter)
