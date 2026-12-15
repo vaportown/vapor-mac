@@ -134,8 +134,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "On a7a9c5f7, the five-leg ios-journey matrix selects share and passes it through replay-ios.sh to PromptShareTests. Its three captures match the map in order. The review precedes the editor. Removing the share leg or its argument breaks the claim across the 463-case run.",
-    "fingerprint": "c468934132b110a12af1b61f8ab63bc75ed9610cdb8ed8c8af033985eae1323b"
+    "evidence": "On bf317dae with the simulator wait changes, compared extension, review, and restored captures in PromptShareTests with replay-ios-share.py and vlint.journeys.json. The iPhone composer places IOSSharedPromptReview above the editor. Add to draft calls PromptShareTransfer.append, which claims the item for this pairing and writes before finishing. All 32 Mac inbox and draft tests passed, including interrupted transfer, failed write then retry, and pairing changes. The system picker replay runs separately on iPhone CI.",
+    "fingerprint": "ebba7374fdcf1994fdb952b270d15753034a32eb551bfab3ae269a0c65d4e078"
   },
   "shortcut.notation": {
     "assessment": "supported",

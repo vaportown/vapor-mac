@@ -27,18 +27,37 @@ final class PromptShareTests: XCTestCase {
         return (app, id)
     }
 
-    private func chooseVapor(in app: XCUIApplication) {
+    @discardableResult
+    private func chooseVapor(in app: XCUIApplication) -> XCUIElement {
         let choices = app.collectionViews["activityCollectionView"]
-        XCTAssertTrue(choices.waitForExistence(timeout: 20), app.debugDescription)
-        let activity = app.cells.matching(NSPredicate(format: "label == %@", "Vapor")).firstMatch
-        if !activity.waitForExistence(timeout: 6) || !activity.isHittable {
+        XCTAssertTrue(choices.waitForExistence(timeout: 40), "Share sheet did not open. \(app.debugDescription)")
+        let vapor = NSPredicate(format: "label == %@", "Vapor")
+        var activity = choices.cells.matching(vapor).firstMatch
+        // The system can publish the cell before the sheet finishes moving.
+        if !activity.wait(for: \.isHittable, toEqual: true, timeout: 6) {
             let more = choices.cells.matching(NSPredicate(format: "label == %@", "More")).firstMatch
-            XCTAssertTrue(more.waitForExistence(timeout: 10), app.debugDescription)
-            more.tap()
+            let canExpand = more.wait(for: \.isHittable, toEqual: true, timeout: 10)
+            if !activity.isHittable {
+                XCTAssertTrue(canExpand, "Neither Vapor nor More became tappable. \(app.debugDescription)")
+                more.tap()
+                activity = app.cells.matching(vapor).firstMatch
+                XCTAssertTrue(activity.wait(for: \.isHittable, toEqual: true, timeout: 8),
+                              "Vapor was unavailable under More. \(app.debugDescription)")
+            }
         }
-        XCTAssertTrue(activity.waitForExistence(timeout: 8), app.debugDescription)
         activity.tap()
-        XCTAssertTrue(app.buttons["vapor.share.save"].waitForExistence(timeout: 10), app.debugDescription)
+        let save = app.buttons["vapor.share.save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 20), "Share extension did not open. \(app.debugDescription)")
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10),
+                      "Share extension did not load its selection. \(app.debugDescription)")
+        return save
+    }
+
+    private func finishShare(_ button: XCUIElement, in app: XCUIApplication) {
+        XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8),
+                      "Share action unavailable. \(app.debugDescription)")
+        button.tap()
+        XCTAssertTrue(button.waitForNonExistence(timeout: 8), "Share extension did not close. \(app.debugDescription)")
     }
 
     func testSystemShareAppendsOnlyAfterReviewAndSurvivesRelaunchOnce() {
@@ -54,13 +73,11 @@ final class PromptShareTests: XCTestCase {
         let share = app.buttons["vapor.fixture.share-link"]
         XCTAssertTrue(share.waitForExistence(timeout: 5))
         share.tap()
-        chooseVapor(in: app)
-        let save = app.buttons["vapor.share.save"]
-        XCTAssertTrue(save.waitForExistence(timeout: 10), app.debugDescription)
+        let save = chooseVapor(in: app)
         capture("ios-share-extension")
         assertTapTarget(save)
         XCTAssertGreaterThan(save.frame.midY, app.frame.midY, "Save \(save.frame), screen \(app.frame)")
-        save.tap()
+        finishShare(save, in: app)
         XCTAssertTrue(prompt.waitForExistence(timeout: 8))
         XCTAssertEqual(prompt.value as? String, "original writing")
         app.terminate()
@@ -71,8 +88,10 @@ final class PromptShareTests: XCTestCase {
         let disclosure = app.staticTexts["Record keeps the mic on when you switch apps or lock the screen."]
         XCTAssertTrue(disclosure.exists)
         let reviewHeight = disclosure.frame.height
+        XCTAssertEqual(prompt.value as? String, "original writing")
         capture("ios-share-review")
         add.tap()
+        XCTAssertTrue(add.waitForNonExistence(timeout: 8))
         let combined = "original writing\n\nhttps://example.test/" + id
         XCTAssertEqual(prompt.value as? String, combined)
         app.terminate()
@@ -87,25 +106,39 @@ final class PromptShareTests: XCTestCase {
         capture("ios-share-restored")
     }
 
+    // spec[verify files.compose.system-share]
     func testTextShareCanBeCancelledAndThenAddedUsingTheNormalSessionsEntry() {
         let (app, _) = compose()
         let share = app.buttons["vapor.fixture.share-text"]
-        share.tap()
-        chooseVapor(in: app)
-        app.buttons["vapor.share.cancel"].tap()
-        app.terminate()
-        app.launch()
-        XCTAssertFalse(app.buttons["Review shared item"].exists)
-        app.buttons["New session"].tap()
-        share.tap()
-        chooseVapor(in: app)
-        app.buttons["vapor.share.save"].tap()
-        app.terminate()
-        app.launch()
         let review = app.buttons["Review shared item"]
-        XCTAssertTrue(review.waitForExistence(timeout: 8), app.debugDescription)
+        let add = app.buttons["vapor.share.add"]
+        let prompt = app.textViews["vapor.compose.prompt"]
+        let text = "A note from the share sheet."
+        XCTAssertTrue(share.waitForExistence(timeout: 5))
+        share.tap()
+        chooseVapor(in: app)
+        finishShare(app.buttons["vapor.share.cancel"], in: app)
+        app.terminate()
+        app.launch()
+        let compose = app.buttons["New session"]
+        XCTAssertTrue(compose.waitForExistence(timeout: 12))
+        XCTAssertFalse(review.exists)
+        compose.tap()
+        XCTAssertTrue(share.waitForExistence(timeout: 5))
+        XCTAssertFalse(add.exists, "Cancel must leave the draft without a shared item to add.")
+        share.tap()
+        let save = chooseVapor(in: app)
+        finishShare(save, in: app)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(review.waitForExistence(timeout: 8), "Saved selection missing. \(app.debugDescription)")
         review.tap()
-        app.buttons["vapor.share.add"].tap()
-        XCTAssertEqual(app.textViews["vapor.compose.prompt"].value as? String, "A note from the share sheet.")
+        XCTAssertTrue(add.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts[text].exists)
+        XCTAssertTrue(prompt.waitForExistence(timeout: 8))
+        XCTAssertEqual(prompt.value as? String ?? "", "")
+        add.tap()
+        XCTAssertTrue(add.waitForNonExistence(timeout: 8))
+        XCTAssertEqual(prompt.value as? String, text)
     }
 }
