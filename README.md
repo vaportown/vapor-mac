@@ -75,7 +75,9 @@ Leave the service, Rex, sign-ins, and permissions to me.
 
 ### Local search model
 
-Vapor embeds search queries, prompts, and summaries directly with the four-bit EmbeddingGemma 2 model installed on the Mac, even when a local worker handles other inference. For unattended setup, run the installed app’s model installer. It verifies the model files and exits without opening a window. Existing sessions can keep running.
+Vapor embeds search queries, prompts, and summaries directly with the four-bit EmbeddingGemma 2 model installed on the Mac, even when a local worker handles other inference. For unattended setup, run the installed app’s model installer. It verifies the model files and exits without opening a window. Sessions can keep running.
+
+If you or your agent installed the app in your home folder, change the leading `/Applications/` to `~/Applications/`.
 
 ```sh
 /Applications/Vapor.app/Contents/MacOS/Vapor --install-search-model
