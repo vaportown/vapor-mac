@@ -622,6 +622,26 @@
       "after": "Press `⌘⇧X` from any macOS app",
       "expect": ["dispatch.diagram"]
     },
+    "mac.login-choice": {
+      "path": "Sources/VaporApp/ProviderLoginsSection.swift",
+      "before": "Use any \\(account.provider.displayName) login",
+      "after": "Use this \\(account.provider.displayName) login",
+      "expect": ["reset.sign-in", "dispatch.diagram"],
+      "expectBroken": []
+    },
+    "mac.login-choice-control": {
+      "path": "Sources/VaporApp/ProviderLoginsSection.swift",
+      "before": "var items: [VaporMenuItem] = []",
+      "after": "var items = [VaporMenuItem]()",
+      "expect": []
+    },
+    "mac.login-provider": {
+      "path": "Sources/VaporApp/MainWindow/MainWindowModel.swift",
+      "before": "store.selectedProvider = account.provider",
+      "after": "store.selectedProvider = nil",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": ["dispatch.diagram"]
+    },
     "mac.minimum-swift": {
       "path": "Package.swift",
       "before": ".macOS(.v14)",

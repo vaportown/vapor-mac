@@ -98,10 +98,14 @@ public struct MissionAnswerReview: Sendable {
             && record.brief.wake.kind == .question && SessionIdentity.same(record.brief.wake.questionId, question.id)
     }
 
-    func matches(_ fresh: ForumQuestion) -> Bool {
-        SessionIdentity.same(fresh.id, question.id) && SessionIdentity.same(fresh.project, question.project)
-            && SessionIdentity.same(fresh.question, question.question) && SessionIdentity.same(fresh.author, question.author)
-            && fresh.createdAt == question.createdAt && fresh.responder == "owner"
+    func matches(_ fresh: ForumQuestion) -> Bool { fresh.matchesOwnerQuestion(question) }
+}
+
+extension ForumQuestion {
+    func matchesOwnerQuestion(_ original: ForumQuestion) -> Bool {
+        SessionIdentity.same(id, original.id) && SessionIdentity.same(project, original.project)
+            && SessionIdentity.same(question, original.question) && SessionIdentity.same(author, original.author)
+            && createdAt == original.createdAt && responder == "owner" && original.responder == "owner"
     }
 }
 

@@ -341,6 +341,7 @@
         {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "private var usesLocalBrowserForSignIn: Bool {", "end": "return target.isLocal && target.canUseHost(in: state) && usesLocalBrowserForSignIn"}},
         {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "private func localBrowserAccount(id: String, hostId: String?) -> AccountRecord? {", "end": "return current"}},
         {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "func openBrowserSignIn(for account: AccountRecord, hostId: String? = nil) {", "end": "try process.run()"}},
+        {"path": "Sources/VaporApp/ProviderLoginsSection.swift", "range": {"start": "if available, AccountAvailability.isReady(account, now: store.nowSecs), DispatchBar.providers.contains(account.provider) {", "end": "glyph: .edit, action: { perform(.compose) }"}},
         {"path": "Sources/VaporApp/SnapshotRenderer.swift", "range": {"start": "(\"14-account-menu-open.png\", {", "end": "let coordinator = harnessMenu(store: store)"}},
         {"path": "Sources/VaporApp/SnapshotRenderer.swift", "range": {"start": "static func harnessMenu(store: PoolStore) -> VaporOverlayCoordinator {", "end": "items: HarnessMenu.items(for: target, in: store) { _ in }"}},
         {"path": "Sources/VaporApp/ProviderLoginsSection.swift", "line": "id: held ? \"unhold.\\(account.id)\" : \"hold.\\(account.id)\", title: held ? \"Resume routing\" : \"Pause routing\","},
@@ -500,7 +501,7 @@
       "review": "Trace the keys, filter fields, and preview buttons. Check that a preview opens for editing and leaves the agent alone. Run CurrentPromptDraftTests with unfinished text, a changed filter, and a missing destination. Check the grid’s order, archive marks, and recent page size. Compare both offscreen captures with the controls and filters and run the local composer history tests."
     },
     "dispatch.diagram": {
-      "statement": "The Mac diagram shows the default menu shortcut, the shortcut to open the window, and how to send a prompt to Rex. A terminal session can run without Rex.",
+      "statement": "The Mac diagram shows the default menu shortcut, the shortcut to open the window, and how to send a prompt to Rex. Choosing a provider under Manage opens the draft. Vapor picks an eligible login when you send. A terminal session can run without Rex.",
       "sources": [
         {"path": "docs/vapor-mac-dark.svg"},
         {"path": "docs/vapor-mac-light.svg"},
@@ -514,6 +515,11 @@
         {"path": "Sources/VaporApp/AppDelegate.swift", "range": {"start": "if (event.keyCode == 36 || event.keyCode == 76), modifiers == [.command],", "end": "VaporComposerTextView.submit(in: event.window)"}},
         {"path": "Sources/VaporApp/VaporComposer.swift", "range": {"start": "if Self.isReturn(event) {", "end": "if isEditable { onSubmit?() }"}},
         {"path": "Sources/VaporApp/VaporComposer.swift", "range": {"start": "static func submit(in window: NSWindow?) {", "end": "prompt.onSubmit?()"}},
+        {"path": "Sources/VaporApp/ProviderLoginsSection.swift", "range": {"start": "if available, AccountAvailability.isReady(account, now: store.nowSecs), DispatchBar.providers.contains(account.provider) {", "end": "glyph: .edit, action: { perform(.compose) }"}},
+        {"path": "Sources/VaporApp/ProviderLoginsSection.swift", "line": "store.onNavigate?(.compose(target))"},
+        {"path": "Sources/VaporApp/MainWindow/MainWindowModel.swift", "range": {"start": "case .compose(let target):", "end": "store.selectedProvider = account.provider"}},
+        {"path": "Sources/VaporApp/MainWindow/MainWindowModel.swift", "line": "case .compose: showNewSession(store: store)"},
+        {"path": "Sources/VaporApp/PoolStore.swift", "line": "SendModel(provider: selectedProvider, route: selectedProvider == nil ? modelPreference : nil)"},
         {"path": "Sources/VaporApp/DispatchBar.swift", "line": "onSubmit: submitDispatch,"},
         {"path": "Sources/VaporApp/DispatchBar.swift", "range": {"start": "private var submitDispatch: () -> Void {", "end": "return { [weak store] in store?.sendPrompt(showing: displayed, document: document) }"}},
         {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "func sendPrompt(showing route: PromptRoute, document: UUID) {", "end": "func finishSpeech() {"}},
@@ -575,7 +581,7 @@
       ],
       "terms": ["Menu bar composer", "Open App", "send a prompt to Rex"],
       "maxAgeDays": 180,
-      "review": "Compare the labels, shortcuts, and connections in both diagram themes with the Mac handlers and Sparkle configuration. Check the image references and text alternative. At the pinned host release, confirm pane selection, the default tab limit, and direct terminal commands. Keep a local menu launch separate from a terminal session. Check which setup button appears with no service, no Rex, or zero harnesses. Compare the welcome window with the menu checklist. Follow the signature check and the Finder handoff in RexInstaller."
+      "review": "Compare the labels, shortcuts, and connections in both diagram themes with the Mac handlers and Sparkle configuration. Check the image references and text alternative. At the pinned host release, confirm pane selection, the default tab limit, and direct terminal commands. Keep a local menu launch separate from a terminal session. Compare two ready logins from one provider. Check the draft, attachments, and provider before sending. Check which setup button appears with no service, no Rex, or zero harnesses. Compare the welcome window with the menu checklist. Follow the signature check and the Finder handoff in RexInstaller."
     },
     "host.release": {
       "statement": "The Mac app and shell installer select the same host release by default.",

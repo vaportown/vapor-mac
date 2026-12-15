@@ -361,7 +361,7 @@
         },
         {
           "action": "Open the menu for a ready Claude harness with Vapor Browser installed.",
-          "expect": "The menu shows New Claude session, Claim reset, Sign in to claude.ai…, Pause routing, and a divider above Remove login. All five labels fit.",
+          "expect": "The menu shows a pencil beside Use any Claude login, then Claim reset, Sign in to claude.ai…, Pause routing, and a divider above Remove login. All five labels fit and align.",
           "image": "14-account-menu-open.png"
         },
         {

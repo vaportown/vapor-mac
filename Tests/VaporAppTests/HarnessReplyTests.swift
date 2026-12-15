@@ -67,6 +67,48 @@ final class HarnessReplyTests: XCTestCase {
         store.state = PoolState(connection: .connected(hasInitialSnapshot: true), accounts: [row], hosts: [host])
     }
 
+    // spec[verify writing.send.draft-only] spec[verify ui.button.effect]
+    func testTwoReadyLoginsOpenTheSameProviderDraftWithoutSending() throws {
+        for provider in DispatchBar.providers {
+            let rows = ["work", "personal"].map {
+                AccountRecord(id: provider.rawValue + ":" + $0, label: $0, provider: provider, readiness: .ready)
+            }
+            let store = PoolStore(environment: ["VAPOR_DAEMON_URL": DaemonEndpoint.defaultLocal.rawString,
+                                                "VAPOR_MAC_LOG_PATH": "/dev/null"],
+                                  allowConnections: false, locateRex: { nil })
+            let model = MainWindowModel(defaults: nil)
+            store.state = PoolState(connection: .connected(hasInitialSnapshot: true), accounts: rows)
+            let text = "Review both notes."
+            let files = [ComposerAttachment(kind: .file, path: "/fixture/notes.txt")]
+            store.dispatchPrompt = text
+            store.composerAttachments = files
+            let revision = store.currentDraft.revision
+            var routes: [PoolStore.PromptRoute] = []
+            for row in rows {
+                let target = AccountActionTarget(row: row, origin: store.connectionMode, hosts: [])
+                let items = HarnessMenu.items(for: target, in: store) { action in
+                    guard case .compose = action else { return XCTFail("Expected a draft") }
+                    model.request(.compose(target), store: store)
+                }
+                let command = try XCTUnwrap(items.first { $0.id == "compose." + row.hostIdentity })
+                XCTAssertEqual(command.title, "Use any \(provider.displayName) login")
+                XCTAssertEqual(command.glyph, .edit)
+                model.showPool()
+                store.selectedProvider = nil
+                command.action()
+                XCTAssertEqual(model.pane, .newSession)
+                XCTAssertEqual(store.selectedProvider, provider)
+                XCTAssertEqual(store.dispatchPrompt, text)
+                XCTAssertEqual(store.composerAttachments, files)
+                XCTAssertEqual(store.currentDraft.revision, revision)
+                XCTAssertTrue(store.pendingDispatches.isEmpty)
+                XCTAssertEqual(store.state.accounts, rows)
+                routes.append(store.promptRoute)
+            }
+            XCTAssertEqual(routes[0], routes[1])
+        }
+    }
+
     // spec[verify ui.action.primary]
     func testHarnessMenuUsesTheSameCommandsInThePanelAndReplay() throws {
         let store = PoolStore(environment: [
@@ -80,9 +122,9 @@ final class HarnessReplyTests: XCTestCase {
         store.state.accounts = [row]
         let menu = try XCTUnwrap(SnapshotRenderer.harnessMenu(store: store).activeMenu)
         XCTAssertEqual(menu.id, "account.\(row.hostIdentity)")
-        XCTAssertEqual(menu.items.map(\.title), ["New Claude session", "Sign in to claude.ai…", "Pause routing", "Remove login"])
+        XCTAssertEqual(menu.items.map(\.title), ["Use any Claude login", "Sign in to claude.ai…", "Pause routing", "Remove login"])
         XCTAssertTrue(menu.items.allSatisfy { $0.subtitle == nil })
-        XCTAssertEqual(menu.items.map(\.detail), ["Vapor picks an eligible harness.", nil, nil, nil])
+        XCTAssertEqual(menu.items.map(\.detail), [nil, nil, nil, nil])
         XCTAssertEqual(menu.items.filter(\.isDestructive).map(\.title), ["Remove login"])
         XCTAssertEqual(menu.items.filter(\.isDividerBefore).map(\.title), ["Remove login"])
 
@@ -125,12 +167,12 @@ final class HarnessReplyTests: XCTestCase {
             return XCTFail("A local reset must stay on this Mac.")
         }
 
-        for (provider, session) in [(ProviderKind.codex, "New Codex session"), (.antigravity, "New Antigravity session")] {
+        for (provider, session) in [(ProviderKind.codex, "Use any Codex login"), (.antigravity, "Use any Antigravity login")] {
             row = AccountRecord(id: "other", label: "Other (local)", provider: provider, readiness: .ready)
             let other = commands()
             XCTAssertEqual(other.map(\.title), [session, "Pause routing", "Remove login"])
             XCTAssertEqual(other.map(\.subtitle), [nil, nil, "CLI"])
-            XCTAssertEqual(other.map(\.detail), ["Vapor picks an eligible harness.", nil, nil])
+            XCTAssertEqual(other.map(\.detail), [nil, nil, nil])
         }
         row = AccountRecord(id: "custom", label: "Custom", provider: .unknown("custom"), readiness: .ready)
         XCTAssertEqual(commands().map(\.title), ["Pause routing", "Remove login"])

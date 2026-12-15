@@ -228,7 +228,7 @@ The workspace shows the latest result and fuel balance. If the agent needs your 
 
 | Requirement | Notes |
 | --- | --- |
-| **Apple silicon Mac, macOS 14+** | Native AppKit and SwiftUI dark-mode interface (120 Hz layer-backed scrolling). |
+| **Apple silicon Mac, macOS 14+** | Native AppKit and SwiftUI interface with dark mode. |
 | **Claude Code, Codex, or Antigravity** | At least one CLI installed and signed in locally. |
 | **[`vapor`](https://github.com/vaportown/vapor)** | Local daemon and CLI. Use `--with-vapor` to install both binaries. |
 | **[Rex](https://www.superlogical.com/rex)** (for session dispatch) | Programmable terminal for 2×2 session panes, installed from Vapor's setup checklist (Rex needs macOS 15+); quota monitoring and `vapor claude` work without it. |
@@ -276,13 +276,13 @@ On iPhone, feel a tick as you move between recordings. A session that needs inpu
 
 ### How does Vapor for Mac work as a Claude Code menu bar launcher and subscription monitor?
 
-Press `⌘⇧V` from any macOS app to open the menu bar panel. From the menu beside a ready Claude harness, choose **New Claude session**. Type a prompt and press `⌘↩`. Vapor picks an eligible harness and starts Claude Code in a Rex pane. The panel shows active sessions and the remaining 5-hour and weekly allowances when available. Hover over a usage meter for reset times. The menu bar badge counts sessions waiting on you.
+Press `⌘⇧V` from any macOS app to open the menu bar panel. Beside a ready Claude login, choose **Manage** and then **Use any Claude login**. The main window opens with your draft and attachments intact. Write or edit your prompt, then press `⌘↩`. Vapor picks an eligible Claude login and starts Claude Code in a Rex pane. The panel shows active sessions and the remaining 5-hour and weekly allowances when available. Hover over a usage meter for reset times. The menu bar badge counts sessions waiting on you.
 
 If the host supports launch receipts and a local launch loses its reply, choose **Check launch** on the Mac that sent it. Vapor asks the host for the original session without opening another pane.
 
 ### Does Vapor for Mac require macOS Accessibility permissions or Electron?
 
-No. `Vapor.app` is a native AppKit and SwiftUI application on Apple silicon (macOS 14+) with 120 Hz layer-backed scrolling.
+No. `Vapor.app` is a native AppKit and SwiftUI application on Apple silicon (macOS 14+).
 The `⌘⇧V` global shortcut works without macOS Accessibility permissions.
 
 ### Do I need Rex to monitor Claude Code, Codex, and Antigravity quotas?
@@ -340,7 +340,7 @@ List the `vlint` visual journeys and their screenshot counts without running the
 bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint map --summary
 ```
 
-See [`AGENTS.md`](AGENTS.md) for the Mac and iPhone replay commands, Rex-native 120 Hz UI rules, and release checks.
+See [`AGENTS.md`](AGENTS.md) for the Mac and iPhone replay commands, Mac scroll timing tests, and release checks.
 
 ## License
 

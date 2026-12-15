@@ -154,8 +154,8 @@ enum HarnessMenu {
         var items: [VaporMenuItem] = []
         if available, AccountAvailability.isReady(account, now: store.nowSecs), DispatchBar.providers.contains(account.provider) {
             items.append(VaporMenuItem(
-                id: "compose.\(account.hostIdentity)", title: "New \(account.provider.displayName) session",
-                detail: "Vapor picks an eligible harness.", glyph: .play, action: { perform(.compose) }
+                id: "compose.\(account.hostIdentity)", title: "Use any \(account.provider.displayName) login",
+                glyph: .edit, action: { perform(.compose) }
             ))
         }
 

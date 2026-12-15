@@ -105,6 +105,10 @@ final class MissionWorkspaceModel {
         }
     }
     var answer = ""
+    private(set) var needsAnswerCheck = false
+    var draftMatchesAnswer: Bool {
+        !answer.isEmpty && linkedQuestion?.answer?.utf8.elementsEqual(answer.utf8) == true
+    }
     var keep = false
     var grant = ""
     var eventId = ""
@@ -229,7 +233,10 @@ final class MissionWorkspaceModel {
                     if saved.editor == nil {
                         detail = try await page.readDetail(fresh, strict: true)
                         if !saved.answer.isEmpty {
-                            guard let question = detail?.question, question.isUnansweredOwnerQuestion,
+                            // The stamp includes the stored answer. An unchanged comparison can
+                            // reopen read-only, but a question answered while offline cannot.
+                            guard let question = detail?.question, question.responder == "owner",
+                                  question.answer?.isEmpty != true,
                                   let previous = saved.question, Self.stamp(question) == previous else {
                                 throw VaporClientError.invalidResponse
                             }
@@ -281,11 +288,12 @@ final class MissionWorkspaceModel {
         }
     }
 
-    enum Destination { case list, edit, cancel }
+    enum Destination { case list, edit, cancel, discardAnswer }
 
     /// A discard choice belongs to one visit. It carries no draft or answer text.
     struct Departure {
         fileprivate let destination: Destination
+        var answerOnly: Bool { destination == .discardAnswer }
         fileprivate let ticket: Int
         fileprivate let position: Int
         fileprivate let host: String?
@@ -306,6 +314,9 @@ final class MissionWorkspaceModel {
               SessionIdentity.same(host, request.host) else { return }
         interaction &+= 1
         switch (screen, request.destination) {
+        case (.detail, .discardAnswer):
+            guard linkedQuestion?.answer != nil else { return }
+            clearAnswer()
         case (.detail, .list):
             work { try await self.list(after: self.listCursor) }
         case (.detail, .edit):
@@ -341,13 +352,18 @@ final class MissionWorkspaceModel {
         self.host = host
     }
 
+    private func clearAnswer() {
+        answer = ""
+        keep = false
+        needsAnswerCheck = false
+    }
+
     private func clearInteraction() {
         readAlert = nil
         notes = ""
         grant = ""
         eventId = ""
-        answer = ""
-        keep = false
+        clearAnswer()
         confirmingEnd = false
         showingGrant = false
         showingSignal = false
@@ -373,8 +389,7 @@ final class MissionWorkspaceModel {
         }
         if current?.brief.wake.kind != mission.brief.wake.kind || current?.brief.wake.questionId != mission.brief.wake.questionId {
             question = nil
-            answer = ""
-            keep = false
+            clearAnswer()
         }
         if current?.brief.wake.signalKey != mission.brief.wake.signalKey || mission.status == .ended {
             eventId = ""
@@ -565,8 +580,8 @@ final class MissionWorkspaceModel {
     }
 
     private func apply(_ detail: Detail) {
+        if let old = question, let fresh = detail.question, !fresh.matchesOwnerQuestion(old) { clearAnswer() }
         if answerReview != nil || question != detail.question { question = detail.question }
-        if question?.answer != nil { answer = ""; keep = false }
         if let page = detail.history { apply(page, after: nil) }
         readAlert = detail.failures.isEmpty ? nil : detail.failures.joined(separator: "\n")
     }
@@ -769,27 +784,68 @@ final class MissionWorkspaceModel {
         }
     }
 
-    func submitAnswer(authorized: (@MainActor () -> Bool)? = nil) {
+    func submitAnswer(checkOnly: Bool = false, authorized: (@MainActor () -> Bool)? = nil) {
         func permitted() -> Bool { answerReview == nil || authorized?() == true }
         guard pending == nil, permitted(), let host, let question = linkedQuestion, let current,
-              question.isUnansweredOwnerQuestion else { return }
+              question.isUnansweredOwnerQuestion, checkOnly == needsAnswerCheck else { return }
+        func stillOpen() -> Bool {
+            permitted() && SessionIdentity.same(self.host, host) && self.current == current && self.linkedQuestion == question
+        }
+        if checkOnly {
+            // A read shows the stored answer. It cannot tell us who sent it, even when the text matches.
+            work {
+                guard stillOpen() else { return }
+                let fresh = try await self.client.missionQuestion(host: host, project: question.project, id: question.id)
+                try Task.checkCancellation()
+                guard stillOpen() else { return }
+                guard fresh.matchesOwnerQuestion(question), fresh.answer?.isEmpty != true else {
+                    throw VaporClientError.invalidResponse
+                }
+                if fresh.answer == nil {
+                    let mission = try await self.client.mission(host: host, id: current.id)
+                    try Task.checkCancellation()
+                    guard stillOpen() else { return }
+                    guard SessionIdentity.same(mission.brief.project, question.project), mission.brief.wake.kind == .question,
+                          SessionIdentity.same(mission.brief.wake.questionId, question.id) else {
+                        self.alert = "This Mission changed. Copy your draft and reopen the Mission."
+                        return
+                    }
+                }
+                self.question = fresh
+                self.needsAnswerCheck = false
+            }
+            return
+        }
         let submitted = answer
         let text = submitted.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         let keepDecision = keep
         work {
-            guard permitted(), SessionIdentity.same(self.host, host), self.current == current, self.linkedQuestion == question else { return }
-            let reply = try await self.client.answerForumQuestion(questionId: question.id, payload: .init(answer: text, keepDecision: keepDecision),
-                                                                  hostId: host, project: question.project)
+            guard stillOpen() else { return }
+            defer {
+                if self.current == current, self.linkedQuestion == question { self.needsAnswerCheck = true }
+            }
+            let reply: ForumQuestion
+            do {
+                reply = try await self.client.answerForumQuestion(questionId: question.id, payload: .init(answer: text, keepDecision: keepDecision),
+                                                                   hostId: host, project: question.project)
+            } catch {
+                guard !Task.isCancelled, stillOpen() else { return }
+                if case VaporClientError.httpError(409, _) = error {
+                    self.alert = "This question may already have an answer. Check before sending again."
+                } else if VaporClientError.canRetryDraftRead(error) {
+                    self.alert = "Vapor couldn’t confirm your answer. Check before sending again."
+                } else { throw error }
+                return
+            }
             try Task.checkCancellation()
-            guard permitted(), SessionIdentity.same(self.host, host), self.current == current, self.linkedQuestion == question else { return }
+            guard stillOpen() else { return }
             guard reply.confirmsAnswer(to: question), self.answerReview?.matches(reply) != false else {
                 throw VaporClientError.invalidResponse
             }
-            guard self.answer.utf8.elementsEqual(submitted.utf8), self.keep == keepDecision else { return }
             self.question = reply
-            self.answer = ""
-            self.keep = false
+            guard self.answer.utf8.elementsEqual(submitted.utf8), self.keep == keepDecision else { return }
+            self.clearAnswer()
             // A session visit has its receipt. Only the full Mission needs a new pass and budget read.
             if self.answerReview == nil { try await self.refreshLive(current.id) }
         }
