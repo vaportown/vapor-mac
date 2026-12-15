@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.52
+
+- Fixed a crash when you opened a session notification on iPhone.
+
 ## 0.14.51
 
 - Scroll the session grid while a Mission updates. A new result or fuel balance updates its card without rebuilding the surrounding session cards.
