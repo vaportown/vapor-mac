@@ -5,20 +5,22 @@ import Foundation
 import XCTest
 @testable import VaporMacCore
 
-/// The global shortcut that opens the panel: its default, storage, display, what the
+/// The global shortcut that opens the panel: its suggestion, storage, display, what the
 /// recorder accepts, and what a refused registration leaves behind.
 final class PanelShortcutTests: XCTestCase {
     private let optionCommandK = ShortcutBinding(keyCode: 0x28, modifiers: [.option, .command], key: "K")
 
     // MARK: Default and display
 
-    func testTheDefaultIsCommandShiftV() {
-        let binding = ShortcutBinding.default
-        XCTAssertEqual(binding.keyCode, 9)
-        XCTAssertEqual(binding.modifiers, [.command, .shift])
-        XCTAssertEqual(binding.displayString, "⌘⇧V")
-        XCTAssertEqual(binding.spokenName, "Command-Shift-V")
-        XCTAssertEqual(PanelShortcutSetting.default, .binding(binding))
+    // spec[verify onboarding.shortcut.default+2] spec[verify onboarding.shortcut.launcher]
+    func testTheSuggestionIsOptionSpaceAndTheDefaultIsOff() {
+        let binding = ShortcutBinding.suggested
+        XCTAssertEqual(binding.keyCode, ShortcutKeys.space)
+        XCTAssertEqual(binding.modifiers, [.option])
+        XCTAssertEqual(binding.displayString, "⌥Space")
+        XCTAssertEqual(binding.spokenName, "Option-Space")
+        XCTAssertEqual(PanelShortcutSetting.suggested, .binding(binding))
+        XCTAssertEqual(PanelShortcutSetting.default, .off)
     }
 
     func testModifiersReadCommandFirst() {
@@ -149,7 +151,7 @@ final class PanelShortcutTests: XCTestCase {
         )
     }
 
-    func testShortcutsMacOSOrMostAppsUseNeedConfirmation() {
+    func testShortcutsMacOSOrAppsUseNeedConfirmation() {
         let spotlight = ShortcutRecorder.interpret(keyCode: 0x31, modifiers: [.command], character: " ")
         guard case .confirmReserved(let binding, let reserved) = spotlight else { return XCTFail("\(spotlight)") }
         XCTAssertEqual(reserved.owner, .macOS)
@@ -159,12 +161,25 @@ final class PanelShortcutTests: XCTestCase {
         guard case .confirmReserved(_, let copyOwner) = copy else { return XCTFail("\(copy)") }
         XCTAssertEqual(copyOwner.owner, .apps)
 
-        // The default is not reserved, and neither is Command-V with another modifier added.
-        XCTAssertNil(ReservedShortcut.match(.default))
+        XCTAssertNil(ReservedShortcut.match(.suggested))
         XCTAssertEqual(
-            ShortcutRecorder.interpret(keyCode: 0x09, modifiers: [.command, .shift], character: "v"),
-            .accept(.default)
+            ShortcutRecorder.interpret(keyCode: ShortcutKeys.space, modifiers: [.option], character: " "),
+            .accept(.suggested)
         )
+    }
+
+    // spec[verify onboarding.shortcut.default+2]
+    func testTakingAPasteShortcutRequiresConfirmation() {
+        for modifiers: ShortcutModifiers in [[.command], [.command, .shift], [.command, .option, .shift]] {
+            let outcome = ShortcutRecorder.interpret(keyCode: ShortcutKeys.v, modifiers: modifiers, character: "v")
+            guard case .confirmReserved(let binding, let reserved) = outcome else {
+                return XCTFail("No paste warning for \(modifiers)")
+            }
+            XCTAssertFalse(binding.sameKeys(as: .suggested))
+            XCTAssertEqual(reserved.owner, .apps)
+            XCTAssertTrue(reserved.warning(for: binding).contains(binding.displayString))
+            XCTAssertTrue(reserved.purpose.contains("Paste"))
+        }
     }
 
     // MARK: Registration
@@ -205,19 +220,30 @@ final class PanelShortcutTests: XCTestCase {
         }
     }
 
-    func testLaunchRegistersTheStoredShortcut() {
+    // spec[verify onboarding.shortcut.default+2] spec[verify onboarding.shortcut.launcher]
+    func testLaunchWithoutAChoiceDoesNotRegisterAnything() {
         let carbon = FakeRegistrar()
         var state = PanelShortcutState(setting: .default)
         carbon.apply(state.setting, to: &state)
-        XCTAssertEqual(state.active, .default)
+        XCTAssertEqual(carbon.attempts, [])
+        XCTAssertNil(state.active)
+        XCTAssertNil(state.openingChord)
+        XCTAssertEqual(state.toolTip(base: "Vapor"), "Vapor")
+    }
+
+    func testLaunchRegistersTheStoredShortcut() {
+        let carbon = FakeRegistrar()
+        var state = PanelShortcutState(setting: .suggested)
+        carbon.apply(state.setting, to: &state)
+        XCTAssertEqual(state.active, .suggested)
         XCTAssertNil(state.failure)
-        XCTAssertEqual(carbon.registered, .default)
+        XCTAssertEqual(carbon.registered, .suggested)
     }
 
     func testAChangeTakesEffectWithoutARestart() {
         let carbon = FakeRegistrar()
-        var state = PanelShortcutState(setting: .default)
-        carbon.apply(.default, to: &state)
+        var state = PanelShortcutState(setting: .suggested)
+        carbon.apply(.suggested, to: &state)
         carbon.apply(.binding(optionCommandK), to: &state)
         XCTAssertEqual(carbon.registered, optionCommandK)
         XCTAssertEqual(state.active, optionCommandK)
@@ -228,38 +254,40 @@ final class PanelShortcutTests: XCTestCase {
     func testARefusedShortcutKeepsThePreviousOneWorkingAndStored() {
         let carbon = FakeRegistrar()
         carbon.refuse(optionCommandK, .inUse)
-        var state = PanelShortcutState(setting: .default)
-        carbon.apply(.default, to: &state)
+        var state = PanelShortcutState(setting: .suggested)
+        carbon.apply(.suggested, to: &state)
         carbon.apply(.binding(optionCommandK), to: &state)
 
-        XCTAssertEqual(carbon.registered, .default)
-        XCTAssertEqual(state.active, .default)
-        XCTAssertEqual(state.setting, .default, "a refused shortcut is not stored")
+        XCTAssertEqual(carbon.registered, .suggested)
+        XCTAssertEqual(state.active, .suggested)
+        XCTAssertEqual(state.setting, .suggested, "a refused shortcut is not stored")
         let failure = try? XCTUnwrap(state.failure)
         XCTAssertEqual(failure?.attempted, optionCommandK)
-        XCTAssertEqual(failure?.kept, .default)
+        XCTAssertEqual(failure?.kept, .suggested)
         XCTAssertTrue(failure?.message.contains("⌘⌥K") == true)
-        XCTAssertTrue(failure?.message.contains("⌘⇧V") == true)
-        XCTAssertTrue(state.toolTip(base: "Vapor").contains("⌘⇧V"))
+        XCTAssertTrue(failure?.message.contains("⌥Space") == true)
+        XCTAssertTrue(state.toolTip(base: "Vapor").contains("⌥Space"))
     }
 
+    // spec[verify onboarding.shortcut.failure+3]
     func testARefusedShortcutAtLaunchIsReportedWithNothingKept() {
         let carbon = FakeRegistrar()
-        carbon.refuse(.default, ShortcutRegistrationFailure(status: -9878))
-        var state = PanelShortcutState(setting: .default)
+        carbon.refuse(.suggested, ShortcutRegistrationFailure(status: -9878))
+        var state = PanelShortcutState(setting: .suggested)
         carbon.apply(state.setting, to: &state)
 
         XCTAssertNil(state.active)
+        XCTAssertNil(state.openingChord)
         XCTAssertEqual(state.failure?.reason, .inUse)
         XCTAssertNil(state.failure?.kept)
-        XCTAssertEqual(state.shownBinding, .default, "Settings names the shortcut that failed")
-        XCTAssertTrue(state.toolTip(base: "Vapor").contains("couldn't register ⌘⇧V"))
+        XCTAssertEqual(state.shownBinding, .suggested, "Settings names the shortcut that failed")
+        XCTAssertTrue(state.toolTip(base: "Vapor").contains("couldn't register ⌥Space"))
     }
 
     func testAWorkingShortcutClearsAnEarlierFailure() {
         let carbon = FakeRegistrar()
-        carbon.refuse(.default, .inUse)
-        var state = PanelShortcutState(setting: .default)
+        carbon.refuse(.suggested, .inUse)
+        var state = PanelShortcutState(setting: .suggested)
         carbon.apply(state.setting, to: &state)
         carbon.apply(.binding(optionCommandK), to: &state)
         XCTAssertNil(state.failure)
@@ -269,39 +297,51 @@ final class PanelShortcutTests: XCTestCase {
     func testTheSameKeysWithAnotherLabelRegisterNothing() {
         // The V key recorded under another layout carries another label but the same keys.
         let carbon = FakeRegistrar()
-        var state = PanelShortcutState(setting: .default)
-        carbon.apply(.default, to: &state)
-        let relabeled = ShortcutBinding(keyCode: ShortcutKeys.v, modifiers: [.command, .shift], key: "М")
+        let original = ShortcutBinding(keyCode: ShortcutKeys.v, modifiers: [.command, .shift])
+        var state = PanelShortcutState(setting: .binding(original))
+        carbon.apply(state.setting, to: &state)
+        let relabeled = original.relabeled("М")
         carbon.apply(.binding(relabeled), to: &state)
         XCTAssertNil(state.failure)
-        XCTAssertEqual(carbon.attempts, [.default], "no second registration")
+        XCTAssertEqual(carbon.attempts, [original], "no second registration")
         XCTAssertEqual(state.active?.key, "М")
         XCTAssertEqual(state.setting, .binding(relabeled))
-        // Restore default from the relabeled binding is the same keys again.
-        carbon.apply(.default, to: &state)
+        carbon.apply(.binding(original), to: &state)
         XCTAssertNil(state.failure)
-        XCTAssertEqual(carbon.attempts, [.default])
+        XCTAssertEqual(carbon.attempts, [original])
+    }
+
+    func testRefusedSuggestionKeepsTheChosenShortcut() {
+        let carbon = FakeRegistrar()
+        var state = PanelShortcutState(setting: .binding(optionCommandK))
+        carbon.apply(state.setting, to: &state)
+        carbon.refuse(.suggested, .invalid)
+        carbon.apply(.suggested, to: &state)
+        XCTAssertEqual(carbon.registered, optionCommandK)
+        XCTAssertEqual(state.setting, .binding(optionCommandK))
+        XCTAssertEqual(state.failure?.attempted, .suggested)
+        XCTAssertEqual(state.failure?.kept, optionCommandK)
     }
 
     func testChoosingTheActiveShortcutAgainRegistersNothing() {
         let carbon = FakeRegistrar()
-        var state = PanelShortcutState(setting: .default)
-        carbon.apply(.default, to: &state)
-        carbon.apply(.default, to: &state)
-        XCTAssertEqual(carbon.attempts, [.default])
+        var state = PanelShortcutState(setting: .suggested)
+        carbon.apply(.suggested, to: &state)
+        carbon.apply(.suggested, to: &state)
+        XCTAssertEqual(carbon.attempts, [.suggested])
     }
 
     func testTurningItOffUnregistersAndIsStored() {
         let carbon = FakeRegistrar()
-        var state = PanelShortcutState(setting: .default)
-        carbon.apply(.default, to: &state)
+        var state = PanelShortcutState(setting: .suggested)
+        carbon.apply(.suggested, to: &state)
         carbon.apply(.off, to: &state)
         XCTAssertNil(carbon.registered)
         XCTAssertEqual(state.setting, .off)
         XCTAssertNil(state.active)
         XCTAssertEqual(state.toolTip(base: "Vapor"), "Vapor")
-        carbon.apply(.default, to: &state)
-        XCTAssertEqual(carbon.registered, .default)
+        carbon.apply(.suggested, to: &state)
+        XCTAssertEqual(carbon.registered, .suggested)
     }
 
     func testRegistrationStatusesMapToReasons() {
@@ -320,11 +360,11 @@ final class PanelShortcutTests: XCTestCase {
             lines.append(reserved.warning(for: ShortcutBinding(keyCode: reserved.keyCode, modifiers: reserved.modifiers)))
         }
         for reason in [ShortcutRegistrationFailure.inUse, .invalid, .unavailable, .status(-1)] {
-            for kept in [ShortcutBinding?.none, .default] {
+            for kept in [ShortcutBinding?.none, .suggested] {
                 lines.append(PanelShortcutFailure(attempted: optionCommandK, reason: reason, kept: kept).message)
             }
         }
-        lines.append(PanelShortcutState(setting: .default, active: .default).toolTip(base: "Vapor"))
+        lines.append(PanelShortcutState(setting: .suggested, active: .suggested).toolTip(base: "Vapor"))
         for line in lines {
             XCTAssertFalse(line.contains("\u{2014}"), line)
             XCTAssertFalse(line.contains("!"), line)

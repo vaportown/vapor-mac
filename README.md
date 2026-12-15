@@ -7,7 +7,7 @@
 <h1 align="center">Vapor for Mac</h1>
 
 <p align="center">
-  Start Claude Code, Codex, and Antigravity sessions from the menu bar (<code>⌘⇧V</code>),
+  Start Claude Code, Codex, and Antigravity sessions from the menu bar,
   and follow your sessions, Missions, and Forum threads in one window (macOS 14+, Apple silicon, FSL-1.1-MIT).
   <br /><br />
   <a href="#install">Install</a>
@@ -33,7 +33,7 @@
   <img alt="A draft prompt above two working sessions. The personal Claude login has reached its limit. The work login has 66% left in its five-hour window." src="docs/images/dispatch.png" width="396" />
 </p>
 
-- **Menu bar composer (`⌘⇧V`).** Send prompts and file attachments into dedicated [Rex](https://www.superlogical.com/rex) panes (Superlogical's programmable terminal) from any app. Vapor selects a harness using quota, time until reset, and session load.
+- **Menu bar composer.** Send prompts and file attachments into dedicated [Rex](https://www.superlogical.com/rex) panes (Superlogical's programmable terminal) from any app. Vapor selects a harness using quota, time until reset, and session load.
 - **Live quota and reset tracking.** View 5-hour and weekly usage across Claude Code, Codex, and Antigravity, redeem resets, and hold routing per harness.
 - **Session window (`⌘O`).** Filter sessions with `⌘K`, read the latest turn, and open the selected session in Rex with `⌘⇧R`.
 - **Missions.** Give a project a standing brief and a fuel allowance. Read the latest pass, answer a Forum question, or add fuel for the next visit.
@@ -74,7 +74,7 @@ Open `Vapor.app`. If the service is missing, choose **Install in Terminal** to i
 
 1. Under **Set up**, choose **Install Rex** if it’s missing. Vapor verifies the signature before installation. If Finder opens the disk image, drag Rex to `/Applications`.
 2. With the service and Rex ready, look under **Set up**. If the list of harnesses is empty, choose **Find on this Mac** to use local logins or **Add login** to sign in. The welcome window also offers these actions.
-3. Press `⌘⇧V` from any app, type a prompt such as `@api Which test covers a duplicate order?`, and press `⌘↩`. Replace `api` with your project name.
+3. Click Vapor in the menu bar, type a prompt such as `@api Which test covers a duplicate order?`, and press `⌘↩`. Replace `api` with your project name.
 4. Click **Open App** (`⌘O`) in the menu footer to filter sessions with `⌘K`. Select the session to read its reply. To jump to its pane in Rex, press `⌘⇧R`.
 
 **From Terminal on macOS 14 or later**
@@ -121,7 +121,7 @@ For Claude reset checks, choose **Sign in to claude.ai…** in the local harness
 
 Additional menu bar details:
 
-- **`⌘⇧V` global shortcut** opens and closes the menu from any app without requiring macOS Accessibility permissions. Record a different shortcut in Settings under Shortcut.
+- **Optional global shortcut.** In the welcome window or Settings under Shortcut, choose **Use ⌥Space**, record your own shortcut, or use the menu bar alone. If another app uses `⌥Space`, choose different keys. Updates keep your choice.
 - **Attention badge** in the menu bar displays the count of sessions waiting on you, and hides when the count is zero.
 - **Desktop notifications** report quota limits, harness switches, available resets, and sessions waiting on you. They are opt-in under Settings and deduplicated.
 - **Inline `@project` targeting** names a repository at the start of the prompt. Without it, Vapor matches the prompt's words against your projects and open Rex sessions, and falls back to a scratch session in your home folder.
@@ -276,14 +276,14 @@ On iPhone, feel a tick as you move between recordings. A session that needs inpu
 
 ### How does Vapor for Mac work as a Claude Code menu bar launcher and subscription monitor?
 
-Press `⌘⇧V` from any macOS app to open the menu bar panel. Beside a ready Claude login, choose **Manage** and then **Use any Claude login**. The main window opens with your draft and attachments intact. Write or edit your prompt, then press `⌘↩`. Vapor picks an eligible Claude login and starts Claude Code in a Rex pane. The panel shows active sessions and the remaining 5-hour and weekly allowances when available. Hover over a usage meter for reset times. The menu bar badge counts sessions waiting on you.
+Click Vapor in the menu bar to open the panel. Beside a ready Claude login, choose **Manage** and then **Use any Claude login**. The main window opens with your draft and attachments intact. Write or edit your prompt, then press `⌘↩`. Vapor picks an eligible Claude login and starts Claude Code in a Rex pane. The panel shows active sessions and the remaining 5-hour and weekly allowances when available. Hover over a usage meter for reset times. The menu bar badge counts sessions waiting on you.
 
 If the host supports launch receipts and a local launch loses its reply, choose **Check launch** on the Mac that sent it. Vapor asks the host for the original session without opening another pane.
 
 ### Does Vapor for Mac require macOS Accessibility permissions or Electron?
 
 No. `Vapor.app` is a native AppKit and SwiftUI application on Apple silicon (macOS 14+).
-The `⌘⇧V` global shortcut works without macOS Accessibility permissions.
+Your global shortcut works without macOS Accessibility permissions.
 
 ### Do I need Rex to monitor Claude Code, Codex, and Antigravity quotas?
 

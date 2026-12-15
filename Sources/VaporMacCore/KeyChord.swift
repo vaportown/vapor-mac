@@ -112,8 +112,8 @@ extension SpeechControlWords {
 public enum VaporShortcut {
     // MARK: Anywhere
 
-    /// Opens the menu bar panel from any app, until the person records another in Settings.
-    public static let openPanel = ShortcutBinding.default.chord
+    /// An opt-in shortcut. Opening hints use the person’s current binding.
+    public static let suggestedPanel = ShortcutBinding.suggested.chord
 
     // MARK: The prompt
 

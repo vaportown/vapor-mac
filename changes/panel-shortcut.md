@@ -1,0 +1,1 @@
+- Choose Option-Space, record another shortcut, or use the menu bar alone. Vapor leaves paste shortcuts available by default. Updates preserve saved shortcuts and the choice to turn them off.

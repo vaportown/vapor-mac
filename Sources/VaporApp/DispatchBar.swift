@@ -47,6 +47,7 @@ struct DispatchBar: View {
     let overlayCoordinator: VaporOverlayCoordinator
     var placeholder: String = "What should the agent do?"
     var style: Style = .flush
+    var shortcutController: PanelShortcutController = .shared
     var expanded = false
     var showingHistory = false
     var toggleHistory: (() -> Void)?
@@ -189,33 +190,34 @@ struct DispatchBar: View {
             .id(ObjectIdentifier(store.currentDraft))
             .overlay(alignment: .topTrailing) {
                 if style == .flush, store.dispatchPrompt.isEmpty, store.composerAttachments.isEmpty,
-                   !store.currentDraft.hasMarkedText, store.speech.phase == .idle,
-                   let chord = Self.panelShortcut(PanelShortcutController.shared.state) {
+                   !store.currentDraft.hasMarkedText, store.speech.phase == .idle {
                     // TextKit draws the placeholder. Reserve its full width so the hint
                     // disappears first when a long shortcut would cover the question.
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 12) {
                             Text(verbatim: placeholder).font(Font(VaporComposerMetrics.font)).hidden()
-                            VaporKeycapGroup(chord)
-                                .accessibilityElement(children: .ignore)
-                                .accessibilityLabel("Open Vapor from any app with \(chord.spoken)")
-                                .accessibilityIdentifier("vapor.dispatch.shortcut")
+                                .allowsHitTesting(false)
+                            if let chord = shortcutController.state.openingChord {
+                                VaporKeycapGroup(chord)
+                                    .accessibilityElement(children: .ignore)
+                                    .accessibilityLabel("Open Vapor from any app with \(chord.spoken)")
+                                    .accessibilityIdentifier("vapor.dispatch.shortcut")
+                                    .allowsHitTesting(false)
+                            } else if !shortcutController.hasSavedChoice || shortcutController.state.failure != nil {
+                                Button("Set shortcut") { store.onNavigate?(.settings(.general)) }
+                                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                                    .accessibilityIdentifier("vapor.dispatch.setShortcut")
+                            }
                         }
                         .fixedSize()
-                        Color.clear.frame(width: 0, height: 0)
+                        Color.clear.frame(width: 0, height: 0).allowsHitTesting(false)
                     }
                     .frame(height: VaporComposerMetrics.lineHeight)
                     .padding(.horizontal, VaporComposerMetrics.lineFragmentPadding)
-                    .allowsHitTesting(false)
                 }
             }
         }
         .frame(maxWidth: .infinity, minHeight: 18, alignment: .leading)
-    }
-
-    static func panelShortcut(_ state: PanelShortcutState) -> KeyChord? {
-        if state.failure != nil, state.active == nil { return nil }
-        return state.shownBinding?.chord
     }
 
     // spec[impl ui.button.effect] spec[impl ui.action.primary]

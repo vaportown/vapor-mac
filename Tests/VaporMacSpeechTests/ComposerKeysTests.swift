@@ -52,9 +52,8 @@ final class ComposerKeysTests: XCTestCase {
         XCTAssertEqual(SpeechControlWords.shortcutSpoken, "Command-Shift-C")
         XCTAssertTrue(SpeechControlWords.idleTooltip.hasPrefix("Dictate (⌘⇧C)."))
 
-        // The panel's default global shortcut is Command-Shift-V.
         let binding = ShortcutBinding(keyCode: UInt32(toggle.keyCode), modifiers: [.command, .shift], key: "C")
-        XCTAssertFalse(binding.sameKeys(as: .default))
+        XCTAssertFalse(binding.sameKeys(as: .suggested))
 
         // The shortcut recorder asks before taking it as the global panel shortcut.
         let reserved = ReservedShortcut.match(binding)

@@ -7,13 +7,15 @@ import Observation
 import VaporMacCore
 
 /// The stored global shortcut and its registration. Settings changes it, the app
-/// delegate starts it, and any copy that names the shortcut reads `shownBinding`.
+/// delegate starts it, and opening hints use the working shortcut.
 @MainActor
 @Observable
 final class PanelShortcutController {
     static let shared = PanelShortcutController()
 
     private(set) var state: PanelShortcutState
+    /// Missing or unreadable preferences invite a choice. Explicit Off hides the invitation.
+    private(set) var hasSavedChoice: Bool
     /// The Settings recorder is listening.
     private(set) var isRecording = false
     /// The window the recorder listens in. Other key monitors pass that window's key
@@ -38,8 +40,10 @@ final class PanelShortcutController {
         self.defaults = defaults
         self.notificationCenter = notificationCenter
         self.label = label
-        let data = defaults.data(forKey: PanelShortcutSetting.defaultsKey)
-        state = PanelShortcutState(setting: Self.relabeled(PanelShortcutSetting.decode(data) ?? .default, label))
+        // spec[impl onboarding.shortcut.launcher]
+        let saved = PanelShortcutSetting.decode(defaults.data(forKey: PanelShortcutSetting.defaultsKey))
+        hasSavedChoice = saved != nil
+        state = PanelShortcutState(setting: Self.relabeled(saved ?? .default, label))
         // Leaving Vapor ends recording, so the global shortcut is never left suspended.
         // AppKit posts this on the main thread.
         resignObserver = notificationCenter.addObserver(
@@ -83,10 +87,6 @@ final class PanelShortcutController {
         return .binding(binding.relabeled(label(binding.keyCode)))
     }
 
-    func restoreDefault() {
-        set(.default)
-    }
-
     /// Whether the recorder owns a key press in `window`.
     func isRecording(in window: NSWindow?) -> Bool {
         isRecording && window != nil && window === recordingWindow
@@ -122,8 +122,9 @@ final class PanelShortcutController {
             state.setting = setting
             state.failure = nil
         }
-        if persist, state.setting != before.setting {
+        if persist, state.failure == nil, !hasSavedChoice || state.setting != before.setting {
             defaults.set(state.setting.encoded(), forKey: PanelShortcutSetting.defaultsKey)
+            hasSavedChoice = true
         }
         if let failure = state.failure {
             log?("shortcut_register_failed", "\(failure.attempted.displayString) \(failure.reason.logDescription)")

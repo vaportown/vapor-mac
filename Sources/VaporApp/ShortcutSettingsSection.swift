@@ -6,8 +6,8 @@ import SwiftUI
 import VaporMacCore
 import VaporUI
 
-/// The Settings row for the global shortcut that opens the panel: the current keys, a
-/// recorder, Restore default, Turn off shortcut, and the reason when macOS refuses one.
+/// Settings and onboarding share the same optional shortcut and recorder.
+// spec[impl onboarding.shortcut.suggestion] spec[impl onboarding.shortcut.setting]
 struct ShortcutSettingsSection: View {
     var controller: PanelShortcutController = .shared
 
@@ -21,8 +21,8 @@ struct ShortcutSettingsSection: View {
 
     private var state: PanelShortcutState { controller.state }
     private var isRecordingHere: Bool { controller.isRecording && session.isActive }
-    private var isDefault: Bool {
-        state.setting.binding?.sameKeys(as: .default) == true
+    private var isSuggested: Bool {
+        state.setting.binding?.sameKeys(as: .suggested) == true
     }
 
     var body: some View {
@@ -41,18 +41,18 @@ struct ShortcutSettingsSection: View {
                 recorderField
             }
 
-            // One row where it fits; the panel's width puts Turn off shortcut on a second row.
+            // Keep the recorder and the suggestion together when the controls wrap.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
+                    suggestionButton
                     recordButton
-                    restoreButton
                     offButton
                 }
                 .fixedSize()
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
+                        suggestionButton
                         recordButton
-                        restoreButton
                     }
                     offButton
                 }
@@ -86,12 +86,13 @@ struct ShortcutSettingsSection: View {
                     note(failure.message, tint: VaporTheme.ink)
                 }
                 .accessibilityIdentifier("vapor.settings.shortcut.failure")
+            } else if !controller.hasSavedChoice {
+                note("Already use \(VaporShortcut.suggestedPanel.symbols) in another app? Choose a different shortcut.", tint: VaporTheme.inkMuted)
+                    .accessibilityIdentifier("vapor.settings.shortcut.suggestionNote")
             } else if state.setting == .off {
                 note("The shortcut is off. Click the menu bar icon to open Vapor.", tint: VaporTheme.inkMuted)
                     .accessibilityIdentifier("vapor.settings.shortcut.offNote")
-            }
-
-            if state.setting != .off {
+            } else {
                 // macOS lets two apps register the same keys and gives no error, so Vapor
                 // cannot detect that clash.
                 note("If another app uses the same shortcut, the keys may not reach Vapor.", tint: VaporTheme.inkSubtle)
@@ -101,7 +102,7 @@ struct ShortcutSettingsSection: View {
         .background(HostWindowReader { hostWindow = $0 })
         .onChange(of: controller.isRecording) { _, recording in
             // Something else ended recording (the app resigned active, another Settings
-            // view, Restore default): take this view's monitor down with it.
+            // view, or another choice). Remove this view’s monitor too.
             if !recording { session.stop() }
         }
         .onDisappear { stopRecording() }
@@ -110,7 +111,7 @@ struct ShortcutSettingsSection: View {
     }
 
     private var recordButton: some View {
-        Button(isRecordingHere ? "Cancel" : "Change shortcut") {
+        Button(isRecordingHere ? "Cancel" : (state.setting == .off ? "Choose shortcut" : "Change shortcut")) {
             if isRecordingHere { stopRecording() } else { startRecording() }
         }
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
@@ -119,21 +120,22 @@ struct ShortcutSettingsSection: View {
         .accessibilityIdentifier("vapor.settings.shortcut.record")
     }
 
-    private var restoreButton: some View {
-        Button("Restore default") {
-            finish(.default)
+    private var suggestionButton: some View {
+        Button("Use \(VaporShortcut.suggestedPanel.symbols)") {
+            finish(.suggested)
         }
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-        .disabled(isDefault && state.failure == nil && !isRecordingHere)
-        .accessibilityIdentifier("vapor.settings.shortcut.restoreDefault")
+        .disabled(isSuggested && state.failure == nil && !isRecordingHere)
+        .accessibilityLabel("Use \(VaporShortcut.suggestedPanel.spoken)")
+        .accessibilityIdentifier("vapor.settings.shortcut.suggested")
     }
 
     private var offButton: some View {
-        Button("Turn off shortcut") {
+        Button(state.setting == .off ? "Use menu bar only" : "Turn off shortcut") {
             finish(.off)
         }
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-        .disabled(state.setting == .off && !isRecordingHere)
+        .disabled(state.setting == .off && controller.hasSavedChoice && !isRecordingHere)
         .accessibilityIdentifier("vapor.settings.shortcut.off")
     }
 

@@ -44,12 +44,12 @@
         },
         {
           "action": "Show two sessions waiting on the person, two running and one ready.",
-          "expect": "Needs you is the first section. It shows the oldest request first. Working and Ready follow. Open App stays in the footer. The empty prompt shows the active shortcut when it fits. The default is Command-Shift-V. Typing hides the shortcut.",
+          "expect": "Needs you is the first section. It shows the oldest request first. Working and Ready follow. Open App stays in the footer. The empty prompt offers Set shortcut until you choose keys or turn the shortcut off. It shows the active shortcut when it fits. Typing hides both.",
           "image": "17-home-needs-you.png"
         },
         {
           "action": "Show eight sessions under Working with a three-line prompt.",
-          "expect": "All three lines fit above the controls. The shortcut leaves the placeholder as you type. At least seven two-line rows are visible above the footer.",
+          "expect": "All three lines fit above the controls. Typing hides the shortcut or Set shortcut button. At least seven two-line rows are visible above the footer.",
           "image": "08-home-busy-multiline.png"
         },
         {
@@ -248,7 +248,7 @@
       "steps": [
         {
           "action": "Write a three-line prompt while eight sessions are running.",
-          "expect": "All three lines fit above the controls. The shortcut leaves the placeholder as you type. The session list starts below the box.",
+          "expect": "All three lines fit above the controls. Typing hides the shortcut or Set shortcut button. The session list starts below the box.",
           "image": "08-home-busy-multiline.png"
         },
         {
@@ -351,7 +351,7 @@
         },
         {
           "action": "Finish setup.",
-          "expect": "The page explains how to open the menu and send a first prompt.",
+          "expect": "The page explains how to open the menu and send a first prompt. It offers Option-Space, Choose shortcut, and Use menu bar only. Open Vapor works without a shortcut.",
           "image": "60-onboarding-3-try-it.png"
         },
         {
@@ -384,6 +384,9 @@
         "Tests/VaporAppTests/LoginReadingTests.swift",
         "Tests/VaporAppTests/UsageSyncTests.swift",
         "Sources/VaporApp/OnboardingWindow.swift",
+        "Sources/VaporApp/ShortcutSettingsSection.swift",
+        "Sources/VaporApp/PanelShortcutController.swift",
+        "Tests/VaporAppTests/PanelShortcutStorageTests.swift",
         "Sources/VaporApp/PermissionCenter.swift",
         "Sources/VaporApp/PoolStore.swift",
         "Sources/VaporApp/SnapshotRenderer.swift",

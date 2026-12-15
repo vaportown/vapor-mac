@@ -31,12 +31,12 @@ final class KeyChordTests: XCTestCase {
         XCTAssertEqual(VaporShortcut.optionClick, "⌥-click")
     }
 
-    func testTheShortcutThatOpensThePanelIsTheRecordedDefault() {
-        XCTAssertEqual(VaporShortcut.openPanel, ShortcutBinding.default.chord)
-        XCTAssertEqual(VaporShortcut.openPanel.symbols, "⌘⇧V")
-        XCTAssertEqual(VaporShortcut.openPanel.spoken, "Command-Shift-V")
-        XCTAssertEqual(ShortcutBinding.default.displayString, VaporShortcut.openPanel.symbols)
-        XCTAssertEqual(ShortcutBinding.default.spokenName, VaporShortcut.openPanel.spoken)
+    func testThePanelSuggestionUsesTheSameChordAsARecording() {
+        XCTAssertEqual(VaporShortcut.suggestedPanel, ShortcutBinding.suggested.chord)
+        XCTAssertEqual(VaporShortcut.suggestedPanel.symbols, "⌥Space")
+        XCTAssertEqual(VaporShortcut.suggestedPanel.spoken, "Option-Space")
+        XCTAssertEqual(ShortcutBinding.suggested.displayString, VaporShortcut.suggestedPanel.symbols)
+        XCTAssertEqual(ShortcutBinding.suggested.spokenName, VaporShortcut.suggestedPanel.spoken)
     }
 
     func testARecordedShortcutIsWrittenTheSameWay() {

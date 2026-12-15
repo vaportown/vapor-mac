@@ -496,6 +496,33 @@
       "version": 1,
       "was": []
     },
+    "approval-request.policy.host-only": {
+      "applies": [
+        "core",
+        "mac",
+        "windows",
+        "linux",
+        "ios",
+        "android",
+        "tui",
+        "browser"
+      ],
+      "critical": true,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/decisions-and-grants.md",
+      "hash": "sha256:338c7071f386c8feeec74f331b29be7a5bd5e9e0409ede3249906bf3ff792955",
+      "line": 125,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/1114-live-session-controls.md",
+      "status": "proposed",
+      "text": "Standing approval policy MUST change only on the host. Answering an individual request MUST NOT change that policy.",
+      "version": 1,
+      "was": []
+    },
     "approval-request.policy.scoped": {
       "applies": [
         "core"
@@ -507,7 +534,7 @@
       ],
       "file": "behaviour/decisions-and-grants.md",
       "hash": "sha256:e20ecd9e91b205d471010c612e285397fd6cef5eae695eacaf24ed524bd9fcb5",
-      "line": 125,
+      "line": 133,
       "note": [],
       "replaced-by": null,
       "source": "decisions/1806-one-rule-for-each-limit.md",
@@ -2981,17 +3008,18 @@
       "critical": true,
       "editorial": [],
       "evidence": [
-        "test"
+        "test",
+        "journey"
       ],
       "file": "behaviour/decisions-and-grants.md",
-      "hash": "sha256:599c7a9a443fc94f770934259e0a7a8c6085fb45720daad8bb8c0d9503ccb73d",
+      "hash": "sha256:81acc4568c84d362781d8eb5f45e7ba3e5b3bd6e4d90f572b7c8e12970cff14f",
       "line": 116,
       "note": [],
       "replaced-by": null,
-      "source": "decisions/1505-one-decision-record.md",
+      "source": "decisions/1114-live-session-controls.md",
       "status": "proposed",
-      "text": "The person stage of an approval MUST be answered either in the session's terminal or as \"allow once\" or \"decline\" from a person-authenticated paired Vapor surface that displays the full parsed command or action text and binds the submission to the Decision id and request digest verified on reread. Standing approval-policy changes MUST remain local to the host.",
-      "version": 2,
+      "text": "At the person stage, an answer outside the session's terminal MUST come from a verified local or paired person choosing “allow once” or “decline”. The app MUST show the full parsed command or action with arguments and bind the answer to the Decision ID and request digest verified on reread.",
+      "version": 3,
       "was": [
         "decision.approval.terminal-only"
       ]
@@ -8658,7 +8686,7 @@
       ],
       "file": "behaviour/decisions-and-grants.md",
       "hash": "sha256:27b010a58ed7bed0db81349d5446664c3e1c2f2161c69d54dac60a0db7f09221",
-      "line": 173,
+      "line": 181,
       "note": [],
       "replaced-by": null,
       "source": "decisions/1508-grants-only-narrow.md",
@@ -8679,7 +8707,7 @@
       ],
       "file": "behaviour/decisions-and-grants.md",
       "hash": "sha256:36d9739b63dc82d664dd8ea25671ee29bbb30750e4ef8d80606cde337aceca8f",
-      "line": 150,
+      "line": 158,
       "note": [],
       "replaced-by": null,
       "source": "decisions/1508-grants-only-narrow.md",
@@ -8699,7 +8727,7 @@
       ],
       "file": "behaviour/decisions-and-grants.md",
       "hash": "sha256:c22ca72cc894da571d240d2060a69bb466493475f1e4ba1f67a22fe3af56bf86",
-      "line": 165,
+      "line": 173,
       "note": [],
       "replaced-by": null,
       "source": "decisions/1508-grants-only-narrow.md",
@@ -8719,7 +8747,7 @@
       ],
       "file": "behaviour/decisions-and-grants.md",
       "hash": "sha256:f5c41890f565fbd105f150f3c32c83e9cc6397069216565756859808737a5176",
-      "line": 157,
+      "line": 165,
       "note": [],
       "replaced-by": null,
       "source": "decisions/1508-grants-only-narrow.md",
@@ -8739,7 +8767,7 @@
       ],
       "file": "behaviour/decisions-and-grants.md",
       "hash": "sha256:307953e1b15828eadc6b52017076f898889f86ecf593b08338e4dfb9f8fef10c",
-      "line": 188,
+      "line": 196,
       "note": [],
       "replaced-by": null,
       "source": "decisions/1508-grants-only-narrow.md",
@@ -8759,7 +8787,7 @@
       ],
       "file": "behaviour/decisions-and-grants.md",
       "hash": "sha256:7db1aacba29a693b3bb77aad894e6d3db441f7575ea0656b1f2ed9541aee5fcd",
-      "line": 136,
+      "line": 144,
       "note": [],
       "replaced-by": null,
       "source": "decisions/1508-grants-only-narrow.md",
@@ -8780,7 +8808,7 @@
       ],
       "file": "behaviour/decisions-and-grants.md",
       "hash": "sha256:0e117c85f0b019e6c2fd0ac8c1e57a670270fc054ddbc294e8eb2978bf558016",
-      "line": 143,
+      "line": 151,
       "note": [],
       "replaced-by": null,
       "source": "owner 2026-12-09",
@@ -8800,7 +8828,7 @@
       ],
       "file": "behaviour/decisions-and-grants.md",
       "hash": "sha256:1d50f737185ef703f1f64fb9e8d8429766d9a559c3bd9467d7423f17aa419aff",
-      "line": 181,
+      "line": 189,
       "note": [],
       "replaced-by": null,
       "source": "owner 2026-12-09",
@@ -15975,7 +16003,9 @@
     },
     "onboarding.shortcut.default": {
       "applies": [
-        "mac"
+        "mac",
+        "windows",
+        "linux"
       ],
       "critical": false,
       "editorial": [],
@@ -15983,14 +16013,14 @@
         "test"
       ],
       "file": "behaviour/onboarding.md",
-      "hash": "sha256:3f3fd7c5d825f1e40b6356a1eabb607e784eae672e9c83c18b1665236db2e473",
+      "hash": "sha256:79de4578f61886955a1eb8ec46d388aeb999569a8616cff22c3787a508962352",
       "line": 75,
       "note": [],
       "replaced-by": null,
-      "source": "owner 2026-12-07",
+      "source": "owner 2026-12-15",
       "status": "accepted",
-      "text": "The default shortcut that opens Vapor from the menu bar MUST be Command-Shift-V.",
-      "version": 1,
+      "text": "By default, Vapor on a desktop MUST leave Paste Special and Paste without formatting available in other apps.",
+      "version": 2,
       "was": []
     },
     "onboarding.shortcut.failure": {
@@ -16005,14 +16035,36 @@
         "test"
       ],
       "file": "behaviour/onboarding.md",
-      "hash": "sha256:ec155455d9081f568478a617df83ba122cd66e4cd702f9f13d8397612ea3b0ed",
-      "line": 89,
+      "hash": "sha256:cbe5054b67096fe8f943756c8c4ad833b06fcd7eef50a1e5ea6bca291a15cda3",
+      "line": 103,
       "note": [],
       "replaced-by": null,
       "source": "decisions/0509-global-shortcut-setting.md",
       "status": "proposed",
-      "text": "Desktop surfaces that offer a menu bar or system-tray item MUST store the global shortcut per device from vapor-ui's platform default, and if the shortcut cannot be registered or the desktop environment restricts global shortcuts, the app MUST report why and offer the shortcut control or tray click without blocking onboarding.",
-      "version": 2,
+      "text": "If the desktop refuses a shortcut or restricts global shortcuts, Vapor MUST explain the failure and offer another shortcut or the menu bar or tray. Onboarding MUST be able to finish.",
+      "version": 3,
+      "was": []
+    },
+    "onboarding.shortcut.launcher": {
+      "applies": [
+        "mac",
+        "windows",
+        "linux"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/onboarding.md",
+      "hash": "sha256:294f095270c347c2fd401c99820546455ad99b7ef1817323ba4cb8e470d60f07",
+      "line": 82,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/0509-global-shortcut-setting.md",
+      "status": "proposed",
+      "text": "A desktop app MUST register a global shortcut only when the person has chosen one on that device. Updates MUST preserve a saved shortcut or the choice to turn it off.",
+      "version": 1,
       "was": []
     },
     "onboarding.shortcut.setting": {
@@ -16029,12 +16081,33 @@
       ],
       "file": "behaviour/onboarding.md",
       "hash": "sha256:429a597345446a8ef9ddcee32d2aa03ed0ae4f708fb6860f8942faec1b9f1505",
-      "line": 82,
+      "line": 96,
       "note": [],
       "replaced-by": null,
       "source": "owner 2026-12-07",
       "status": "accepted",
       "text": "Settings MUST let a person change the shortcut that opens Vapor.",
+      "version": 1,
+      "was": []
+    },
+    "onboarding.shortcut.suggestion": {
+      "applies": [
+        "mac"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test",
+        "journey"
+      ],
+      "file": "behaviour/onboarding.md",
+      "hash": "sha256:4b8f40f500aaf1fbea0565f5e2a18870fec816659d3f3f17c78cad3ee5b0f854",
+      "line": 89,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/0509-global-shortcut-setting.md",
+      "status": "proposed",
+      "text": "On macOS, onboarding and Settings SHOULD offer Option-Space, a shortcut recorder, and the choice to use the menu bar alone.",
       "version": 1,
       "was": []
     },
@@ -21532,6 +21605,308 @@
       "status": "proposed",
       "text": "A session or lane link MUST open that place. A turn or item link MUST open its turn summary when the reader has one.",
       "version": 2,
+      "was": []
+    },
+    "session.live.activity": {
+      "applies": [
+        "core",
+        "mac",
+        "windows",
+        "linux",
+        "ios",
+        "android"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test",
+        "journey"
+      ],
+      "file": "behaviour/vapor-app.md",
+      "hash": "sha256:6dffad34d7d66792f588b5892ce34d194c0da61efa771893755eed80b27c2bc4",
+      "line": 588,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/1114-live-session-controls.md",
+      "status": "proposed",
+      "text": "While a session works, the app MUST update its activity line from public client signals without a manual refresh. If the only signal is that work continues, the app MUST show that state without guessing the activity.",
+      "version": 1,
+      "was": []
+    },
+    "session.live.authority": {
+      "applies": [
+        "core",
+        "mac",
+        "windows",
+        "linux",
+        "ios",
+        "android"
+      ],
+      "critical": true,
+      "editorial": [],
+      "evidence": [
+        "test",
+        "journey"
+      ],
+      "file": "behaviour/vapor-app.md",
+      "hash": "sha256:f894d1b23f6e96f85b1b96ec1d66df94782fc31f2ba22f895d824c8527b0e3e1",
+      "line": 628,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/1114-live-session-controls.md",
+      "status": "proposed",
+      "text": "Before delivery, the host MUST verify the person and, for a paired device, its current grant for this session and action. Permission to view a session alone MUST NOT authorize a reply or decision.",
+      "version": 1,
+      "was": []
+    },
+    "session.live.menu": {
+      "applies": [
+        "mac",
+        "windows",
+        "linux"
+      ],
+      "critical": true,
+      "editorial": [],
+      "evidence": [
+        "test",
+        "journey"
+      ],
+      "file": "behaviour/vapor-app.md",
+      "hash": "sha256:a5ad9211dc0a2b3d2d3bb90ca56e8e97ea1830903f5fedd87595d033c5427583",
+      "line": 570,
+      "note": [],
+      "replaced-by": null,
+      "source": "owner 2026-12-14",
+      "status": "accepted",
+      "text": "Without leaving the menu bar or tray, the person MUST be able to see live activity, reply, queue a follow-up, steer, and answer questions and approval requests.",
+      "version": 1,
+      "was": []
+    },
+    "session.live.outcome": {
+      "applies": [
+        "core",
+        "mac",
+        "windows",
+        "linux",
+        "ios",
+        "android"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test",
+        "journey"
+      ],
+      "file": "behaviour/vapor-app.md",
+      "hash": "sha256:6a8691e251c500b7ede14ae2920fc649378edbfa582a5e12afb2cbc59e4c9d28",
+      "line": 644,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/1114-live-session-controls.md",
+      "status": "proposed",
+      "text": "The app MUST distinguish refusal from an unknown outcome, explain the next step, and keep unsent text for the same authorized person. It MUST show delivery only after the selected session confirms receipt.",
+      "version": 1,
+      "was": []
+    },
+    "session.live.phone": {
+      "applies": [
+        "ios",
+        "android"
+      ],
+      "critical": true,
+      "editorial": [],
+      "evidence": [
+        "test",
+        "journey"
+      ],
+      "file": "behaviour/vapor-app.md",
+      "hash": "sha256:495346fcf1fef5249ed810d9f640a10c1a7fcfedcc9e31452bfa33ef44e26f54",
+      "line": 578,
+      "note": [],
+      "replaced-by": null,
+      "source": "owner 2026-12-14",
+      "status": "accepted",
+      "text": "In the mobile app, the person MUST be able to see live activity, reply, queue a follow-up, steer the current turn, and answer questions and approval requests.",
+      "version": 1,
+      "was": []
+    },
+    "session.live.question": {
+      "applies": [
+        "core",
+        "mac",
+        "windows",
+        "linux",
+        "ios",
+        "android"
+      ],
+      "critical": true,
+      "editorial": [],
+      "evidence": [
+        "test",
+        "journey"
+      ],
+      "file": "behaviour/vapor-app.md",
+      "hash": "sha256:2613a934ac16d45f33cb9285d632c07bb15d76cf9694883a81917cbeb999c2cd",
+      "line": 618,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/1114-live-session-controls.md",
+      "status": "proposed",
+      "text": "The app MUST offer the choices or text input that the open question specifies. The host MUST deliver the answer only to the asker for the question and revision the person saw.",
+      "version": 1,
+      "was": []
+    },
+    "session.live.queue": {
+      "applies": [
+        "core",
+        "mac",
+        "windows",
+        "linux",
+        "ios",
+        "android"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test",
+        "journey"
+      ],
+      "file": "behaviour/vapor-app.md",
+      "hash": "sha256:284fdd2eb75a302c3444b55624b31813beac4143824eb6ab611fc506c6079113",
+      "line": 603,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/1114-live-session-controls.md",
+      "status": "proposed",
+      "text": "A queued follow-up MUST wait in order for the session's next safe turn. The app MUST distinguish a queued follow-up from one the session received.",
+      "version": 1,
+      "was": []
+    },
+    "session.live.reply": {
+      "applies": [
+        "core",
+        "mac",
+        "windows",
+        "linux",
+        "ios",
+        "android"
+      ],
+      "critical": true,
+      "editorial": [],
+      "evidence": [
+        "test",
+        "journey"
+      ],
+      "file": "behaviour/vapor-app.md",
+      "hash": "sha256:096027138cc3ab1742719714850ab607a651d31b6fde561f290cfc4f3a7c1d02",
+      "line": 595,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/1114-live-session-controls.md",
+      "status": "proposed",
+      "text": "A reply MUST continue the selected conversation on its owning host. Vapor MUST NOT substitute a new session, a mission wake, or a replacement conversation for the reply.",
+      "version": 1,
+      "was": []
+    },
+    "session.live.retry": {
+      "applies": [
+        "core",
+        "mac",
+        "windows",
+        "linux",
+        "ios",
+        "android"
+      ],
+      "critical": true,
+      "editorial": [],
+      "evidence": [
+        "test",
+        "journey"
+      ],
+      "file": "behaviour/vapor-app.md",
+      "hash": "sha256:24175eaa6817c247dbe97bd2d407bc3fd26ec77183dbb88133d69207fd6e6c42",
+      "line": 651,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/1114-live-session-controls.md",
+      "status": "proposed",
+      "text": "After a lost reply, the app MUST check the original request before retrying and reuse its ID. The host MUST apply it at most once and refuse changed content or a stale target.",
+      "version": 1,
+      "was": []
+    },
+    "session.live.revocation": {
+      "applies": [
+        "core",
+        "mac",
+        "windows",
+        "linux",
+        "ios",
+        "android"
+      ],
+      "critical": true,
+      "editorial": [],
+      "evidence": [
+        "test",
+        "journey"
+      ],
+      "file": "behaviour/vapor-app.md",
+      "hash": "sha256:6da15b301d00c9ced73b2bc417fce9dfe442ac0f5fc91a8f376b06f5fcab8bc0",
+      "line": 636,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/1114-live-session-controls.md",
+      "status": "proposed",
+      "text": "When a pairing or grant is revoked, the host MUST refuse further delivery under it, including queued actions. The app MUST withdraw affected controls and private text and ignore late replies from that connection.",
+      "version": 1,
+      "was": []
+    },
+    "session.live.steer": {
+      "applies": [
+        "core",
+        "mac",
+        "windows",
+        "linux",
+        "ios",
+        "android"
+      ],
+      "critical": true,
+      "editorial": [],
+      "evidence": [
+        "test",
+        "journey"
+      ],
+      "file": "behaviour/vapor-app.md",
+      "hash": "sha256:8b1427366e2a23be9ae684bae59d9522b1ef833d935bd7348cbba6b464f9b6ef",
+      "line": 610,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/1114-live-session-controls.md",
+      "status": "proposed",
+      "text": "Vapor MUST steer a running turn only on the person's explicit choice through a client channel that supports steering that turn. Without that capability or while a menu or permission prompt is open, Vapor MUST refuse steering and preserve the text without queuing it.",
+      "version": 1,
+      "was": []
+    },
+    "session.live.window": {
+      "applies": [
+        "mac",
+        "windows",
+        "linux"
+      ],
+      "critical": true,
+      "editorial": [],
+      "evidence": [
+        "test",
+        "journey"
+      ],
+      "file": "behaviour/vapor-app.md",
+      "hash": "sha256:941aabf3aad011628e97e207485f66ee5569628244f582dbb864f32fc0b9979f",
+      "line": 562,
+      "note": [],
+      "replaced-by": null,
+      "source": "owner 2026-12-14",
+      "status": "accepted",
+      "text": "In the desktop window, the person MUST be able to see live activity, reply, queue a follow-up, steer the current turn, and answer questions and approval requests.",
+      "version": 1,
       "was": []
     },
     "session.marks.order-converges": {

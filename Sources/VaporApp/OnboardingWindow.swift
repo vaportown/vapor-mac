@@ -78,6 +78,7 @@ struct OnboardingView: View {
     @Bindable var model: OnboardingModel
     let permissions: PermissionCenter
     let onFinish: () -> Void
+    var shortcutController: PanelShortcutController = .shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -174,7 +175,9 @@ struct OnboardingView: View {
     // MARK: - Pages
 
     private var welcome: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let shortcut = shortcutController.state.openingChord
+        let open = shortcut.map { "Press \($0.symbols)" } ?? "Click Vapor in the menu bar"
+        return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 14) {
                 Image(nsImage: NSApp.applicationIconImage)
                     .resizable()
@@ -184,7 +187,7 @@ struct OnboardingView: View {
             }
             VStack(alignment: .leading, spacing: 12) {
                 feature(.terminal, "Send a prompt from any app",
-                        "Press \((PanelShortcutController.shared.shownBinding?.chord ?? VaporShortcut.openPanel).symbols) and type. Each session opens in its own Rex pane.")
+                        "\(open) and type. Each session opens in its own Rex pane.")
                 feature(.pulse, "Every subscription in one pool",
                         "Claude, Codex, and Antigravity usage side by side, with sessions moved before a limit stops them.")
                 feature(.warning, "Know when you’re needed",
@@ -295,27 +298,13 @@ struct OnboardingView: View {
         .onAppear { permissions.refresh() }
     }
 
+    // spec[impl onboarding.end.menu-bar] spec[impl onboarding.shortcut.suggestion]
     private var ready: some View {
         VStack(alignment: .leading, spacing: 0) {
             heading("You’re set",
-                    "Vapor lives in the menu bar. Open it from anywhere with your shortcut.")
-            HStack(spacing: 14) {
-                Text((PanelShortcutController.shared.shownBinding?.chord ?? VaporShortcut.openPanel).symbols)
-                    .font(VaporFont.bold(26))
-                    .foregroundStyle(VaporTheme.ink)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(VaporTheme.fieldBg))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(VaporTheme.rule, lineWidth: 0.5))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Type a prompt, add @project if you like, and press \(VaporShortcut.dispatch.symbols).")
-                        .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.ink)
-                    Text("Change the shortcut in Settings.")
-                        .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
-                }
-            }
-            .padding(.top, 6)
+                    "Click Vapor in the menu bar, type a prompt, and press \(VaporShortcut.dispatch.symbols).")
+            ShortcutSettingsSection(controller: shortcutController)
+                .padding(.top, 6)
             VStack(alignment: .leading, spacing: 12) {
                 feature(.warning, "Needs you comes first",
                         "A session waiting on an answer moves to the top. Click to read it in Vapor. Option-click to open its Rex pane.")
@@ -324,7 +313,7 @@ struct OnboardingView: View {
                 feature(.mic, "Speak instead of typing",
                         "Hold the dictation key in the prompt field. Speech is turned into text on this Mac.")
             }
-            .padding(.top, 26)
+            .padding(.top, 16)
             Spacer()
         }
     }

@@ -59,6 +59,10 @@ struct SettingsView: View {
                         VaporHairline()
                     }
 
+                    ShortcutSettingsSection()
+
+                    VaporHairline()
+
                     VStack(alignment: .leading, spacing: 8) {
                         Text("APPEARANCE")
                             .font(VaporFont.regular(10))
@@ -163,10 +167,6 @@ struct SettingsView: View {
                     }
                     // Read once here; only the welcome window keeps polling.
                     .onAppear(perform: refreshPermissions)
-
-                    VaporHairline()
-
-                    ShortcutSettingsSection()
 
                     VaporHairline()
 
