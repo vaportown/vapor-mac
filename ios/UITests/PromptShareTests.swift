@@ -23,6 +23,8 @@ final class PromptShareTests: XCTestCase {
         app.launch()
         let compose = app.buttons["New session"]
         XCTAssertTrue(compose.waitForExistence(timeout: 12), "New session was missing on first launch.")
+        XCTAssertFalse(app.buttons["Review shared item"].exists,
+                       "The simulator had a pending share before this test started.")
         compose.tap()
         return (app, id)
     }
@@ -86,11 +88,29 @@ final class PromptShareTests: XCTestCase {
         return save
     }
 
-    private func finishShare(_ button: XCUIElement, in app: XCUIApplication, phase: String) {
+    private enum ShareAction { case save, cancel }
+
+    private func finishShare(_ action: ShareAction, in app: XCUIApplication, phase: String) {
+        let save = app.buttons["vapor.share.save"]
+        let cancel = app.buttons["vapor.share.cancel"]
+        let button = action == .save ? save : cancel
         XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8),
                       "\(phase) action unavailable. \(app.debugDescription)")
+        let prompt = app.textViews["vapor.compose.prompt"]
+        XCTAssertTrue(prompt.wait(for: \.isHittable, toEqual: false, timeout: 8),
+                      "\(phase) did not cover the editor. \(app.debugDescription)")
         button.tap()
-        XCTAssertTrue(button.waitForNonExistence(timeout: 20), "\(phase) extension did not close. \(app.debugDescription)")
+        // Save returns to the editor. Cancel can leave the system share sheet
+        // open, ready to choose a different app. Both actions close the extension.
+        if action == .save && !prompt.wait(for: \.isHittable, toEqual: true, timeout: 20) {
+            capture("share-editor-blocked")
+            XCTFail("\(phase) did not return to the editor. \(app.debugDescription)")
+            return
+        }
+        if !button.waitForNonExistence(timeout: 20) || save.exists || cancel.exists {
+            capture("share-extension-open")
+            XCTFail("\(phase) extension did not close. \(app.debugDescription)")
+        }
     }
 
     func testSystemShareAppendsOnlyAfterReviewAndSurvivesRelaunchOnce() {
@@ -110,7 +130,7 @@ final class PromptShareTests: XCTestCase {
         capture("ios-share-extension")
         assertTapTarget(save)
         XCTAssertGreaterThan(save.frame.midY, app.frame.midY, "Save \(save.frame), screen \(app.frame)")
-        finishShare(save, in: app, phase: "Save link")
+        finishShare(.save, in: app, phase: "Save link")
         XCTAssertTrue(prompt.waitForExistence(timeout: 8))
         XCTAssertEqual(prompt.value as? String, "original writing")
         app.terminate()
@@ -150,7 +170,7 @@ final class PromptShareTests: XCTestCase {
         XCTAssertTrue(share.waitForExistence(timeout: 5), "The text share action was missing on the empty draft.")
         share.tap()
         chooseVapor(in: app, phase: "Cancel note")
-        finishShare(app.buttons["vapor.share.cancel"], in: app, phase: "Cancel note")
+        finishShare(.cancel, in: app, phase: "Cancel note")
         app.terminate()
         app.launch()
         let compose = app.buttons["New session"]
@@ -160,8 +180,14 @@ final class PromptShareTests: XCTestCase {
         XCTAssertTrue(share.waitForExistence(timeout: 5), "The text share action was missing after cancellation.")
         XCTAssertFalse(add.exists, "Cancel must leave the draft without a shared item to add.")
         share.tap()
-        let save = chooseVapor(in: app, phase: "Save note")
-        finishShare(save, in: app, phase: "Save note")
+        chooseVapor(in: app, phase: "Save note")
+        finishShare(.save, in: app, phase: "Save note")
+        // A pending selection survives cancellation of a different share.
+        let link = app.buttons["vapor.fixture.share-link"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        link.tap()
+        chooseVapor(in: app, phase: "Cancel link")
+        finishShare(.cancel, in: app, phase: "Cancel link")
         app.terminate()
         app.launch()
         XCTAssertTrue(review.waitForExistence(timeout: 8), "Saved selection missing. \(app.debugDescription)")
@@ -173,5 +199,9 @@ final class PromptShareTests: XCTestCase {
         add.tap()
         XCTAssertTrue(add.waitForNonExistence(timeout: 8), "Add was present after adding the note to the draft.")
         XCTAssertEqual(prompt.value as? String, text)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(compose.waitForExistence(timeout: 12))
+        XCTAssertFalse(review.exists, "The cancelled link appeared after accepting the note.")
     }
 }

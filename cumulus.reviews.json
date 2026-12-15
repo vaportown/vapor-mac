@@ -134,8 +134,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "On 1b8c11c0 with the Share test update, fresh iPhone 16 simulators on iOS 26.5 and 27.2 passed both tests. Inspected the extension, pending review, and restored draft in replay order on each runtime, including separate runs through More. The link appeared once after Add to draft. Cancel left no pending item. All 38 inbox, current prompt, and reviewed capture tests passed, including interrupted transfers.",
-    "fingerprint": "26e2928976806667ff7d091ac904986cce2fa3d96ce78ad7d5fda57e1435a809"
+    "evidence": "On dc2eb05f with the Share replay changes, fresh iPhone 16 simulators on iOS 26.5 and 27.2 passed both tests. The six images show Save in the extension, Add above the original writing, and one copy of the link on relaunch. Save returned to an editable prompt. Cancel left no review on a fresh draft and kept a saved note when the next link was cancelled. The runner and journey list the three link images in order. All 38 related tests passed, including interruption on either side of the draft write, retry after a failed write, and isolation across pairings.",
+    "fingerprint": "60162d2f432eb82c702b45643d337ef27fcd843faa8ee68b9cb2c3fdba531823"
   },
   "shortcut.notation": {
     "assessment": "supported",
