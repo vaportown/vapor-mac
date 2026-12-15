@@ -9,7 +9,9 @@ OUT_DIR="${VLINT_WALK_DIR:-$ROOT_DIR/dist/ios-journey}"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 
 mkdir -p "$OUT_DIR"
-bash "$ROOT_DIR/scripts/check-ios.sh"
+if [[ "${VAPOR_IOS_PREBUILT:-0}" != "1" ]]; then
+    bash "$ROOT_DIR/scripts/check-ios.sh"
+fi
 APP_PATH="$ROOT_DIR/dist/ios-Debug/Build/Products/Debug-iphonesimulator/Vapor.app"
 BUNDLE_ID="town.vapor.ios"
 TASK_DEVICE=""
