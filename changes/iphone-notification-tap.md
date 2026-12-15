@@ -1,1 +1,0 @@
-- Fixed a crash when you opened a session notification on iPhone.
