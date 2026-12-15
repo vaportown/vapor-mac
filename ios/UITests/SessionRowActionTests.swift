@@ -29,6 +29,9 @@ final class SessionRowActionTests: XCTestCase {
         }
         expect("Current turn", "Running commands")
         XCTAssertTrue(updated.exists)
+        let next = app.buttons["ios.preview.next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 8))
+        next.tap()
         let question = app.descendants(matching: .any)["ios.activity.question"]
         let text = question.descendants(matching: .staticText).firstMatch
         XCTAssertTrue(text.wait(for: \.label, toEqual: "Run the tests again?", timeout: 8))
@@ -37,10 +40,12 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertTrue(help.label.contains("Rex"))
         XCTAssertEqual(rexInstructions.count, 1)
         XCTAssertTrue(app.buttons["Copy session info"].isHittable)
+        next.tap()
         expect("Permission", "Review **the**  file change.")
         XCTAssertFalse(question.exists)
         XCTAssertEqual(rexInstructions.count, 1)
         XCTAssertFalse(app.buttons["Allow once"].exists)
+        next.tap()
         expect("Updates paused", "Waiting for an update from Mac Studio.")
         XCTAssertFalse(updated.exists)
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "file change.")).firstMatch.exists)
@@ -48,11 +53,14 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertFalse(help.exists)
         XCTAssertFalse(app.buttons["Copy session info"].exists)
         XCTAssertFalse(app.buttons["vapor.session.draftBrief"].exists)
+        next.tap()
         expect("Current turn", "Working")
         XCTAssertFalse(app.staticTexts["ios.session.state"].exists)
         XCTAssertFalse(help.exists)
+        next.tap()
         expect("Current turn", "Editing files")
         XCTAssertTrue(updated.exists)
+        XCTAssertFalse(next.exists)
         XCTAssertEqual(rexInstructions.count, 0)
         XCTAssertTrue(app.buttons["Copy session info"].isHittable)
     }

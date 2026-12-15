@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "On aa4893e2 with the login changes, vlint 0.9.3 map and map --summary listed 30 journeys and eight commands. Traced VLINT_WALK_DIR in each runner and matched all 127 Home images, including compact history and setup after Hide. Compared the menu, native test, and iOS checkpoint names with their writers. The parser rejected version 2 and a missing action. An extra step and a note passed.",
-    "fingerprint": "6ea0659331f54ae7cf50a4cdce9171c04a4bc08199130b0abbac1da9889dd89e"
+    "evidence": "On d699b457 with the two session tests in the access and CI runs, vlint 0.9.3 map and map --summary listed 30 journeys and eight commands. Traced VLINT_WALK_DIR through the runners. All 127 Home paths matched the render, including the compact composer. Matched iOS, native test, and menu paths to their writers. The added selectors name two compiled SessionRowActionTests and add no image paths. A missing action and version 2 failed. An extra step and a note passed.",
+    "fingerprint": "f8691fc9d0f73779deec4f7ea2c4ee93742852b573120f11e276c4a2dd76e616"
   },
   "mac.minimum": {
     "assessment": "supported",

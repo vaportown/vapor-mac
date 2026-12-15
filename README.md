@@ -30,7 +30,7 @@
 </p>
 
 <p align="center">
-  <img alt="Vapor menu with a model picker, a draft prompt, a session waiting for permission, two working sessions, and harness usage." src="docs/images/dispatch.png" width="396" />
+  <img alt="A draft prompt above two working sessions. The personal Claude login has reached its limit. The work login has 66% left in its five-hour window." src="docs/images/dispatch.png" width="396" />
 </p>
 
 - **Menu bar composer (`⌘⇧V`).** Send prompts and file attachments into dedicated [Rex](https://www.superlogical.com/rex) panes (Superlogical's programmable terminal) from any app. Vapor selects a harness using quota, time until reset, and session load.
@@ -98,7 +98,7 @@ For Claude reset checks, choose **Sign in to claude.ai…** in the local harness
 
 <table>
   <tr>
-    <td width="33%"><img alt="The menu: one session under Needs you with its permission request, two under Working, and then the harness list." src="docs/images/tasks.png" /></td>
+    <td width="33%"><img alt="A Codex session asks to run a migration. The menu directs you to the terminal and shows the remaining allowance for the team login." src="docs/images/tasks.png" /></td>
     <td width="33%"><img alt="Provider logins show the allowance left for each usage window." src="docs/images/accounts.png" /></td>
     <td width="33%"><img alt="The Vapor Browser section listing three open tabs across the work and staging profiles." src="docs/images/browser.png" /></td>
   </tr>

@@ -80,6 +80,54 @@ final class NotificationFormTests: XCTestCase {
         XCTAssertTrue(list[row: a].isEmpty)
     }
 
+    // spec[verify notification.needs-you.declared]
+    func testSessionApprovalPointsToRequestsAndKeepsTheNextQuestion() async throws {
+        let page = try JSONDecoder().decode(NotificationFormList.self, from: Data(#"""
+        {"needs_you":2,"items":[
+            {"id":"ntf_approval","title":"Review build","session_id":"existing-session","updated":"2026-12-11T00:00:00.000Z"},
+            {"id":"ntf_fixture1","title":"Pick a target","session_id":"existing-session","updated":"2026-12-11T00:00:00.000Z"}]}
+        """#.utf8))
+        let approval = try JSONDecoder().decode(NotificationFormRecord.self, from: Data(#"""
+        {"id":"ntf_approval","title":"Review build","session_id":"existing-session","updated":"2026-12-11T00:00:00.000Z",
+         "state":"open","request":{"answer_path":"mailbox","answer":{"kind":"approval"},
+         "actions":[{"id":"allow_once","label":"Allow once","surfaces":["mac"]}]}}
+        """#.utf8))
+        let access = NotificationFormAccess(host: "desk", mountID: "mac", surface: "mac",
+            receiptKey: { _ in "unused" }, list: { _ in page }, show: { id in
+                if id == approval.id { return approval }
+                return try FormFixture.record(id: id)
+            }, answer: { _, _ in XCTFail("Reading a request must not answer it."); throw CocoaError(.userCancelled) })
+        let list = SessionRequestList()
+        let watch = Task { await list.watch(access) }
+        defer { watch.cancel() }
+        let key = Data("existing-session".utf8)
+        let limit = ContinuousClock.now + .seconds(2)
+        while list[row: key].isEmpty && ContinuousClock.now < limit { await Task.yield() }
+        let rows = list[row: key]
+        XCTAssertEqual(rows.map(\.id), ["ntf_approval", requestID])
+        let first = try XCTUnwrap(rows.first)
+        let last = try XCTUnwrap(rows.last)
+        let scoped = try XCTUnwrap(access.question(first, taskID: "existing-session") { true })
+        let sibling = try XCTUnwrap(access.question(last, taskID: "existing-session") { true })
+        let display = NotificationFormDisplay()
+        await display.read(first.id, access: scoped)
+        XCTAssertEqual(display.phase, .unavailable)
+        XCTAssertNil(display.record)
+        await display.read(last.id, access: sibling)
+        XCTAssertEqual(display.record?.actions(for: "mac").map(\.id), ["choose"])
+        await display.read(first.id, access: access)
+        XCTAssertEqual(display.record?.actions(for: "mac").map(\.id), ["allow_once"])
+        let root = NotificationFormView(access: scoped, notificationID: first.id)
+            .environment(\.accessibilityEnabled, true).environment(\.scenePhase, .active)
+        let rect = NSRect(x: 0, y: 0, width: 284, height: 430)
+        let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+        let hosting = NSHostingView(rootView: root)
+        window.contentView = hosting
+        hosting.frame = rect
+        defer { window.contentView = nil }
+        _ = try await control("Check Requests in the Vapor menu.", in: hosting)
+    }
+
     func testSessionQuestionNeedsTheSameTaskAndTheReviewedGeneration() async throws {
         let original = try FormFixture.record()
         let host = FormFixtureHost(original)

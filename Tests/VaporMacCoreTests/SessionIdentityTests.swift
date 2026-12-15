@@ -21,6 +21,19 @@ final class SessionIdentityTests: XCTestCase {
     }
 
     // spec[verify sync.compat.released-apps+2]
+    func testSessionTextEqualityPreservesExactSpellingAndPresence() {
+        let long = String(repeating: "Review this paragraph.\n", count: 256)
+        let copied = String(decoding: Array(long.utf8), as: UTF8.self)
+        let values: [String?] = [nil, "", "\0", "a\0b", "a\0c", first, second, "👩🏽‍💻",
+                                 long, copied, long + first, long + second, long + "x", long + "y"]
+        for a in values {
+            for b in values {
+                XCTAssertEqual(SessionIdentity.same(a, b), a.map { Array($0.utf8) } == b.map { Array($0.utf8) })
+            }
+        }
+    }
+
+    // spec[verify sync.compat.released-apps+2]
     func testLocalAndPairedKeysAreDistinctWithoutChangingOrdinaryIDsOrWireBytes() throws {
         XCTAssertEqual(row(nil, "task-123-4").hostIdentity, "task-123-4")
         XCTAssertEqual(row("studio", "task-123-4").hostIdentity, "studio:task-123-4")

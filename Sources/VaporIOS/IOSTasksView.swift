@@ -446,7 +446,12 @@ struct IOSTasksView: View {
         .recordHeader { field in
             IOSSheetHeader(title: "Session", cancelTitle: closeTitle, onCancel: {
                 store.inspectedTaskIdentity = nil
-            }) { field }
+            }) {
+                #if DEBUG && targetEnvironment(simulator)
+                IOSPreview.activityControl(in: store, for: task)
+                #endif
+                field
+            }
         }
     }
 
@@ -1726,9 +1731,6 @@ private struct IOSSessionDetail: View {
                     if !requestFirst { card }
                 }
                 .sessionForumQuestion(task: task, client: current ? client : nil, onAnswer: onAnswer)
-                #if DEBUG && targetEnvironment(simulator)
-                .task(id: task.hostIdentity) { await IOSPreview.playActivity(in: store, for: task) }
-                #endif
                 if current { VaporSessionSlot(.sessionDetailAttentionCard, task: task) }
                 VaporSessionSlot(.sessionDetailBodyCards, task: task, onAction: { id in
                     if id == "session.copy_prompt" { UIPasteboard.general.string = task.prompt }
