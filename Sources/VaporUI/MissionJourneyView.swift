@@ -96,7 +96,11 @@ public struct MissionJourneyView: View {
                     MissionPassHistory(model: model, mission: mission)
                 }.font(VaporFont.regular(13)).vaporPageMargin().padding(.vertical, 12)
             } else {
+                #if os(macOS)
+                MissionPageView(journey: model, fromGrid: true)
+                #else
                 MissionPageView(journey: model, fromGrid: scene == .longBrief)
+                #endif
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

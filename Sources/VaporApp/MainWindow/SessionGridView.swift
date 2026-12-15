@@ -26,8 +26,7 @@ struct SessionGridView: View {
             let snapshot = store.gridPresentation
             let rows = model.gridDocument(store)
             SessionGridDocument(store: store, model: model, overlayCoordinator: overlayCoordinator, rows: rows,
-                                source: MissionGridScope(store), pending: model.drawnPending(store),
-                                allInSessions: rows.layout.sessions.count == snapshot.tasks.count,
+                                pending: model.drawnPending(store),
                                 snapshot: PoolState(accounts: snapshot.accounts, leases: snapshot.leases,
                                                     hosts: snapshot.hosts, selectedHostId: snapshot.selectedHostId),
                                 density: density, columns: columns, width: width)
@@ -69,31 +68,18 @@ struct SessionGridView: View {
     }
 }
 
-extension MainWindowModel.GridArrangement {
-    // The arrangement tracks each row until membership changes. A filtered or
-    // partial list could hide another manager with the same ID.
-    func missionManager(_ mission: VaporMission, local: Bool, allInSessions: Bool, store: PoolStore) -> TaskRecord? {
-        let indexed = local && allInSessions
-        let tasks = indexed ? layout.sessions : store.state.tasks
-        guard let manager = MissionGrid.manager(mission.activeRunId, on: mission.host, in: tasks, local: local) else { return nil }
-        return indexed ? self[manager.hostIdentity] : manager
-    }
-}
-
 private struct SessionGridDocument: View {
     let store: PoolStore
     let model: MainWindowModel
     let overlayCoordinator: VaporOverlayCoordinator
     let rows: MainWindowModel.GridArrangement
-    let source: MissionGridScope
     let pending: [PendingDispatch]
-    let allInSessions: Bool
     let snapshot: PoolState
     let density: GridDensity
     let columns: Int
     let width: CGFloat
 
-    @State private var scrollController = VaporScrollController()
+    @State private var scrollController = VaporScrollController(wheelTargetsViewport: true)
     @State private var renderWindow = SessionRenderWindow()
     /// Lets a cell slide between sections (pin, unpin) instead of fading.
     @Namespace private var cellSpace
@@ -104,7 +90,7 @@ private struct SessionGridDocument: View {
     var body: some View {
         VStack(spacing: 0) {
             if let path = store.marks.setAsidePath { setAsideNotice(path) }
-            content(layout: rows.layout)
+            content(model.gridSections(store, rows: rows))
         }
     }
 
@@ -114,30 +100,31 @@ private struct SessionGridDocument: View {
     }
 
     @ViewBuilder
-    private func content(layout: SessionGridLayout) -> some View {
-        let grid = model.missionGrid
-        let showMissions = !model.showsArchive && !source.targets.isEmpty && grid.scope == source
-        let query = model.filter.trimmingCharacters(in: .whitespacesAndNewlines)
-        let missions = showMissions ? grid.rows.filter { query.isEmpty || $0.brief.title.localizedCaseInsensitiveContains(query) || $0.brief.project.localizedCaseInsensitiveContains(query) } : []
+    private func content(_ sections: MissionGridSections) -> some View {
+        let layout = sections.layout
+        let readers = model.showsArchive ? OlderSessionSource.targets(store, model: model) : []
+        let empty = layout.isEmpty && pending.isEmpty && !sections.showsMissions && readers.isEmpty
         // Keep the viewport mounted for zero matches. A correction can match a
         // title that has no words in common with the original prompt.
-        if !filtering && layout.isEmpty && pending.isEmpty && missions.isEmpty && !showMissions {
+        if !filtering && empty {
             emptyState
         } else {
             VaporSmoothScrollView(controller: scrollController) {
                 VStack(alignment: .leading, spacing: 10) {
-                    if model.showsArchive && layout.isEmpty {
+                    if sections.showsMissions {
+                        missionSection(sections)
+                    }
+                    if empty {
                         emptyState
                     } else if model.showsArchive {
-                        section(.archived, tasks: Array(layout.archived.prefix(model.archiveShown)), total: layout.archived.count,
-                                pending: [])
+                        if !layout.archived.isEmpty {
+                            section(.archived, tasks: Array(layout.archived.prefix(model.archiveShown)), total: layout.archived.count,
+                                    pending: [])
+                        }
+                        ForEach(readers) { reader in
+                            OlderSessionSection(source: reader, store: store, model: model, columns: columns, size: cellSize)
+                        }
                     } else {
-                        if showMissions {
-                            missionSection(missions)
-                        }
-                        if layout.isEmpty && pending.isEmpty && missions.isEmpty && (!showMissions || (grid.more.isEmpty && !grid.failed)) {
-                            emptyState
-                        }
                         if !layout.pinned.isEmpty {
                             section(.pinned, tasks: layout.pinned, total: layout.pinned.count, pending: [])
                         }
@@ -178,15 +165,19 @@ private struct SessionGridDocument: View {
     }
 
     /// spec[impl mission.grid.section]
-    private func missionSection(_ missions: [VaporMission]) -> some View {
+    private func missionSection(_ sections: MissionGridSections) -> some View {
+        let missions = sections.missions
         let grid = model.missionGrid
         let actionScope = grid.dragScope
         let layout = MissionDropLayout(keys: missions.map(\.gridKey), columns: columns, size: cellSize, direction: direction)
         let isLocal = !store.connectionMode.isCloudRelay
         return VStack(alignment: .leading, spacing: 6) {
             VaporSectionHeader("Missions") {
-                Button(grid.failed ? "Retry" : "Refresh") { model.refreshMissions() }
-                    .disabled(grid.busy).buttonStyle(.plain)
+                if grid.failed {
+                    Button("Retry") { model.refreshMissions() }
+                        .disabled(grid.busy).buttonStyle(.plain)
+                        .accessibilityIdentifier("vapor.grid.missions.retry")
+                }
             }
             if grid.failed {
                 Text("Some Missions could not be read from their host.").font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
@@ -196,11 +187,10 @@ private struct SessionGridDocument: View {
             }
             FixedCellGrid(columns: columns, cell: cellSize, gap: CGFloat(GridDensity.gap)) {
                 ForEach(missions, id: \.gridKey) { mission in
-                    let host = isLocal ? nil : store.state.uniqueHost(mission.host)?.name ?? mission.host
-                    let manager = rows.missionManager(mission, local: isLocal, allInSessions: allInSessions, store: store)
-                    MissionGridCell(mission: mission, host: host, density: density, managerModel: manager?.model,
-                                    needsYou: manager?.needsYou == true, scope: actionScope,
-                                    store: store, model: model, overlayCoordinator: overlayCoordinator)
+                    let host = isLocal ? nil : snapshot.uniqueHost(mission.host)?.name ?? mission.host
+                    let manager = sections.manager(for: mission, rows: rows)
+                    MissionGridCell(mission: mission, host: host, density: density, manager: manager,
+                                    scope: actionScope, store: store, model: model, overlayCoordinator: overlayCoordinator)
                 }
             }
             .dropDestination(for: MissionGridDrag.self) { dragged, point in
@@ -364,7 +354,7 @@ private struct SessionGridDocument: View {
         let rowCount = (items.count + max(1, columns) - 1) / max(1, columns)
         let accounts = snapshot.accounts
         let leases = snapshot.leases
-        let relay = source.mode.isCloudRelay
+        let relay = store.connectionMode.isCloudRelay
         let cell: (String, Bool) -> SessionCell? = { key, pooled in
             guard let task = rows[key] else { return nil }
             return SessionCell(input: .init(task: task), identity: key, store: store, model: model,
@@ -529,13 +519,12 @@ private struct MissionDropLayout: Equatable {
     }
 }
 
-/// A headline change only reaches a Mission when it changes what the cell shows.
+/// The session stays reachable from its Mission through the same selection and summary paths as a session row.
 private struct MissionGridCell: View {
     let mission: VaporMission
     let host: String?
     let density: GridDensity
-    let managerModel: String?
-    let needsYou: Bool
+    let manager: TaskRecord?
     let scope: UUID
     let store: PoolStore
     let model: MainWindowModel
@@ -544,9 +533,28 @@ private struct MissionGridCell: View {
     var body: some View {
         let grid = model.missionGrid
         let key = mission.gridKey
-        VaporMissionCell(mission, host: host, density: density, selected: model.pane == .mission(key),
-                         pinned: grid.isPinned(key), managerModel: managerModel, needsYou: needsYou) {
+        let selected = manager.map { model.pane == .sessions && model.selection == $0.hostIdentity } ?? false
+        let display = manager.map { store.display($0) }
+        let summary = display.flatMap { $0.showingPreview ? $0.latestTurn ?? $0.status : $0.status }
+        let card = VaporMissionCell(mission, host: host, density: density, selected: selected || model.pane == .mission(key),
+                                    pinned: grid.isPinned(key), managerModel: manager?.model, needsYou: manager?.needsYou == true,
+                                    managerStatus: manager.map { status($0, display: display) }, managerSummary: summary,
+                                    openSession: manager.map { task in { open(task, on: key) } }) {
             model.request(.pane(.mission(key)), store: store)
+        }
+        Group {
+            if let manager {
+                card.summaryRow(manager)
+            } else {
+                card
+            }
+        }
+        .background {
+            if selected {
+                GeometryReader { geo in
+                    Color.clear.preference(key: SelectedSessionFrameKey.self, value: geo.frame(in: .named("vaporSessionGrid")))
+                }
+            }
         }
         .draggable(MissionGridDrag(window: scope, subject: key.subject))
         .vaporContextMenu(id: key.subject, coordinator: overlayCoordinator, minWidth: 170) {
@@ -557,10 +565,25 @@ private struct MissionGridCell: View {
         .accessibilityAction(named: "Move later") { grid.step(key, by: 1, scope: scope) }
     }
 
+    private func status(_ task: TaskRecord, display: SessionDisplay?) -> String {
+        switch TaskPresentation.mark(for: task) {
+        case .launching: "Launching"
+        case .working: display?.progress ?? "Working"
+        case .failed: "Failed"
+        default: TaskPresentation.section(for: task).title
+        }
+    }
+
+    private func open(_ task: TaskRecord, on key: MissionGridKey) {
+        let sections = model.gridSections(store, rows: model.arrangement(store))
+        guard scope == model.missionGrid.dragScope, sections.managers[key]?.hostIdentity == task.hostIdentity else { return }
+        GridMenu.open(task, store: store, model: model, reveal: true)
+    }
+
     private func missionActions(_ key: MissionGridKey) -> [VaporMenuItem] {
         let grid = model.missionGrid
         let pin = grid.isPinned(key)
-        let group = grid.rows.map(\.gridKey).filter { grid.isPinned($0) == pin }
+        let group = grid.group(for: key)
         var actions = [VaporMenuItem(id: "pin", title: pin ? "Unpin" : "Pin", glyph: .pin) { grid.togglePin(key, scope: scope) }]
         if key != group.first { actions.append(VaporMenuItem(id: "earlier", title: "Move earlier", glyph: .chevronLeft) { grid.step(key, by: -1, scope: scope) }) }
         if key != group.last { actions.append(VaporMenuItem(id: "later", title: "Move later", glyph: .chevronRight) { grid.step(key, by: 1, scope: scope) }) }
@@ -733,7 +756,7 @@ struct SessionCell: View {
                 HStack(spacing: 6) {
                     chip
                     modelView
-                    if let progress = display.progress { progressText(progress) }
+                    progressText(display.progress ?? SessionMarkView.spokenState(mark))
                     if let hostName {
                         Text(hostName)
                             .font(VaporFont.regular(10.5))
@@ -741,13 +764,16 @@ struct SessionCell: View {
                             .lineLimit(1)
                     }
                 }
-                if display.showingPreview, let latest = display.latestTurn {
+                if let extra = display.supplement {
                     let lines = density == .large ? 2 : 1
                     VStack(alignment: .leading, spacing: 2) {
-                        VaporMarkdownPreview(latest)
-                            .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
-                            .lineLimit(lines).privacySensitive()
-                        lineText(display, lines: lines)
+                        if display.showingPreview, case .turn = extra {
+                            SessionSummaryNote(note: extra, lines: lines)
+                            lineText(display, lines: lines)
+                        } else {
+                            lineText(display, lines: lines)
+                            SessionSummaryNote(note: extra, lines: lines)
+                        }
                     }
                 } else {
                     lineText(display, lines: density == .large ? 5 : 2)
@@ -805,7 +831,7 @@ struct SessionCell: View {
     private func progressText(_ label: String) -> some View {
         Text(verbatim: label)
             .font(VaporFont.regular(10.5))
-            .foregroundStyle(VaporTheme.inkMuted)
+            .foregroundStyle(mark == .working ? VaporTheme.rexBlue : VaporTheme.inkMuted)
             .lineLimit(1)
             .layoutPriority(1)
     }
@@ -834,7 +860,9 @@ struct SessionCell: View {
 
     @ViewBuilder
     private func lineText(_ display: SessionDisplay, lines: Int) -> some View {
-        if let line = display.status, !line.isEmpty {
+        let small = density == .compact || density == .list
+        let shownState = display.progress ?? (small ? nil : SessionMarkView.spokenState(mark))
+        if let line = display.status, !line.isEmpty, line != shownState {
             display.rowText(line, task: task)
                 .font(VaporFont.regular(11))
                 .foregroundStyle(mark == .needsYou ? VaporTheme.ink.opacity(0.88) : (mark == .failed ? VaporTheme.err.opacity(0.9) : VaporTheme.inkMuted))
@@ -845,6 +873,8 @@ struct SessionCell: View {
                 .id(display.showingPreview ? identity : nil)
                 .privacySensitive()
                 .frame(maxWidth: .infinity, alignment: .leading)
+        } else if small {
+            modelView
         }
     }
 
@@ -885,16 +915,18 @@ struct SessionCell: View {
     private func helpText(_ display: SessionDisplay) -> String {
         var lines = [display.title]
         if let progress = display.progress { lines.append(progress) }
-        if display.showingPreview, let latest = display.latestTurn { lines.append(latest) }
         if let line = display.status, !line.isEmpty { lines.append(line) }
+        if let extra = display.supplement { lines.append(extra.text) }
         if !task.project.isEmpty { lines.append(task.project) }
         if !SessionActions.canOpenInRex(task) { lines.append("Running in a terminal outside Rex") }
         return lines.joined(separator: "\n")
     }
 
     private func accessibilityText(_ display: SessionDisplay) -> String {
-        [display.title, task.project.isEmpty ? nil : "project \(task.project)", display.progress ?? SessionMarkView.spokenState(mark),
-         display.showingPreview ? display.latestTurn : nil, display.status, modelLabel, store.marks.isPinned(task) ? "pinned" : nil]
+        let state = display.progress ?? SessionMarkView.spokenState(mark)
+        return [display.title, task.project.isEmpty ? nil : "project \(task.project)", state,
+                display.status == state ? nil : display.status, display.supplement?.text, modelLabel,
+                store.marks.isPinned(task) ? "pinned" : nil]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
             .joined(separator: ", ")

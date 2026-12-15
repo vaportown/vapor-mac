@@ -17,6 +17,7 @@ final class MarkdownPreviewTests: XCTestCase {
         XCTAssertTrue(value.runs.first?.inlinePresentationIntent?.contains(.stronglyEmphasized) == true)
         let code = try XCTUnwrap(value.range(of: "swift test"))
         XCTAssertTrue(value[code].inlinePresentationIntent?.contains(.code) == true)
+        XCTAssertEqual(value[code].foregroundColor, VaporTheme.codeInk)
         XCTAssertTrue(value.runs.allSatisfy { $0.link == nil })
         XCTAssertTrue(raw.utf8.elementsEqual(input.source.text.utf8))
     }

@@ -1502,7 +1502,7 @@
     },
     "fuel.clear-shares": {
       "path": "Sources/VaporUI/MissionWorkspaceModel.swift",
-      "before": "fuelPool = nil\n        guard let host, let mission = current, let poolId",
+      "before": "if !whileReading { fuelPool = nil }\n        guard let host, let mission = current, let poolId",
       "after": "guard let host, let mission = current, let poolId",
       "expect": ["fuel.paired"]
     },
@@ -2399,7 +2399,7 @@
     "archive.page.action": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/session-grid/steps/6/action",
-      "value": "Choose Archived from Workspace. Repeat the action.",
+      "value": "Choose Archived in the footer. Repeat the action.",
       "expect": ["session.archive"],
       "expectBroken": []
     },
@@ -2407,7 +2407,7 @@
       "kind": "document",
       "path": "vlint.journeys.json",
       "pointer": "/journeys/session-grid/steps/6/expect",
-      "value": "The grid lists archived sessions, newest first, 48 at a time. Back to sessions returns to the live list. Command-Delete restores the selection.",
+      "value": "The grid lists archived sessions, newest first, 48 at a time. Sessions returns to the live list. Command-Delete restores the selection.",
       "expect": ["session.archive"]
     },
     "archive.menu.image": {
@@ -2451,6 +2451,20 @@
       "after": "model.archiveShown += 5",
       "expect": ["session.archive"],
       "expectBroken": ["session.archive"]
+    },
+    "archive.older.scope": {
+      "path": "Sources/VaporApp/MainWindow/OlderSessions.swift",
+      "before": "guard archived, current, state.hasCurrentHosts",
+      "after": "guard current, state.hasCurrentHosts",
+      "expect": ["session.archive"],
+      "expectBroken": ["session.archive"]
+    },
+    "archive.older.preview": {
+      "path": "README.md",
+      "before": "it has no **Unarchive** action",
+      "after": "it has an **Unarchive** action",
+      "kind": "document",
+      "expect": ["session.archive"]
     },
     "archive.control": {
       "path": "Sources/VaporApp/MainWindow/MainWindowModel.swift",

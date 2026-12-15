@@ -12,7 +12,16 @@ struct BrowserSection: View {
     @State private var copiedBrowserInstall = false
 
     var body: some View {
+        let visible = store.allowConnections && (store.isPopoverOpen || store.isMainWindowOpen)
         browserSection
+            .task(id: visible) {
+                guard visible else { return }
+                // Opening either surface already requests the initial status.
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                    if !store.isBusy { store.refreshBrowserStatus() }
+                }
+            }
     }
 
     // MARK: - Flat Vapor Browser Section
@@ -21,11 +30,8 @@ struct BrowserSection: View {
         VStack(alignment: .leading, spacing: 4) {
             switch store.browserStatus {
             case .notInstalled:
-                VaporSectionHeader("Vapor Browser") {
-                    VaporActionLabel(.refresh, at: .compactToolbar, target: "Vapor Browser status")
-                        .toolButton(iconSize: 13.5) { store.refreshBrowserStatus() }
-                }
-                .padding(.horizontal, VaporTheme.horizontalMargin)
+                VaporSectionHeader("Vapor Browser")
+                    .padding(.horizontal, VaporTheme.horizontalMargin)
 
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Agents can open pages here without using your personal browser.")
@@ -70,11 +76,6 @@ struct BrowserSection: View {
                     .buttonStyle(VaporActionButtonStyle(variant: store.showsSetup ? .secondary : .inverted, compact: true))
                     .disabled(store.isBusy)
                     .accessibilityIdentifier("vapor.browser.start")
-
-                    Button("Refresh") {
-                        store.refreshBrowserStatus()
-                    }
-                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 }
                 .padding(.horizontal, VaporTheme.horizontalMargin)
                 .padding(.vertical, 6)

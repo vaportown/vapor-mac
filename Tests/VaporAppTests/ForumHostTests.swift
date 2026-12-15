@@ -90,6 +90,119 @@ final class ForumHostTests: XCTestCase {
     }
 
     // spec[verify ui.empty.next-action]
+    @MainActor func testVisibleForumRecoversWithoutWritingOrFollowingAnotherMac() async throws {
+        let (store, session) = fixture()
+        defer { session.invalidateAndCancel() }
+        let origin = store.currentForumConnection
+        var visible = false
+        await store.watchForum(origin, visible: { visible }) { _ in XCTFail("Hidden Forum read"); throw CancellationError() }
+        XCTAssertTrue(ForumHostProtocol.requests.isEmpty)
+        visible = true
+        ForumHostProtocol.rejectRefresh = true
+        var waits: [Duration] = []
+        await store.watchForum(origin, visible: { visible }) { delay in
+            waits.append(delay)
+            switch waits.count {
+            case 1:
+                guard case .failed = store.forumReadState else { XCTFail(); throw CancellationError() }
+                ForumHostProtocol.rejectRefresh = false
+            case 2:
+                XCTAssertFalse(store.forumSnapshot.threads.isEmpty)
+                ForumHostProtocol.rejectRefresh = true
+            case 3:
+                XCTAssertTrue(store.forumUpdateFailed)
+                XCTAssertFalse(store.forumSnapshot.threads.isEmpty)
+                ForumHostProtocol.rejectRefresh = false
+                ForumHostProtocol.empty = true
+            case 4:
+                XCTAssertFalse(store.forumUpdateFailed)
+                XCTAssertTrue(store.forumSnapshot.threads.isEmpty)
+                visible = false
+            default: XCTFail("Reading a hidden window"); throw CancellationError()
+            }
+        }
+        XCTAssertEqual(waits, [.seconds(15), .seconds(5), .seconds(15), .seconds(5)])
+        visible = true
+        let another = host("B")
+        await store.watchForum(origin, visible: { visible }) { _ in store.state.hosts = [another] }
+        XCTAssertNil(store.forumConnection)
+        XCTAssertEqual(ForumHostProtocol.requests.map(\.httpMethod), Array(repeating: "GET", count: 5))
+    }
+
+    @MainActor func testRefusedForumAccessWaitsForAnExplicitRetry() async {
+        let (store, session) = fixture()
+        defer { session.invalidateAndCancel() }
+        ForumHostProtocol.denyNext = 403
+        for _ in 0..<2 {
+            await store.watchForum(store.currentForumConnection, visible: { true }) { _ in XCTFail(); throw CancellationError() }
+        }
+        XCTAssertEqual(ForumHostProtocol.requests.count, 1)
+        XCTAssertNil(store.automaticForumReadID)
+        await store.openForum()
+        XCTAssertNotNil(store.automaticForumReadID)
+        XCTAssertEqual(store.forumReadState, .ready)
+    }
+
+    // spec[verify ui.empty.next-action] spec[verify compose.send.observed-revision]
+    @MainActor func testFailedForumUpdateKeepsDraftAndBlocksWritesUntilTheMacReplies() async throws {
+        let (store, session) = fixture()
+        defer { session.invalidateAndCancel() }
+        await store.openForum()
+        let thread = try XCTUnwrap(store.forumSnapshot.threads.first)
+        let question = try XCTUnwrap(store.forumSnapshot.questions.first)
+        let draft = ForumDrafts.Destination(.reply, project: thread.project, id: thread.id)
+        store.forumDrafts[draft].text = "Draft"
+        store.selectedForumThreadId = thread.id
+        ForumHostProtocol.rejectRefresh = true
+        await store.openForum()
+        ForumHostProtocol.rejectRefresh = false
+        XCTAssertEqual(store.forumReadState, .ready)
+        XCTAssertTrue(store.forumSnapshot.containsThread(thread))
+        XCTAssertEqual(store.selectedForumThreadId, thread.id)
+        let sent = await store.postForumReply(thread: thread, bodyMd: "Stale")
+        let answered = await store.answerForumQuestion(question, answer: "Stale", keepDecision: false)
+        XCTAssertFalse(sent || answered)
+        XCTAssertEqual(ForumHostProtocol.requests.map(\.httpMethod), ["GET", "GET"])
+        await store.openForum()
+        XCTAssertEqual(store.forumDrafts[draft].text, "Draft")
+        let posted = await store.postForumReply(thread: thread, bodyMd: "Draft")
+        XCTAssertTrue(posted)
+    }
+
+    // spec[verify forum.human.starts-session] spec[verify ui.action.confirm-spend]
+    @MainActor func testOldPostMenuAndConfirmationCannotStartOnStaleDataOrAnotherMac() async throws {
+        let (store, session) = fixture()
+        defer { session.invalidateAndCancel() }
+        let post = ForumPost(id: "p", threadId: "t", project: "demo", authorLabel: "Agent", bodyMd: "Plan", createdAt: 1)
+        func presentPost() async -> VaporMenuItem {
+            await store.openForum()
+            store.state.projects = [ProjectInfo(name: post.project, path: "/fixture/demo", activeRexSession: false, hostId: nil)]
+            store.forumSnapshot.posts = [post]
+            store.selectedForumThreadId = post.threadId
+            return ForumPostSessionActions(post: post, store: store, menus: VaporOverlayCoordinator()).startMenuItem
+        }
+
+        let oldMenu = await presentPost()
+        oldMenu.action()
+        let oldStart = try XCTUnwrap(store.forumSessionConfirmation)
+        ForumHostProtocol.rejectRefresh = true
+        await store.openForum()
+        ForumHostProtocol.rejectRefresh = false
+        XCTAssertNil(store.forumSessionConfirmation)
+        oldMenu.action()
+        XCTAssertNil(store.forumSessionConfirmation)
+        XCTAssertEqual(store.forumSnapshot.posts, [post])
+        await store.confirmForumSession(oldStart)
+        store.state.hosts = [host("B")]
+        let newMenu = await presentPost()
+        oldMenu.action()
+        XCTAssertNil(store.forumSessionConfirmation)
+        newMenu.action()
+        XCTAssertEqual(store.forumSessionConfirmation?.target.host, "B")
+        XCTAssertEqual(ForumHostProtocol.requests.map(\.httpMethod), ["GET", "GET", "GET"])
+    }
+
+    // spec[verify ui.empty.next-action]
     @MainActor func testOnlyAConfirmedReadCanShowAnEmptyForum() async {
         let (store, session) = fixture()
         defer { session.invalidateAndCancel() }

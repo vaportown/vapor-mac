@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import Foundation
-import SwiftUI
 import VaporMacCore
 import VaporUI
 
@@ -82,83 +81,5 @@ struct LocalSystemReading: Decodable {
             .init(label: "Upload", value: network.map { bytes($0.transmitBytesPerSecond) + "/s" } ?? missing),
             .init(label: "Thermal state", value: thermal.isEmpty ? missing : thermal)
         ]
-    }
-}
-
-struct LocalSystemReadingsSection: View {
-    let visible: Bool
-    var refreshInterval: Duration = .seconds(5)
-    var load: @MainActor () async throws -> Data = {
-        try await CloudHostLinker.runInstalledCLI(arguments: ["host", "health", "--json"], input: Data(),
-                                                  endpoint: .defaultLocal, timeout: .seconds(3))
-    }
-    @State private var expanded = false
-    @State private var reading: LocalSystemReading?
-    @State private var failed = false
-    @State private var expired = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button {
-                expanded.toggle()
-                expired = false
-                reading = nil
-                failed = false
-            } label: {
-                HStack {
-                    Text("System readings").font(VaporFont.regular(14)).foregroundStyle(VaporTheme.ink)
-                    Spacer()
-                    VaporGlyphIcon(glyph: expanded ? .chevronDown : .chevronRight, size: 14)
-                        .foregroundStyle(VaporTheme.inkMuted).accessibilityHidden(true)
-                }
-                .frame(minHeight: 32).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-            .accessibilityIdentifier("vapor.settings.systemReadings")
-            if expanded && visible {
-                if let reading {
-                    VaporSlotRenderer(node: .keyValueCard(title: "This Mac", rows: reading.rows))
-                        .accessibilityElement(children: .contain)
-                        .accessibilityIdentifier("vapor.settings.systemReadings.values")
-                    Text("Measured \(reading.observedAt.formatted(date: .omitted, time: .standard))")
-                        .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
-                } else {
-                    Text(failed ? "System readings unavailable." : (expired ? "Waiting for a fresh reading…" : "Reading this Mac…"))
-                        .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("vapor.settings.systemReadings.status")
-                }
-            }
-        }
-        .task(id: reading?.observedAt) {
-            guard let captured = reading?.observedAt else { return }
-            let remaining = max(0, captured.addingTimeInterval(LocalSystemReading.freshness).timeIntervalSinceNow)
-            do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
-            guard reading?.observedAt == captured else { return }
-            reading = nil
-            expired = true
-        }
-        .task(id: expanded && visible) {
-            expired = false
-            reading = nil
-            failed = false
-            guard expanded && visible else { return }
-            while !Task.isCancelled {
-                do {
-                    let data = try await load()
-                    try Task.checkCancellation()
-                    reading = try LocalSystemReading.read(data, at: Date())
-                    expired = false
-                    failed = false
-                } catch {
-                    guard !Task.isCancelled else { return }
-                    reading = nil
-                    failed = true
-                }
-                do { try await Task.sleep(for: failed ? .seconds(30) : refreshInterval) }
-                catch { return }
-            }
-        }
     }
 }

@@ -12,10 +12,15 @@ public struct VaporMissionCell: View {
     let pinned: Bool
     let managerModel: String?
     let needsYou: Bool
+    let managerStatus: String?
+    let managerSummary: String?
+    let openSession: (() -> Void)?
     let open: () -> Void
 
     public init(_ mission: VaporMission, host: String?, density: GridDensity,
-                selected: Bool, pinned: Bool = false, managerModel: String? = nil, needsYou: Bool, open: @escaping () -> Void) {
+                selected: Bool, pinned: Bool = false, managerModel: String? = nil, needsYou: Bool,
+                managerStatus: String? = nil, managerSummary: String? = nil,
+                openSession: (() -> Void)? = nil, open: @escaping () -> Void) {
         self.mission = mission
         self.host = host
         self.density = density
@@ -23,6 +28,9 @@ public struct VaporMissionCell: View {
         self.selected = selected
         self.managerModel = managerModel
         self.needsYou = needsYou
+        self.managerStatus = managerStatus
+        self.managerSummary = managerSummary
+        self.openSession = openSession
         self.open = open
     }
 
@@ -37,16 +45,17 @@ public struct VaporMissionCell: View {
                     }
                     Spacer(minLength: 0)
                 }
-                Text([mission.brief.project, host, MissionWorkspaceModel.state(mission), needsYou ? "Needs you" : nil]
+                .padding(.trailing, openSession == nil ? 0 : 62)
+                Text([status, mission.brief.project, host]
                     .compactMap { $0 }.joined(separator: " · "))
                     .font(VaporFont.regular(11)).foregroundStyle(needsYou ? VaporTheme.warn : VaporTheme.inkMuted).lineLimit(1)
                 if density == .standard || density == .large {
                     if let managerModel {
                         Text(managerModel).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted).lineLimit(1)
                     }
-                    if let result = mission.lastResult, !result.isEmpty {
+                    if let result = managerSummary ?? mission.lastResult, !result.isEmpty {
                         // spec[impl markdown.rich.shared]
-                        VaporMarkdownPreview(result).font(VaporFont.regular(11)).lineLimit(density == .large ? 5 : 2)
+                        VaporMarkdownPreview(result).font(VaporFont.regular(11)).lineLimit(density == .large ? 5 : 2).privacySensitive()
                     }
                     Spacer(minLength: 0)
                     Text(MissionWorkspaceModel.fuelBalance(mission.balanceMicrofuel) + " · Daily " + MissionFuel.format(mission.brief.dailyMicrofuel))
@@ -64,5 +73,26 @@ public struct VaporMissionCell: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("vapor.grid.mission." + mission.host + "." + mission.id)
+        .overlay(alignment: .topTrailing) {
+            if let openSession {
+                Button(action: openSession) {
+                    Text("Session")
+                        .font(VaporFont.regular(11))
+                        .foregroundStyle(VaporTheme.accent)
+                        .frame(width: 60, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, 3)
+                .accessibilityLabel("Open session for " + mission.brief.title)
+                .accessibilityIdentifier("vapor.grid.mission.session." + mission.host + "." + mission.id)
+            }
+        }
+    }
+
+    private var status: String {
+        if needsYou { return mission.status == .paused ? "Paused · Needs you" : "Needs you" }
+        if mission.status == .active, mission.activeRunId != nil { return managerStatus ?? "Active" }
+        return MissionWorkspaceModel.state(mission)
     }
 }

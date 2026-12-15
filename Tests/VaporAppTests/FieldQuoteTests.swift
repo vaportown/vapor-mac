@@ -239,6 +239,8 @@ final class FieldQuoteTests: XCTestCase {
                 return Data(#"{"saved":true}"#.utf8)
             case .search:
                 let request = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+                XCTAssertEqual(request["host_id"] as? String, "desk")
+                XCTAssertEqual(request["project"] as? String, "books")
                 if let term = request["q"] as? String { searches.append((Data(term.utf8), request["before"] as? Int64)) }
                 if let origin = request["origin_session_id"] as? String {
                     scopedSession = origin
@@ -258,6 +260,7 @@ final class FieldQuoteTests: XCTestCase {
         }
     }
 
+    // spec[verify field.browse.per-host]
     func testNativeSelectionSavedSearchAndRemovalThroughFieldControls() async throws {
         let calls = Calls()
         let access = FieldQuoteAccess(host: "desk", supportsOriginSession: true) { try await calls.run($0, $1) }

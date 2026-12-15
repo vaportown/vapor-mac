@@ -151,62 +151,85 @@ final class SessionGridAppTests: XCTestCase {
         return SnapshotRenderer.makeStore(nowSecs: now, tasks: SnapshotRenderer.gridTasks(count: count, nowSecs: now))
     }
     // spec[verify ui.button.effect]
-    func testWorkspaceAndSessionMenusFitTheNarrowSidebar() throws {
+    func testSessionMenuFitsTheNarrowSidebar() throws {
         _ = NSApplication.shared
         VaporFonts.register()
         let s = store(), model = MainWindowModel(defaults: nil)
         let coordinator = VaporOverlayCoordinator()
-        let sidebar = MainSidebarView(store: s, model: model, overlayCoordinator: coordinator,
-                                      route: s.promptRoute, composerID: UUID(), needsSetup: false,
-                                      status: nil, showsComposer: false)
         let task = try XCTUnwrap(s.state.tasks.first)
-        let workspace = sidebar.workspaceItems()
-        let session = GridMenu.items(task: task, store: s, model: model, section: .sessions)
-        for (name, items) in [("workspace", workspace), ("session", session)] {
-            XCTAssertTrue(items.allSatisfy { $0.glyph != nil }, name)
-            let size = CGSize(width: 256, height: 300)
-            coordinator.open(id: name, anchorRect: CGRect(x: 6, y: 6, width: 28, height: 20),
-                             minWidth: name == "workspace" ? 228 : 180, items: items)
-            let overlay = VaporMenuOverlayHost(coordinator: coordinator)
-                .frame(width: size.width, height: size.height)
-                .background(VaporTheme.panelBg)
-                .environment(\.accessibilityEnabled, true)
-            let host = NSHostingView(rootView: overlay)
-            let frame = NSRect(origin: .zero, size: size)
-            let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            defer { window.close() }
-            window.contentView = host
-            host.frame = frame
-            host.layoutSubtreeIfNeeded()
-            XCTAssertFalse(window.isVisible)
-            let ids = items.compactMap(\.accessibilityId)
-            XCTAssertFalse(ids.isEmpty)
-            for id in ids {
-                let item = try SnapshotRenderer.element(in: host, id: id)
-                let rect = try XCTUnwrap(item.accessibilityFrame?(), id)
-                XCTAssertTrue(window.frame.contains(rect), id)
-                XCTAssertGreaterThanOrEqual(rect.height, 24, id)
-            }
-            if let folder = ProcessInfo.processInfo.environment["VAPOR_TEST_IMAGES"] {
-                let url = URL(fileURLWithPath: folder).appendingPathComponent(name + "-menu.png")
-                try SnapshotRenderer.writePNG(host, to: url, size: size)
-            }
+        let items = GridMenu.items(task: task, store: s, model: model, section: .sessions)
+        let name = "session"
+        XCTAssertTrue(items.allSatisfy { $0.glyph != nil }, name)
+        let size = CGSize(width: 256, height: 300)
+        coordinator.open(id: name, anchorRect: CGRect(x: 6, y: 6, width: 28, height: 20),
+                         minWidth: 180, items: items)
+        let overlay = VaporMenuOverlayHost(coordinator: coordinator)
+            .frame(width: size.width, height: size.height)
+            .background(VaporTheme.panelBg)
+            .environment(\.accessibilityEnabled, true)
+        let host = NSHostingView(rootView: overlay)
+        let frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        host.frame = frame
+        host.layoutSubtreeIfNeeded()
+        XCTAssertFalse(window.isVisible)
+        let ids = items.compactMap(\.accessibilityId)
+        XCTAssertFalse(ids.isEmpty)
+        for id in ids {
+            let item = try SnapshotRenderer.element(in: host, id: id)
+            let rect = try XCTUnwrap(item.accessibilityFrame?(), id)
+            XCTAssertTrue(window.frame.contains(rect), id)
+            XCTAssertGreaterThanOrEqual(rect.height, 24, id)
+        }
+        if let folder = ProcessInfo.processInfo.environment["VAPOR_TEST_IMAGES"] {
+            let url = URL(fileURLWithPath: folder).appendingPathComponent(name + "-menu.png")
+            try SnapshotRenderer.writePNG(host, to: url, size: size)
         }
     }
 
     // spec[verify ui.button.effect]
-    func testWorkspaceShowsEachDestinationOnceAndUsesTheRegisteredChords() throws {
-        let s = store(), model = MainWindowModel(defaults: nil)
-        for composing in [true, false] {
-            let sidebar = MainSidebarView(store: s, model: model, overlayCoordinator: VaporOverlayCoordinator(),
-                                          route: s.promptRoute, composerID: UUID(), needsSetup: false,
-                                          status: nil, showsComposer: composing)
-            let menu = sidebar.workspaceItems()
-            let ids = ["questions", "history", "archive", "settings"]
-            XCTAssertEqual(menu.map(\.id), composing ? ids : ["missions"] + ids)
-            XCTAssertTrue(menu.allSatisfy { $0.glyph != nil && $0.detail == nil })
-            XCTAssertEqual(menu.compactMap(\.shortcut), [VaporShortcut.forum, VaporShortcut.showArchived, VaporShortcut.settings])
+    func testWorkspaceFooterSelectsTheRequestedCollectionFromEveryPane() throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        for width: CGFloat in [296, 360, 815] {
+            let s = store(), model = MainWindowModel(defaults: nil)
+            let footer = WorkspaceFooter(store: s, model: model, status: nil)
+                .environment(\.accessibilityEnabled, true)
+            let rect = CGRect(x: 0, y: 0, width: width, height: 42)
+            let host = NSHostingView(rootView: footer)
+            host.sizingOptions = []
+            let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            window.contentView = host
+            host.frame = rect
+            func press(_ id: String) throws {
+                host.layoutSubtreeIfNeeded()
+                let button = try SnapshotRenderer.element(in: host, id: id)
+                XCTAssertTrue(window.frame.contains(try XCTUnwrap(button.accessibilityFrame?())), id)
+                XCTAssertTrue(button.accessibilityPerformPress?() == true, id)
+            }
+            model.filter = "Before"
+            try press("vapor.grid.archive")
+            XCTAssertEqual(model.workspaceTab, .archived)
+            XCTAssertTrue(model.filter.isEmpty)
+            try press("vapor.main.forum")
+            XCTAssertEqual(model.workspaceTab, .forum)
+            try press("vapor.main.sessions")
+            XCTAssertEqual(model.workspaceTab, .sessions)
+            XCTAssertFalse(model.showsArchive)
+            try press("vapor.grid.archive")
+            try press("vapor.main.settings")
+            XCTAssertEqual(model.pane, .settings)
+            try press("vapor.grid.archive")
+            XCTAssertEqual(model.pane, .sessions)
+            XCTAssertEqual(model.workspaceTab, .archived)
+            try press("vapor.grid.archive")
+            XCTAssertTrue(model.showsArchive)
+            XCTAssertFalse(window.isVisible)
         }
     }
 
@@ -254,7 +277,8 @@ final class SessionGridAppTests: XCTestCase {
             let valid = change == .activity
             XCTAssertEqual(s.marks.isPinned(original), valid, "\(change)")
             XCTAssertEqual(s.dispatchPrompt, valid ? original.prompt : "Keep writing", "\(change)")
-            XCTAssertEqual(model.pane, valid ? .newSession : .sessions, "\(change)")
+            XCTAssertEqual(model.pane, .sessions, "\(change)")
+            if valid { XCTAssertEqual(model.panelSelection, original.hostIdentity) }
         }
     }
 
@@ -723,20 +747,18 @@ final class SessionGridAppTests: XCTestCase {
         let first = try XCTUnwrap(model.drawn(s).first)
         let second = try XCTUnwrap(model.drawn(s).last)
         XCTAssertNotEqual(first.hostIdentity, second.hostIdentity)
-        for cover in [\MainWindowModel.showsMissions, \.showsSessionHistory] {
-            model.select(first.hostIdentity, store: s)
-            model[keyPath: cover] = true
-            model.navigate(store: s)
-            XCTAssertTrue(model[keyPath: cover], "Raising the window retains the workspace")
-            XCTAssertNil(model.selectedTask(s))
-            model.navigate(selecting: second.hostIdentity, store: s)
-            XCTAssertFalse(model[keyPath: cover])
-            XCTAssertEqual(model.panelTask(s)?.hostIdentity, second.hostIdentity)
-            XCTAssertEqual(model.selectedTask(s)?.hostIdentity, second.hostIdentity)
-            model[keyPath: cover] = true
-            model.focusFilter()
-            XCTAssertFalse(model[keyPath: cover])
-        }
+        model.select(first.hostIdentity, store: s)
+        model.showsMissions = true
+        model.navigate(store: s)
+        XCTAssertTrue(model.showsMissions, "Raising the window retains the workspace")
+        XCTAssertNil(model.selectedTask(s))
+        model.navigate(selecting: second.hostIdentity, store: s)
+        XCTAssertFalse(model.showsMissions)
+        XCTAssertEqual(model.panelTask(s)?.hostIdentity, second.hostIdentity)
+        XCTAssertEqual(model.selectedTask(s)?.hostIdentity, second.hostIdentity)
+        model.showsMissions = true
+        model.focusFilter()
+        XCTAssertFalse(model.showsMissions)
     }
 
     func testLeavingAMissionWithInputRequiresAChoiceOnTheSameMac() throws {
@@ -922,16 +944,14 @@ final class SessionGridAppTests: XCTestCase {
         s.pendingDispatches = ledger
         let pending = try XCTUnwrap(s.visiblePendingDispatches.first)
         let model = MainWindowModel(defaults: nil)
-        model.missionSeed = try XCTUnwrap(model.drawn(s).first)
         model.showsMissions = true
         model.navigate(selecting: pending.id, store: s)
-        XCTAssertNil(model.missionSeed)
         XCTAssertFalse(model.showsMissions)
         XCTAssertEqual(model.panelPending(s)?.id, pending.id)
         XCTAssertNil(model.selectedTask(s))
-        model.showsSessionHistory = true
+        model.showsMissions = true
         model.navigate(pane: .settings, store: s)
-        XCTAssertFalse(model.showsSessionHistory)
+        XCTAssertFalse(model.showsMissions)
         XCTAssertEqual(model.pane, .settings)
     }
 

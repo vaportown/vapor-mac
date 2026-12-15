@@ -13,10 +13,11 @@ final class SessionActivityProjectionTests: XCTestCase {
 
     private func row(_ id: String, host: String? = nil, state: TaskState = .working,
                      created: UInt64 = 100, updated: UInt64 = 200, headline: String = "Working",
-                     wrapper: String? = nil, attention: TaskAttention? = nil, block: String? = nil) -> TaskRecord {
+                     wrapper: String? = nil, attention: TaskAttention? = nil, block: String? = nil,
+                     origin: TaskOrigin? = nil, project: String = "vapor") -> TaskRecord {
         TaskRecord(id: id, prompt: "Build the project", title: "", provider: .codex, cwd: "/w",
-                   project: "vapor", rexSession: "", rexBlock: block, sessionId: wrapper, state: state, headline: headline,
-                   createdAtSecs: created, updatedAtSecs: updated, hostId: host, attention: attention)
+                   project: project, rexSession: "", rexBlock: block, sessionId: wrapper, state: state, headline: headline,
+                   createdAtSecs: created, updatedAtSecs: updated, hostId: host, attention: attention, origin: origin)
     }
 
     /// Force the next layout through the shipped presenter and a new grid sort.
@@ -59,6 +60,67 @@ final class SessionActivityProjectionTests: XCTestCase {
         XCTAssertEqual(changes, 3)
         XCTAssertFalse(store.summaries.accessScope.allows("cafe\u{301}"))
         XCTAssertNil(store.summaries.refresh)
+    }
+
+    // spec[verify session.grid.scale] spec[verify session.grid.stable-order]
+    func testActivityWithPinnedAndRecentCellsInvalidatesOnlyTheChangedRow() {
+        let pinned = row("pin", created: 120, project: "mac")
+        let open = row("open", project: "core")
+        let recent = (0..<98).map { row("recent-\($0)", state: .exited, updated: 190 - UInt64($0)) }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [pinned, open] + recent)
+        let model = MainWindowModel(defaults: nil)
+        model.togglePin(pinned, store: store)
+        let rows = model.gridDocument(store)
+        XCTAssertEqual(rows.layout.pinned, [pinned])
+        XCTAssertEqual(rows.layout.recent, recent)
+        nonisolated(unsafe) var document = 0, changed = 0, unrelated = 0
+        withObservationTracking { _ = model.selectionOrder(store) } onChange: { document += 1 }
+        withObservationTracking { _ = rows[open.hostIdentity] } onChange: { changed += 1 }
+        withObservationTracking {
+            _ = rows[pinned.hostIdentity]
+            _ = rows[recent[0].hostIdentity]
+        } onChange: { unrelated += 1 }
+        let question = TaskAttention(kind: .question, message: "Which build?", sinceSecs: 501)
+        let next = row(open.id, state: .waiting, updated: 501, attention: question, project: open.project)
+        _ = PoolReducer.reduce(state: &store.state, event: .taskUpdated(next), nowSecs: now)
+        XCTAssertEqual(document, 0)
+        XCTAssertEqual(changed, 1)
+        XCTAssertEqual(unrelated, 0)
+        XCTAssertTrue(rows === model.gridDocument(store))
+        XCTAssertEqual(rows[open.hostIdentity], next)
+        let moved = row(recent[3].id, state: .exited, updated: 500)
+        _ = PoolReducer.reduce(state: &store.state, event: .taskUpdated(moved), nowSecs: now)
+        XCTAssertEqual(document, 1)
+        XCTAssertEqual(model.gridDocument(store).layout.recent.first, moved)
+        XCTAssertEqual(model.layout(store), fresh(model, store))
+    }
+
+    // spec[verify mission.grid.section]
+    func testChangedMissionClaimsInvalidateTheGridEvenWhenEverySessionIsOpen() {
+        let first = row("first")
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [first, row("other")])
+        let model = MainWindowModel(defaults: nil)
+        func updates(_ next: TaskRecord, expected: Int, file: StaticString = #filePath, line: UInt = #line) {
+            nonisolated(unsafe) var document = 0
+            withObservationTracking { _ = model.selectionOrder(store) } onChange: { document += 1 }
+            store.state.tasks[0] = next
+            XCTAssertEqual(document, expected, file: file, line: line)
+        }
+        var bound = first
+        bound.facets["vapor.mission"] = .object(["mission_id": .string("café"), "run_id": .string(first.id)])
+        updates(bound, expected: 1)
+        bound.facets["unrelated"] = .int(7)
+        updates(bound, expected: 0)
+        bound.facets["vapor.mission"] = .object(["mission_id": .string("cafe\u{301}"), "run_id": .string(first.id)])
+        updates(bound, expected: 1)
+        bound.facets["vapor.mission"] = .object(["mission_id": .string("cafe\u{301}"), "run_id": .string("other")])
+        updates(bound, expected: 1)
+        bound.facets["vapor.mission"] = .null
+        updates(bound, expected: 1)
+        updates(first, expected: 1)
+        updates(row(first.id, origin: .terminal), expected: 1)
+        updates(row(first.id, origin: .terminal, project: "café"), expected: 1)
+        updates(row(first.id, origin: .terminal, project: "cafe\u{301}"), expected: 1)
     }
 
     // spec[verify session.grid.activity] spec[verify session.grid.stable-order]

@@ -768,7 +768,7 @@ extension RexSetupTests {
 
     // spec[verify ui.button.group-label]
     @MainActor
-    func testSidebarFooterKeepsAllThreeActionsOnOneLine() throws {
+    func testSidebarFooterKeepsTheTabsLoginsAndSettingsOnOneLine() throws {
         let minimum = MainWindowMetrics.sidebarWidth
         for (width, sidebar, count) in [(620, minimum, 1), (960, minimum, 100), (960, minimum + 32, 42), (1440, 500, 7)] {
             let store = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, tasks: [])
@@ -785,17 +785,23 @@ extension RexSetupTests {
             let root = try XCTUnwrap(window.contentView)
             func frame(_ id: String) throws -> NSRect {
                 let rect = try XCTUnwrap(element(root, id)?.accessibilityFrame?(), id)
-                XCTAssertEqual(rect.height, 28, accuracy: 0.5, id)
+                XCTAssertGreaterThanOrEqual(rect.height, 18, id)
                 return rect
             }
-            let login = try frame("vapor.main.status")
-            let action = try frame("vapor.main.questions")
-            let menu = try frame("vapor.main.workspace")
-            XCTAssertTrue(containsText(root, "Logins"))
-            XCTAssertTrue(containsText(root, "2 of 3 ready"))
-            XCTAssertLessThan(login.maxX, action.minX)
-            XCTAssertLessThan(action.maxX, menu.minX)
-            XCTAssertLessThanOrEqual(menu.maxX - window.frame.minX, sidebar)
+            let controls = try ["vapor.main.sessions", "vapor.grid.archive", "vapor.main.forum",
+                                "vapor.main.status", "vapor.main.settings"].map(frame)
+            for (left, right) in zip(controls, controls.dropFirst()) {
+                XCTAssertLessThanOrEqual(left.maxX, right.minX)
+                XCTAssertEqual(left.midY, right.midY, accuracy: 1)
+            }
+            XCTAssertGreaterThanOrEqual(controls[0].minX, window.frame.minX)
+            XCTAssertLessThanOrEqual(controls[4].maxX - window.frame.minX, sidebar)
+            let login = try XCTUnwrap(element(root, "vapor.main.status"))
+            XCTAssertTrue(containsText(try XCTUnwrap(login as? NSObject), "2 of 3 ready"))
+            if sidebar >= 452 {
+                XCTAssertTrue(containsText(root, "Logins"))
+                XCTAssertTrue(containsText(root, "2 of 3 ready"))
+            }
         }
     }
 
@@ -812,7 +818,6 @@ extension RexSetupTests {
         let root = try XCTUnwrap(window.contentView)
         let status = try XCTUnwrap(element(root, "vapor.main.status"))
         XCTAssertEqual(status.accessibilityLabel?(), "Provider logins and usage")
-        XCTAssertTrue(containsText(root, "Logins"))
         XCTAssertTrue(containsText(try XCTUnwrap(status as? NSObject), "2 of 3 ready"))
         for section in MainSettingsSection.allCases {
             let control = try XCTUnwrap(element(root, "vapor.main.settings.\(section.rawValue)"))

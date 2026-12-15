@@ -4,21 +4,6 @@
 import SwiftUI
 import VaporMacCore
 
-#if os(macOS)
-/// The Mac can offer local diagnostics for a Mission it owns.
-public struct VaporMissionHealth: Sendable {
-    let content: @MainActor @Sendable (VaporMission) -> AnyView?
-
-    public init(_ content: @escaping @MainActor @Sendable (VaporMission) -> AnyView?) {
-        self.content = content
-    }
-}
-
-public extension EnvironmentValues {
-    @Entry var vaporMissionHealth: VaporMissionHealth? = nil
-}
-#endif
-
 public struct VaporMissionWorkspace: View {
     private let client: VaporClient
     private let hosts: [HostSummary]
@@ -37,6 +22,15 @@ public struct VaporMissionWorkspace: View {
     @State private var target: String?
     @State private var interrupted = MissionWorkspaceModel.Interruption()
     private var waitingView: AnyView?
+    private var startsBrief = false
+
+    /// A Mac grid already shows the Missions. Its create action goes straight
+    /// to an unsent brief after the host checks for a pending command.
+    package func startingBrief(_ start: Bool) -> Self {
+        var result = self
+        result.startsBrief = start && initialMission == nil && seed == nil
+        return result
+    }
 
     /// Keep the interrupted editor mounted while its host is being confirmed.
     package func waiting(_ view: AnyView?) -> Self {
@@ -100,7 +94,7 @@ public struct VaporMissionWorkspace: View {
             } else {
                 MissionPageView(client: client, host: target, projects: projects.filter {
                     SessionIdentity.same($0.hostId, target) || (!client.mode.isCloudRelay && $0.hostId == nil)
-                }, allowFieldReads: allowFieldReads, seed: seed, prompt: prompt, promptReview: promptReview, initialMission: initialMission,
+                }, allowFieldReads: allowFieldReads, seed: seed, prompt: prompt, promptReview: promptReview, initialMission: initialMission, startsBrief: startsBrief,
                    answerReview: answerReview, answerAuthorized: answerAuthorized, changed: changed, openSession: openSession, hostName: selected?.name, close: close, interrupted: interrupted)
                 .id(ForumConnection(mode: client.mode, hostId: target))
             }
@@ -118,7 +112,7 @@ public struct VaporMissionWorkspace: View {
 
     private var exitTitle: String {
         if answerReview != nil { return "Back" }
-        return initialMission == nil ? "Back to sessions" : "Close"
+        return initialMission == nil && !startsBrief ? "Back to sessions" : "Close"
     }
 }
 
@@ -130,6 +124,7 @@ struct MissionPageView: View {
     var prompt: CurrentPromptDraft?
     var promptReview: Binding<MissionPromptReview?>?
     var initialMission: String?
+    var startsBrief = false
     var answerAuthorized: (@MainActor () -> Bool)?
     @FocusState private var focusedField: String?
     @State private var requestedAnswerFocus = false
@@ -143,11 +138,10 @@ struct MissionPageView: View {
     @State private var departure: MissionWorkspaceModel.Departure?
     @Environment(\.scenePhase) private var scenePhase
     #if os(macOS)
-    @Environment(\.vaporMissionHealth) private var health
     @Environment(\.vaporQuoteRecovery) private var quoteRecovery
     #endif
 
-    init(client: VaporClient, host: String?, projects: [ProjectInfo], allowFieldReads: Bool = true, seed: TaskRecord?, prompt: CurrentPromptDraft? = nil, promptReview: Binding<MissionPromptReview?>? = nil, initialMission: String? = nil,
+    init(client: VaporClient, host: String?, projects: [ProjectInfo], allowFieldReads: Bool = true, seed: TaskRecord?, prompt: CurrentPromptDraft? = nil, promptReview: Binding<MissionPromptReview?>? = nil, initialMission: String? = nil, startsBrief: Bool = false,
                 answerReview: MissionAnswerReview? = nil, answerAuthorized: (@MainActor () -> Bool)? = nil,
                 changed: @escaping @MainActor () -> Void = {}, openSession: @escaping (TaskRecord) -> Void,
          hostName: String? = nil, close: (() -> Void)? = nil, interrupted: MissionWorkspaceModel.Interruption = .init()) {
@@ -163,6 +157,7 @@ struct MissionPageView: View {
         self.prompt = prompt
         self.promptReview = promptReview
         self.initialMission = initialMission
+        self.startsBrief = startsBrief
         self.openSession = openSession
     }
 
@@ -208,6 +203,10 @@ struct MissionPageView: View {
                         try await model.openFromGrid(initialMission)
                         return
                     }
+                    if startsBrief {
+                        try await model.startBrief(prompt: prompt, projects: projects)
+                        return
+                    }
                     try await model.list()
                     if model.pending == nil, let seed {
                         if SessionIdentity.same(seed.hostId, model.host) || (localSeed && seed.hostId == nil) {
@@ -239,7 +238,7 @@ struct MissionPageView: View {
         #if !os(iOS)
         // The iPhone owns its back button and host label outside the workspace.
         bar.host = hostName
-        bar.backTitle = initialMission == nil ? "Back to sessions" : "Close"
+        bar.backTitle = initialMission == nil && !startsBrief ? "Back to sessions" : "Close"
         bar.back = close
         if model.answerReview != nil {
             bar.backTitle = "Back"
@@ -248,20 +247,17 @@ struct MissionPageView: View {
         #else
         if model.answerReview != nil { return nil }
         #endif
-        if model.screen == .detail, let record = model.current {
-            if initialMission == nil {
-                bar.backTitle = "All Missions"
-                bar.back = { departure = model.requestDeparture(.list) }
-                bar.backDisabled = model.busy
-            }
-            bar.refresh = {
-                guard model.canRefresh else { return }
-                model.work { try await model.open(record.id) }
-            }
-        } else if model.screen == .list && model.loaded {
-            bar.refresh = { model.work { try await model.list(after: model.listCursor) } }
+        if model.screen == .detail && initialMission == nil && !startsBrief {
+            bar.backTitle = "All Missions"
+            bar.back = { departure = model.requestDeparture(.list) }
+            bar.backDisabled = model.busy
         }
-        bar.refreshDisabled = !model.canRefresh
+        #if os(iOS)
+        if model.screen == .list && model.loaded {
+            bar.refresh = { model.work { try await model.list(after: model.listCursor) } }
+            bar.refreshDisabled = !model.canRefresh
+        }
+        #endif
         return bar.back == nil && bar.host == nil && bar.refresh == nil ? nil : bar
     }
 
@@ -271,8 +267,8 @@ struct MissionPageView: View {
                 if let alert = model.alert {
                     Text(verbatim: alert).foregroundStyle(VaporTheme.warn).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
-                    if model.answerReview != nil, model.screen == .detail, model.canRefresh, let initialMission {
-                        action("Reload Mission") { model.work { try await model.openFromGrid(initialMission) } }
+                    if model.screen == .detail, model.canRefresh, let current = model.current {
+                        action("Retry") { model.work { try await model.openFromGrid(current.id) } }
                     }
                 }
                 if let pending = model.pending, !model.busy, model.answerReview != nil {
@@ -307,6 +303,10 @@ struct MissionPageView: View {
                                 if !model.busy {
                                     action("Reload Mission") { model.work { try await model.openFromGrid(initialMission) } }
                                 }
+                            } else if startsBrief {
+                                if !model.busy && model.pending == nil {
+                                    action("Retry") { model.work { try await model.startBrief(prompt: prompt, projects: projects) } }
+                                }
                             } else { list }
                         case .detail: if let m = model.current { detail(m) }
                         case .editor: editor
@@ -330,8 +330,8 @@ struct MissionPageView: View {
         .task(id: scenePhase) {
             guard !frozen, scenePhase == .active else { return }
             while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(30)) } catch { return }
                 if !menus.isMenuOpen { await model.refreshWhileReading() }
+                do { try await Task.sleep(for: .seconds(10)) } catch { return }
             }
         }
     }
@@ -427,9 +427,6 @@ struct MissionPageView: View {
                 budget(m)
             }
         }
-        #if os(macOS)
-        health?.content(m)
-        #endif
         if let last = m.lastResult, !last.isEmpty {
             sectionTitle("Last result")
             VaporMarkdown(last)
@@ -590,7 +587,11 @@ struct MissionPageView: View {
         if let pool = m.fundingPool {
             VaporActionRow {
                 Text(verbatim: "Shared budget  " + pool)
-                action(model.fuelPool == nil ? "View shares" : "Refresh shares") { model.work { try await model.readFuelShares() } }
+                if model.fuelPool == nil {
+                    action("View shares") { model.work { try await model.readFuelShares() } }
+                } else {
+                    action("Hide shares") { model.fuelPool = nil }
+                }
             }
             if let ledger = model.fuelPool {
                 Text(MissionFuel.format(ledger.dailyMicrofuel) + " fuel per day across " + String(ledger.weights.count) + " Missions")
@@ -617,6 +618,11 @@ struct MissionPageView: View {
 
     @ViewBuilder private var editor: some View {
         Text(model.current == nil ? "New Mission" : "Edit Mission").font(VaporFont.bold(18))
+        if startsBrief, model.current == nil {
+            Text("A Mission keeps a goal across sessions. Choose when to run it and how much fuel it can use.")
+                .font(VaporFont.reading(13)).foregroundStyle(VaporTheme.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
         if model.current?.brief.wake.waitsForReply == true {
             Text("Saving this brief withdraws the pending request. Choose a new trigger before you save.")
                 .foregroundStyle(VaporTheme.warn)
@@ -657,6 +663,11 @@ struct MissionPageView: View {
         choose("Trigger", value: model.draft.wake.rawValue, items: MissionWakeKind.allCases.map { item in
             VaporMenuItem(id: item.rawValue, title: item.rawValue.capitalized, isSelected: model.draft.wake == item) { model.draft.wake = item }
         })
+        if startsBrief, model.current == nil, model.draft.wake == .manual {
+            Text("Manual saves the brief. Choose Wake on the Mission to start a pass.")
+                .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
         if model.draft.wake == .at || model.draft.wake == .interval {
             field("Next time (ISO 8601)", $model.draft.date)
             action("Use current time") { model.draft.date = Date().ISO8601Format() }
@@ -669,7 +680,10 @@ struct MissionPageView: View {
                 do { model.issue(.init(model.current == nil ? .create : .edit, brief: try model.draft.brief())) }
                 catch { model.alert = error.localizedDescription }
             }
-            action("Cancel") { departure = model.requestDeparture(.cancel) }
+            action("Cancel") {
+                if startsBrief, model.current == nil, let close { close() }
+                else { departure = model.requestDeparture(.cancel) }
+            }
         }.disabled(model.pending != nil)
         VaporHairline()
         routes(project: model.draft.project, cwd: model.draft.cwd, work: model.draft.workClass)

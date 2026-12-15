@@ -429,16 +429,27 @@ final class MissionWorkspaceModel {
         }
     }
 
-    func readFuelShares() async throws {
-        fuelPool = nil
+    func readFuelShares(whileReading: Bool = false) async throws {
+        if !whileReading { fuelPool = nil }
         guard let host, let mission = current, let poolId = mission.fundingPool else { return }
-        let pool = try await client.missionFuelPool(host: host, id: poolId)
-        try Task.checkCancellation()
-        guard SessionIdentity.same(self.host, host), current?.id == mission.id, current?.fundingPool == poolId else { return }
-        guard pool.weights[mission.id] != nil else {
-            throw VaporClientError.httpError(statusCode: 409, message: "This Mission’s share changed on its host. Reload the Mission to see its current allocation.")
+        let ticket = interaction
+        func acceptsUpdate() -> Bool {
+            !Task.isCancelled && SessionIdentity.same(self.host, host) && current == mission
+                && ticket == interaction && (!whileReading || (reading && fuelPool != nil))
         }
-        fuelPool = pool
+        do {
+            let pool = try await client.missionFuelPool(host: host, id: poolId)
+            try Task.checkCancellation()
+            guard acceptsUpdate() else { return }
+            guard pool.weights[mission.id] != nil else {
+                throw VaporClientError.httpError(statusCode: 409, message: "This Mission’s share changed on its host. Check the allocation before using this budget.")
+            }
+            if fuelPool != pool { fuelPool = pool }
+        } catch {
+            guard acceptsUpdate() else { return }
+            fuelPool = nil
+            throw error
+        }
     }
 
     static func fuelBalance(_ microfuel: Int64) -> String {
@@ -458,7 +469,12 @@ final class MissionWorkspaceModel {
     func refreshWhileReading() async {
         guard reading, let record = current else { return }
         let ticket = interaction
-        do { try await refreshLive(record.id, whileReading: true) }
+        do {
+            try await refreshLive(record.id, whileReading: true)
+            if reading, interaction == ticket, current == record, fuelPool != nil {
+                try await readFuelShares(whileReading: true)
+            }
+        }
         catch {
             guard !Task.isCancelled, reading, interaction == ticket, current == record else { return }
             if answerReview != nil && !VaporClientError.canRetryDraftRead(error) { question = nil }
@@ -487,7 +503,7 @@ final class MissionWorkspaceModel {
             }
             catch where Task.isCancelled {}
             catch VaporClientError.httpError(404, _) {
-                self.alert = self.screen == .list ? "Missions need Vapor 0.7.0 or later on the selected host. Check its version and reconnect." : "This record is unavailable on the selected host. Refresh to check again."
+                self.alert = self.screen == .list ? "Missions need Vapor 0.7.0 or later on the selected host. Check its version and reconnect." : "This record is unavailable on the selected host."
             }
             catch { self.alert = error.localizedDescription }
         }
@@ -518,7 +534,7 @@ final class MissionWorkspaceModel {
         try Task.checkCancellation()
         guard SessionIdentity.same(self.host, host) else { return }
         if let answerReview, !answerReview.matches(mission, mode: client.mode) {
-            alert = "The Mission has changed. Reopen it from Missions to review its questions."
+            alert = "The Mission has changed. Reopen it to review its questions."
             return
         }
         try await showDetail(mission)
@@ -656,6 +672,23 @@ final class MissionWorkspaceModel {
         guard SessionIdentity.same(host, review.host), review == MissionPromptReview(prompt, projects: projects),
               let brief = briefFromPrompt(prompt, projects: projects) else { return }
         beginBrief(brief)
+    }
+
+    // spec[impl list.create-target] spec[impl writing.send.draft-only]
+    func startBrief(prompt: CurrentPromptDraft?, projects: [ProjectInfo]) async throws {
+        guard screen == .list, pending == nil else { return }
+        let revision = prompt?.revision
+        let document = prompt?.editorState.documentID
+        try await list()
+        guard pending == nil else { return }
+        // An attachment, a different host, or typing during the read cannot
+        // change which prompt the person chose. Leave the original intact.
+        if let prompt, prompt.revision == revision, prompt.editorState.documentID == document,
+           let brief = briefFromPrompt(prompt, projects: projects) {
+            edit(nil, draft: brief)
+        } else {
+            edit(nil, draft: MissionDraft(project: projects.count == 1 ? projects.first : nil))
+        }
     }
 
     func beginBrief(_ brief: MissionDraft) {

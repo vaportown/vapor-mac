@@ -47,6 +47,13 @@ public enum VaporFont {
         VaporAppearanceModel.shared.typography.reading.font(size: size, relativeTo: .body, inheriting: hostRegular(size))
     }
 
+    // OpenMono ships in regular and bold. Use the system's light mono face
+    // for prose unless the person chose a reading face.
+    static func prose(_ size: CGFloat) -> Font {
+        let host = Font.system(size: size, weight: .light, design: .monospaced)
+        return VaporAppearanceModel.shared.typography.reading.font(size: size, relativeTo: .body, inheriting: host)
+    }
+
     public static func code(_ size: CGFloat, inheriting host: Font) -> Font {
         VaporAppearanceModel.shared.typography.code.font(size: size, relativeTo: .body, inheriting: host)
     }
@@ -260,6 +267,7 @@ public enum VaporTheme {
     public static var ink: Color { current.ink }
     /// Opaque secondary text, paired with the authored palette surfaces.
     static var secondaryInk: Color { current.secondaryInk }
+    static var codeInk: Color { current.codeInk }
     /// Use for supporting labels, hints, placeholders, and actionable icons.
     public static var inkMuted: Color { secondaryInk }
     /// Compatibility spelling for supporting content. Prefer inkMuted for new labels.

@@ -87,7 +87,8 @@ extension PoolStore {
     }
 
     private func forumSessionTarget(postID: String, projects: [ProjectInfo]) -> ForumSessionTarget? {
-        guard allowConnections, isConnected, !state.subscriptionRequired, forumConnection == currentForumConnection,
+        guard allowConnections, isConnected, !state.subscriptionRequired, !forumUpdateFailed,
+              forumConnection == currentForumConnection,
               ForumPostReference.accepts(postID) else { return nil }
         guard let post = uniqueForumPost(postID), SessionIdentity.same(post.threadId, selectedForumThreadId) else { return nil }
         let local = connectionMode.isLocalLoopback
@@ -153,7 +154,7 @@ extension PoolStore {
             guard !Task.isCancelled, forumSessionConfirmation == confirmation else { return }
             cancelForumSession(confirmation)
             if handleForumDenial(error) { return }
-            showNotice(VaporNotice(tone: .warning, message: "This host could not open the Forum post. Refresh Forum and check that Vapor is up to date on the host."))
+            showNotice(VaporNotice(tone: .warning, message: "This host could not open the Forum post. Check that Vapor is up to date on the host."))
             return
         }
         // Consume the gesture before POST. An unanswered start must never resend itself.
@@ -179,7 +180,7 @@ extension PoolStore {
             if handleForumDenial(error) { return }
             switch error {
             case VaporClientError.httpError(let status, _) where (400..<500).contains(status) && status != 408:
-                showNotice(VaporNotice(tone: .warning, message: "The host refused the start. Refresh Forum and check the project before trying again."))
+                showNotice(VaporNotice(tone: .warning, message: "The host refused the start. Check the project before trying again."))
             default:
                 refreshTasksAndProjects()
                 showNotice(VaporNotice(tone: .warning, message: "The host has not confirmed the start. Check Sessions before starting another."))

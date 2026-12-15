@@ -211,6 +211,43 @@ private final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
 @MainActor
 final class MissionRecoveryTests: XCTestCase {
     // spec[verify list.create-target]
+    func testNewMissionOpensAnUnsentEditorWithoutChangingThePrompt() async throws {
+        let host = MissionTestProtocol.host
+        host.reset()
+        defer { host.reset() }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MissionTestProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let client = VaporClient(mode: .local(.defaultLocal), session: session)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let journal = MissionCommandJournal(root: root)
+        let prompt = CurrentPromptDraft()
+        let project = ProjectInfo(name: "Letters", path: "/work/b", activeRexSession: false, hostId: "studio")
+        prompt.edit(text: "Review the invitation")
+        prompt.setDestination(host: "studio", project: project.name)
+        let revision = prompt.revision
+        let model = MissionWorkspaceModel(client: client, host: "studio", journal: journal)
+        try await model.startBrief(prompt: prompt, projects: [project])
+        XCTAssertEqual(model.screen, .editor)
+        XCTAssertNil(model.current)
+        XCTAssertEqual(model.draft.instructions, prompt.body.text)
+        XCTAssertEqual(model.draft.project, project.name)
+        XCTAssertEqual(prompt.revision, revision)
+        model.draft.instructions = "Private change"
+        try await model.startBrief(prompt: nil, projects: [])
+        XCTAssertEqual(model.draft.instructions, "Private change")
+        XCTAssertEqual(prompt.body.text, "Review the invitation")
+        prompt.setDestination(host: "office", project: project.name)
+        let other = MissionWorkspaceModel(client: client, host: "studio", journal: journal)
+        try await other.startBrief(prompt: prompt, projects: [project])
+        XCTAssertEqual(other.screen, .editor)
+        XCTAssertTrue(other.draft.instructions.isEmpty)
+        XCTAssertTrue(host.evidence().0.isEmpty)
+    }
+
+    // spec[verify list.create-target]
     func testPromptStartsAnUnsentBriefOnTheSelectedHostAndProject() throws {
         let client = VaporClient(mode: .cloudRelay(baseURL: URL(string: "https://relay.example")!, token: "preview"), session: .shared)
         let model = MissionWorkspaceModel(client: client, host: "studio")
@@ -321,33 +358,57 @@ final class MissionRecoveryTests: XCTestCase {
 
     #if DEBUG
     // spec[verify list.create-target]
-    func testNewMissionActionsOpenTheEditorAtCompactAndWideWidths() throws {
+    func testNewMissionActionsOpenTheEditorAtCompactAndWideWidths() async throws {
         _ = NSApplication.shared
         VaporFonts.register()
-        let prompt = CurrentPromptDraft()
-        prompt.edit(text: "Check the installation guide.")
+        let fixture = MissionTestProtocol.host
+        fixture.reset()
+        defer { fixture.reset() }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MissionTestProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let client = VaporClient(mode: .local(.defaultLocal), session: session)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let journal = MissionCommandJournal(root: root)
         let walk = ProcessInfo.processInfo.environment["VLINT_WALK_DIR"].map { URL(fileURLWithPath: $0) }
         let scratch = temporarySnapshotURL()
         for (width, copy) in [(320, true), (780, false)] {
-            let file = walk?.appendingPathComponent(copy ? "prompt-brief.png" : "blank-brief.png") ?? scratch
-            let model = MissionWorkspaceModel(client: VaporClient(mode: .local(.defaultLocal)), host: "studio")
-            model.loaded = true
+            let text = copy ? "Check the installation guide." : ""
+            let store = SnapshotRenderer.makeStore(nowSecs: 1_765_000_600, tasks: [], dispatchPrompt: text)
+            let window = MainWindowModel(defaults: nil)
+            if !copy { window.request(.write(.expanded), store: store) }
+            let sidebar = MainSidebarView(store: store, model: window, overlayCoordinator: VaporOverlayCoordinator(),
+                                          isCompact: copy, route: store.promptRoute, composerID: UUID(),
+                                          needsSetup: false, status: nil, showsComposer: true)
+                .foregroundStyle(VaporTheme.ink).background(VaporTheme.panelBg)
+                .preferredColorScheme(.dark).environment(\.accessibilityEnabled, true)
+            let size = CGSize(width: width, height: 540)
+            try SnapshotRenderer.renderPNG(view: sidebar, to: scratch, size: size) { host in
+                let create = try SnapshotRenderer.element(in: host, id: "vapor.main.newMission", enabled: true)
+                if copy, let walk {
+                    try SnapshotRenderer.writePNG(host, to: walk.appendingPathComponent("mission-choice.png"), size: size)
+                }
+                XCTAssertEqual(create.accessibilityPerformPress?(), true)
+            }
+            XCTAssertTrue(window.showsMissions)
+            XCTAssertNil(window.missionAnswer)
+            let model = MissionWorkspaceModel(client: client, host: "studio", journal: journal)
+            try await model.startBrief(prompt: store.currentDraft, projects: [])
+            XCTAssertEqual(model.screen, .editor)
+            XCTAssertEqual(model.draft.instructions, text)
+            XCTAssertEqual(store.currentDraft.body.text, text)
+            XCTAssertTrue(fixture.evidence().0.isEmpty)
             var page = MissionPageView(journey: model)
-            page.prompt = prompt
+            page.startsBrief = true
+            page.close = {}
             let view = page.foregroundStyle(VaporTheme.ink).background(VaporTheme.panelBg)
                 .preferredColorScheme(.dark).environment(\.accessibilityEnabled, true)
-            try SnapshotRenderer.renderPNG(view: view, to: file, size: CGSize(width: width, height: 540)) { host in
-                let reuse = try SnapshotRenderer.element(in: host, text: "New Mission from prompt", inScroll: true, enabled: true)
-                let blank = try SnapshotRenderer.element(in: host, text: "Start blank", inScroll: true, enabled: true)
-                if copy, let walk {
-                    try SnapshotRenderer.writePNG(host, to: walk.appendingPathComponent("mission-choice.png"), size: host.bounds.size)
-                }
-                XCTAssertEqual((copy ? reuse : blank).accessibilityPerformPress?(), true)
+            let file = walk?.appendingPathComponent(copy ? "prompt-brief.png" : "blank-brief.png") ?? scratch
+            try SnapshotRenderer.renderPNG(view: view, to: file, size: size) { host in
                 _ = try SnapshotRenderer.element(in: host, text: "New Mission", inScroll: true)
             }
-            XCTAssertEqual(model.screen, .editor)
-            XCTAssertEqual(model.draft.instructions, copy ? prompt.body.text : "")
-            XCTAssertEqual(prompt.body.text, "Check the installation guide.")
         }
     }
     #endif
@@ -1337,6 +1398,9 @@ final class MissionRecoveryTests: XCTestCase {
         XCTAssertEqual(model.fuelPool?.dailyMicrofuel, 90_000_000)
         XCTAssertEqual(model.fuelPool?.weights, ["welcome": 2, "config_dir": 1, "transcript_path": 3])
         fixture.requirePoolUpdate(true)
+        await model.refreshWhileReading()
+        XCTAssertNil(model.fuelPool)
+        XCTAssertEqual(model.alert, MissionTestProtocol.Host.poolUpdateMessage)
         model.work { try await model.readFuelShares() }
         try await finish(model)
         XCTAssertEqual(model.alert, MissionTestProtocol.Host.poolUpdateMessage)

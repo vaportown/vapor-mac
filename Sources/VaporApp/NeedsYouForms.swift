@@ -9,15 +9,26 @@ extension PoolStore {
     /// Inspecting the menu in a preview or through another connection cannot start
     /// the installed local-person client. The CLI rechecks the selected host and
     /// capability when each read or explicitly confirmed answer runs.
-    var notificationForms: NotificationFormAccess? {
-        guard allowConnections, usesManagedHostEndpoint,
+    private var notificationHost: String? {
+        guard allowConnections, usesManagedHostEndpoint, !state.subscriptionRequired,
               let features = daemonFeatures, features.features.contains("local-notification-answer-v1"),
-              let host = features.host, state.hosts.count == 1, state.uniqueHost(host)?.online == true else { return nil }
-        return Self.localNotificationForms(host: host)
+              let host = features.host, state.hosts.count == 1, state.uniqueHost(host)?.online == true,
+              state.selectedHostId.map({ SessionIdentity.same(host, $0) }) ?? true else { return nil }
+        return host
+    }
+
+    var notificationForms: NotificationFormAccess? {
+        guard let host = notificationHost else { return nil }
+        let generation = connectionGeneration
+        return Self.localNotificationForms(host: host, isCurrent: { [weak self] in
+            guard let self, self.connectionGeneration == generation else { return false }
+            return SessionIdentity.same(self.notificationHost, host)
+        })
     }
 
     static func localNotificationForms(
         host: String,
+        isCurrent: @escaping @MainActor @Sendable () -> Bool = { true },
         receiptKey: @escaping @Sendable (Data) -> String = { NotificationFormAccess.deviceReceiptKey(defaults: .standard)($0) },
         run: @escaping @Sendable ([String], Data) async throws -> Data = { arguments, body in
             try await CloudHostLinker.runInstalledCLI(arguments: arguments, input: body, endpoint: .defaultLocal)
@@ -26,7 +37,9 @@ extension PoolStore {
         struct Host: Encodable { let host_id: String; var before: String? }
         let binding = Host(host_id: host)
         @Sendable func read<T: Decodable & Sendable>(_ args: [String], _ body: Data, as type: T.Type) async throws -> T {
+            guard await isCurrent(), !Task.isCancelled else { throw CancellationError() }
             let bytes = try await run(["notification", "form"] + args + ["--stdin"], body)
+            guard await isCurrent(), !Task.isCancelled else { throw CancellationError() }
             guard bytes.count <= 96 * 1024 else { throw CocoaError(.fileReadCorruptFile) }
             return try JSONDecoder().decode(type, from: bytes)
         }
@@ -77,7 +90,11 @@ struct NeedsYouForms: View {
                 VaporSmoothScrollView(controller: scroll) {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(listed.items) { item in
-                            Button { selected = item.id; self.listed = nil; refresh = UUID() } label: {
+                            Button {
+                                guard !unavailable, self.listed?.items.contains(item) == true else { return }
+                                selected = item.id
+                                clear()
+                            } label: {
                                 VStack(alignment: .leading) {
                                     Text(item.title)
                                     if let mission = item.mission_id { Text("Mission " + mission).font(VaporFont.regular(11)) }
@@ -87,16 +104,25 @@ struct NeedsYouForms: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .disabled(unavailable)
                             .accessibilityIdentifier("notification-row-" + item.id)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).vaporPageMargin(.compact)
                 }
-            } else { Text(unavailable ? "Requests unavailable." : "Checking the host…").vaporPageMargin(.compact) }
-            if selected == nil {
+            } else if !unavailable {
+                Text("Checking the host…").vaporPageMargin(.compact)
+            }
+            if selected == nil, unavailable {
                 HStack {
-                    Button("Refresh") { clear() }
+                    Text(listed == nil ? "Requests unavailable." : "Couldn’t update requests.")
+                    Button("Retry") { refresh = UUID() }
+                        .accessibilityIdentifier("notification-forms-retry")
+                }.vaporPageMargin(.compact)
+            }
+            if selected == nil, before != nil || listed?.next_before != nil {
+                HStack {
                     if before != nil { Button("Newest requests") { before = nil; clear() } }
-                    if let next = listed?.next_before, NotificationFormRecord.validID(next) {
+                    if !unavailable, let next = listed?.next_before, NotificationFormRecord.validID(next) {
                         Button("Older requests") { before = next; clear() }
                             .accessibilityIdentifier("notification-forms-older")
                     }
@@ -117,13 +143,13 @@ struct NeedsYouForms: View {
                     unavailable = false
                 } catch {
                     guard key == refresh, !Task.isCancelled else { return }
-                    listed = nil
+                    if !VaporClientError.canRetryDraftRead(error) { listed = nil }
                     unavailable = true
                 }
                 do { try await Task.sleep(for: .seconds(5)) } catch { return }
             }
         }
-        .onChange(of: scene) { _, phase in if phase == .active || phase == .background { clear() } }
+        .onChange(of: scene) { _, phase in if phase == .active || phase == .background { refresh = UUID() } }
         .onDisappear { clear() }
     }
 
@@ -139,6 +165,6 @@ struct NeedsYouFormsButton: View {
             .buttonStyle(VaporActionButtonStyle(compact: true))
             .help("Review requests from this Mac")
             .accessibilityIdentifier("notification-forms-open")
-            .sheet(isPresented: $visible) { NeedsYouForms(access: access) }
+            .sheet(isPresented: $visible) { NeedsYouForms(access: access).id(access.identity(for: "")) }
     }
 }

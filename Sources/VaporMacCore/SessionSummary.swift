@@ -8,6 +8,8 @@ import Foundation
 public struct SessionSummaryRequest: Encodable, Hashable, Sendable {
     public static let limit = 32
     package static let boundFeature = "history-session-summaries-v2"
+    package static let replyFeature = "history-reply-excerpt-v1"
+
     public struct Selection: Encodable, Hashable, Sendable {
         public let taskID: String
         public let sessionID: String?
@@ -49,28 +51,57 @@ public struct SessionSummaryRequest: Encodable, Hashable, Sendable {
 
         package var trailID: String? { source?.trailID }
 
-        enum CodingKeys: String, CodingKey { case taskID = "task_id", sessionID = "session_id", trailID = "trail_session_id" }
+        enum CodingKeys: String, CodingKey {
+            case taskID = "task_id", sessionID = "session_id", trailID = "trail_session_id", reply = "reply_excerpt"
+        }
 
         public func encode(to encoder: Encoder) throws {
+            try encode(to: encoder, reply: false)
+        }
+
+        fileprivate func encode(to encoder: Encoder, reply: Bool) throws {
             guard let source else { throw CocoaError(.coderInvalidValue) }
             var fields = encoder.container(keyedBy: CodingKeys.self)
             try fields.encode(taskID, forKey: .taskID)
             try fields.encodeIfPresent(sessionID, forKey: .sessionID)
             try fields.encodeIfPresent(source.trailID, forKey: .trailID)
+            if reply { try fields.encode(true, forKey: .reply) }
         }
     }
 
     public let hostID: String
     public let tasks: [Selection]
+    // Keep a request for local reply text separate from the conversation identity.
+    // A hidden search candidate can refresh its title without requesting an excerpt.
+    package let replyIDs: Set<String>
     enum CodingKeys: String, CodingKey { case hostID = "host_id", tasks }
 
-    public init?(tasks: [TaskRecord], features: DaemonFeatures?, local: Bool) {
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(hostID, forKey: .hostID)
+        var selections = fields.nestedUnkeyedContainer(forKey: .tasks)
+        for task in tasks {
+            try task.encode(to: selections.superEncoder(), reply: replyIDs.contains(task.taskID))
+        }
+    }
+
+    public init?(tasks: [TaskRecord], features: DaemonFeatures?, local: Bool, visible: Set<String>? = nil) {
         guard local, let features,
               let host = features.host, Self.validID(host), (1...Self.limit).contains(tasks.count),
               Set(tasks.map(\.id)).count == tasks.count else { return nil }
         hostID = host
         self.tasks = tasks.compactMap { Selection($0, host: host) }
         guard self.tasks.count == tasks.count, self.tasks.allSatisfy({ $0.canReadBatch(on: features) }) else { return nil }
+        // spec[impl naming.compat.features] spec[impl summary.final.fallback]
+        if features.features.contains(Self.replyFeature) && features.features.contains(Self.boundFeature) {
+            replyIDs = Set(zip(tasks, self.tasks).compactMap { task, selection in
+                guard visible?.contains(task.hostIdentity) ?? true, selection.sessionID != nil,
+                      case .conversation = selection.source else { return nil }
+                return task.id
+            })
+        } else {
+            replyIDs = []
+        }
     }
 
     // Match the CLI's ASCII identifier grammar before comparing echoed IDs.
@@ -101,6 +132,7 @@ public struct SessionSummaryRequest: Encodable, Hashable, Sendable {
                   let selection = tasks.first(where: { $0.taskID == row.taskID && $0.sessionID == row.sessionID }),
                   SessionIdentity.same(selection.trailID, row.trailID),
                   row.chapter.valid, row.chapter.turns == nil, row.latest.valid, row.latest.turn == row.chapter.last,
+                  row.replyExcerpt == nil || (replyIDs.contains(row.taskID) && row.validReply),
                   SessionChapters.validPending(source: row.source, last: row.latest.turn,
                                                from: row.pendingFrom, preview: row.pendingTurn)
             else { throw CocoaError(.fileReadCorruptFile) }
@@ -121,9 +153,32 @@ public struct SessionSummary: Sendable, Equatable {
         let latest: SessionChapters.Turn
         let pendingFrom: Int?
         var pendingTurn: SessionChapters.PendingTurn?
+        let replyExcerpt: SessionChapters.Turn?
+
+        // spec[impl summary.final.fallback]
+        var validReply: Bool {
+            guard pendingTurn == nil, let reply = replyExcerpt, reply.valid,
+                  reply.turn <= Int(UInt32.max), reply.exchangeID.utf8.count <= 256,
+                  !reply.exchangeID.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }),
+                  pendingFrom == nil || (latest.turn < Int.max && pendingFrom == latest.turn + 1)
+            else { return false }
+            let sameExchange = SessionIdentity.same(latest.exchangeID, reply.exchangeID)
+            switch source {
+            case .activity:
+                guard reply.turn == latest.turn, sameExchange else { return false }
+            case .summaries:
+                // Several replies may have completed since the last chapter.
+                guard pendingFrom != nil, reply.turn > latest.turn, !sameExchange else { return false }
+            }
+            let text = reply.summary
+            return text.unicodeScalars.count <= 140
+                && !text.unicodeScalars.contains(where: { $0.properties.generalCategory == .control })
+                && TaskPresentation.oneLine(text) == text && text.split(separator: " ").count <= 40
+        }
+
         enum CodingKeys: String, CodingKey {
             case taskID = "task_id", sessionID = "session_id", trailID = "trail_session_id", source, chapter, latest = "latest_turn"
-            case pendingFrom = "pending_from", pendingTurn = "pending_turn"
+            case pendingFrom = "pending_from", pendingTurn = "pending_turn", replyExcerpt = "reply_excerpt"
         }
     }
 
@@ -137,6 +192,7 @@ public struct SessionSummary: Sendable, Equatable {
     public var latest: SessionChapters.Turn { row.latest }
     public var pendingTurn: SessionChapters.PendingTurn? { row.pendingTurn }
     public var pendingFrom: Int? { row.pendingFrom }
+    public var replyExcerpt: String? { row.replyExcerpt?.summary }
 
     /// A confirmed title and latest turn can outlive a short-lived preview.
     public func withoutPreview() -> Self {
@@ -199,32 +255,68 @@ public struct SessionChapterDisplay: Sendable {
 public struct SessionDisplay: Equatable, Sendable {
     public let title: String
     public let latestTurn: String?
+    public let replyExcerpt: String?
+    /// A row can report activity, a turn, and a pull request together.
+    public enum Supplement: Equatable, Sendable {
+        case turn(String)
+        case report(String)
+
+        public var text: String {
+            switch self {
+            case .turn(let text), .report(let text): text
+            }
+        }
+    }
+    public let supplement: Supplement?
     public let activity: String?
     public let pending: SessionChapters.PendingTurn?
     public let status: String?
     public let showingPreview: Bool
     /// Only completed summaries and questions can contain formatted prose.
     public let statusIsProse: Bool
+    public let reportsLanding: Bool
 
     /// A helper may finish one turn while the next is running.
     public var progress: String? { activity ?? (showingPreview ? "Summarizing" : nil) }
 
-    public init(_ task: TaskRecord, summary: SessionSummary? = nil) {
+    public init(_ task: TaskRecord, summary: SessionSummary? = nil, current: Bool = true) {
         let row = summary.flatMap { $0.matches(task) ? $0.row : nil }
         let summarized = row?.source == .summaries
         // spec[impl session.title.generated+2] spec[impl session.title.regenerated]
         let generated = summarized ? row?.chapter.title.map(TaskPresentation.oneLine) : nil
         title = generated ?? TaskPresentation.title(task)
-        latestTurn = summarized ? row?.latest.summary : nil
+        latestTurn = summarized && row?.replyExcerpt == nil ? row?.latest.summary : nil
+        replyExcerpt = row?.replyExcerpt?.summary
         pending = row?.pendingTurn
-        if task.state == .working, !task.needsYou {
-            activity = TaskPresentation.activity(task.headline) ?? "Working"
+        if !task.needsYou && (task.state == .working || task.state == .waiting) {
+            if !current {
+                activity = "Updates paused"
+            } else if task.headline == "Waiting for client status" || task.state == .waiting {
+                activity = "Waiting for client status"
+            } else {
+                activity = TaskPresentation.activity(task.headline) ?? "Working"
+            }
         } else {
             activity = nil
         }
-        // Requests for a person, launch failures, and landing updates keep priority.
-        let priority = task.needsYou || task.state == .failed || TaskPresentation.landingStatus(task) != nil
+        // spec[impl session.grid.activity] spec[impl summary.final.fallback]
+        // A PR can outlive several turns. Keep the last result visible when
+        // the next turn starts. A question or failure gets the first line.
+        let landing = TaskPresentation.landingStatus(task)
+        let blocked = landing != nil && task.landing?.isStuck == true
+        let priority = task.needsYou || task.state == .failed || blocked
         showingPreview = pending != nil && !priority
+        let localReply = replyExcerpt.map { "Reply · " + $0 }
+        reportsLanding = blocked || (landing != nil && !showingPreview && latestTurn == nil && localReply == nil)
+        if (priority || showingPreview), let latestTurn {
+            supplement = .turn(latestTurn)
+        } else if priority, let localReply {
+            supplement = .report(localReply)
+        } else if !priority, (showingPreview || latestTurn != nil || localReply != nil), let landing {
+            supplement = .report(landing)
+        } else {
+            supplement = nil
+        }
         // spec[impl markdown.rich.shared]
         statusIsProse = priority
             ? task.needsYou && task.attention?.kind == .question
@@ -236,8 +328,10 @@ public struct SessionDisplay: Equatable, Sendable {
             status = activity == nil ? excerpt : "Summarizing · \(excerpt)"
         } else if let latestTurn {
             status = TaskPresentation.oneLine(latestTurn)
+        } else if let localReply {
+            status = localReply
         } else {
-            let report = TaskPresentation.statusText(task)
+            let report = current || activity == nil ? TaskPresentation.statusText(task) : landing
             status = report == activity || report == title ? nil : report
         }
     }

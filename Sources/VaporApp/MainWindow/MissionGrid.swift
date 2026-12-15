@@ -134,6 +134,24 @@ struct MissionGridRead: Equatable {
     let workspaceOpen: Bool
 }
 
+/// Keep the session arrangement intact so activity can update one row.
+/// Only sessions reachable through a visible Mission leave their own section.
+struct MissionGridSections {
+    let missions: [VaporMission]
+    let showsMissions: Bool
+    var layout: SessionGridLayout
+    var managers: [MissionGridKey: TaskRecord] = [:]
+
+    var orderedManagers: [TaskRecord] { missions.compactMap { managers[$0.gridKey] } }
+
+    @MainActor
+    func manager(for mission: VaporMission, rows: MainWindowModel.GridArrangement) -> TaskRecord? {
+        guard let manager = managers[mission.gridKey] else { return nil }
+        // A Mission can match the filter even when its session does not.
+        return rows[manager.hostIdentity] ?? manager
+    }
+}
+
 @MainActor @Observable
 final class MissionGrid {
     typealias Read = @Sendable (String?, String?) async throws -> MissionPage
@@ -144,6 +162,7 @@ final class MissionGrid {
     private(set) var busy = false
     private var request = UUID()
     private var marks = MissionGridMarks()
+    private var pageDepth: [Data: Int] = [:]
     private var firstPages: Set<Data> = []
     private var observed: [MissionGridKey: Int] = [:]
     private let marksDirectory: URL?
@@ -165,6 +184,51 @@ final class MissionGrid {
         return found.map { tasks[$0] }
     }
 
+    // spec[impl mission.grid.section]
+    func sections(_ store: PoolStore, layout: SessionGridLayout, archived: Bool, filter: String) -> MissionGridSections {
+        guard let scope, !scope.targets.isEmpty, scope == MissionGridScope(store) else {
+            return MissionGridSections(missions: [], showsMissions: false, layout: layout)
+        }
+        let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
+        let visible = rows.filter {
+            ($0.status == .ended) == archived && scope.includes($0.host) &&
+                (query.isEmpty || $0.brief.title.localizedCaseInsensitiveContains(query) ||
+                    $0.brief.project.localizedCaseInsensitiveContains(query))
+        }
+        var result = MissionGridSections(missions: visible, showsMissions: !visible.isEmpty || failed || !more.isEmpty, layout: layout)
+        guard !archived, !visible.isEmpty else { return result }
+
+        // Check the full list. Filtering, pinning, and archiving can hide
+        // another session with the same ID. A direct host may omit its ID.
+        let runs = Set(visible.compactMap(\.activeRunId))
+        guard !runs.isEmpty else { return result }
+        let candidates = store.gridPresentation.tasks.lazy.filter { runs.contains($0.id) }
+        let tasks = Dictionary(grouping: candidates, by: \.id)
+        var linked: [String: MissionGridKey] = [:]
+        for mission in visible {
+            guard let id = mission.activeRunId, let candidates = tasks[id],
+                  let manager = Self.manager(id, on: mission.host, in: candidates, local: !scope.mode.isCloudRelay),
+                  manager.state.isActive, !manager.isTerminalSession, !store.marks.isArchived(manager),
+                  !store.pendingDispatches.hides(manager) else { continue }
+            if let binding = manager.facets["vapor.mission"] {
+                guard SessionIdentity.same(binding["mission_id"]?.stringValue, mission.id),
+                      SessionIdentity.same(binding["run_id"]?.stringValue, manager.id) else { continue }
+            }
+            // Conflicting Mission claims leave the session in its own row.
+            if let previous = linked.updateValue(mission.gridKey, forKey: manager.hostIdentity) {
+                result.managers[previous] = nil
+                continue
+            }
+            result.managers[mission.gridKey] = manager
+        }
+        if !result.managers.isEmpty {
+            let grouped = Set(result.managers.values.map(\.hostIdentity))
+            result.layout.pinned.removeAll { grouped.contains($0.hostIdentity) }
+            result.layout.sessions.removeAll { grouped.contains($0.hostIdentity) }
+        }
+        return result
+    }
+
     func isPinned(_ key: MissionGridKey) -> Bool { marks.pinned(key.subject) }
 
     func togglePin(_ key: MissionGridKey, scope: UUID) {
@@ -177,15 +241,24 @@ final class MissionGrid {
         return move(dragged.subject, onto: target.subject)
     }
 
+    func group(for key: MissionGridKey) -> [MissionGridKey] {
+        guard let mission = rows.first(where: { $0.gridKey == key }) else { return [] }
+        let archived = mission.status == .ended
+        let pin = isPinned(key)
+        return rows.filter { ($0.status == .ended) == archived && isPinned($0.gridKey) == pin }.map(\.gridKey)
+    }
+
     func step(_ key: MissionGridKey, by delta: Int, scope: UUID) {
         guard scope == dragScope else { return }
-        let group = rows.map(\.gridKey).filter { isPinned($0) == isPinned(key) }
+        let group = group(for: key)
         guard let index = group.firstIndex(of: key), group.indices.contains(index + delta) else { return }
         _ = move(key.subject, onto: group[index + delta].subject)
     }
 
     private func move(_ subject: String, onto target: String?) -> Bool {
-        let visible = rows
+        guard let mission = rows.first(where: { $0.gridKey.subject == subject }) else { return false }
+        let archived = mission.status == .ended
+        let visible = rows.filter { ($0.status == .ended) == archived }
         var moved = false
         do {
             if let marksFile {
@@ -195,12 +268,36 @@ final class MissionGrid {
                 }
             } else { moved = marks.move(subject, onto: target, rows: visible) }
             placementError = nil
-            rows = marks.arrange(visible)
+            rows = marks.arrange(rows)
             return moved
         } catch {
             placementError = "Mission order could not be saved on this Mac. Try again."
             return false
         }
+    }
+
+    /// Refresh only the currently mounted list. A user read owns its request.
+    func refresh(_ source: MissionGridScope, read: @escaping Read) async {
+        guard !busy, scope == source, !Task.isCancelled else { return }
+        await load(source, read: read)
+    }
+
+    /// Start at the first page on each refresh. Its cursor may have changed
+    /// after an insertion or removal. Each Mac has its own page depth.
+    private func readPages(_ id: UUID, host: String?, cursor: String?, depth: [Data: Int], read: Read) async -> [MissionPage?] {
+        var pages: [MissionPage?] = []
+        var after = cursor
+        while !Task.isCancelled, id == request {
+            guard let page = try? await read(host, after), host == nil || SessionIdentity.same(host, page.host) else {
+                pages.append(nil)
+                break
+            }
+            pages.append(page)
+            guard cursor == nil, pages.count < depth[Data(page.host.utf8), default: 1],
+                  let next = page.nextCursor else { break }
+            after = next
+        }
+        return pages
     }
 
     func load(_ source: MissionGridScope, nextPage: Bool = false, read: @escaping Read) async {
@@ -223,14 +320,17 @@ final class MissionGrid {
         if source != scope {
             rows = []
             more = [:]
+            pageDepth = [:]
+            failed = false
         }
         scope = source
         let queries: [(String?, String?)] = nextPage
             ? more.keys.sorted { $0.lexicographicallyPrecedes($1) }.map { (String(decoding: $0, as: UTF8.self), more[$0]) }
             : source.targets.map { ($0, nil) }
-        if !nextPage { more = [:] }
+        let depth = pageDepth
+        var loaded = nextPage ? depth : [:]
+        var firstKeys = Set<MissionGridKey>()
         var hadFailure = nextPage && failed
-        failed = false
         busy = true
         defer { if request == id { busy = false } }
         var combined = nextPage ? rows : []
@@ -239,17 +339,20 @@ final class MissionGrid {
         // Each host owns its cursor. A failed host leaves its peers' results usable.
         for start in stride(from: 0, to: queries.count, by: 4) {
             let batch = queries[start..<min(start + 4, queries.count)]
-            let pages = await withTaskGroup(of: MissionPage?.self, returning: [MissionPage?].self) { group in
-                for (host, cursor) in batch { group.addTask { try? await read(host, cursor) } }
+            let pages = await withTaskGroup(of: [MissionPage?].self, returning: [MissionPage?].self) { group in
+                for (host, cursor) in batch {
+                    group.addTask { await self.readPages(id, host: host, cursor: cursor, depth: depth, read: read) }
+                }
                 var pages: [MissionPage?] = []
-                for await page in group { pages.append(page) }
+                for await batch in group { pages += batch }
                 return pages
             }
             guard !Task.isCancelled, request == id else { return }
             for page in pages {
                 guard let page else { hadFailure = true; continue }
                 let host = Data(page.host.utf8)
-                readHosts.insert(host)
+                if readHosts.insert(host).inserted && !nextPage { firstKeys.formUnion(page.missions.map(\.gridKey)) }
+                loaded[host, default: 0] += 1
                 combined += page.missions
                 pending[host] = page.nextCursor
             }
@@ -261,14 +364,16 @@ final class MissionGrid {
             if SessionIdentity.same(left.host, right.host) { return left.id < right.id }
             return left.host.utf8.lexicographicallyPrecedes(right.host.utf8)
         }
-        let newest = unseen.filter { !nextPage && firstPages.contains(Data($0.host.utf8)) }
-        let later = unseen.filter { nextPage || !firstPages.contains(Data($0.host.utf8)) }
+        let newest = unseen.filter { firstKeys.contains($0) && firstPages.contains(Data($0.host.utf8)) }
+        let later = unseen.filter { !firstKeys.contains($0) || !firstPages.contains(Data($0.host.utf8)) }
         let front = (observed.values.min() ?? 0) - newest.count
         let back = (observed.values.max() ?? -1) + 1
         for (index, key) in newest.enumerated() { observed[key] = front + index }
         for (index, key) in later.enumerated() { observed[key] = back + index }
         if !nextPage { firstPages.formUnion(readHosts) }
-        rows = marks.arrange(combined.sorted { observed[$0.gridKey, default: 0] < observed[$1.gridKey, default: 0] })
+        let arranged = marks.arrange(combined.sorted { observed[$0.gridKey, default: 0] < observed[$1.gridKey, default: 0] })
+        if rows != arranged { rows = arranged }
+        pageDepth = hadFailure ? depth.merging(loaded, uniquingKeysWith: max) : loaded
         more = pending
         failed = hadFailure
     }

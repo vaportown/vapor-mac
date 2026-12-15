@@ -120,85 +120,19 @@ final class RecordLayoutTests: XCTestCase {
         }
     }
 
-    func testHistoryPickerOwnsKeysWithAndWithoutSearchFocus() throws {
+    func testEscapeClearsTheArchiveFilterBeforeReturningToSessions() throws {
         let store = PoolStore(environment: [:], allowConnections: false)
-        let controller = MainWindowController(store: store, managesActivationPolicy: false,
-                                              canCheckForUpdates: { false }, onCheckForUpdates: {}, onQuit: {})
-        controller.model.showsSessionHistory = true
-        let menus = controller.overlayCoordinator
-        let hosts = ["Studio", "Office"].map {
-            HostSummary(hostId: $0, name: $0, online: true, lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
-        }
-        let root = ZStack(alignment: .topLeading) {
-            VaporSessionHistoryView(hosts: hosts, hostID: nil, requiresHost: true,
-                                    load: { _, _, _ in SessionHistoryPage(tasks: []) }, close: {})
-            VaporMenuOverlayHost(coordinator: menus)
-        }
-        .environment(menus)
-        .frame(width: 540, height: 490)
-        .environment(\.accessibilityEnabled, true)
-        let host = NSHostingView(rootView: root)
-        let rect = CGRect(x: 0, y: 0, width: 540, height: 490)
-        let window = NSWindow(contentRect: rect, styleMask: .titled, backing: .buffered, defer: false)
-        host.sizingOptions = []
-        host.frame = rect
-        window.contentView = host
-        defer { window.contentView = nil }
-
-        func key(_ code: UInt16, _ characters: String, consumed: Bool = true) throws {
-            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-                                                       timestamp: 0, windowNumber: window.windowNumber, context: nil,
-                                                       characters: characters, charactersIgnoringModifiers: characters,
-                                                       isARepeat: false, keyCode: code))
-            XCTAssertEqual(controller.handleKeyDown(event, in: window) == nil, consumed)
-        }
-        func search(in view: NSView) -> NSTextField? {
-            if let field = view as? NSTextField, field.isEditable { return field }
-            for child in view.subviews {
-                if let field = search(in: child) { return field }
-            }
-            return nil
-        }
-        func picker(showing label: String? = nil) throws -> AnyObject {
-            let deadline = ContinuousClock.now + .seconds(1)
-            repeat {
-                host.layoutSubtreeIfNeeded()
-                if let item = button(in: host, id: "vapor.history.host"),
-                   label == nil || item.accessibilityLabel?() == label { return item }
-                RunLoop.main.run(until: Date().addingTimeInterval(0.005))
-            } while ContinuousClock.now < deadline
-            return try XCTUnwrap(button(in: host, id: "vapor.history.host"))
-        }
-        _ = window.makeFirstResponder(nil)
-        var stale = false
-        menus.open(id: "previous", anchorRect: .zero,
-                   items: [VaporMenuItem(id: "archive", title: "Archive") { stale = true }])
-        try key(36, "\r", consumed: false)
-        XCTAssertFalse(stale)
-        menus.dismiss()
-
-        XCTAssertTrue(try picker().accessibilityPerformPress?() == true)
-        XCTAssertTrue(menus.isOpen(id: "history-host"))
-        try key(53, "\u{1b}")
-        XCTAssertFalse(menus.isMenuOpen)
-        XCTAssertTrue(controller.model.showsSessionHistory)
-
-        let field = try XCTUnwrap(search(in: host))
-        XCTAssertTrue(window.makeFirstResponder(field))
-        let editor = try XCTUnwrap(field.currentEditor())
-        XCTAssertTrue(try picker().accessibilityPerformPress?() == true)
-        try key(126, "\u{f700}")
-        XCTAssertEqual(menus.highlightedIndex, 1)
-        try key(36, "\r")
-        XCTAssertFalse(menus.isMenuOpen)
-        host.layoutSubtreeIfNeeded()
-        XCTAssertTrue(editor === window.firstResponder)
-        XCTAssertEqual(try picker(showing: "Office").accessibilityLabel?(), "Office")
-        XCTAssertTrue(controller.model.showsSessionHistory)
-        XCTAssertTrue(window.makeFirstResponder(nil))
-        try key(53, "\u{1b}")
-        XCTAssertFalse(controller.model.showsSessionHistory)
-        XCTAssertFalse(window.isVisible)
+        let model = MainWindowModel(defaults: nil)
+        model.selectTab(.archived, store: store)
+        model.request(.filter, store: store)
+        XCTAssertTrue(model.consumeFilterFocus(try XCTUnwrap(model.filterFocusRequest)))
+        model.filter = "build"
+        XCTAssertTrue(model.handleEscape(store: store))
+        XCTAssertTrue(model.filter.isEmpty)
+        XCTAssertEqual(model.workspaceTab, .archived)
+        XCTAssertTrue(model.handleEscape(store: store))
+        XCTAssertEqual(model.workspaceTab, .sessions)
+        XCTAssertFalse(model.handleEscape(store: store))
     }
 
     func testVariableHeightActionsWrapInReadingOrderAndKeepTheirRowCenter() {

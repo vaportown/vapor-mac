@@ -20,14 +20,14 @@ extension SnapshotRenderer {
             installChapterExamples(in: s)
             return s
         }
-        let twelve = gridTasks(count: 12, nowSecs: baseNow)
+        let twelve = gridTasks(count: 12, nowSecs: baseNow, showingArchive: true)
         let twelveMarks = gridMarks(twelve, nowSecs: baseNow)
         return [
             ("70-grid-empty.png", size, { makeMainWindow(store: store([])) }),
             ("71-grid-one.png", size, { makeMainWindow(store: store(gridTasks(count: 1, nowSecs: baseNow))) }),
             ("72-grid-twelve.png", wide, { makeMainWindow(store: store(twelve, marks: twelveMarks)) }),
             ("73-grid-two-hundred.png", wide, {
-                let tasks = gridTasks(count: 200, nowSecs: baseNow)
+                let tasks = gridTasks(count: 200, nowSecs: baseNow, showingArchive: true)
                 return makeMainWindow(store: store(tasks, marks: gridMarks(tasks, nowSecs: baseNow)))
             }),
             ("74-grid-panel.png", wide, {
@@ -206,11 +206,14 @@ extension SnapshotRenderer {
         }
     }
 
+    private static let archiveExamples = [10, 11]
+
     /// Synthetic sessions across a dozen projects in every state, newest first.
-    static func gridTasks(count: Int, nowSecs: UInt64) -> [TaskRecord] {
+    static func gridTasks(count: Int, nowSecs: UInt64, showingArchive: Bool = false) -> [TaskRecord] {
         (0..<count).map { i in
             let state: TaskState
             switch i % 9 {
+            case _ where showingArchive && archiveExamples.contains(i): state = .exited
             case 0, 3, 6: state = .working
             case 1: state = .waiting
             case 2, 5: state = .idle
@@ -254,8 +257,9 @@ extension SnapshotRenderer {
         mark("grid-7") { $0.pinned = true; $0.gridKey = "V" }
         mark("grid-2") { $0.pinned = true; $0.gridKey = "k" }
         mark("grid-6") { $0.gridKey = "z" }
-        mark("grid-10") { $0.archivedAtMs = now - 60_000 }
-        mark("grid-11") { $0.archivedAtMs = now - 120_000 }
+        for (offset, id) in archiveExamples.enumerated() {
+            mark("grid-\(id)") { $0.archivedAtMs = now - 60_000 * Int64(offset + 1) }
+        }
         ProjectPalette.assign(&marks.projectColours, sightings: ProjectPalette.sightings(tasks), nowMs: now)
         return marks
     }

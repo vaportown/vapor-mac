@@ -241,7 +241,7 @@ final class SpacesModel {
         guard current(id), self.background == background, accessNotice == nil else { return }
         guard reader == index?.code, previous?.generation == detail?.generation, previous?.me == detail?.me else {
             close()
-            message = "Your access changed. Refresh Spaces to continue."
+            message = "Your access changed. Reopen Spaces to continue."
             return
         }
         // Never turn an uncertain write into a new command, even after an
@@ -360,7 +360,7 @@ final class SpacesModel {
             switch error as? SpaceFailure {
             case .unavailable, .signIn:
                 close()
-                message = "This action is unavailable. Refresh Spaces to check your access."
+                message = "This action is unavailable. Reopen Spaces to check your access."
             case .stale:
                 uncertain = nil
                 review = nil

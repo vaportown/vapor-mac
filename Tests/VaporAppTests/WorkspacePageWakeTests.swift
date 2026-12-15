@@ -225,4 +225,39 @@ final class WorkspacePageWakeTests: XCTestCase {
         XCTAssertNil(pending)
         XCTAssertEqual(WakePageProtocol.paths.withLock { $0 }, ["/v1/ui/pages", "/v1/ui/pages", "/v1/ui/pages/notes"])
     }
+
+    func testForegroundReloadsPageCatalogWithoutManualRefresh() async throws {
+        WakePageProtocol.paths.withLock { $0 = [] }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [WakePageProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let client = VaporClient(mode: .local(.defaultLocal), session: session)
+        var loaded = false
+        func pages(_ scene: ScenePhase) -> some View {
+            VaporWorkspacePages(client: client, hostId: "mac", handoff: .constant(nil)) { _, origin in
+                Color.clear.onChange(of: origin, initial: true) { _, next in loaded = next == .loopback }
+            }
+            .environment(\.scenePhase, scene).environment(\.accessibilityEnabled, true)
+        }
+        let view = NSHostingView(rootView: pages(.inactive))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 310, height: 430),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = view
+        defer { window.contentView = nil }
+        let end = ContinuousClock.now + .seconds(3)
+        while !loaded && ContinuousClock.now < end {
+            view.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(loaded)
+        view.rootView = pages(.active)
+        while forumUpdateElement("vapor.workspace.pages", in: view) == nil && ContinuousClock.now < end {
+            view.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertNotNil(forumUpdateElement("vapor.workspace.pages", in: view))
+        XCTAssertNil(forumUpdateElement("Refresh", in: view))
+        XCTAssertEqual(WakePageProtocol.paths.withLock { $0 }, ["/v1/ui/pages", "/v1/ui/pages"])
+    }
 }

@@ -4,7 +4,7 @@
 import Foundation
 
 /// Synthetic v1 output from the local Health store and host serializer.
-/// Both the offscreen journey and the decoder tests exercise the same report.
+/// The decoder and settings tests use this report without reading the host.
 enum LocalHealthExample {
     static let data = Data(#"""
     {

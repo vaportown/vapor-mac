@@ -22,6 +22,14 @@ final class NotificationFormDisplay {
         phase = .unavailable
     }
 
+    // Keep the local editor mounted while its next read verifies the request.
+    // The phone withdraws the record when its paired reader suspends.
+    func suspend(_ access: NotificationFormAccess) {
+        guard access.surface == "mac", request == nil, record != nil else { stop(); return }
+        epoch = UUID()
+        phase = .reading
+    }
+
     func read(_ id: String, access: NotificationFormAccess, refreshing: Bool = false) async {
         let binding = access.identity(for: id)
         if scope != binding { stop(); scope = binding }
@@ -34,7 +42,13 @@ final class NotificationFormDisplay {
             guard epoch == current, !Task.isCancelled else { return }
             accept(fresh, for: id, access: access)
         } catch {
-            if epoch == current && !Task.isCancelled { record = nil; phase = request == nil ? .unavailable : .unconfirmed }
+            guard epoch == current, !Task.isCancelled else { return }
+            // Keep drafts only for transport interruptions on this Mac. A
+            // refusal or a different scope must withdraw the previous record.
+            if access.surface != "mac" || !VaporClientError.canRetryDraftRead(error) || request != nil {
+                record = nil
+            }
+            phase = request == nil ? .unavailable : .unconfirmed
         }
     }
 

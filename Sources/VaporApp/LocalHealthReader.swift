@@ -5,7 +5,7 @@ import Foundation
 import Observation
 
 /// Reads are on demand. Only the settings action can change capture, and
-/// it verifies the result with one read before showing more measurements.
+/// it verifies the setting with one read before offering another change.
 @MainActor @Observable
 final class LocalHealthReader {
     typealias Load = @MainActor ([String]) async throws -> Data
@@ -54,7 +54,7 @@ final class LocalHealthReader {
             if let change, capture.enabled != change {
                 throw CocoaError(.fileReadCorruptFile)
             }
-            // Stop and erase covers every build. Refresh must also reject
+            // Stop and erase covers every build. A read must also reject
             // a disabled report that lists development measurements.
             // spec[impl health.development.local]
             if target == .mac, !capture.enabled {

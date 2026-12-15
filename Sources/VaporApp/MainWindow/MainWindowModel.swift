@@ -72,7 +72,6 @@ final class MainWindowModel {
         didSet { if !showsMissions { missionAnswer = nil } }
     }
     private(set) var missionAnswer: MissionAnswerReview?
-    var missionSeed: TaskRecord?
     var hasMissionInput = false
     var fieldDrafts = Set<UUID>() {
         didSet {
@@ -109,9 +108,8 @@ final class MainWindowModel {
     }
 
     var sessionsCovered: Bool {
-        showsMissions || showsSessionHistory || pendingNavigation != nil
+        showsMissions || pendingNavigation != nil
     }
-    var showsSessionHistory = false
     enum PromptLayout: Equatable {
         case grid
         case expanded
@@ -132,7 +130,7 @@ final class MainWindowModel {
         didSet {
             if pane != .forum { forumBack = nil }
             if pane != .sessions { filterFocusRequest = nil }
-            if pane != .newSession { promptLayout = .grid }
+            if oldValue != pane { promptLayout = .grid }
             if case .mission = oldValue, pane != oldValue { refreshMissions() }
         }
     }
@@ -308,7 +306,11 @@ final class MainWindowModel {
 
     /// Includes local chapter titles alongside matches from the session list.
     func layout(_ store: PoolStore) -> SessionGridLayout {
-        return arrangement(store).layout
+        gridSections(store, rows: arrangement(store)).layout
+    }
+
+    func gridSections(_ store: PoolStore, rows: GridArrangement) -> MissionGridSections {
+        missionGrid.sections(store, layout: rows.layout, archived: showsArchive, filter: filter)
     }
 
     func arrangement(_ store: PoolStore) -> GridArrangement {
@@ -344,14 +346,15 @@ final class MainWindowModel {
     }
 
     func selectionOrder(_ store: PoolStore) -> [String] {
-        drawn(gridDocument(store).layout).map(\.hostIdentity)
+        drawn(gridSections(store, rows: gridDocument(store))).map(\.hostIdentity)
     }
 
     /// The cells on screen, in the order the keyboard walks them.
-    func drawn(_ store: PoolStore) -> [TaskRecord] { drawn(layout(store)) }
+    func drawn(_ store: PoolStore) -> [TaskRecord] { drawn(gridSections(store, rows: arrangement(store))) }
 
-    private func drawn(_ layout: SessionGridLayout) -> [TaskRecord] {
-        SessionGrid.drawnOrder(layout, archived: showsArchive, recentShown: showsArchive ? archiveShown : recentShown)
+    private func drawn(_ sections: MissionGridSections) -> [TaskRecord] {
+        sections.orderedManagers + SessionGrid.drawnOrder(sections.layout, archived: showsArchive,
+                                                        recentShown: showsArchive ? archiveShown : recentShown)
     }
 
     func selectedTask(_ store: PoolStore) -> TaskRecord? {
@@ -390,8 +393,10 @@ final class MainWindowModel {
     /// Every cell on screen by row key, in the order the arrow keys walk them: sessions
     /// by `hostIdentity`, queued and failed prompts by row id.
     func walkOrder(_ store: PoolStore) -> [String] {
-        SessionGrid.walkOrder(layout(store), archived: showsArchive, recentShown: showsArchive ? archiveShown : recentShown,
-                              pending: drawnPending(store).map(\.id), hidden: store.pendingDispatches.hiddenTasks)
+        let sections = gridSections(store, rows: arrangement(store))
+        let cells = SessionGrid.walkOrder(sections.layout, archived: showsArchive, recentShown: showsArchive ? archiveShown : recentShown,
+                                          pending: drawnPending(store).map(\.id), hidden: store.pendingDispatches.hiddenTasks)
+        return sections.orderedManagers.map(\.hostIdentity) + cells
     }
 
     /// The queued or failed prompt the panel shows, while its row is listed.
@@ -625,6 +630,8 @@ final class MainWindowModel {
     }
 
     private func toggleArchive() {
+        promptLayout = .grid
+        filter = ""
         compactShowsDetail = false
         showsArchive.toggle()
         pendingSelection = nil
@@ -680,10 +687,8 @@ final class MainWindowModel {
             case list(clearSelection: Bool)
             case filter
             case archive
-            case missions
-            case draftMission(TaskRecord)
+            case newMission
             case answerMission(MissionAnswerReview, connection: UInt64)
-            case history
             case closeMissions
         }
         let id = UUID()
@@ -712,8 +717,47 @@ final class MainWindowModel {
         }
     }
 
+    enum WorkspaceTab: Hashable {
+        case sessions, archived, forum
+    }
+
+    var workspaceTab: WorkspaceTab {
+        if pane == .forum { return .forum }
+        return showsArchive ? .archived : .sessions
+    }
+
+    /// Pick a destination explicitly. Returning from a side panel must not
+    /// toggle the underlying grid to the opposite collection.
+    func selectTab(_ tab: WorkspaceTab, store: PoolStore) {
+        if tab == .forum {
+            if pane != .forum { request(.pane(.forum), store: store) }
+        } else if (tab == .archived) != showsArchive {
+            request(.archive, store: store)
+        } else if pane != .sessions || compactShowsDetail || promptLayout != .grid {
+            request(.list(clearSelection: false), store: store)
+        }
+    }
+
+    /// Focusing the composer above a split grid does not leave the record.
+    private var canComposeBesideRecord: Bool {
+        !compactLayout && !showsArchive && !showsMissions &&
+            (pane != .sessions || panelSelection != nil || pendingSelection != nil)
+    }
+
     func request(_ destination: Navigation.Destination, store: PoolStore) {
         guard pendingNavigation == nil else { return }
+        if canComposeBesideRecord {
+            switch destination {
+            case .pane(.newSession):
+                showNewSession(store: store)
+                return
+            case .write(let layout):
+                showNewSession(store: store)
+                promptLayout = layout
+                return
+            default: break
+            }
+        }
         if case .host(let id) = destination, SessionIdentity.same(id, store.state.selectedHostId) { return }
         if case .pane(.mission(let key)) = destination, pane == .mission(key), !showsMissions { return }
         if !fieldDrafts.isEmpty, !showsMissions, pane == .sessions,
@@ -754,10 +798,6 @@ final class MainWindowModel {
         case .reuse(let task):
             guard DispatchBar.canRecoverDraft(store), GridMenu.isCurrent(task, store: store, model: self) else { return }
             present(request.destination, store: store)
-        case .draftMission(let task):
-            guard case .session(let current) = Navigation.Row.session(task).current(in: store),
-                  SessionIdentity.same(current.prompt, task.prompt), !store.state.subscriptionRequired else { return }
-            present(.draftMission(current), store: store)
         case .pane(.mission(let key)):
             guard missionGrid.scope == MissionGridScope(store), missionGrid.rows.contains(where: { $0.gridKey == key }) else { return }
             present(request.destination, store: store)
@@ -768,9 +808,7 @@ final class MainWindowModel {
 
     private func uncoverSessions() {
         filterFocusRequest = nil
-        showsSessionHistory = false
         showsMissions = false
-        missionSeed = nil
         hasMissionInput = false
         pendingNavigation = nil
     }
@@ -779,7 +817,7 @@ final class MainWindowModel {
         // Resolve the target again before changing the editor, draft, or selected Mac.
         switch destination {
         case .answerMission(let review, let connection):
-            guard pane == .sessions, !showsMissions, !showsSessionHistory,
+            guard pane == .sessions, !showsMissions,
                   connection == store.connectionGeneration, store.isMainWindowOpen, store.allowConnections,
                   store.sessionsCurrent, !store.selectionNeedsSessionList, selection == panelSelection,
                   review.canOpen(panelTask(store), in: store.state, mode: store.connectionMode) else { return }
@@ -800,7 +838,6 @@ final class MainWindowModel {
                 compactShowsDetail = false
             }
             hasMissionInput = false
-            missionSeed = nil
             store.selectHost(host)
             return
         case .page(let handoff):
@@ -847,19 +884,16 @@ final class MainWindowModel {
             }
         case .settings(let section): showSettings(section)
         case .list(let clearSelection):
+            promptLayout = .grid
             closePending()
             compactShowsDetail = false
             if clearSelection { selection = nil }
             pane = .sessions
         case .archive: toggleArchive()
-        case .missions: showsMissions = true
+        case .newMission: showsMissions = true
         case .answerMission(let review, _):
             missionAnswer = review
             showsMissions = true
-        case .draftMission(let task):
-            missionSeed = task
-            showsMissions = true
-        case .history: showsSessionHistory = true
         case .filter: focusFilter()
         case .closeMissions:
             if !inWorkspace {
@@ -875,6 +909,8 @@ final class MainWindowModel {
     }
 
     private func openComposer() {
+        guard !canComposeBesideRecord else { return }
+        showsArchive = false
         pendingSelection = nil
         compactShowsDetail = false
         pane = .newSession
@@ -902,6 +938,7 @@ final class MainWindowModel {
     /// back to the list, where its arrows and Return work.
     func focusFilter() {
         uncoverSessions()
+        promptLayout = .grid
         compactShowsDetail = false
         pane = .sessions
         filterFocusRequest = UUID()
@@ -934,6 +971,15 @@ final class MainWindowModel {
             pendingNavigation = nil
             return true
         }
+        switch promptLayout {
+        case .reading:
+            promptLayout = promptLayout.togglingHistory
+            return true
+        case .expanded:
+            promptLayout = .grid
+            return true
+        case .grid: break
+        }
         if showsMissions || isMissionPane {
             request(.closeMissions, store: store)
             return true
@@ -945,15 +991,6 @@ final class MainWindowModel {
         if pane == .forum {
             back(store: store)
             return true
-        }
-        switch promptLayout {
-        case .reading:
-            promptLayout = promptLayout.togglingHistory
-            return true
-        case .expanded:
-            promptLayout = .grid
-            return true
-        case .grid: break
         }
         if compactShowsDetail {
             compactShowsDetail = false

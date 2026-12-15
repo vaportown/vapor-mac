@@ -53,12 +53,6 @@ struct SettingsView: View {
                         VaporHairline()
                     }
 
-                    if let context = store.installationHealth {
-                        LocalHealthSection(context: context, visible: store.allowConnections && store.isMainWindowOpen,
-                                           managesInstallation: true)
-                        VaporHairline()
-                    }
-
                     ShortcutSettingsSection()
 
                     VaporHairline()
@@ -208,6 +202,11 @@ struct SettingsView: View {
                             }
                             .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                             .accessibilityIdentifier("vapor.settings.copyDiagnostics")
+                        }
+
+                        if store.allowConnections, store.isMainWindowOpen,
+                           let context = store.installationHealth {
+                            LocalHealthSection().id(context)
                         }
 
                         if LocalModelSettings.showsInternalList() {

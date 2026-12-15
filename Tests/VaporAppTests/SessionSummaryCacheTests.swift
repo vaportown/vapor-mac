@@ -269,16 +269,18 @@ final class SessionSummaryCacheTests: XCTestCase {
     }
     #endif
 
-    private func task(_ id: String, session: String? = nil, updated: UInt64 = 2) -> TaskRecord {
+    private func task(_ id: String, session: String? = nil, updated: UInt64 = 2,
+                      headline: String = "Reading files", state: TaskState = .working) -> TaskRecord {
         TaskRecord(id: id, prompt: "Check the build", title: "", provider: .codex, cwd: "/example",
-                   project: "demo", rexSession: "shell", sessionId: session, state: .working, headline: "Reading files",
+                   project: "demo", rexSession: "shell", sessionId: session, state: state, headline: headline,
                    createdAtSecs: 1, updatedAtSecs: updated, facets: ["vapor.native_session": .object([
                        "provider": .string("codex"), "id": .string("11111111-1111-1111-1111-111111111111")
                    ])])
     }
 
     private func data(_ request: SessionSummaryRequest, pending: Bool = false, preview: Bool = false,
-                      latest: Int = 3, indexed: Bool = false, exchange: String? = nil, wrongTrail: Bool = false) throws -> Data {
+                      latest: Int = 3, indexed: Bool = false, exchange: String? = nil, wrongTrail: Bool = false,
+                      replies: Set<String> = []) throws -> Data {
         let rows: [[String: Any]] = request.tasks.map { id in
             var row: [String: Any] = [
                 "task_id": id.taskID, "source": indexed ? "indexed_activity" : "supplied_digests",
@@ -287,12 +289,208 @@ final class SessionSummaryCacheTests: XCTestCase {
             ]
             row["session_id"] = id.sessionID
             row["trail_session_id"] = wrongTrail && id.taskID == "book" ? "codex:be091036101ef54cb90cfb22" : id.trailID
+            if replies.contains(id.taskID) {
+                row["source"] = "indexed_activity"
+                row["chapter"] = ["first_turn": 1, "last_turn": latest, "summary": "Three turns."]
+                row["latest_turn"] = ["turn": latest, "exchange_id": "e3", "summary": "Completed."]
+                row["reply_excerpt"] = ["turn": latest, "exchange_id": "e3", "summary": "The package passed."]
+            }
             if pending { row["pending_from"] = 4 }
             if preview { row["pending_turn"] = ["turn": 4, "exchange_id": "e4", "request": "Check signatures", "response": "One package"] }
             return row
         }
         return try JSONSerialization.data(withJSONObject: ["host_id": request.hostID, "sessions": rows])
     }
+
+    // spec[verify summary.final.fallback]
+    func testAnUnchangedPreviousTurnAlsoGetsTheEarlyCompletionCheck() async throws {
+        let host = DaemonFeatures(version: nil, features: ["history-session-summaries-v2", "history-reply-excerpt-v1"], host: "studio")
+        let active = task("work", session: "pane")
+        let idle = task("work", session: "pane", headline: "Ready", state: .idle)
+        var clock = ContinuousClock.now
+        var reads = 0
+        let cache = SessionSummaryCache(read: { request in
+            reads += 1
+            return try self.data(request, latest: reads < 3 ? 3 : 4)
+        }, wait: { _ in }, now: { clock })
+        cache.setVisible([active.id], in: UUID())
+        for row in [active, idle] {
+            cache.update(local: true, features: host, tasks: [row])
+            await cache.refresh?.value
+        }
+        XCTAssertEqual(cache.summary(idle)?.latest.turn, 3)
+        clock = clock.advanced(by: .seconds(2))
+        cache.recheckIfDue { true }
+        await cache.refresh?.value
+        XCTAssertEqual(cache.summary(idle)?.latest.turn, 4)
+        clock = clock.advanced(by: .seconds(2))
+        cache.recheckIfDue { true }
+        await cache.refresh?.value
+        XCTAssertEqual(reads, 3)
+    }
+
+    // spec[verify session.grid.activity] spec[verify summary.final.fallback]
+    func testCompletionCanFindALateReplyWithOneForegroundRecheck() async throws {
+        let host = DaemonFeatures(version: nil, features: ["history-session-summaries-v2", "history-reply-excerpt-v1"], host: "studio")
+        let active = task("work", session: "pane")
+        let idle = task("work", session: "pane", headline: "Ready", state: .idle)
+        var clock = ContinuousClock.now
+        var count = 0
+        let cache = SessionSummaryCache(read: { request in
+            count += 1
+            if count < 3 { return Data(#"{"host_id":"studio","sessions":[]}"#.utf8) }
+            return try self.data(request, replies: request.replyIDs)
+        }, wait: { _ in }, now: { clock })
+        cache.setVisible([active.id], in: UUID())
+        for row in [active, idle] {
+            cache.update(local: true, features: host, tasks: [row])
+            await cache.refresh?.value
+        }
+        XCTAssertEqual(count, 2)
+        clock = clock.advanced(by: .seconds(2))
+        cache.recheckIfDue { false }
+        await cache.refresh?.value
+        XCTAssertEqual(count, 2)
+        cache.recheckIfDue { true }
+        await cache.refresh?.value
+        XCTAssertEqual(count, 3)
+        XCTAssertEqual(cache.summary(idle)?.replyExcerpt, "The package passed.")
+        clock = clock.advanced(by: .seconds(19))
+        cache.recheckIfDue { true }
+        await cache.refresh?.value
+        XCTAssertEqual(count, 3)
+    }
+
+    // spec[verify summary.final.fallback] spec[verify session.grid.activity]
+    func testOnlyOnscreenSessionsCanRequestAndKeepLocalReplies() async throws {
+        let host = DaemonFeatures(version: nil, features: ["history-session-summaries-v2", "history-reply-excerpt-v1"], host: "studio")
+        let grid = UUID(), menu = UUID()
+        let active = task("work", session: "pane")
+        let other = task("other", session: "other")
+        var requests: [Set<String>] = []
+        let cache = SessionSummaryCache(read: { request in
+            requests.append(request.replyIDs)
+            let replies = request.replyIDs
+            return try self.data(request, replies: replies)
+        }, wait: { _ in })
+        let rows = [active, other]
+        cache.setVisible([active.id], in: grid)
+        cache.setVisible([active.id], in: menu)
+        cache.update(local: true, features: host, tasks: rows)
+        await cache.refresh?.value
+        XCTAssertEqual(requests, [[active.id]])
+        let summary = try XCTUnwrap(cache.summary(active))
+        XCTAssertEqual(summary.replyExcerpt, "The package passed.")
+        XCTAssertNil(cache.summary(other))
+        let changed = task("work", session: "pane", headline: "Running commands")
+        cache.update(local: true, features: host, tasks: [changed, other])
+        await cache.refresh?.value
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertEqual(SessionDisplay(changed, summary: cache.summary(changed)).progress, "Running commands")
+        cache.update(local: true, features: features, tasks: [changed, other])
+        XCTAssertNil(cache.summary(changed))
+        await cache.refresh?.value
+        XCTAssertEqual(requests.last, [])
+        XCTAssertEqual(cache.summary(changed)?.latest.summary, "The packages passed.")
+        cache.setVisible([], in: menu)
+        cache.setVisible([other.id], in: grid, grid: .init(archived: false, filtering: true))
+        cache.update(local: true, features: host, tasks: [changed, other])
+        XCTAssertNil(cache.summary(changed))
+        await cache.refresh?.value
+        XCTAssertEqual(requests.last, [other.id])
+        XCTAssertNil(cache.summary(changed))
+        XCTAssertEqual(cache.summary(other)?.replyExcerpt, "The package passed.")
+        cache.update(local: false, features: host, tasks: rows)
+        XCTAssertNil(cache.summary(other))
+    }
+
+    #if DEBUG
+    private struct RowSample: View {
+        @Namespace private var space
+        let store: PoolStore
+        let model: MainWindowModel
+        let overlay: VaporOverlayCoordinator
+        let renderWindow: SessionRenderWindow
+        var body: some View {
+            let task = store.state.tasks[0]
+            VStack(spacing: 12) {
+                SessionCell(input: .init(task: task), identity: task.hostIdentity, store: store, model: model,
+                            overlayCoordinator: overlay, section: .sessions, edges: nil, density: .standard,
+                            renderWindow: renderWindow, cellSpace: space, accounts: [], leases: [], relay: false, hostName: nil, pooled: true)
+                    .frame(height: 120)
+                TaskRowView(task: task, store: store, showHostBadge: false, overlayCoordinator: overlay)
+                SessionDetailView(task: task, store: store, model: model)
+            }.padding(8)
+        }
+    }
+
+    // spec[verify session.grid.activity] spec[verify ui.grid.assistive]
+    func testGridAndMenuAnnounceAStateOnceWhenTheHostHasNoAdditionalDetail() throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        for (state, expected) in [(TaskState.launching, "Launching"), (.failed, "Failed"), (.exited, "Finished")] {
+            let selected = TaskRecord(id: "work", prompt: "Check the build", title: "Verify packages",
+                                      provider: .codex, cwd: "/work/demo", project: "demo", rexSession: "panel",
+                                      state: state, headline: "", createdAtSecs: 1, updatedAtSecs: 2)
+            let store = SnapshotRenderer.makeStore(nowSecs: 60, tasks: [selected])
+            let size = CGSize(width: 340, height: 630)
+            let view = RowSample(store: store, model: MainWindowModel(defaults: nil),
+                                 overlay: VaporOverlayCoordinator(), renderWindow: SessionRenderWindow())
+                .frame(width: size.width, height: size.height)
+                .environment(\.accessibilityEnabled, true)
+            try SnapshotRenderer.renderPNG(view: view, to: temporarySnapshotURL(), size: size) { host in
+                for id in ["vapor.grid.cell.work", "vapor.task.work"] {
+                    let label = try SnapshotRenderer.element(in: host, id: id).accessibilityLabel?() ?? ""
+                    XCTAssertEqual(label.components(separatedBy: expected).count, 2, label)
+                }
+            }
+        }
+    }
+
+    // spec[verify summary.final.fallback] spec[verify session.grid.activity]
+    func testCurrentTurnAndActivityRemainVisibleAboveALandedPullRequest() throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        let features = DaemonFeatures(version: nil, features: ["history-session-summaries-v2", "history-reply-excerpt-v1"], host: "studio")
+        var selected = task("work", session: "pane")
+        selected.facets[TaskLanding.facetKey] = .object(["pr": .int(23), "phase": .string("merged")])
+        let request = try XCTUnwrap(SessionSummaryRequest(tasks: [selected], features: features, local: true))
+        let plain = try request.read(data(request, replies: request.replyIDs))
+        let generated = try request.read(data(request))
+        for width in [CGFloat(284), 430] {
+            let store = SnapshotRenderer.makeStore(nowSecs: 1262, tasks: [selected])
+            store.summaries.installFixture(plain, store: store)
+            let size = CGSize(width: width, height: 630)
+            let view = RowSample(store: store, model: MainWindowModel(defaults: nil),
+                                 overlay: VaporOverlayCoordinator(), renderWindow: SessionRenderWindow())
+                .frame(width: size.width, height: size.height)
+                .background(VaporTheme.fieldBg).preferredColorScheme(.dark)
+                .environment(\.accessibilityEnabled, true)
+            let url = temporarySnapshotURL()
+            try SnapshotRenderer.renderPNG(view: view, to: url, size: size) { host in
+                let ids = ["vapor.grid.cell.work", "vapor.task.work"]
+                for id in ids {
+                    let label = try SnapshotRenderer.element(in: host, id: id).accessibilityLabel?() ?? ""
+                    XCTAssertTrue(label.contains("Reading files"), label)
+                    XCTAssertTrue(label.contains("Reply · The package passed."), label)
+                    XCTAssertTrue(label.contains("Merged #23"), label)
+                }
+                _ = try SnapshotRenderer.element(in: host, text: "Latest reply")
+                var changed = self.task("work", session: "pane", headline: "Running commands")
+                changed.facets = selected.facets
+                store.state.tasks[0] = changed
+                store.summaries.installFixture(generated, store: store)
+                _ = try SnapshotRenderer.element(in: host, text: "The packages passed.")
+                for id in ids {
+                    let label = try SnapshotRenderer.element(in: host, id: id).accessibilityLabel?() ?? ""
+                    XCTAssertTrue(label.contains("Running commands"), label)
+                    XCTAssertTrue(label.contains("The packages passed."), label)
+                    XCTAssertFalse(label.contains("Reply ·"), label)
+                }
+            }
+        }
+    }
+    #endif
 
     // spec[verify session.grid.activity]
     func testMixedRowsNeverDowngradeAConversationOrKeepAWrongReply() async throws {
