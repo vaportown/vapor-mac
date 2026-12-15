@@ -84,14 +84,14 @@ public enum AccountAvailability {
         case "other_machine": return "Use the assigned Mac or change the assignment in the account manager."
         case "busy": return "Wait for the active session to finish."
         case "qualification_expired": return "Choose Verify login next to the work login on its assigned Mac."
-        case "needs_reconciliation": return "Reconcile this login in the account manager, then choose \(HarnessSetupInventory.findAction)."
+        case "needs_reconciliation": return "Reconcile this login in the account manager on the assigned Mac."
         case "quota_limited": return "Wait for the provider quota to reset."
-        case "authority_offline": return "Start the account manager, then choose \(HarnessSetupInventory.findAction)."
+        case "authority_offline": return "Start the account manager on the assigned Mac."
         case "duplicate": return "Use the existing harness for this login."
-        case "identity_unverified": return "Choose \(HarnessSetupInventory.findAction) to distinguish this login from the other Codex logins."
+        case "identity_unverified": return "Check which Codex login is signed in on the Mac that runs your sessions."
         case "reserve_held": return "Choose another provider or wait for the account manager to release its reserve."
-        case "signed_out": return "Sign in with the provider, then choose \(HarnessSetupInventory.findAction)."
-        default: return "Check the login on its owning Mac, then choose \(HarnessSetupInventory.findAction)."
+        case "signed_out": return "Sign in with the provider on the Mac that runs your sessions."
+        default: return "Check this login on the Mac that runs your sessions."
         }
     }
 
@@ -131,7 +131,7 @@ public enum AccountAvailability {
             }
             if account.readiness.isHeld { return "Resume routing in the login menu when this login can take work." }
             return "Wait for the provider quota to reset or choose another provider."
-        case .unknown: return "Choose \(HarnessSetupInventory.findAction) to check whether this login can take work."
+        case .unknown: return guidance(for: nil)
         case .ready:
             return ordinaryQuotaExhausted(account, now: now) ? guidance(for: "quota_limited") : nil
         }

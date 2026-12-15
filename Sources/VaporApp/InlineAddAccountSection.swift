@@ -54,6 +54,9 @@ struct InlineAddAccountSection: View {
                 collapsedRow
             }
         }
+        .onChange(of: store.harnessLogin, initial: true) { _, login in
+            if let active = login.activeProvider { provider = active }
+        }
         .onChange(of: isExpanded) { _, expanded in
             if !expanded {
                 labelDraft = ""

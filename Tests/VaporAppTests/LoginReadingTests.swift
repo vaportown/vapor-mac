@@ -75,6 +75,37 @@ final class LoginReadingTests: XCTestCase {
     }
 
     // spec[verify ui.action.primary]
+    func testOpeningOrReturningToAFailedSignInKeepsTheProviderAndReason() throws {
+        _ = NSApplication.shared
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [])
+        let failure = HarnessLoginState.failed(provider: .codex, message: "Codex unavailable")
+        for initial in [failure, .starting(provider: .codex, plan: nil)] {
+            store.harnessLogin = initial
+            let host = NSHostingView(rootView:
+                InlineAddAccountSection(store: store, isExpanded: .constant(true))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .environment(\.accessibilityEnabled, true))
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 396, height: 254),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.contentView = host
+            defer { window.contentView = nil }
+            host.layoutSubtreeIfNeeded()
+            store.harnessLogin = failure
+            host.layoutSubtreeIfNeeded()
+            let text = labels(in: host)
+            XCTAssertTrue(text.contains("Codex unavailable"), text)
+            XCTAssertNoThrow(try SnapshotRenderer.element(in: host, text: "Sign in to Codex", enabled: true))
+        }
+    }
+
+    func testSharedRecoveryGuidanceDoesNotPromiseALocalOnlyAction() {
+        for reason in ["needs_reconciliation", "authority_offline", "identity_unverified", "signed_out", "unavailable"] {
+            XCTAssertFalse(AccountAvailability.guidance(for: reason).contains(HarnessSetupInventory.findAction), reason)
+        }
+        let row = AccountRecord(id: "unknown", label: "Work", provider: .claude, readiness: .unknown("unconfirmed"))
+        XCTAssertFalse(AccountAvailability.recovery(for: row, now: now)?.contains(HarnessSetupInventory.findAction) == true)
+    }
+
     func testSwitchingFromFailedAntigravityToCodexKeepsOnlyTheSelectedSignIn() throws {
         _ = NSApplication.shared
         let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [])
