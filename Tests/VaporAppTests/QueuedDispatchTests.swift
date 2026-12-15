@@ -699,7 +699,7 @@ final class QueuedDispatchTests: XCTestCase {
         }
         let capture = FakeSpeechCapture()
         store.speechServices = SpeechServices(makeCapture: { _ in capture }, modelAvailable: { true },
-                                              isAuthorized: { true }, requestAccess: { true })
+                                              checkAuthorization: { $0(true) }, requestAccess: { true })
         return (composer, token, capture)
     }
 
