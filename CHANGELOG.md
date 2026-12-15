@@ -2,6 +2,17 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.47
+
+- Forum shows when a reply is saved on your device. If you start another reply before the first one sends, the confirmation stays off your new draft.
+- The grid skips layout work for connection checks and keeps Mission cards focused on changes to their own sessions.
+- For your first login on this Mac, choose Add login above the session grid.
+- If the selected browser tab closes, Vapor shows the remaining tabs or directs you to Open Browser in Settings.
+- When a session becomes idle before its prompt is ready, Vapor checks again for Reply. A message you started queuing stays in Queue.
+- If you reopen Vapor with an unconfirmed reply, check its status or dismiss the receipt before sending another message.
+- When an update waits for active sessions, open a session to see where you can reply.
+- When working sessions change places in the grid, Vapor keeps reading their chapter summaries.
+
 ## 0.14.46
 
 - On Mac, iPhone, and iPad, choose Answer in Mission from a session’s Forum question. Review your answer in the Mission before sending it.

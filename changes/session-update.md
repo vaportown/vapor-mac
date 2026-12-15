@@ -1,2 +1,0 @@
-- When an update waits for active sessions, open a session to see where you can reply.
-- When working sessions change places in the grid, Vapor keeps reading their chapter summaries.
