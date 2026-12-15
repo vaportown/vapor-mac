@@ -130,7 +130,7 @@ The deterministic scenario-server + `agent-desktop` dogfood harness brings windo
 bash scripts/dogfood-ui.sh
 ```
 
-The dogfood harness starts `scripts/scenario-server.py` (zero-dependency mock `vapord` + `vapor-browser` with scenarios `active-workspace`, `offline`, `empty-pool`, `limit-storm`, and `browser-missing`), launches `Vapor` with `VAPOR_MAC_WINDOW_MODE=1` into a `370×520` titled window, drives Sessions, Dispatch, Pool, Browser, Add harness, and Settings via `.accessibilityIdentifier(...)`, verifies `SIGUSR1` state capture, and saves screenshots and logs to `dist/dogfood`.
+The dogfood harness starts `scripts/scenario-server.py` (zero-dependency mock `vapord` + `vapor-browser` with scenarios `active-workspace`, `offline`, `empty-pool`, `limit-storm`, and `browser-missing`), launches `Vapor` with `VAPOR_MAC_WINDOW_MODE=1` into a `370×520` titled window, drives Sessions, Dispatch, Logins, Browser, Add login, and Settings via `.accessibilityIdentifier(...)`, verifies `SIGUSR1` state capture, and saves screenshots and logs to `dist/dogfood`.
 
 To smoke-test the scenario server standalone (headless, no UI):
 
@@ -205,7 +205,7 @@ bunx --package "$vlint_package" vlint walk main-window-sessions inspect-local-he
 bunx --package "$vlint_package" vlint walk review-mission-answer compose-above-sessions
 ```
 
-The Home replay renders all of its views in one pass. Inspect the same directory for `read-session-chapters`, `session-grid`, `compose-prompt-history`, `selected-attachment-preview`, `recovery-actionable-errors`, `menu-bar-opens-app`, and `public-workflow-reference`. Check the chapter before the latest turn, the original text during an update, and Send at the narrowest width. Verify that hiding setup leaves both Sync harnesses and Add harness available.
+The Home replay renders all of its views in one pass. Inspect the same directory for `read-session-chapters`, `session-grid`, `compose-prompt-history`, `selected-attachment-preview`, `recovery-actionable-errors`, `menu-bar-opens-app`, and `public-workflow-reference`. Check the chapter before the latest turn, the original text during an update, and Send at the narrowest width. Verify that hiding setup leaves both Find on this Mac and Add login available.
 
 The compact replays press controls in hidden windows. Review an answer to a Mission without sending it. Type above a busy grid, expand the editor, and read an earlier draft. The prompt and selection must survive both actions. Run `CompactJourneyTests` for these checks without rendering the other journeys.
 
@@ -226,7 +226,7 @@ SCENARIO=active-workspace bash scripts/smoke-main-window.sh
 
 Give it `SCRIPT=steps.json` and the app drives its own window (`Sources/VaporApp/MainWindow/MainWindowDriver.swift`): it posts key and mouse events to itself, so the key monitor, the app menu's key equivalents, text fields, and buttons run as they do for you, with no Accessibility grant. Steps are `{"key": "down"}` (`up`, `return`, `escape`, `delete`, `tab`, or one character, with `"cmd"`, `"shift"`, and `"option"`), `{"type": "text"}`, `{"click": [x, y]}` (`"count": 2`, `"right": true`), `{"hover": [x, y]}`, `{"wait": 0.4}`, and `{"shot": "name"}`; points are from the top-left of the window's content, a shot's pixels divided by two. After every step it appends the window's state to `steps.json` (pane, selection, filter, first responder, open menu, notice, and whether the app is active and in front), and `focus-log.json` lists the sessions the app asked the mock daemon to bring forward in Rex. The event driver uses coordinates. For offscreen control checks, enable accessibility on the test view and follow the native controls in `CompactJourneyTests`. Use this to reproduce a keyboard or focus bug before fixing it and to verify the fix; the mock daemon also answers `GET /v1/plugins` and `POST /v1/plugins/reload`.
 
-Use macOS for Home replays. Check the Needs you, Working, and Ready sections, prompt controls, footer, attachment chips, history, menu bar badge, and daemon recovery. Keep live typing, keyboard dispatch, tab closing, Add harness, and Settings navigation on the CI scenario runner. Never run a check that brings a window or Simulator.app in front of the owner's active screen.
+Use macOS for Home replays. Check the Needs you, Working, and Ready sections, prompt controls, footer, attachment chips, history, menu bar badge, and daemon recovery. Keep live typing, keyboard dispatch, tab closing, Add login, and Settings navigation on the CI scenario runner. Never run a check that brings a window or Simulator.app in front of the owner's active screen.
 
 The browser journey shows open tabs and a recoverable error on Home. Settings → Tools shows an empty browser, a stopped service, or a missing installation. `⌘⇧B` opens the browser from the panel and the main window, including when `vapord` is offline; clicking a tab row shows that specific tab. `BrowserOpenTests` exercise typed `listTabs` -> `openTab` (only when empty) -> `showWindow` RPC, service-start failure, installer recovery, and repeated-click protection using a mock `URLSession` and injected process callbacks. Run headless native tests with full Xcode selected: `bash scripts/check-apple.sh`. Its windows are never ordered onscreen, so the journey may run directly.
 

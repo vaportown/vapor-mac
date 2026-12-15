@@ -67,7 +67,7 @@ final class ComposerAttachmentRowTests: XCTestCase {
     /// The border around the prompt used to give way in a short panel while its contents did not.
     @MainActor
     func testAShortPanelDoesNotSqueezeThePrompt() {
-        let store = SnapshotRenderer.makeStore(nowSecs: 1_000, page: .pool, tasks: [], dispatchPrompt: "Match these")
+        let store = SnapshotRenderer.makeStore(nowSecs: 1_000, tasks: [], dispatchPrompt: "Match these")
         store.composerAttachments = [ComposerAttachment(kind: .image, path: "/tmp/a.png", displayName: "Pasted image")]
         let host = NSHostingController(rootView: DispatchBar(store: store, overlayCoordinator: VaporOverlayCoordinator()))
         let roomy = host.sizeThatFits(in: CGSize(width: 396, height: 1_000)).height
@@ -79,7 +79,7 @@ final class ComposerAttachmentRowTests: XCTestCase {
     // spec[verify ui.button.effect] spec[verify ui.action.primary]
     @MainActor
     func testTheModelAndSendWrapInsteadOfClippingTheNarrowComposer() {
-        let store = SnapshotRenderer.makeStore(nowSecs: 1_000, page: .pool, tasks: [], dispatchPrompt: "Test")
+        let store = SnapshotRenderer.makeStore(nowSecs: 1_000, tasks: [], dispatchPrompt: "Test")
         store.selectedProvider = .antigravity
         let composer = DispatchBar(store: store, overlayCoordinator: VaporOverlayCoordinator())
         let host = NSHostingController(rootView: composer.dynamicTypeSize(.accessibility3))

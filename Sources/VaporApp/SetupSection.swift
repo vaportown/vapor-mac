@@ -39,7 +39,7 @@ struct SetupSection: View {
                             .buttonStyle(.plain)
                             .font(VaporFont.regular(10.5))
                             .foregroundStyle(VaporTheme.inkMuted)
-                            .help("Hide setup. Add harnesses any time below.")
+                            .help("Hide setup. You can add logins below.")
                             .accessibilityIdentifier("vapor.setup.hide")
                     }
                 }
@@ -137,20 +137,33 @@ struct SetupSection: View {
                         .accessibilityIdentifier("vapor.setup.reviewHarnesses")
                 } else if case .observed(enrolled: 0, ready: _) = checklist.harnesses,
                           inSettings || !store.isInlineAddExpanded {
-                    Button(store.accountSyncOperation == nil ? "Find on this Mac" : "Looking…") {
-                        Task { await store.findSetupHarnesses() }
-                    }
-                    .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-                    .disabled(store.accountSyncOperation != nil || store.verifyingAccount != nil)
-                    .accessibilityIdentifier("vapor.setup.findHarnesses")
-                    Button("Add harness") {
-                        store.isInlineAddExpanded = true
+                    SetupLoginActions(store: store) {
                         if inSettings { openHarnesses() }
                     }
-                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 }
             }
         }
+    }
+}
+
+/// Setup and the welcome window offer the same choices before the first login.
+struct SetupLoginActions: View {
+    let store: PoolStore
+    let showLogins: () -> Void
+
+    var body: some View {
+        Button(store.findLoginsLabel) {
+            Task { await store.findSetupHarnesses() }
+        }
+        .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
+        .disabled(!store.canFindLogins)
+        .accessibilityIdentifier("vapor.setup.findHarnesses")
+        Button(HarnessSetupInventory.addAction) {
+            store.isInlineAddExpanded = true
+            showLogins()
+        }
+        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+        .accessibilityIdentifier("vapor.setup.addHarness")
     }
 }
 

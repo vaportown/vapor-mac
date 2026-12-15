@@ -33,7 +33,7 @@ final class FieldNavigationTests: XCTestCase {
 
     func testSessionFieldExitCoversBackArrowsAndAChangedDraft() throws {
         let now: UInt64 = 1_765_000_000
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: SnapshotRenderer.gridTasks(count: 4, nowSecs: now))
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: SnapshotRenderer.gridTasks(count: 4, nowSecs: now))
         let window = MainWindowModel(defaults: nil)
         let first = try XCTUnwrap(window.drawn(store).first)
         let next = try XCTUnwrap(window.drawn(store).dropFirst().first)
@@ -76,7 +76,7 @@ final class FieldNavigationTests: XCTestCase {
 
     func testMissionAndPassageShareOneExitChoice() throws {
         let now: UInt64 = 1_765_000_000
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [])
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [])
         let window = MainWindowModel(defaults: nil)
         window.showsMissions = true
         window.hasMissionInput = true

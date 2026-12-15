@@ -222,25 +222,25 @@ struct MainSidebarView: View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         return HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("No harnesses on this host")
+                Text("Set up a login to start a session")
                     .font(VaporFont.regular(12.5))
                     .foregroundStyle(VaporTheme.ink)
                 Text(store.connectionMode.isLocalLoopback
-                     ? "Find your Claude Code, Codex, and Antigravity logins on this Mac."
-                     : "Sync harnesses in Vapor on the Mac that runs your sessions.")
+                     ? store.loginDiscoveryDetail
+                     : "Open Logins to set up the Mac that runs your sessions.")
                     .font(VaporFont.regular(11.5))
                     .foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
-            Button(store.connectionMode.isLocalLoopback ? "Sync harnesses" : "View harnesses") {
+            Button(store.connectionMode.isLocalLoopback ? store.findLoginsLabel : "Open Logins") {
                 model.request(.settings(.accounts), store: store)
                 if store.connectionMode.isLocalLoopback {
                     Task { await store.importLocalAccounts() }
                 }
             }
             .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-            .disabled(store.accountSyncOperation != nil || store.verifyingAccount != nil)
+            .disabled(!store.canFindLogins)
             .accessibilityIdentifier("vapor.main.new.syncAccounts")
         }
         .padding(.horizontal, 14)
@@ -355,7 +355,8 @@ struct MainSidebarView: View {
         private let total: Int
 
         @MainActor init(store: PoolStore, accounts: [AccountRecord]) {
-            total = accounts.count
+            let logins = accounts.filter { !$0.isPreviousLogin }
+            total = logins.count
             if !store.isConnected || store.isDaemonAnsweringSlowly {
                 notice = store.connectionSubtitle
                 candidates = []
@@ -365,7 +366,7 @@ struct MainSidebarView: View {
             } else {
                 notice = nil
                 let state = store.state
-                candidates = accounts.filter { account in
+                candidates = logins.filter { account in
                     let target = AccountActionTarget(row: account, origin: store.connectionMode, hosts: state.hosts)
                     return target.unavailableReason(in: state) == nil
                 }

@@ -6,6 +6,17 @@ import SwiftUI
 import VaporMacCore
 import VaporUI
 
+private extension EnvironmentValues {
+    @Entry var loginScroll: VaporScrollController? = nil
+}
+
+extension View {
+    func loginViewport(_ controller: VaporScrollController) -> some View {
+        coordinateSpace(name: "loginViewport")
+            .environment(\.loginScroll, controller)
+    }
+}
+
 /// Guided, terminal-free provider sign-in and discovery on the connected Mac.
 struct InlineAddAccountSection: View {
     let store: PoolStore
@@ -15,6 +26,7 @@ struct InlineAddAccountSection: View {
     @State private var labelDraft = ""
     @State private var isRowHovered = false
     @State private var isSyncHovered = false
+    @Environment(\.loginScroll) private var scroll
     @FocusState private var isNicknameFocused: Bool
 
     private var showsCard: Bool {
@@ -25,6 +37,17 @@ struct InlineAddAccountSection: View {
         Group {
             if showsCard {
                 expandedCard
+                    .background {
+                        // Keep the controls visible on expansion. Moving rows above
+                        // the card must not pull someone back after they scroll away.
+                        GeometryReader { proxy in
+                            Color.clear.onChange(of: proxy.size.height, initial: true) { old, height in
+                                guard height > 0, height >= old, let scroll else { return }
+                                let card = proxy.frame(in: .named("loginViewport"))
+                                scroll.reveal(top: card.minY - 4, bottom: card.maxY + 4)
+                            }
+                        }
+                    }
                     .padding(.top, 6)
                     .padding(.bottom, 4)
             } else {
@@ -49,7 +72,7 @@ struct InlineAddAccountSection: View {
                     VaporGlyphIcon(glyph: .add, size: 14)
                         .foregroundStyle(isRowHovered ? VaporTheme.ink : VaporTheme.inkMuted)
                         .frame(width: 20, height: 20)
-                    Text("Add login")
+                    Text(HarnessSetupInventory.addAction)
                         .font(VaporFont.regular(12))
                         .foregroundStyle(isRowHovered ? VaporTheme.ink : VaporTheme.inkMuted)
                 }
@@ -67,7 +90,7 @@ struct InlineAddAccountSection: View {
                 Button {
                     Task { await store.importLocalAccounts() }
                 } label: {
-                    Text(store.accountSyncOperation == nil ? "Import from Mac" : "Importing…")
+                    Text(store.findLoginsLabel)
                         .font(VaporFont.regular(12))
                         .foregroundStyle(isSyncHovered ? VaporTheme.ink : VaporTheme.inkMuted)
                         .padding(.horizontal, 7)
@@ -79,9 +102,9 @@ struct InlineAddAccountSection: View {
                         .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .disabled(store.accountSyncOperation != nil || store.verifyingAccount != nil)
+                .disabled(!store.canFindLogins)
                 .onHover { isSyncHovered = $0 }
-                .help("Import existing Claude, Codex, or Antigravity logins from this Mac")
+                .help("Add Claude Code, Codex, or Antigravity logins already on the connected Mac.")
                 .accessibilityIdentifier("vapor.accounts.syncLocal")
             }
         }
@@ -113,28 +136,21 @@ struct InlineAddAccountSection: View {
                 case .finalizing(let activeProvider):
                     activeStepView(
                         provider: activeProvider,
-                        headline: "Adding \(activeProvider.displayName) to your pool…",
+                        headline: "Adding \(activeProvider.displayName) login…",
                         detail: "Checking the new login and syncing usage.",
                         authURL: nil,
                         canCancel: false
                     )
-                case .failed(let failedProvider, let message):
+                // spec[impl ui.action.primary]
+                case .idle, .failed:
                     configureStepView
-                    VStack(alignment: .leading, spacing: 6) {
+                    if case .failed(let failedProvider, let message) = store.harnessLogin, failedProvider == provider {
                         Text(message)
                             .font(VaporFont.regular(11))
                             .foregroundStyle(VaporTheme.err)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("vapor.inlineAdd.error")
-                        HStack(spacing: 7) {
-                            Button("Try again") {
-                                store.startHarnessSignIn(provider: failedProvider, label: labelDraft)
-                            }
-                            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                        }
                     }
-                case .idle:
-                    configureStepView
                 }
             } else {
                 configureStepView
@@ -154,12 +170,16 @@ struct InlineAddAccountSection: View {
 
     private var configureStepView: some View {
         VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 8) {
-                Text(store.state.filteredAccounts.isEmpty ? "Add harness" : "Add login")
-                    .font(VaporFont.regular(12))
-                    .foregroundStyle(VaporTheme.ink)
-
-                Spacer(minLength: 4)
+            HStack(spacing: 0) {
+                ViewThatFits(in: .horizontal) {
+                    Text(HarnessSetupInventory.addAction)
+                        .font(VaporFont.regular(12))
+                        .foregroundStyle(VaporTheme.ink)
+                        .fixedSize()
+                        .padding(.trailing, 8)
+                    Spacer(minLength: 0)
+                }
+                Spacer(minLength: 0)
 
                 if store.connectionMode.isLocalLoopback {
                     VaporMiniSegmented(
@@ -179,6 +199,7 @@ struct InlineAddAccountSection: View {
                 }
                 .buttonStyle(VaporToolButtonStyle())
                 .help("Cancel")
+                .padding(.leading, 8)
             }
 
             if !store.connectionMode.isLocalLoopback {
@@ -189,33 +210,24 @@ struct InlineAddAccountSection: View {
                     .foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
-                    Button {
-                        store.startHarnessSignIn(provider: .antigravity, label: "")
-                    } label: {
-                        HStack(spacing: 5) {
-                            Text("Sign in")
-                            VaporGlyphIcon(glyph: .external, size: 11.5)
-                        }
-                    }
-                    .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-                    .accessibilityIdentifier("vapor.inlineAdd.signIn")
+                    signInButton
 
-                    Button(store.state.filteredAccounts.isEmpty ? "Sync harnesses" : "Import from Mac") {
-                        Task { await store.importLocalAccounts(); closeInlineCard() }
+                    Button(store.findLoginsLabel) {
+                        Task { await store.importLocalAccounts() }
                     }
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                    .disabled(store.accountSyncOperation != nil || store.verifyingAccount != nil)
+                    .disabled(!store.canFindLogins)
                 }
             } else {
                 HStack(spacing: 7) {
-                    TextField("Nickname (optional, e.g. work)", text: $labelDraft)
+                    TextField("Optional name", text: $labelDraft)
+                        .help("Optional nickname for this login")
+                        .accessibilityHint("Optional")
                         .textFieldStyle(.plain)
                         .font(VaporFont.regular(12))
                         .foregroundStyle(VaporTheme.ink)
                         .focused($isNicknameFocused)
-                        .onSubmit {
-                            store.startHarnessSignIn(provider: provider, label: labelDraft)
-                        }
+                        .onSubmit(signIn)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 6)
                         .background(
@@ -231,19 +243,26 @@ struct InlineAddAccountSection: View {
                         )
                         .accessibilityIdentifier("vapor.inlineAdd.label")
 
-                    Button {
-                        store.startHarnessSignIn(provider: provider, label: labelDraft)
-                    } label: {
-                        HStack(spacing: 5) {
-                            Text("Sign in")
-                            VaporGlyphIcon(glyph: .external, size: 11.5)
-                        }
-                    }
-                    .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-                    .accessibilityIdentifier("vapor.inlineAdd.signIn")
+                    signInButton
                 }
             }
         }
+    }
+
+    private var signInButton: some View {
+        Button(action: signIn) {
+            HStack(spacing: 5) {
+                Text("Sign in")
+                VaporGlyphIcon(glyph: .external, size: 11.5)
+            }
+        }
+        .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
+        .accessibilityLabel("Sign in to \(provider.displayName)")
+        .accessibilityIdentifier("vapor.inlineAdd.signIn")
+    }
+
+    private func signIn() {
+        store.startHarnessSignIn(provider: provider, label: provider == .antigravity ? "" : labelDraft)
     }
 
     private func activeStepView(
@@ -317,5 +336,33 @@ struct InlineAddAccountSection: View {
         store.clearHarnessLogin()
         labelDraft = ""
         isExpanded = false
+    }
+}
+
+private struct RemoteAccountImportView: View {
+    private let command = "vapor harness import"
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Sign in to your provider on the Mac that runs your sessions, then run this command there.")
+                .font(VaporFont.regular(12))
+                .foregroundStyle(VaporTheme.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { commandControls }.fixedSize()
+                VStack(alignment: .leading, spacing: 8) { commandControls }
+            }
+        }
+    }
+
+    @ViewBuilder private var commandControls: some View {
+        VaporMonoChip(text: command, tint: VaporTheme.inkMuted)
+        Button(copied ? "Copied" : "Copy command") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(command, forType: .string)
+            copied = true
+        }
+        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
     }
 }

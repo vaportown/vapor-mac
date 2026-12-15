@@ -44,7 +44,7 @@ final class SessionSlotActionTests: XCTestCase {
     // spec[verify session.grid.context-menu+2] spec[verify sync.compat.released-apps+2]
     func testAnOpenMenuCannotFollowAReplacedSessionOrAnAmbiguousRow() {
         let task = row()
-        let store = SnapshotRenderer.makeStore(nowSecs: 100, page: .pool, tasks: [task])
+        let store = SnapshotRenderer.makeStore(nowSecs: 100, tasks: [task])
         let other = "cafe\u{301}"
         let replacements: [[TaskRecord]] = [
             [], [row(host: "another")], [row(id: other)], [task, task], [task, row(id: other)],
@@ -63,7 +63,7 @@ final class SessionSlotActionTests: XCTestCase {
     func testTheSameTaskIDOnAnotherMacDoesNotRedirectTheMenu() {
         let task = row(host: "café")
         let second = row(host: "cafe\u{301}")
-        let store = SnapshotRenderer.makeStore(nowSecs: 100, page: .pool, tasks: [task, second], mode: .local(.defaultLocal))
+        let store = SnapshotRenderer.makeStore(nowSecs: 100, tasks: [task, second], mode: .local(.defaultLocal))
         XCTAssertEqual(activate("session.open", for: task, store: store) {
             store.state.tasks = [second, self.row(host: "café", headline: "Working")]
         }, ["open " + task.hostIdentity])
@@ -80,7 +80,7 @@ final class SessionSlotActionTests: XCTestCase {
 
     func testCopyRequiresTheBytesOriginallyOfferedByTheMenu() {
         let task = row()
-        let store = SnapshotRenderer.makeStore(nowSecs: 100, page: .pool, tasks: [task])
+        let store = SnapshotRenderer.makeStore(nowSecs: 100, tasks: [task])
         XCTAssertEqual(activate("session.copy_prompt", for: task, store: store) {
             store.state.tasks = [self.row(headline: "Working")]
         }, ["copy " + task.prompt])
@@ -94,7 +94,7 @@ final class SessionSlotActionTests: XCTestCase {
 
     func testAnUnrelatedHeadlineDoesNotInvalidateEveryLocalAction() {
         let task = row(host: nil)
-        let store = SnapshotRenderer.makeStore(nowSecs: 100, page: .pool, tasks: [task], mode: .local(.defaultLocal))
+        let store = SnapshotRenderer.makeStore(nowSecs: 100, tasks: [task], mode: .local(.defaultLocal))
         let handler = withObservationTracking {
             SessionActions.slotHandler(for: task, store: store, copyPrompt: { _ in })
         } onChange: {
@@ -106,7 +106,7 @@ final class SessionSlotActionTests: XCTestCase {
 
     func testAWithdrawnListCannotActOnItsCachedRows() {
         let task = row()
-        let store = SnapshotRenderer.makeStore(nowSecs: 100, page: .pool, tasks: [task])
+        let store = SnapshotRenderer.makeStore(nowSecs: 100, tasks: [task])
         XCTAssertTrue(activate("session.open", for: task, store: store) { store.sessionsLoaded = false }.isEmpty)
     }
 
@@ -115,7 +115,7 @@ final class SessionSlotActionTests: XCTestCase {
             .init(hostId: id, name: id, online: true, lastSeenSecs: 90, projectCount: 1, activeTasks: 1)
         }
         let task = row(host: nil)
-        let store = SnapshotRenderer.makeStore(nowSecs: 100, page: .pool, tasks: [task], mode: .local(.defaultLocal))
+        let store = SnapshotRenderer.makeStore(nowSecs: 100, tasks: [task], mode: .local(.defaultLocal))
         XCTAssertEqual(activate("session.open", for: task, store: store) {}, ["open " + task.hostIdentity])
         store.state.hosts = [host("café")]
         XCTAssertEqual(activate("session.copy_prompt", for: task, store: store) {}, ["copy " + task.prompt])

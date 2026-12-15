@@ -12,7 +12,7 @@ extension SnapshotRenderer {
     static func renderApps(to folder: URL, baseNow: UInt64) throws -> [String] {
         let journey = try AppsJourney()
         defer { try? journey.close() }
-        let store = makeStore(nowSecs: baseNow, page: .pool, tasks: [], browserTabs: [])
+        let store = makeStore(nowSecs: baseNow, tasks: [], browserTabs: [])
         store.state.accounts = []
         let view = makeMainWindow(store: store) { model, _ in
             model.apps = journey.model

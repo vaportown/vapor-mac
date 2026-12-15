@@ -59,7 +59,7 @@ final class KeepAwakeTests: XCTestCase {
     }
 
     private func mountFooter(_ controller: KeepAwakeController) -> NSWindow {
-        let store = SnapshotRenderer.makeStore(nowSecs: 1_800_000_000, page: .pool, tasks: [])
+        let store = SnapshotRenderer.makeStore(nowSecs: 1_800_000_000, tasks: [])
         let root = RootPopoverView(store: store, keepAwake: controller).environment(\.accessibilityEnabled, true)
         let host = NSHostingView(rootView: root)
         let frame = NSRect(x: 0, y: 0, width: VaporTheme.panelWidth, height: VaporTheme.panelHeight)

@@ -283,7 +283,7 @@ struct PoolView: View {
                         .padding(.top, 8)
                 }
 
-                AccountsSection(store: store, overlayCoordinator: overlayCoordinator)
+                ProviderLoginsSection(store: store, overlayCoordinator: overlayCoordinator)
 
                 if case .running(_, let tabs, _) = store.browserStatus, !tabs.isEmpty {
                     VaporHairline()
@@ -303,12 +303,13 @@ struct PoolView: View {
             .padding(.bottom, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
+            .loginViewport(homeScrollController)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .task {
             // The prompt and list settle at different heights on first presentation.
             await Task.yield()
-            if !Task.isCancelled { homeScrollController.scrollToTop(animated: false) }
+            if !Task.isCancelled, !store.isInlineAddExpanded { homeScrollController.scrollToTop(animated: false) }
         }
     }
 

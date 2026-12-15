@@ -80,11 +80,11 @@ final class HarnessReplyTests: XCTestCase {
         store.state.accounts = [row]
         let menu = try XCTUnwrap(SnapshotRenderer.harnessMenu(store: store).activeMenu)
         XCTAssertEqual(menu.id, "account.\(row.hostIdentity)")
-        XCTAssertEqual(menu.items.map(\.title), ["New Claude session", "Sign in to claude.ai…", "Pause routing", "Remove harness"])
+        XCTAssertEqual(menu.items.map(\.title), ["New Claude session", "Sign in to claude.ai…", "Pause routing", "Remove login"])
         XCTAssertTrue(menu.items.allSatisfy { $0.subtitle == nil })
         XCTAssertEqual(menu.items.map(\.detail), ["Vapor picks an eligible harness.", nil, nil, nil])
-        XCTAssertEqual(menu.items.filter(\.isDestructive).map(\.title), ["Remove harness"])
-        XCTAssertEqual(menu.items.filter(\.isDividerBefore).map(\.title), ["Remove harness"])
+        XCTAssertEqual(menu.items.filter(\.isDestructive).map(\.title), ["Remove login"])
+        XCTAssertEqual(menu.items.filter(\.isDividerBefore).map(\.title), ["Remove login"])
 
         var actions: [HarnessMenu.Action] = []
         func commands(settings: Bool = false) -> [VaporMenuItem] {
@@ -107,7 +107,7 @@ final class HarnessReplyTests: XCTestCase {
         store.localBrowserPath = "/fixture/browser"
         row.readiness = .held(reason: "Paused")
         let held = commands()
-        XCTAssertEqual(held.map(\.title), ["Sign in to claude.ai…", "Resume routing", "Remove harness"])
+        XCTAssertEqual(held.map(\.title), ["Sign in to claude.ai…", "Resume routing", "Remove login"])
         actions = []
         held.first { $0.title == "Resume routing" }?.action()
         guard actions.count == 1, case .routing(hold: false) = actions.first else {
@@ -119,7 +119,7 @@ final class HarnessReplyTests: XCTestCase {
             weekly: QuotaWindow(used: 10_000, resetsAtSecs: 2_000, windowSecs: 604_800))
         actions = []
         let local = commands()
-        XCTAssertEqual(local.map(\.title), ["Sign in to claude.ai…", "Check for reset", "Pause routing", "Remove harness"])
+        XCTAssertEqual(local.map(\.title), ["Sign in to claude.ai…", "Check for reset", "Pause routing", "Remove login"])
         local.first { $0.title == "Check for reset" }?.action()
         guard actions.count == 1, case .reset(via: nil) = actions.first else {
             return XCTFail("A local reset must stay on this Mac.")
@@ -128,12 +128,12 @@ final class HarnessReplyTests: XCTestCase {
         for (provider, session) in [(ProviderKind.codex, "New Codex session"), (.antigravity, "New Antigravity session")] {
             row = AccountRecord(id: "other", label: "Other (local)", provider: provider, readiness: .ready)
             let other = commands()
-            XCTAssertEqual(other.map(\.title), [session, "Pause routing", "Remove harness"])
+            XCTAssertEqual(other.map(\.title), [session, "Pause routing", "Remove login"])
             XCTAssertEqual(other.map(\.subtitle), [nil, nil, "CLI"])
             XCTAssertEqual(other.map(\.detail), ["Vapor picks an eligible harness.", nil, nil])
         }
         row = AccountRecord(id: "custom", label: "Custom", provider: .unknown("custom"), readiness: .ready)
-        XCTAssertEqual(commands().map(\.title), ["Pause routing", "Remove harness"])
+        XCTAssertEqual(commands().map(\.title), ["Pause routing", "Remove login"])
     }
 
     // spec[verify ui.action.primary]
@@ -156,12 +156,12 @@ final class HarnessReplyTests: XCTestCase {
             return HarnessMenu.items(for: target, in: store) { actions.append($0) }
         }
         store.state.accounts = [row]
-        XCTAssertEqual(commands().map(\.title), ["Pause routing", "Remove harness"])
+        XCTAssertEqual(commands().map(\.title), ["Pause routing", "Remove login"])
         store.state.accounts.append(peer)
-        XCTAssertEqual(commands().map(\.title), ["Check reset via travel", "Pause routing", "Remove harness"])
+        XCTAssertEqual(commands().map(\.title), ["Check reset via travel", "Pause routing", "Remove login"])
         store.state.accounts[1].usage = UsageSnapshot(observedAtSecs: 999, fiveHour: nil, weekly: nil, earnedResetAvailable: true)
         let claim = commands()
-        XCTAssertEqual(claim.map(\.title), ["Claim reset via travel", "Pause routing", "Remove harness"])
+        XCTAssertEqual(claim.map(\.title), ["Claim reset via travel", "Pause routing", "Remove login"])
         store.state.accounts.removeLast()
         claim.first?.action()
         guard actions.count == 1, case let .reset(via: peer?) = actions.first else {

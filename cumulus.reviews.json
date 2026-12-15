@@ -32,8 +32,8 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "On a7a9c5f with the controls, matched both diagram themes and the README alternative with Command-Shift-V, Command-O, Command-Return, and Sparkle startup. A custom shortcut replaces the default hint. Setup calls installRex. At host v0.7.34 (8a466c6) dispatch.rs looks for room before a finished pane and defaults to four panes. The direct terminal commands run without Rex. The shortcut and setup tests pass.",
-    "fingerprint": "3a949bd90f2ee081acf1d1b3ee7525d75bcc6cd1e159e1a9315fc2479b0d4c87"
+    "evidence": "On f46a61b with the login changes, both diagrams and the text alternative match the Mac shortcuts and Sparkle setup. The usage meters show reset times on hover. Traced RexInstaller through signature verification and Finder. All 20 Rex setup tests passed. Host v0.7.34 (8a466c6) prefers space before reusing a finished pane and defaults to four panes. Direct terminal sessions run without Rex.",
+    "fingerprint": "b1eeab69989f6b3b5354754aa8357326533850ae986710ec366acd207556d76c"
   },
   "dispatch.recovery": {
     "assessment": "supported",
@@ -61,15 +61,15 @@
   },
   "host.update": {
     "assessment": "supported",
-    "date": "2026-12-14",
-    "evidence": "The Mac opens the bundled installer in Terminal for a local update to v0.7.34. Seven daemon feature tests and 17 installer cases passed. The tests cover a loaded service, a running process, an occupied port, an older pair, prerelease versions, and keeping matching or newer pairs in place.",
-    "fingerprint": "24622eeab0617f0c837f11ceb250346979cd5410430672273114ea19df7296ce"
+    "date": "2026-12-15",
+    "evidence": "On aa4893e2 with the login changes, PoolStore opens the bundled installer in Terminal for a managed local update to v0.7.34. Replay 52 offered Update daemon with stop instructions and 54 kept the action hidden. All 12 host and restart cases in test-host-install.py passed, covering loaded services, running processes, an occupied port, mismatched pairs, and preserving matching current or newer pairs.",
+    "fingerprint": "2e933579ae1530d3029b2195a30c005b7ec08b82f8918b0cbce1044f6a25649f"
   },
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "Ran the pinned vlint 0.9.3 map and map --summary on dd9ad4b6 with the revised iOS access route. The 30 journeys use eight commands. All 127 Home images matched the output directory. Checked the menu, two native tests, and iOS screenshot names against their runners. All 11 access images were present on iPhone 16. Version 2 and a missing action failed. An extra valid step and a note both parsed.",
-    "fingerprint": "f05b35d177189e37eab0507231de66c1e0ba39411504e9c25e6dcd7e73a7f807"
+    "evidence": "On aa4893e2 with the login changes, vlint 0.9.3 map and map --summary listed 30 journeys and eight commands. Traced VLINT_WALK_DIR in each runner and matched all 127 Home images, including compact history and setup after Hide. Compared the menu, native test, and iOS checkpoint names with their writers. The parser rejected version 2 and a missing action. An extra step and a note passed.",
+    "fingerprint": "6ea0659331f54ae7cf50a4cdce9171c04a4bc08199130b0abbac1da9889dd89e"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -80,26 +80,26 @@
   "panel.controls": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "On 12358a24 with the provider count change, PoolView keeps Open App and the prompt in the menu. PoolStore+Presentation preserves the offline service label. In the Home replay, 01 shows Provider logins below the prompt, 17 orders Needs you, Working, and Ready before logins, and 07 offers Start Daemon, Retry, and Open App. In 30 the prompt remains above six sessions. The keyboard command and Keep awake handlers match the guide.",
-    "fingerprint": "4af4c3b40d3002f5764380668853e41f1b437ec7e3a7031f07c7992aaad9f68c"
+    "evidence": "On aa4893e2 with the login changes, PoolView kept Open App and the prompt visible in the Home replays. Needs you came before Working, Ready, and provider logins. The stopped service offered Start Daemon and Retry. Setup offers Install in Terminal for a missing service. The window showed six sessions and two requests. All 27 panel shortcut and 12 window key tests passed.",
+    "fingerprint": "1e81f4bf4feed1e0cefc832490f782d8bcb676ca812e63aba7a0a2786d91edf4"
   },
   "reset.recovery": {
     "assessment": "supported",
-    "date": "2026-12-13",
-    "evidence": "At the 0.7.27 SDK pin, SnapshotRenderer and PoolStore use resetSignInMessage with Open Sign-In and Retry. The renderer disables connections, uses a synthetic Rex command, and supplies empty actions. The offscreen replay showed both buttons in 12-recovery-claim-reset-signin.png. All 17 ClaimResetHostSafetyTests and ten HarnessReplyTests passed with synthetic data.",
-    "fingerprint": "6ba793bbb08a9841c83e32fca259c499e9fe6fd179d4489fff649085ee9a9319"
+    "date": "2026-12-15",
+    "evidence": "On aa4893e2 with the login changes, PoolStore checks the sign-in reason and the current local Claude login. SnapshotRenderer uses the same resetSignInMessage with connections disabled and empty actions. The recovery image showed Open Sign-In and Retry. All 17 ClaimResetHostSafetyTests passed without redeeming an offer.",
+    "fingerprint": "aec0b6f0e7a3e9ad55da0303901bbe8bf933c909d38af44c93fd5423f7797e3f"
   },
   "reset.request": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "On a7a9c5f with Provider logins, checked the 9,800 weekly threshold, offer flag, selected host and person requester in claimReset. The two actions share the request path. The submitted and restored notices leave quota confirmation to the meter. Settings and Manage replays show Claim reset for the offered login. ClaimReset and provider login display cases use fixtures without redeeming an offer.",
-    "fingerprint": "48b04cb2fdb25af18381e92cc3159f196ad5d4f9d18c0e2cceb960ba9d1419f0"
+    "evidence": "With the login changes on aa4893e2, Check for reset can appear at 98% weekly Claude usage without a recorded offer. Claim reset uses the offer flag. Both use the selected host’s claim-reset POST with by=person. Submitted and restored trigger success. The 20 request and host safety tests passed. Settings showed Claim reset, allowances, reset times, and all three Trail estimate cases.",
+    "fingerprint": "4ffbfa7fd67c7b19b07cdd81a4dffe1a0ded2bd61ae765d1e847298f3862ff1c"
   },
   "reset.sign-in": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "On a7a9c5f with Provider logins, the Manage replay for local Claude shows Sign in to claude.ai. The sign-in recovery replay has Open Sign-In and Retry. Checked the connection and browser gates in the menu and PoolStore, the selected enrollment, usage URL, and Return to agent instructions. Provider login display and browser setup tests use fixtures. No live sign-in.",
-    "fingerprint": "92778270f4465944717f33f23cf9a4ab7a0917799b607c6acfe15e351d824bea"
+    "evidence": "With the login changes on aa4893e2, replay 14 fit all five Claude actions. The README example shows the same Manage menu without a reset offer. ProviderLoginsSection and PoolStore require a current local login, a connected host, and a local browser. The arguments select that login, the Claude usage page, and the Return to agent prompt. Verified without signing in.",
+    "fingerprint": "f8f4b60a799e95d518452a48d2d9261e91d0b385fa8ea40ba9bbee117a5e3c1c"
   },
   "review.scope": {
     "assessment": "supported",
@@ -128,8 +128,8 @@
   "session.prompts": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "On a7a9c5f with the toolbar changes, checked SessionBrowser, SessionGrid, key bindings, draft recovery, and ComposerHistoryHostView. Prompt, history, and toolbar tests pass. The history replay shows Close, projects, dates, excerpts, and filters. The narrow composer keeps history with the attachment, expand, and voice controls. Reopening a prompt leaves sending to a separate action.",
-    "fingerprint": "d71efc7f283d8307dd1ce59fe7c3a55ea91173350905b54c5b789cc259bfeacc"
+    "evidence": "On aa4893e2 with the login changes, traced search, recent paging, ordering, and keyboard actions in SessionBrowser and the grid. Use draft and Use a copy open the editor and leave sending to a separate action. The 44 draft and history tests passed. The compact and narrow replays kept Recent prompts. The history image showed Close, excerpts, projects, dates, and both filters.",
+    "fingerprint": "6f9546e29851a0cc1fb1a1df92f9393ef0e56142b705fac790318037b2fe0d25"
   },
   "share.draft": {
     "assessment": "supported",

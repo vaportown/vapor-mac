@@ -11,6 +11,7 @@ import VaporUI
 struct MainSettingsView: View {
     @Bindable var store: PoolStore
     @Bindable var model: MainWindowModel
+    @State private var loginScroll = VaporScrollController()
     let overlayCoordinator: VaporOverlayCoordinator
     let canCheckForUpdates: Bool
     let onCheckForUpdates: () -> Void
@@ -126,7 +127,7 @@ struct MainSettingsView: View {
         case .accounts:
             if store.isConnected {
                 scrolling {
-                    AccountsSection(store: store, overlayCoordinator: overlayCoordinator, detailed: true,
+                    ProviderLoginsSection(store: store, overlayCoordinator: overlayCoordinator, detailed: true,
                                     openBrowserSettings: { model.showSettings(.tools) })
                 }
             } else {
@@ -182,7 +183,7 @@ struct MainSettingsView: View {
     }
 
     private func scrolling<Content: View>(@ViewBuilder _ content: @escaping () -> Content) -> some View {
-        VaporSmoothScrollView {
+        VaporSmoothScrollView(controller: loginScroll) {
             VStack(alignment: .leading, spacing: 0) {
                 content()
             }
@@ -192,6 +193,7 @@ struct MainSettingsView: View {
             .padding(.bottom, 24)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
+            .loginViewport(loginScroll)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }

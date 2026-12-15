@@ -9,12 +9,12 @@ import VaporUI
 @testable import VaporApp
 
 @MainActor
-final class AccountReadingTests: XCTestCase {
+final class LoginReadingTests: XCTestCase {
     private let now = UInt64(Calendar.current.date(bySettingHour: 10, minute: 0, second: 0,
         of: Date(timeIntervalSince1970: 1_799_222_400))!.timeIntervalSince1970)
 
     private func screen(_ store: PoolStore, width: CGFloat, detailed: Bool) -> String {
-        labels(AccountsSection(store: store, overlayCoordinator: VaporOverlayCoordinator(),
+        labels(ProviderLoginsSection(store: store, overlayCoordinator: VaporOverlayCoordinator(),
                                detailed: detailed, openBrowserSettings: {}), width: width)
     }
 
@@ -29,6 +29,10 @@ final class AccountReadingTests: XCTestCase {
         let window = NSWindow(contentRect: bounds, styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = host
         host.layoutSubtreeIfNeeded()
+        return labels(in: host, inspect: inspect)
+    }
+
+    private func labels(in host: NSView, inspect: ((String, NSRect) -> Void)? = nil) -> String {
         var labels = [String]()
         let children = NSSelectorFromString("accessibilityChildren")
         func visit(_ node: NSObject, depth: Int) {
@@ -48,10 +52,82 @@ final class AccountReadingTests: XCTestCase {
         return labels.joined(separator: "\n")
     }
 
+    #if DEBUG
+    // spec[verify onboarding.harness.several]
+    func testOpeningALoginKeepsTheProviderActionsInsideThePanel() throws {
+        _ = NSApplication.shared
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [], browserTabs: [])
+        let host = NSHostingView(rootView: SnapshotRenderer.makeRoot(store: store)
+            .environment(\.accessibilityEnabled, true))
+        host.sizingOptions = []
+        let frame = NSRect(x: 0, y: 0, width: VaporTheme.panelWidth, height: VaporTheme.panelHeight)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        defer { window.contentView = nil }
+
+        let add = try SnapshotRenderer.element(in: host, id: "vapor.accounts.inlineAdd", inScroll: true)
+        XCTAssertEqual(add.accessibilityPerformPress?(), true)
+        _ = try SnapshotRenderer.element(in: host, id: "vapor.inlineAdd.signIn", inScroll: true)
+        let agy = try SnapshotRenderer.element(in: host, text: "AGY", inScroll: true)
+        XCTAssertEqual(agy.accessibilityPerformPress?(), true)
+        _ = try SnapshotRenderer.element(in: host, text: "Sign in to Antigravity", inScroll: true)
+        _ = try SnapshotRenderer.element(in: host, text: "Find on this Mac", inScroll: true)
+    }
+
+    // spec[verify ui.action.primary]
+    func testSwitchingFromFailedAntigravityToCodexKeepsOnlyTheSelectedSignIn() throws {
+        _ = NSApplication.shared
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [])
+        let host = NSHostingView(rootView:
+            InlineAddAccountSection(store: store, isExpanded: .constant(true))
+                .fixedSize(horizontal: false, vertical: true)
+                .environment(\.accessibilityEnabled, true))
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 396, height: 254),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        defer { window.contentView = nil }
+
+        func choose(_ label: String) throws {
+            let segment = try SnapshotRenderer.element(in: host, text: label, enabled: true)
+            XCTAssertEqual(segment.accessibilityPerformPress?(), true, label)
+        }
+        try choose("AGY")
+        store.harnessLogin = .failed(provider: .antigravity, message: "Antigravity failed")
+        _ = try SnapshotRenderer.element(in: host, id: "vapor.inlineAdd.error")
+        XCTAssertTrue(labels(in: host).contains("Sign in"))
+        XCTAssertFalse(labels(in: host).contains("Try again"))
+
+        try choose("Codex")
+        _ = try SnapshotRenderer.element(in: host, text: "Sign in to Codex", enabled: true)
+        let text = labels(in: host)
+        XCTAssertTrue(text.contains("Sign in"))
+        XCTAssertFalse(text.contains("Try again"))
+        XCTAssertFalse(text.contains("Antigravity failed"))
+    }
+    #endif
+
+    // spec[verify onboarding.harness.several]
+    func testLoginChoicesMatchBeforeAndAfterHidingSetup() {
+        _ = NSApplication.shared
+        let store = MarketingRenderer.makeStore(nowSecs: now, accounts: [], tasks: [], browserTabs: [])
+        let setup = labels(SetupSection(store: store), width: 300)
+        XCTAssertFalse(screen(store, width: 300, detailed: false).contains("Add login"))
+        store.isSetupHidden = true
+        for text in [setup, screen(store, width: 300, detailed: false), screen(store, width: 480, detailed: true)] {
+            XCTAssertTrue(text.contains("Find on this Mac"), text)
+            XCTAssertTrue(text.contains("Add login"), text)
+        }
+        store.isInlineAddExpanded = true
+        let expanded = screen(store, width: 300, detailed: false)
+        XCTAssertTrue(expanded.contains("Sign in to Claude"))
+        XCTAssertFalse(expanded.contains("Find on this Mac"))
+    }
+
     // spec[verify ui.action.primary]
     func testFoldedAndDetailedShowWhoseAllowanceIsLeftAndWhichLoginIsInUse() {
         _ = NSApplication.shared
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [])
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [])
         let reset = Date(timeIntervalSince1970: TimeInterval(now + 9_420)).formatted(date: .omitted, time: .shortened)
         for (width, detailed) in [(300.0, false), (396, false), (300, true), (480, true)] {
             let text = screen(store, width: width, detailed: detailed)
@@ -62,7 +138,7 @@ final class AccountReadingTests: XCTestCase {
             XCTAssertEqual(text.contains("Claim reset"), detailed)
             if detailed { XCTAssertTrue(text.contains("Resets " + reset)) }
             XCTAssertFalse(text.contains("Set up Vapor Browser"))
-            XCTAssertTrue(text.contains("Import from Mac"))
+            XCTAssertTrue(text.contains("Find on this Mac"))
             XCTAssertTrue(text.contains("Add login"))
             XCTAssertFalse(text.contains("Trail estimate unavailable"))
         }
@@ -71,7 +147,7 @@ final class AccountReadingTests: XCTestCase {
     // spec[verify harness.provider.grouping-everywhere]
     func testPhoneWidthShowsTheSameRemainingAmountAsMac() throws {
         _ = NSApplication.shared
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [])
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [])
         let row = try XCTUnwrap(store.state.accounts.first)
         let window = try XCTUnwrap(row.usage?.fiveHour)
         XCTAssertEqual(window.used, 3_400)
@@ -107,7 +183,7 @@ final class AccountReadingTests: XCTestCase {
     func testOfflineMacCannotLookReadyOrReportCurrentUsage() {
         _ = NSApplication.shared
         let mode = RelayConnectionMode.cloudRelay(baseURL: URL(string: "https://example.invalid")!, token: "fixture")
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [], mode: mode)
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [], mode: mode)
         var row = store.state.accounts[0]
         row.hostId = "desk"
         store.state.accounts = [row]
@@ -122,7 +198,7 @@ final class AccountReadingTests: XCTestCase {
     }
 
     func testClaimAndOptionalBrowserSetupRemainAvailableThroughManage() {
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [])
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [])
         let target = AccountActionTarget(row: store.state.accounts[0], origin: store.connectionMode, hosts: [])
         func titles(settings: Bool) -> [String] {
             HarnessMenu.items(for: target, in: store, showsBrowserSettings: settings) { _ in
@@ -177,24 +253,77 @@ final class AccountReadingTests: XCTestCase {
 
     func testVerificationAndUnknownUsageHaveSeparateStatesOnFirstLoadAndReconnect() {
         _ = NSApplication.shared
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [])
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [])
         store.state.accounts = [AccountRecord(id: "codex:managed:" + String(repeating: "a", count: 64),
             label: "research-development-team@example.test", provider: .codex,
             readiness: .limited(resetsAtSecs: nil, reason: "Managed profile: qualification_expired"))]
         let text = screen(store, width: 300, detailed: true)
-        XCTAssertTrue(text.contains("Verify harness"))
+        XCTAssertTrue(text.contains("Verify login"))
         XCTAssertTrue(text.contains("Needs verification"))
         XCTAssertTrue(text.contains("Usage unavailable"))
         XCTAssertFalse(text.contains("% left"))
         store.state.connection = .connected(hasInitialSnapshot: false)
         let reconnect = screen(store, width: 396, detailed: false)
-        XCTAssertFalse(reconnect.contains("Verify harness"))
+        XCTAssertFalse(reconnect.contains("Verify login"))
         XCTAssertFalse(reconnect.contains("Ready"))
+    }
+
+    // spec[verify harness.quota.shared-meters]
+    func testPreviousLoginExplainsItsRunningSessionsWithoutOfferingNewWork() {
+        _ = NSApplication.shared
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [])
+        let id = "codex:managed:" + String(repeating: "a", count: 64)
+        let prior = AccountRecord(id: id, label: "Team", provider: .codex, readiness: .signedOut,
+                                  usage: store.state.accounts[1].usage, activeSessions: 2)
+        let ready = AccountRecord(id: "codex:work", label: "Work", provider: .codex, readiness: .ready)
+        store.state.accounts = [ready, prior]
+        let reading = AccountReading(prior, now: now)
+        XCTAssertEqual(reading.status, "Previous login · 2 active sessions")
+        XCTAssertNil(reading.age)
+        XCTAssertEqual(AccountReading(prior, now: now, unavailable: "Offline").status, "Offline")
+        let target = AccountActionTarget(row: prior, origin: store.connectionMode, hosts: [])
+        XCTAssertFalse(HarnessMenu.hasCommands(target, in: store.state))
+        XCTAssertTrue(HarnessMenu.items(for: target, in: store) { _ in XCTFail() }.isEmpty)
+        XCTAssertEqual(MainSidebarView.HarnessStatus(store: store, accounts: store.state.accounts).label(at: now), "1 ready")
+        let text = screen(store, width: 396, detailed: true)
+        XCTAssertTrue(text.contains("Previous login"))
+        XCTAssertFalse(text.contains("Sign in with the provider"))
+        let current = AccountRecord(id: id, label: "Team", provider: .codex, configDir: "/work",
+                                    readiness: .signedOut, activeSessions: 2)
+        XCTAssertEqual(AccountReading(current, now: now).status, "Signed out · 2 active sessions")
+        var ended = prior
+        ended.activeSessions = 0
+        store.state.accounts = [ready, ended]
+        XCTAssertEqual(AccountReading(ended, now: now).status, "Previous login")
+        XCTAssertTrue(HarnessMenu.items(for: target, in: store) { _ in XCTFail() }.isEmpty)
+        XCTAssertEqual(MainSidebarView.HarnessStatus(store: store, accounts: store.state.accounts).label(at: now), "1 ready")
+        var managed = prior
+        managed.readiness = .limited(resetsAtSecs: nil, reason: "Managed profile: busy")
+        XCTAssertEqual(AccountReading(managed, now: now).status, "In use · 2 active sessions")
+    }
+
+    // spec[verify onboarding.harness.several]
+    func testSetupGivesOneNextStepWithoutACurrentLogin() {
+        _ = NSApplication.shared
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [])
+        let prior = AccountRecord(id: "codex:managed:" + String(repeating: "b", count: 64),
+                                  label: "Old", provider: .codex, readiness: .signedOut)
+        for rows in [[], [prior]] {
+            store.state.accounts = rows
+            let empty = labels(SnapshotRenderer.makeMainWindow(store: store), width: 910)
+            XCTAssertTrue(empty.contains("Find on this Mac"))
+            XCTAssertFalse(empty.contains("Send a prompt here"))
+            XCTAssertEqual(HarnessSetupInventory(accounts: rows, now: now), .observed(enrolled: 0, ready: 0))
+        }
+        store.state.accounts = [AccountRecord(id: "codex:work", label: "Work", provider: .codex, readiness: .ready)]
+        let ready = labels(SnapshotRenderer.makeMainWindow(store: store), width: 910)
+        XCTAssertTrue(ready.contains("No sessions yet"))
+        XCTAssertFalse(ready.contains("Find on this Mac"))
     }
 
     func testEarnedCodexResetDisappearsWithTheOffer() throws {
         _ = NSApplication.shared
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [])
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [])
         var row = store.state.accounts[1]
         row.usage = UsageSnapshot(observedAtSecs: now, fiveHour: row.usage?.fiveHour, earnedResetAvailable: true)
         store.state.accounts = [row]
@@ -207,7 +336,7 @@ final class AccountReadingTests: XCTestCase {
 
     func testGroupWithoutAReadingDoesNotInventAnAllowance() {
         _ = NSApplication.shared
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [])
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [])
         let group = QuotaGroup(name: "Gemini", models: [], fiveHour: nil, weekly: nil)
         store.state.accounts = [AccountRecord(id: "test", label: "Fixture", provider: .antigravity,
             readiness: .ready, usage: UsageSnapshot(observedAtSecs: now, groups: [group]))]

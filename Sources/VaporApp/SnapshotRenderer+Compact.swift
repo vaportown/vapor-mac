@@ -59,7 +59,7 @@ extension SnapshotRenderer {
         let expanded = folder.appendingPathComponent("compact-prompt-expanded.png")
         let history = folder.appendingPathComponent("compact-prompt-history.png")
         let size = MainWindowMetrics.minimumSize
-        let store = makeStore(nowSecs: baseNow, page: .pool, tasks: gridTasks(count: 12, nowSecs: baseNow))
+        let store = makeStore(nowSecs: baseNow, tasks: gridTasks(count: 12, nowSecs: baseNow))
         let earlier = "Check the release notes."
         store.dispatchPrompt = earlier
         store.dispatchPrompt = ""

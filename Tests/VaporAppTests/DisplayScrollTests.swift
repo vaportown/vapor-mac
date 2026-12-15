@@ -313,7 +313,7 @@ final class DisplayScrollTests: XCTestCase {
                        state: .working, headline: headline, createdAtSecs: now - 1200 - UInt64(index), updatedAtSecs: now - UInt64(index))
         }
         let tasks = (0..<100).map { task($0, headline: "Compiling the selected workspace") }
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: tasks)
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
         var windowModel: MainWindowModel?
         let host = NSHostingView(rootView: SnapshotRenderer.makeMainWindow(store: store) { model, _ in windowModel = model })
         let model = try XCTUnwrap(windowModel)

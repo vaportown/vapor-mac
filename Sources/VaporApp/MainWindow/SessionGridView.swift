@@ -409,7 +409,17 @@ private struct SessionGridDocument: View {
 
     // MARK: - Empty
 
-    private var emptyState: some View {
+    @ViewBuilder private var emptyState: some View {
+        // The setup prompt owns the first step until there is a login.
+        if filtering || model.showsArchive || !store.state.filteredTasks.isEmpty
+            || snapshot.filteredAccounts.contains(where: { !$0.isPreviousLogin }) {
+            emptySessionList
+        } else {
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var emptySessionList: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(emptyTitle)
                 .font(VaporFont.regular(12))

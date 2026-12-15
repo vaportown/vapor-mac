@@ -65,7 +65,7 @@ final class SessionActivityProjectionTests: XCTestCase {
     func testGridObserversFollowOnlyTheirOwnHostAndRow() throws {
         let first = row("shared", host: "café")
         let second = row("shared", host: "cafe\u{301}", wrapper: "café")
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [first, second])
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [first, second])
         let model = MainWindowModel(defaults: nil)
         let table = model.arrangement(store)
         nonisolated(unsafe) var firstChanges = 0, secondChanges = 0
@@ -103,7 +103,7 @@ final class SessionActivityProjectionTests: XCTestCase {
     // spec[verify session.grid.activity]
     func testTheNextMountReceivesTheLatestUpdateEvenWhenSeveralArriveBetweenReads() {
         let original = row("elsewhere")
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [original])
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [original])
         let model = MainWindowModel(defaults: nil)
         let table = model.arrangement(store)
         for start in [1, 4] {
@@ -119,7 +119,7 @@ final class SessionActivityProjectionTests: XCTestCase {
     func testVisibleHeadlinesKeepTheGridWarmForEveryUpdate() throws {
         XCTAssertTrue(VaporAppCoreBridge.shared.isNativeRustCoreLoaded)
         let tasks = (0..<100).map { row("t\($0)", created: now - 1200 - UInt64($0), updated: now - UInt64($0)) }
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: tasks)
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
         let model = MainWindowModel(defaults: nil)
         XCTAssertEqual(model.layout(store).sessions.count, tasks.count)
         for tick in 0..<16 {
@@ -143,7 +143,7 @@ final class SessionActivityProjectionTests: XCTestCase {
         let waiting = row("ask", state: .waiting, attention: .init(kind: .question, message: "Ready?", sinceSecs: 170))
         let done = row("done", state: .exited)
         let tasks = [a, b, waiting, done, row("ready", state: .idle), row("hidden"), row("recent", state: .failed)]
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: tasks)
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
         let model = MainWindowModel(defaults: nil)
         store.marks.archive(tasks[5])
         model.togglePin(waiting, store: store)
@@ -170,7 +170,7 @@ final class SessionActivityProjectionTests: XCTestCase {
         let active: [TaskState] = [.launching, .working, .waiting, .idle]
         let states = active + [.exited, .failed, .unknown("future")]
         let tasks = [row("moving"), row("pinned"), row("other"), row("ended", state: .exited)]
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: tasks)
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
         let model = MainWindowModel(defaults: nil)
         model.togglePin(tasks[1], store: store)
         for from in states {
@@ -193,7 +193,7 @@ final class SessionActivityProjectionTests: XCTestCase {
         let host = "café"
         let other = row("shared", host: "cafe\u{301}")
         let start = row("shared", host: host, block: "pane")
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [start, other])
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [start, other])
         let model = MainWindowModel(defaults: nil)
         model.togglePin(start, store: store)
         let table = model.arrangement(store)
@@ -224,7 +224,7 @@ final class SessionActivityProjectionTests: XCTestCase {
     // spec[verify session.grid.stable-order] spec[verify session.archive.list]
     func testOrderMembershipAndSearchChangesGoThroughThePresenter() {
         let original = [row("one"), row("two", state: .exited), row("three", state: .exited, updated: 220)]
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: original)
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: original)
         let model = MainWindowModel(defaults: nil)
         let changes = [(0, row("one", state: .exited)), (0, row("one", created: 99)), (0, row("one", host: "")),
                        (0, row("other")), (0, original[1]), (1, row("two", state: .exited, updated: 300))]

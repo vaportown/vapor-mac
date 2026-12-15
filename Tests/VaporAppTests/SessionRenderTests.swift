@@ -76,7 +76,7 @@ final class SessionRenderTests: XCTestCase {
             TaskRecord(id: "fixture", prompt: "Build", title: "Build", provider: .codex, cwd: "/w", project: "p",
                        rexSession: "fixture", state: .working, headline: headline, createdAtSecs: now, updatedAtSecs: now)
         }
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [row("Starting")])
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [row("Starting")])
         let host = NSHostingView(rootView: SnapshotRenderer.makeMainWindow(store: store))
         host.sizingOptions = []
         let frame = CGRect(origin: .zero, size: size)
@@ -124,7 +124,7 @@ final class SessionRenderTests: XCTestCase {
     func testRecycledAvatarRepaintsTheNewIdentityAndStatusWithoutRemounting() async throws {
         _ = NSApplication.shared
         let now: UInt64 = 1_799_222_400
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [])
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [])
         let model = MainWindowModel(defaults: nil)
         let overlay = VaporOverlayCoordinator()
         let renderWindow = SessionRenderWindow()
@@ -229,7 +229,7 @@ final class SessionRenderTests: XCTestCase {
         _ = NSApplication.shared
         let now: UInt64 = 1_799_222_400
         let tasks = SnapshotRenderer.gridTasks(count: 30, nowSecs: now).filter { $0.state != .exited }
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: tasks)
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
         store.state.hosts = [HostSummary(hostId: "desk", name: "Desk", online: true, lastSeenSecs: now,
                                          projectCount: 1, activeTasks: tasks.count)]
         let model = MainWindowModel(defaults: nil)
@@ -386,7 +386,7 @@ final class SessionRenderTests: XCTestCase {
                        project: "p", rexSession: "", state: .working, headline: "", createdAtSecs: now - 100,
                        updatedAtSecs: now - UInt64(index))
         }
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: tasks)
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
         let pending = PendingDispatch(id: "queued", prompt: "Review", composerText: "Review", project: nil,
                                       provider: nil, hostId: nil, connection: store.connectionMode.connectionKey,
                                       createdAtSecs: now, phase: .failed("The Mac was busy.", .refused))
@@ -445,7 +445,7 @@ final class SessionRenderTests: XCTestCase {
                        project: "p", rexSession: "", state: .working, headline: "", createdAtSecs: now - 100,
                        updatedAtSecs: now - UInt64(index))
         }
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: tasks)
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
         let model = MainWindowModel(defaults: nil)
         model.compactLayout = true
 #if DEBUG
@@ -523,7 +523,7 @@ final class SessionRenderTests: XCTestCase {
         _ = NSApplication.shared
         let now: UInt64 = 1_799_222_400
         let tasks = SnapshotRenderer.gridTasks(count: 100, nowSecs: now)
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: tasks)
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
         XCTAssertFalse(store.allowConnections)
         let band = SessionRenderWindow(keyboardNavigation: { false })
         let content = VaporSmoothScrollView {
@@ -618,7 +618,7 @@ final class SessionRenderTests: XCTestCase {
                        project: "p", rexSession: "", state: .working, headline: "",
                        createdAtSecs: now - UInt64(index), updatedAtSecs: now, hostId: host)
         }
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: tasks)
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
         let model = MainWindowModel(defaults: nil)
         let ids = tasks.map(\.hostIdentity)
         let grid = SessionGridBand.Document(ids: ids, columns: 2, size: CGSize(width: 120, height: 52), gap: 8, keep: [])
@@ -643,7 +643,7 @@ final class SessionRenderTests: XCTestCase {
         _ = NSApplication.shared
         let bounds = CGRect(x: 0, y: 0, width: 280, height: 640)
         let render = SessionRenderWindow(keyboardNavigation: { false })
-        let store = SnapshotRenderer.makeStore(nowSecs: 1_799_222_400, page: .pool, tasks: [])
+        let store = SnapshotRenderer.makeStore(nowSecs: 1_799_222_400, tasks: [])
         let host = NSHostingView(rootView: Color.clear.summaryDocument(store,
             grid: .init(archived: false, filtering: false), renderWindow: render))
         let window = SessionMeasurementWindow(contentRect: bounds, styleMask: .borderless, backing: .buffered, defer: false)
@@ -727,7 +727,7 @@ final class SessionRenderTests: XCTestCase {
     func testStopAndCloseReplacementReachesTheClickGuard() async {
         _ = NSApplication.shared
         let now: UInt64 = 1_799_222_400
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [])
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [])
         let model = MainWindowModel(defaults: nil)
         var changes: [TaskRowControl?] = []
         func row(_ state: TaskState) -> some View {
@@ -761,7 +761,7 @@ final class SessionRenderTests: XCTestCase {
                        rexSession: "", state: .working, headline: "", createdAtSecs: now, updatedAtSecs: now, hostId: host)
         }
         rows[0].facets["vapor.native_session"] = .object(["id": .string("café")])
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: rows)
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: rows)
         let model = MainWindowModel(defaults: nil)
         let actions = GridMenu.assistiveItems(task: rows[0], store: store, model: model, section: .sessions, edges: .init(rows))
         let open = try XCTUnwrap(actions.first { $0.title == "Open" })
@@ -801,7 +801,7 @@ final class SessionRenderTests: XCTestCase {
                        project: "p", rexSession: "", state: .working, headline: "", createdAtSecs: now - 100,
                        updatedAtSecs: now - UInt64(index))
         }
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: tasks)
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
         let failed = PendingDispatch(id: "dispatch-failed", prompt: "Review", composerText: "Review", project: nil,
                                      provider: nil, hostId: nil, connection: store.connectionMode.connectionKey,
                                      createdAtSecs: now, phase: .failed("The Mac was busy.", .refused))
@@ -904,7 +904,7 @@ final class SessionRenderTests: XCTestCase {
     func testCachedGridRechecksTitlesMarksArchiveAndTasks() throws {
         let now: UInt64 = 1_799_222_400
         let tasks = SnapshotRenderer.gridTasks(count: 6, nowSecs: now)
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: tasks)
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
         let model = MainWindowModel(defaults: nil)
         model.filter = "Release archive checksums"
         XCTAssertTrue(model.layout(store).isEmpty)
@@ -936,7 +936,7 @@ final class SessionRenderTests: XCTestCase {
                        rexSession: "", state: .working, headline: "", createdAtSecs: now, updatedAtSecs: now,
                        hostId: host)
         }
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: rows)
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: rows)
         for host in hosts {
             store.state.selectedHostId = host
             XCTAssertNil(store.sessionArrangement)
@@ -956,7 +956,7 @@ final class SessionRenderTests: XCTestCase {
     func testRecentHeadingsDoNotObserveEverySecond() throws {
         let noon = try XCTUnwrap(Calendar.current.date(bySettingHour: 12, minute: 0, second: 0,
                                                       of: Date(timeIntervalSince1970: 1_799_222_400)))
-        let store = SnapshotRenderer.makeStore(nowSecs: UInt64(noon.timeIntervalSince1970), page: .pool, tasks: [])
+        let store = SnapshotRenderer.makeStore(nowSecs: UInt64(noon.timeIntervalSince1970), tasks: [])
         let day = store.startOfTodaySecs
         nonisolated(unsafe) var days = 0
         withObservationTracking { _ = store.startOfTodaySecs } onChange: { days += 1 }
@@ -1076,7 +1076,7 @@ final class SessionRenderTests: XCTestCase {
     // spec[verify session.grid.activity] spec[verify summary.pending.original]
     func testSummaryPublicationAndWithdrawalRefreshOnlyTheirRow() throws {
         let now: UInt64 = 1_799_222_400
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: SnapshotRenderer.gridTasks(count: 6, nowSecs: now))
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: SnapshotRenderer.gridTasks(count: 6, nowSecs: now))
         SnapshotRenderer.installChapterExamples(in: store)
         let tasks = store.state.tasks
         let stable = tasks[0], changed = tasks[5]
