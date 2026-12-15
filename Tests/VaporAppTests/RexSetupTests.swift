@@ -682,6 +682,42 @@ extension RexSetupTests {
         }
     }
 
+    // spec[verify harness.quota.shared-meters]
+    @MainActor
+    func testSidebarCountsOnlyUsableLoginsAndLeavesUsageOnTheLogin() {
+        let (store, session) = makeStore(rex: nil)
+        defer { session.invalidateAndCancel() }
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.nowSecs = 800
+        let weekly = QuotaWindow(used: 10_000, resetsAtSecs: 940, windowSecs: 604_800)
+        let short = QuotaWindow(used: 0, resetsAtSecs: 1_200, windowSecs: 7_200)
+        var row = AccountRecord(id: "local", label: "Work", provider: .codex, readiness: .ready)
+        row.usage = UsageSnapshot(observedAtSecs: 700, fiveHour: short, weekly: weekly, groups: [], earnedResetAvailable: false)
+        store.state.accounts = [row]
+        func label() -> String {
+            MainSidebarView.HarnessStatus(store: store, accounts: store.state.filteredAccounts).label(at: store.nowSecs)
+        }
+        let beforeReset = MainSidebarView.HarnessStatus(store: store, accounts: store.state.filteredAccounts)
+        XCTAssertEqual(beforeReset.label(at: 939), "None ready")
+        XCTAssertEqual(beforeReset.label(at: 940), "1 ready")
+        XCTAssertEqual(store.connectionSubtitle, "vapord online")
+        store.nowSecs = 940
+        XCTAssertEqual(label(), "1 ready")
+        store.state.hosts = [HostSummary(hostId: "desk", name: "Desk", online: false,
+                                         lastSeenSecs: 800, projectCount: 1, activeTasks: 0)]
+        XCTAssertEqual(label(), "None ready")
+        store.state.hosts = [HostSummary(hostId: "desk", name: "Desk", online: true,
+                                         lastSeenSecs: 940, projectCount: 1, activeTasks: 0)]
+        XCTAssertEqual(label(), "1 ready")
+        store.state.accounts = [row, row]
+        XCTAssertEqual(label(), "None ready")
+        store.state.accounts[1] = AccountRecord(id: "other", label: "Other", provider: .codex, readiness: .signedOut)
+        XCTAssertEqual(label(), "1 of 2 ready")
+        store.state.connection = .connected(hasInitialSnapshot: false)
+        XCTAssertFalse(label().contains("ready"))
+        XCTAssertTrue(RecordingProtocol.recorded.isEmpty)
+    }
+
     @MainActor
     func testSettingsTabsAndReadinessFitTheSmallestSplit() throws {
         let store = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, page: .pool, tasks: [])
@@ -695,7 +731,8 @@ extension RexSetupTests {
         let root = try XCTUnwrap(window.contentView)
         let status = try XCTUnwrap(element(root, "vapor.main.status"))
         XCTAssertEqual(status.accessibilityLabel?(), "Provider logins and usage")
-        XCTAssertTrue(containsText(root, AccountsSummary.line(accounts: store.state.filteredAccounts, mentionsReset: false)))
+        XCTAssertTrue(containsText(root, "Logins"))
+        XCTAssertTrue(containsText(try XCTUnwrap(status as? NSObject), "2 of 3 ready"))
         for section in MainSettingsSection.allCases {
             let control = try XCTUnwrap(element(root, "vapor.main.settings.\(section.rawValue)"))
             let frame = try XCTUnwrap(control.accessibilityFrame?())

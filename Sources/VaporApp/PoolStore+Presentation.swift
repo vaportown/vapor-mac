@@ -54,11 +54,7 @@ extension PoolStore {
         switch state.connection {
         case .connected:
             if let slowDaemonNote { return slowDaemonNote }
-            let readyCount = state.accounts.filter { $0.readiness.isReady }.count
-            if state.accounts.isEmpty {
-                return "\(service) online"
-            }
-            return "\(readyCount) ready · \(service) online"
+            return "\(service) online"
         case .connecting:
             return "connecting..."
         case .reconnecting(let attempt, _):

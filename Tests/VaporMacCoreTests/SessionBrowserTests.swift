@@ -236,14 +236,13 @@ final class SessionBrowserTests: XCTestCase {
         XCTAssertEqual(AccountsSummary.line(accounts: []), "No harnesses yet")
         XCTAssertTrue(AccountsSummary.wantsAttention(accounts: []))
         let all = [account("a", ready: true, fiveHour: 4_400), account("b", ready: true, fiveHour: 8_210)]
-        XCTAssertEqual(AccountsSummary.line(accounts: all), "2 ready · 5h 82%")
+        XCTAssertEqual(AccountsSummary.line(accounts: all), "2 ready")
         XCTAssertFalse(AccountsSummary.wantsAttention(accounts: all))
-        // A held account's usage is not the one that runs out first.
         let mixed = [account("a", ready: true, fiveHour: 1_000), account("b", ready: false, fiveHour: 9_900)]
-        XCTAssertEqual(AccountsSummary.line(accounts: mixed), "1 of 2 ready · 5h 10%")
+        XCTAssertEqual(AccountsSummary.line(accounts: mixed), "1 of 2 ready")
         let reset = [account("a", ready: true, fiveHour: 1_000, reset: true)]
-        XCTAssertEqual(AccountsSummary.line(accounts: reset), "1 ready · 5h 10% · reset available")
-        XCTAssertEqual(AccountsSummary.line(accounts: reset, mentionsReset: false), "1 ready · 5h 10%")
+        XCTAssertEqual(AccountsSummary.line(accounts: reset), "1 ready · reset available")
+        XCTAssertEqual(AccountsSummary.line(accounts: reset, mentionsReset: false), "1 ready")
         XCTAssertTrue(AccountsSummary.wantsAttention(accounts: reset))
         XCTAssertTrue(AccountsSummary.wantsAttention(accounts: [account("a", ready: false)]))
     }
