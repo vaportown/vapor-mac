@@ -129,6 +129,23 @@ final class PanelShortcutStorageTests: XCTestCase {
         XCTAssertEqual(controller.state.openingChord, VaporShortcut.suggestedPanel)
         try press("vapor.settings.shortcut.off")
         XCTAssertNil(controller.state.openingChord)
+
+        // spec[verify onboarding.shortcut.failure+3]
+        // After an explicit Off, a refused shortcut should let the person choose
+        // the menu bar again and dismiss the error without recording other keys.
+        let held = ShortcutBinding(keyCode: UInt32(kVK_F19), modifiers: ShortcutModifiers.all)
+        let holder = GlobalHotkey(onTrigger: {})
+        defer { holder.unregister() }
+        XCTAssertNil(holder.rebind(held))
+        controller.start(onTrigger: {})
+        defer { controller.stop() }
+        controller.set(.binding(held))
+        XCTAssertEqual(controller.state.failure?.reason, .inUse)
+        XCTAssertEqual(controller.state.setting, .off)
+        try press("vapor.settings.shortcut.off")
+        XCTAssertNil(controller.state.failure)
+        XCTAssertNil(controller.state.openingChord)
+
         try press("vapor.onboarding.continue")
         XCTAssertTrue(finished)
         XCTAssertEqual(PanelShortcutController(defaults: defaults).state.setting, .off)

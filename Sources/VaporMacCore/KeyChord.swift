@@ -115,6 +115,11 @@ public enum VaporShortcut {
     /// An opt-in shortcut. Opening hints use the person’s current binding.
     public static let suggestedPanel = ShortcutBinding.suggested.chord
 
+    /// The original Command-Shift-V chord for source compatibility. It cannot tell
+    /// whether a person has enabled a shortcut or which keys they chose.
+    @available(*, deprecated, message: "Use PanelShortcutState.openingChord for the active shortcut or VaporShortcut.suggestedPanel for the suggestion.")
+    public static let openPanel = ShortcutBinding.default.chord
+
     // MARK: The prompt
 
     public static let dispatch = KeyChord(.command, "↩", spoken: "Return")

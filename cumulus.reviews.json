@@ -32,8 +32,8 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "On aaa512a with the shortcut changes, both diagrams and their text alternative match the menu click, optional Option-Space, Command-O, Command-Return, and Sparkle feed in the app. The welcome replay and 14 PanelShortcutStorageTests covered saved keys and menu-only access. HarnessReplyTests opened the same unsent draft with attachments for two ready logins. RexSetupTests and onboarding covered missing service, Rex, and logins. RexInstaller verifies the image and app before copying or opening Finder. Vapor v0.7.35 at 90295b9 checks for room in a matching tab, then an exited pane, with four panes by default. The CLI accepts claude, codex, and agy directly.",
-    "fingerprint": "13d5996306ec7fd66790f0ed293816dc05c7b271432811ecc6df35e1e37c50e2"
+    "evidence": "On ca60691 with the recovery fix, both diagrams and their text alternative match the menu click, optional Option-Space, Command-O, Command-Return, and Sparkle feed. The offscreen welcome test chose menu-only access after a refused binding and finished onboarding. HarnessReplyTests opened the same unsent draft with attachments for two ready logins. RexSetupTests and onboarding covered missing service, Rex, and logins. RexInstaller verifies the image and app before copying or opening Finder. Vapor v0.7.35 at 90295b9 checks for room in a matching tab, then an exited pane, with four panes by default. The CLI accepts claude, codex, and agy directly.",
+    "fingerprint": "343fabb3fc71874ab8714ced1762d550fba53467bcd798805e50a4aadd037035"
   },
   "dispatch.recovery": {
     "assessment": "supported",

@@ -182,6 +182,35 @@ final class PanelShortcutTests: XCTestCase {
         }
     }
 
+    // spec[verify onboarding.shortcut.default+2]
+    func testPasteWarningsFollowTheRecordedLetterOnDvorak() {
+        // Dvorak places V on the US period key and K on the US V key.
+        for modifiers: ShortcutModifiers in [[.command], [.command, .shift], [.command, .option, .shift]] {
+            XCTAssertEqual(
+                ShortcutRecorder.interpret(keyCode: ShortcutKeys.v, modifiers: modifiers, character: "k"),
+                .accept(ShortcutBinding(keyCode: ShortcutKeys.v, modifiers: modifiers, key: "K"))
+            )
+            let dvorak = ShortcutRecorder.interpret(keyCode: 0x2F, modifiers: modifiers, character: "v")
+            guard case .confirmReserved(let binding, let reserved) = dvorak else {
+                XCTFail("No paste warning for \(modifiers) on Dvorak")
+                continue
+            }
+            XCTAssertEqual(binding.keyCode, 0x2F)
+            XCTAssertEqual(binding.key, "V")
+            XCTAssertTrue(reserved.purpose.contains("Paste"))
+        }
+    }
+
+    func testReservedKeysFallBackToTheKeyCodeWithoutALayoutLabel() {
+        for entry in ReservedShortcut.all {
+            let expected = ShortcutBinding(keyCode: entry.keyCode, modifiers: entry.modifiers)
+            XCTAssertEqual(
+                ShortcutRecorder.interpret(keyCode: entry.keyCode, modifiers: entry.modifiers, character: nil),
+                .confirmReserved(expected, entry)
+            )
+        }
+    }
+
     // MARK: Registration
 
     /// Stands in for Carbon, which knows a shortcut by key code and modifiers only: it

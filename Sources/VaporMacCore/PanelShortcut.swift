@@ -23,8 +23,7 @@ public struct ShortcutModifiers: OptionSet, Hashable, Sendable, Codable {
 }
 
 /// One key plus modifiers. Carbon identifies the shortcut by `keyCode` and `modifiers`
-/// alone; `key` is only the label shown on the keycap. The app derives it from the
-/// keyboard layout, so the same physical key can carry different labels over time.
+/// alone. The keycap and app shortcut warnings use the keyboard layout’s label.
 public struct ShortcutBinding: Hashable, Sendable, Codable {
     /// A Carbon virtual key code (`kVK_*`).
     public var keyCode: UInt32
@@ -69,6 +68,11 @@ public struct ShortcutBinding: Hashable, Sendable, Codable {
 
     // spec[impl onboarding.shortcut.suggestion]
     public static let suggested = ShortcutBinding(keyCode: ShortcutKeys.space, modifiers: [.option])
+
+    /// The original Command-Shift-V binding, retained for callers that request it explicitly.
+    /// The panel starts with no binding unless the person saved one.
+    @available(*, deprecated, message: "Use PanelShortcutSetting.default at startup or ShortcutBinding.suggested for an opt-in choice.")
+    public static let `default` = ShortcutBinding(keyCode: ShortcutKeys.v, modifiers: [.command, .shift])
 
     /// The binding's symbols, Command first. `KeyChord` writes them.
     public var displayString: String { chord.symbols }
@@ -274,7 +278,15 @@ public struct ReservedShortcut: Hashable, Sendable {
     }
 
     public static func match(_ binding: ShortcutBinding) -> ReservedShortcut? {
-        all.first { $0.keyCode == binding.keyCode && $0.modifiers == binding.modifiers }
+        all.first { reserved in
+            guard reserved.modifiers == binding.modifiers else { return false }
+            // App commands follow the recorded letter. ShortcutBinding supplies the
+            // US label when the layout has none. System shortcuts keep their key codes.
+            if reserved.owner == .apps {
+                return binding.key == ShortcutKeys.label(for: reserved.keyCode)
+            }
+            return reserved.keyCode == binding.keyCode
+        }
     }
 
     private static func entry(_ keyCode: UInt32, _ modifiers: ShortcutModifiers, _ owner: Owner, _ purpose: String) -> ReservedShortcut {

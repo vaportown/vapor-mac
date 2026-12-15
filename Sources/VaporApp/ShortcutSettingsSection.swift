@@ -135,7 +135,7 @@ struct ShortcutSettingsSection: View {
             finish(.off)
         }
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-        .disabled(state.setting == .off && controller.hasSavedChoice && !isRecordingHere)
+        .disabled(state.setting == .off && controller.hasSavedChoice && state.failure == nil && !isRecordingHere)
         .accessibilityIdentifier("vapor.settings.shortcut.off")
     }
 
