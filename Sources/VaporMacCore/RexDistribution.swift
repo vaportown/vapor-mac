@@ -223,7 +223,7 @@ public enum HarnessSetupInventory: Equatable, Sendable {
         case .awaitingSnapshot: return "The Vapor service reports harness status after it connects."
         case .hostUncertain: return "Vapor needs a snapshot from this host to check its harnesses."
         case .observed(0, _): return "Find a Claude, Codex, or Antigravity subscription already signed in on this Mac, or add a harness."
-        case .observed(_, 0): return "Open Harnesses to review sign-in, holds and usage."
+        case .observed(_, 0): return "Open Logins to review sign-in, holds and usage."
         case .observed: return "The host reports these harnesses ready."
         }
     }

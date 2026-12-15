@@ -20,11 +20,11 @@
     },
     "home-harnesses-and-sessions": {
       "title": "See sessions that need you, running work and quotas on Home",
-      "start": "macOS 14+ and Swift 6. Uses real SwiftUI views with synthetic state. The scenario harness separately dispatches a session, verifies its row and the Needs you section on Home, and expands Add harness.",
+      "start": "macOS 14+ and Swift 6. Uses real SwiftUI views with synthetic state. The scenario harness separately dispatches a session, verifies its row and the Needs you section on Home, and expands Add login.",
       "steps": [
         {
           "action": "Open Home with no sessions.",
-          "expect": "The prompt sits flush with the top and sides of the panel. Its bottom row shows the model picker, Expand prompt, Recent prompts, + for attachments, dictation, Command-Return, and Send. Harnesses appear below with 5h and 7d meters where available. The panel has no project picker or Settings button.",
+          "expect": "The prompt sits flush with the top and sides of the panel. Its controls are the model picker, Expand prompt, Recent prompts, + for attachments, dictation, and Send. Provider logins appear below with the 5h and 7d allowances left where available. The panel has no project picker or Settings button.",
           "image": "01-home-accounts-first.png"
         },
         {
@@ -44,17 +44,17 @@
         },
         {
           "action": "Show two sessions waiting on the person, two running and one ready.",
-          "expect": "Needs you is the first section, amber, with the oldest request on top; each row is two lines and says the kind of request and its text. Working and Ready follow, then Harnesses. The footer holds Open App, a text button with no icon, and on the right the keys that open the panel from any app, Command-Shift-V unless the person recorded others. It has no status dot and no Settings cog: Settings are in the app window.",
+          "expect": "Needs you is the first section. It shows the oldest request first. Working and Ready follow. Open App stays in the footer. The empty prompt shows the active shortcut when it fits. The default is Command-Shift-V. Typing hides the shortcut.",
           "image": "17-home-needs-you.png"
         },
         {
           "action": "Show eight sessions under Working with a three-line prompt.",
-          "expect": "All three lines fit above the controls. Command-Return appears beside Send. At least seven two-line rows are visible above the footer.",
+          "expect": "All three lines fit above the controls. The shortcut leaves the placeholder as you type. At least seven two-line rows are visible above the footer.",
           "image": "08-home-busy-multiline.png"
         },
         {
           "action": "Finish all sessions and return to Home.",
-          "expect": "Harnesses lead again. Finished sessions appear under Closed, below the harnesses and Vapor Browser.",
+          "expect": "Provider logins lead again. Closed follows the logins and any open browser tabs.",
           "image": "06-home-completed-tasks.png"
         }
       ],
@@ -121,7 +121,7 @@
       "steps": [
         {
           "action": "Open recent prompts from the composer.",
-          "expect": "Available prompts show their excerpts, project chips and submission dates below an independent search field. Project and date filters and Back are visible.",
+          "expect": "Available prompts show their excerpts, project chips and submission dates below an independent search field. Project and date filters and Close are visible.",
           "image": "composer-prompt-history.png"
         }
       ],
@@ -248,7 +248,7 @@
       "steps": [
         {
           "action": "Write a three-line prompt while eight sessions are running.",
-          "expect": "All three lines fit above the controls. Command-Return appears beside Send, and the session list starts below the box.",
+          "expect": "All three lines fit above the controls. The shortcut leaves the placeholder as you type. The session list starts below the box.",
           "image": "08-home-busy-multiline.png"
         },
         {
@@ -355,17 +355,17 @@
           "image": "60-onboarding-3-try-it.png"
         },
         {
-          "action": "Expand the inline Add harness flow at the bottom of Harnesses.",
+          "action": "Choose Add login below the provider logins.",
           "expect": "The card offers isolated Claude Code or Codex sign-in, and the native Antigravity login on the selected Mac.",
           "image": "15-inline-add-account-open.png"
         },
         {
           "action": "Open the menu for a ready Claude harness with Vapor Browser installed.",
-          "expect": "The menu shows New Claude session, Sign in to claude.ai…, Pause routing, and a divider above Remove harness. All four labels fit.",
+          "expect": "The menu shows New Claude session, Claim reset, Sign in to claude.ai…, Pause routing, and a divider above Remove harness. All five labels fit.",
           "image": "14-account-menu-open.png"
         },
         {
-          "action": "Open Harnesses after syncing a native Antigravity login and a managed Codex harness that needs verification.",
+          "action": "Open Logins after syncing a native Antigravity login and a managed Codex harness that needs verification.",
           "expect": "The local Antigravity email, Google AI Ultra tier, and quota group count appear. The expired harness offers Verify harness.",
           "image": "51-account-discovery-and-recovery.png"
         }
@@ -463,7 +463,7 @@
     },
     "browser-open-and-recovery": {
       "title": "Open Vapor Browser from the menu bar and recover its local service",
-      "start": "macOS 14+ and full Xcode. Real Home views use synthetic browser and harness state without Keychain, network, service installation or ordered windows. BrowserOpenTests separately verify the actual typed RPC and recovery behavior.",
+      "start": "macOS 14+ and full Xcode. Home and Settings use synthetic browser and harness state without Keychain, network, service installation or ordered windows. BrowserOpenTests separately verify the actual typed RPC and recovery behavior.",
       "steps": [
         {
           "action": "Open the Vapor menu with existing browser tabs.",
@@ -471,17 +471,17 @@
           "image": "12-browser-existing-tabs.png"
         },
         {
-          "action": "Close the last browser tab.",
+          "action": "Close the last browser tab, then open Tools in Settings.",
           "expect": "The section header shows 0 tabs. Command-Shift-B creates and shows https://vapor.town.",
           "image": "13-browser-empty.png"
         },
         {
-          "action": "Stop an installed local browser daemon.",
+          "action": "Stop an installed local browser daemon, then open Tools in Settings.",
           "expect": "The stopped state offers Start Vapor Browser while Command-Shift-B can start the installed service and show its window.",
           "image": "14-browser-stopped.png"
         },
         {
-          "action": "Open Vapor on a Mac without Vapor Browser installed.",
+          "action": "Open Tools in Settings on a Mac without Vapor Browser installed.",
           "expect": "Install Vapor Browser appears beside Copy install command. Command-Shift-B opens the same installer.",
           "image": "15-browser-missing.png"
         },
@@ -570,13 +570,13 @@
           "image": "43-main-no-accounts.png"
         },
         {
-          "action": "Open the Harnesses tab in Settings.",
-          "expect": "Harnesses shows Claim reset for the Claude harness, usage meters, and Add harness. Browser, Extensions, and General follow. The title strip shows the app version. Trail shows a weekly estimate in hours, a quota that should reset first, and a third harness without an estimate.",
+          "action": "Open the Logins tab in Settings.",
+          "expect": "Logins shows Claim reset for the Claude harness, remaining allowances, reset times, and Add login. Tools and General follow. The title strip shows the app version. Trail shows a weekly estimate in hours, a quota that should reset first, and a third harness without an estimate.",
           "image": "35-main-settings-accounts.png"
         },
         {
-          "action": "Choose Extensions.",
-          "expect": "Each loaded extension shows what it handles; a built-in one is marked with Customize to write an editable local copy, a failing one shows its last error in red, and Open Folder and Reload are at the top.",
+          "action": "Choose Tools.",
+          "expect": "Open Apps on this Mac and browser controls appear above Extensions. Choose Customize to edit a built-in extension. A failed extension shows its last error. Open folder and Reload sit beside Extensions.",
           "image": "36-main-settings-extensions.png"
         },
         {
@@ -591,7 +591,7 @@
         },
         {
           "action": "Shrink the window to its minimum size.",
-          "expect": "At 360 pt the grid forms one column below the prompt. The ellipsis opens Workspace. The bottom bar offers Sessions, Pool, Forum, and Settings.",
+          "expect": "At 360 pt the grid forms one column below the prompt. The ellipsis opens Workspace. The bottom bar offers Sessions, Forum, and Settings. Logins and Tools are in Settings.",
           "image": "39-main-narrow.png"
         },
         {

@@ -1,6 +1,8 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import AppKit
+import SwiftUI
 import Foundation
 import Observation
 import XCTest
@@ -120,6 +122,76 @@ final class SessionGridAppTests: XCTestCase {
         let now: UInt64 = 1_765_000_000
         return SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: SnapshotRenderer.gridTasks(count: count, nowSecs: now))
     }
+    // spec[verify ui.button.effect]
+    func testWorkspaceAndSessionMenusFitTheNarrowSidebar() throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        let s = store(), model = MainWindowModel(defaults: nil)
+        let coordinator = VaporOverlayCoordinator()
+        let sidebar = MainSidebarView(store: s, model: model, overlayCoordinator: coordinator,
+                                      route: s.promptRoute, composerID: UUID(), needsSetup: false,
+                                      status: nil, showsComposer: false)
+        let task = try XCTUnwrap(s.state.tasks.first)
+        let workspace = sidebar.workspaceItems()
+        let session = GridMenu.items(task: task, store: s, model: model, section: .sessions)
+        for (name, items) in [("workspace", workspace), ("session", session)] {
+            XCTAssertTrue(items.allSatisfy { $0.glyph != nil }, name)
+            let size = CGSize(width: 256, height: 300)
+            coordinator.open(id: name, anchorRect: CGRect(x: 6, y: 6, width: 28, height: 20),
+                             minWidth: name == "workspace" ? 228 : 180, items: items)
+            let overlay = VaporMenuOverlayHost(coordinator: coordinator)
+                .frame(width: size.width, height: size.height)
+                .background(VaporTheme.panelBg)
+                .environment(\.accessibilityEnabled, true)
+            let host = NSHostingView(rootView: overlay)
+            let frame = NSRect(origin: .zero, size: size)
+            let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            window.contentView = host
+            host.frame = frame
+            host.layoutSubtreeIfNeeded()
+            XCTAssertFalse(window.isVisible)
+            let ids = items.compactMap(\.accessibilityId)
+            XCTAssertFalse(ids.isEmpty)
+            for id in ids {
+                let item = try SnapshotRenderer.element(in: host, id: id)
+                let rect = try XCTUnwrap(item.accessibilityFrame?(), id)
+                XCTAssertTrue(window.frame.contains(rect), id)
+                XCTAssertGreaterThanOrEqual(rect.height, 24, id)
+            }
+            if let folder = ProcessInfo.processInfo.environment["VAPOR_TEST_IMAGES"] {
+                let url = URL(fileURLWithPath: folder).appendingPathComponent(name + "-menu.png")
+                try SnapshotRenderer.writePNG(host, to: url, size: size)
+            }
+        }
+    }
+
+    // spec[verify ui.button.effect]
+    func testWorkspaceShowsEachDestinationOnceAndUsesTheRegisteredChords() throws {
+        let s = store(), model = MainWindowModel(defaults: nil)
+        for composing in [true, false] {
+            let sidebar = MainSidebarView(store: s, model: model, overlayCoordinator: VaporOverlayCoordinator(),
+                                          route: s.promptRoute, composerID: UUID(), needsSetup: false,
+                                          status: nil, showsComposer: composing)
+            let menu = sidebar.workspaceItems()
+            let ids = ["questions", "history", "archive", "settings"]
+            XCTAssertEqual(menu.map(\.id), composing ? ids : ["missions"] + ids)
+            XCTAssertTrue(menu.allSatisfy { $0.glyph != nil && $0.detail == nil })
+            XCTAssertEqual(menu.compactMap(\.shortcut), [VaporShortcut.forum, VaporShortcut.showArchived, VaporShortcut.settings])
+        }
+    }
+
+    func testCustomSessionActionsKeepRexAndStopWithoutDuplicates() throws {
+        let s = store(), model = MainWindowModel(defaults: nil)
+        let task = try XCTUnwrap(s.state.tasks.first { $0.id == "grid-0" })
+        let menu = GridMenu.items(task: task, store: s, model: model, section: .sessions)
+        XCTAssertEqual(GridMenu.withTerminalActions(menu, defaults: menu).map(\.id), menu.map(\.id))
+        let custom = VaporMenuItem(id: "session.open", title: "View session") {}
+        let actions = GridMenu.withTerminalActions([custom], defaults: menu)
+        XCTAssertEqual(actions.map(\.title), ["View session", "Open in Rex", "Stop"])
+    }
+
 
     // spec[verify session.grid.context-menu+2] spec[verify writing.send.draft-only]
     func testOpenDetailMenuKeepsItsOriginalSessionAndPrompt() throws {
@@ -213,6 +285,20 @@ final class SessionGridAppTests: XCTestCase {
             let actions = GridMenu.assistiveItems(task: task, store: s, model: model, section: .sessions, edges: .init(tasks))
             XCTAssertEqual(actions.dropFirst().map(\.id), menu.map(\.id))
         }
+    }
+
+    // spec[verify ui.grid.assistive] spec[verify session.grid.context-menu+2]
+    func testGridMenuNamesTheCurrentControlOnceAndKeepsItsShortcut() throws {
+        let s = store(), model = MainWindowModel(defaults: nil)
+        let task = try XCTUnwrap(s.state.tasks.first { $0.id == "grid-0" })
+        XCTAssertEqual(TaskRowControl.control(for: task), .stop)
+        let menu = GridMenu.items(task: task, store: s, model: model, section: .sessions)
+        XCTAssertEqual(menu.filter(\.isDestructive).map(\.title), ["Stop"])
+        XCTAssertEqual(menu.last?.title, "Stop")
+        XCTAssertEqual(menu.first { $0.title == "Open in Rex" }?.shortcut, VaporShortcut.openInRex)
+        XCTAssertEqual(menu.first { $0.title == "Archive" }?.shortcut, VaporShortcut.archive)
+        let assisted = GridMenu.assistiveItems(task: task, store: s, model: model, section: .sessions, edges: nil)
+        XCTAssertEqual(assisted.filter { $0.title == "Stop" }.count, 1)
     }
 
     func testArchiveLeavesAWorkingSessionVisibleAndOffersStop() throws {

@@ -48,6 +48,7 @@ public enum VaporSurfaceTab: String, CaseIterable {
 }
 
 public struct VaporSurfaceTabBar: View {
+    public static let destinations: [VaporSurfaceTab] = [.sessions, .forum, .settings]
     private let selected: VaporSurfaceTab
     private let sessions: Int
     private let needsYou: Int
@@ -67,7 +68,7 @@ public struct VaporSurfaceTabBar: View {
         VStack(spacing: 0) {
             VaporHairline(subtle: true)
             HStack(spacing: 4) {
-                ForEach(VaporSurfaceTab.allCases, id: \.self) { tab in
+                ForEach(Self.destinations, id: \.self) { tab in
                     compactModeButton(tab)
                 }
             }
@@ -75,6 +76,7 @@ public struct VaporSurfaceTabBar: View {
             .frame(height: 38)
             .background(VaporTheme.footerBg)
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("vapor.compact.modeBar")
     }
 
@@ -82,7 +84,7 @@ public struct VaporSurfaceTabBar: View {
         let badge = tab.badge(sessions: sessions, needsYou: needsYou, questions: questions)
         let isSelected = selected == tab
         return Button { select(tab) } label: {
-            VStack(spacing: 1) {
+            HStack(spacing: 5) {
                 if let text = badge.text {
                     Text(text)
                         .font(VaporFont.regular(9.5))
@@ -94,12 +96,12 @@ public struct VaporSurfaceTabBar: View {
                             Capsule().fill(badge.attention ? VaporTheme.warn : VaporTheme.fieldBg)
                         )
                 } else {
-                    VaporGlyphIcon(glyph: tab.glyph, size: 12.5)
+                    VaporGlyphIcon(glyph: tab.glyph, size: VaporFontRegistry.isRegularAvailable ? 20 : 15)
                         .foregroundStyle(isSelected ? VaporTheme.ink : VaporTheme.inkMuted)
                         .accessibilityHidden(true)
                 }
                 Text(tab.title)
-                    .font(VaporFont.regular(11))
+                    .font(VaporFont.regular(12))
                     .foregroundStyle(isSelected ? VaporTheme.ink : VaporTheme.inkMuted)
                     .lineLimit(1)
                     .layoutPriority(1)
@@ -114,6 +116,7 @@ public struct VaporSurfaceTabBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .help(tab.title)
         .accessibilityLabel(tab.title)
         .accessibilityValue(badge.description)
         .accessibilityIdentifier("vapor.compact.tab.\(tab.rawValue)")

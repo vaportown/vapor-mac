@@ -132,7 +132,7 @@ struct SetupSection: View {
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
             case .harness:
                 if checklist.harnesses.needsReview {
-                    Button("Open Harnesses", action: openHarnesses)
+                    Button("Open Logins", action: openHarnesses)
                         .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
                         .accessibilityIdentifier("vapor.setup.reviewHarnesses")
                 } else if case .observed(enrolled: 0, ready: _) = checklist.harnesses,

@@ -7,15 +7,15 @@
   },
   "apps.local": {
     "assessment": "supported",
-    "date": "2026-12-14",
-    "evidence": "With the v0.7.28 SDK and vapor-spec@bafa013e0568 (app.native.local+3), AppsJourneyTests, NativeAppsFlowTests, and NativeAppsTests passed in check-apple.sh: creating an app or opening a reviewed design starts an empty on-device app, saves items and tag grouping without sign-in or a host, and rejects unattended and session environments.",
-    "fingerprint": "867137f931492ebb3552e4f189e89d0c705d6e5b079307e31a90e3a0d591cbce"
+    "date": "2026-12-15",
+    "evidence": "On a7a9c5f with the Mac navigation changes, MainSettingsView opens the local library from Tools without a host check. The iOS sign-in and workspace routes both open NativeAppsPage. AppsJourney and NativeApps tests cover creation and reopening. The empty library offers New app, the reading list groups its books by tag, and the compact Edit app view shows Cards and By tag.",
+    "fingerprint": "8461a0ae86ab45476bac044008e4e803fbcdaac1452692c00aa197d17abd6064"
   },
   "apps.spaces": {
     "assessment": "supported",
-    "date": "2026-12-14",
-    "evidence": "At 5c7629b with the test cleanup change, NativeAppsPage and SpacesView open the reviewed invitation flow. SpaceItems, SpaceReview, SpacesModel, and SpaceService restrict sharing to the reviewed copy or signed design and keep view choices local. All 16 SpacesFlowTests and 3 SpaceServiceTests passed, including sign-out, installation, and exact retry bytes.",
-    "fingerprint": "9eaef5254dfc230240b2c34987e63fffe94747bc043eb66d18eec9aa7189844c"
+    "date": "2026-12-15",
+    "evidence": "Checked the Tools route on a7a9c5f with the navigation changes and followed NativeAppsPage into SpacesView, SpaceItems, and the request models. Invitation and recipient choices precede reading, and Add item opens the editor before Copy from Apps is offered for a saved item. The signed exchange sends the selected fields or design, without session access. The Apps and Spaces tests use synthetic lists and sign-out.",
+    "fingerprint": "1ffdc7e49a83d1bab1770ba8fc43e80e22d7fe334d977a68eefb3456fc9a229d"
   },
   "browser.bundle": {
     "assessment": "supported",
@@ -25,15 +25,15 @@
   },
   "browser.shortcut": {
     "assessment": "supported",
-    "date": "2026-12-13",
-    "evidence": "At b74be10 plus the Mac changes for host 0.7.26, the panel, window, and View menu pass Command-Shift-B to openVaporBrowser. All 12 MainWindowKeysTests, six KeyChordTests, and ten BrowserOpenTests passed. The replay shows separate tab and close controls, an empty list, service startup, and the install and copy actions. The mocked opener creates a tab only after an empty list.",
-    "fingerprint": "73f6be11d5f37ae09ff908ace981d0312222429aa54c7ea3f0b8a4edf7e12bc3"
+    "date": "2026-12-15",
+    "evidence": "Checked the panel event, MainWindowKeys, View menu, and openVaporBrowser on a7a9c5f with Tools. Command-Shift-B remains the browser command. The keyboard and browser tests pass. The compact Tools replays show Open Browser and the chord for an empty running browser, Start Vapor Browser when stopped, and Install Vapor Browser when missing.",
+    "fingerprint": "495a86ce96a5b1b0ad73bf5d218e05c4dee4685dc6acdfde81e7930bd307f30d"
   },
   "dispatch.diagram": {
     "assessment": "supported",
-    "date": "2026-12-14",
-    "evidence": "On 974ea71 both SVGs and the README alternative distinguish the menu from a terminal session. The handlers match Command-Shift-V, Command-O, and Command-Return. AppDelegate starts Sparkle. The Set up and welcome buttons call installRex. RexInstaller verifies the disk image, checks the app before and after copying, and opens the image in Finder if Applications cannot be written. The 7 distribution tests include changed bytes and a wrong key. The 18 setup tests include a blocked send. At host v0.7.34 (8a466c6), dispatch.rs defaults to four panes and looks for room before reusing a finished pane. The terminal commands can run without Rex.",
-    "fingerprint": "3c60d7bc830ebd53721abb84897185a42c617419fc1bb4ca8df045c347d5d058"
+    "date": "2026-12-15",
+    "evidence": "On a7a9c5f with the controls, matched both diagram themes and the README alternative with Command-Shift-V, Command-O, Command-Return, and Sparkle startup. A custom shortcut replaces the default hint. Setup calls installRex. At host v0.7.34 (8a466c6) dispatch.rs looks for room before a finished pane and defaults to four panes. The direct terminal commands run without Rex. The shortcut and setup tests pass.",
+    "fingerprint": "3a949bd90f2ee081acf1d1b3ee7525d75bcc6cd1e159e1a9315fc2479b0d4c87"
   },
   "dispatch.recovery": {
     "assessment": "supported",
@@ -73,15 +73,15 @@
   },
   "mac.minimum": {
     "assessment": "supported",
-    "date": "2026-12-14",
-    "evidence": "At 974ea71 swift package dump-package, the bundle’s LSMinimumSystemVersion, and vtool on the debug app all gave macOS 14.0. The arm64 Vapor CLI at the installer’s v0.7.34 pin reported a deployment target of 11.0. The Terminal setup and the app instructions agree on macOS 14. The menu path also uses Rex, whose release has a separate requirement.",
-    "fingerprint": "091fbd9d277cb712c324359fb4e5e5c5d8b103b98d4ebdc4bf133e5ebf488c87"
+    "date": "2026-12-15",
+    "evidence": "On a7a9c5f with the Mac controls, Package.swift sets macOS v14 and scripts/bundle-app.sh writes LSMinimumSystemVersion 14.0. The README, replay prerequisites, and agent guidance describe the app target separately from the macOS 15 requirement for Rex.",
+    "fingerprint": "daf3ecfd3418f79faa02cf1a0ed076e22698866fb3c225d5e596bebf48424319"
   },
   "panel.controls": {
     "assessment": "supported",
-    "date": "2026-12-14",
-    "evidence": "At 974ea71 the offscreen Home replay showed the prompt above Harnesses in 01, then Needs you with the older request first, Working, Ready, and Harnesses in 17. In 07 the offline panel kept Open App and offered Start Daemon and Retry. In 10 the missing daemon offered installation. The window in 30 had six session cells and two requests. Matched the footer, recorded shortcut, and window handlers with PoolView and AppDelegate. PanelShortcutTests, storage tests, and MainWindowKeysTests passed.",
-    "fingerprint": "705a71a74a0e60cf3fe6bef341a1b9e234d42962841e3f002f66e945739267c9"
+    "date": "2026-12-15",
+    "evidence": "On a7a9c5f with the panel changes, replay 01 puts the prompt above Provider logins. Replay 17 orders Needs you, Working, Ready, then logins. In 07 Start Daemon, Retry, and Open App remain available. In 10 setup offers installation. Replay 30 shows the window prompt above sessions. Checked Open App, the configured shortcut, and Keep awake against the handlers. Toolbar tests cover 300 and 396 point panels and 360 and 620 point windows.",
+    "fingerprint": "d83c7aa03f524e187be8c324f066fe854e71275a364a9bb48b3ada67c2050fac"
   },
   "reset.recovery": {
     "assessment": "supported",
@@ -91,15 +91,15 @@
   },
   "reset.request": {
     "assessment": "supported",
-    "date": "2026-12-14",
-    "evidence": "At 974ea71 the menu checks the 9,800 weekly threshold and the offer flag. Both actions call claimReset with a selected host and a person as requester. The notice handles submitted and restored separately from the usage meter. All 3 ClaimResetRequest tests and 17 ClaimResetHostSafety tests passed with synthetic requests. Compared the harness menu image and offscreen Settings capture 35 with the action labels and tab order. No offer was redeemed.",
-    "fingerprint": "99f78a2f2bc0e5cb0f66f061e7e02c438ff31df32dcbbf8f9655fc04e0d61e8f"
+    "date": "2026-12-15",
+    "evidence": "On a7a9c5f with Provider logins, checked the 9,800 weekly threshold, offer flag, selected host and person requester in claimReset. The two actions share the request path. The submitted and restored notices leave quota confirmation to the meter. Settings and Manage replays show Claim reset for the offered login. ClaimReset and provider login display cases use fixtures without redeeming an offer.",
+    "fingerprint": "48b04cb2fdb25af18381e92cc3159f196ad5d4f9d18c0e2cceb960ba9d1419f0"
   },
   "reset.sign-in": {
     "assessment": "supported",
-    "date": "2026-12-13",
-    "evidence": "With host 0.7.26 pinned, the onboarding menu replay uses HarnessMenu.items and shows New Claude session, Sign in to claude.ai…, Pause routing, and Remove harness. PoolStore requires the current local Claude enrollment and browser. Its launch arguments name the usage URL and Return to agent. All ten HarnessReplyTests passed with synthetic input. No provider sign-in ran.",
-    "fingerprint": "93110735f35c4c8218c34d8181a2ba017e0b98e3b1ad59f9f8a02e356dab67b1"
+    "date": "2026-12-15",
+    "evidence": "On a7a9c5f with Provider logins, the Manage replay for local Claude shows Sign in to claude.ai. The sign-in recovery replay has Open Sign-In and Retry. Checked the connection and browser gates in the menu and PoolStore, the selected enrollment, usage URL, and Return to agent instructions. Provider login display and browser setup tests use fixtures. No live sign-in.",
+    "fingerprint": "92778270f4465944717f33f23cf9a4ab7a0917799b607c6acfe15e351d824bea"
   },
   "review.scope": {
     "assessment": "supported",
@@ -121,15 +121,15 @@
   },
   "session.archive": {
     "assessment": "supported",
-    "date": "2026-12-14",
-    "evidence": "At 974ea71 the 32 SessionGrid and 32 SessionGridApp cases and 12 MainWindowKeys tests passed. Reviewed the close confirmation against state/archive.rs at host v0.7.34 (8a466c6). The offscreen archive and menu in 76 and 77 showed two sessions and only Unarchive. SessionGrid orders by descending archive time. The initial limit and Show more use recentPage, 24. Returning a session changes the local mark.",
-    "fingerprint": "43049848db226c10f3beba5a3d7dc9abe681660aca32c6f054d0aa3d65cf055d"
+    "date": "2026-12-15",
+    "evidence": "Checked SessionGrid, SessionGridApp, typing and selection shortcuts, and the host confirmation path on a7a9c5f with one hover menu. Host v0.7.34 at 8a466c6 checks the wrapper and pane in state/archive.rs and requires a separate Stop. Pending, changed host, and older hosts cannot confirm a close. Replays 76 and 77 show two archived sessions and only Unarchive. Descending archive time and the 24 item page limit are unchanged.",
+    "fingerprint": "57804c274b84acb716cd1fc688ffa25d967f4ae0313e915ee917ff2325f62678"
   },
   "session.prompts": {
     "assessment": "supported",
-    "date": "2026-12-14",
-    "evidence": "At 974ea71 the 33 CurrentPromptDraft cases and the composer history, lookup, session browser, and grid tests passed. The offscreen history showed dates, projects, search, filters, and Back. Capture 79 kept the prompt controls under Antigravity at 264 points. The model refusal replay kept both lines and Astra selected. The matching submitted prompt had no duplicate preview. Opening a draft left Send as a separate action.",
-    "fingerprint": "776097064d6432b33d872caf8cd85028a554c2198222f1e996b845d0a6a25fcf"
+    "date": "2026-12-15",
+    "evidence": "On a7a9c5f with the toolbar changes, checked SessionBrowser, SessionGrid, key bindings, draft recovery, and ComposerHistoryHostView. Prompt, history, and toolbar tests pass. The history replay shows Close, projects, dates, excerpts, and filters. The narrow composer keeps history with the attachment, expand, and voice controls. Reopening a prompt leaves sending to a separate action.",
+    "fingerprint": "d71efc7f283d8307dd1ce59fe7c3a55ea91173350905b54c5b789cc259bfeacc"
   },
   "share.draft": {
     "assessment": "supported",

@@ -525,8 +525,8 @@ private struct MissionGridCell: View {
         let pin = grid.isPinned(key)
         let group = grid.rows.map(\.gridKey).filter { grid.isPinned($0) == pin }
         var actions = [VaporMenuItem(id: "pin", title: pin ? "Unpin" : "Pin", glyph: .pin) { grid.togglePin(key, scope: scope) }]
-        if key != group.first { actions.append(VaporMenuItem(id: "earlier", title: "Move earlier") { grid.step(key, by: -1, scope: scope) }) }
-        if key != group.last { actions.append(VaporMenuItem(id: "later", title: "Move later") { grid.step(key, by: 1, scope: scope) }) }
+        if key != group.first { actions.append(VaporMenuItem(id: "earlier", title: "Move earlier", glyph: .chevronLeft) { grid.step(key, by: -1, scope: scope) }) }
+        if key != group.last { actions.append(VaporMenuItem(id: "later", title: "Move later", glyph: .chevronRight) { grid.step(key, by: 1, scope: scope) }) }
         return actions
     }
 }
@@ -562,7 +562,6 @@ struct SessionCell: View {
 
     @State private var hovered: String?
     private var isHovering: Bool { hovered == identity }
-    @State private var controlChangedAt: Date?
     @Environment(\.vaporSessionSlotProjection) private var slots
 
     private var mark: TaskMark { TaskPresentation.mark(for: task) }
@@ -577,13 +576,9 @@ struct SessionCell: View {
         let previous = old.task.hostIdentity
         let changed = !old.sameSession(as: new)
         if changed { hovered = nil }
-        if changed || old.control != new.control {
-            controlChangedAt = previous == identity ? Date() : nil
-        }
         dismissActions(for: previous)
     }
 
-    private var control: TaskRowControl? { TaskRowControl.control(for: task) }
     private var showsHoverActions: Bool { isHovering }
 
     private var modelLabel: String? {
@@ -632,14 +627,14 @@ struct SessionCell: View {
         .overlay(alignment: .topTrailing) { hoverActions(title: display.title) }
         .flashOnChange(of: TaskPresentation.changeSignal(for: task), key: store.pendingDispatches.rowKey(for: task),
                        tint: mark == .needsYou ? VaporTheme.warn : VaporTheme.accent)
-        .background(
-            GeometryReader { geo in
-                Color.clear.preference(
-                    key: SelectedSessionFrameKey.self,
-                    value: isSelected ? geo.frame(in: .named("vaporSessionGrid")) : .zero
-                )
+        .background {
+            // The recycled grid already publishes its selected row's frame.
+            if !pooled && isSelected {
+                GeometryReader { geo in
+                    Color.clear.preference(key: SelectedSessionFrameKey.self, value: geo.frame(in: .named("vaporSessionGrid")))
+                }
             }
-        )
+        }
         .help(helpText(display))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText(display))
@@ -656,12 +651,14 @@ struct SessionCell: View {
             let defaults = GridMenu.items(task: task, store: store, model: model, section: section)
             if model.showsArchive { return defaults }
             let handleSlotAction = SessionActions.slotHandler(for: task, store: store)
-            return VaporSessionMenu.items(node: slots.node(.sessionRowContextMenu, task: task), defaults: defaults,
+            let menu = VaporSessionMenu.items(node: slots.node(.sessionRowContextMenu, task: task), defaults: defaults,
                                           hasPrompt: !task.prompt.isEmpty,
                                           onAction: { id in
                                               guard GridMenu.isCurrent(task, store: store, model: model) else { return }
                                               handleSlotAction(id)
                                           })
+            // A custom menu can omit the default slot. Keep terminal actions reachable.
+            return GridMenu.withTerminalActions(menu, defaults: defaults)
         }
     }
 
@@ -754,14 +751,14 @@ struct SessionCell: View {
                 VaporGlyphIcon(glyph: .pin, size: 10).foregroundStyle(VaporTheme.inkSubtle)
             }
             if (density == .compact || density == .list), let progress = display.progress {
-                progressText(progress).opacity(showsHoverActions ? 0 : 1)
+                progressText(progress).frame(minWidth: 24, alignment: .trailing).opacity(showsHoverActions ? 0 : 1)
             } else {
                 LiveClock(store: store) { now in
                     Text(VaporTheme.relativeTime(since: since, nowSecs: now))
                         .font(VaporFont.regular(10.5))
                         .monospacedDigit()
                         .foregroundStyle(mark == .needsYou ? VaporTheme.warn : VaporTheme.inkSubtle)
-                        .opacity(showsHoverActions ? 0 : 1)
+                        .frame(minWidth: 24, alignment: .trailing).opacity(showsHoverActions ? 0 : 1)
                 }
             }
         }
@@ -830,59 +827,22 @@ struct SessionCell: View {
     @ViewBuilder
     private func hoverActions(title: String) -> some View {
         if showsHoverActions {
-            HStack(spacing: 3) {
-                switch density == .list ? nil : control {
-                case .stop:
-                    hoverButton(nil, help: "Stop", label: "Stop \(title)", id: "stop") {
-                        guard TaskRowControl.acceptsClick(controlChangedAt: controlChangedAt) else { return }
-                        GridMenu.perform(.stop, task: task, store: store, model: model)
-                    }
-                case .close:
-                    hoverButton(nil, help: "Close in Rex", label: "Close \(title)", id: "close") {
-                        guard TaskRowControl.acceptsClick(controlChangedAt: controlChangedAt) else { return }
-                        GridMenu.perform(.close, task: task, store: store, model: model)
-                    }
-                case nil:
-                    EmptyView()
-                }
-                if density != .list && SessionActions.canOpenInRex(task) {
-                    hoverButton(.external, help: "Open in Rex", label: "Open \(title) in Rex", id: "open") {
-                        GridMenu.focus(task, store: store, model: model)
-                    }
-                }
-                hoverButton(.ellipsis, help: "Session actions", label: "Actions for " + title, id: "menu") {
-                    overlayCoordinator.keyboardContextMenuID = "main.session." + identity
-                }
+            Button {
+                overlayCoordinator.keyboardContextMenuID = "main.session." + identity
+            } label: {
+                VaporGlyphIcon(glyph: .ellipsis, size: 16)
+                    .foregroundStyle(VaporTheme.ink)
+                    .frame(width: 28, height: 28)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(VaporTheme.fieldBg))
+                    .contentShape(Rectangle())
             }
-            .padding(.top, 6)
-            .padding(.trailing, 7)
+            .buttonStyle(.plain)
+            .vaporActionHint("Session actions", id: "vapor.grid.hint." + identity, in: overlayCoordinator)
+            .accessibilityLabel("Actions for " + title)
+            .accessibilityIdentifier("vapor.grid.cell.\(identity).menu")
+            .padding(.top, 3)
+            .padding(.trailing, 4)
         }
-    }
-
-    private func hoverButton(_ glyph: VaporGlyph?, help: String, label: String, id: String,
-                             action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Group {
-                if let glyph {
-                    VaporGlyphIcon(glyph: glyph, size: 12)
-                        .foregroundStyle(VaporTheme.ink)
-                        .frame(width: 24, height: 24)
-                } else {
-                    Text(verbatim: help)
-                        .font(VaporFont.regular(11))
-                        .foregroundStyle(VaporTheme.err)
-                        .padding(.horizontal, 7)
-                        .frame(minHeight: 24)
-                        .fixedSize()
-                }
-            }
-            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(VaporTheme.fieldBg))
-            .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .help(help)
-        .accessibilityLabel(label)
-        .accessibilityIdentifier("vapor.grid.cell.\(identity).\(id)")
     }
 
     private func helpText(_ display: SessionDisplay) -> String {
@@ -916,36 +876,12 @@ struct SessionCellActions: ViewModifier {
     let onTargetChange: (GridMenu.Target, GridMenu.Target) -> Void
 
     func body(content: Content) -> some View {
-        let cell = content.accessibilityActions {
+        content.accessibilityActions {
             ForEach(GridMenu.assistiveItems(task: task, store: store, model: model, section: section, edges: edges)) { item in
                 Button(action: item.action) { Text(verbatim: item.title) }
             }
         }
-        Group {
-            if model.showsArchive {
-                cell
-            } else {
-                cell.modifier(ControlAction(task: task, store: store, model: model))
-            }
-        }
-        // Stop and Close use different accessibility actions. Observe outside
-        // their conditional content so replacing the action starts the click guard.
         .onChange(of: GridMenu.Target(task: task), onTargetChange)
-    }
-}
-
-/// The cell's Stop or Close in Rex button, as a VoiceOver action when it shows.
-private struct ControlAction: ViewModifier {
-    let task: TaskRecord
-    let store: PoolStore
-    let model: MainWindowModel
-
-    func body(content: Content) -> some View {
-        switch TaskRowControl.control(for: task) {
-        case .stop: content.accessibilityAction(named: "Stop") { GridMenu.perform(.stop, task: task, store: store, model: model) }
-        case .close: content.accessibilityAction(named: "Close in Rex") { GridMenu.perform(.close, task: task, store: store, model: model) }
-        case nil: content
-        }
     }
 }
 
@@ -1020,6 +956,13 @@ enum GridMenu {
         }
     }
 
+    static func withTerminalActions(_ menu: [VaporMenuItem], defaults: [VaporMenuItem]) -> [VaporMenuItem] {
+        let missing = defaults.filter { item in
+            (item.isDestructive || item.id.hasPrefix("open.")) && !menu.contains { $0.id == item.id }
+        }
+        return menu + missing
+    }
+
     static func assistiveItems(task: TaskRecord, store: PoolStore, model: MainWindowModel,
                                section: GridSection, edges: Edges?) -> [VaporMenuItem] {
         let select = VaporMenuItem(id: "select.\(task.id)", title: "Open",
@@ -1043,15 +986,15 @@ enum GridMenu {
         }
         var items: [VaporMenuItem] = []
         if SessionActions.canOpenInRex(task) {
-            items.append(VaporMenuItem(id: "open.\(task.id)", title: "Open in Rex", detail: VaporShortcut.openInRex.symbols, glyph: .external,
+            items.append(VaporMenuItem(id: "open.\(task.id)", title: "Open in Rex", shortcut: VaporShortcut.openInRex, glyph: .external,
                                        action: { GridMenu.focus(task, store: store, model: model) }))
         }
         let pinned = store.marks.isPinned(task)
-        items.append(VaporMenuItem(id: "pin.\(task.id)", title: pinned ? "Unpin" : "Pin", detail: VaporShortcut.pin.symbols, glyph: .pin,
+        items.append(VaporMenuItem(id: "pin.\(task.id)", title: pinned ? "Unpin" : "Pin", shortcut: VaporShortcut.pin, glyph: .pin,
                                    action: command {
                                        if store.marks.isPinned(task) == pinned { model.togglePin(task, store: store) }
                                    }))
-        items.append(VaporMenuItem(id: "archive.\(task.id)", title: "Archive", detail: VaporShortcut.archive.symbols, glyph: .archive,
+        items.append(VaporMenuItem(id: "archive.\(task.id)", title: "Archive", shortcut: VaporShortcut.archive, glyph: .archive,
                                    accessibilityId: "vapor.grid.menu.archive",
                                    action: command { model.archive(task, store: store) }))
         if section.isOrderedByPerson {
@@ -1060,11 +1003,11 @@ enum GridMenu {
             // Move to Start is left out so the menu fits without scrolling; dragging
             // and the keyboard cover it.
             if earlier {
-                items.append(VaporMenuItem(id: "earlier.\(task.id)", title: "Move earlier", detail: VaporShortcut.moveEarlier.symbols, isDividerBefore: true,
+                items.append(VaporMenuItem(id: "earlier.\(task.id)", title: "Move earlier", shortcut: VaporShortcut.moveEarlier, glyph: .chevronLeft, isDividerBefore: true,
                                            action: command { model.step(task, by: -1, store: store) }))
             }
             if later {
-                items.append(VaporMenuItem(id: "later.\(task.id)", title: "Move later", detail: VaporShortcut.moveLater.symbols, isDividerBefore: !earlier,
+                items.append(VaporMenuItem(id: "later.\(task.id)", title: "Move later", shortcut: VaporShortcut.moveLater, glyph: .chevronRight, isDividerBefore: !earlier,
                                            action: command { model.step(task, by: 1, store: store) }))
             }
         }
@@ -1072,6 +1015,14 @@ enum GridMenu {
             let handleSlotAction = SessionActions.slotHandler(for: task, store: store)
             items.append(VaporMenuItem(id: "copy.\(task.id)", title: "Copy prompt", glyph: .copy, isDividerBefore: true,
                                        action: command { handleSlotAction("session.copy_prompt") }))
+        }
+        if let control = TaskRowControl.control(for: task) {
+            items.append(VaporMenuItem(id: control == .stop ? "stop.\(task.id)" : "close.\(task.id)",
+                                       title: control == .stop ? "Stop" : "Close in Rex",
+                                       glyph: control == .stop ? .stop : .close,
+                                       isDestructive: true, isDividerBefore: true) {
+                perform(control, task: task, store: store, model: model)
+            })
         }
         return items
     }
@@ -1111,8 +1062,8 @@ private struct RecycledSessionRows: View {
                     let origin = geo.frame(in: .named("summaryDocument")).origin
                     let selection = selected.flatMap { index[$0] }
                     let frame = selection.map { grid.rect($0, origin: geo.frame(in: .named("vaporSessionGrid")).origin) }
-                    Color.clear
-                        .preference(key: SessionFrames.self, value: index.mapValues { grid.rect($0, origin: origin) })
+                    SessionDocumentFrames(grid: grid, index: index, origin: origin)
+                        .equatable()
                         .preference(key: SelectedSessionFrameKey.self, value: frame ?? .zero)
                 }
             }
@@ -1129,6 +1080,21 @@ private struct RecycledSessionRows: View {
                 window.attach(band, document: grid)
             }
             .onDisappear { window.detach(band) }
+    }
+}
+
+/// The document stays put as its clip moves. Keep the full map of row
+/// frames until the order, layout, or document origin changes.
+private struct SessionDocumentFrames: View, Equatable {
+    let grid: SessionGridBand.Document
+    let index: [String: Int]
+    let origin: CGPoint
+
+    var body: some View {
+#if DEBUG
+        let _ = SessionGridMeasurement.active?.recordFrames(index.count)
+#endif
+        Color.clear.preference(key: SessionFrames.self, value: index.mapValues { grid.rect($0, origin: origin) })
     }
 }
 

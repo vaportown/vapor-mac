@@ -34,11 +34,14 @@ struct MainSettingsView: View {
 
             VaporHairline(subtle: true)
 
-            account
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.vertical, 10)
-                .padding(.horizontal, MainWindowMetrics.detailPadding)
-            VaporHairline(subtle: true)
+            if model.settingsSection == .general || store.isSigningInToCloud ||
+                (model.settingsSection == .accounts && (store.connectionMode.isCloudRelay || store.state.subscriptionRequired)) {
+                account
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, MainWindowMetrics.detailPadding)
+                VaporHairline(subtle: true)
+            }
 
             section
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -124,30 +127,36 @@ struct MainSettingsView: View {
             if store.isConnected {
                 scrolling {
                     AccountsSection(store: store, overlayCoordinator: overlayCoordinator, detailed: true,
-                                    openBrowserSettings: { model.showSettings(.browser) })
+                                    openBrowserSettings: { model.showSettings(.tools) })
                 }
             } else {
                 DaemonRecoveryView(store: store, onShowSettings: { model.showSettings(.general) })
                     .frame(maxWidth: Self.columnWidth, alignment: .leading)
                     .padding(.horizontal, columnInset)
             }
-        case .browser:
+        case .tools:
             scrolling {
-                BrowserSection(store: store)
-                HStack(spacing: 8) {
-                    Button(store.isOpeningBrowser ? "Opening…" : "Open VaporBrowser") {
-                        Task { await store.openVaporBrowser() }
+                HStack(spacing: 10) {
+                    Button("Open Apps on this Mac") { model.request(.pane(.apps), store: store) }
+                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                        .accessibilityIdentifier("vapor.main.apps")
+                    if case .running = store.browserStatus {
+                        Button(store.isOpeningBrowser ? "Opening…" : "Open Browser") {
+                            Task { await store.openVaporBrowser() }
+                        }
+                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                        .disabled(store.isOpeningBrowser)
+                        .help(VaporShortcut.browser.labelling("Open Vapor Browser"))
+                        .accessibilityIdentifier("vapor.main.browser")
+                        ViewThatFits(in: .horizontal) {
+                            VaporKeycapGroup(VaporShortcut.browser).fixedSize()
+                            Color.clear.frame(width: 0, height: 0)
+                        }
                     }
-                    .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-                    .disabled(store.isOpeningBrowser)
-                    VaporKeycapGroup(VaporShortcut.browser)
-                        .fixedSize()
                 }
                 .padding(.horizontal, VaporTheme.horizontalMargin)
-                .padding(.top, 12)
-            }
-        case .extensions:
-            scrolling {
+                .padding(.vertical, 10)
+                BrowserSection(store: store)
                 ExtensionsSection(store: store)
                     .padding(.horizontal, VaporTheme.horizontalMargin)
                 SignedRegistryView(client: store.client, hostId: store.state.selectedHostId,
@@ -203,7 +212,7 @@ struct ExtensionsSection: View {
             VaporSectionHeader("Extensions") {
                 HStack(spacing: 8) {
                     if store.connectionMode.isLocalLoopback {
-                        Button("Open Folder") {
+                        Button("Open folder") {
                             try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
                             NSWorkspace.shared.open(URL(fileURLWithPath: folder, isDirectory: true))
                         }
@@ -224,7 +233,7 @@ struct ExtensionsSection: View {
                 }
             }
 
-            Text("An extension is a folder in ~/.config/vapor/plugins with a plugin.toml and a script. vapord runs it on session events or asks it to name a session or pick a harness. Customize a built-in (or run vapor plugin eject session-namer or vapor plugin new) to make your own editable copy.")
+            Text("Extensions can name sessions and choose a login. Select Customize to edit a copy.")
                 .font(VaporFont.regular(11.5))
                 .foregroundStyle(VaporTheme.inkMuted)
                 .lineSpacing(3)
@@ -243,9 +252,9 @@ struct ExtensionsSection: View {
             if store.connectionMode.isCloudRelay {
                 // Extensions are files on the machine that runs vapord, and the relay
                 // carries sessions and accounts only.
-                note("Extensions are managed on the Mac that runs vapord. Open Vapor there to see them.")
+                note("Open Vapor on the selected Mac to manage its extensions.")
             } else if !store.isConnected {
-                note("Extensions are listed once vapord is running.")
+                note("Connect to see loaded extensions.")
             } else if let plugins = store.plugins {
                 if plugins.isEmpty {
                     note("No extensions are loaded.")

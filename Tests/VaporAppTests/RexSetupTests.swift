@@ -385,7 +385,19 @@ final class RexSetupTests: XCTestCase {
                                     primaryAction: VaporNoticeAction(label: "Retry") { XCTFail("Unexpected retry") }))
         let panel = mount(SnapshotRenderer.makeRoot(store: store), width: VaporTheme.panelWidth)
         defer { withExtendedLifetime(panel) {} }
-        let dismiss = try button(XCTUnwrap(panel.contentView), "vapor.notice.dismiss", "Dismiss notice")
+        let home = try XCTUnwrap(panel.contentView)
+        XCTAssertNil(element(home, "vapor.browser.copyInstall"))
+        store.browserStatus = .running(version: "1", tabs: tabs, profiles: [])
+        home.layoutSubtreeIfNeeded()
+        XCTAssertNotNil(element(home, "vapor.browser.closeTab.a"))
+        store.browserStatus = .running(version: "1", tabs: [], profiles: [])
+        home.layoutSubtreeIfNeeded()
+        XCTAssertNil(element(home, "vapor.browser.closeTab.a"))
+        XCTAssertFalse(containsText(home, "Vapor Browser"))
+        store.browserStatus = .stopped(binaryPath: "/fixture/browser")
+        home.layoutSubtreeIfNeeded()
+        XCTAssertNil(element(home, "vapor.browser.start"))
+        let dismiss = try button(home, "vapor.notice.dismiss", "Dismiss notice")
         XCTAssertTrue(dismiss.accessibilityPerformPress?() == true)
         XCTAssertNil(store.notice)
     }
@@ -429,7 +441,10 @@ final class RexSetupTests: XCTestCase {
         XCTAssertNil(element(host, "vapor.account.webSignIn." + accountID))
         let setup = try XCTUnwrap(element(host, "vapor.account.browserSetup." + accountID))
         XCTAssertEqual(setup.accessibilityPerformPress?(), true)
-        XCTAssertEqual(model.settingsSection, .browser)
+        XCTAssertEqual(model.settingsSection, .tools)
+        layout()
+        XCTAssertNotNil(element(host, "vapor.browser.install"))
+        XCTAssertNotNil(element(host, "vapor.main.apps"))
         XCTAssertEqual(logins, [accountID])
     }
 
@@ -679,7 +694,7 @@ extension RexSetupTests {
         let window = mount(view, width: width)
         let root = try XCTUnwrap(window.contentView)
         let status = try XCTUnwrap(element(root, "vapor.main.status"))
-        XCTAssertEqual(status.accessibilityLabel?(), "Harnesses and usage")
+        XCTAssertEqual(status.accessibilityLabel?(), "Provider logins and usage")
         XCTAssertTrue(containsText(root, AccountsSummary.line(accounts: store.state.filteredAccounts, mentionsReset: false)))
         for section in MainSettingsSection.allCases {
             let control = try XCTUnwrap(element(root, "vapor.main.settings.\(section.rawValue)"))
