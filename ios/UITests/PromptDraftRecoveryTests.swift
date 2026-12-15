@@ -30,8 +30,23 @@ final class PromptDraftRecoveryTests: XCTestCase {
             keyboardIntroduction.buttons["Continue"].tap()
         }
         prompt.typeText("sample")
-        XCTAssertEqual(prompt.value as? String, "sample")
+        checkTyping("sample", in: prompt, app: app, name: "prompt")
         return app
+    }
+
+    // A keyboard can finish typing before accessibility reports the last edit.
+    // Wait for the same field, without entering the text a second time.
+    private func checkTyping(_ expected: String, in field: XCUIElement, app: XCUIApplication, name: String) {
+        let first = field.value as? String
+        if first != expected {
+            capture("ios-\(name)-first-read", in: app)
+            let complete = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: field)
+            guard XCTWaiter.wait(for: [complete], timeout: 5) == .completed else {
+                capture("ios-\(name)-after-wait", in: app)
+                return XCTFail("Expected \(expected). First read \(first ?? "<missing>"), last read \(field.value as? String ?? "<missing>").")
+            }
+        }
+        XCTAssertEqual(field.value as? String, expected)
     }
 
     private func capture(_ name: String, in app: XCUIApplication) {
@@ -93,13 +108,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
         capture("ios-prompt-brief", in: app)
         title.tap()
         title.typeText("Review")
-        let first = title.value as? String
-        if first != "Review" { capture("ios-title-first-read", in: app) }
-        let complete = app.textFields.matching(NSPredicate(format: "label == %@ AND value == %@", "Title", "Review")).firstMatch
-        guard complete.waitForExistence(timeout: 5) else {
-            capture("ios-title-after-wait", in: app)
-            return XCTFail("Expected Review. First read \(first ?? "<missing>"), last read \(title.value as? String ?? "<missing>").")
-        }
+        checkTyping("Review", in: title, app: app, name: "title")
         app.buttons["Back"].tap()
         let alert = app.alerts.firstMatch
         let keep = alert.buttons["Keep editing"]

@@ -75,6 +75,11 @@ with tempfile.TemporaryDirectory() as temp:
     subprocess.run(["xcrun", "xcresulttool", "export", "attachments", "--path", result,
                     "--output-path", images], check=True)
     records = [a for test in json.loads((images / "manifest.json").read_text()) for a in test["attachments"]]
+    if journey in ("ci", "writing", "draft-recovery"):
+        for field in ("prompt", "title"):
+            label = f"ios-{field}-first-read"
+            delayed = sum(a["suggestedHumanReadableName"].startswith(label) for a in records)
+            print(f"Draft recovery: {delayed} delayed {field} readings")
     for name in checkpoints:
         matches = [a for a in records if a["suggestedHumanReadableName"].startswith(name)]
         if len(matches) != 1:
