@@ -146,6 +146,24 @@ private final class IOSTabStub: URLProtocol {
         XCTAssertFalse(model.linked)
     }
 
+    // spec[verify view.remote.biometric-presence+2]
+    func testCancelledPromptNeverRestoresAKey() async {
+        let attempt = Task { @MainActor in
+            let empty = IOSTabKey(representation: Data(), publicKey: Data())
+            return try await empty.sign(Data(), pairing: false)
+        }
+        // The attempt cannot run on the main actor until this method suspends.
+        attempt.cancel()
+        do {
+            _ = try await attempt.value
+            XCTFail("A cancelled request signed a statement")
+        } catch is CancellationError {
+            // The cancelled attempt stopped before reaching the Secure Enclave.
+        } catch {
+            XCTFail("A cancelled request attempted to restore a key")
+        }
+    }
+
     func testBackgroundDuringVerificationDiscardsLateProof() async throws {
         let (fixture, model) = try await paired()
         fixture.beforeSign = { [weak model] in model?.scene(active: false, background: true) }

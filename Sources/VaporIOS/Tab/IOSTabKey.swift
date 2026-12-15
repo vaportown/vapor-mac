@@ -6,6 +6,17 @@ import Foundation
 import LocalAuthentication
 import Security
 
+/// One prompt per request. Keep LAContext on the main actor even when a
+/// different executor cancels the request. Only the key goes to the signer.
+@MainActor private final class IOSTabPresence {
+    let context = LAContext()
+
+    init(pairing: Bool) {
+        context.localizedReason = pairing ? "Pair this iPhone with Vapor Browser." : "Open the shared tab in Vapor Browser."
+        context.touchIDAuthenticationAllowableReuseDuration = 0
+    }
+}
+
 /// The representation only restores the key on the Secure Enclave that created it.
 struct IOSTabKey: Codable, Sendable {
     let representation: Data
@@ -23,19 +34,21 @@ struct IOSTabKey: Codable, Sendable {
     // spec[impl view.remote.biometric-presence+2]
     // No cached context, software key fallback, or general-purpose authentication result.
     @MainActor func sign(_ statement: Data, pairing: Bool) async throws -> Data {
-        let context = LAContext()
-        context.localizedReason = pairing ? "Pair this iPhone with Vapor Browser." : "Open the shared tab in Vapor Browser."
-        context.touchIDAuthenticationAllowableReuseDuration = 0
+        try Task.checkCancellation()
+        let prompt = IOSTabPresence(pairing: pairing)
+        defer { prompt.context.invalidate() }
         let key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: representation,
-                                                           authenticationContext: context)
+                                                           authenticationContext: prompt.context)
         guard key.publicKey.x963Representation == publicKey else { throw IOSTabError.storage }
         return try await withTaskCancellationHandler { @Sendable [key] in
             try Task.checkCancellation()
-            return try await Task.detached(priority: .userInitiated) { @Sendable [key] in
+            let signature = try await Task.detached(priority: .userInitiated) { @Sendable [key] in
                 try key.signature(for: statement).derRepresentation
             }.value
-        } onCancel: { [context] in
-            context.invalidate()
+            try Task.checkCancellation()
+            return signature
+        } onCancel: {
+            Task { @MainActor in prompt.context.invalidate() }
         }
     }
 }
