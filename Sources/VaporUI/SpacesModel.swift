@@ -406,7 +406,7 @@ final class SpacesModel {
         guard current(id) else { return }
         busy = false
         guard let preview, preview.kind == .share else {
-            message = "Could not prepare this design. Reload Apps and try again."
+            message = "Could not prepare this design. Return to Apps and try again."
             return
         }
         prepare(.offer(preview))
@@ -441,7 +441,7 @@ final class SpacesModel {
         } catch {
             guard current(id) else { return }
             self.installation = nil
-            message = "Could not install this design. Reload Apps and review the offer again."
+            message = "Could not install this design. Return to Apps and review the offer again."
         }
     }
 }

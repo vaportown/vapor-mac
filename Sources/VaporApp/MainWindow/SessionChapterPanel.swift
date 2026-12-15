@@ -79,9 +79,10 @@ struct SessionChapterPanel: View {
         // Returning to a row must not replay a tick that happened elsewhere.
         .onChange(of: check?.revision) { previous, _ in
             guard previous != nil, check?.eligible == true, !reading else { return }
-            // A healthy compact summary drives the reader through its head.
-            // Retry missed reads and keep expanded or standalone history current.
-            if !request.tracksSummary || summary == nil || failed || unavailable || expanded != nil {
+            // The batch covers one collapsed chapter. Corrections to earlier
+            // summaries and expanded turns can leave the latest chapter intact.
+            if !request.tracksSummary || summary == nil || failed || unavailable ||
+                expanded != nil || (result?.chapters.count ?? 0) > 1 {
                 retry &+= 1
             }
         }

@@ -243,6 +243,44 @@ final class SessionSummaryCacheTests: XCTestCase {
         }
     }
 
+    // spec[verify session.timeline.chapter-reader] spec[verify session.summary.generated+2]
+    func testAChangeToOnlyAnEarlierCollapsedChapterWithdrawsItsVisibleSummary() throws {
+        let host = DaemonFeatures(version: nil, features: ["history-chapters-v1", "history-session-summaries-v2"], host: "studio")
+        let row = task("book")
+        let batch = try XCTUnwrap(SessionSummaryRequest(tasks: [row], features: host, local: true))
+        let compact = try XCTUnwrap(batch.read(data(batch, first: 3)).first)
+        let request = try XCTUnwrap(SessionChapterRequest(task: row, features: host, local: true))
+        var time = ContinuousClock.now
+        let cache = SessionSummaryCache(read: { request in try self.data(request, first: 3) }, wait: { _ in }, now: { time })
+        cache.setVisible([row.hostIdentity], in: UUID())
+        cache.update(local: true, features: host, tasks: [row])
+        var attempts = 0
+        let panel = SessionChapterPanel(request: request, updatedAt: 1, summary: compact) { query in
+            attempts += 1
+            XCTAssertNil(query.expand)
+            let page: [String: Any] = [
+                "host_id": "studio", "task_id": "book", "state": "ready", "source": "supplied_digests",
+                "trail_session_id": "codex:22635b11502532f4bbc60355",
+                "chapters": [
+                    ["first_turn": 1, "last_turn": 2, "title": attempts == 1 ? "First draft" : "Updated",
+                     "summary": attempts == 1 ? "Original passage." : "Revised passage."],
+                    ["first_turn": 3, "last_turn": 3, "title": "Check build book", "summary": "Tested the packages."]
+                ],
+                "latest_turn": ["turn": 3, "exchange_id": "e3", "summary": "The packages passed."]
+            ]
+            return try query.read(JSONSerialization.data(withJSONObject: page))
+        }
+        try inspect(Reader(visit: Visit(), panel: panel, cache: cache, id: row.hostIdentity), width: 560) { view in
+            _ = try SnapshotRenderer.element(in: view, text: "Original passage.")
+            time += .seconds(20)
+            cache.recheckIfDue { true }
+            _ = try SnapshotRenderer.element(in: view, text: "Revised passage.")
+            _ = try SnapshotRenderer.element(in: view, text: "The packages passed.")
+            try SnapshotRenderer.rejectChapterText(["Original passage.", "First draft"], in: view)
+            XCTAssertEqual(attempts, 2)
+        }
+    }
+
     // spec[verify session.timeline.from-trail]
     func testMissionReloadKeepsTheFirstVerifiedReceipt() throws {
         let host = DaemonFeatures(version: nil, features: ["history-chapters-v1"], host: "studio")
@@ -323,12 +361,12 @@ final class SessionSummaryCacheTests: XCTestCase {
     }
 
     private func data(_ request: SessionSummaryRequest, pending: Bool = false, preview: Bool = false,
-                      latest: Int = 3, indexed: Bool = false, exchange: String? = nil, wrongTrail: Bool = false,
+                      latest: Int = 3, first: Int = 1, indexed: Bool = false, exchange: String? = nil, wrongTrail: Bool = false,
                       replies: Set<String> = []) throws -> Data {
         let rows: [[String: Any]] = request.tasks.map { id in
             var row: [String: Any] = [
                 "task_id": id.taskID, "source": indexed ? "indexed_activity" : "supplied_digests",
-                "chapter": ["first_turn": 1, "last_turn": latest, "title": "Check build \(id.taskID)", "summary": "Tested the packages."],
+                "chapter": ["first_turn": first, "last_turn": latest, "title": "Check build \(id.taskID)", "summary": "Tested the packages."],
                 "latest_turn": ["turn": latest, "exchange_id": exchange ?? "e\(latest)", "summary": "The packages passed."]
             ]
             row["session_id"] = id.sessionID

@@ -159,6 +159,35 @@ private actor DeferredMissionPage {
         }
     }
 
+    // spec[verify mission.grid.section] spec[verify session.grid.context-menu+2] spec[verify ui.grid.assistive]
+    func testGroupedMenuActionsRemainBoundToTheOriginalMissionAndSession() async throws {
+        let run = session("run")
+        let store = missionStore([run])
+        let model = MainWindowModel(defaults: nil)
+        let grid = model.missionGrid
+        let source = MissionGridScope(store)
+        await grid.load(source) { _, _ in try missionPage("desk", ids: ["run"], running: true) }
+        let key = try XCTUnwrap(grid.rows.first?.gridKey)
+        let link = GridMenu.MissionBinding(key: key, scope: grid.dragScope)
+        let items = GridMenu.sessionActions(task: run, store: store, model: model, mission: link)
+        XCTAssertEqual(items.map(\.title), ["Open in Rex", "Archive session"])
+        XCTAssertEqual(items.first?.shortcut, VaporShortcut.openInRex)
+        let archive = try XCTUnwrap(items.last)
+        XCTAssertEqual(archive.shortcut, VaporShortcut.archive)
+        XCTAssertTrue(GridMenu.isCurrent(run, store: store, model: model, mission: link))
+        XCTAssertFalse(GridMenu.isCurrent(run, store: store, model: model, mission: .init(key: key, scope: UUID())))
+        archive.action()
+        XCTAssertEqual(store.notice?.message, "Stop this session before archiving it.")
+        store.notice = nil
+        // The run itself is current after relinking. Its old Mission is not.
+        await grid.load(source) { _, _ in try missionPage("desk", ids: ["replacement"], running: true, runID: "run") }
+        XCTAssertTrue(GridMenu.isCurrent(run, store: store, model: model))
+        XCTAssertFalse(GridMenu.isCurrent(run, store: store, model: model, mission: link))
+        archive.action()
+        XCTAssertNil(store.notice)
+        XCTAssertFalse(store.marks.isArchived(run))
+    }
+
     // spec[verify mission.grid.section]
     func testHostAndRunMustAgreeEvenWithTheSameTitle() async throws {
         let run = session("run", host: "a"), peer = session("run", host: "b")

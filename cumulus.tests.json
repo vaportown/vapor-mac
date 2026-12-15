@@ -133,6 +133,13 @@
       "expect": ["session.archive"],
       "expectBroken": []
     },
+    "archive.grouped": {
+      "path": "Sources/VaporApp/MainWindow/SessionGridView.swift",
+      "before": "model.archive(task, store: store)",
+      "after": "model.unarchive(task, store: store)",
+      "expect": ["session.archive"],
+      "expectBroken": []
+    },
     "archive.key": {
       "path": "Sources/VaporMacCore/KeyChord.swift",
       "before": "let archive = KeyChord(.command, \"⌫\"",

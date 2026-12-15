@@ -14,8 +14,8 @@
   "apps.spaces": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "On babbea1 with the connection recovery text, followed the Spaces entry through invitations, item review, the local view, and optional signed design installation. SpacesFlowTests and SpaceServiceTests passed, including changed membership, sign-out, a missed response, and outgoing fields. Retry repeats a failed read and stays out of pending writes.",
-    "fingerprint": "825be3897804fa3a5f11b8c1e9d98a1a11ce79823c0749fca71c248a1d4581c6"
+    "evidence": "On 48eeed2 with the design recovery wording, traced Spaces invitations, the reader, review of a copy, and installation of signed designs. The 16 SpacesFlowTests and the service encoding tests passed. The navigation tip returns to Apps. Retry applies to a failed read and pending submissions retain their original receipt.",
+    "fingerprint": "11f31774e6bffdcc7fba90a3f4ff2094f55f8d87ec4f18b3514305398fd4fdfd"
   },
   "browser.bundle": {
     "assessment": "supported",
@@ -122,8 +122,8 @@
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "On 24530d0 with the workspace changes, checked Stop, host closure, typing, selection, and host changes in SessionGridAppTests against state/archive.rs in Vapor 0.7.35. SessionGrid sorts the marks newest first and starts with 24. Captures 48, 49, 76, and 77 show the footer, return path, and Unarchive menu. Seven OlderSessionTests passed for pagination, filtering, interrupted reads, and host identity. OlderSessions opens only a preview.",
-    "fingerprint": "1cdab6cb4df787779c24d10a23377eeda31f7329dc5989698d4402b641e751d2"
+    "evidence": "Compared README Archive a session with the shared session menu, host confirmation, local marks, footer, and older previews on 48eeed2 plus the grouped Mission actions. SessionGridTests, SessionGridAppTests, MissionGridTests, and OlderSessionTests passed. Archive on a working run offers Stop. Moving that run to another Mission invalidates the open menu. The archived grid remains newest first in groups of 24 with Unarchive alone for a closed session. Previews have no session actions. The home replay produced both archived grid and menu captures.",
+    "fingerprint": "55efb1d103d6bfbc9d7c4bb17789a7099cff7447d900be3bfa1ebaf4eb295868"
   },
   "session.prompts": {
     "assessment": "supported",

@@ -556,8 +556,13 @@ private struct MissionGridCell: View {
             }
         }
         .draggable(MissionGridDrag(window: scope, subject: key.subject))
-        .vaporContextMenu(id: key.subject, coordinator: overlayCoordinator, minWidth: 170) {
-            missionActions(key)
+        .vaporContextMenu(id: key.subject, coordinator: overlayCoordinator, minWidth: 180) {
+            missionActions(key) + sessionActions(key)
+        }
+        .accessibilityActions {
+            ForEach(sessionActions(key)) { item in
+                Button(action: item.action) { Text(verbatim: item.title) }
+            }
         }
         .accessibilityAction(named: grid.isPinned(key) ? "Unpin" : "Pin") { grid.togglePin(key, scope: scope) }
         .accessibilityAction(named: "Move earlier") { grid.step(key, by: -1, scope: scope) }
@@ -574,9 +579,12 @@ private struct MissionGridCell: View {
     }
 
     private func open(_ task: TaskRecord, on key: MissionGridKey) {
-        let sections = model.gridSections(store, rows: model.arrangement(store))
-        guard scope == model.missionGrid.dragScope, sections.managers[key]?.hostIdentity == task.hostIdentity else { return }
-        GridMenu.open(task, store: store, model: model, reveal: true)
+        GridMenu.open(task, store: store, model: model, reveal: true, mission: .init(key: key, scope: scope))
+    }
+
+    private func sessionActions(_ key: MissionGridKey) -> [VaporMenuItem] {
+        guard let manager else { return [] }
+        return GridMenu.sessionActions(task: manager, store: store, model: model, mission: .init(key: key, scope: scope))
     }
 
     private func missionActions(_ key: MissionGridKey) -> [VaporMenuItem] {
@@ -987,7 +995,17 @@ enum GridMenu {
         }
     }
 
-    static func isCurrent(_ task: TaskRecord, store: PoolStore, model: MainWindowModel) -> Bool {
+    struct MissionBinding {
+        let key: MissionGridKey
+        let scope: UUID
+    }
+
+    static func isCurrent(_ task: TaskRecord, store: PoolStore, model: MainWindowModel, mission: MissionBinding? = nil) -> Bool {
+        if let mission {
+            guard mission.scope == model.missionGrid.dragScope,
+                  let manager = model.gridSections(store, rows: model.arrangement(store)).managers[mission.key],
+                  Target(task: task) == Target(task: manager) else { return false }
+        }
         let id = task.hostIdentity
         guard let row = model.drawn(store).first(where: { $0.hostIdentity == id }),
               !store.pendingDispatches.hides(row) else { return false }
@@ -1002,8 +1020,9 @@ enum GridMenu {
         return true
     }
 
-    static func open(_ task: TaskRecord, store: PoolStore, model: MainWindowModel, reveal: Bool = false) {
-        guard isCurrent(task, store: store, model: model) else { return }
+    static func open(_ task: TaskRecord, store: PoolStore, model: MainWindowModel, reveal: Bool = false,
+                     mission: MissionBinding? = nil) {
+        guard isCurrent(task, store: store, model: model, mission: mission) else { return }
         model.request(.row(.session(task), fromMenu: false, reveal: reveal), store: store)
     }
 
@@ -1017,9 +1036,9 @@ enum GridMenu {
         }
     }
 
-    static func focus(_ task: TaskRecord, store: PoolStore, model: MainWindowModel) {
+    static func focus(_ task: TaskRecord, store: PoolStore, model: MainWindowModel, mission: MissionBinding? = nil) {
         Task {
-            guard isCurrent(task, store: store, model: model) else { return }
+            guard isCurrent(task, store: store, model: model, mission: mission) else { return }
             await store.focusTask(task)
         }
     }
@@ -1038,6 +1057,32 @@ enum GridMenu {
         return [select] + items(task: task, store: store, model: model, section: section, edges: edges)
     }
 
+    // spec[impl session.grid.context-menu+2] spec[impl ui.grid.assistive]
+    static func sessionActions(task: TaskRecord, store: PoolStore, model: MainWindowModel,
+                               mission: MissionBinding?) -> [VaporMenuItem] {
+        var items: [VaporMenuItem] = []
+        if SessionActions.canOpenInRex(task) {
+            items.append(VaporMenuItem(id: "open.\(task.id)", title: "Open in Rex", shortcut: VaporShortcut.openInRex,
+                                       glyph: .external, isDividerBefore: mission != nil) {
+                focus(task, store: store, model: model, mission: mission)
+            })
+        }
+        if mission == nil {
+            let pinned = store.marks.isPinned(task)
+            items.append(VaporMenuItem(id: "pin.\(task.id)", title: pinned ? "Unpin" : "Pin", shortcut: VaporShortcut.pin, glyph: .pin) {
+                guard isCurrent(task, store: store, model: model), store.marks.isPinned(task) == pinned else { return }
+                model.togglePin(task, store: store)
+            })
+        }
+        items.append(VaporMenuItem(id: "archive.\(task.id)", title: mission == nil ? "Archive" : "Archive session",
+                                   shortcut: VaporShortcut.archive, glyph: .archive, isDividerBefore: mission != nil && items.isEmpty,
+                                   accessibilityId: "vapor.grid.menu.archive") {
+            guard isCurrent(task, store: store, model: model, mission: mission) else { return }
+            model.archive(task, store: store)
+        })
+        return items
+    }
+
     static func items(task: TaskRecord, store: PoolStore, model: MainWindowModel,
                       section: GridSection, edges: Edges? = nil) -> [VaporMenuItem] {
         func command(_ action: @escaping @MainActor () -> Void) -> @MainActor () -> Void {
@@ -1052,19 +1097,7 @@ enum GridMenu {
                                   accessibilityId: "vapor.grid.menu.unarchive",
                                   action: command { model.unarchive(task, store: store) })]
         }
-        var items: [VaporMenuItem] = []
-        if SessionActions.canOpenInRex(task) {
-            items.append(VaporMenuItem(id: "open.\(task.id)", title: "Open in Rex", shortcut: VaporShortcut.openInRex, glyph: .external,
-                                       action: { GridMenu.focus(task, store: store, model: model) }))
-        }
-        let pinned = store.marks.isPinned(task)
-        items.append(VaporMenuItem(id: "pin.\(task.id)", title: pinned ? "Unpin" : "Pin", shortcut: VaporShortcut.pin, glyph: .pin,
-                                   action: command {
-                                       if store.marks.isPinned(task) == pinned { model.togglePin(task, store: store) }
-                                   }))
-        items.append(VaporMenuItem(id: "archive.\(task.id)", title: "Archive", shortcut: VaporShortcut.archive, glyph: .archive,
-                                   accessibilityId: "vapor.grid.menu.archive",
-                                   action: command { model.archive(task, store: store) }))
+        var items = sessionActions(task: task, store: store, model: model, mission: nil)
         if section.isOrderedByPerson {
             let earlier = edges.map { $0.first != task.hostIdentity } ?? model.canStep(task, by: -1, store: store)
             let later = edges.map { $0.last != task.hostIdentity } ?? model.canStep(task, by: 1, store: store)
