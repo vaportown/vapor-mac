@@ -1,2 +1,0 @@
-- Label Antigravity's third-party model quota as `3P Claude` and place Gemini rows first.
-- Show timed hold countdowns with `Resume routing` and unverified Claude sign-in labels on harness rows, and remember verified Codex profile emails while the profile login file is unchanged.
