@@ -74,6 +74,30 @@ final class LoginReadingTests: XCTestCase {
         _ = try SnapshotRenderer.element(in: host, text: "Find on this Mac", inScroll: true)
     }
 
+    // spec[verify onboarding.harness.several] spec[verify ui.empty.next-action]
+    func testFirstLoginFromSessionsOpensProviderChoicesWithoutScanningOrSigningIn() throws {
+        _ = NSApplication.shared
+        for size in [MainWindowMetrics.minimumSize, MainWindowMetrics.defaultSize] {
+            let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [], dispatchPrompt: "Keep this draft")
+            store.state.accounts = []
+            let host = NSHostingView(rootView: SnapshotRenderer.makeMainWindow(store: store)
+                .environment(\.accessibilityEnabled, true))
+            host.sizingOptions = []
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.contentView = host
+            defer { window.contentView = nil }
+            _ = try SnapshotRenderer.element(in: host, text: HarnessSetupInventory.findAction, enabled: true)
+            let add = try SnapshotRenderer.element(in: host, text: HarnessSetupInventory.addAction, enabled: true)
+            XCTAssertEqual(add.accessibilityPerformPress?(), true)
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.inlineAdd.signIn", inScroll: true, enabled: true)
+            XCTAssertTrue(store.isInlineAddExpanded)
+            XCTAssertNil(store.accountSyncOperation)
+            XCTAssertFalse(store.harnessLogin.isActive)
+            XCTAssertEqual(store.dispatchPrompt, "Keep this draft")
+        }
+    }
+
     // spec[verify ui.action.primary]
     func testOpeningOrReturningToAFailedSignInKeepsTheProviderAndReason() throws {
         _ = NSApplication.shared
@@ -343,6 +367,7 @@ final class LoginReadingTests: XCTestCase {
             store.state.accounts = rows
             let empty = labels(SnapshotRenderer.makeMainWindow(store: store), width: 910)
             XCTAssertTrue(empty.contains("Find on this Mac"))
+            XCTAssertTrue(empty.contains(HarnessSetupInventory.addAction))
             XCTAssertFalse(empty.contains("Send a prompt here"))
             XCTAssertEqual(HarnessSetupInventory(accounts: rows, now: now), .observed(enrolled: 0, ready: 0))
         }
@@ -350,6 +375,21 @@ final class LoginReadingTests: XCTestCase {
         let ready = labels(SnapshotRenderer.makeMainWindow(store: store), width: 910)
         XCTAssertTrue(ready.contains("No sessions yet"))
         XCTAssertFalse(ready.contains("Find on this Mac"))
+    }
+
+    // spec[verify ui.empty.next-action]
+    func testFirstLoginOnAnotherHostDoesNotOfferLocalSignIn() throws {
+        _ = NSApplication.shared
+        let forwarded = try XCTUnwrap(DaemonEndpoint.parse("http://127.0.0.1:9000"))
+        let remote = RelayConnectionMode.cloudRelay(baseURL: RelayConnectionMode.defaultCloudRelayURL, token: "fixture")
+        for (mode, action) in [(RelayConnectionMode.local(forwarded), "Find on host"), (remote, "Open Logins")] {
+            let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [], mode: mode)
+            store.state.accounts = []
+            let text = labels(SnapshotRenderer.makeMainWindow(store: store), width: 390)
+            XCTAssertTrue(text.contains(action), text)
+            XCTAssertFalse(text.contains(HarnessSetupInventory.findAction))
+            XCTAssertFalse(text.contains(HarnessSetupInventory.addAction))
+        }
     }
 
     func testEarnedCodexResetDisappearsWithTheOffer() throws {

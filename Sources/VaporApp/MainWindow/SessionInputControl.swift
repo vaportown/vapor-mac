@@ -38,6 +38,10 @@ struct SessionInputControl: View {
             ForEach(editor.items) { item in
                 receipt(item)
             }
+            if editor.needsStatusCheck {
+                Text("Check status or dismiss to continue. Dismiss won’t cancel the reply.")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let error = editor.receiptError {
                 Text(error)
                     .fixedSize(horizontal: false, vertical: true)
@@ -53,7 +57,7 @@ struct SessionInputControl: View {
         .task(id: Read(state: active ? state : nil, refresh: refresh,
                        interruption: active ? editor.interruptedRead : 0)) {
             guard active else { return }
-            await editor.read(while: current)
+            await editor.read(in: state, while: current)
         }
         .task(id: Follow(turn: turn, resume: turn == nil ? 0 : editor.resumeChecks)) {
             if let turn { await editor.follow(turn, while: current) }
@@ -99,11 +103,13 @@ struct SessionInputControl: View {
             } else if editor.timing == nil && !editor.loading {
                 Text("No prompt confirmed. Check the session or continue in its terminal.")
                     .fixedSize(horizontal: false, vertical: true)
-            } else if editor.timing != nil && !editor.canSubmit && !editor.draft.isEmpty && editor.sending == nil {
-                Text("Check the pending replies before sending another.")
-            } else if queue {
-                Text("Waits up to 1 hour for an empty prompt.")
-                    .fixedSize(horizontal: false, vertical: true)
+            } else if !editor.needsStatusCheck {
+                if editor.timing != nil && !editor.canSubmit && !editor.draft.isEmpty && editor.sending == nil {
+                    Text("Check the pending replies before sending another.")
+                } else if queue {
+                    Text("Waits up to 1 hour for an empty prompt.")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }
@@ -139,9 +145,8 @@ struct SessionInputControl: View {
                     Button("Dismiss") { editor.dismiss(item) }.disabled(operation != nil)
                 }
             }
-            if item.text.isEmpty && item.unsettled {
-                Text(item.phase == .queued ? "Reply from a previous visit."
-                     : "Check status to see if you can cancel this earlier reply.")
+            if item.text.isEmpty && item.phase == .queued {
+                Text("Reply from a previous visit.")
                     .fixedSize(horizontal: false, vertical: true)
             } else if !item.text.isEmpty && item.phase != .submitted {
                 Text(verbatim: item.text).lineLimit(2).textSelection(.enabled)

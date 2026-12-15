@@ -145,8 +145,11 @@ final class SessionInput {
         }
     }
 
+    // After relaunch there is no saved text to compare with a retyped draft.
+    var needsStatusCheck: Bool { items.contains { $0.phase == .unknown && $0.text.isEmpty } }
+
     var canSubmit: Bool {
-        timing != nil && sending == nil && !draft.isEmpty &&
+        timing != nil && sending == nil && !draft.isEmpty && !needsStatusCheck &&
             items.filter { $0.phase != .submitted }.count < 8 && pendingDraftID == nil
     }
 
@@ -171,7 +174,9 @@ final class SessionInput {
         return try? JSONDecoder().decode(T.self, from: data)
     }
 
-    func read(while current: () -> Bool) async {
+    func read(in state: TaskState? = nil,
+              wait: @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) },
+              while current: () -> Bool) async {
         guard current(), !Task.isCancelled else { return }
         let id = UUID()
         reading = id
@@ -191,6 +196,25 @@ final class SessionInput {
               Self.isID(reply.target.instance), Self.isID(reply.target.generation) else { return }
         offerID = id
         offer = reply
+
+        // An idle row can arrive before the wrapper confirms its empty prompt.
+        // Check once after its five-second poll. Keep Queue usable throughout.
+        guard state == .idle, !reply.idle, draft.isEmpty, sending == nil,
+              !items.contains(where: \.unsettled) else { return }
+        let original = edit
+        func unchanged() -> Bool {
+            guard offerID == id, edit == original, offer != nil else { return false }
+            guard current(), !Task.isCancelled else {
+                interruptedRead &+= 1
+                return false
+            }
+            return true
+        }
+        await wait(.seconds(6))
+        guard unchanged() else { return }
+        let fresh: Offer? = await call("read", subject)
+        guard unchanged() else { return }
+        offer = fresh?.target == reply.target ? fresh : nil
     }
 
     func send(_ displayed: Intent, while current: () -> Bool) async {

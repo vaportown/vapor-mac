@@ -218,9 +218,12 @@ struct MainSidebarView: View {
         store.state.filteredTasks.filter { store.marks.isArchived($0) }.count
     }
 
+    // spec[impl ui.empty.next-action] spec[impl onboarding.harness.several]
     private var noAccounts: some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-        return HStack(alignment: .center, spacing: 12) {
+        let layout = isCompact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                               : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Set up a login to start a session")
                     .font(VaporFont.regular(12.5))
@@ -232,16 +235,29 @@ struct MainSidebarView: View {
                     .foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: 8)
-            Button(store.connectionMode.isLocalLoopback ? store.findLoginsLabel : "Open Logins") {
-                model.request(.settings(.accounts), store: store)
-                if store.connectionMode.isLocalLoopback {
-                    Task { await store.importLocalAccounts() }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 8) {
+                Button(store.connectionMode.isLocalLoopback ? store.findLoginsLabel : "Open Logins") {
+                    model.request(.settings(.accounts), store: store)
+                    if store.connectionMode.isLocalLoopback {
+                        Task { await store.importLocalAccounts() }
+                    }
+                }
+                .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
+                .disabled(!store.canFindLogins)
+                .accessibilityIdentifier("vapor.main.new.syncAccounts")
+                if store.setupChecklist?.harnesses == .observed(enrolled: 0, ready: 0) {
+                    Button(HarnessSetupInventory.addAction) {
+                        model.request(.settings(.accounts), store: store)
+                        if model.pane == .settings, model.settingsSection == .accounts {
+                            store.isInlineAddExpanded = true
+                        }
+                    }
+                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                    .accessibilityIdentifier("vapor.main.new.addLogin")
                 }
             }
-            .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-            .disabled(!store.canFindLogins)
-            .accessibilityIdentifier("vapor.main.new.syncAccounts")
+            .fixedSize()
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
