@@ -4,6 +4,23 @@
 import SwiftUI
 import VaporMacCore
 
+/// Only a visible Forum detail in the standalone window supplies its Back action.
+/// Other workspace pages, including an extension opened by link, supply no action.
+package struct VaporForumBack: PreferenceKey, Equatable {
+    package static let defaultValue: Self? = nil
+    package static func reduce(value: inout Self?, nextValue: () -> Self?) { value = nextValue() ?? value }
+    package static func == (lhs: Self, rhs: Self) -> Bool { lhs.visit == rhs.visit }
+
+    fileprivate let visit: UUID
+    fileprivate let thread: Binding<String?>
+    fileprivate let question: Binding<String?>
+
+    @MainActor package func perform() {
+        thread.wrappedValue = nil
+        question.wrappedValue = nil
+    }
+}
+
 // MARK: - Shared Native `Forum` Workspace Page (macOS Regular/Compact + iOS)
 
 /// Renders the `@vapor/forum` workspace tab via `VaporSmoothScrollView` and `VaporSlotRenderer`.
@@ -13,6 +30,18 @@ public struct VaporForumWorkspaceView: View {
     @Binding public var filter: String
     public var onAnswerQuestion: (@MainActor (ForumQuestion, String, Bool) async -> Bool)?
     public var onPostReply: (@MainActor (ForumThread, String) async -> Bool)?
+
+    @State private var visit = UUID()
+    private var usesWindowBack = false
+    private var back: VaporForumBack {
+        VaporForumBack(visit: visit, thread: $selectedThreadId, question: selectedQuestion ?? $localQuestionId)
+    }
+
+    package func windowNavigation() -> Self {
+        var copy = self
+        copy.usesWindowBack = true
+        return copy
+    }
 
     private let postActions: (@MainActor (ForumPost) -> AnyView)?
     private let lastReply: ForumReplyReceipt?
@@ -156,7 +185,7 @@ public struct VaporForumWorkspaceView: View {
                                                     hostId: hostId, filter: searchable ? filter : "",
                                                     canAnswer: onAnswerQuestion != nil)
         return VStack(spacing: 0) {
-            if reading || searchable {
+            if reading ? !usesWindowBack : searchable {
                 headerBar(reading: reading)
                 VaporHairline(subtle: true)
             }
@@ -186,6 +215,7 @@ public struct VaporForumWorkspaceView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
+        .preference(key: VaporForumBack.self, value: usesWindowBack && reading && handoff == nil ? back : nil)
         .background(VaporTheme.panelBg)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("vapor.forum.workspace")
@@ -224,10 +254,7 @@ public struct VaporForumWorkspaceView: View {
     private func headerBar(reading: Bool) -> some View {
         HStack(spacing: 8) {
             if reading {
-                FieldPageButton {
-                    selectedThreadId = nil
-                    selectedQuestionId = nil
-                } label: {
+                FieldPageButton(action: back.perform) {
                     HStack(spacing: 4) {
                         VaporGlyphIcon(glyph: .chevronLeft, size: 12)
                         Text("Threads")

@@ -170,6 +170,7 @@ struct MainWindowView: View {
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .environment(\.vaporFieldWindowWidth, geo.size.width)
+            .onPreferenceChange(VaporForumBack.self) { model.forumBack = $0 }
             .onPreferenceChange(VaporFieldVisible.self) { fieldVisible = $0 }
             .onAppear { model.compactLayout = viewport == .compact }
             .onChange(of: viewport == .compact) { _, compact in model.compactLayout = compact }
@@ -332,14 +333,14 @@ struct MainWindowView: View {
         }
     }
 
+    private var backTitle: String {
+        model.pane == .forum && model.forumBack != nil ? "Back to Forum" : "Back to sessions"
+    }
+
     // spec[impl ui.button.group-label]
-    private func backToSessions(compact: Bool) -> some View {
+    private func backButton(compact: Bool) -> some View {
         Button {
-            // Leave a separate workspace without dropping a pending launch.
-            // In compact detail, pop the selection back to its list.
-            let target: MainWindowModel.Navigation.Destination = model.pane == .sessions
-                ? .list(clearSelection: false) : .pane(.sessions)
-            model.request(target, store: store)
+            model.back(store: store)
         } label: {
             HStack(spacing: 4) {
                 VaporGlyphIcon(glyph: .chevronLeft, size: 12)
@@ -348,8 +349,8 @@ struct MainWindowView: View {
         }
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
         .fixedSize()
-        .help("Back to sessions")
-        .accessibilityLabel("Back to sessions")
+        .help(backTitle)
+        .accessibilityLabel(backTitle)
         .accessibilityIdentifier(compact ? "vapor.compact.back" : "vapor.panel.back")
     }
 
@@ -361,7 +362,7 @@ struct MainWindowView: View {
             Color.clear.frame(width: max(0, model.windowButtonsInset - 8))
 
             if needsWorkspaceBack {
-                backToSessions(compact: true)
+                backButton(compact: true)
             }
 
             switch model.pane {
@@ -486,7 +487,7 @@ struct MainWindowView: View {
     private var detailStrip: some View {
         HStack(spacing: 8) {
             if model.pane != .sessions && needsWorkspaceBack {
-                backToSessions(compact: false)
+                backButton(compact: false)
             }
             switch model.pane {
             case .mission:
@@ -603,6 +604,7 @@ struct MainWindowView: View {
                     AnyView(ForumPostSessionActions(post: post, store: store, menus: overlayCoordinator))
                 }
             )
+            .windowNavigation()
             .task(id: store.forumRefreshID) {
                 guard destination == store.currentForumConnection else { return }
                 if case .failed = store.forumReadState { return }
@@ -654,7 +656,7 @@ struct MainWindowView: View {
     /// The composer shows its own send shortcut.
     private var hints: [Hint] {
         let close: Hint = ([VaporShortcut.escape], "Close")
-        let back: Hint = ([VaporShortcut.escape], "Back to sessions")
+        let back: Hint = ([VaporShortcut.escape], backTitle)
         let newSession: Hint = ([VaporShortcut.newSession], "New session")
         switch model.pane {
         case .mission: return [close, newSession]

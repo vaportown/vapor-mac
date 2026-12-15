@@ -126,9 +126,11 @@ final class MainWindowModel {
         }
     }
 
+    var forumBack: VaporForumBack?
     var promptLayout: PromptLayout = .grid
     var pane: MainPane = .sessions {
         didSet {
+            if pane != .forum { forumBack = nil }
             if pane != .sessions { filterFocusRequest = nil }
             if pane != .newSession { promptLayout = .grid }
             if case .mission = oldValue, pane != oldValue { refreshMissions() }
@@ -882,6 +884,17 @@ final class MainWindowModel {
         return true
     }
 
+    // A workspace link can arrive before the previous reader leaves the screen.
+    func back(store: PoolStore) {
+        if pane == .forum, store.workspacePageHandoff == nil, let forumBack {
+            self.forumBack = nil
+            forumBack.perform()
+            return
+        }
+        // Leaving a separate workspace keeps a pending launch intact.
+        request(pane == .sessions ? .list(clearSelection: false) : .pane(.sessions), store: store)
+    }
+
     /// Escape leaves the innermost panel first, then the filter and archive.
     /// A side pane goes first: leaving New session or Settings should not also clear a
     /// filter typed earlier.
@@ -897,6 +910,10 @@ final class MainWindowModel {
         }
         if !fieldDrafts.isEmpty {
             request(.list(clearSelection: true), store: store)
+            return true
+        }
+        if pane == .forum {
+            back(store: store)
             return true
         }
         switch promptLayout {

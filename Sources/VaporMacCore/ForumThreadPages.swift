@@ -43,12 +43,15 @@ public struct ForumThreadPreview: Sendable {
         public let id: String
         public let author: String
         public let body: String
+        public fileprivate(set) var rendersMarkdown = false
+
+        private enum CodingKeys: String, CodingKey { case id, author, body }
     }
 
     private struct Page: Decodable {
         let kind: String
         let thread_id: String
-        let posts: [Segment]
+        var posts: [Segment]
         let start: Cursor?
         let next: Cursor?
     }
@@ -59,7 +62,7 @@ public struct ForumThreadPreview: Sendable {
 
     static func decode(_ data: Data, thread: ForumThread, start: Cursor?) throws -> Self {
         guard data.count <= limit else { throw VaporClientError.invalidResponse }
-        let page = try JSONDecoder().decode(Page.self, from: data)
+        var page = try JSONDecoder().decode(Page.self, from: data)
         guard page.kind == "thread_view", page.thread_id.utf8.elementsEqual(thread.id.utf8),
               page.start == start, page.posts.count <= 200,
               page.posts.allSatisfy({ ForumPostReference.accepts($0.id) }),
@@ -77,6 +80,17 @@ public struct ForumThreadPreview: Sendable {
             } else if page.posts.contains(where: { $0.id == next.post }) {
                 throw VaporClientError.invalidResponse
             }
+        }
+        // Positive byte offsets split a post. A zero offset starts the next whole post.
+        // Leave panel markup and structured payloads in their original form.
+        for index in page.posts.indices {
+            let post = page.posts[index]
+            if let start, start.post == post.id, start.offset > 0 { continue }
+            if page.next?.post == post.id { continue }
+            let text = post.body.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.hasPrefix("{"), !(text.hasPrefix("[") && text.hasSuffix("]")),
+                  !text.contains("```vapor-view-v1") else { continue }
+            page.posts[index].rendersMarkdown = true
         }
         return Self(posts: page.posts, next: page.next)
     }

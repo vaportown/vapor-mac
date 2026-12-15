@@ -65,16 +65,42 @@ final class ForumThreadPageTests: XCTestCase {
         XCTAssertThrowsError(try ForumThreadPreview.decode(Data(loop.utf8), thread: thread, start: nil))
     }
 
+    // spec[verify forum.view.documents] spec[verify markdown.rich.shared]
+    func testHostPreviewFormatsOnlyWholeProseBetweenByteCursors() throws {
+        let bodies = ["**end**", "[guide](https://example.org)", " \"literal\"", "  {\"title\":\"**raw**\"}",
+                      "\n[\"**raw**\"]", "Note\n```vapor-view-v1\n{}\n```", "```vapor-view-v1\n" + String(repeating: "x", count: 8192),
+                      "```swift\nlet x = 1\n```", "[link](incomplete"]
+        let rows: [[String: Any]] = bodies.enumerated().map {
+            ["id": "p\($0.offset)", "author": "A", "body": $0.element, "rendersMarkdown": true]
+        }
+        func preview(start: UInt64, next: [String: Any]) throws -> ForumThreadPreview {
+            let data = try JSONSerialization.data(withJSONObject: [
+                "kind": "thread_view", "thread_id": "t", "posts": rows, "next": next,
+                "start": ["post": "p0", "offset": start] as [String: Any]
+            ])
+            return try ForumThreadPreview.decode(data, thread: thread, start: .init(post: "p0", offset: start))
+        }
+        let split = try preview(start: 4, next: ["post": "p8", "offset": bodies[8].utf8.count])
+        XCTAssertEqual(split.posts.map(\.body), bodies)
+        XCTAssertEqual(split.posts.map(\.rendersMarkdown), [false, true, true, false, false, false, false, true, false])
+        let whole = try preview(start: 0, next: ["post": "other", "offset": 0])
+        XCTAssertEqual(whole.posts.first?.rendersMarkdown, true)
+        XCTAssertEqual(whole.posts.last?.rendersMarkdown, true)
+    }
+
     func testSplitPreviewRequiresAnExactInclusiveAnchorAndPositiveUTF8Progress() throws {
         let prefix = #"{"kind":"thread_view","thread_id":"t","posts":[{"id":"p","author":"A","body":"🌱"}],"next":{"post":"p","offset":4}}"#
         func decode(_ text: String, from cursor: ForumThreadPreview.Cursor? = nil) throws -> ForumThreadPreview {
             try ForumThreadPreview.decode(Data(text.utf8), thread: thread, start: cursor)
         }
-        let cursor = try XCTUnwrap(decode(prefix).next)
+        let first = try decode(prefix)
+        XCTAssertEqual(first.posts.map(\.rendersMarkdown), [false])
+        let cursor = try XCTUnwrap(first.next)
         XCTAssertEqual(cursor, .init(post: "p", offset: 4))
         let tail = #"{"kind":"thread_view","thread_id":"t","start":{"post":"p","offset":4},"posts":[{"id":"p","author":"A","body":"tail"},{"id":"q","author":"B","body":"end"}]}"#
         let page = try decode(tail, from: cursor)
         XCTAssertEqual(page.posts.map(\.body), ["tail", "end"])
+        XCTAssertEqual(page.posts.map(\.rendersMarkdown), [false, true])
         XCTAssertNil(page.next)
         XCTAssertThrowsError(try decode(tail))
         XCTAssertThrowsError(try decode(prefix, from: cursor))

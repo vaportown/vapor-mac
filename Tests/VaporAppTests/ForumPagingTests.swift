@@ -25,7 +25,7 @@ private final class ThreadTransport: URLProtocol, @unchecked Sendable {
         if url.host == "legacy-host.example" {
             text = #"{"kind":"thread_view","thread_id":"t","posts":[{"id":"p","author":"Old host","body":"First page"}]}"#
         } else if hasStart && url.host != "legacy-relay.example" {
-            text = #"{"kind":"thread_view","thread_id":"t","start":{"post":"p2","offset":0},"posts":[{"id":"p2","author":"Later","body":"More replies"}]}"#
+            text = #"{"kind":"thread_view","thread_id":"t","start":{"post":"p2","offset":0},"posts":[{"id":"p2","author":"Later","body":"**More replies**"}]}"#
         } else {
             text = #"{"kind":"thread_view","thread_id":"t","posts":[{"id":"p","author":"Preview","body":"```vapor-view-v1\n{}\n```"}],"next":{"post":"p2","offset":0}}"#
         }
@@ -139,7 +139,7 @@ final class ForumPagingTests: XCTestCase {
         XCTAssertNil(find("vapor.forum.previous", in: view))
     }
 
-    // spec[verify forum.view.documents]
+    // spec[verify forum.view.documents] spec[verify markdown.rich.shared]
     func testHostPreviewReadsAndReturnsWithoutAttachingSavedPostActions() throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [ThreadTransport.self]
@@ -163,6 +163,8 @@ final class ForumPagingTests: XCTestCase {
         _ = try waitFor("```vapor-view-v1\n{}\n```", in: view)
         try press("vapor.forum.nextBelow")
         _ = try waitFor("Later", in: view)
+        _ = try waitFor("More replies", in: view)
+        XCTAssertNil(find("**More replies**", in: view))
         XCTAssertNil(find("vapor.forum.next", in: view))
         XCTAssertNil(find("Quote saved post", in: view))
         XCTAssertNil(find("vapor.forum.markdown", in: view))

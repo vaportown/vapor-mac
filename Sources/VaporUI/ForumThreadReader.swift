@@ -77,11 +77,16 @@ struct ForumThreadReader: View {
                         .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
                     ForEach(preview.posts) { segment in
                         card(author: segment.author) {
-                            Text(verbatim: segment.body)
-                                .font(VaporFont.reading(13)).lineSpacing(3)
-                                .textSelection(.enabled)
-                                .foregroundStyle(VaporTheme.ink)
-                                .fixedSize(horizontal: false, vertical: true)
+                            // spec[impl markdown.rich.shared]
+                            if segment.rendersMarkdown {
+                                VaporMarkdown(segment.body, size: 13)
+                            } else {
+                                Text(verbatim: segment.body)
+                                    .font(VaporFont.reading(13)).lineSpacing(3)
+                                    .textSelection(.enabled)
+                                    .foregroundStyle(VaporTheme.ink)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                     }
                     if let cursor = preview.next {

@@ -139,22 +139,27 @@ for pair in \
     rm -f "$CHECKPOINT"
     SIMCTL_CHILD_VAPOR_IOS_PREVIEW_SCENARIO="$scenario" \
         xcrun simctl launch "$TASK_DEVICE" "$BUNDLE_ID"
-    ready=0
-    for attempt in $(seq 1 100); do
-        if [[ -s "$CHECKPOINT" ]]; then ready=1; break; fi
-        sleep 0.2
-    done
-    if [[ "$ready" != 1 ]]; then
-        echo "No iOS app checkpoint for $scenario" >&2
-        exit 1
-    fi
-    cp "$CHECKPOINT" "$OUT_DIR/$checkpoint_name.json"
-    python3 - "$OUT_DIR/$checkpoint_name.json" "$scenario" <<'PY'
-import json, sys
-d = json.load(open(sys.argv[1]))
-assert d['scenario'] == sys.argv[2], d
+    python3 -IB - "$CHECKPOINT" "$OUT_DIR/$checkpoint_name.json" "$scenario" <<'PY'
+from pathlib import Path
+import json, sys, time
+source, dest = map(Path, sys.argv[1:3])
+scenario = sys.argv[3]
+# The app writes atomically. Give a busy simulator time to launch without
+# restarting it or paying for a shell process on each poll.
+start = time.monotonic()
+while not source.is_file():
+    if time.monotonic() - start >= 60:
+        sys.exit(f"No iOS app checkpoint for {scenario} after 60 seconds")
+    time.sleep(0.2)
+data = source.read_bytes()
+dest.write_bytes(data)
+d = json.loads(data)
+assert d['scenario'] == scenario, d
 assert d['passed'], d
 assert d['networkAttempts'] == 0 and not d['keychainLoaded'] and not d['pushRegistrationRequested'], d
+elapsed = time.monotonic() - start
+if elapsed > 5:
+    print(f"Waited {elapsed:.1f}s for {scenario}")
 print('Verified iOS projection:', d['scenario'])
 PY
     xcrun simctl io "$TASK_DEVICE" screenshot "$OUT_DIR/$checkpoint_name.png"
