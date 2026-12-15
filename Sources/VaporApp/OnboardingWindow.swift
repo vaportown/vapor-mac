@@ -248,17 +248,9 @@ struct OnboardingView: View {
                             .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
                             .accessibilityIdentifier("vapor.setup.reviewHarnesses")
                     } else if case .observed(enrolled: 0, ready: _) = checklist.harnesses {
-                        Button(store.accountSyncOperation == nil ? "Find on this Mac" : "Looking…") {
-                            Task { await store.findSetupHarnesses() }
-                        }
-                        .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-                        .disabled(store.accountSyncOperation != nil || store.verifyingAccount != nil)
-                        Button("Add harness") {
-                            store.isInlineAddExpanded = true
+                        SetupLoginActions(store: store) {
                             store.openMainWindow(pane: .pool)
                         }
-                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                        .accessibilityIdentifier("vapor.setup.addHarness")
                     }
                 }
             }
@@ -326,7 +318,7 @@ struct OnboardingView: View {
             .padding(.top, 6)
             VStack(alignment: .leading, spacing: 12) {
                 feature(.warning, "Needs you comes first",
-                        "A session waiting on an answer moves to the top. Click it to jump to its Rex pane.")
+                        "A session waiting on an answer moves to the top. Click to read it in Vapor. Option-click to open its Rex pane.")
                 feature(.window, "Every session in one window",
                         "Press \(VaporShortcut.openApp.symbols) in the panel to filter, read, and switch between sessions.")
                 feature(.mic, "Speak instead of typing",

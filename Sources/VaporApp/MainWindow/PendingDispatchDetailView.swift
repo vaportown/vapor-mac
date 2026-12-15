@@ -228,25 +228,8 @@ struct PendingDispatchDetailView: View {
     // MARK: - Prompt
 
     private var promptBlock: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                sectionLabel("Prompt")
-                Spacer(minLength: 4)
-                copyButton("Copy", id: "copyPrompt", text: pending.prompt)
-            }
-            Text(pending.prompt)
-                .font(VaporFont.regular(12))
-                .foregroundStyle(VaporTheme.ink.opacity(0.92))
-                .lineSpacing(3)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(VaporTheme.fieldBg))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VaporTheme.ruleSubtle, lineWidth: 0.5))
-                .accessibilityIdentifier("vapor.dispatch.pending.detail.prompt")
-        }
+        VaporSubmittedPrompt(pending.prompt) { SessionActions.copy($0) }
+            .accessibilityIdentifier("vapor.dispatch.pending.detail.prompt")
     }
 
     // MARK: - Facts

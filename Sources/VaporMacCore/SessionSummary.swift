@@ -203,6 +203,8 @@ public struct SessionDisplay: Equatable, Sendable {
     public let pending: SessionChapters.PendingTurn?
     public let status: String?
     public let showingPreview: Bool
+    /// Only completed summaries and questions can contain formatted prose.
+    public let statusIsProse: Bool
 
     /// A helper may finish one turn while the next is running.
     public var progress: String? { activity ?? (showingPreview ? "Summarizing" : nil) }
@@ -223,6 +225,10 @@ public struct SessionDisplay: Equatable, Sendable {
         // Requests for a person, launch failures, and landing updates keep priority.
         let priority = task.needsYou || task.state == .failed || TaskPresentation.landingStatus(task) != nil
         showingPreview = pending != nil && !priority
+        // spec[impl markdown.rich.shared]
+        statusIsProse = priority
+            ? task.needsYou && task.attention?.kind == .question
+            : pending == nil && latestTurn != nil
         if priority {
             status = TaskPresentation.statusText(task)
         } else if let pending {

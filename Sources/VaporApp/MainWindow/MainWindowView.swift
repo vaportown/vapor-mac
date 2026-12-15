@@ -68,6 +68,7 @@ struct MainWindowView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @State private var loginScroll = VaporScrollController()
     @State private var fieldVisible = false
     @State private var quoteRecovery = FieldQuoteRecovery()
     @State private var composerID = UUID()
@@ -143,7 +144,14 @@ struct MainWindowView: View {
                     VaporMissionWorkspace(client: store.client, hosts: store.missionHosts, host: store.state.selectedHostId,
                                           projects: store.state.projects, online: workspaceOnline, allowFieldReads: store.allowConnections,
                                           seed: model.missionSeed, prompt: store.isChoosingFiles || store.dictationHoldsRelaunch ? nil : store.currentDraft,
-                                          close: { model.request(.closeMissions, store: store) }) { task in
+                                          answerReview: model.missionAnswer,
+                                          answerAuthorized: { [visit = store.missionVisit, connection = store.connectionGeneration,
+                                                               target = model.missionAnswer?.id] in
+                    guard let host = model.missionAnswer?.host, target == model.missionAnswer?.id else { return false }
+                    return model.showsMissions && visit == store.missionVisit && connection == store.connectionGeneration
+                        && store.allowConnections && store.isMainWindowOpen && workspaceOnline && !store.selectionNeedsSessionList
+                        && CompanionMacChoices(store.state).permitsMissionSession(host)
+                }, close: { model.request(.closeMissions, store: store) }) { task in
                         Task { await store.focusTask(task) }
                     }.waiting(waitingView)
                         .padding(.top, model.titlebarHeight)
@@ -272,7 +280,7 @@ struct MainWindowView: View {
                     let accounts = store.state.filteredAccounts
                     MainSidebarView(store: store, model: model, overlayCoordinator: overlayCoordinator,
                                     isCompact: compact, route: store.promptRoute, composerID: composerID,
-                                    needsSetup: accounts.isEmpty,
+                                    needsSetup: !accounts.contains { !$0.isPreviousLogin },
                                     status: compact ? nil : .init(store: store, accounts: accounts),
                                     showsComposer: !panel || keepsRecordingEditor)
                     if compact { compactModeBar }
@@ -315,39 +323,45 @@ struct MainWindowView: View {
         .animation(reduceMotion ? nil : SessionListMotion.spring, value: panel)
     }
 
+    private var needsWorkspaceBack: Bool {
+        switch model.pane {
+        case .sessions: model.compactShowsDetail
+        // The Mission reader owns its Close button, including while offline.
+        case .mission(let key): !model.canShowMission(key, on: missionScope)
+        case .newSession, .settings, .forum, .apps, .pool: true
+        }
+    }
+
+    // spec[impl ui.button.group-label]
+    private func backToSessions(compact: Bool) -> some View {
+        Button {
+            // Leave a separate workspace without dropping a pending launch.
+            // In compact detail, pop the selection back to its list.
+            let target: MainWindowModel.Navigation.Destination = model.pane == .sessions
+                ? .list(clearSelection: false) : .pane(.sessions)
+            model.request(target, store: store)
+        } label: {
+            HStack(spacing: 4) {
+                VaporGlyphIcon(glyph: .chevronLeft, size: 12)
+                Text("Back")
+            }
+        }
+        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+        .fixedSize()
+        .help("Back to sessions")
+        .accessibilityLabel("Back to sessions")
+        .accessibilityIdentifier(compact ? "vapor.compact.back" : "vapor.panel.back")
+    }
+
     // MARK: - Compact (`< 620pt`) Single-Column Stack (`Narrow Mac == iOS`)
 
     // spec[impl ui.button.group-label]
     private var compactTopStrip: some View {
         HStack(spacing: 8) {
-            Spacer(minLength: max(0, model.windowButtonsInset - 8))
+            Color.clear.frame(width: max(0, model.windowButtonsInset - 8))
 
-            if model.compactShowsDetail || model.pane == .newSession {
-                Button {
-                    model.request(.list(clearSelection: false), store: store)
-                } label: {
-                    HStack(spacing: 4) {
-                        VaporGlyphIcon(glyph: .chevronLeft, size: 12)
-                        Text("Back")
-                            .font(VaporFont.regular(11.5))
-                    }
-                    .foregroundStyle(VaporTheme.inkMuted)
-                    .padding(.horizontal, 7)
-                    .frame(height: 26)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(VaporTheme.fieldBg)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .strokeBorder(VaporTheme.ruleSubtle, lineWidth: 0.5)
-                    )
-                }
-                .buttonStyle(.plain)
-                .fixedSize()
-                .help("Back to sessions")
-                .accessibilityLabel("Back to sessions")
-                .accessibilityIdentifier("vapor.compact.back")
+            if needsWorkspaceBack {
+                backToSessions(compact: true)
             }
 
             switch model.pane {
@@ -389,13 +403,8 @@ struct MainWindowView: View {
                 }
                 Spacer(minLength: 4)
                 if let task = displayed, SessionActions.canOpenInRex(task) {
-                    Button("Rex") {
-                        Task { await store.focusTask(task) }
-                    }
-                    .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-                    .fixedSize()
-                    .accessibilityLabel("Open in Rex")
-                    .accessibilityIdentifier("vapor.compact.rex")
+                    OpenInRexButton(task: task, store: store)
+                        .accessibilityIdentifier("vapor.compact.rex")
                 }
             case .newSession:
                 stripTitle("New session")
@@ -421,10 +430,10 @@ struct MainWindowView: View {
 
     @ViewBuilder
     private var compactPoolView: some View {
-        VaporSmoothScrollView {
+        VaporSmoothScrollView(controller: loginScroll) {
             VStack(alignment: .leading, spacing: 10) {
                 if store.isConnected {
-                    AccountsSection(store: store, overlayCoordinator: overlayCoordinator, detailed: true)
+                    ProviderLoginsSection(store: store, overlayCoordinator: overlayCoordinator, detailed: true)
                 } else {
                     DaemonRecoveryView(store: store, onShowSettings: { model.request(.settings(.general), store: store) })
                 }
@@ -434,6 +443,7 @@ struct MainWindowView: View {
             .padding(.bottom, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
+            .loginViewport(loginScroll)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
@@ -475,6 +485,9 @@ struct MainWindowView: View {
 
     private var detailStrip: some View {
         HStack(spacing: 8) {
+            if model.pane != .sessions && needsWorkspaceBack {
+                backToSessions(compact: false)
+            }
             switch model.pane {
             case .mission:
                 stripTitle("Mission")
@@ -500,9 +513,6 @@ struct MainWindowView: View {
             case .forum:
                 stripTitle("Forum")
                 Spacer()
-                Text("@vapor/forum")
-                    .font(VaporFont.regular(10.5))
-                    .foregroundStyle(VaporTheme.inkSubtle)
             case .settings:
                 stripTitle("Settings")
                 Spacer()
@@ -572,7 +582,7 @@ struct MainWindowView: View {
             VaporForumWorkspaceView(
                 snapshot: store.forumSnapshot,
                 selectedThreadId: $store.selectedForumThreadId,
-                filter: $store.forumFilter,
+                filter: $store.forumFilter, drafts: store.forumDrafts,
                 client: store.allowConnections && (destination.hostId == nil || store.canRefreshForum) ? store.client : nil,
                 hostId: destination.hostId, handoff: $store.workspacePageHandoff,
                 lastReply: store.lastForumReply,

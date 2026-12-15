@@ -27,6 +27,18 @@ final class CompanionRecoveryTests: XCTestCase {
         return item
     }
 
+    // spec[verify markdown.rich.shared]
+    func testSessionQuestionPointsToTheOwningMac() {
+        launch("session-detail")
+        let question = app.descendants(matching: .any)["ios.activity.question"]
+        let text = question.descendants(matching: .staticText).firstMatch
+        XCTAssertTrue(text.wait(for: \.label, toEqual: "Should I test a reconnect after a timeout?", timeout: 8))
+        XCTAssertEqual(app.staticTexts["ios.activity.heading"].label, "Question")
+        XCTAssertTrue(app.staticTexts["ios.activity.guidance"].label.contains("Rex on Mac Studio"))
+        XCTAssertFalse(app.buttons["Answer in Mission"].exists)
+        XCTAssertFalse(app.buttons["Allow once"].exists)
+    }
+
     // spec[verify approval-request.left-needs-you]
     func testPausedPermissionRemainsBrowsableWithoutAnAlert() {
         app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "paused"
@@ -35,12 +47,15 @@ final class CompanionRecoveryTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["UPDATES PAUSED"].exists)
         XCTAssertFalse(app.staticTexts["NEEDS YOU"].exists)
         XCTAssertEqual(button("vapor.compact.tab.sessions").value as? String, "0 active sessions")
-        XCTAssertFalse(row.label.contains("Review the file change."))
+        XCTAssertFalse(row.label.contains("file change."))
         row.tap()
         let heading = app.staticTexts["ios.activity.heading"]
         XCTAssertTrue(heading.waitForExistence(timeout: 5))
         XCTAssertEqual(heading.label, "Updates paused")
-        XCTAssertFalse(app.staticTexts["Review the file change."].exists)
+        XCTAssertFalse(app.staticTexts["ios.activity.guidance"].exists)
+        XCTAssertFalse(app.buttons["Copy session info"].exists)
+        XCTAssertFalse(app.buttons["vapor.session.draftBrief"].exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "file change.")).firstMatch.exists)
     }
 
     // spec[verify ui.button.effect]
@@ -142,7 +157,7 @@ final class CompanionRecoveryTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Mac Studio"].exists)
         XCTAssertTrue(app.staticTexts["MacBook"].exists)
         XCTAssertFalse(app.buttons["ios.harness.laptop:%" + harness].exists)
-        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "Hold")).count, 1)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "Pause routing")).count, 1)
         capture("ios-pool-owners")
     }
 

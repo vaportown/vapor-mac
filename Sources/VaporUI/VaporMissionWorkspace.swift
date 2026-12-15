@@ -29,6 +29,8 @@ public struct VaporMissionWorkspace: View {
     private let prompt: CurrentPromptDraft?
     private let promptReview: Binding<MissionPromptReview?>?
     private let initialMission: String?
+    private let answerReview: MissionAnswerReview?
+    private let answerAuthorized: (@MainActor () -> Bool)?
     private let changed: @MainActor () -> Void
     private let close: () -> Void
     private let openSession: (TaskRecord) -> Void
@@ -44,7 +46,9 @@ public struct VaporMissionWorkspace: View {
     }
 
     public init(client: VaporClient, hosts: [HostSummary], host: String?, projects: [ProjectInfo], online: Bool, allowFieldReads: Bool = true,
-                seed: TaskRecord?, prompt: CurrentPromptDraft? = nil, promptReview: Binding<MissionPromptReview?>? = nil, initialMission: String? = nil, changed: @escaping @MainActor () -> Void = {}, close: @escaping () -> Void, openSession: @escaping (TaskRecord) -> Void) {
+                seed: TaskRecord?, prompt: CurrentPromptDraft? = nil, promptReview: Binding<MissionPromptReview?>? = nil, initialMission: String? = nil,
+                answerReview: MissionAnswerReview? = nil, answerAuthorized: (@MainActor () -> Bool)? = nil,
+                changed: @escaping @MainActor () -> Void = {}, close: @escaping () -> Void, openSession: @escaping (TaskRecord) -> Void) {
         self.client = client
         self.hosts = hosts
         self.projects = projects
@@ -53,17 +57,20 @@ public struct VaporMissionWorkspace: View {
         self.seed = seed
         self.prompt = prompt
         self.promptReview = promptReview
-        self.initialMission = initialMission
+        self.initialMission = answerReview?.mission ?? initialMission
+        self.answerReview = answerReview
+        self.answerAuthorized = answerAuthorized
         self.changed = changed
         self.close = close
         self.openSession = openSession
-        self._target = State(initialValue: host ?? seed?.hostId ?? (hosts.count == 1 ? hosts[0].hostId : nil))
+        self._target = State(initialValue: answerReview?.host ?? host ?? seed?.hostId ?? (hosts.count == 1 ? hosts[0].hostId : nil))
     }
 
     public var body: some View {
         let matching = hosts.filter { SessionIdentity.same($0.hostId, target) }
         let selected = matching.count == 1 ? matching.first : nil
         let offline = !online || selected?.online == false || (client.mode.isCloudRelay && target != nil && selected == nil)
+            || (answerReview != nil && answerAuthorized?() != true)
         Group {
             if offline || (client.mode.isCloudRelay && target == nil) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -94,7 +101,7 @@ public struct VaporMissionWorkspace: View {
                 MissionPageView(client: client, host: target, projects: projects.filter {
                     SessionIdentity.same($0.hostId, target) || (!client.mode.isCloudRelay && $0.hostId == nil)
                 }, allowFieldReads: allowFieldReads, seed: seed, prompt: prompt, promptReview: promptReview, initialMission: initialMission,
-                   changed: changed, openSession: openSession, hostName: selected?.name, close: close, interrupted: interrupted)
+                   answerReview: answerReview, answerAuthorized: answerAuthorized, changed: changed, openSession: openSession, hostName: selected?.name, close: close, interrupted: interrupted)
                 .id(ForumConnection(mode: client.mode, hostId: target))
             }
         }
@@ -109,7 +116,10 @@ public struct VaporMissionWorkspace: View {
         }
     }
 
-    private var exitTitle: String { initialMission == nil ? "Back to sessions" : "Close" }
+    private var exitTitle: String {
+        if answerReview != nil { return "Back" }
+        return initialMission == nil ? "Back to sessions" : "Close"
+    }
 }
 
 struct MissionPageView: View {
@@ -120,6 +130,9 @@ struct MissionPageView: View {
     var prompt: CurrentPromptDraft?
     var promptReview: Binding<MissionPromptReview?>?
     var initialMission: String?
+    var answerAuthorized: (@MainActor () -> Bool)?
+    @FocusState private var focusedField: String?
+    @State private var requestedAnswerFocus = false
     let openSession: (TaskRecord) -> Void
     var fieldClient: VaporClient?
     var localSeed = false
@@ -134,14 +147,17 @@ struct MissionPageView: View {
     @Environment(\.vaporQuoteRecovery) private var quoteRecovery
     #endif
 
-    init(client: VaporClient, host: String?, projects: [ProjectInfo], allowFieldReads: Bool = true, seed: TaskRecord?, prompt: CurrentPromptDraft? = nil, promptReview: Binding<MissionPromptReview?>? = nil, initialMission: String? = nil, changed: @escaping @MainActor () -> Void = {}, openSession: @escaping (TaskRecord) -> Void,
+    init(client: VaporClient, host: String?, projects: [ProjectInfo], allowFieldReads: Bool = true, seed: TaskRecord?, prompt: CurrentPromptDraft? = nil, promptReview: Binding<MissionPromptReview?>? = nil, initialMission: String? = nil,
+                answerReview: MissionAnswerReview? = nil, answerAuthorized: (@MainActor () -> Bool)? = nil,
+                changed: @escaping @MainActor () -> Void = {}, openSession: @escaping (TaskRecord) -> Void,
          hostName: String? = nil, close: (() -> Void)? = nil, interrupted: MissionWorkspaceModel.Interruption = .init()) {
         self.interrupted = interrupted
         self.hostName = hostName
         self.close = close
         self.fieldClient = allowFieldReads ? client : nil
         self.localSeed = !client.mode.isCloudRelay
-        self._model = State(initialValue: MissionWorkspaceModel(client: client, host: host, changed: changed))
+        self.answerAuthorized = answerAuthorized
+        self._model = State(initialValue: MissionWorkspaceModel(client: client, host: host, answerReview: answerReview, changed: changed))
         self.projects = projects
         self.seed = seed
         self.prompt = prompt
@@ -167,7 +183,7 @@ struct MissionPageView: View {
     #endif
 
     var body: some View {
-        let subject = model.screen == .detail ? model.current.map(FieldSubject.init) : nil
+        let subject = model.screen == .detail && model.answerReview == nil ? model.current.map(FieldSubject.init) : nil
         VaporFieldDetail(subject: subject, client: fieldClient, projects: projects) { workspace }
             .recordNavigation(navigation)
             #if os(macOS)
@@ -225,6 +241,12 @@ struct MissionPageView: View {
         bar.host = hostName
         bar.backTitle = initialMission == nil ? "Back to sessions" : "Close"
         bar.back = close
+        if model.answerReview != nil {
+            bar.backTitle = "Back"
+            return bar
+        }
+        #else
+        if model.answerReview != nil { return nil }
         #endif
         if model.screen == .detail, let record = model.current {
             if initialMission == nil {
@@ -249,8 +271,14 @@ struct MissionPageView: View {
                 if let alert = model.alert {
                     Text(verbatim: alert).foregroundStyle(VaporTheme.warn).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
+                    if model.answerReview != nil, model.screen == .detail, model.canRefresh, let initialMission {
+                        action("Reload Mission") { model.work { try await model.openFromGrid(initialMission) } }
+                    }
                 }
-                if let pending = model.pending, !model.busy {
+                if let pending = model.pending, !model.busy, model.answerReview != nil {
+                    Text(verbatim: "Open Mission " + pending.missionId + " to retry its pending change before answering.")
+                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                } else if let pending = model.pending, !model.busy {
                     let visible = initialMission ?? model.current?.id
                     let same = visible == nil || visible?.utf8.elementsEqual(pending.missionId.utf8) == true
                     if !same || model.alert == nil {
@@ -377,7 +405,15 @@ struct MissionPageView: View {
                     .foregroundStyle(VaporTheme.secondaryInk)
             }
         }
-        if let question = model.linkedQuestion { reply(to: question) }
+        if let question = model.linkedQuestion {
+            reply(to: question)
+        } else if model.answerReview != nil && !model.busy && model.alert == nil {
+            Text("This question has changed. Reopen the Mission to review it.").foregroundStyle(VaporTheme.warn)
+        }
+        if model.answerReview == nil { management(m) }
+    }
+
+    @ViewBuilder private func management(_ m: VaporMission) -> some View {
         if m.status != .ended { controls(m) }
         VStack(alignment: .leading, spacing: 5) {
             if m.status != .ended && !m.brief.wake.waitsForReply && model.linkedQuestion == nil && !showEventInStatus(m) {
@@ -434,12 +470,19 @@ struct MissionPageView: View {
             VaporMarkdown(answer)
         } else if question.isUnansweredOwnerQuestion {
             field("Answer", $model.answer, multiline: true)
+                .onChange(of: !model.busy, initial: true) { _, ready in
+                    guard ready, !requestedAnswerFocus, model.answerReview != nil,
+                          model.pending == nil, answerAuthorized?() == true else { return }
+                    requestedAnswerFocus = true
+                    focusedField = "Answer"
+                }
             VaporActionRow {
                 Toggle("Keep as project decision", isOn: $model.keep)
                     .toggleStyle(VaporToggleStyle())
                     .font(VaporFont.regular(12))
-                action("Send answer", primary: true) { model.submitAnswer() }
-                    .disabled(model.answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                action("Send answer", primary: true) { model.submitAnswer(authorized: answerAuthorized) }
+                    .disabled(model.answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                              || (model.answerReview != nil && answerAuthorized?() != true))
             }
         }
         VaporHairline()
@@ -656,6 +699,7 @@ struct MissionPageView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
             TextField("", text: value, axis: multiline ? .vertical : .horizontal)
+                .focused($focusedField, equals: title)
                 .accessibilityLabel(title).textFieldStyle(.plain).lineLimit(multiline ? 2...6 : 1...1)
                 .padding(7).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5))
         }

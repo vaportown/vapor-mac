@@ -8,10 +8,10 @@ final class SessionSummaryTests: XCTestCase {
     private let features = DaemonFeatures(version: nil, features: ["history-session-summaries-v2", "history-chapters-v1"], host: "studio")
     private func task(_ id: String = "build", host: String? = nil, session: String? = "wrapper",
                       headline: String = "Reading files", provider: ProviderKind = .codex,
-                      account: String? = nil, created: UInt64 = 1) -> TaskRecord {
+                      account: String? = nil, created: UInt64 = 1, attention: TaskAttention? = nil) -> TaskRecord {
         bound(TaskRecord(id: id, prompt: "Build the editor", title: "", provider: provider, cwd: "/example",
                          project: "sample", rexSession: "example", accountId: account, sessionId: session,
-                         state: .working, headline: headline, createdAtSecs: created, updatedAtSecs: 2, hostId: host))
+                         state: .working, headline: headline, createdAtSecs: created, updatedAtSecs: 2, hostId: host, attention: attention))
     }
 
     private let row: [String: Any] = [
@@ -33,6 +33,28 @@ final class SessionSummaryTests: XCTestCase {
             "provider": .string(provider), "id": .string(id), "account_id": .string(account)
         ])
         return value
+    }
+
+    // spec[verify markdown.rich.shared] spec[verify session.summary.one]
+    func testProseInCompactRowsNeverInterpretsAPermissionOrAReplacedSession() throws {
+        let request = try XCTUnwrap(SessionSummaryRequest(tasks: [task()], features: features, local: true))
+        var finished = row
+        finished["pending_from"] = nil
+        finished["pending_turn"] = nil
+        finished["latest_turn"] = ["turn": 3, "exchange_id": "e3", "summary": "Run **tests**"]
+        let summary = try XCTUnwrap(request.read(response([finished])).first)
+        let current = SessionDisplay(task(), summary: summary)
+        XCTAssertTrue(current.statusIsProse)
+        XCTAssertEqual(current.status, "Run **tests**")
+        XCTAssertFalse(SessionDisplay(task(session: "other"), summary: summary).statusIsProse)
+        let pending = try XCTUnwrap(request.read(response([row])).first)
+        XCTAssertFalse(SessionDisplay(task(), summary: pending).statusIsProse)
+        for kind in [AttentionKind.question, .permission] {
+            let attention = TaskAttention(kind: kind, message: "Run **tests**", sinceSecs: 2)
+            let display = SessionDisplay(task(attention: attention), summary: summary)
+            XCTAssertEqual(display.statusIsProse, kind == .question)
+            XCTAssertEqual(display.status, "\(kind.label): Run **tests**")
+        }
     }
 
     // spec[verify session.timeline.from-trail] spec[verify naming.compat.features]

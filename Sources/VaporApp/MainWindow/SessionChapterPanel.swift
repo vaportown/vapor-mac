@@ -204,9 +204,7 @@ struct SessionChapterList: View {
                 Text(chapterLabel(chapter, current: current))
                     .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
             }
-            Text(verbatim: chapter.summary)
-                .font(VaporFont.regular(13)).textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
+            VaporMarkdown(chapter.summary, size: 13)
             if canExpand && open {
                 if chapter.turns != nil {
                     ForEach(result.expandedTurns(for: chapter), id: \.turn) { turn in
@@ -236,9 +234,7 @@ struct CurrentChapterText: View {
             if let chapter = display.chapter, let latest = display.latest {
                 Text("Current chapter")
                     .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
-                Text(verbatim: chapter.summary)
-                    .font(VaporFont.regular(13)).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                VaporMarkdown(chapter.summary, size: 13)
                 TurnText(turn: latest, label: "Latest turn")
             }
             if let pending = display.preview { OriginalTurn(turn: pending) }
@@ -280,7 +276,7 @@ private struct TurnText: View {
         VStack(alignment: .leading, spacing: 2) {
             Text("\(label) \(turn.turn)")
                 .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
-            Text(verbatim: turn.summary).font(VaporFont.regular(13)).textSelection(.enabled)
+            VaporMarkdown(turn.summary, size: 13)
         }
     }
 }

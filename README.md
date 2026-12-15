@@ -73,7 +73,7 @@ Open `Vapor.app`. If the service is missing, choose **Install in Terminal** to i
 **From the menu bar on macOS 15 or later**
 
 1. Under **Set up**, choose **Install Rex** if it’s missing. Vapor verifies the signature before installation. If Finder opens the disk image, drag Rex to `/Applications`.
-2. With the service and Rex ready, look for your subscription. If the list of harnesses is empty, choose **Find on this Mac**. The welcome window can offer this action earlier.
+2. With the service and Rex ready, look under **Set up**. If the list of harnesses is empty, choose **Find on this Mac** to use local logins or **Add login** to sign in. The welcome window also offers these actions.
 3. Press `⌘⇧V` from any app, type a prompt such as `@api Which test covers a duplicate order?`, and press `⌘↩`. Replace `api` with your project name.
 4. Click **Open App** (`⌘O`) in the menu footer to filter sessions with `⌘K`. Select the session to read its reply. To jump to its pane in Rex, press `⌘⇧R`.
 
@@ -108,13 +108,13 @@ For Claude reset checks, choose **Sign in to claude.ai…** in the local harness
     <td><strong>Manage browser tabs.</strong> Press <code>⌘⇧B</code> to open <a href="https://github.com/vaportown/vapor-browser">Vapor Browser</a>. Click a tab title to show it, or use the close button beside it.</td>
   </tr>
   <tr>
-    <td><img alt="The Set up checklist offers Find on this Mac and Add harness." src="docs/images/first-run.png" /></td>
+    <td><img alt="The Set up checklist offers Find on this Mac and Add login." src="docs/images/first-run.png" /></td>
     <td><img alt="The sign-in form has a client picker, an optional nickname, and a Sign in button." src="docs/images/add-account.png" /></td>
-    <td><img alt="Manage offers sign-in, Pause routing, and Remove harness for a Claude login." src="docs/images/account-menu.png" /></td>
+    <td><img alt="Manage offers sign-in, Pause routing, and Remove login for a Claude login." src="docs/images/account-menu.png" /></td>
   </tr>
   <tr>
-    <td><strong>Find your first harness.</strong> Choose <em>Find on this Mac</em> to use a login on this Mac. If you hide Set up, choose <em>Sync harnesses</em> in the harness list.</td>
-    <td><strong>Add a separate login.</strong> Choose <em>Add login</em> below your logins, select Claude or Codex, and choose <em>Sign in</em>. Vapor gives the login its own profile folder. Antigravity uses one login per Mac.</td>
+    <td><strong>Find your first harness.</strong> Choose <em>Find on this Mac</em> under <em>Set up</em> or <em>Provider logins</em>. Vapor adds logins it finds for Claude Code, Codex, and Antigravity.</td>
+    <td><strong>Add a separate login.</strong> Choose <em>Add login</em>, select Claude or Codex, and choose <em>Sign in</em>. Vapor gives the login its own profile folder. Antigravity uses one login per Mac.</td>
     <td><strong>Claim resets and hold harnesses.</strong> Under <em>Manage</em>, choose <em>Claim reset</em> to request an available Codex or Claude reset. <em>Pause routing</em> holds new sessions off a harness.</td>
   </tr>
 </table>
@@ -188,7 +188,7 @@ A `key_value_card` holds one to eight label/value rows. A `stack` has `"axis":"v
 ## Share an app with a friend
 
 <!-- claim[apps.local] -->
-On Mac, open **Settings** → **Tools** → **Open Apps on this Mac**. On iPhone or iPad, you can also tap **Open Apps** before signing in. Choose **New app**, give it a name, and choose **Add item**. Try a reading list with one book. Open **Edit app** to show books as cards or group them by tag.
+On Mac, open **Settings** → **Tools** → **Open Apps on this Mac**. On iPhone or iPad, open **Settings** → **Apps on this device**. Before signing in, tap **Open Apps**. Choose **New app**, give it a name, and choose **Add item**. Try a reading list with one book. Open **Edit app** to show books as cards or group them by tag.
 
 <!-- claim[apps.exchange] -->
 Choose **Share** to review the design. **Share app** creates a signed file you can send to a friend. They choose **Open app**, review the file, and choose **Add app**. Their list starts empty. Books and favorites stay on each device.
@@ -276,7 +276,7 @@ On iPhone, feel a tick as you move between recordings. A session that needs inpu
 
 ### How does Vapor for Mac work as a Claude Code menu bar launcher and subscription monitor?
 
-Press `⌘⇧V` from any macOS app to open the menu bar panel. From the menu beside a ready Claude harness, choose **New Claude session**. Type a prompt and press `⌘↩`. Vapor picks an eligible harness and starts Claude Code in a Rex pane. The same menu displays live 5-hour and weekly quota meters, reset countdowns, active session counts, and an attention badge for sessions waiting on you.
+Press `⌘⇧V` from any macOS app to open the menu bar panel. From the menu beside a ready Claude harness, choose **New Claude session**. Type a prompt and press `⌘↩`. Vapor picks an eligible harness and starts Claude Code in a Rex pane. The panel shows active sessions and the remaining 5-hour and weekly allowances when available. Hover over a usage meter for reset times. The menu bar badge counts sessions waiting on you.
 
 If the host supports launch receipts and a local launch loses its reply, choose **Check launch** on the Mac that sent it. Vapor asks the host for the original session without opening another pane.
 

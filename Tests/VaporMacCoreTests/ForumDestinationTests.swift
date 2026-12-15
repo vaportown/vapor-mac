@@ -33,6 +33,36 @@ final class ForumDestinationTests: XCTestCase {
         XCTAssertTrue(filtered.contains("unlisted"))
     }
 
+    // spec[verify field.forum.discussions]
+    func testAThreadDoesNotCollectTheProjectsQuestionsOrAnotherProjectsPosts() throws {
+        let thread = ForumThread(id: "t", project: "café", title: "Build", status: "open",
+                                 authorLabel: "Agent", createdAt: 1, updatedAt: 1)
+        let other = ForumPost(id: "p", threadId: "t", project: "cafe\u{301}", authorLabel: "Agent",
+                              bodyMd: "Elsewhere", createdAt: 1)
+        let question = ForumQuestion(id: "q", project: thread.project, responder: "owner", question: "Publish?",
+                                     author: "Agent", answer: nil, answeredBy: nil, keptDecisionId: nil,
+                                     createdAt: 1, updatedAt: 1)
+        let snapshot = ForumSnapshot(threads: [thread], posts: [other], questions: [question])
+        let bridge = VaporAppCoreBridge.shared
+        guard case .threadView(_, let posts, let questions, _) = bridge.projectForumPage(snapshot: snapshot, selectedThreadId: "t")
+        else { return XCTFail("Missing thread") }
+        XCTAssertTrue(posts.isEmpty)
+        XCTAssertTrue(questions.isEmpty)
+
+        let first = ForumPost(id: "a", threadId: "t", project: "café", authorLabel: "Agent",
+                              bodyMd: "Started build", createdAt: 1)
+        let last = ForumPost(id: "b", threadId: "t", project: "café", authorLabel: "Agent",
+                             bodyMd: "Finished **tests**.", createdAt: 2)
+        let listing = ForumSnapshot(threads: [thread], posts: [last, other, first], questions: [question])
+        guard case .sectionList(let sections) = bridge.projectForumPage(snapshot: listing, filter: "started"),
+              case .threadView(_, let visible, let attached, _) = try XCTUnwrap(sections.flatMap(\.rows).first)
+        else { return XCTFail("A search result should include its conversation preview.") }
+        XCTAssertEqual(visible, [first, last])
+        XCTAssertTrue(attached.isEmpty)
+        guard case .statusBanner = bridge.projectForumPage(snapshot: listing, filter: "Elsewhere")
+        else { return XCTFail("A post from another project should not match.") }
+    }
+
     func testHostIdentityUsesTheBytesSentToTheDaemon() {
         let first = ForumConnection(mode: .local(.defaultLocal), hostId: "café")
         let other = ForumConnection(mode: .local(.defaultLocal), hostId: "cafe\u{301}")

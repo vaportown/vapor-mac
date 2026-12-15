@@ -123,6 +123,29 @@ final class PromptEditorUndoTests: XCTestCase {
         XCTAssertEqual(draft.transcripts.first?.text(in: draft.body.text), "notes")
     }
 
+    // spec[verify compose.editor.round-trip]
+    @MainActor func testRefreshWaitsForTypingButNotAnAbandonedEditOrAnotherDraft() {
+        let undo = PromptEditorUndo(), draft = CurrentPromptDraft()
+        let insertion = NSRange(location: 2, length: 0)
+        draft.edit(text: "sa")
+        _ = undo.prepare(.init("sa", selection: insertion), draft: draft, manager: nil)
+        XCTAssertFalse(undo.hasUncommittedChange("sa", in: draft))
+        XCTAssertTrue(undo.hasUncommittedChange("sample", in: draft))
+        XCTAssertFalse(undo.hasUncommittedChange("sample", in: CurrentPromptDraft()))
+        undo.nativeEdit("sample", replacing: insertion, in: draft, manager: nil)
+        XCTAssertEqual(draft.body.text, "sample")
+        XCTAssertFalse(undo.hasUncommittedChange("sample", in: draft))
+
+        // A cancelled input can leave its range behind without changing storage.
+        draft.edit(text: "replacement")
+        XCTAssertFalse(undo.hasUncommittedChange("sample", in: draft))
+        XCTAssertTrue(undo.hasUncommittedChange("sampl", in: draft))
+
+        draft.edit(text: "café")
+        _ = undo.prepare(.init("sample", selection: insertion), draft: draft, manager: nil)
+        XCTAssertTrue(undo.hasUncommittedChange("cafe\u{301}", in: draft))
+    }
+
     @MainActor func testALateNativeUndoCannotOverwriteAnotherDraft() {
         let prior = CurrentPromptDraft(), next = CurrentPromptDraft(), undo = PromptEditorUndo()
         prior.appendSpeech("First", id: UUID())

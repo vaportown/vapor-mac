@@ -17,7 +17,7 @@ extension SnapshotRenderer {
         let wide = CGSize(width: 1280, height: 800)
         let sessions = gridTasks(count: 6, nowSecs: baseNow)
         func store(slowDaemon: Bool = false, tasks: [TaskRecord]? = nil, _ rows: (inout PendingDispatchLedger) -> Void) -> PoolStore {
-            let s = makeStore(nowSecs: baseNow, page: .pool, tasks: tasks ?? sessions)
+            let s = makeStore(nowSecs: baseNow, tasks: tasks ?? sessions)
             s.marks.replaceForJourney(SessionMarks(), now: Date(timeIntervalSince1970: TimeInterval(baseNow)))
             rows(&s.pendingDispatches)
             if slowDaemon { s.daemonTimeouts = UsageFreshnessFormatter.slowAfterTimeouts }
@@ -72,7 +72,7 @@ extension SnapshotRenderer {
             ("93-dispatch-may-be-listed.png", wide, {
                 // The same prompt sent twice, neither answered, and one session with that
                 // prompt in the list: either prompt may have opened it, so both stay.
-                let connection = makeStore(nowSecs: baseNow, page: .pool, tasks: []).connectionMode.connectionKey
+                let connection = makeStore(nowSecs: baseNow, tasks: []).connectionMode.connectionKey
                 let opened = TaskRecord(
                     id: "task-kept", prompt: dispatchPrompts["kept"] ?? "", title: "Release notes for the divider", provider: .claude,
                     cwd: "/home/dev/src/vapor-mac", project: "vapor-mac", rexSession: "vapor-mac", state: .working,
@@ -113,7 +113,7 @@ extension SnapshotRenderer {
 
     /// The menu bar list with an unanswered prompt, while `vapord` is answering slowly.
     static func menuBarUnansweredDispatch(baseNow: UInt64) -> AnyView {
-        let s = makeStore(nowSecs: baseNow, page: .pool, tasks: gridTasks(count: 4, nowSecs: baseNow))
+        let s = makeStore(nowSecs: baseNow, tasks: gridTasks(count: 4, nowSecs: baseNow))
         addSettledRows(to: &s.pendingDispatches, baseNow: baseNow)
         s.pendingDispatches.enqueue(dispatchRow("new", sentAt: baseNow - 14))
         s.daemonTimeouts = UsageFreshnessFormatter.slowAfterTimeouts

@@ -32,7 +32,6 @@ enum SnapshotRenderer {
             ("01-home-accounts-first.png", {
                 let store = makeStore(
                     nowSecs: baseNow,
-                    page: .pool,
                     tasks: [],
                     browserTabs: []
                 )
@@ -41,19 +40,17 @@ enum SnapshotRenderer {
             ("02-home-with-active-sessions.png", {
                 let store = makeStore(
                     nowSecs: baseNow,
-                    page: .pool,
                     tasks: sampleActiveTasks(nowSecs: baseNow),
                     dispatchPrompt: "audit rate-limit backoff in vapord"
                 )
                 return AnyView(makeRoot(store: store))
             }),
             ("04-add-harness.png", {
-                let store = makeStore(
-                    nowSecs: baseNow,
-                    page: .addAccount,
-                    tasks: sampleActiveTasks(nowSecs: baseNow)
-                )
-                return AnyView(makeRoot(store: store, addAccountInitialLabel: "work@vapor.town"))
+                let store = MarketingRenderer.makeStore(nowSecs: baseNow, accounts: [], tasks: [], browserTabs: [])
+                store.isSetupHidden = true
+                store.isInlineAddExpanded = true
+                store.harnessLogin = .failed(provider: .claude, message: "Claude sign-in was cancelled.")
+                return AnyView(makeRoot(store: store))
             }),
             ("06-home-completed-tasks.png", {
                 let tasks = sampleActiveTasks(nowSecs: baseNow).map { task in
@@ -75,11 +72,11 @@ enum SnapshotRenderer {
                         model: task.model
                     )
                 }
-                let store = makeStore(nowSecs: baseNow, page: .pool, tasks: tasks)
+                let store = makeStore(nowSecs: baseNow, tasks: tasks)
                 return AnyView(makeRoot(store: store))
             }),
             ("07-home-offline.png", {
-                let store = makeStore(nowSecs: baseNow, page: .pool, tasks: [])
+                let store = makeStore(nowSecs: baseNow, tasks: [])
                 store.state.connection = .disconnected
                 return AnyView(makeRoot(store: store))
             }),
@@ -155,7 +152,6 @@ enum SnapshotRenderer {
                 }
                 let store = makeStore(
                     nowSecs: baseNow,
-                    page: .pool,
                     tasks: tasks,
                     dispatchPrompt: "Inspect the router\nCheck the recovery path\nSummarize the findings"
                 )
@@ -166,7 +162,6 @@ enum SnapshotRenderer {
             ("09-custom-provider-menu-open.png", {
                 let store = makeStore(
                     nowSecs: baseNow,
-                    page: .pool,
                     tasks: [],
                     browserTabs: []
                 )
@@ -175,14 +170,14 @@ enum SnapshotRenderer {
                 return AnyView(makeRoot(store: store, overlayCoordinator: coordinator))
             }),
             ("10-onboarding-no-daemon.png", {
-                let store = makeStore(nowSecs: baseNow, page: .pool, tasks: [])
+                let store = makeStore(nowSecs: baseNow, tasks: [])
                 store.state.connection = .disconnected
                 store.localDaemonPath = nil
                 store.daemonVersion = nil
                 return AnyView(makeRoot(store: store))
             }),
             ("11-onboarding-empty-pool.png", {
-                let store = makeStore(nowSecs: baseNow, page: .pool, tasks: [], browserTabs: [])
+                let store = makeStore(nowSecs: baseNow, tasks: [], browserTabs: [])
                 store.state.accounts = []
                 return AnyView(makeRoot(store: store))
             }),
@@ -197,17 +192,17 @@ enum SnapshotRenderer {
                 return AnyView(makeRoot(store: store))
             }),
             ("52-onboarding-update-daemon.png", {
-                let store = makeStore(nowSecs: baseNow, page: .pool, tasks: [], browserTabs: [], daemonVersion: "0.6.4")
+                let store = makeStore(nowSecs: baseNow, tasks: [], browserTabs: [], daemonVersion: "0.6.4")
                 store.state.accounts = []
                 return AnyView(makeRoot(store: store))
             }),
             ("54-onboarding-prerelease-host.png", {
-                let store = makeStore(nowSecs: baseNow, page: .pool, tasks: [], browserTabs: [], daemonVersion: "0.8.0-beta.1")
+                let store = makeStore(nowSecs: baseNow, tasks: [], browserTabs: [], daemonVersion: "0.8.0-beta.1")
                 store.state.accounts = []
                 return AnyView(makeRoot(store: store))
             }),
             ("12-recovery-claim-reset-signin.png", {
-                let store = makeStore(nowSecs: baseNow, page: .pool, tasks: [], browserTabs: [])
+                let store = makeStore(nowSecs: baseNow, tasks: [], browserTabs: [])
                 store.showNotice(
                     VaporNotice(
                         tone: .warning,
@@ -219,19 +214,19 @@ enum SnapshotRenderer {
                 return AnyView(makeRoot(store: store))
             }),
             ("13-recovery-remote-offline.png", {
-                let store = makeStore(nowSecs: baseNow, page: .pool, tasks: [])
+                let store = makeStore(nowSecs: baseNow, tasks: [])
                 store.daemonURLString = "https://mac-studio.tailnet.ts.net:7845"
                 store.state.connection = .disconnected
                 return AnyView(makeRoot(store: store))
             }),
             ("14-account-menu-open.png", {
-                let store = makeStore(nowSecs: baseNow, page: .pool, tasks: [], browserTabs: [])
+                let store = makeStore(nowSecs: baseNow, tasks: [], browserTabs: [])
                 store.localBrowserPath = "/fixture/browser"
                 let coordinator = harnessMenu(store: store)
                 return AnyView(makeRoot(store: store, overlayCoordinator: coordinator))
             }),
             ("15-inline-add-account-open.png", {
-                let store = makeStore(nowSecs: baseNow, page: .pool, tasks: [], browserTabs: [])
+                let store = makeStore(nowSecs: baseNow, tasks: [], browserTabs: [])
                 store.isInlineAddExpanded = true
                 return AnyView(makeRoot(store: store))
             }),
@@ -312,7 +307,6 @@ enum SnapshotRenderer {
                 ]
                 let store = makeStore(
                     nowSecs: baseNow,
-                    page: .pool,
                     tasks: tierTasks,
                     browserTabs: []
                 )
@@ -322,7 +316,6 @@ enum SnapshotRenderer {
             ("17-home-needs-you.png", {
                 let store = makeStore(
                     nowSecs: baseNow,
-                    page: .pool,
                     tasks: sampleNeedsYouTasks(nowSecs: baseNow)
                 )
                 return AnyView(makeRoot(store: store))
@@ -330,7 +323,6 @@ enum SnapshotRenderer {
             ("21-composer-attachments.png", {
                 let store = makeStore(
                     nowSecs: baseNow,
-                    page: .pool,
                     tasks: sampleNeedsYouTasks(nowSecs: baseNow),
                     dispatchPrompt: "Compare the failing screenshot with the design and fix the spacing.\nKeep the change to the header."
                 )
@@ -345,7 +337,6 @@ enum SnapshotRenderer {
             ("22-composer-long-prompt-attachment.png", {
                 let store = makeStore(
                     nowSecs: baseNow,
-                    page: .pool,
                     tasks: sampleNeedsYouTasks(nowSecs: baseNow),
                     dispatchPrompt: Array(repeating: "Keep typing until the prompt has to scroll inside itself.", count: 14).joined(separator: "\n")
                 )
@@ -437,7 +428,7 @@ enum SnapshotRenderer {
     private static func renderOnboarding(to dirURL: URL, baseNow: UInt64) throws -> [String] {
         var paths: [String] = []
         for page in OnboardingPage.allCases {
-            let store = makeStore(nowSecs: baseNow, page: .pool, tasks: [])
+            let store = makeStore(nowSecs: baseNow, tasks: [])
             store.rexAppURL = nil
             store.state.accounts = []
             let model = OnboardingModel()
@@ -508,7 +499,7 @@ enum SnapshotRenderer {
 
     private static func renderMainWindowChrome(to dirURL: URL, baseNow: UInt64) throws -> [String] {
         let store = makeStore(
-            nowSecs: baseNow, page: .pool,
+            nowSecs: baseNow,
             tasks: mainWindowTasks(nowSecs: baseNow)
         )
         let model = MainWindowModel(defaults: nil)
@@ -636,7 +627,7 @@ enum SnapshotRenderer {
     private static func mainWindowSpecs(baseNow: UInt64) -> [WindowSpec] {
         let size = MainWindowMetrics.defaultSize
         func store(_ tasks: [TaskRecord]) -> PoolStore {
-            makeStore(nowSecs: baseNow, page: .pool, tasks: tasks)
+            makeStore(nowSecs: baseNow, tasks: tasks)
         }
         return [
             ("30-main-needs-you.png", size, {
@@ -818,7 +809,7 @@ enum SnapshotRenderer {
                         cwd: "", project: input.1, rexSession: "", state: .exited, headline: "",
                         createdAtSecs: baseNow - UInt64(index * 7200), updatedAtSecs: baseNow)
                 }
-                let historyStore = makeStore(nowSecs: baseNow, page: .pool, tasks: records)
+                let historyStore = makeStore(nowSecs: baseNow, tasks: records)
                 precondition(!historyStore.allowConnections)
                 return AnyView(ComposerHistoryHostView(store: historyStore, menus: VaporOverlayCoordinator(), close: {})
                     .padding(14).frame(maxHeight: .infinity, alignment: .top)
@@ -880,7 +871,7 @@ enum SnapshotRenderer {
     /// No disclosure starts a CLI process during a replay.
     private static func healthSpecs(baseNow: UInt64) -> [WindowSpec] {
         func localStore() -> PoolStore {
-            let store = makeStore(nowSecs: baseNow, page: .pool, tasks: sampleNeedsYouTasks(nowSecs: baseNow),
+            let store = makeStore(nowSecs: baseNow, tasks: sampleNeedsYouTasks(nowSecs: baseNow),
                                   mode: .local(.defaultLocal))
             store.daemonFeatures = DaemonFeatures(version: "fixture", features: [], host: "demo")
             return store
@@ -940,14 +931,12 @@ enum SnapshotRenderer {
 
     static func makeRoot(
         store: PoolStore,
-        overlayCoordinator: VaporOverlayCoordinator = VaporOverlayCoordinator(),
-        addAccountInitialLabel: String = ""
+        overlayCoordinator: VaporOverlayCoordinator = VaporOverlayCoordinator()
     ) -> some View {
         RootPopoverView(
             store: store,
             keepAwake: KeepAwakeController(defaults: nil),
-            overlayCoordinator: overlayCoordinator,
-            addAccountInitialLabel: addAccountInitialLabel
+            overlayCoordinator: overlayCoordinator
         )
     }
 
@@ -1047,13 +1036,13 @@ enum SnapshotRenderer {
     // MARK: - Realistic Synthetic State
 
     private static func makeBrowserStore(nowSecs: UInt64) -> PoolStore {
-        let store = makeStore(nowSecs: nowSecs, page: .pool, tasks: [])
+        let store = makeStore(nowSecs: nowSecs, tasks: [])
         store.state.accounts = [sampleAccounts(nowSecs: nowSecs)[0]]
         return store
     }
 
     private static func makeCloudStore(nowSecs: UInt64) -> PoolStore {
-        let store = makeStore(nowSecs: nowSecs, page: .pool, tasks: [],
+        let store = makeStore(nowSecs: nowSecs, tasks: [],
             mode: .cloudRelay(baseURL: RelayConnectionMode.defaultCloudRelayURL, token: "fixture"))
         store.useCloudRelay = true
         store.cloudToken = "fixture"
@@ -1079,7 +1068,6 @@ enum SnapshotRenderer {
     private static func pastedImagesStore(count: Int, nowSecs: UInt64) -> PoolStore {
         let store = makeStore(
             nowSecs: nowSecs,
-            page: .pool,
             tasks: sampleNeedsYouTasks(nowSecs: nowSecs),
             dispatchPrompt: "Match the header to these screenshots."
         )
@@ -1106,7 +1094,6 @@ enum SnapshotRenderer {
 
     static func makeStore(
         nowSecs: UInt64,
-        page: PopoverPage,
         tasks: [TaskRecord],
         dispatchPrompt: String = "",
         browserTabs: [BrowserTab]? = nil,
@@ -1122,7 +1109,6 @@ enum SnapshotRenderer {
             locateRex: { SnapshotRenderer.rexCommand }, marksURL: nil)
         store.marks.replaceForJourney(SessionMarks(), now: Date(timeIntervalSince1970: TimeInterval(nowSecs)))
         store.nowSecs = nowSecs
-        store.page = page
         store.dispatchPrompt = dispatchPrompt
         store.localDaemonPath = "/usr/local/bin/vapord"
         store.daemonVersion = daemonVersion

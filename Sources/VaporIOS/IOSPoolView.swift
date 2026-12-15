@@ -16,11 +16,11 @@ struct IOSPoolView: View {
     @State private var notice: AccountNotice?
 
     var body: some View {
-        let accounts = store.state.filteredAccounts
+        let accounts = AccountReading.grouped(store.state.filteredAccounts)
         let choices = store.macChoices
         let canProbe = choices.permits(store.state.selectedHostId)
         VStack(spacing: 0) {
-            IOSHeader("Pool") {
+            IOSHeader(VaporSurfaceTab.pool.title) {
                 if canProbe {
                     let refresh = VaporActionLabel(.refresh, at: .compactToolbar, target: "quotas",
                                                    disabledReason: store.isBusy ? "Wait for the current request to finish." : nil)
@@ -94,54 +94,45 @@ struct IOSPoolView: View {
     private func accountRow(_ account: AccountRecord) -> some View {
         let target = CompanionAccountTarget(account, state: store.state, visit: store.accountVisit)
         let owner = store.macChoices.host(account.hostId ?? account.pinnedHost)
+        let offline = store.state.hasCurrentHosts && owner?.online == false
+        let reading = AccountReading(account, now: store.nowSecs,
+                                     unavailable: target == nil ? (offline ? "Offline" : "Unavailable") : nil)
+        let provider = account.provider.displayName
+        let title = account.label.isEmpty || account.label == provider ? provider : provider + " · " + account.label
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 10) {
                 VaporProviderBadge(provider: account.provider)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(account.label)
+                    Text(verbatim: title)
                         .font(IOSType.headline)
                         .foregroundStyle(VaporTheme.ink)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     if store.state.selectedHostId == nil {
                         Text(owner?.name ?? "Mac unavailable")
                             .font(IOSType.meta)
                             .foregroundStyle(VaporTheme.inkMuted)
                     }
-                    HStack(spacing: 8) {
-                        if target != nil {
-                            VaporReadinessBadge(readiness: account.readiness)
-                        } else if store.state.hasCurrentHosts && owner?.online == false {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Offline")
-                                Text("Reconnect this Mac to make changes.")
-                            }
+                    Text(verbatim: reading.status)
+                        .font(IOSType.meta)
+                        .foregroundStyle(VaporTheme.inkMuted)
+                    if offline {
+                        Text("Reconnect this Mac to make changes.")
                             .font(IOSType.meta)
                             .foregroundStyle(VaporTheme.inkMuted)
-                        } else {
-                            Text("Unavailable")
-                                .font(IOSType.meta)
-                                .foregroundStyle(VaporTheme.inkMuted)
-                        }
-                        if target != nil && account.activeSessions > 0 {
-                            Text("· \(account.activeSessions) active")
-                                .font(IOSType.meta)
-                                .monospacedDigit()
-                                .foregroundStyle(VaporTheme.inkMuted)
-                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                if let target {
+                if let target, !account.isPreviousLogin {
                     if account.usage?.earnedResetAvailable == true {
                         Button("Claim reset") { request(.claimReset, for: target) }
                             .buttonStyle(IOSButtonStyle(variant: .primary, compact: true))
                             .disabled(store.isBusy)
                     }
 
-                    Button(account.readiness.isHeld ? "Unhold" : "Hold") {
+                    Button(account.readiness.isHeld ? "Resume routing" : "Pause routing") {
                         request(account.readiness.isHeld ? .unhold : .hold, for: target)
                     }
                     .buttonStyle(.ios(.ghost, compact: true))
@@ -150,17 +141,13 @@ struct IOSPoolView: View {
                 }
             }
 
-            if let usage = account.usage, (usage.fiveHour != nil || usage.weekly != nil) {
-                VStack(spacing: 6) {
-                    if let fiveHour = usage.fiveHour {
-                        VaporQuotaBar(title: "5h", window: fiveHour, nowSecs: store.nowSecs)
-                    }
-                    if let weekly = usage.weekly {
-                        VaporQuotaBar(title: "7d", window: weekly, nowSecs: store.nowSecs)
-                    }
+            VStack(alignment: .leading, spacing: 6) {
+                if let age = reading.age {
+                    Text(age).font(IOSType.meta).foregroundStyle(VaporTheme.inkMuted)
                 }
-                .padding(.leading, 38)
+                AccountMeters(reading, detailed: true)
             }
+            .padding(.leading, 38)
         }
         .padding(.vertical, 6)
     }

@@ -423,7 +423,17 @@ private struct SessionGridDocument: View {
 
     // MARK: - Empty
 
-    private var emptyState: some View {
+    @ViewBuilder private var emptyState: some View {
+        // The setup prompt owns the first step until there is a login.
+        if filtering || model.showsArchive || !store.state.filteredTasks.isEmpty
+            || snapshot.filteredAccounts.contains(where: { !$0.isPreviousLogin }) {
+            emptySessionList
+        } else {
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var emptySessionList: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(emptyTitle)
                 .font(VaporFont.regular(12))
@@ -721,7 +731,7 @@ struct SessionCell: View {
                 if display.showingPreview, let latest = display.latestTurn {
                     let lines = density == .large ? 2 : 1
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: latest)
+                        VaporMarkdownPreview(latest)
                             .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
                             .lineLimit(lines).privacySensitive()
                         lineText(display, lines: lines)
@@ -812,7 +822,7 @@ struct SessionCell: View {
     @ViewBuilder
     private func lineText(_ display: SessionDisplay, lines: Int) -> some View {
         if let line = display.status, !line.isEmpty {
-            Text(verbatim: line)
+            display.rowText(line)
                 .font(VaporFont.regular(11))
                 .foregroundStyle(mark == .needsYou ? VaporTheme.ink.opacity(0.88) : (mark == .failed ? VaporTheme.err.opacity(0.9) : VaporTheme.inkMuted))
                 .lineLimit(lines)

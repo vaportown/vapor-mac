@@ -18,6 +18,7 @@ struct SessionInputControl: View {
     let state: TaskState
     let current: @MainActor () -> Bool
     @State private var refresh = 0
+    @State private var correction: String?
 
     private struct Read: Equatable {
         let state: TaskState?
@@ -63,9 +64,10 @@ struct SessionInputControl: View {
         let request = editor.intent
         let queue = editor.timing == .queue
         let title = queue ? "Queue" : "Reply"
+        let prompt = queue ? "Queue for the next turn" : "Reply to this session"
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
-                TextField(queue ? "For the next turn" : "Reply to this session", text: $editor.draft)
+                TextField(prompt, text: $editor.draft)
                     .textFieldStyle(.plain)
                     .font(VaporFont.regular(12))
                     .foregroundStyle(VaporTheme.ink)
@@ -73,13 +75,14 @@ struct SessionInputControl: View {
                     .frame(minWidth: 68, minHeight: 28)
                     .background(RoundedRectangle(cornerRadius: 6).fill(VaporTheme.fieldBg))
                     .accessibilityIdentifier("vapor.session.input.text")
-                    .accessibilityLabel("Reply to this session")
+                    .accessibilityLabel(prompt)
+                    .onChange(of: editor.draft) { _, _ in correction = nil }
                     .onSubmit { submit(request) }
                 if editor.timing != nil {
                     Button(title) { submit(request) }
                         .buttonStyle(VaporActionButtonStyle(variant: .accent, compact: true))
                         .fixedSize()
-                        .disabled(request == nil)
+                        .disabled(!editor.canSubmit)
                         .accessibilityIdentifier("vapor.session.input.send")
                 } else if editor.loading {
                     Text("Checking…")
@@ -89,13 +92,14 @@ struct SessionInputControl: View {
                         .accessibilityIdentifier("vapor.session.input.retry")
                 }
             }
-            if !editor.draft.isEmpty && !SessionInput.valid(editor.draft) {
-                Text("Use one line of up to 500 bytes. Remove outer spaces, commands, @, and hidden characters.")
+            if let correction {
+                Text(correction)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("vapor.session.input.correction")
             } else if editor.timing == nil && !editor.loading {
                 Text("No prompt confirmed. Check the session or continue in its terminal.")
                     .fixedSize(horizontal: false, vertical: true)
-            } else if request == nil && !editor.draft.isEmpty && editor.sending == nil {
+            } else if editor.timing != nil && !editor.canSubmit && !editor.draft.isEmpty && editor.sending == nil {
                 Text("Check the pending replies before sending another.")
             } else if queue {
                 Text("Waits up to 1 hour for an empty prompt.")
@@ -105,7 +109,11 @@ struct SessionInputControl: View {
     }
 
     private func submit(_ request: SessionInput.Intent?) {
-        guard let request, current() else { return }
+        guard current(), editor.canSubmit else { return }
+        guard let request else {
+            correction = SessionInput.correction(for: editor.draft)
+            return
+        }
         Task { await editor.send(request, while: current) }
     }
 

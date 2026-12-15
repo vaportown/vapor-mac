@@ -117,10 +117,18 @@ public struct SurfaceFeed: Sendable {
     private var poolEvents = EventLog()
     private var minimumTaskRefresh: UInt64 = 0
     private var minimumResourceSequence: UInt64 = 0
-    /// Bounded by the activity log. Only requests left open before this socket
-    /// and never observed on it can expire at the first confirmed list.
-    private var unconfirmedApprovals: [SessionKey: Set<String>] = [:]
     public init() {}
+
+    // A socket update can trigger a notification before the first list.
+    private mutating func track(_ entry: EventLog.Entry, taskID: String, state: inout PoolState) {
+        taskEvents.append(entry)
+        guard state.activity.hasPendingApprovals, case .connected = state.connection else { return }
+        let previous = state.tasks.filter { SessionIdentity.same($0.id, taskID) }
+        var listed = NeedsYouNotificationSnapshot(previous, collectingPermissionWaits: true)
+        listed.apply(entry.event, host: entry.host)
+        listed.retireReplacedPermissions(in: &state.activity, removedFrom: previous)
+    }
+
     public mutating func requireTaskRefresh(_ generation: UInt64) {
         minimumTaskRefresh = max(minimumTaskRefresh, generation)
     }
@@ -145,10 +153,7 @@ public struct SurfaceFeed: Sendable {
         switch frame.change {
         case .connecting: PoolReducer.markConnecting(state: &state)
         case .connected:
-            unconfirmedApprovals = state.activity.approvals.compactMapValues { rows in
-                let ids = Set(rows.values.lazy.filter { !$0.state.isFinal }.map(\.approvalId))
-                return ids.isEmpty ? nil : ids
-            }
+            state.activity.rememberOpenApprovals(state.tasks)
             PoolReducer.markConnected(state: &state)
         case .reconnecting(let attempt, let delay): state.connection = .reconnecting(attempt: attempt, nextRetrySecs: delay)
         case .stopped: PoolReducer.markDisconnected(state: &state)
@@ -160,11 +165,8 @@ public struct SurfaceFeed: Sendable {
             case .event(let event, let host):
                 let entry = EventLog.Entry(sequence: frame.sequence, now: now, event: event, host: host, bytes: frame.wireBytes)
                 switch event {
-                case .approvalUpdated(let record):
-                    // The request can arrive before its task shows permission attention.
-                    let key = SessionKey(hostId: host, sessionId: record.sessionId)
-                    unconfirmedApprovals[key]?.remove(record.approvalId)
-                case .taskUpdated, .taskRemoved: taskEvents.append(entry)
+                case .taskUpdated(let task): track(entry, taskID: task.id, state: &state)
+                case .taskRemoved(let id): track(entry, taskID: id, state: &state)
                 case .snapshot, .leaseAcquired, .leaseReleased, .accountUpdated, .usageObserved, .limitHit: poolEvents.append(entry)
                 default: break
                 }
@@ -187,20 +189,25 @@ public struct SurfaceFeed: Sendable {
                 var merged = PoolState()
                 PoolReducer.setTasks(state: &merged, tasks: tasks)
                 if taskEvents.replay(after: frame.startedSequence, onto: &merged) {
-                    state.tasks = merged.tasks
                     update.confirmedTasks = true
                     update.loadedSessionList = true
                     // The grid can omit an older session that is waiting for approval.
                     // Use the complete list and the same event replay as notifications.
-                    let reconcile: Bool
-                    if case .connected = state.connection { reconcile = !unconfirmedApprovals.isEmpty }
-                    else { reconcile = false }
+                    let connected: Bool
+                    if case .connected = state.connection { connected = true }
+                    else {
+                        connected = false
+                        state.activity.rememberOpenApprovals(state.tasks)
+                    }
+                    let reconcile = state.activity.hasPendingApprovals
                     var listed = NeedsYouNotificationSnapshot(tasks, collectingPermissionWaits: reconcile)
                     for entry in taskEvents.entries { listed.apply(entry.event, host: entry.host) }
                     if reconcile {
-                        state.activity.dropOpen(keeping: listed.takePermissionWaits(), among: unconfirmedApprovals)
-                        unconfirmedApprovals.removeAll()
+                        listed.retireReplacedPermissions(in: &state.activity)
+                        let waits = listed.takePermissionWaits()
+                        if connected { state.activity.confirmOpenApprovals(keeping: waits) }
                     }
+                    state.tasks = merged.tasks
                     update.listedNeedsYou = listed
                 } else { update.needsBaseline = true }
             case .projects(let rows): PoolReducer.setProjects(state: &state, projects: rows); update.confirmedCatalog = true

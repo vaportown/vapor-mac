@@ -538,9 +538,20 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
             .split(whereSeparator: \.isWhitespace)
             .map(String.init)
 
+        // Questions and decisions belong to the project. Only posts identify a thread.
+        if let selectedThreadId,
+           let thread = snapshot.threads.first(where: { SessionIdentity.same($0.id, selectedThreadId) }) {
+            return .threadView(thread: thread, posts: snapshot.posts(in: thread))
+        }
+        // Index the snapshot once for filtering and the previews. An imported
+        // thread identifier can recur in a different project.
+        let indexed = Dictionary(grouping: snapshot.posts) { Data($0.threadId.utf8) }
+        func posts(_ thread: ForumThread) -> [ForumPost] {
+            snapshot.posts(in: thread, from: indexed[Data(thread.id.utf8)] ?? [])
+        }
         let matchingThreads = snapshot.threads.filter { thread in
             guard !words.isEmpty else { return true }
-            let threadPosts = snapshot.posts.filter { $0.threadId == thread.id }
+            let threadPosts = posts(thread)
             let haystack = ([thread.title, thread.project, thread.authorLabel, thread.status]
                 + threadPosts.map(\.bodyMd))
                 .joined(separator: "\n")
@@ -552,27 +563,11 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
             return lhs.id < rhs.id
         }
 
-        if let selectedId = selectedThreadId,
-           let thread = matchingThreads.first(where: { $0.id == selectedId })
-            ?? snapshot.threads.first(where: { $0.id == selectedId })
-        {
-            let posts = snapshot.posts
-                .filter { $0.threadId == thread.id }
-                .sorted { $0.createdAt < $1.createdAt }
-            let questions = snapshot.questions
-                .filter { $0.project == thread.project }
-                .sorted { $0.createdAt < $1.createdAt }
-            let decisions = snapshot.decisions
-                .filter { $0.project == thread.project }
-                .sorted { $0.createdAt > $1.createdAt }
-            return .threadView(thread: thread, posts: posts, questions: questions, decisions: decisions)
-        }
-
         let state = (try? JSONEncoder().encode(snapshot)).flatMap { String(data: $0, encoding: .utf8) }
         let projectedPage = state.flatMap { Self.bundledForum.workspacePageWire("forum", state: $0) }
         if let wire = projectedPage, let node = Self.nativeSlot(wire, task: nil) {
             guard wire["kind"]?.stringValue == "section_list", let projected = wire["sections"]?.arrayValue else { return node }
-            let matchedIds = Set(matchingThreads.map(\.id))
+            let matches = Dictionary(grouping: matchingThreads) { Data($0.id.utf8) }
             var sections: [VaporViewSection] = []
             for section in projected {
                 guard let key = section["id"]?.stringValue, let title = section["title"]?.stringValue else { continue }
@@ -582,8 +577,9 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
                     let subtitle = item["subtitle"]?.stringValue ?? ""
                     let haystack = (name + " " + subtitle).lowercased()
                     if key == "threads" {
-                        guard matchedIds.contains(id) else { continue }
-                        rows.append(.actionButton(id: "forum.thread." + id, label: name))
+                        guard let candidates = matches[Data(id.utf8)], candidates.count == 1,
+                              let thread = candidates.first else { continue }
+                        rows.append(.threadView(thread: thread, posts: posts(thread)))
                     } else if words.allSatisfy({ haystack.contains($0) }) {
                         if key == "open_questions", snapshot.questions.contains(where: { $0.id == id && $0.isUnansweredOwnerQuestion }) {
                             rows.append(.statusBanner(tone: .warn, title: name, message: subtitle, actionLabel: questionAction, actionId: "forum.question." + id))
@@ -637,9 +633,7 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
 
         if !matchingThreads.isEmpty {
             let threadNodes: [VaporViewNode] = matchingThreads.map { thread in
-                let posts = snapshot.posts.filter { $0.threadId == thread.id }
-                let questions = snapshot.questions.filter { $0.project == thread.project }
-                return .threadView(thread: thread, posts: posts, questions: questions, decisions: [])
+                .threadView(thread: thread, posts: posts(thread))
             }
             sections.append(
                 VaporViewSection(

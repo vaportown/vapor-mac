@@ -40,10 +40,11 @@ private final class ThreadTransport: URLProtocol, @unchecked Sendable {
 
 @MainActor
 final class ForumPagingTests: XCTestCase {
-    private func reader(posts: [[String: Any]], client: VaporClient? = nil) throws -> NSWindow {
+    private func reader(posts: [[String: Any]], client: VaporClient? = nil, questions: [[String: Any]] = [],
+                        decisions: [[String: Any]] = []) throws -> NSWindow {
         let data = try JSONSerialization.data(withJSONObject: [
-            "tasks": [], "questions": [], "decisions": [], "posts": posts,
-            "threads": [["id": "t", "project": "demo", "title": "Build report", "status": "open",
+            "tasks": [], "questions": questions, "decisions": decisions, "posts": posts,
+            "threads": [["id": "t", "project": "demo", "title": "Build **report**", "status": "open",
                          "created_by": "Agent", "created_at_secs": 1, "updated_at_secs": 30]]
         ])
         let snapshot = try JSONDecoder().decode(ForumSnapshot.self, from: data)
@@ -76,6 +77,47 @@ final class ForumPagingTests: XCTestCase {
             RunLoop.main.run(until: Date().addingTimeInterval(0.01))
         } while Date() < deadline
         return try XCTUnwrap(find(id, in: view), id)
+    }
+
+    // spec[verify field.forum.discussions] spec[verify markdown.rich.shared]
+    func testThreadOpensOnItsPostsAndKeepsProjectQuestionsSeparate() throws {
+        let window = try reader(posts: [
+            ["id": "p", "thread_id": "t", "project": "demo", "author": "On the build",
+             "created_at_secs": 1, "body": "Upload **done**."]
+        ], questions: [
+            ["id": "q", "project": "demo", "audience": "owner", "author": "Agent",
+             "question": "Check **release**?", "answer": "Check the `log`.", "created_at_secs": 1, "updated_at_secs": 2]
+        ])
+        defer { window.close() }
+        let view = try XCTUnwrap(window.contentView)
+        _ = try waitFor("Build report", in: view)
+        _ = try waitFor("On the build", in: view)
+        XCTAssertNil(find("Question · demo", in: view))
+        XCTAssertTrue(try waitFor("vapor.forum.projectContext", in: view).accessibilityPerformPress?() == true)
+        _ = try waitFor("Check release?", in: view)
+        _ = try waitFor("Check the log.", in: view)
+    }
+
+    // spec[verify field.forum.discussions] spec[verify markdown.rich.shared]
+    func testOnlyAnExactKeptAnswerReplacesItsDuplicateDecision() throws {
+        let question: [String: Any] = ["id": "q", "project": "demo", "audience": "owner", "author": "Agent",
+            "question": "Use `staging`?", "answer": "**Yes**.", "answered_by": "Owner", "promoted_decision_id": "d",
+            "created_at_secs": 1, "updated_at_secs": 2]
+        let decision: [String: Any] = ["id": "d", "project": "demo", "title": "Use `staging`?", "status": "kept",
+            "summary": "**Yes**.", "author": "Owner", "created_at_secs": 2, "updated_at_secs": 2]
+        for change in [[:], ["id": "other"], ["author": "Other"], ["summary": "**Wait**."], ["title": "Use `test`?"]] {
+            let row = decision.merging(change) { _, new in new }
+            let window = try reader(posts: [], questions: [question], decisions: [row])
+            defer { window.close() }
+            let view = try XCTUnwrap(window.contentView)
+            XCTAssertTrue(try waitFor("vapor.forum.projectContext", in: view).accessibilityPerformPress?() == true)
+            _ = try waitFor("Use staging?", in: view)
+            _ = try waitFor("Yes.", in: view)
+            _ = try waitFor(change.isEmpty ? "Kept decision" : "Answered", in: view)
+            XCTAssertEqual(find("KEPT DECISIONS", in: view) == nil, change.isEmpty)
+            if change["title"] != nil { _ = try waitFor("Use test?", in: view) }
+            if change["summary"] != nil { _ = try waitFor("Wait.", in: view) }
+        }
     }
 
     // spec[verify forum.view.documents]

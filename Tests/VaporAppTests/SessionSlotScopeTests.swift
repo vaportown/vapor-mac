@@ -12,9 +12,10 @@ import XCTest
 final class SessionSlotScopeTests: XCTestCase {
     private func task(_ host: String?, id: String = "same", session: String = "wrapper",
                       account: String = "account", native: String? = "conversation",
-                      headline: String = "Reading files", provider: ProviderKind = .codex) -> VaporTask {
+                      headline: String = "Reading files", provider: ProviderKind = .codex,
+                      project: String = "app") -> VaporTask {
         var task = VaporTask(id: id, prompt: "Read this", title: "Review", provider: provider, cwd: "/work",
-                             project: "app", rexSession: "app", accountId: account, sessionId: session, state: .working,
+                             project: project, rexSession: "app", accountId: account, sessionId: session, state: .working,
                              headline: headline, createdAtSecs: 1, updatedAtSecs: 2, hostId: host)
         if let native {
             task.facets["vapor.native_session"] = .object(["provider": .string("codex"), "id": .string(native)])
@@ -223,6 +224,32 @@ final class SessionSlotScopeTests: XCTestCase {
         let other = task("café", id: "cafe\u{301}")
         let mismatched = await read([other], host: other.hostId)
         XCTAssertNotEqual(mismatched.node(.sessionRowBadges, task: other), .badgePill(text: "First"))
+    }
+
+    // spec[verify sync.compat.released-apps+2]
+    func testRecheckedControlsRequireTheSameProjectAndCompleteNativeFacet() async {
+        func row(project: String = "café", account: JSONValue = "café", provider: String = "codex",
+                 headline: String = "Reading files") -> VaporTask {
+            var row = task("studio", headline: headline, project: project)
+            row.facets["vapor.native_session"] = .object([
+                "id": .string("conversation"), "provider": .string(provider), "account_id": account,
+            ])
+            return row
+        }
+        func request(_ row: VaporTask) -> SessionSlotLoader.Request {
+            .init(input: .init(records: [row], mode: nil, host: "studio"), grants: 0)
+        }
+        let current = row()
+        let publication = SessionSlotLoader.Publication()
+        let ticket = publication.begin(request(current))
+        publication.publish(await read([current], host: "studio"), ticket: ticket)
+        let progress = row(headline: "Editing files")
+        XCTAssertEqual(publication.visible(request(progress)).node(.sessionRowBadges, task: current), .badgePill(text: "Second"))
+        XCTAssertNotNil(VaporSessionSlotProjection.actionTarget(current, in: [progress], selectedHost: "studio"))
+        for replacement in [row(project: "cafe\u{301}"), row(account: "cafe\u{301}"), row(account: .null), row(provider: "claude")] {
+            XCTAssertEqual(publication.visible(request(replacement)).node(.sessionRowBadges, task: current), .defaultSlot)
+            XCTAssertNil(VaporSessionSlotProjection.actionTarget(current, in: [replacement], selectedHost: "studio"))
+        }
     }
 
     func testAnUnknownProviderCannotInheritControlsThroughASecondSpelling() async {

@@ -15,7 +15,7 @@ extension SnapshotRenderer {
         let size = MainWindowMetrics.defaultSize
         let wide = CGSize(width: 1280, height: 800)
         func store(_ tasks: [TaskRecord], marks: SessionMarks = SessionMarks()) -> PoolStore {
-            let s = makeStore(nowSecs: baseNow, page: .pool, tasks: tasks)
+            let s = makeStore(nowSecs: baseNow, tasks: tasks)
             s.marks.replaceForJourney(marks, now: Date(timeIntervalSince1970: TimeInterval(baseNow)))
             installChapterExamples(in: s)
             return s
@@ -118,7 +118,7 @@ extension SnapshotRenderer {
     /// Show the same available actions as the menu bar row.
     static func menuBarRowMenu(baseNow: UInt64) -> AnyView {
         let tasks = gridTasks(count: 6, nowSecs: baseNow)
-        let s = makeStore(nowSecs: baseNow, page: .pool, tasks: tasks)
+        let s = makeStore(nowSecs: baseNow, tasks: tasks)
         let coordinator = VaporOverlayCoordinator()
         if let task = tasks.first(where: { $0.id == "grid-2" }) {
             var items = [VaporMenuItem(id: "focus", title: "Open in Rex", detail: VaporShortcut.optionClick, glyph: .external, action: {})]

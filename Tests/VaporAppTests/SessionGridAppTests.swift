@@ -148,7 +148,7 @@ final class SessionGridAppTests: XCTestCase {
 
     private func store(_ count: Int = 6) -> PoolStore {
         let now: UInt64 = 1_765_000_000
-        return SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: SnapshotRenderer.gridTasks(count: count, nowSecs: now))
+        return SnapshotRenderer.makeStore(nowSecs: now, tasks: SnapshotRenderer.gridTasks(count: count, nowSecs: now))
     }
     // spec[verify ui.button.effect]
     func testWorkspaceAndSessionMenusFitTheNarrowSidebar() throws {
@@ -282,7 +282,7 @@ final class SessionGridAppTests: XCTestCase {
         let task = TaskRecord(id: "solo", prompt: "", title: "", provider: .codex, cwd: "/example",
                               project: "demo", rexSession: "", state: .working, headline: "Reading files",
                               createdAtSecs: now - 1, updatedAtSecs: now)
-        let s = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [task])
+        let s = SnapshotRenderer.makeStore(nowSecs: now, tasks: [task])
         let model = MainWindowModel(defaults: nil)
         model.compactLayout = true
         let active = GridMenu.assistiveItems(task: task, store: s, model: model, section: .sessions, edges: .init([task]))
@@ -670,7 +670,7 @@ final class SessionGridAppTests: XCTestCase {
         }
         let outside = row("caf\u{e9}", rex: "")
         let inside = row("cafe\u{301}", rex: "pane")
-        let s = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [outside, inside])
+        let s = SnapshotRenderer.makeStore(nowSecs: now, tasks: [outside, inside])
         let model = MainWindowModel(defaults: nil)
         model.compactLayout = true
         model.panelWait = {}

@@ -100,9 +100,9 @@ final class RexDistributionTests: XCTestCase {
         ]
         XCTAssertEqual(HarnessSetupInventory(accounts: blocked, now: 100), .observed(enrolled: 5, ready: 0))
         XCTAssertEqual(HarnessSetupInventory(accounts: blocked, now: 110), .observed(enrolled: 5, ready: 1))
-        XCTAssertEqual(HarnessSetupInventory(accounts: blocked + [account(.ready)], now: 100).title, "1 of 6 harnesses ready")
-        XCTAssertEqual(HarnessSetupInventory(accounts: [], now: 100).title, "Add a harness")
-        XCTAssertEqual(HarnessSetupInventory.awaitingSnapshot.title, "Waiting for harness status")
+        XCTAssertEqual(HarnessSetupInventory(accounts: blocked + [account(.ready)], now: 100).title, "1 of 6 logins ready")
+        XCTAssertEqual(HarnessSetupInventory(accounts: [], now: 100).title, "Add a login")
+        XCTAssertEqual(HarnessSetupInventory.awaitingSnapshot.title, "Waiting for login status")
     }
 
     func testSetupExplainsObservedBlockersAndWithdrawsThemOnRecovery() {
@@ -117,12 +117,12 @@ final class RexDistributionTests: XCTestCase {
         let blocked = SetupChecklist(serviceReady: true, rexInstalled: true, accounts: rows, now: 100)
         XCTAssertEqual(blocked.harnessDetail, "1 signed out · 1 on hold · 1 at the usage limit · 1 limited · 1 with unconfirmed status")
         let reset = SetupChecklist(serviceReady: true, rexInstalled: true, accounts: rows, now: 110)
-        XCTAssertEqual(reset.harnesses.title, "1 of 5 harnesses ready")
+        XCTAssertEqual(reset.harnesses.title, "1 of 5 logins ready")
         var replaced = blocked
         replaced.harnesses = .awaitingSnapshot
         XCTAssertEqual(replaced.harnessDetail, HarnessSetupInventory.awaitingSnapshot.detail)
         replaced.harnessCount = 1
-        XCTAssertEqual(replaced.harnessDetail, "The host reports these harnesses ready.")
+        XCTAssertEqual(replaced.harnessDetail, "These logins can start sessions.")
     }
 
     func testChecklistOffersTheNextStepAndGatesDispatchOnRex() {

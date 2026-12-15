@@ -95,6 +95,13 @@ public final class PromptEditorUndo {
         reconcile?(displayed.text)
     }
 
+    /// A refresh can arrive between UIKit changing storage and reporting the edit.
+    /// An abandoned edit leaves the displayed text unchanged and must not block a refresh.
+    public func hasUncommittedChange(_ text: String, in draft: CurrentPromptDraft) -> Bool {
+        guard owner === draft, let displayed else { return false }
+        return !displayed.text.utf8.elementsEqual(text.utf8)
+    }
+
     /// The draft already has the incoming text. Pair the editor's outgoing text with
     /// the recording boundaries from its previous render or last native keystroke.
     public func prepare(_ editor: Snapshot, draft: CurrentPromptDraft?, manager: UndoManager?) -> Snapshot? {

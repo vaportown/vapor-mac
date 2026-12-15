@@ -497,6 +497,7 @@ public enum PoolReducer {
     }
 
     public static func markDisconnected(state: inout PoolState) {
+        state.activity.rememberOpenApprovals(state.tasks)
         state.connection = .disconnected
     }
 

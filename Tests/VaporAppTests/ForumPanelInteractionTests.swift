@@ -11,7 +11,7 @@ import VaporUI
 final class ForumPanelInteractionTests: XCTestCase {
     func testReadSourceToggleAndReplaceSamePostInTheForum() throws {
         let card = "```vapor-view-v1\n" + #"{"kind":"key_value_card","title":"Build","rows":[["Target","iPhone"],["Result","Passed"]]}"# + "\n```"
-        func forum(_ body: String) throws -> some View {
+        func forum(_ body: String, selected: String? = "t") throws -> some View {
             let data = try JSONSerialization.data(withJSONObject: [
                 "tasks": [], "questions": [], "decisions": [],
                 "threads": [["id": "t", "project": "demo", "title": "Build report", "status": "open",
@@ -20,7 +20,7 @@ final class ForumPanelInteractionTests: XCTestCase {
                            "created_at_secs": 2, "body": body]]
             ])
             let snapshot = try JSONDecoder().decode(ForumSnapshot.self, from: data)
-            return VaporForumWorkspaceView(snapshot: snapshot, selectedThreadId: .constant("t"), filter: .constant(""))
+            return VaporForumWorkspaceView(snapshot: snapshot, selectedThreadId: .constant(selected), filter: .constant(""))
                 .environment(\.accessibilityEnabled, true)
         }
         let frame = NSRect(x: -4000, y: -4000, width: 600, height: 520)
@@ -64,5 +64,14 @@ final class ForumPanelInteractionTests: XCTestCase {
         _ = try waitFor { contains(replacement, in: $0) }
         XCTAssertNil(find({ $0.accessibilityIdentifier?() == "vapor.forum.inlinePanel.source" }, in: view))
         XCTAssertNil(find({ contains("Passed", in: $0) }, in: view))
+
+        // The list shows the result without a nested button or the underlying JSON.
+        view.rootView = try forum(card, selected: nil)
+        _ = try waitFor { item in
+            let label = item.accessibilityLabel?() ?? ""
+            return label.contains("Result") && label.contains("Passed") && !label.contains("key_value_card")
+                || contains("Build · Target iPhone · Result Passed", in: item)
+        }
+        XCTAssertNil(find({ $0.accessibilityIdentifier?() == "vapor.forum.inlinePanel.source" }, in: view))
     }
 }

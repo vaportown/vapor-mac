@@ -1,25 +1,25 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
-import Foundation
+import SwiftUI
 import VaporMacCore
 
 /// Keep host readiness separate from usage. A login can be paused with quota left,
 /// or have active sessions while it waits for a reset.
-struct AccountReading {
-    struct Meter: Equatable {
-        let label: String
-        let window: QuotaWindow
-        let expired: Bool
-        let today: Date
+public struct AccountReading {
+    package struct Meter: Equatable {
+        package let label: String
+        package let window: QuotaWindow
+        package let expired: Bool
+        package let today: Date
 
-        var remaining: String {
+        package var remaining: String {
             guard !expired, window.used <= 10_000 else { return "Unknown" }
             let left = 10_000 - window.used
             return (1..<100).contains(left) ? "<1% left" : "\(left / 100)% left"
         }
 
-        var reset: String {
+        package var reset: String {
             if expired { return "Awaiting new reading" }
             guard let time = window.resetsAtSecs, time < 253_402_300_800 else { return "Reset unknown" }
             let date = Date(timeIntervalSince1970: TimeInterval(time))
@@ -33,19 +33,19 @@ struct AccountReading {
         }
     }
 
-    let status: String
-    let age: String?
-    let fresh: Bool
-    let meters: [Meter]
+    public let status: String
+    public let age: String?
+    package let fresh: Bool
+    package let meters: [Meter]
 
     // spec[impl harness.provider.grouping-everywhere]
-    static func grouped(_ rows: [AccountRecord]) -> [AccountRecord] {
+    public static func grouped(_ rows: [AccountRecord]) -> [AccountRecord] {
         let groups = Dictionary(grouping: rows, by: \.provider)
         var seen = Set<ProviderKind>()
         return rows.filter { seen.insert($0.provider).inserted }.flatMap { groups[$0.provider] ?? [] }
     }
 
-    init(_ account: AccountRecord, now: UInt64, unavailable: String? = nil) {
+    public init(_ account: AccountRecord, now: UInt64, unavailable: String? = nil) {
         if let unavailable {
             status = unavailable
         } else {
@@ -53,7 +53,7 @@ struct AccountReading {
             let active = count == 0 ? nil : "\(count) active session\(count == 1 ? "" : "s")"
             status = [Self.readiness(account, now: now), active].compactMap { $0 }.joined(separator: " · ")
         }
-        guard let usage = account.usage, usage.observedAtSecs > 0, usage.observedAtSecs <= now else {
+        guard !account.isPreviousLogin, let usage = account.usage, usage.observedAtSecs > 0, usage.observedAtSecs <= now else {
             fresh = false
             age = nil
             meters = []
@@ -93,7 +93,7 @@ struct AccountReading {
         switch account.readiness {
         case .ready: return exhausted ? "Limit reached" : "Ready"
         case .held: return "Paused"
-        case .signedOut: return "Signed out"
+        case .signedOut: return account.isPreviousLogin ? "Previous login" : "Signed out"
         case .unknown: return "Unverified"
         case .limited:
             if let reason = AccountAvailability.managedReason(for: account) {
@@ -110,6 +110,87 @@ struct AccountReading {
             if exhausted { return "Limit reached" }
             let badge = AccountPresentation.readinessBadge(for: account, usedUp: false, hasUsage: true, now: now)
             return badge.text.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? "Limited"
+        }
+    }
+}
+
+public struct AccountMeters: View, Equatable {
+    let meters: [AccountReading.Meter]
+    let detailed: Bool
+    let fresh: Bool
+
+    public init(_ reading: AccountReading, detailed: Bool) {
+        meters = reading.meters
+        fresh = reading.fresh
+        self.detailed = detailed
+    }
+
+    public var body: some View {
+        Group {
+            if meters.isEmpty {
+                Text("Usage unavailable")
+            } else if !detailed {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 125), spacing: 12)], alignment: .leading, spacing: 4) {
+                    ForEach(Array(meters.enumerated()), id: \.offset) { _, meter in value(meter) }
+                }
+            } else {
+                // Compare every allowance on one scale. A longer reset date moves
+                // all reset labels below the bars together.
+                let indexed = Array(meters.enumerated())
+                ViewThatFits(in: .horizontal) {
+                    Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 4) {
+                        ForEach(indexed, id: \.offset) { _, meter in
+                            GridRow {
+                                value(meter)
+                                // Each login has its own grid. Keep the date column
+                                // the same width for short times and longer dates.
+                                Text(meter.reset)
+                                    .frame(width: 176, alignment: .leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(indexed, id: \.offset) { _, meter in
+                            VStack(alignment: .leading, spacing: 3) {
+                                value(meter)
+                                Text(meter.reset)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        #if os(iOS)
+        .font(VaporFont.regular(14))
+        #else
+        .font(VaporFont.regular(11.5))
+        #endif
+        .monospacedDigit()
+        .foregroundStyle(VaporTheme.inkMuted)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func value(_ meter: AccountReading.Meter) -> some View {
+        HStack(spacing: 6) {
+            Text(meter.label).frame(minWidth: 15, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+            if !meter.expired && meter.window.used <= 10_000 {
+                let used = meter.window.clampedFractionUsed
+                GeometryReader { geometry in
+                    Capsule().fill(VaporTheme.rule)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(fresh ? VaporTheme.quotaColor(for: used) : VaporTheme.inkMuted)
+                                .frame(width: geometry.size.width * (1 - used))
+                        }
+                }
+                .frame(minWidth: detailed ? 80 : 28, idealWidth: detailed ? 96 : 36,
+                       maxWidth: .infinity, minHeight: 5, maxHeight: 5)
+                .accessibilityHidden(true)
+            }
+            Text(meter.remaining)
+                .frame(minWidth: 64, alignment: .trailing)
+                .foregroundStyle(fresh ? VaporTheme.ink : VaporTheme.inkMuted)
+                .fixedSize()
         }
     }
 }

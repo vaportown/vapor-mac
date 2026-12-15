@@ -1,0 +1,1 @@
+- On Mac, iPhone, and iPad, choose Answer in Mission from a session’s Forum question. Review your answer in the Mission before sending it.

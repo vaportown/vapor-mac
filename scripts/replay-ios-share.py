@@ -36,6 +36,11 @@ else:
     selected = list(journeys.values()) if journey == "ci" else [journeys[journey]]
     if journey in ("ci", "writing"):
         selected.append(draft_recovery)
+    if journey in ("ci", "access"):
+        selected.append((
+            "ForumInlinePanelTests/testSwipeFromThreadReturnsToForumThenOpenAppsFromSettings",
+            ("ios-forum-threads", "ios-apps-settings", "ios-apps-library"),
+        ))
 suites = ["-only-testing:VaporIOSUITests/" + suite for suite, _ in selected]
 checkpoints = [name for _, names in selected for name in names]
 with tempfile.TemporaryDirectory() as temp:

@@ -265,6 +265,7 @@ public struct CompanionAccountTarget: Sendable {
               SessionIdentity.same(account.provider.rawValue, row.provider.rawValue),
               SessionIdentity.same(account.hostId, row.hostId),
               SessionIdentity.same(account.pinnedHost, row.pinnedHost),
+              account.isPreviousLogin == row.isPreviousLogin,
               SessionIdentity.same(account.configDir, row.configDir) else { return nil }
         return account
     }

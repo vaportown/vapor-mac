@@ -523,6 +523,103 @@ final class SessionInputTests: XCTestCase {
         XCTAssertFalse(SessionInputs(file: file, run: cli.run).hasReceipts(mount))
     }
 
+    func testCappedListRestoresOnlyTheDraftForTheSameLiveSession() async throws {
+        let cli = CLI()
+        let mount = SessionApprovalMount(subject: subject, pid: 21)
+        let text = "Check  the smaller folder"
+        func task(_ id: String, at time: UInt64, pid: UInt32 = 21, state: TaskState = .working) -> TaskRecord {
+            TaskRecord(id: id, prompt: "", title: "", provider: .codex, cwd: "/fixture", project: "fixture",
+                rexSession: "", sessionId: id == subject.taskID ? subject.sessionID : id,
+                pid: pid, state: state, headline: "", createdAtSecs: 17, updatedAtSecs: time, hostId: "desk")
+        }
+        let newer = (0..<PoolState.maxTrackedTasks).map { task("other-\($0)", at: 20) }
+        enum Visit: CaseIterable { case same, replaced, finished, revoked, disconnected, removed }
+        for visit in Visit.allCases {
+            let inputs = SessionInputs(run: cli.run)
+            var state = PoolState()
+            state.connection = .connected(hasInitialSnapshot: true)
+            state.hosts = [.init(hostId: "desk", name: "desk", online: true, lastSeenSecs: 18,
+                                 projectCount: 1, activeTasks: 101)]
+            state.tasks = [task(subject.taskID, at: 18)]
+            let first = inputs.editor(mount)
+            first.draft = text
+            await first.read { true }
+            let stale = try XCTUnwrap(first.intent)
+            inputs.expanded = mount
+            PoolReducer.setTasks(state: &state, tasks: visit == .removed ? [] : newer + state.tasks)
+            XCTAssertFalse(state.tasks.contains { $0.id == subject.taskID })
+            inputs.retainActive(in: state)
+            XCTAssertNil(inputs.expanded)
+            XCTAssertNil(first.intent)
+            switch visit {
+            case .replaced: state.tasks = [task(subject.taskID, at: 21, pid: 22)]
+            case .finished: state.tasks = [task(subject.taskID, at: 21, state: .exited)]
+            case .revoked: state.subscriptionRequired = true
+            case .disconnected: inputs.invalidate()
+            case .same: state.tasks.removeLast()
+            case .removed: break
+            }
+            inputs.retainActive(in: state)
+            state.subscriptionRequired = false
+            state.tasks = [task(subject.taskID, at: 22)]
+            inputs.retainActive(in: state)
+            let restored = inputs.editor(mount)
+            XCTAssertEqual(restored.draft, visit == .same ? text : "", "\(visit)")
+            XCTAssertNil(restored.intent)
+            await restored.send(stale) { true }
+            XCTAssertTrue(cli.outgoing.isEmpty)
+            if visit == .same {
+                await restored.read { true }
+                XCTAssertNotNil(restored.intent)
+                await restored.send(stale) { true }
+                XCTAssertTrue(cli.outgoing.isEmpty)
+            }
+        }
+    }
+
+    func testDisplacedDraftWaitsForItsMatchingReceipt() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let cli = CLI()
+        cli.idle = false
+        cli.loseReply = true
+        let inputs = SessionInputs(file: file, run: cli.run)
+        let mount = SessionApprovalMount(subject: subject, pid: 21)
+        let editor = inputs.editor(mount)
+        await editor.read { true }
+        editor.draft = "Review  the output"
+        await editor.send(try XCTUnwrap(editor.intent)) { true }
+        let pending = try XCTUnwrap(editor.items.first)
+        editor.draft = pending.text
+        let saved = try Data(contentsOf: file)
+        var state = PoolState()
+        func task(_ id: String) -> TaskRecord {
+            TaskRecord(id: id, prompt: "", title: "", provider: .codex, cwd: "/fixture", project: "fixture",
+                rexSession: "", sessionId: id == subject.taskID ? subject.sessionID : id,
+                pid: 21, state: .working, headline: "", createdAtSecs: 17, updatedAtSecs: 20, hostId: "desk")
+        }
+        for _ in 0..<2 {
+            state.tasks = (0..<PoolState.maxTrackedTasks).map { task("other-\($0)") }
+            inputs.retainActive(in: state)
+            state.tasks = [task(subject.taskID)]
+            inputs.retainActive(in: state)
+        }
+        let restored = inputs.editor(mount)
+        await restored.read { true }
+        XCTAssertEqual(restored.draft, pending.text)
+        XCTAssertNil(restored.intent)
+        let receipt = try XCTUnwrap(restored.items.first)
+        XCTAssertEqual(receipt.id, pending.id)
+        await restored.check(receipt) { true }
+        XCTAssertNil(restored.intent)
+        XCTAssertEqual(try Data(contentsOf: file), saved)
+        cli.loseReply = false
+        cli.phase = "expired"
+        await restored.check(receipt) { true }
+        XCTAssertNotNil(restored.intent)
+        XCTAssertEqual(cli.calls, ["read", "send", "read", "status", "status"])
+    }
+
     func testASessionOutsideTheGridRetainsItsPendingReceipt() async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }

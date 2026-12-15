@@ -8,7 +8,10 @@ import VaporMacCore
 struct IOSSessionActivity {
     let heading: String
     let message: String
+    private(set) var isQuestion = false
     let guidance: String?
+    let needsYou: Bool
+    let rexPath: String?
     let location: String?
     let stateLabel: String?
     let updatedAtSecs: UInt64?
@@ -18,16 +21,20 @@ struct IOSSessionActivity {
             heading = "Updates paused"
             message = "Waiting for an update from \(mac)."
             guidance = nil
+            needsYou = false
+            rexPath = nil
             location = nil
             stateLabel = nil
             updatedAtSecs = nil
             return
         }
         updatedAtSecs = task.updatedAtSecs > 0 ? task.updatedAtSecs : nil
-        if task.needsYou, let request = task.attention {
+        needsYou = task.needsYou
+        if needsYou, let request = task.attention {
             heading = request.kind.label
-            let text = TaskPresentation.oneLine(request.message)
-            message = text.isEmpty ? "This session needs you." : text
+            let blank = request.message.allSatisfy(\.isWhitespace)
+            message = blank ? "This session needs you." : request.message
+            isQuestion = !blank && request.kind == .question
             stateLabel = nil
         } else if let activity = display.activity {
             heading = "Current turn"
@@ -42,9 +49,10 @@ struct IOSSessionActivity {
         }
 
         // The attention message alone cannot authorize an answer.
-        if task.needsYou || task.state == .waiting || task.state == .idle {
+        rexPath = SessionFacts.rexPath(task)
+        if needsYou {
             location = nil
-            if SessionFacts.hasRex(task) {
+            if rexPath != nil {
                 guidance = "To respond, open this session in Rex on \(mac)."
             } else if task.isTerminalSession {
                 guidance = "To respond, use the session’s terminal on \(mac)."
@@ -53,13 +61,7 @@ struct IOSSessionActivity {
             }
         } else {
             guidance = display.activity == nil ? nil : TaskPresentation.landingStatus(task)
-            if SessionFacts.hasRex(task) {
-                location = "In Rex, connect to \(mac) and select this session."
-            } else if task.isTerminalSession {
-                location = "This session runs in a terminal on \(mac)."
-            } else {
-                location = nil
-            }
+            location = rexPath == nil && task.isTerminalSession ? "This session runs in a terminal on \(mac)." : nil
         }
     }
 }

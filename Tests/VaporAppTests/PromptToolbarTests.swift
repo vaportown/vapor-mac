@@ -27,7 +27,7 @@ final class PromptToolbarTests: XCTestCase {
     func testPromptToolsStayAlignedAndKeepTheirTargets() throws {
         _ = NSApplication.shared
         VaporFonts.register()
-        let store = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, page: .pool, tasks: [])
+        let store = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, tasks: [])
         XCTAssertFalse(store.allowConnections)
         store.modelPreference = .init(choice: .astra)
         let layouts: [(DispatchBar.Style, CGFloat)] = [(.flush, 396), (.field, 360), (.field, 620), (.flush, 300)]

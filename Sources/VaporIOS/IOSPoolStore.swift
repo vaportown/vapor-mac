@@ -19,7 +19,12 @@ final class IOSPoolStore {
         let hosts: [HostSummary]
         let confirmedAt: UInt64
     }
-    private(set) var forumSelection = CompanionForumSelection()
+    var forumDrafts = ForumDrafts()
+    private(set) var forumSelection = CompanionForumSelection() {
+        didSet {
+            if oldValue.visit != forumSelection.visit { forumDrafts = ForumDrafts() }
+        }
+    }
     private(set) var accountVisit = UUID()
     var state = PoolState() {
         didSet {
@@ -997,7 +1002,8 @@ final class IOSPoolStore {
     enum AccountOutcome { case review(URL), unavailable }
 
     func performAccount(_ action: CompanionAccountTarget.Action, target: CompanionAccountTarget) async -> AccountOutcome? {
-        guard !isBusy, !Task.isCancelled, let row = target.current(in: state, visit: accountVisit) else { return nil }
+        guard !isBusy, !Task.isCancelled, let row = target.current(in: state, visit: accountVisit),
+              !row.isPreviousLogin else { return nil }
         let origin = client
         func isCurrent() -> Bool {
             !Task.isCancelled && origin.mode == client.mode && target.current(in: state, visit: accountVisit) != nil

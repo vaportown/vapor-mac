@@ -353,7 +353,7 @@ struct IOSActionRow: View {
     }
 }
 
-/// Sessions, Pool, and Connected Macs share setup and recovery. Actions specific
+/// Sessions, Logins, and Connected Macs share setup and recovery. Actions specific
 /// to the list stay with its owner so a refresh never changes the selected Mac.
 struct IOSListPlaceholder: View {
     let store: IOSPoolStore
@@ -409,7 +409,7 @@ struct IOSListPlaceholder: View {
                 if let startSession { Button("New session", action: startSession).buttonStyle(.ios(.primary)) }
             }
         case .emptyPool:
-            VaporStatusCard(title: "No harnesses yet", message: "Add a harness on your Mac to see its usage and remaining quota here.")
+            VaporStatusCard(title: "No logins yet", message: "Add a login on your Mac to see how much usage you have left.")
         }
     }
 }
@@ -418,6 +418,7 @@ struct IOSListPlaceholder: View {
 
 /// Bottom tabs: icon over label, 50pt tall, active tab in ink with an accent rule on top.
 struct IOSTabBar: View {
+    private static let destinations: [VaporSurfaceTab] = [.sessions, .pool, .forum, .settings]
     let selected: VaporSurfaceTab
     let sessions: Int
     let needsYou: Int
@@ -427,7 +428,7 @@ struct IOSTabBar: View {
         VStack(spacing: 0) {
             VaporHairline()
             HStack(spacing: 0) {
-                ForEach(VaporSurfaceTab.allCases, id: \.self) { tab in tabButton(tab) }
+                ForEach(Self.destinations, id: \.self) { tab in tabButton(tab) }
             }
             .frame(height: 50)
         }
@@ -443,20 +444,23 @@ struct IOSTabBar: View {
             select(tab)
             VaporHaptics.selectionChanged(from: selected, to: tab)
         } label: {
-            VStack(spacing: 3) {
-                ZStack(alignment: .topTrailing) {
-                    VaporGlyphIcon(glyph: tab.glyph, size: 18)
-                    if let text = badge.text {
-                        Text(text)
-                            .font(VaporFont.bold(9.5))
-                            .monospacedDigit()
-                            .foregroundStyle(badge.attention ? VaporTheme.panelBg : VaporTheme.ink)
-                            .padding(.horizontal, 4)
-                            .frame(minWidth: 15, minHeight: 15)
-                            .background(Capsule().fill(badge.attention ? VaporTheme.warn : VaporTheme.tabActiveBg))
-                            .offset(x: 12, y: -6)
+            VStack(spacing: 2) {
+                // Keep the icon and label centered as the count gains digits.
+                VaporGlyphIcon(glyph: tab.glyph, size: VaporFontRegistry.isRegularAvailable ? 26 : 20)
+                    .frame(width: 24, height: 24)
+                    .accessibilityHidden(true)
+                    .overlay(alignment: .topTrailing) {
+                        if let text = badge.text {
+                            Text(text)
+                                .font(VaporFont.bold(9.5))
+                                .monospacedDigit()
+                                .foregroundStyle(badge.attention ? VaporTheme.panelBg : VaporTheme.ink)
+                                .padding(.horizontal, 4)
+                                .frame(minWidth: 15, minHeight: 15)
+                                .background(Capsule().fill(badge.attention ? VaporTheme.warn : VaporTheme.tabActiveBg))
+                                .offset(x: 12)
+                        }
                     }
-                }
                 Text(tab.title).font(VaporFont.regular(11)).lineLimit(1)
             }
             .foregroundStyle(isSelected ? VaporTheme.ink : VaporTheme.inkMuted)

@@ -233,13 +233,13 @@ if [[ -n "$CLOSE_TAB_REF" ]]; then
 fi
 ad screenshot --app Vapor "$OUT_DIR/03-home-browser.png"
 
-echo "==> Expanding Add harness below the harness list on Home..."
+echo "==> Expanding Add login under Provider logins..."
 SNAP_HOME="$(ad snapshot --app Vapor -i --compact)"
-ADD_REF="$(find_ref "$SNAP_HOME" 'vapor\.accounts\.inlineAdd|Add harness')"
+ADD_REF="$(find_ref "$SNAP_HOME" 'vapor\.accounts\.inlineAdd|Add login')"
 if [[ -n "$ADD_REF" ]]; then
   ad scroll-to "$ADD_REF"
   SNAP_HOME="$(ad snapshot --app Vapor -i --compact)"
-  ADD_REF="$(find_ref "$SNAP_HOME" 'vapor\.accounts\.inlineAdd|Add harness')"
+  ADD_REF="$(find_ref "$SNAP_HOME" 'vapor\.accounts\.inlineAdd|Add login')"
   ad click "$ADD_REF"
   sleep 0.4
   ad screenshot --app Vapor "$OUT_DIR/04-add-harness.png"

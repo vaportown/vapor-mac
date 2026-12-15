@@ -5,6 +5,7 @@ import AppKit
 import Observation
 import SwiftUI
 import VaporMacCore
+@testable import VaporApp
 @testable import VaporUI
 import XCTest
 
@@ -24,6 +25,23 @@ final class CompanionSessionRowTests: XCTestCase {
         TaskRecord(id: "fixture", prompt: "Review the release", title: "Check the release",
                    provider: .codex, cwd: "", project: "fixture", rexSession: "",
                    state: state, headline: headline, createdAtSecs: 1, updatedAtSecs: 2, attention: attention)
+    }
+
+    // spec[verify markdown.rich.shared] spec[verify session.grid.activity]
+    func testCompanionRowFormatsOnlyTheQuestionWhenTheRequestChanges() throws {
+        let message = "Run **tests** and `lint`?"
+        func row(_ kind: AttentionKind) -> some View {
+            let record = task(.waiting, attention: .init(kind: kind, message: message, sinceSecs: 2))
+            return VaporTaskRowContent(task: record, nowSecs: 3).environment(\.accessibilityEnabled, true)
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 280, height: 155),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: row(.question))
+        window.contentView = host
+        defer { window.contentView = nil }
+        _ = try SnapshotRenderer.element(in: host, text: "Run tests and lint?")
+        host.rootView = row(.permission)
+        _ = try SnapshotRenderer.element(in: host, text: message)
     }
 
     // spec[verify session.grid.activity]

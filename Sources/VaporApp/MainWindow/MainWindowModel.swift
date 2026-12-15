@@ -68,7 +68,10 @@ final class MainWindowModel {
     let missionGrid: MissionGrid
     private var selectedMissionMode: RelayConnectionMode?
     private var missionRefresh: UInt = 0
-    var showsMissions = false
+    var showsMissions = false {
+        didSet { if !showsMissions { missionAnswer = nil } }
+    }
+    private(set) var missionAnswer: MissionAnswerReview?
     var missionSeed: TaskRecord?
     var hasMissionInput = false
     var fieldDrafts = Set<UUID>() {
@@ -647,6 +650,7 @@ final class MainWindowModel {
             case archive
             case missions
             case draftMission(TaskRecord)
+            case answerMission(MissionAnswerReview, connection: UInt64)
             case history
             case closeMissions
         }
@@ -742,6 +746,11 @@ final class MainWindowModel {
     private func present(_ destination: Navigation.Destination, store: PoolStore) {
         // Resolve the target again before changing the editor, draft, or selected Mac.
         switch destination {
+        case .answerMission(let review, let connection):
+            guard pane == .sessions, !showsMissions, !showsSessionHistory,
+                  connection == store.connectionGeneration, store.isMainWindowOpen, store.allowConnections,
+                  store.sessionsCurrent, !store.selectionNeedsSessionList, selection == panelSelection,
+                  review.canOpen(panelTask(store), in: store.state, mode: store.connectionMode) else { return }
         case .editFailed(let attempt):
             guard store.editFailedDispatch(ifCurrent: attempt) else { return }
         case .compose(let target):
@@ -812,6 +821,9 @@ final class MainWindowModel {
             pane = .sessions
         case .archive: toggleArchive()
         case .missions: showsMissions = true
+        case .answerMission(let review, _):
+            missionAnswer = review
+            showsMissions = true
         case .draftMission(let task):
             missionSeed = task
             showsMissions = true

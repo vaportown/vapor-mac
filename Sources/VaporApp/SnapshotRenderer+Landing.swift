@@ -12,7 +12,7 @@ import VaporUI
 extension SnapshotRenderer {
     static func renderLanding(to dirURL: URL, baseNow: UInt64) throws -> [String] {
         func store() -> PoolStore {
-            makeStore(nowSecs: baseNow, page: .pool, tasks: landingTasks(nowSecs: baseNow))
+            makeStore(nowSecs: baseNow, tasks: landingTasks(nowSecs: baseNow))
         }
         // The panel scrolls, so the list is drawn on its own at a height that fits every row.
         func list(_ size: CGSize) -> AnyView {

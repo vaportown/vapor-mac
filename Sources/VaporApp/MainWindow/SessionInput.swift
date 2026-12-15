@@ -90,17 +90,31 @@ final class SessionInput {
 
     // Match vapor_proto::session_input::valid_text, including scalar prefixes
     // and byte limits. Never silently strip part of a pasted instruction.
-    static func valid(_ text: String) -> Bool {
+    static func fits(_ text: String) -> Bool { text.utf8.prefix(501).count <= 500 }
+
+    static func valid(_ text: String) -> Bool { correction(for: text) == nil }
+
+    static func correction(for text: String) -> String? {
         let scalars = text.unicodeScalars
-        guard let first = scalars.first, !first.properties.isWhitespace,
-              scalars.last?.properties.isWhitespace == false, text.utf8.prefix(501).count <= 500,
-              !"/!#".unicodeScalars.contains(first), !text.utf8.starts(with: "Vapor:".utf8) else { return false }
-        return scalars.allSatisfy { scalar in
+        guard let first = scalars.first else { return "Enter a reply." }
+        guard fits(text) else { return "Shorten the reply to 500 bytes." }
+        if "/!#".unicodeScalars.contains(first) || text.utf8.starts(with: "Vapor:".utf8) {
+            return "Run commands in the terminal."
+        }
+        for scalar in scalars {
+            switch scalar {
+            case "@": return "Remove @ or use the terminal."
+            case "\r", "\n", "\u{85}", "\u{2028}", "\u{2029}": return "Keep the reply on one line."
+            default: break
+            }
             switch scalar.properties.generalCategory {
-            case .control, .format, .lineSeparator, .paragraphSeparator: return false
-            default: return scalar != "@"
+            case .control, .format: return "Remove hidden characters or use the terminal."
+            default: break
             }
         }
+        if first.properties.isWhitespace { return "Remove the space at the start." }
+        if scalars.last?.properties.isWhitespace == true { return "Remove the space at the end." }
+        return nil
     }
 
     nonisolated static func isID(_ value: String) -> Bool {
@@ -114,10 +128,30 @@ final class SessionInput {
         return offer.idle && !items.contains(where: \.unsettled) ? .reply : .queue
     }
 
+    fileprivate var pendingDraftID: String? {
+        items.first { $0.unsettled && $0.text.utf8.elementsEqual(draft.utf8) }?.id
+    }
+
+    // A lost reply must keep blocking the same draft after an eviction.
+    // Only the request ID goes to disk. A fresh check resolves its status.
+    fileprivate func restoreDraft(_ text: String, pendingID: String?) {
+        draft = text
+        guard let pendingID else { return }
+        let item = Item(id: pendingID, text: text, phase: .unknown)
+        if let index = items.firstIndex(where: { $0.id == pendingID }) {
+            items[index] = item
+        } else if receipts == nil {
+            items.append(item)
+        }
+    }
+
+    var canSubmit: Bool {
+        timing != nil && sending == nil && !draft.isEmpty &&
+            items.filter { $0.phase != .submitted }.count < 8 && pendingDraftID == nil
+    }
+
     var intent: Intent? {
-        guard let offer, let timing, sending == nil, Self.valid(draft),
-              items.filter({ $0.phase != .submitted }).count < 8,
-              !items.contains(where: { $0.unsettled && $0.text.utf8.elementsEqual(draft.utf8) }) else { return nil }
+        guard canSubmit, let offer, let timing, Self.valid(draft) else { return nil }
         return Intent(target: offer.target, promptRevision: offer.prompt_revision, timing: timing, edit: edit)
     }
 
@@ -344,6 +378,7 @@ final class SessionReplyKeys {
 @MainActor @Observable
 final class SessionInputs {
     @ObservationIgnored private var rows: [SessionApprovalSubject: (pid: UInt32, editor: SessionInput)] = [:]
+    @ObservationIgnored private var displaced: [(subject: SessionApprovalSubject, pid: UInt32, text: String, pendingID: String?)] = []
     @ObservationIgnored private var retained: SessionListRevision?
     private let run: SessionApprovalModel.Run
     var expanded: SessionApprovalMount?
@@ -364,6 +399,7 @@ final class SessionInputs {
 
     func invalidate() {
         expanded = nil
+        displaced.removeAll()
         for row in rows.values { row.editor.invalidate() }
     }
 
@@ -375,16 +411,39 @@ final class SessionInputs {
     }
 
     func retainActive(in state: PoolState) {
-        guard !rows.isEmpty || receipts?.pending.isEmpty == false,
+        guard !rows.isEmpty || !displaced.isEmpty || receipts?.pending.isEmpty == false,
               state.subscriptionRequired || retained != state.sessionListRevision else { return }
         retained = state.sessionListRevision
         let tasks = state.subscriptionRequired ? [] : state.tasks
         receipts?.retireFinished(in: state)
-        for (subject, row) in rows where !tasks.contains(where: {
-            $0.state.isActive && $0.pid == row.pid && $0.createdAtSecs == subject.createdAtSecs
-                && SessionIdentity.same($0.hostId, subject.hostID) && SessionIdentity.same($0.id, subject.taskID)
-                && SessionIdentity.same($0.sessionId, subject.sessionID)
-        }) {
+        func listed(_ subject: SessionApprovalSubject) -> TaskRecord? {
+            tasks.first { SessionIdentity.same($0.id, subject.taskID) && SessionIdentity.same($0.hostId, subject.hostID) }
+        }
+        func matches(_ task: TaskRecord, _ subject: SessionApprovalSubject, _ pid: UInt32) -> Bool {
+            task.state.isActive && task.pid == pid && task.createdAtSecs == subject.createdAtSecs
+                && SessionIdentity.same(task.sessionId, subject.sessionID)
+        }
+
+        // A full list can push a live wrapper out of view. Keep only bounded
+        // draft text for this connection. A returning row must read a new offer.
+        if state.subscriptionRequired { displaced.removeAll() }
+        displaced.removeAll { draft in
+            guard let task = listed(draft.subject) else { return false }
+            if matches(task, draft.subject, draft.pid) {
+                let editor = SessionInput(subject: draft.subject, receipts: receipts, run: run)
+                editor.restoreDraft(draft.text, pendingID: draft.pendingID)
+                rows[draft.subject] = (draft.pid, editor)
+            }
+            return true
+        }
+        for (subject, row) in rows {
+            if let task = listed(subject) {
+                if matches(task, subject, row.pid) { continue }
+            } else if tasks.count == PoolState.maxTrackedTasks, !row.editor.draft.isEmpty,
+                      SessionInput.fits(row.editor.draft) {
+                if displaced.count == PoolState.maxTrackedTasks { displaced.removeFirst() }
+                displaced.append((subject, row.pid, row.editor.draft, row.editor.pendingDraftID))
+            }
             row.editor.invalidate()
             rows[subject] = nil
             if expanded?.subject == subject { expanded = nil }

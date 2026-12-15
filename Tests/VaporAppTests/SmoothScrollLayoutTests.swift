@@ -80,7 +80,7 @@ final class SmoothScrollLayoutTests: XCTestCase {
                        provider: .codex, cwd: "/work/app", project: "app", rexSession: "app", state: .working,
                        headline: "", createdAtSecs: 1, updatedAtSecs: UInt64(row))
         }
-        let store = SnapshotRenderer.makeStore(nowSecs: 1_000, page: .pool, tasks: [], dispatchPrompt: "My draft")
+        let store = SnapshotRenderer.makeStore(nowSecs: 1_000, tasks: [], dispatchPrompt: "My draft")
         let view = SnapshotRenderer.makeMainWindow(store: store) { model, _ in
             model.pane = .newSession
             model.promptLayout = .reading(returnToExpanded: false)

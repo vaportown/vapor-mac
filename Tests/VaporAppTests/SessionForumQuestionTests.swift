@@ -1,0 +1,268 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import AppKit
+import SwiftUI
+import VaporMacCore
+#if DEBUG
+@testable import VaporApp
+#endif
+import XCTest
+@testable import VaporUI
+
+@MainActor
+final class SessionForumQuestionTests: XCTestCase {
+    private func task(_ mission: String = "book", project: String = "Café", created: UInt64 = 8,
+                      state: TaskState = .exited, attention: TaskAttention? = nil,
+                      headline: String = "", updated: UInt64 = 12) -> TaskRecord {
+        TaskRecord(id: "pass", prompt: "", title: "", provider: .codex, cwd: "/work", project: project,
+                   rexSession: "", sessionId: "wrapper", state: state, headline: headline, createdAtSecs: created,
+                   updatedAtSecs: updated, hostId: "studio", attention: attention,
+                   facets: ["vapor.mission": ["mission_id": .string(mission), "run_id": "pass", "question_id": "wrong-id"]])
+    }
+
+    private func client(_ account: String = "one") -> VaporClient {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [SessionQuestionProtocol.self]
+        return VaporClient(mode: .cloudRelay(baseURL: URL(string: "https://example.invalid")!, token: account),
+                           session: URLSession(configuration: configuration))
+    }
+
+    // spec[verify field.forum.discussions]
+    func testOnlyTheSelectedMissionPassCanOpenAQuestion() async throws {
+        let client = client()
+        let source = try XCTUnwrap(SessionQuestionPass(task(), mode: client.mode))
+        let first = try await source.read(using: client)
+        XCTAssertEqual(first, .older("newer"))
+        let opened = try await source.read(after: "newer", using: client)
+        guard case .opened(let question) = opened else { return XCTFail("Missing answer") }
+        XCTAssertEqual(question.id, "q-pass")
+        XCTAssertEqual(question.answer, "**Ship**")
+        let recent = try XCTUnwrap(SessionQuestionPass(task("recent"), mode: client.mode))
+        let automatic = try await recent.read(using: client)
+        XCTAssertEqual(automatic, opened)
+    }
+
+    #if DEBUG
+    // spec[verify field.forum.discussions]
+    func testSelectedPassOffersAnExplicitMissionAnswerAtBothWidths() throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        let client = client()
+        let row = task("unanswered")
+        for width in [320, 740] {
+            var requests = [MissionAnswerReview]()
+            let panel = VStack {
+                Text("Session").sessionForumQuestion(task: row, client: client) { requests.append($0) }
+            }.environment(\.accessibilityEnabled, true)
+            let host = NSHostingView(rootView: panel)
+            // The session header alone can shrink an offscreen window before the lookup completes.
+            host.sizingOptions = []
+            let frame = NSRect(x: 0, y: 0, width: width, height: 560)
+            let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            defer { window.contentView = nil }
+            window.contentView = host
+            host.frame = frame
+            _ = try SnapshotRenderer.element(in: host, text: "Forum question")
+            let button = try SnapshotRenderer.element(in: host, text: "Answer in Mission", enabled: true)
+            XCTAssertEqual(host.visibleRect.size, frame.size)
+            XCTAssertTrue(requests.isEmpty)
+            XCTAssertEqual(button.accessibilityPerformPress?(), true)
+            XCTAssertEqual(requests.map(\.host), ["studio"])
+            XCTAssertEqual(requests.map(\.mission), ["unanswered"])
+            let studio = HostSummary(hostId: "studio", name: "Desk", online: true, lastSeenSecs: 1, projectCount: 1, activeTasks: 0)
+            var closed = false
+            let page = VaporMissionWorkspace(client: client, hosts: [studio], host: nil, projects: [], online: true,
+                                             allowFieldReads: false, seed: nil, answerReview: try XCTUnwrap(requests.first),
+                                             answerAuthorized: { true }, close: { closed = true }, openSession: { _ in })
+            let editor = NSHostingView(rootView: page.environment(\.accessibilityEnabled, true))
+            editor.sizingOptions = []
+            window.contentView = editor
+            editor.frame = frame
+            _ = try SnapshotRenderer.element(in: editor, text: "Answer", inScroll: true)
+            let send = try SnapshotRenderer.element(in: editor, text: "Send answer", inScroll: true)
+            XCTAssertEqual(editor.visibleRect.size, frame.size)
+            XCTAssertEqual(send.isAccessibilityEnabled?(), false)
+            _ = try SnapshotRenderer.element(in: editor, text: "Desk")
+            let management: Set<String> = ["Refresh", "Show Field", "Pause", "Edit brief", "Brief"]
+            let visible = labels(in: editor)
+            XCTAssertTrue(visible.contains("Send answer"))
+            XCTAssertEqual(visible.intersection(management), [])
+            let back = try SnapshotRenderer.element(in: editor, text: "Back", enabled: true)
+            XCTAssertEqual(back.accessibilityPerformPress?(), true)
+            XCTAssertTrue(closed)
+
+            let normal = VaporMissionWorkspace(client: client, hosts: [studio], host: nil, projects: [], online: true,
+                                               allowFieldReads: false, seed: nil, initialMission: "unanswered",
+                                               close: {}, openSession: { _ in })
+            let detail = NSHostingView(rootView: normal.environment(\.accessibilityEnabled, true))
+            detail.sizingOptions = []
+            window.contentView = detail
+            detail.frame = frame
+            _ = try SnapshotRenderer.element(in: detail, text: "Send answer", inScroll: true)
+            XCTAssertEqual(labels(in: detail).intersection(management), management)
+        }
+    }
+
+    private func labels(in root: NSObject) -> Set<String> {
+        var labels = Set<String>()
+        var seen = Set<ObjectIdentifier>()
+        func visit(_ node: NSObject) {
+            guard seen.insert(ObjectIdentifier(node)).inserted else { return }
+            for key in [#selector(NSView.accessibilityLabel), #selector(NSView.accessibilityValue)] {
+                if node.responds(to: key), let label = node.perform(key)?.takeUnretainedValue() as? String {
+                    labels.insert(label)
+                }
+            }
+            let key = #selector(NSView.accessibilityChildren)
+            guard node.responds(to: key), let children = node.perform(key)?.takeUnretainedValue() as? NSArray else { return }
+            for case let child as NSObject in children { visit(child) }
+        }
+        visit(root)
+        return labels
+    }
+    #endif
+
+    func testOnlyTheSameSelectedPassCanOpenAnUnansweredOwnerQuestion() async throws {
+        let client = client()
+        let row = task("unanswered")
+        let source = try XCTUnwrap(SessionQuestionPass(row, mode: client.mode))
+        guard case .opened(let question) = try await source.read(using: client) else { return XCTFail("No question") }
+        let review = try XCTUnwrap(MissionAnswerReview(source, question: question))
+        let host = HostSummary(hostId: "studio", name: "Desk", online: true, lastSeenSecs: 1, projectCount: 1, activeTasks: 0)
+        var state = PoolState(connection: .connected(hasInitialSnapshot: true), tasks: [row], hosts: [host])
+        func allows(_ selected: TaskRecord?) -> Bool { review.canOpen(selected, in: state, mode: client.mode) }
+        XCTAssertTrue(allows(row))
+        XCTAssertFalse(allows(nil))
+        XCTAssertFalse(allows(task()))
+        XCTAssertFalse(allows(task("unanswered", project: "Cafe\u{301}")))
+        XCTAssertFalse(allows(task("unanswered", created: 9)))
+        XCTAssertFalse(review.canOpen(row, in: state, mode: self.client("other").mode))
+        state.tasks.append(row)
+        XCTAssertFalse(allows(row))
+        state.tasks = [row]
+        state.hosts.append(host)
+        XCTAssertFalse(allows(row))
+        state.hosts = [host]
+        state.selectedHostId = "other"
+        XCTAssertFalse(allows(row))
+        state.selectedHostId = nil
+        state.subscriptionRequired = true
+        XCTAssertFalse(allows(row))
+        state.subscriptionRequired = false
+        state.connection = .disconnected
+        XCTAssertFalse(allows(row))
+        for mission in ["recent", "agent"] {
+            let other = try XCTUnwrap(SessionQuestionPass(task(mission), mode: client.mode))
+            guard case .opened(let question) = try await other.read(using: client) else { return XCTFail("No question") }
+            XCTAssertNil(MissionAnswerReview(other, question: question))
+        }
+    }
+
+    func testDoNotGuessFromAProjectOrADifferentPass() async throws {
+        let client = client()
+        for mission in ["no-project", "other-project", "other-wake", "no-launch", "bad-id", "missing"] {
+            let source = try XCTUnwrap(SessionQuestionPass(task(mission), mode: client.mode))
+            let result = try await source.read(using: client)
+            XCTAssertEqual(result, .absent, mission)
+        }
+        for mission in ["other-host", "question-host", "question-project", "wrong-id"] {
+            let source = try XCTUnwrap(SessionQuestionPass(task(mission), mode: client.mode))
+            do {
+                _ = try await source.read(using: client)
+                XCTFail("A mismatched reply escaped its original scope")
+            } catch VaporClientError.invalidResponse {}
+        }
+    }
+
+    func testReadOnAttentionOrCompletionWithoutFollowingEveryActivityUpdate() throws {
+        let mode = client().mode
+        let active = try XCTUnwrap(SessionQuestionPass(task(state: .working), mode: mode))
+        XCTAssertEqual(active, SessionQuestionPass(task(state: .working, headline: "Reading", updated: 13), mode: mode))
+        let attention = TaskAttention(kind: .question, message: "Ship?", sinceSecs: 20)
+        let waiting = try XCTUnwrap(SessionQuestionPass(task(state: .working, attention: attention), mode: mode))
+        XCTAssertNotEqual(waiting, active)
+        XCTAssertEqual(waiting, SessionQuestionPass(task(state: .waiting, attention: attention, updated: 21), mode: mode))
+        let idle = try XCTUnwrap(SessionQuestionPass(task(state: .idle), mode: mode))
+        XCTAssertNotEqual(active, idle)
+        XCTAssertNotEqual(idle, SessionQuestionPass(task(state: .exited), mode: mode))
+    }
+
+    func testReplacingTheSessionOrAccountDiscardsTheReader() async throws {
+        let first = client()
+        let next = client("two")
+        let source = try XCTUnwrap(SessionQuestionPass(task(), mode: first.mode))
+        XCTAssertNotEqual(source, SessionQuestionPass(task(project: "Cafe\u{301}"), mode: first.mode))
+        XCTAssertNotEqual(source, SessionQuestionPass(task(created: 9), mode: first.mode))
+        XCTAssertNotEqual(source, SessionQuestionPass(task(), mode: next.mode))
+        var row = task()
+        row.hostId = nil
+        XCTAssertNil(SessionQuestionPass(row, mode: first.mode))
+        row.hostId = "elsewhere"
+        XCTAssertNotEqual(source, SessionQuestionPass(row, mode: first.mode))
+        row.hostId = "studio"
+        row.facets["vapor.mission"] = ["mission_id": "book", "run_id": "wrapper"]
+        XCTAssertNil(SessionQuestionPass(row, mode: first.mode))
+        row.facets = ["plugin": ["question_id": "q-pass", "mission_id": "book", "run_id": "pass"]]
+        XCTAssertNil(SessionQuestionPass(row, mode: first.mode))
+        XCTAssertNil(SessionQuestionPass(task(project: "*"), mode: first.mode))
+        do {
+            _ = try await source.read(using: next)
+            XCTFail("A previous account's question reached a new account")
+        } catch VaporClientError.invalidResponse {}
+    }
+}
+
+private final class SessionQuestionProtocol: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        guard let url = request.url, (url.pathComponents.count == 5 || url.path == "/v1/missions/unanswered"),
+              url.host == "example.invalid", request.httpMethod == "GET",
+              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+              items.contains(.init(name: "host_id", value: "studio")) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        let key = url.pathComponents[2] == "missions" ? url.pathComponents[3] : url.lastPathComponent
+        let host = key == "other-host" ? "elsewhere" : "studio"
+        let project = key == "other-project" ? "Cafe\u{301}" : "Café"
+        var reply: [String: Any] = ["host": host]
+        if url.path == "/v1/missions/unanswered" {
+            reply = ["id": key, "host": host, "revision": 1, "status": "active", "pending_wake": false,
+                     "balance_microfuel": 25, "goals": [],
+                     "brief": ["title": "Review", "project": project, "cwd": "/work", "instructions": "Check the text.",
+                               "work_class": "taste", "daily_microfuel": 40, "estimate_microfuel": 20, "capacity_microfuel": 80,
+                               "wake": ["kind": "question", "question_id": "open"]]]
+        } else if url.path == "/v1/missions/\(key)/passes" {
+            let newer = key == "book" && !items.contains(.init(name: "after", value: "newer"))
+            let question: String = switch key {
+            case "unanswered": "open"
+            case "agent": "agent"
+            case "bad-id": ".."
+            case "question-host": "other-host"
+            case "question-project": "other-project"
+            case "wrong-id": "wrong-id"
+            default: "q-pass"
+            }
+            let wake = ["kind": key == "other-wake" ? "manual" : "question", "question_id": question]
+            var pass: [String: Any] = ["id": newer || key == "missing" ? "newer" : "pass",
+                "mission_id": key, "started_at_secs": 6, "reserved_microfuel": 2, "estimated_settlement": false,
+                "launch_claimed": key != "no-launch", "routes": [], "checkpoint": ["result": "Done", "next_wake": wake]]
+            if key != "no-project" { pass["project"] = project }
+            reply["passes"] = [pass]
+            if newer { reply["next_cursor"] = "newer" }
+        } else if url.path == "/v1/forum/questions/\(key)", items.contains(.init(name: "project", value: "Café")) {
+            var question: [String: Any] = ["id": key == "wrong-id" ? "q-other" : key, "project": project, "audience": "owner",
+                                 "author": "manager", "question": "Ship?", "created_at_secs": 9, "updated_at_secs": 11]
+            if key == "agent" { question["audience"] = "agent" }
+            else if key != "open" { question["answer"] = "**Ship**" }
+            reply["question"] = question
+        }
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: try! JSONSerialization.data(withJSONObject: reply))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}

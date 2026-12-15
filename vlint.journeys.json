@@ -296,8 +296,8 @@
       ]
     },
     "onboarding-first-run": {
-      "title": "First-run onboarding from fresh install to a populated pool of harnesses",
-      "start": "Same offscreen runner. Inspects fresh-install no-vapord onboarding and connected empty-pool harness sync and add flows.",
+      "title": "Set up the first provider login on this Mac",
+      "start": "Render setup offline before and after the service connects. Use synthetic provider logins and sign-in errors.",
       "steps": [
         {
           "action": "Launch Vapor on a Mac without vapord installed.",
@@ -316,22 +316,22 @@
         },
         {
           "action": "Connect to a fresh vapord with zero harnesses.",
-          "expect": "Find on this Mac and Add harness appear once in the setup card. There is no second empty harness list.",
+          "expect": "The setup card offers Find on this Mac and Add login. There is no second empty harness list.",
           "image": "11-onboarding-empty-pool.png"
         },
         {
-          "action": "Choose Add harness in setup.",
+          "action": "Choose Add login in setup.",
           "expect": "The inline form offers a client picker and Sign in. The setup card does not repeat the actions.",
           "image": "11a-first-harness-setup.png"
         },
         {
           "action": "Close the form and hide setup before adding the first harness.",
-          "expect": "The empty harness list offers Sync harnesses and Add harness.",
+          "expect": "Provider logins offers Find on this Mac and Add login.",
           "image": "11b-first-harness-hidden.png"
         },
         {
-          "action": "Open Add harness.",
-          "expect": "The view offers a provider choice and a way back to the pool.",
+          "action": "Open Add login and simulate cancelling Claude sign-in.",
+          "expect": "The inline form keeps the picker, shows the Claude error, and offers one Sign in action.",
           "image": "04-add-harness.png"
         },
         {
@@ -361,12 +361,12 @@
         },
         {
           "action": "Open the menu for a ready Claude harness with Vapor Browser installed.",
-          "expect": "The menu shows New Claude session, Claim reset, Sign in to claude.ai…, Pause routing, and a divider above Remove harness. All five labels fit.",
+          "expect": "The menu shows New Claude session, Claim reset, Sign in to claude.ai…, Pause routing, and a divider above Remove login. All five labels fit.",
           "image": "14-account-menu-open.png"
         },
         {
-          "action": "Open Logins after syncing a native Antigravity login and a managed Codex harness that needs verification.",
-          "expect": "The local Antigravity email, Google AI Ultra tier, and quota group count appear. The expired harness offers Verify harness.",
+          "action": "Open Logins after finding a native Antigravity login and a managed Codex harness that needs verification.",
+          "expect": "The local Antigravity email, Google AI Ultra tier, and quota group count appear. The expired harness offers Verify login.",
           "image": "51-account-discovery-and-recovery.png"
         }
       ],
@@ -377,6 +377,12 @@
       "sources": [
         "Sources/VaporApp/PoolView.swift",
         "Sources/VaporApp/InlineAddAccountSection.swift",
+        "Sources/VaporApp/ProviderLoginsSection.swift",
+        "Sources/VaporApp/SetupSection.swift",
+        "Sources/VaporApp/PoolStore+Setup.swift",
+        "Sources/VaporMacCore/RexDistribution.swift",
+        "Tests/VaporAppTests/LoginReadingTests.swift",
+        "Tests/VaporAppTests/UsageSyncTests.swift",
         "Sources/VaporApp/OnboardingWindow.swift",
         "Sources/VaporApp/PermissionCenter.swift",
         "Sources/VaporApp/PoolStore.swift",
@@ -566,7 +572,7 @@
         },
         {
           "action": "Open the window before any harness has been added.",
-          "expect": "No harnesses on this host appears below the prompt. Sync harnesses opens Settings and looks for Claude Code, Codex, and Antigravity logins on this Mac.",
+          "expect": "The prompt offers login setup before the first session. Find on this Mac opens Logins and looks for Claude Code, Codex, and Antigravity logins on this Mac.",
           "image": "43-main-no-accounts.png"
         },
         {
@@ -1059,7 +1065,7 @@
     },
     "ios-native-apps": {
       "title": "Use Apps on iOS without a paired computer",
-      "start": "The simulator opens Apps before sign-in, then shows the Apps tab after a simulated sign-in. Each screen uses a fresh library with no paired computer, harnesses, or sessions.",
+      "start": "The simulator opens Apps before sign-in, then opens the library again after a simulated sign-in. Each screen uses a fresh library with no paired computer, harnesses, or sessions.",
       "steps": [
         {
           "action": "Open Apps before signing in.",
@@ -1086,6 +1092,9 @@
       "sources": [
         "Sources/VaporIOS/IOSPreview.swift",
         "Sources/VaporIOS/VaporIOSApp.swift",
+        "Sources/VaporIOS/IOSSettingsView.swift",
+        "Sources/VaporIOS/IOSDesign.swift",
+        "ios/UITests/ForumInlinePanelTests.swift",
         "Sources/VaporUI/AppsJourney.swift",
         "Sources/VaporUI/NativeAppsPage.swift",
         "Sources/VaporUI/NativeAppEditors.swift"
@@ -1129,10 +1138,13 @@
         {"action": "Choose the MacBook.", "expect": "Only its sessions appear.", "image": "ios-switched-sessions.png"},
         {"action": "Open New session and choose a Mac for the draft.", "expect": "The picker marks the offline MacBook. Choosing Mac Studio enables Send and keeps the Sessions filter on MacBook.", "image": "ios-session-mac-picker.png"},
         {"action": "Reconnect with a saved list of Macs.", "expect": "Saved Macs remain available to browse. Sending waits for the current list.", "image": "ios-saved-macs.png"},
-        {"action": "Open Pool and choose All Macs.", "expect": "Both harnesses name their Mac. Mac Studio offers Hold. MacBook says Offline and explains how to make changes.", "image": "ios-pool-owners.png"}
+        {"action": "Open Logins and choose All Macs.", "expect": "Both harnesses name their Mac. Mac Studio offers Hold. MacBook says Offline and explains how to make changes.", "image": "ios-pool-owners.png"},
+        {"action": "Swipe back from a Forum thread.", "expect": "Forum stays selected and shows its search field. Apps has no tab.", "image": "ios-forum-threads.png"},
+        {"action": "Open Settings from Forum.", "expect": "Settings lists Apps on this device.", "image": "ios-apps-settings.png"},
+        {"action": "Open Apps on this device.", "expect": "The library offers New app, Open app, and Back. Settings stays selected.", "image": "ios-apps-library.png"}
       ],
       "run": ["bash", "scripts/replay-ios.sh", "access"],
-      "sources": ["ios/UITests/CompanionRecoveryTests.swift", "Sources/VaporIOS/IOSAccessViews.swift", "Sources/VaporIOS/IOSSettingsView.swift", "Sources/VaporIOS/IOSHostsView.swift", "Sources/VaporIOS/IOSPoolView.swift", "Sources/VaporIOS/IOSPoolStore.swift", "Sources/VaporMacCore/CompanionAppStore.swift", "Sources/VaporIOS/IOSPreview.swift"]
+      "sources": ["ios/UITests/CompanionRecoveryTests.swift", "ios/UITests/ForumInlinePanelTests.swift", "Sources/VaporIOS/IOSForumPage.swift", "Sources/VaporIOS/IOSDesign.swift", "Sources/VaporIOS/VaporIOSApp.swift", "Sources/VaporIOS/IOSAccessViews.swift", "Sources/VaporIOS/IOSSettingsView.swift", "Sources/VaporIOS/IOSHostsView.swift", "Sources/VaporIOS/IOSPoolView.swift", "Sources/VaporIOS/IOSPoolStore.swift", "Sources/VaporMacCore/CompanionAppStore.swift", "Sources/VaporIOS/IOSPreview.swift"]
     },
     "ios-cloud-state-recovery": {
       "title": "Inspect iPhone cloud control and access recovery",
@@ -1199,12 +1211,12 @@
           "image": "11-ios-offline-forum-reopened.png"
         },
         {
-          "action": "Open Pool for Mac Studio when both hosts share a profile name.",
+          "action": "Open Logins for Mac Studio when both hosts share a profile name.",
           "expect": "Only the selected host's harness and its quota windows appear.",
           "image": "03-ios-selected-host-pool.png"
         },
         {
-          "action": "Open Pool with an online Mac and no harnesses.",
+          "action": "Open Logins with an online Mac and no harnesses.",
           "expect": "The page explains that adding a harness on the Mac makes usage and quota visible here.",
           "image": "03a-ios-empty-pool.png"
         },

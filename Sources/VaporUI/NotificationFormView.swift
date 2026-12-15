@@ -33,9 +33,22 @@ private struct NotificationFormContent: View {
         VaporSmoothScrollView(controller: scroll) {
             VStack(alignment: .leading, spacing: 10) {
                 if let record = display.record {
-                    Text(record.title).font(VaporFont.bold(18)).accessibilityAddTraits(.isHeader)
-                    if let body = record.body, !body.isEmpty { Text(body) }
-                    if let detail = record.detail, !detail.isEmpty { Text(detail).foregroundStyle(VaporTheme.secondaryInk) }
+                    // spec[impl markdown.rich.shared]
+                    // `vapor ask` sends the question as its title. Keep approvals and submitted values exact.
+                    let narrative = record.request.map { request in
+                        request.answer_path == "mailbox" && ["text", "choice", "multi"].contains(request.answer?.kind ?? "")
+                            && request.actions.allSatisfy { ["reply", "choose", "choose_many", "dismiss", "open", "view"].contains($0.id) }
+                    } ?? false
+                    Group {
+                        if narrative { VaporMarkdown(record.title, size: 18).bold() }
+                        else { Text(verbatim: record.title).font(VaporFont.bold(18)) }
+                    }.accessibilityAddTraits(.isHeader)
+                    if let body = record.body, !body.isEmpty {
+                        if narrative { VaporMarkdown(body) } else { Text(verbatim: body) }
+                    }
+                    if let detail = record.detail, !detail.isEmpty {
+                        if narrative { VaporMarkdown(detail) } else { Text(verbatim: detail).foregroundStyle(VaporTheme.secondaryInk) }
+                    }
                     if let resolution = record.resolution {
                         Text(resolution.reason == "answered" ? "Answered" : resolution.reason.capitalized)
                             .font(VaporFont.bold(14)).accessibilityIdentifier("notification-form-disposition")

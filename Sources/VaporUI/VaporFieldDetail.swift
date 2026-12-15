@@ -75,8 +75,18 @@ final class FieldForumReading {
     var snapshot: ForumSnapshot?
     var failed = false
     var refresh = 0
-    var thread: String?
-    var question: String?
+    // spec[impl field.forum.discussions]
+    // The two Forum bindings present a single detail, including after a refresh.
+    private enum Detail { case thread(String), question(String) }
+    private var detail: Detail?
+    var thread: String? {
+        get { if case .thread(let id) = detail { id } else { nil } }
+        set { detail = newValue.map(Detail.thread) }
+    }
+    var question: String? {
+        get { if case .question(let id) = detail { id } else { nil } }
+        set { detail = newValue.map(Detail.question) }
+    }
     var filter = ""
     var passagesFromSession = false
     #if os(macOS)
