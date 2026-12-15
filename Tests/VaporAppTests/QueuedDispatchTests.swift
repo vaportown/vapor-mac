@@ -743,14 +743,12 @@ final class QueuedDispatchTests: XCTestCase {
             return (window, pane)
         }
 
-        let covered = [MainWindowModel.Navigation.Destination.missions, .history].flatMap { destination in
-            [MainPane.sessions, .newSession].map { pane in
-                let window = MainWindowModel(defaults: nil)
-                if pane == .sessions { window.selectPending(row.id) }
-                else { window.showNewSession(store: store) }
-                window.request(destination, store: store)
-                return (window, pane)
-            }
+        let covered = [MainPane.sessions, .newSession].map { pane in
+            let window = MainWindowModel(defaults: nil)
+            if pane == .sessions { window.selectPending(row.id) }
+            else { window.showNewSession(store: store) }
+            window.request(.newMission, store: store)
+            return (window, pane)
         }
 
         QueuedDispatchProtocol.fixture.setSucceeds(true)
@@ -783,7 +781,10 @@ final class QueuedDispatchTests: XCTestCase {
         let row = try XCTUnwrap(store.pendingDispatches.pending.first)
         let window = MainWindowModel(defaults: nil)
         window.selectPending(row.id)
+        let focus = store.promptFocusRequest
         window.showNewSession(store: store)
+        XCTAssertEqual(store.promptFocusRequest, focus + 1)
+        XCTAssertEqual(window.pendingSelection, row.id)
         let (composer, token, capture) = microphone(in: store)
         defer { store.unregisterSpeechComposer(composer, token: token) }
         store.toggleSpeech(from: composer)
@@ -794,7 +795,7 @@ final class QueuedDispatchTests: XCTestCase {
         window.syncSelection(store)
         XCTAssertTrue(store.pendingDispatches.isEmpty)
         XCTAssertNil(store.lastDispatch?.session)
-        XCTAssertEqual(window.pane, .newSession)
+        XCTAssertEqual(window.pane, .sessions)
         XCTAssertNil(window.pendingSelection)
         XCTAssertTrue(capture.isCapturing)
     }

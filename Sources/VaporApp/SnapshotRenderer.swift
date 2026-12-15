@@ -791,13 +791,16 @@ enum SnapshotRenderer {
                     s.forumFilter = "archived migration"
                 }
             }),
-            ("48-older-session-history.png", MainWindowMetrics.compactPreviewSize, {
+            ("48-archived-build.png", MainWindowMetrics.compactPreviewSize, {
                 let historic = TaskRecord(id: "archived-build", prompt: "Recover the previous build and check its packaging log.",
                     title: "Recover a previous build", provider: .codex, cwd: "/work/vapor", project: "vapor",
                     rexSession: "vapor", state: .exited, headline: "Finished", createdAtSecs: baseNow - 9000, updatedAtSecs: baseNow - 8000)
-                let page = SessionHistoryPage(tasks: [SessionHistoryRow(historic)])
-                return AnyView(VaporSessionHistoryView(hosts: [], hostID: nil, requiresHost: false, load: { _, _, _ in page }, close: {})
-                    .preferredColorScheme(.dark))
+                let s = store([historic])
+                s.marks.archive(historic)
+                return makeMainWindow(store: s) { model, _ in
+                    model.selectTab(.archived, store: s)
+                    model.filter = "build"
+                }
             }),
             chapterExample(),
             ("composer-prompt-history.png", NSSize(width: 410, height: 470), {
@@ -815,9 +818,13 @@ enum SnapshotRenderer {
                     .padding(14).frame(maxHeight: .infinity, alignment: .top)
                     .background(VaporTheme.panelBg).preferredColorScheme(.dark))
             }),
-            ("49-session-history-retry.png", MainWindowMetrics.compactPreviewSize, {
-                AnyView(VaporSessionHistoryView(hosts: [], hostID: nil, requiresHost: false, load: { _, _, _ in throw VaporClientError.transportUnavailable(.localDaemon) }, close: {})
-                    .preferredColorScheme(.dark))
+            ("49-sessions-after-archive.png", MainWindowMetrics.compactPreviewSize, {
+                let s = store(mainWindowTasks(nowSecs: baseNow))
+                return makeMainWindow(store: s) { model, _ in
+                    model.selectTab(.archived, store: s)
+                    model.selectTab(.forum, store: s)
+                    model.selectTab(.sessions, store: s)
+                }
             }),
             ("46-device-extension-approval.png", MainWindowMetrics.minimumSize, {
                 let permissions: [String: Any] = ["storage": false, "facets_read": [], "facets_write": [],
@@ -864,68 +871,21 @@ enum SnapshotRenderer {
                     }
                 }
             }),
-        ] + gridSpecs(baseNow: baseNow) + dispatchSpecs(baseNow: baseNow) + healthSpecs(baseNow: baseNow)
+        ] + gridSpecs(baseNow: baseNow) + dispatchSpecs(baseNow: baseNow) + healthSpecs()
     }
 
-    /// Render the public controls and the draft editor from synthetic output.
-    /// No disclosure starts a CLI process during a replay.
-    private static func healthSpecs(baseNow: UInt64) -> [WindowSpec] {
-        func localStore() -> PoolStore {
-            let store = makeStore(nowSecs: baseNow, tasks: sampleNeedsYouTasks(nowSecs: baseNow),
-                                  mode: .local(.defaultLocal))
-            store.daemonFeatures = DaemonFeatures(version: "fixture", features: [], host: "demo")
-            return store
-        }
-
-        func handoff(_ store: PoolStore, _ model: MainWindowModel, target: LocalHealthContext.Target) -> LocalHealthHandoff {
-            guard let task = store.state.tasks.first, let scope = store.sessionHealth(task), scope.targets.contains(target) else {
-                preconditionFailure("Invalid Health session")
-            }
-            return LocalHealthComposer(store: store, model: model).handoff(scope, target: target)
-        }
-
-        func scene(_ name: String, size: NSSize, target: LocalHealthContext.Target = .mac,
-                   details: Bool = false, draft: Bool = false, occupied: Bool = false, off: Bool = false) -> WindowSpec {
+    /// Exercise both states of the Settings control without contacting the CLI.
+    private static func healthSpecs() -> [WindowSpec] {
+        func scene(_ name: String, size: NSSize, enabled: Bool) -> WindowSpec {
             ("health-\(name).png", size, {
-                var data = LocalHealthExample.data
-                if off {
-                    let json = String(decoding: data, as: UTF8.self)
-                    data = Data(json.replacingOccurrences(of: "\"enabled\": true", with: "\"enabled\": false").utf8)
-                }
-                guard let report = try? LocalHealthReport.read(data), report.development.enabled != off else {
-                    preconditionFailure("Invalid synthetic Health report")
-                }
-                let store = localStore()
-                if occupied { store.dispatchPrompt = "Finish another change." }
-                return AnyView(VStack(alignment: .leading, spacing: 12) {
-                    Text("Health · \(target.label)").font(VaporFont.bold(14))
-                    LocalHealthContent(report: report, target: target, details: details,
-                                       draft: .constant(draft ? report.draft(for: target) : nil),
-                                       handoff: handoff(store, MainWindowModel(defaults: nil), target: target),
-                                       changeCapture: target == .mac ? { _ in } : nil, refresh: {})
-                }
-                .padding(18).frame(width: size.width, height: size.height, alignment: .topLeading)
-                .foregroundStyle(VaporTheme.ink).background(VaporTheme.panelBg).preferredColorScheme(.dark))
+                AnyView(LocalMeasurementControls(enabled: enabled, change: { _ in })
+                    .padding(14).frame(width: size.width, height: size.height, alignment: .topLeading)
+                    .background(VaporTheme.panelBg).preferredColorScheme(.dark))
             })
         }
         return [
-            scene("setup", size: NSSize(width: 386, height: 255), off: true),
-            scene("session", size: NSSize(width: 352, height: 335), target: .session("s1")),
-            scene("timings", size: NSSize(width: 630, height: 735), details: true),
-            scene("draft", size: NSSize(width: 352, height: 655), target: .session("s1"), draft: true),
-            scene("occupied", size: NSSize(width: 390, height: 712), target: .session("s1"), draft: true, occupied: true),
-            ("health-composer.png", MainWindowMetrics.defaultSize, {
-                let store = localStore()
-                let target = LocalHealthContext.Target.session("s1")
-                return makeMainWindow(store: store) { model, _ in
-                    let action = handoff(store, model, target: target)
-                    guard let report = try? LocalHealthReport.read(LocalHealthExample.data),
-                          let draft = report.draft(for: target), action.open(draft),
-                          store.dispatchPrompt == draft, store.pendingDispatches.isEmpty else {
-                        preconditionFailure("Health needs an unsent draft")
-                    }
-                }
-            })
+            scene("setup", size: NSSize(width: 310, height: 206), enabled: false),
+            scene("enabled", size: NSSize(width: 460, height: 90), enabled: true)
         ]
     }
 

@@ -1,8 +1,7 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
-import AppKit
-import SwiftUI
+import Foundation
 import XCTest
 @testable import VaporApp
 
@@ -445,62 +444,5 @@ final class ApprovalHealthTests: XCTestCase, @unchecked Sendable {
         dev["comparisons"] = comparisons
         root["development"] = dev
         return try LocalHealthReport.read(JSONSerialization.data(withJSONObject: root))
-    }
-
-    private func element(_ item: NSObject, _ id: String, depth: Int = 0) -> AnyObject? {
-        guard depth < 24 else { return nil }
-        let node = item as AnyObject
-        if node.accessibilityIdentifier?() == id { return item }
-        let value = NSSelectorFromString("accessibilityValue")
-        if item.responds(to: value),
-           let text = item.perform(value)?.takeUnretainedValue() as? String, text.contains(id) { return item }
-        let selector = NSSelectorFromString("accessibilityChildren")
-        guard item.responds(to: selector),
-              let children = item.perform(selector)?.takeUnretainedValue() as? NSArray else { return nil }
-        for case let child as NSObject in children {
-            if let found = element(child, id, depth: depth + 1) { return found }
-        }
-        return nil
-    }
-
-    // spec[verify health.review.outcomes]
-    func testApprovalDetailsStartClosedForThisMacAndTheSelectedSession() async throws {
-        _ = NSApplication.shared
-        let value = try report { approvals in
-            approvals["causes"] = ["unreadable": 3]
-            approvals["unreadable_by_reason"] = ["wrap_limit": 2, "hidden_lines": 1]
-        }
-        let detail = try XCTUnwrap(LocalHealthReport.ApprovalTiming(value.development.current, for: .mac))
-        XCTAssertEqual(detail.observations.first { $0.label == "Unreadable requests" }?.value,
-                       "Ambiguous line breaks (2) · Hidden lines (1)")
-        for target in [LocalHealthContext.Target.mac, .session("selected")] {
-            let content = LocalHealthContent(report: value, target: target, refresh: { XCTFail("Opening details triggered a read") })
-            let host = NSHostingView(rootView: content.environment(\.accessibilityEnabled, true))
-            let frame = NSRect(x: 0, y: 0, width: 340, height: 1_400)
-            let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.contentView = host
-            defer { window.close() }
-            host.frame = frame
-            host.layoutSubtreeIfNeeded()
-            let ready = ContinuousClock.now + .seconds(2)
-            while element(host, "vapor.health.approvals") == nil, ContinuousClock.now < ready {
-                try await Task.sleep(for: .milliseconds(10))
-                host.layoutSubtreeIfNeeded()
-            }
-            let toggle = try XCTUnwrap(element(host, "vapor.health.approvals"))
-            XCTAssertNil(element(host, "vapor.health.approvals.intervals"))
-            XCTAssertNil(element(host, "Hidden lines (1)"))
-            XCTAssertEqual(toggle.accessibilityPerformPress?(), true)
-            let until = ContinuousClock.now + .seconds(2)
-            while element(host, "vapor.health.approvals.intervals") == nil, ContinuousClock.now < until {
-                try await Task.sleep(for: .milliseconds(10))
-                host.layoutSubtreeIfNeeded()
-            }
-            XCTAssertNotNil(element(host, "vapor.health.approvals.intervals"))
-            XCTAssertNotNil(element(host, "Ambiguous line breaks (2)"))
-            XCTAssertNotNil(element(host, "Hidden lines (1)"))
-            XCTAssertFalse(window.isVisible)
-        }
     }
 }

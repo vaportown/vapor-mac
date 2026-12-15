@@ -22,6 +22,7 @@ struct VaporWorkspacePages<Forum: View>: View {
     private var menu = VaporPageMenu("workspace-pages")
     @State private var catalog = WorkspacePageCatalog.bundled
     @State private var selected: InstalledWorkspacePage = .forum
+    @Environment(\.scenePhase) private var scene
     @State private var refresh = 0
     @State private var missingPage = false
     @State private var result: (Request, VaporViewNode)?
@@ -29,7 +30,7 @@ struct VaporWorkspacePages<Forum: View>: View {
     @State private var discovered: Source?
     private struct Source: Equatable {
         let mode: RelayConnectionMode?
-        let hostId: String?
+        let host: Data?
         let refresh: Int
     }
     private struct HandoffRequest: Equatable {
@@ -43,8 +44,9 @@ struct VaporWorkspacePages<Forum: View>: View {
     }
 
     var body: some View {
-        let source = Source(mode: client?.mode, hostId: hostId, refresh: refresh)
-        let current = discovered == source ? catalog : .bundled
+        let source = Source(mode: client?.mode, host: hostId.map { Data($0.utf8) }, refresh: refresh)
+        // A catalog check on the same Mac must not unmount its open reader.
+        let current = client != nil && discovered?.mode == source.mode && discovered?.host == source.host ? catalog : .bundled
         let pages = current.pages
         let page = pages.contains(selected) ? selected : current.forum
         let request = Request(source: source, page: page, origin: current.origin)
@@ -72,8 +74,6 @@ struct VaporWorkspacePages<Forum: View>: View {
                         }
                     }
                     Spacer()
-                    Button("Refresh") { refresh &+= 1 }
-                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 }
                 .padding(.horizontal, 12).padding(.vertical, 6)
                 VaporHairline(subtle: true)
@@ -101,6 +101,7 @@ struct VaporWorkspacePages<Forum: View>: View {
         .onDisappear { menu.dismiss() }
         .onChange(of: pages) { _, _ in menu.dismiss() }
         .coordinateSpace(name: "vaporPanel")
+        .onChange(of: scene) { _, phase in if phase == .active { refresh &+= 1 } }
         .onReceive(NotificationCenter.default.publisher(for: .vaporDeviceExtensionsChanged)) { _ in refresh &+= 1 }
         .task(id: source) {
             guard let client else {
@@ -124,7 +125,7 @@ struct VaporWorkspacePages<Forum: View>: View {
             defer { self.handoff = nil }
             guard handoff.mode == client.mode else { return }
             if let pinnedHost = handoff.link.hostID {
-                guard pinnedHost == hostId, !client.mode.isLocalLoopback || current.origin == .loopback else {
+                guard SessionIdentity.same(pinnedHost, hostId), !client.mode.isLocalLoopback || current.origin == .loopback else {
                     missingPage = true
                     return
                 }
@@ -132,8 +133,8 @@ struct VaporWorkspacePages<Forum: View>: View {
             if let page = handoff.link.resolve(in: current) { selected = page; missingPage = false }
             else { selected = .forum; missingPage = true }
         }
-        .task(id: request) {
-            guard page != current.forum, let client else { return }
+        .task(id: discovered == source ? request : nil) {
+            guard discovered == source, page != current.forum, let client else { return }
             do {
                 let hostId = hostId
                 let node = try await current.render(page, host: { descriptor in

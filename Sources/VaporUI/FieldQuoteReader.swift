@@ -350,7 +350,7 @@ struct FieldQuotePicker: View {
                 editing = true
             } catch {
                 guard !Task.isCancelled else { return }
-                feedback = "This passage is unavailable. Refresh the Forum to check the current post."
+                feedback = "This passage is unavailable. Select a passage in the current post."
             }
             preparing = nil
         }
@@ -614,7 +614,7 @@ struct FieldSavedPassages: View {
             } else if failed {
                 Button("Search unavailable · Retry") { refresh += 1 }.vaporPageMargin(.compact)
             } else { ProgressView().controlSize(.small) }
-            if removalError { Text("Couldn’t confirm removal. Refresh and try again.").vaporPageMargin(.compact) }
+            if removalError { Text("Couldn’t confirm removal. Check the saved passages before trying again.").vaporPageMargin(.compact) }
         }
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
         .foregroundStyle(VaporTheme.ink)

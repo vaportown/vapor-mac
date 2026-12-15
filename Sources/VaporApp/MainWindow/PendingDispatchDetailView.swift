@@ -29,10 +29,6 @@ struct PendingDispatchDetailView: View {
         VaporSmoothScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 statusBlock
-                if let context = LocalHealthContext.dispatch(pending, mode: store.connectionMode, state: store.state,
-                                                             daemonHost: store.daemonFeatures?.host) {
-                    LocalHealthSection(context: context, visible: store.allowConnections && store.isMainWindowOpen, unconfirmed: true)
-                }
                 promptBlock
                 factsBlock
             }

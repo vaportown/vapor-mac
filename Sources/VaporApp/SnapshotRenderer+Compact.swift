@@ -1,8 +1,26 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
-#if DEBUG
 import AppKit
+
+extension SnapshotRenderer {
+    /// Text links and scroller parts can be present alongside NSAccessibilityElement.
+    /// Ask AppKit for the Objective-C collection before inspecting individual children.
+    static func accessibilityChildren(of node: AnyObject) -> [NSObject] {
+        guard let item = node as? NSObject else { return [] }
+        var result = [NSObject]()
+        var seen = Set<ObjectIdentifier>()
+        for key in [#selector(NSView.accessibilityChildrenInNavigationOrder), #selector(NSView.accessibilityChildren)] {
+            guard item.responds(to: key), let children = item.perform(key)?.takeUnretainedValue() as? NSArray else { continue }
+            for case let child as NSObject in children where seen.insert(ObjectIdentifier(child)).inserted {
+                result.append(child)
+            }
+        }
+        return result
+    }
+}
+
+#if DEBUG
 import os
 import SwiftUI
 import VaporMacCore
@@ -158,10 +176,8 @@ extension SnapshotRenderer {
                    id?.hasPrefix("vapor.prompt.") != true || (frame.width >= 28 && frame.height >= 28),
                    window.frame.insetBy(dx: -1, dy: -1).contains(frame),
                    !inScroll || insideScroll(frame, in: host) { return node }
-                // AppKit may include scroller parts that cannot bridge to a Swift array.
-                for key in [#selector(NSView.accessibilityChildrenInNavigationOrder), #selector(NSView.accessibilityChildren)] {
-                    guard item.responds(to: key), let children = item.perform(key)?.takeUnretainedValue() as? NSArray else { continue }
-                    for case let child as NSObject in children { if let hit = find(child) { return hit } }
+                for child in accessibilityChildren(of: item) {
+                    if let hit = find(child) { return hit }
                 }
                 return nil
             }

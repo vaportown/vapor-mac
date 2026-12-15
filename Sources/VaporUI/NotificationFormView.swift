@@ -29,7 +29,12 @@ private struct NotificationFormContent: View {
     @State private var answerTask: Task<Void, Never>?
     @State private var scroll = VaporScrollController()
 
-    var body: some View {
+    private var interrupted: Bool { display.phase == .unavailable && display.record != nil }
+    private var retry: some View {
+        Button("Retry") { refresh = UUID() }.accessibilityIdentifier("notification-form-refresh")
+    }
+
+    private var content: some View {
         VaporSmoothScrollView(controller: scroll) {
             VStack(alignment: .leading, spacing: 10) {
                 if let record = display.record {
@@ -53,47 +58,64 @@ private struct NotificationFormContent: View {
                         Text(resolution.reason == "answered" ? "Answered" : resolution.reason.capitalized)
                             .font(VaporFont.bold(14)).accessibilityIdentifier("notification-form-disposition")
                         if let answer = resolution.text ?? resolution.value?.display ?? resolution.action { Text(answer) }
-                    } else if display.phase == .current {
-                        NotificationAnswerControls(access: access, record: record) { input in
+                    } else if display.phase == .current || display.phase == .unavailable || display.phase == .reading {
+                        let current = display.phase == .current && scene != .background
+                        NotificationAnswerControls(access: access, record: record, current: current) { input in
                             answerTask = Task { await display.submit(input, id: id, access: access) }
-                        }.id(record.updated)
+                        }
+                        .id(Data(record.updated.utf8))
                     }
                 }
                 switch display.phase {
                 case .reading: Text("Checking the host…")
                 case .submitting: Text("Submitting answer…")
                 case .unavailable:
-                    Text("Request unavailable.")
-                    // The Mac session reader can open questions only. The menu has the full list.
-                    if access.surface == "mac", access.list == nil {
-                        Text("Check Requests in the Vapor menu.")
+                    if !interrupted {
+                        Text("Request unavailable.")
+                        if access.surface == "mac", access.list == nil { Text("Check Requests in the Vapor menu.") }
+                        retry
                     }
-                case .unconfirmed: Text("Answer unconfirmed. Check the host for its recorded answer.")
+                case .unconfirmed:
+                    Text("Answer unconfirmed. Check the host for its recorded answer.")
+                    retry
                 case .retryAvailable:
                     Text("The host still has this question open.")
                     Button("Retry the same answer") { answerTask = Task { await display.retry(id, access: access) } }
                         .accessibilityIdentifier("notification-form-retry")
                 case .current: EmptyView()
                 }
-                if display.phase == .unconfirmed || display.phase == .unavailable || display.phase == .retryAvailable {
-                    Button("Check current request") { refresh = UUID() }.accessibilityIdentifier("notification-form-refresh")
-                }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if interrupted {
+                HStack {
+                    Text("Couldn’t update request.").font(VaporFont.regular(12)).foregroundStyle(VaporTheme.warn)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    retry
+                }.padding(.horizontal, 12).padding(.top, 8)
+            }
+            content
         }
         .background(VaporTheme.panelBg).foregroundStyle(VaporTheme.ink)
         .font(VaporFont.regular(14))
         .buttonStyle(VaporActionButtonStyle())
         .task(id: refresh) {
             guard scene != .background else { return }
-            await display.read(id, access: access)
+            await display.read(id, access: access, refreshing: access.surface == "mac")
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(5)) } catch { return }
                 await display.read(id, access: access, refreshing: true)
             }
         }
         .onChange(of: scene) { _, phase in
-            if phase == .background { answerTask?.cancel(); display.stop(); refresh = UUID() }
-            if phase == .active { refresh = UUID() }
+            if phase == .background { answerTask?.cancel(); display.suspend(access); refresh = UUID() }
+            if phase == .active {
+                if access.surface == "mac", display.phase == .current { display.suspend(access) }
+                refresh = UUID()
+            }
         }
         .onDisappear { answerTask?.cancel(); display.stop() }
     }
@@ -103,6 +125,7 @@ private struct NotificationFormContent: View {
 private struct NotificationAnswerControls: View {
     let access: NotificationFormAccess
     let record: NotificationFormRecord
+    let current: Bool
     let submit: (NotificationFormSubmission) -> Void
     @State private var selected = Set<Data>()
     @State private var reply = ""
@@ -127,9 +150,14 @@ private struct NotificationAnswerControls: View {
                 VaporActionRow {
                     Button("Cancel") { self.review = nil }
                         .accessibilityIdentifier("notification-form-cancel")
-                    Button("Send answer") { self.review = nil; submit(review) }
-                        .buttonStyle(VaporActionButtonStyle(variant: .inverted))
-                        .accessibilityIdentifier("notification-form-confirm")
+                    Button("Send answer") {
+                        guard current else { return }
+                        self.review = nil
+                        submit(review)
+                    }
+                    .disabled(!current || !actions.contains { $0.id == review.action })
+                    .buttonStyle(VaporActionButtonStyle(variant: .inverted))
+                    .accessibilityIdentifier("notification-form-confirm")
                 }
                 VaporDisclosure("Request details", detail: access.host, expanded: $details) {
                     Text(verbatim: record.id + "\n" + record.updated)
@@ -154,7 +182,7 @@ private struct NotificationAnswerControls: View {
                 VaporActionRow {
                     ForEach(actions, id: \.id) { action in
                         Button(action.label) { review = input(action.id, options: options) }
-                            .disabled(!canSubmit(action.id)).accessibilityIdentifier("notification-form-" + action.id)
+                            .disabled(!current || !canSubmit(action.id)).accessibilityIdentifier("notification-form-" + action.id)
                     }
                 }
                 if actions.isEmpty { Text("This request has no answer available here.") }

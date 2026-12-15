@@ -123,13 +123,11 @@ private struct ScopedSessionsContent: View {
             HStack {
                 Text(presentation.layout?.title ?? "Sessions").font(VaporFont.bold(22)).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("Refresh") {
-                    display.stop()
-                    request = UUID()
+                if presentation.layout != nil, display.state == .offline || display.state == .unavailable {
+                    Button("Retry") { request = UUID() }
+                        .buttonStyle(VaporActionButtonStyle(compact: true))
+                        .accessibilityIdentifier("scoped-sessions-retry")
                 }
-                .buttonStyle(VaporActionButtonStyle(compact: true))
-                .disabled(presentation.layout == nil)
-                .accessibilityIdentifier("scoped-sessions-refresh")
             }.vaporPageMargin()
             if let layout = presentation.layout {
                 switch display.state {

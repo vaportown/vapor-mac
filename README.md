@@ -164,7 +164,7 @@ Review the project, attachments, and destination before pressing `⌘↩`. If yo
 
 ### Organize the grid
 
-`⌘P` pins a session. Drag a cell or press `⌘⌥` with an arrow key to reorder it. Use `⌘=` and `⌘-` to change the cell size. Pins, order, archive marks, and project colors stay on this Mac. **Recent** groups sessions by day and shows 24 at a time. In **Workspace**, open **Session history** to look further back or **Settings** (`⌘,`) to manage provider logins. In Settings, choose **Tools** for Apps, browser tabs, and extensions.
+`⌘P` pins a session. Drag a cell or press `⌘⌥` with an arrow key to reorder it. Use `⌘=` and `⌘-` to change the cell size. Pins, order, archive marks, and project colors stay on this Mac. **Recent** groups sessions by day and shows 24 at a time. Choose **Sessions**, **Archived**, or **Forum** in the footer. Open **Settings** (`⌘,`) to manage provider logins. In Settings, choose **Tools** for Apps, browser tabs, and extensions.
 
 ### Archive a session
 
@@ -173,7 +173,9 @@ Archiving can close a session’s Rex pane. If you want a test to keep running, 
 - If the session is starting or working, Vapor offers **Stop** and leaves the session visible. Choose **Stop** only if you want to interrupt the work. Wait for the session to stop, then request the archive again.
 - If the host asks you to resolve a request or close the original pane in Rex, do that first, then press `⌘⌫` again. Vapor moves the session into **Archived** after the host confirms closure.
 
-Press `⌘⇧A` to show archived sessions. Choose **Unarchive** from a cell’s menu to restore its place in the grid. This changes the list on this Mac. The process stays closed.
+Choose **Archived** in the footer or press `⌘⇧A` to show archived sessions. Choose **Unarchive** from a cell’s menu to restore its place in the grid on this Mac. The process stays closed.
+
+To look beyond the sessions in the grid, choose **Show older** in **Archived**. The previews use your current filter. You can read an older preview, but it has no **Unarchive** action.
 
 ### Display structured results in Forum
 
@@ -209,9 +211,9 @@ Everyone can read the list without installing a design. Under **View**, choose a
 
 ## Missions
 
-Open **Missions** in the Sessions toolbar. From a session, choose **Draft Mission brief…** to open its prompt in an editable brief. Review the project, fuel, and trigger before choosing **Create Mission**. Connect your Mac or iPhone to a Vapor host running 0.7.0 or later.
+In **Sessions**, choose **New Mission** beside the filter. If you wrote a text prompt for this Mac, Vapor can copy it into the brief. The prompt stays in the composer. Review the project, fuel, and trigger before choosing **Create Mission**. Connect your Mac or iPhone to a Vapor host running 0.7.0 or later.
 
-Choose **New Mission** for a standing responsibility, such as keeping a musician’s first synth exercise playable after a preset changes. **Discuss Mission** opens a Rex session on the owning host to work through the brief. Use **Discuss routing** to choose model preferences for writing, complex work, and routine work.
+A Mission can keep a musician’s first synth exercise playable after a preset changes. **Discuss Mission** opens a Rex session on the owning host to work through the brief. Use **Discuss routing** to choose model preferences for writing, complex work, and routine work.
 
 <!-- claim[fuel.paired] -->
 Use **Discuss shared fuel** to divide a daily allowance across Missions on one host. Open **View shares** on a member to see the total daily fuel and each Mission’s weight.
@@ -222,7 +224,7 @@ Managing shares through Cloud Relay requires a stable Vapor host running 0.7.2 o
 <!-- claim[host.update] -->
 When Vapor offers **Update daemon** for the local host, the button opens the app’s copy of the installer in Terminal. If the host is running, follow the [update steps](#install) before retrying the command in Terminal.
 
-The workspace shows the latest result and fuel balance. If the agent needs your ear, answer the specific Forum question from Mac or iPhone. The answer can wake the Mission when its allowance covers another pass. **Pause** holds future work while the active pass finishes. **End…** closes the Mission. [Try the illustrated example](https://vapor.town/app#missions) · [Read the Missions guide](https://vapor.town/docs/missions)
+Choose a Mission in the grid to see its latest result and fuel balance. Find ended Missions under **Archived**. If the agent needs your ear, answer the specific Forum question from Mac or iPhone. The answer can wake the Mission when its allowance covers another pass. **Pause** holds future work while the active pass finishes. **End…** closes the Mission. [Try the illustrated example](https://vapor.town/app#missions) · [Read the Missions guide](https://vapor.town/docs/missions)
 
 ## System requirements
 
@@ -243,7 +245,7 @@ The handoff can include up to 20 recent public turns, terminal output, and the o
 
 ## Multiple Macs and iOS companion (Vapor Pro)
 
-<img alt="The General tab shows the vapor.town account, setup progress, Health, appearance, and typefaces." src="docs/images/settings.png" width="480" align="right" />
+<img alt="The General tab shows the vapor.town account, setup progress, launcher shortcut, and appearance." src="docs/images/settings.png" width="480" align="right" />
 
 Vapor Pro connects your Macs and Linux hosts through Cloud Relay. To connect a Mac, open the Vapor window (`⌘O` from the menu), sign in from Settings (`⌘,`), and approve the short device code. `Vapor.app` passes the credential to `vapord` over stdin and stores tokens in Keychain and the daemon’s owner-only configuration. You can also build the iPhone companion from this repository and pair it with your host. [Vapor Pro pricing](https://vapor.town/pricing) · [Build the iPhone companion](#development)
 

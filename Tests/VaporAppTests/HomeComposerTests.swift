@@ -137,7 +137,10 @@ final class HomeComposerTests: XCTestCase {
         for width: CGFloat in [MainWindowMetrics.minimumSize.width, size.width] {
             window.setContentSize(NSSize(width: width, height: size.height))
             settle()
-            XCTAssertNotNil(element(hosting, "vapor.main.workspace"), "width \(width)")
+            for id in ["vapor.main.sessions", "vapor.grid.archive", "vapor.main.forum",
+                       "vapor.main.settings", "vapor.main.newMission"] {
+                XCTAssertNotNil(element(hosting, id), "\(id) at width \(width)")
+            }
             model.request(.filter, store: store)
             settle()
             let field = try XCTUnwrap(search(in: hosting), "width \(width)")
@@ -155,6 +158,40 @@ final class HomeComposerTests: XCTestCase {
             XCTAssertEqual(store.dispatchPrompt, "Review the invitation")
             try capture("writing-filter-\(Int(width))")
         }
+    }
+
+    // spec[verify compose.editor.round-trip]
+    func testNewSessionKeepsTheVisibleRecordAndItsUnsentFieldEdit() throws {
+        let now: UInt64 = 1_765_000_000
+        let store = SnapshotRenderer.makeStore(nowSecs: now,
+                                               tasks: SnapshotRenderer.gridTasks(count: 4, nowSecs: now))
+        store.dispatchPrompt = "Continue the review"
+        let model = MainWindowModel(defaults: nil)
+        let task = try XCTUnwrap(model.drawn(store).first)
+        model.select(task.hostIdentity, store: store)
+        model.fieldDrafts = [UUID()]
+        let drafts = model.fieldDrafts
+        let focus = store.promptFocusRequest
+        model.request(.pane(.newSession), store: store)
+        XCTAssertNil(model.pendingNavigation)
+        XCTAssertEqual(store.promptFocusRequest, focus + 1)
+        XCTAssertEqual(model.pane, .sessions)
+        XCTAssertEqual(model.panelSelection, task.hostIdentity)
+        model.request(.write(.expanded), store: store)
+        model.request(.write(.reading(returnToExpanded: true)), store: store)
+        XCTAssertTrue(model.handleEscape(store: store))
+        XCTAssertEqual(model.promptLayout, .expanded)
+        XCTAssertTrue(model.handleEscape(store: store))
+        XCTAssertEqual(model.promptLayout, .grid)
+        XCTAssertNil(model.pendingNavigation)
+        XCTAssertEqual(model.fieldDrafts, drafts)
+        XCTAssertEqual(model.panelSelection, task.hostIdentity)
+        XCTAssertEqual(store.dispatchPrompt, "Continue the review")
+        model.compactLayout = true
+        model.compactShowsDetail = true
+        model.request(.pane(.newSession), store: store)
+        XCTAssertNotNil(model.pendingNavigation)
+        XCTAssertEqual(model.fieldDrafts, drafts)
     }
 
     func testWritingFromAnotherPaneWaitsForFieldConfirmationAndRestoresThePreviousSize() throws {

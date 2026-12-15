@@ -107,7 +107,28 @@ final class PoolStore {
         let selected: String?
         let subscription: Bool
         let current: Bool
-        let projects: [String]
+        let projects: Set<Data>
+        private let claims: Set<MissionClaim>
+
+        // spec[impl mission.grid.section]
+        // A change of owner can move a live session onto or off a Mission
+        // without changing its position in the underlying session list.
+        private struct MissionClaim: Hashable {
+            let session: String
+            let terminal: Bool
+            let mission: Data?
+            let run: Data?
+
+            init?(_ task: TaskRecord) {
+                guard task.state.isActive else { return nil }
+                let claim = task.facets["vapor.mission"]
+                guard task.isTerminalSession || claim != nil else { return nil }
+                session = task.hostIdentity
+                terminal = task.isTerminalSession
+                mission = claim?["mission_id"]?.stringValue.map { Data($0.utf8) }
+                run = claim?["run_id"]?.stringValue.map { Data($0.utf8) }
+            }
+        }
 
         init(_ state: PoolState) {
             accounts = state.accounts
@@ -117,7 +138,8 @@ final class PoolStore {
             selected = state.selectedHostId
             subscription = state.subscriptionRequired
             current = state.hasCurrentHosts
-            projects = state.tasks.map(\.project)
+            projects = Set(state.tasks.map { Data($0.project.utf8) })
+            claims = Set(state.tasks.compactMap(MissionClaim.init))
         }
 
         func matches(_ state: PoolState) -> Bool {
@@ -129,7 +151,8 @@ final class PoolStore {
             return same(accounts, state.accounts) && same(leases, state.leases) && same(hosts, state.hosts)
                 && connection == state.connection && subscription == state.subscriptionRequired
                 && current == state.hasCurrentHosts && SessionIdentity.same(selected, state.selectedHostId)
-                && projects.elementsEqual(state.tasks) { SessionIdentity.same($0, $1.project) }
+                && projects == Set(state.tasks.map { Data($0.project.utf8) })
+                && claims == Set(state.tasks.compactMap(MissionClaim.init))
         }
     }
 
@@ -140,8 +163,14 @@ final class PoolStore {
     }
 
     private func updateGridInputs(previous: MainWindowModel.GridArrangement?) {
-        if let inputs = gridInputs, let previous, previous === sessionArrangement,
-           previous.layout.sessions.count == state.tasks.count, inputs.matches(state) { return }
+        // spec[impl session.grid.scale]
+        // A retained arrangement already verified the order of Pinned,
+        // Sessions, and Recent. Only their changed cells need a redraw.
+        if let inputs = gridInputs, let previous, previous === sessionArrangement {
+            let layout = previous.layout
+            if layout.pinned.count + layout.sessions.count + layout.recent.count == state.tasks.count,
+               inputs.matches(state) { return }
+        }
         withMutation(keyPath: \.gridPresentation) { gridInputs = nil }
     }
 
@@ -651,7 +680,7 @@ final class PoolStore {
                 refreshTasksAndProjects()
                 maybeAutoSyncUsage(maxAgeSecs: 45)
             }
-            refreshBrowserStatus()
+            recheckVisibleBrowser()
             if featureRead != .reading { refreshDaemonFeatures() }
         } else if !isPopoverOpen && !isMainWindowOpen {
             stopTickTimer()
@@ -733,7 +762,10 @@ final class PoolStore {
     private var wakeObserver: NSObjectProtocol?
     private var tickTask: Task<Void, Never>?
     private(set) var refreshTasksTask: Task<Void, Never>?
-    private var refreshBrowserTask: Task<Void, Never>?
+    @ObservationIgnored private var refreshBrowserTask: Task<Void, Never>?
+    @ObservationIgnored private var browserReadInProgress = false
+    @ObservationIgnored private var browserCheckAt: ContinuousClock.Instant?
+    @ObservationIgnored private var browserSettingsOpen = false
     private var cloudAuthPollTask: Task<Void, Never>?
     private var cloudHostLinkTask: Task<Void, Error>?
     private var cloudHostLinkOperation: UUID?
@@ -3569,9 +3601,31 @@ final class PoolStore {
         }
     }
 
-    func refreshBrowserStatus() {
+    func showBrowserSettings(_ visible: Bool) {
+        browserSettingsOpen = visible
+        recheckVisibleBrowser()
+    }
+
+    private func recheckVisibleBrowser() {
+        // The popover has no BrowserSection until its first tab appears.
+        // Use the shared foreground clock even when no rows are mounted.
+        let visible = isPopoverOpen || (browserSettingsOpen && isMainWindowOpen && NSApp?.isActive == true)
+        recheckBrowser(visible: allowConnections && visible, now: .now)
+    }
+
+    @discardableResult
+    func recheckBrowser(visible: Bool, now: ContinuousClock.Instant) -> Task<Void, Never>? {
+        guard visible, !isBusy, !isOpeningBrowser, refreshBrowserTask == nil,
+              !browserReadInProgress, browserCheckAt.map({ now >= $0 }) ?? true else { return nil }
+        browserCheckAt = now + .seconds(15)
+        refreshBrowserStatus()
+        return refreshBrowserTask
+    }
+
+    private func refreshBrowserStatus() {
         refreshBrowserTask?.cancel()
         refreshBrowserTask = Task { [weak self] in
+            guard !Task.isCancelled else { return }
             await self?.performBrowserStatusRefresh(cancelExistingTask: false)
         }
     }
@@ -3583,6 +3637,13 @@ final class PoolStore {
         }
         browserRefreshGeneration &+= 1
         let generation = browserRefreshGeneration
+        browserReadInProgress = true
+        defer {
+            if browserRefreshGeneration == generation {
+                browserReadInProgress = false
+                if !cancelExistingTask { refreshBrowserTask = nil }
+            }
+        }
 
         let baseURL = browserBaseURL
         let decoder = JSONDecoder()
@@ -3916,6 +3977,7 @@ final class PoolStore {
                     self.summaries.recheckIfDue { [weak self] in
                         NSApp?.isActive == true && self?.canReadLocalChapters == true
                     }
+                    self.recheckVisibleBrowser()
                     self.maybeAutoSyncUsage(maxAgeSecs: 90, minAttemptGapSecs: 60)
                 }
             }
@@ -4037,7 +4099,8 @@ final class PoolStore {
     private(set) var lastForumReply: ForumReplyReceipt?
     private var forumVisit: UInt64 = 0
     @ObservationIgnored private var forumRead: (id: UUID, origin: ForumConnection)?
-    private var forumReadFailure: (origin: ForumConnection, reason: String)?
+    private var forumReadFailure: (origin: ForumConnection, reason: String, denied: Bool)?
+    private(set) var forumUpdateFailed = false
     @ObservationIgnored private var forumWrite: ForumConnection?
     private(set) var forumActionVisit: UInt64 = 0
     var forumSessionConfirmation: ForumSessionConfirmation?
@@ -4117,6 +4180,7 @@ final class PoolStore {
         forumReadFailure = nil
         forumSessionConfirmation = nil
         forumConnection = nil
+        forumUpdateFailed = false
         lastForumReply = nil
         forumSnapshot = ForumSnapshot()
     }
@@ -4132,22 +4196,43 @@ final class PoolStore {
             return handleReadDenial(denial)
         }
         retireForum()
-        forumReadFailure = (currentForumConnection, denial.localizedDescription)
+        forumReadFailure = (currentForumConnection, denial.localizedDescription, true)
         return true
     }
 
-    func openForum() async {
-        guard allowConnections, canRefreshForum, !Task.isCancelled else { return }
+    var automaticForumReadID: UInt64? {
+        guard allowConnections, !state.subscriptionRequired, forumReadFailure?.denied != true else { return nil }
+        return forumRefreshID
+    }
+
+    // Keep automatic reads serial. A write owns its follow-up read.
+    // A refusal waits for the person to choose Retry.
+    // spec[impl ui.empty.next-action]
+    func watchForum(_ destination: ForumConnection, visible: @MainActor () -> Bool,
+                    wait: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) async {
+        guard let visit = automaticForumReadID else { return }
+        while !Task.isCancelled, visible(), automaticForumReadID == visit, currentForumConnection == destination {
+            if forumRead == nil && forumWrite == nil { await openForum(automatic: true) }
+            guard visible(), automaticForumReadID == visit, currentForumConnection == destination else { return }
+            do { try await wait(forumUpdateFailed || forumReadFailure != nil ? .seconds(15) : .seconds(5)) }
+            catch { return }
+        }
+    }
+
+    func openForum(automatic: Bool = false) async {
+        guard allowConnections, canRefreshForum, !state.subscriptionRequired, !Task.isCancelled else { return }
         let origin = currentForumConnection
         guard let host = origin.hostId else { return }
         let id = UUID()
-        forumReadFailure = nil
+        if !automatic { forumReadFailure = nil }
         forumRead = (id, origin)
         defer { if forumRead?.id == id { forumRead = nil } }
         do {
             let snapshot = try await client.fetchForumSnapshot(hostId: host)
             guard !Task.isCancelled, forumRead?.id == id, currentForumConnection == origin else { return }
             interruptedForum = nil
+            forumReadFailure = nil
+            forumUpdateFailed = false
             forumConnection = origin
             forumSnapshot = snapshot
         } catch {
@@ -4155,9 +4240,10 @@ final class PoolStore {
             if handleForumDenial(error) { return }
             if forumConnection == origin {
                 // Keep the open thread and any unsent text available after a failed refresh.
-                showNotice(VaporNotice(tone: .warning, message: "Forum could not refresh. " + error.localizedDescription))
+                forumUpdateFailed = true
+                forumSessionConfirmation = nil
             } else {
-                forumReadFailure = (origin, error.localizedDescription)
+                forumReadFailure = (origin, error.localizedDescription, false)
             }
         }
     }
@@ -4187,7 +4273,7 @@ final class PoolStore {
     private enum ForumReceipt { case answer, reply(ForumReplyReceipt) }
 
     private func writeForum(_ failure: String, send: (VaporClient, String) async throws -> ForumReceipt) async -> Bool {
-        guard allowConnections, canRefreshForum, !Task.isCancelled, forumWrite == nil,
+        guard allowConnections, canRefreshForum, !forumUpdateFailed, !Task.isCancelled, forumWrite == nil,
               let origin = forumConnection, origin == currentForumConnection, let host = origin.hostId else { return false }
         let visit = forumActionVisit
         forumWrite = origin

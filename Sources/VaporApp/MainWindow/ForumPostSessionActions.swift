@@ -16,8 +16,16 @@ struct ForumPostSessionActions: View {
         return confirmation
     }
 
+    private var unavailable: Bool {
+        store.startingForumSession || store.forumUpdateFailed || store.forumConnection != store.currentForumConnection
+    }
+
     var startMenuItem: VaporMenuItem {
-        VaporMenuItem(id: "start", title: "Start a session from this post", accessibilityId: "vapor.forum.start") {
+        // A menu can stay open while the person changes Macs.
+        let origin = store.forumConnection
+        let visit = store.forumActionVisit
+        return VaporMenuItem(id: "start", title: "Start a session from this post", accessibilityId: "vapor.forum.start") {
+            guard !unavailable, origin == store.currentForumConnection, visit == store.forumActionVisit else { return }
             store.requestForumSession(from: post)
         }
     }
@@ -36,7 +44,7 @@ struct ForumPostSessionActions: View {
                     Button("Start session") {
                         Task { await store.confirmForumSession(confirmation) }
                     }
-                    .disabled(store.startingForumSession)
+                    .disabled(unavailable)
                     .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
                     .accessibilityIdentifier("vapor.forum.start.confirm")
                 }
@@ -53,7 +61,7 @@ struct ForumPostSessionActions: View {
                         .frame(width: 28, height: 24)
                 }
                 .accessibilityLabel("Post actions")
-                .disabled(store.startingForumSession)
+                .disabled(unavailable)
             }
         }
     }

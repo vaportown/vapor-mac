@@ -112,7 +112,7 @@ final class SessionForumQuestionTests: XCTestCase {
             XCTAssertEqual(editor.visibleRect.size, frame.size)
             XCTAssertEqual(send.isAccessibilityEnabled?(), false)
             _ = try SnapshotRenderer.element(in: editor, text: "Desk")
-            let management: Set<String> = ["Refresh", "Show Field", "Pause", "Edit brief", "Brief"]
+            let management: Set<String> = ["Expand Field", "Pause", "Edit brief", "Brief"]
             let visible = labels(in: editor)
             XCTAssertTrue(visible.contains("Send answer"))
             XCTAssertEqual(visible.intersection(management), [])
@@ -129,6 +129,35 @@ final class SessionForumQuestionTests: XCTestCase {
             detail.frame = frame
             _ = try SnapshotRenderer.element(in: detail, text: "Send answer", inScroll: true)
             XCTAssertEqual(labels(in: detail).intersection(management), management)
+        }
+    }
+
+    // spec[verify field.panel.bottom-when-narrow] spec[verify field.panel.beside-session]
+    func testFieldDisclosureStaysInTheFooterWhenTheHostIsUnavailable() throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        let subject = FieldSubject(kind: .session, id: "item", host: "studio", project: "demo")
+        for width: CGFloat in [306, 810] {
+            let frame = CGRect(x: 0, y: 0, width: width, height: 540)
+            let root = VaporFieldDetail(subject: subject, client: nil, projects: []) {
+                Text("Selected session")
+            }.environment(\.vaporFieldWindowWidth, width >= 680 ? 1280 : 900)
+                .environment(\.accessibilityEnabled, true)
+            let host = NSHostingView(rootView: root)
+            host.sizingOptions = []
+            let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.contentView = host
+            host.frame = frame
+            defer { window.contentView = nil }
+            for action in ["Expand Field", "Collapse Field"] {
+                let button = try SnapshotRenderer.element(in: host, text: action, enabled: true)
+                let hit = try XCTUnwrap(button.accessibilityFrame?())
+                XCTAssertGreaterThanOrEqual(hit.height, 30)
+                XCTAssertLessThan(abs(hit.minY - window.frame.minY), 4)
+                XCTAssertTrue(labels(in: host).isDisjoint(with: ["Saved Fuel points", "Show Field", "Hide Field", "Refresh"]))
+                XCTAssertEqual(button.accessibilityPerformPress?(), true)
+            }
+            _ = try SnapshotRenderer.element(in: host, text: "Expand Field", enabled: true)
         }
     }
 

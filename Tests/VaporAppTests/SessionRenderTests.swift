@@ -228,7 +228,9 @@ final class SessionRenderTests: XCTestCase {
     func testMixedGridAlignsBothSectionsAndRevealsTheSelectedSession() async throws {
         _ = NSApplication.shared
         let now: UInt64 = 1_799_222_400
-        let tasks = SnapshotRenderer.gridTasks(count: 30, nowSecs: now).filter { $0.state != .exited }
+        // Seven managers appear in the Mission cards. Exercise recycling
+        // with more than a full page of independent sessions below them.
+        let tasks = SnapshotRenderer.gridTasks(count: 40, nowSecs: now).filter { $0.state != .exited }
         let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
         store.state.hosts = [HostSummary(hostId: "desk", name: "Desk", online: true, lastSeenSecs: now,
                                          projectCount: 1, activeTasks: tasks.count)]
@@ -240,7 +242,9 @@ final class SessionRenderTests: XCTestCase {
         guard missions.count == 7, sessions.count > SessionGrid.recentPage else {
             return XCTFail("Expected two sections with a partial Mission row and recycled sessions.")
         }
-        XCTAssertEqual(missions.compactMap(\.activeRunId).count, missions.count)
+        let managing = Set(missions.compactMap(\.activeRunId))
+        XCTAssertEqual(managing.count, missions.count)
+        XCTAssertTrue(managing.isDisjoint(with: sessions.map(\.id)))
         let last = try XCTUnwrap(sessions.last)
         let grid = SessionGridView(store: store, model: model, overlayCoordinator: VaporOverlayCoordinator())
             .environment(\.accessibilityEnabled, true)

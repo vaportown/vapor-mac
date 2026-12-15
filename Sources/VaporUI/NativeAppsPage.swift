@@ -11,6 +11,7 @@ public struct NativeAppsPage: View {
     @State private var showsSpaces = false
     private let close: (() -> Void)?
     @State private var scroll = 0
+    @Environment(\.scenePhase) private var scenePhase
     @State private var visible = 60
     @FocusState var focus: Input?
     enum Input { case name, title }
@@ -79,6 +80,11 @@ public struct NativeAppsPage: View {
         .font(VaporFont.regular(14))
         .privacySensitive()
         .task { await model.load() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, model.page == .library, !model.busy {
+                Task { await model.load() }
+            }
+        }
         .modifier(NativeAppFiles(model: model))
         .onChange(of: model.page) { _, page in
             visible = 60
@@ -136,12 +142,6 @@ public struct NativeAppsPage: View {
             Spacer(minLength: 4)
             if model.busy {
                 Text("Working…").font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
-            } else if model.page == .library {
-                Button { Task { await model.reload() } } label: {
-                    VaporGlyphIcon(glyph: .refresh, size: 14)
-                        .frame(width: hitSize, height: hitSize).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).accessibilityLabel("Reload apps")
             } else if model.page == .app {
                 Button("Share") { Task { await model.previewShare() } }
                     .buttonStyle(VaporActionButtonStyle())

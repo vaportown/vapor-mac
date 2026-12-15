@@ -87,13 +87,9 @@ struct SpacesView: View {
                 Spacer(minLength: 0)
                 if model.busy {
                     caption("Working…")
-                } else if model.canRefresh {
-                    Button { Task { await model.refresh() } } label: {
-                        VaporGlyphIcon(glyph: .refresh, size: 14)
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain).accessibilityLabel("Refresh Spaces")
-                    .help("Refresh Spaces")
+                } else if model.canRefresh, model.message != nil, model.uncertain == nil {
+                    Button("Retry") { Task { await model.refresh() } }
+                        .buttonStyle(VaporActionButtonStyle(compact: true))
                 }
             }
             .frame(minHeight: 50).vaporPageMargin(margin)

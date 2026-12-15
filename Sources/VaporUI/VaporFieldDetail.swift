@@ -107,7 +107,7 @@ final class FieldForumReading {
     }
 }
 
-/// The record and its Field share one row of controls above both panes.
+/// Navigation stays with the record when the Field opens or closes.
 @MainActor
 struct VaporRecordNavigation {
     var host: String?
@@ -170,6 +170,7 @@ public struct VaporFieldDetail<Detail: View>: View {
         return view
     }
     @Environment(\.vaporFieldWindowWidth) private var width
+    @Environment(\.scenePhase) private var scene
     @State private var reading: FieldForumReading?
     @State private var drafts = Set<UUID>()
     #if os(macOS)
@@ -192,7 +193,8 @@ public struct VaporFieldDetail<Detail: View>: View {
         let open = reading?.matches(subject, mode: client?.mode) == true
         #endif
         let allowed = open && client.map { subject?.permits($0.mode, projects: projects) == true } == true
-        let request = allowed ? reading.map { Request(reading: ObjectIdentifier($0), refresh: $0.refresh) } : nil
+        let canRead = allowed && scene != .background && (drafts.isEmpty || reading?.snapshot == nil)
+        let request = canRead ? reading.map { Request(reading: ObjectIdentifier($0), refresh: $0.refresh) } : nil
         GeometryReader { geometry in
             let window = width == 0 ? geometry.size.width : width
             let beside = FieldPanelLayout.beside(window: window, detail: geometry.size.width)
@@ -206,11 +208,10 @@ public struct VaporFieldDetail<Detail: View>: View {
             #endif
             VStack(alignment: .leading, spacing: 0) {
                 if let header {
-                    header(AnyView(fieldToggle(open: open)))
-                } else if navigation != nil || subject != nil {
+                    header(AnyView(fieldToggle(open: open, beside: beside)))
+                } else if let navigation {
                     HStack(spacing: 8) {
-                        if let navigation { navigation.controls }
-                        fieldToggle(open: open)
+                        navigation.controls
                     }
                     .vaporPageMargin()
                     .padding(.vertical, 4)
@@ -224,6 +225,10 @@ public struct VaporFieldDetail<Detail: View>: View {
                             .frame(width: beside ? (geometry.size.width - 1) / 2 : nil,
                                    height: beside ? nil : geometry.size.height * 0.4)
                     }
+                }
+                if header == nil, subject != nil {
+                    VaporHairline(subtle: true)
+                    fieldToggle(open: open, beside: beside)
                 }
             }
             #if os(iOS)
@@ -270,38 +275,63 @@ public struct VaporFieldDetail<Detail: View>: View {
         .onChange(of: allowed) { _, allowed in if !allowed && open { reading = nil } }
         .task(id: request) {
             guard let request, let reading, ObjectIdentifier(reading) == request.reading, let client else { return }
-            reading.failed = false
-            do {
-                let result = try await reading.subject.read(using: client, projects: projects)
-                try Task.checkCancellation()
-                #if os(macOS)
-                if let visit = reading.restoring { recovery?.reconcile(visit, posts: result.posts) }
-                #endif
-                reading.snapshot = result
-            } catch {
-                guard !Task.isCancelled else { return }
-                #if os(macOS)
-                if let visit = reading.restoring { recovery?.failed(visit, error: error) }
-                #endif
-                reading.snapshot = nil
-                reading.failed = true
+            // A single read at a time, only while this project is open. Do not
+            // replace a post while the person is selecting or annotating it.
+            while !Task.isCancelled {
+                do {
+                    let result = try await reading.subject.read(using: client, projects: projects)
+                    try Task.checkCancellation()
+                    guard self.reading === reading, drafts.isEmpty || reading.snapshot == nil else { return }
+                    #if os(macOS)
+                    if let visit = reading.restoring { recovery?.reconcile(visit, posts: result.posts) }
+                    #endif
+                    if reading.snapshot != result { reading.snapshot = result }
+                    reading.failed = false
+                } catch {
+                    guard !Task.isCancelled, self.reading === reading else { return }
+                    #if os(macOS)
+                    if let visit = reading.restoring { recovery?.failed(visit, error: error) }
+                    #endif
+                    reading.snapshot = nil
+                    reading.failed = true
+                }
+                do { try await Task.sleep(for: .seconds(reading.failed ? 30 : 10)) }
+                catch { return }
             }
         }
     }
 
-    @ViewBuilder private func fieldToggle(open: Bool) -> some View {
+    // spec[impl field.panel.bottom-when-narrow] spec[impl field.panel.beside-session]
+    @ViewBuilder private func fieldToggle(open: Bool, beside: Bool) -> some View {
         if let subject {
-            FieldPageButton(open ? "Hide Field" : "Show Field") {
+            let action = open ? "Collapse Field" : "Expand Field"
+            FieldPageButton {
                 reading = open ? nil : FieldForumReading(subject, mode: client?.mode)
                 #if os(macOS)
                 reading?.record = record
                 #endif
+            } label: {
+                HStack(spacing: 6) {
+                    Text("Field").font(VaporFont.regular(13)).foregroundStyle(VaporTheme.ink)
+                    if header == nil { Spacer(minLength: 0) }
+                    VaporGlyphIcon(glyph: beside ? (open ? .chevronLeft : .chevronRight) : .chevronDown, size: 14)
+                        .rotationEffect(.degrees(beside || open ? 0 : 180))
+                        .foregroundStyle(VaporTheme.inkMuted).accessibilityHidden(true)
+                }
+                .padding(.horizontal, header == nil ? 12 : 0)
+                #if os(macOS)
+                .frame(minHeight: 32)
+                #else
+                .frame(minHeight: 44)
+                #endif
+                .contentShape(Rectangle())
             }
-            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+            .buttonStyle(.plain)
             .keyboardShortcut("j", modifiers: .command)
-            .help(VaporShortcut.fieldPanel.labelling("Toggle Field"))
+            .help(VaporShortcut.fieldPanel.labelling(action))
+            .accessibilityLabel(action)
+            .accessibilityValue(open ? "Expanded" : "Collapsed")
             .accessibilityIdentifier("vapor.field.toggle")
-            .fixedSize()
         }
     }
 
@@ -322,8 +352,6 @@ private struct ProjectForumPanel: View {
     let expand: (() -> Void)?
     #if os(macOS)
     @Environment(\.vaporFieldQuoteAccess) private var quoteAccess
-    @Environment(\.vaporSavedFuelAccess) private var fuelAccess
-    @State private var showFuel = false
     @State private var showPassages = false
     @State private var opened: SavedForumQuote?
     #endif
@@ -339,14 +367,6 @@ private struct ProjectForumPanel: View {
                         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 }
                 #if os(macOS)
-                if let fuelAccess, reading.subject.host?.utf8.elementsEqual(fuelAccess.host.utf8) == true {
-                    Button("Saved Fuel points") { showFuel = true }
-                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                        .sheet(isPresented: $showFuel) {
-                            SavedFuelPoints(access: fuelAccess, project: reading.subject.project)
-                                .id([Data(fuelAccess.host.utf8), Data(reading.subject.project.utf8)])
-                        }
-                }
                 if let quoteAccess, quoteAccess.matches(reading.subject), reading.snapshot != nil {
                     FieldPageButton(showPassages ? "Read Forum" : "Saved passages") { opened = nil; showPassages.toggle() }
                         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
@@ -354,9 +374,6 @@ private struct ProjectForumPanel: View {
                 #endif
                 if reading.failed && reading.snapshot == nil {
                     Button("Retry") { reading.failed = false; reading.refresh += 1 }
-                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                } else {
-                    FieldPageButton("Refresh") { reading.snapshot = nil; reading.refresh += 1 }
                         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 }
             }.padding(.horizontal, 12).padding(.vertical, 5)

@@ -71,7 +71,7 @@ struct MainSidebarView: View {
                 }
                 .frame(width: geometry.size.width, height: height, alignment: .top)
             }
-            if let status { footer(status) }
+            WorkspaceFooter(store: store, model: model, status: status)
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .background(isCompact ? VaporTheme.panelBg : VaporTheme.footerBg)
@@ -119,25 +119,17 @@ struct MainSidebarView: View {
     private var titleStrip: some View {
         HStack(spacing: 10) {
             Spacer(minLength: model.windowButtonsInset)
-            if model.showsArchive {
-                Button("Back to sessions") { model.request(.archive, store: store) }
-                    .accessibilityValue("\(archivedCount) archived")
-                    .accessibilityIdentifier("vapor.grid.archive.back")
-            } else if !writing {
-                if showsComposer {
-                    Button("Missions") { model.request(.missions, store: store) }
-                        .accessibilityIdentifier("vapor.main.missions")
-                } else {
-                    Button("New session") { model.request(.pane(.newSession), store: store) }
-                        .accessibilityIdentifier("vapor.main.new")
-                }
+            // spec[impl list.create-target]
+            if !model.showsArchive {
+                Button("New Mission") { model.request(.newMission, store: store) }
+                    .help("Start a Mission with your prompt or a blank brief")
+                    .accessibilityIdentifier("vapor.main.newMission")
             }
             if !writing && route.connected {
                 filterField
                     .frame(maxWidth: 210)
                     .help(VaporShortcut.filter.labelling("Filter sessions"))
             }
-            if isCompact { workspaceMenu }
         }
         .font(VaporFont.regular(12))
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
@@ -214,10 +206,6 @@ struct MainSidebarView: View {
         SessionGridView(store: store, model: model, overlayCoordinator: overlayCoordinator)
     }
 
-    private var archivedCount: Int {
-        store.state.filteredTasks.filter { store.marks.isArchived($0) }.count
-    }
-
     // spec[impl ui.empty.next-action] spec[impl onboarding.harness.several]
     private var noAccounts: some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -265,108 +253,6 @@ struct MainSidebarView: View {
         .overlay(shape.strokeBorder(VaporTheme.ruleSubtle, lineWidth: 0.5))
     }
 
-    // MARK: - Footer
-
-    private func footer(_ status: HarnessStatus) -> some View {
-#if DEBUG
-        let _ = SessionGridMeasurement.active?.recordHarnessStatus()
-#endif
-        return VStack(spacing: 0) {
-            VaporHairline(subtle: true)
-
-            HStack(spacing: 2) {
-                LiveClock(store: store) { now in
-                    let label = status.label(at: now)
-                    Button {
-                        model.request(.settings(.accounts), store: store)
-                    } label: {
-                        let title = Text("Logins").font(VaporFont.regular(12))
-                        ViewThatFits(in: .horizontal) {
-                            if status.showsCount {
-                                HStack(spacing: 6) {
-                                    title
-                                    Text(label)
-                                        .font(VaporFont.regular(11))
-                                        .foregroundStyle(VaporTheme.inkMuted)
-                                }
-                                .fixedSize()
-                            }
-                            title
-                        }
-                        .padding(.horizontal, 6)
-                        .frame(height: 28)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("Provider logins and usage\n\(label)")
-                    .accessibilityLabel("Provider logins and usage")
-                    .accessibilityValue(label)
-                    .accessibilityIdentifier("vapor.main.status")
-                }
-
-                Spacer(minLength: 4)
-
-                let count = store.forumSnapshot.unansweredOwnerQuestions.count
-                if count > 0 {
-                    Button {
-                        model.request(.pane(.forum), store: store)
-                    } label: {
-                        Text(count == 1 ? "1 question" : "\(count) questions")
-                            .font(VaporFont.regular(12))
-                            .foregroundStyle(VaporTheme.warn)
-                            .fixedSize()
-                            .frame(minHeight: 28)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("vapor.main.questions")
-                }
-
-                workspaceMenu.fixedSize()
-            }
-            .padding(.leading, 8)
-            .padding(.trailing, 6)
-            .frame(height: 38)
-        }
-    }
-
-    private var workspaceMenu: some View {
-        VaporMenuTrigger(id: "workspace", coordinator: overlayCoordinator, minWidth: 228, alignment: .trailing,
-                         accessibilityId: "vapor.main.workspace", items: workspaceItems) { _, _ in
-            HStack(spacing: 5) {
-                if !isCompact { Text("Workspace").font(VaporFont.regular(12)) }
-                VaporGlyphIcon(glyph: isCompact ? .ellipsis : .chevronDown, size: 18)
-            }
-            .padding(.horizontal, 6)
-            .frame(minHeight: 28)
-            .contentShape(Rectangle())
-        }
-        .accessibilityLabel("Workspace")
-        .help("Workspace")
-    }
-
-    func workspaceItems() -> [VaporMenuItem] {
-        var items = [
-            VaporMenuItem(id: "questions", title: "Forum", shortcut: VaporShortcut.forum, glyph: .forum,
-                          accessibilityId: "vapor.main.forum") { model.request(.pane(.forum), store: store) },
-            VaporMenuItem(id: "history", title: "Session history", glyph: .history) { model.request(.history, store: store) },
-            VaporMenuItem(id: "archive", title: model.showsArchive ? "Back to sessions" : "Archived",
-                          shortcut: VaporShortcut.showArchived, glyph: .archive, accessibilityId: "vapor.grid.archive") {
-                model.request(.archive, store: store)
-            },
-        ]
-        if !showsComposer || writing {
-            items.insert(VaporMenuItem(id: "missions", title: "Missions", glyph: .window, accessibilityId: "vapor.main.missions") {
-                model.request(.missions, store: store)
-            }, at: 0)
-        }
-        items.append(VaporMenuItem(id: "settings", title: "Settings", shortcut: VaporShortcut.settings,
-                                   glyph: .gear, isDividerBefore: true, accessibilityId: "vapor.main.settings") {
-            model.request(.pane(.settings), store: store)
-        })
-        return items
-    }
-
     // Resolve the selected Mac once per snapshot. Only the button observes quota resets.
     struct HarnessStatus: Equatable {
         var showsCount: Bool { notice == nil && total > 0 }
@@ -395,6 +281,74 @@ struct MainSidebarView: View {
 
         func label(at now: UInt64) -> String {
             notice ?? AccountsSummary.readiness(candidates: candidates, total: total, now: now)
+        }
+    }
+}
+
+/// Both window widths use the same destinations and the same grid.
+/// Settings opens alongside the selected collection.
+struct WorkspaceFooter: View {
+    let store: PoolStore
+    let model: MainWindowModel
+    let status: MainSidebarView.HarnessStatus?
+
+    // spec[impl ui.button.effect]
+    var body: some View {
+        #if DEBUG
+        let _ = SessionGridMeasurement.active?.recordHarnessStatus()
+        #endif
+        let count = store.forumSnapshot.unansweredOwnerQuestions.count
+        let badge = count == 0 ? "" : count > 9 ? " 9+" : " \(count)"
+        let tab = Binding(get: { model.workspaceTab }, set: { model.selectTab($0, store: store) })
+        return VStack(spacing: 0) {
+            VaporHairline(subtle: true)
+            GeometryReader { geometry in
+                HStack(spacing: 4) {
+                    VaporMiniSegmented(selection: tab, options: [
+                        .init(id: .sessions, label: "Sessions", accessibilityId: "vapor.main.sessions"),
+                        .init(id: .archived, label: "Archived", accessibilityId: "vapor.grid.archive"),
+                        .init(id: .forum, label: "Forum" + badge, accessibilityId: "vapor.main.forum")
+                    ])
+                    .help([VaporShortcut.showArchived.labelling("Archived"), VaporShortcut.forum.labelling("Forum")]
+                        .joined(separator: "\n"))
+                    Spacer(minLength: 0)
+                    if let status {
+                        LiveClock(store: store) { now in
+                            let label = status.label(at: now)
+                            Button {
+                                model.request(.settings(.accounts), store: store)
+                            } label: {
+                                HStack(spacing: 6) {
+                                    if geometry.size.width >= 348 {
+                                        Text("Logins").font(VaporFont.regular(12))
+                                        if status.showsCount && geometry.size.width >= 452 {
+                                            Text(verbatim: label).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                                                .lineLimit(1)
+                                        }
+                                    } else {
+                                        VaporGlyphIcon(glyph: .pulse, size: 16).accessibilityHidden(true)
+                                    }
+                                }
+                                .frame(minWidth: 28, minHeight: 28).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .help("Provider logins and usage\n\(label)")
+                            .accessibilityLabel("Provider logins and usage")
+                            .accessibilityValue(label)
+                            .accessibilityIdentifier("vapor.main.status")
+                        }
+                    }
+                    Button { model.request(.pane(.settings), store: store) } label: {
+                        VaporGlyphIcon(glyph: .gear, size: 16)
+                    }
+                    .buttonStyle(VaporToolButtonStyle(side: 28))
+                    .help(VaporShortcut.settings.labelling("Settings"))
+                    .accessibilityLabel("Settings")
+                    .accessibilityIdentifier("vapor.main.settings")
+                }
+                .padding(.horizontal, 6)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }.frame(height: 38)
         }
     }
 }

@@ -72,7 +72,8 @@ final class SessionSummaryCache {
             if lhs.requests == rhs.requests { return true }
             // One host, one selection per task. A live headline can reorder the
             // menu across batch boundaries without changing any reader binding.
-            guard lhs.requests.first?.hostID == rhs.requests.first?.hostID else { return false }
+            guard lhs.requests.first?.hostID == rhs.requests.first?.hostID,
+                  Set(lhs.requests.flatMap(\.replyIDs)) == Set(rhs.requests.flatMap(\.replyIDs)) else { return false }
             let bindings = Dictionary(uniqueKeysWithValues: lhs.requests.flatMap(\.tasks).map { ($0.taskID, $0) })
             return rhs.requests.allSatisfy { $0.tasks.allSatisfy { bindings[$0.taskID] == $0 } }
         }
@@ -211,8 +212,8 @@ final class SessionSummaryCache {
                tasks: store.state.filteredTasks, force: force)
     }
 
-    /// Only the open reader observes this clock when an older host cannot
-    /// bind compact replies. Hidden sessions do not launch history reads.
+    /// An open reader can recover after a timeout even when its compact
+    /// summary stays the same. Hidden sessions do not launch history reads.
     struct ReaderCheck {
         let revision: UInt64
         let eligible: Bool
@@ -239,8 +240,7 @@ final class SessionSummaryCache {
     func update(local: Bool, features: DaemonFeatures?, tasks: [TaskRecord], force: Bool = false) {
         let visible = Set(surfaces.values.flatMap(\.visible))
         let candidates = Set(surfaces.values.flatMap(\.candidates))
-        if local, !visible.isEmpty, let features, features.features.contains("history-chapters-v1"),
-           !features.features.contains(SessionSummaryRequest.boundFeature) {
+        if local, !visible.isEmpty, let features, features.features.contains("history-chapters-v1") {
             if readerCheckAt == nil { readerCheckAt = now().advanced(by: Self.interval) }
         } else {
             readerCheckAt = nil
@@ -260,7 +260,7 @@ final class SessionSummaryCache {
             var requests: [SessionSummaryRequest] = []
             for index in stride(from: 0, to: selected.count, by: limit) {
                 let batch = Array(selected[index...].prefix(limit))
-                guard let request = SessionSummaryRequest(tasks: batch, features: features, local: local) else { return nil }
+                guard let request = SessionSummaryRequest(tasks: batch, features: features, local: local, visible: visible) else { return nil }
                 requests.append(request)
             }
             // A working session can report many public activity changes per turn.
@@ -280,6 +280,7 @@ final class SessionSummaryCache {
         expiry?.cancel()
         expiry = nil
         expire()
+        let previous = plan
         plan = next
         guard let next else {
             if !rows.isEmpty { rows = [:] }
@@ -295,18 +296,28 @@ final class SessionSummaryCache {
             }
         }
         if retained != titles { titles = retained }
-        let shown = rows.filter { next.visible.contains($0.key) && retained[$0.key] != nil }
+        let replies = Set(next.requests.flatMap(\.replyIDs))
+        let shown = rows.filter { id, row in
+            next.visible.contains(id) && retained[id] != nil && (row.replyExcerpt == nil || replies.contains(id))
+        }
         if shown != rows { rows = shown }
-        load(next)
+        // The wrapper can report an empty prompt before Trail sees the final
+        // reply. Give that transition one early foreground check on the shared
+        // clock. A burst of activity while working needs no extra reader.
+        let completed = replies.filter { id in
+            previous?.revisions[id]?.state == .working && next.revisions[id]?.state == .idle
+        }
+        load(next, completed: completed)
     }
 
-    private func load(_ next: Plan, while allowed: @escaping () -> Bool = { true }) {
+    private func load(_ next: Plan, completed: Set<String> = [], while allowed: @escaping () -> Bool = { true }) {
         recheckAt = nil
         refresh = Task { [weak self, read, wait, now] in
             // Match the terminal's interval after all batches and preview reads
             // settle. A cancelled read must never arm a replacement visit.
+            var interval = Self.interval
             defer {
-                if !Task.isCancelled { self?.recheckAt = now().advanced(by: Self.interval) }
+                if !Task.isCancelled { self?.recheckAt = now().advanced(by: interval) }
             }
             typealias Batch = (request: SessionSummaryRequest, witnessed: [String: Publication], publicationOnly: Bool)
             var batch = next.requests.map { Batch($0, [:], false) }
@@ -322,6 +333,14 @@ final class SessionSummaryCache {
                     do {
                         let data = try await read(request)
                         loaded = try await Self.decode(data, for: request)
+                        if attempt == 0, !completed.isEmpty, request.tasks.contains(where: { selection in
+                            guard completed.contains(selection.taskID) else { return false }
+                            // A read of the previous turn can also beat indexing.
+                            let received = loaded.first { $0.taskID == selection.taskID }
+                            return received == nil || received == self?.rows[selection.taskID]
+                        }) {
+                            interval = .seconds(2)
+                        }
                     } catch {
                         // Failed refreshes cannot leave a previously permitted excerpt visible.
                         loaded = []
@@ -386,6 +405,7 @@ extension PoolStore {
 
     func display(_ task: TaskRecord) -> SessionDisplay {
         let local = !allowConnections || canReadLocalChapters
-        return SessionDisplay(task, summary: local ? summaries.summary(task) : nil)
+        return SessionDisplay(task, summary: local ? summaries.summary(task) : nil,
+                              current: !allowConnections || (sessionsLoaded && summaries.accessScope.available))
     }
 }

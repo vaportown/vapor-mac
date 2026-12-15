@@ -80,7 +80,7 @@ extension SnapshotRenderer {
 
             store.summaries.installFixture([], store: store)
             _ = try element(in: host, text: "Chapter history is unavailable for this session.")
-            _ = try element(in: host, text: "Reload chapter history", enabled: true)
+            _ = try element(in: host, text: "Retry chapter history", enabled: true)
             let prior = preview + ["Verified", "Confirmed", "checksum", "Latest turn"]
             try rejectChapterText(prior, in: host)
             try writePNG(host, to: paths[2], size: size)
@@ -107,13 +107,16 @@ extension SnapshotRenderer {
     }
 
     private static func chapterText(in node: AnyObject) -> [String] {
-        guard let item = node as? NSObject else { return [] }
+        guard let root = node as? NSObject else { return [] }
         var words: [String] = []
-        for key in [#selector(NSView.accessibilityLabel), #selector(NSView.accessibilityValue)] {
-            if item.responds(to: key), let text = item.perform(key)?.takeUnretainedValue() as? String { words.append(text) }
-        }
-        for child in node.accessibilityChildrenInNavigationOrder?() ?? node.accessibilityChildren?() ?? [] {
-            words.append(contentsOf: chapterText(in: child as AnyObject))
+        var pending = [root]
+        var seen = Set<ObjectIdentifier>()
+        while let item = pending.popLast() {
+            guard seen.insert(ObjectIdentifier(item)).inserted else { continue }
+            for key in [#selector(NSView.accessibilityLabel), #selector(NSView.accessibilityValue)] {
+                if item.responds(to: key), let text = item.perform(key)?.takeUnretainedValue() as? String { words.append(text) }
+            }
+            pending.append(contentsOf: accessibilityChildren(of: item).reversed())
         }
         return words
     }

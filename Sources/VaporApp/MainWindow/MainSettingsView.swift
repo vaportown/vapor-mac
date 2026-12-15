@@ -158,6 +158,8 @@ struct MainSettingsView: View {
                 .padding(.horizontal, VaporTheme.horizontalMargin)
                 .padding(.vertical, 10)
                 BrowserSection(store: store)
+                    .onAppear { store.showBrowserSettings(true) }
+                    .onDisappear { store.showBrowserSettings(false) }
                 ExtensionsSection(store: store)
                     .padding(.horizontal, VaporTheme.horizontalMargin)
                 SignedRegistryView(client: store.client, hostId: store.state.selectedHostId,
@@ -223,7 +225,7 @@ struct ExtensionsSection: View {
                         .foregroundStyle(VaporTheme.inkSubtle)
                         .accessibilityIdentifier("vapor.main.extensions.folder")
                     }
-                    Button(store.isLoadingPlugins ? "Reloading…" : "Reload") {
+                    Button(store.isLoadingPlugins ? "Applying…" : "Apply changes") {
                         Task { await store.refreshPlugins(reload: true) }
                     }
                     .buttonStyle(.plain)

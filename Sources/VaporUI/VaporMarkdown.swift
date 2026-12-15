@@ -72,6 +72,7 @@ final class MarkdownReading: ObservableObject {
         let block: MarkdownBlock
         var rows: [MarkdownBlock] = []
         let page: Int
+        var captions: [Int: MarkdownWebLink.Caption] = [:]
         var id: UInt64 { rows.first?.start ?? block.start }
     }
 
@@ -237,7 +238,7 @@ final class MarkdownReading: ObservableObject {
                     next.count(block)
                 }
             }
-            var entry = Entry(block: block, page: page)
+            var entry = Entry(block: block, page: page, captions: MarkdownWebLink.captions(block, source: text))
             if hasRows {
                 entry.rows.append(blocks[index])
                 index += 1
@@ -307,7 +308,13 @@ actor MarkdownPreview {
         let value: AttributedString
 
         func cached(for input: Input) -> AttributedString? {
-            self.input == input ? value : nil
+            guard self.input == input else { return nil }
+            // Resolve ink at display time so a palette change also reaches cached rows.
+            var displayed = value
+            for run in value.runs where run.inlinePresentationIntent?.contains(.code) == true {
+                displayed[run.range].foregroundColor = VaporTheme.codeInk
+            }
+            return displayed
         }
     }
 
@@ -341,7 +348,7 @@ actor MarkdownPreview {
                     if run.strong || bold { style.insert(.stronglyEmphasized) }
                     if run.emphasis { style.insert(.emphasized) }
                     if run.strike { style.insert(.strikethrough) }
-                    if run.code || run.destination { style.insert(.code) }
+                    if run.code { style.insert(.code) }
                     append(run.text, style)
                 }
             }
@@ -424,7 +431,7 @@ public struct VaporMarkdown: View {
                 }
             } else {
                 Text(verbatim: reading.preview)
-                    .font(VaporFont.reading(size))
+                    .font(VaporFont.prose(size))
                     .lineLimit(reading.renderedHeight == nil ? 12 : nil)
                     .frame(maxHeight: reading.renderedHeight, alignment: .topLeading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -450,8 +457,9 @@ public struct VaporMarkdown: View {
 private struct MarkdownEntry: View {
     let entry: MarkdownReading.Entry
     let size: CGFloat
+    @State private var selected: MarkdownWebLink?
     private var block: MarkdownBlock { entry.block }
-    private var bodyFont: Font { VaporFont.reading(size) }
+    private var bodyFont: Font { VaporFont.prose(size) }
     private var codeFont: Font { VaporFont.code(size - 1, inheriting: VaporFont.hostRegular(size - 1)) }
 
     var body: some View {
@@ -460,7 +468,15 @@ private struct MarkdownEntry: View {
                 Text(verbatim: block.marker).font(bodyFont.monospacedDigit()).foregroundStyle(VaporTheme.secondaryInk)
                     .fixedSize()
             }
-            contents
+            VStack(alignment: .leading, spacing: 6) {
+                contents
+                    .tint(VaporTheme.accent)
+                    .environment(\.openURL, MarkdownLinkActions.reveal($selected))
+                if let selected {
+                    MarkdownLinkActions(link: selected, dismiss: { self.selected = nil })
+                        .id(selected.url)
+                }
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(.leading, leading)
@@ -475,29 +491,76 @@ private struct MarkdownEntry: View {
         return CGFloat(depth) * 14 + CGFloat(min(block.quoteDepth, 3)) * 4
     }
 
-    // The core exposes the visible target. No Markdown attribute initiates a
-    // request, opens a URL, or asks the system to detect or load an attachment.
-    private func text(_ runs: [MarkdownRun], font: Font? = nil) -> Text {
+    // Keep each paragraph selectable, including text on both sides of a link.
+    private func text(_ runs: [MarkdownRun], font: Font? = nil) -> some View {
         var value = AttributedString()
-        for part in runs {
-            var run = AttributedString(part.text)
-            var face = part.code || part.destination ? codeFont : font ?? bodyFont
+        #if os(macOS)
+        var actions = [MarkdownWebLink.Caption]()
+        #endif
+        let prose = font ?? bodyFont
+        let code = codeFont
+        // A single SDK run can contain hundreds of short web addresses.
+        // Further addresses remain visible as text within the page budget.
+        var remaining = MarkdownWebLink.limit - entry.captions.count
+        for (index, original) in runs.enumerated() {
+            if entry.captions[index - 1] != nil { continue }
+            let caption = entry.captions[index]
+            var part = original
+            if let caption { part.text.removeLast(caption.name.count) }
+            var face = part.code ? code : prose
             if part.strong { face = face.bold() }
             if part.emphasis { face = face.italic() }
-            if part.strike { run.strikethroughStyle = .single }
-            run.font = face
-            if part.code && block.kind != .code { run.backgroundColor = VaporTheme.fieldBg }
-            if part.destination { run.foregroundColor = VaporTheme.secondaryInk }
-            value.append(run)
+            func append(_ text: String, link: MarkdownWebLink? = nil) {
+                guard !text.isEmpty else { return }
+                var run = AttributedString(text)
+                run.font = face
+                if part.strike { run.strikethroughStyle = .single }
+                if part.code { run.foregroundColor = VaporTheme.codeInk }
+                if let link {
+                    if link.reference != nil {
+                        let icon = VaporFontRegistry.isRegularAvailable
+                        // Keep the chip edges with the glyph and label when a line wraps.
+                        var badge = AttributedString(icon ? "\u{202F}\u{F09B}\u{00A0}" : "GitHub\u{00A0}")
+                        badge.font = icon ? VaporFont.hostRegular(size - 1) : code
+                        run.font = code
+                        run = badge + run + AttributedString("\u{202F}")
+                        run.backgroundColor = VaporTheme.accent.opacity(0.16)
+                        run.foregroundColor = VaporTheme.ink
+                    } else {
+                        run.underlineStyle = .single
+                        run.foregroundColor = VaporTheme.accent
+                    }
+                    run.link = link.url
+                    #if os(macOS)
+                    actions.append(.init(name: text, link: link))
+                    #endif
+                }
+                value.append(run)
+            }
+            let links = block.kind == .literal ? [] : MarkdownWebLink.matches(part, limit: remaining)
+            defer { if let caption { append(caption.name, link: caption.link) } }
+            guard !links.isEmpty else { append(part.text); continue }
+            remaining -= links.count
+            var start = part.text.startIndex
+            for (range, link) in links {
+                append(String(part.text[start..<range.lowerBound]))
+                append(link.reference?.label ?? link.url.absoluteString, link: link)
+                start = range.upperBound
+            }
+            append(String(part.text[start...]))
         }
+        #if os(macOS)
+        return MarkdownParagraph(value: value, actions: actions)
+        #else
         return Text(value)
+        #endif
     }
 
     @ViewBuilder private var contents: some View {
         switch block.kind {
         case .heading:
             let extra: CGFloat = block.level == 1 ? 5 : block.level == 2 ? 3 : 1
-            text(block.runs, font: VaporFont.reading(size + extra).bold())
+            text(block.runs, font: VaporFont.prose(size + extra).bold())
                 .accessibilityAddTraits(.isHeader)
         case .code:
             VStack(alignment: .leading, spacing: 5) {
@@ -514,7 +577,7 @@ private struct MarkdownEntry: View {
         case .tableHeader, .tableRow:
             table
         case .paragraph, .literal:
-            text(block.runs).lineSpacing(2)
+            text(block.runs).lineSpacing(3)
         }
     }
 

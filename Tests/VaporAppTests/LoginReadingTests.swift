@@ -186,7 +186,8 @@ final class LoginReadingTests: XCTestCase {
         let reset = Date(timeIntervalSince1970: TimeInterval(now + 9_420)).formatted(date: .omitted, time: .shortened)
         for (width, detailed) in [(300.0, false), (396, false), (300, true), (480, true)] {
             let text = screen(store, width: width, detailed: detailed)
-            for label in ["Refresh usage", "Claude", "Codex", "work@vapor.town", "2 active sessions",
+            XCTAssertFalse(text.contains("Refresh usage"))
+            for label in ["Claude", "Codex", "work@vapor.town", "2 active sessions",
                           "66% left", "42% left", "0% left", "24% left"] {
                 XCTAssertTrue(text.contains(label), "\(width) misses \(label)")
             }

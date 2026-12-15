@@ -63,14 +63,14 @@ struct SessionChapterPanel: View {
             let display = project(result, head: displayedHead)
             if let history = display.history {
                 SessionChapterList(result: history, expanded: $expanded, preview: display.preview,
-                                   currentTitle: currentTitle(in: history), refresh: { retry += 1 })
-            } else if !conversationChanged && (display.chapter != nil || display.preview != nil) {
-                CurrentChapterText(display: display)
+                                   currentTitle: currentTitle(in: history), reply: summary?.replyExcerpt)
+            } else if !conversationChanged && (display.chapter != nil || display.preview != nil || summary?.replyExcerpt != nil) {
+                CurrentChapterText(display: display, reply: summary?.replyExcerpt)
             }
             if failed || unavailable {
                 Text(failed ? "Couldn’t load chapter history." : "Chapter history is unavailable for this session.")
                     .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
-                Button("Reload chapter history") { expanded = nil; retry += 1 }
+                Button("Retry chapter history") { expanded = nil; retry += 1 }
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
             }
         }
@@ -78,7 +78,13 @@ struct SessionChapterPanel: View {
         .privacySensitive()
         // Returning to a row must not replay a tick that happened elsewhere.
         .onChange(of: check?.revision) { previous, _ in
-            if previous != nil, check?.eligible == true, !reading { retry &+= 1 }
+            guard previous != nil, check?.eligible == true, !reading else { return }
+            // The batch covers one collapsed chapter. Corrections to earlier
+            // summaries and expanded turns can leave the latest chapter intact.
+            if !request.tracksSummary || summary == nil || failed || unavailable ||
+                expanded != nil || (result?.chapters.count ?? 0) > 1 {
+                retry &+= 1
+            }
         }
         .task(id: key) {
             let read = key
@@ -136,27 +142,20 @@ struct SessionChapterList: View {
     @Binding var expanded: Int?
     let preview: SessionChapters.PendingTurn?
     var currentTitle: String?
-    var refresh: (() -> Void)?
+    var reply: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(result.source == .activity ? "Recorded activity" : "Chapter summaries")
-                    .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
-                Spacer()
-                if let refresh {
-                    Button(action: refresh) { Image(systemName: "arrow.clockwise").frame(width: 28, height: 28) }
-                        .buttonStyle(.plain)
-                        .help("Reload chapter history")
-                        .accessibilityLabel("Reload chapter history")
-                }
-            }
+            Text(result.source == .activity ? "Recorded activity" : "Chapter summaries")
+                .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
             if let current = result.current {
                 let latest = result.latestTurn
                 // For one recorded turn the outcome includes every chapter count.
                 let repeatsCounts = result.source == .activity && current.last == 1 && latest != nil
                 if !repeatsCounts { chapterRow(current, current: true) }
-                if let latest {
+                if let reply {
+                    LastReply(text: reply)
+                } else if let latest {
                     TurnText(turn: latest, label: result.source == .summaries ? "Latest turn" : "Latest activity")
                 }
             }
@@ -229,15 +228,31 @@ struct SessionChapterList: View {
 /// complete history. Keep the same chapter and latest-turn order in both cases.
 struct CurrentChapterText: View {
     let display: SessionChapterDisplay
+    var reply: String?
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let chapter = display.chapter, let latest = display.latest {
                 Text("Current chapter")
                     .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
                 VaporMarkdown(chapter.summary, size: 13)
-                TurnText(turn: latest, label: "Latest turn")
+                if reply == nil { TurnText(turn: latest, label: "Latest turn") }
             }
+            if let reply { LastReply(text: reply) }
             if let pending = display.preview { OriginalTurn(turn: pending) }
+        }
+        .privacySensitive()
+    }
+}
+
+// spec[impl summary.final.fallback]
+private struct LastReply: View {
+    let text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Latest reply").font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+            Text(verbatim: text).font(VaporFont.reading(13)).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .privacySensitive()
     }

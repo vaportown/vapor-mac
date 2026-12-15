@@ -20,13 +20,13 @@ struct SessionDetailView: View {
 
     private var canOpen: Bool { SessionActions.canOpenInRex(task) }
 
-    var body: some View {
+    var document: VaporSmoothScrollView<some View> {
         let handleSlotAction = SessionActions.slotHandler(for: task, store: store)
-        VaporSmoothScrollView {
+        return VaporSmoothScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 let selected = model.selection == task.hostIdentity && model.panelSelection == task.hostIdentity
                 let active = selected && store.allowConnections && store.isMainWindowOpen && store.sessionsCurrent
-                    && !store.selectionNeedsSessionList && CompanionMacChoices(store.state).permitsMissionSession(task.hostId)
+                    && !store.selectionNeedsSessionList && CompanionMacChoices(store.gridPresentation).permitsMissionSession(task.hostId)
                 VStack(alignment: .leading, spacing: 18) {
                     VaporSessionSlot(.sessionDetailAttentionCard, task: task, onAction: handleSlotAction) {
                         if let attention = task.attention, task.needsYou { attentionCard(attention) }
@@ -37,52 +37,56 @@ struct SessionDetailView: View {
                     model.request(.answerMission(review, connection: connection), store: store)
                 }
                 SessionRequests(task: task, store: store)
-                if let mount = inputMount {
-                    SessionInputControl(editor: store.sessionInputs.editor(mount),
-                                        accepting: task.acceptsSessionInput,
-                                        visible: store.isMainWindowOpen,
-                                        state: task.state,
-                                        current: { store.isMainWindowOpen && inputMount == mount },
-                                        openInRex: canOpen ? { Task { await store.focusTask(task) } } : nil)
-                        .id(mount)
+                SessionDetailSection {
+                    if let mount = inputMount {
+                        SessionInputControl(editor: store.sessionInputs.editor(mount),
+                                            accepting: task.acceptsSessionInput,
+                                            visible: store.isMainWindowOpen,
+                                            state: task.state,
+                                            current: { store.isMainWindowOpen && inputMount == mount },
+                                            openInRex: canOpen ? { Task { await store.focusTask(task) } } : nil)
+                            .id(mount)
+                    }
                 }
                 let local = store.canReadLocalChapters && store.isMainWindowOpen
                 let summary = local || !store.allowConnections ? store.summaries.summary(task) : nil
                 if let scope = SessionChapterRequest(task: task, features: store.daemonFeatures, local: local) {
-                    let check = selected && !scope.tracksSummary
+                    let check = selected
                         ? store.summaries.readerCheck(for: task.hostIdentity, active: NSApp?.isActive == true) : nil
-                    SessionChapterPanel(request: scope, updatedAt: task.updatedAtSecs, summary: summary, check: check,
+                    // The batch follows this conversation. An activity change
+                    // does not change the chapter the person is reading.
+                    let revision = scope.tracksSummary && task.state == .working ? 0 : task.updatedAtSecs
+                    SessionChapterPanel(request: scope, updatedAt: revision, summary: summary, check: check,
                                         fallbackTitle: scope.tracksSummary ? nil : TaskPresentation.title(task))
                         .id(scope)
-                } else if let summary, summary.hasDigest || summary.pendingTurn != nil {
-                    CurrentChapterText(display: SessionChapterDisplay(summary: summary))
-                }
-                let activity = store.state.activity(for: task)
-                if let mount = approvalMount {
-                    SessionApprovalControl(mount: mount, decisions: activity.compactMap {
-                        if case .approval(let record) = $0.kind { return record }
-                        return nil
-                    }, nowSecs: activity.isEmpty ? nil : store.nowSecs,
-                       current: { approvalMount == mount }).id(mount)
+                } else if let summary {
+                    CurrentChapterText(display: SessionChapterDisplay(summary: summary), reply: summary.replyExcerpt)
                 }
                 let source = active ? store.forumSource(for: task) : nil
-                if let source {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Started from Forum").font(VaporFont.bold(12))
-                        VaporMarkdown(source.bodyMd)
+                SessionDetailSection {
+                    let activity = store.state.activity(for: task)
+                    if let mount = approvalMount {
+                        SessionApprovalControl(mount: mount, decisions: activity.compactMap {
+                            if case .approval(let record) = $0.kind { return record }
+                            return nil
+                        }, nowSecs: activity.isEmpty ? nil : store.nowSecs,
+                           current: { approvalMount == mount }).id(mount)
                     }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("vapor.session.forumSource")
-                }
-                if !activity.isEmpty {
-                    SessionActivityView(
-                        entries: activity,
-                        nowSecs: store.nowSecs,
-                        accountLabel: { store.state.accountLabel(for: $0, hostId: task.hostId) }
-                    )
-                }
-                if let context = store.sessionHealth(task) {
-                    LocalHealthSection(context: context, visible: store.allowConnections && store.isMainWindowOpen)
+                    if let source {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Started from Forum").font(VaporFont.bold(12))
+                            VaporMarkdown(source.bodyMd)
+                        }
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("vapor.session.forumSource")
+                    }
+                    if !activity.isEmpty {
+                        SessionActivityView(
+                            entries: activity,
+                            nowSecs: store.nowSecs,
+                            accountLabel: { store.state.accountLabel(for: $0, hostId: task.hostId) }
+                        )
+                    }
                 }
                 if hasPrompt {
                     let prompt = VaporSubmittedPrompt(task.prompt) { SessionActions.copy($0) }
@@ -90,9 +94,6 @@ struct SessionDetailView: View {
                     else { DisclosureGroup("Launch prompt") { prompt }.id(task.hostIdentity) }
                 }
                 factsBlock
-                VaporSubmittedPrompt.draftBrief(hasPrompt: hasPrompt) {
-                    model.request(.draftMission(task), store: store)
-                }.buttonStyle(VaporActionButtonStyle(variant: .secondary))
                 VaporSessionSlot(.sessionDetailBodyCards, task: task, onAction: handleSlotAction)
                 VaporSessionSlot(.sessionDetailFooter, task: task, onAction: handleSlotAction)
             }
@@ -103,19 +104,23 @@ struct SessionDetailView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .sessionRequestUpdates(store, visible: store.isMainWindowOpen)
-        .focusable()
-        .focusEffectDisabled()
-        .focused($hasFocus)
-        .onChange(of: model.panelFocusRequest, initial: true) { _, request in
-            guard request == .session(task.hostIdentity) else { return }
-            hasFocus = true
-            model.panelFocusRequest = nil
-        }
-        .accessibilityIdentifier("vapor.panel.body")
-        // A different session starts folded and uncopied.
-        .id(task.hostIdentity)
+    }
+
+    var body: some View {
+        document
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .modifier(SessionDetailRequests(store: store))
+            .focusable()
+            .focusEffectDisabled()
+            .focused($hasFocus)
+            .onChange(of: model.panelFocusRequest, initial: true) { _, request in
+                guard request == .session(task.hostIdentity) else { return }
+                hasFocus = true
+                model.panelFocusRequest = nil
+            }
+            .accessibilityIdentifier("vapor.panel.body")
+            // A different session starts folded and uncopied.
+            .id(task.hostIdentity)
     }
 
     private var showingSession: Bool {
@@ -264,12 +269,22 @@ struct SessionDetailView: View {
                 Text(stateWord)
                     .font(VaporFont.regular(12.5))
                     .foregroundStyle(VaporTheme.ink)
-                Text("· \(VaporTheme.relativeTime(since: task.updatedAtSecs, nowSecs: store.nowSecs))")
-                    .font(VaporFont.regular(11))
-                    .monospacedDigit()
-                    .foregroundStyle(VaporTheme.inkSubtle)
+                    .layoutPriority(1)
+                if task.updatedAtSecs > 0 {
+                    LiveClock(store: store) { now in
+                        let elapsed = VaporTheme.relativeTime(since: task.updatedAtSecs, nowSecs: now)
+                        ViewThatFits(in: .horizontal) {
+                            Text("Last change · \(elapsed)").fixedSize()
+                            Text("· \(elapsed)").accessibilityLabel("Last change \(elapsed)")
+                        }
+                        .font(VaporFont.regular(11))
+                        .monospacedDigit()
+                        .foregroundStyle(VaporTheme.inkSubtle)
+                    }
+                }
             }
             if let report = TaskPresentation.statusText(task), report != stateWord, report != store.display(task).title,
+               store.sessionsCurrent || !store.allowConnections || mark != .working,
                mark != .ready || report != TaskPresentation.idleStatus {
                 Text(report)
                     .font(VaporFont.reading(12))
@@ -279,13 +294,15 @@ struct SessionDetailView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, 21)
             }
-            if let replyGuidance {
-                Text(verbatim: replyGuidance)
-                    .font(VaporFont.reading(12))
-                    .foregroundStyle(VaporTheme.inkMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, 21)
-                    .accessibilityIdentifier("vapor.session.input.update")
+            SessionDetailSection {
+                if let replyGuidance {
+                    Text(verbatim: replyGuidance)
+                        .font(VaporFont.reading(12))
+                        .foregroundStyle(VaporTheme.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, 21)
+                        .accessibilityIdentifier("vapor.session.input.update")
+                }
             }
             if !task.state.isActive, hasPrompt {
                 Button("Reuse prompt…") {
@@ -306,14 +323,15 @@ struct SessionDetailView: View {
 
     private var factsBlock: some View {
         let relay = store.connectionMode.isCloudRelay
-        let resolved = TaskModelResolver.resolve(task: task, leases: store.state.leases,
-                                                 accounts: store.state.accounts, relay: relay)
-        let account = TaskModelResolver.account(for: task, in: store.state.accounts, relay: relay)
+        let state = store.gridPresentation
+        let resolved = TaskModelResolver.resolve(task: task, leases: state.leases,
+                                                 accounts: state.accounts, relay: relay)
+        let account = TaskModelResolver.account(for: task, in: state.accounts, relay: relay)
         let facts = SessionFacts.facts(
             task: task,
             accountLabel: account.map { $0.label.isEmpty ? $0.id : $0.label },
             modelLabel: resolved.shortLabel,
-            hostName: store.state.hosts.count > 1 ? store.state.hostName(for: task.hostId) : nil,
+            hostName: state.hosts.count > 1 ? state.hostName(for: task.hostId) : nil,
             homeDirectory: NSHomeDirectory(),
             nowSecs: store.nowSecs
         )
@@ -363,6 +381,23 @@ struct SessionDetailView: View {
             .font(VaporFont.regular(10))
             .tracking(0.8)
             .foregroundStyle(VaporTheme.inkSubtle)
+    }
+}
+
+/// The reply and approval controls need the live session list. Observe
+/// it in their own bodies so other sessions do not rebuild the prompt
+/// and the summary on each activity change.
+private struct SessionDetailSection<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View { content() }
+}
+
+private struct SessionDetailRequests: ViewModifier {
+    let store: PoolStore
+
+    func body(content: Content) -> some View {
+        content.sessionRequestUpdates(store, visible: store.isMainWindowOpen)
     }
 }
 

@@ -105,15 +105,6 @@ struct MainWindowView: View {
         }.padding(12))
     }
 
-    private var fuelFieldAccess: SavedFuelAccess? {
-        guard store.usesManagedHostEndpoint, store.allowConnections, workspaceOnline,
-              let features = store.daemonFeatures,
-              features.features.contains("local-field-fuel-marks-v1"), let host = features.host,
-              store.gridPresentation.hosts.count == 1, store.gridPresentation.hosts[0].online,
-              store.gridPresentation.hosts[0].hostId.utf8.elementsEqual(host.utf8) else { return nil }
-        return SavedFuelAccess(host: host, field: ScopedSessionsWindowContent.localField)
-    }
-
     private var fieldQuoteAccess: FieldQuoteAccess? {
         guard store.usesManagedHostEndpoint, store.allowConnections, workspaceOnline,
               let features = store.daemonFeatures,
@@ -143,7 +134,7 @@ struct MainWindowView: View {
                 if model.showsMissions {
                     VaporMissionWorkspace(client: store.client, hosts: store.missionHosts, host: store.state.selectedHostId,
                                           projects: store.state.projects, online: workspaceOnline, allowFieldReads: store.allowConnections,
-                                          seed: model.missionSeed, prompt: store.isChoosingFiles || store.dictationHoldsRelaunch ? nil : store.currentDraft,
+                                          seed: nil, prompt: store.isChoosingFiles || store.dictationHoldsRelaunch ? nil : store.currentDraft,
                                           answerReview: model.missionAnswer,
                                           answerAuthorized: { [visit = store.missionVisit, connection = store.connectionGeneration,
                                                                target = model.missionAnswer?.id] in
@@ -153,14 +144,10 @@ struct MainWindowView: View {
                         && CompanionMacChoices(store.state).permitsMissionSession(host)
                 }, close: { model.request(.closeMissions, store: store) }) { task in
                         Task { await store.focusTask(task) }
-                    }.waiting(waitingView)
+                    }.startingBrief(model.missionAnswer == nil)
+                        .waiting(waitingView)
                         .padding(.top, model.titlebarHeight)
                         .id(store.missionVisit)
-                } else if model.showsSessionHistory {
-                    VaporSessionHistoryView(client: store.client, hosts: store.state.hosts, hostID: store.state.selectedHostId) {
-                        model.showsSessionHistory = false
-                    }.padding(.top, model.titlebarHeight)
-                        .id(SessionHistoryScope(client: store.client, hostID: store.state.selectedHostId, hosts: store.state.hosts))
                 } else {
                     workspace(width: geo.size.width, compact: viewport == .compact)
                 }
@@ -191,7 +178,6 @@ struct MainWindowView: View {
             quoteRecovery.discard()
             model.pendingNavigation = nil
             model.hasMissionInput = false
-            model.missionSeed = nil
             model.showsMissions = false
         }
         .publicWorkflowNavigation()
@@ -208,20 +194,22 @@ struct MainWindowView: View {
         .environment(overlayCoordinator)
         .environment(\.vaporFieldQuoteAccess, fieldQuoteAccess)
         .environment(\.vaporQuoteRecovery, quoteRecovery)
-        .environment(\.vaporSavedFuelAccess, fuelFieldAccess)
-        .environment(\.localHealthComposer, LocalHealthComposer(store: store, model: model))
-        .environment(\.vaporMissionHealth, VaporMissionHealth { [store] mission in
-            guard let context = LocalHealthContext.mission(mission.id, host: mission.host, mode: store.connectionMode,
-                                                           state: store.state, daemonHost: store.daemonFeatures?.host) else { return nil }
-            return AnyView(LocalHealthSection(context: context, visible: store.allowConnections && store.isMainWindowOpen))
-        })
         .environment(\.vaporBlobSource, store.allowConnections && store.isConnected ? VaporBlobSource(client: store.client, hostId: store.gridPresentation.selectedHostId) : nil)
         .ignoresSafeArea()
         .onAppear { model.syncSelection(store) }
-        .task(id: model.missionGridRead(on: missionScope)) {
+        .task(id: store.isMainWindowOpen && store.allowConnections ? model.missionGridRead(on: missionScope) : nil) {
+            guard store.isMainWindowOpen, store.allowConnections else { return }
             let request = model.missionGridRead(on: missionScope)
             let client = store.client
-            await model.readMissionGrid(request, allowed: store.allowConnections) { try await client.missions(host: $0, after: $1) }
+            let read: MissionGrid.Read = { try await client.missions(host: $0, after: $1) }
+            await model.readMissionGrid(request, allowed: true, read: read)
+            guard !request.workspaceOpen, !request.scope.targets.isEmpty else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(10)) } catch { return }
+                guard store.isMainWindowOpen, store.allowConnections,
+                      request == model.missionGridRead(on: missionScope) else { return }
+                await model.missionGrid.refresh(request.scope, read: read)
+            }
         }
         .onChange(of: store.wakeHosts == nil) { _, finished in
             if finished { model.syncSelection(store) }
@@ -238,7 +226,6 @@ struct MainWindowView: View {
         .onChange(of: store.lastDispatch) { _, _ in
             model.followDispatch(store)
         }
-        .onChange(of: model.showsSessionHistory) { _, shown in if shown { overlayCoordinator.dismiss() } }
         .onChange(of: model.pane) { _, _ in
             quoteRecovery.discard()
             overlayCoordinator.dismiss()
@@ -282,8 +269,7 @@ struct MainWindowView: View {
                                     isCompact: compact, route: store.promptRoute, composerID: composerID,
                                     needsSetup: !accounts.contains { !$0.isPreviousLogin },
                                     status: compact ? nil : .init(store: store, accounts: accounts),
-                                    showsComposer: !panel || keepsRecordingEditor)
-                    if compact { compactModeBar }
+                                    showsComposer: !model.showsArchive || keepsRecordingEditor)
                 }
                 .frame(width: grid)
             }
@@ -308,7 +294,7 @@ struct MainWindowView: View {
                     banners
                     detail
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    if compact { compactModeBar } else { hintBar }
+                    if compact { WorkspaceFooter(store: store, model: model, status: nil) } else { hintBar }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .background(VaporTheme.panelBg)
@@ -333,7 +319,8 @@ struct MainWindowView: View {
     }
 
     private var backTitle: String {
-        model.pane == .forum && model.forumBack != nil ? "Back to Forum" : "Back to sessions"
+        model.pane == .forum && model.forumBack != nil ? "Back to Forum" :
+            (model.showsArchive ? "Back to Archived" : "Back to sessions")
     }
 
     // spec[impl ui.button.group-label]
@@ -448,49 +435,6 @@ struct MainWindowView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    private var compactModeBar: some View { BadgeCounts(store: store, model: model) }
-
-    private struct BadgeCounts: View {
-        let store: PoolStore
-        let model: MainWindowModel
-
-        var body: some View {
-            var active = 0, waiting = 0
-            for task in store.state.filteredTasks where task.state.isActive {
-                active += 1
-                if task.needsYou { waiting += 1 }
-            }
-            return CompactModeBar(store: store, model: model, sessions: active, needsYou: waiting,
-                                  questions: store.forumSnapshot.unansweredOwnerQuestions.count)
-        }
-    }
-
-    /// A headline can change without changing a badge or the selected tab.
-    private struct CompactModeBar: View {
-        let store: PoolStore
-        let model: MainWindowModel
-        let sessions: Int
-        let needsYou: Int
-        let questions: Int
-
-        var body: some View {
-            let selected: VaporSurfaceTab = switch model.pane {
-            case .sessions, .newSession, .mission: .sessions
-            case .forum: .forum
-            case .pool, .apps, .settings: .settings
-            }
-            return VaporSurfaceTabBar(selected: selected, sessions: sessions, needsYou: needsYou, questions: questions) { tab in
-                switch tab {
-                case .sessions: model.request(.list(clearSelection: true), store: store)
-                case .pool: model.request(.pane(.pool), store: store)
-                case .forum: model.request(.pane(.forum), store: store)
-                case .apps: model.request(.pane(.apps), store: store)
-                case .settings: model.request(.pane(.settings), store: store)
-                }
-            }
-        }
-    }
-
     // MARK: - Strip above the detail (shares the title bar)
 
     private var detailStrip: some View {
@@ -596,7 +540,7 @@ struct MainWindowView: View {
                 client: store.allowConnections && (destination.hostId == nil || store.canRefreshForum) ? store.client : nil,
                 hostId: destination.hostId, handoff: $store.workspacePageHandoff,
                 lastReply: store.lastForumReply,
-                readState: store.forumReadState,
+                readState: store.forumReadState, updateFailed: store.forumUpdateFailed,
                 onRetry: {
                     guard destination == store.currentForumConnection else { return }
                     await store.openForum()
@@ -614,10 +558,8 @@ struct MainWindowView: View {
                 }
             )
             .windowNavigation()
-            .task(id: store.forumRefreshID) {
-                guard destination == store.currentForumConnection else { return }
-                if case .failed = store.forumReadState { return }
-                await store.openForum()
+            .task(id: store.isMainWindowOpen ? store.automaticForumReadID : nil) {
+                await store.watchForum(destination, visible: { store.isMainWindowOpen })
             }
             .id(destination)
         case .newSession: EmptyView()

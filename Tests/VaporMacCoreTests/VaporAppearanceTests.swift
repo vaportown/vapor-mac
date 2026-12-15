@@ -17,7 +17,7 @@ final class VaporAppearanceTests: XCTestCase {
             for dark in [false, true] {
                 let p = palette.spec(dark: dark)
                 for surface in [p.black, p.dark, p.paper] {
-                    for (ink, minimum) in [(p.inkMuted, 4.5), (p.ink, 7.0)] {
+                    for (ink, minimum) in [(p.inkMuted, 4.5), (p.codeInk, 4.5), (p.accent, 4.5), (p.ink, 7.0)] {
                         let a = luminance(ink), b = luminance(surface)
                         XCTAssertGreaterThanOrEqual((max(a, b) + 0.05) / (min(a, b) + 0.05), minimum, palette.rawValue)
                     }

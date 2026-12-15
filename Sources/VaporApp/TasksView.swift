@@ -98,11 +98,10 @@ struct TasksView: View {
     }
 }
 
-// MARK: - Compact Two-Line Task Row
+// MARK: - Compact task row
 
-/// One session in two short lines: a state mark and title, then one muted line saying where
-/// it runs and what it last reported. Clicking it opens the session in the main window;
-/// Option-click brings its pane forward in Rex.
+/// A session opens in the main window. Option-click brings its pane forward in Rex.
+/// A turn can appear alongside a landing or the next reply being summarized.
 struct TaskRowView: View {
     let task: TaskRecord
     let store: PoolStore
@@ -171,10 +170,9 @@ private struct MenuSessionRow: View {
         let segments = metaSegments(hostName: hostName, modelLabel: modelLabel, status: display.status)
         let expanded = mount != nil && store.sessionInputs.expanded == mount
         let request = expanded && task.needsYou
-        let useStatus = task.needsYou || display.latestTurn != nil || display.showingPreview
+        let useStatus = task.needsYou || display.latestTurn != nil || display.replyExcerpt != nil || display.showingPreview
         let detail = useStatus ? (display.status ?? segments.line) : segments.line
         let meta = permission ? "Permission · " + display.title : detail
-        let reportsLanding = TaskPresentation.landingStatus(task) != nil
         let since = (task.needsYou ? task.attention?.sinceSecs : nil) ?? task.updatedAtSecs
 
         let message = permission ? task.attention?.message.trimmingCharacters(in: .whitespacesAndNewlines) : nil
@@ -210,7 +208,7 @@ private struct MenuSessionRow: View {
                             if let label = display.progress {
                                 Text(verbatim: label)
                                     .font(VaporFont.regular(10.5))
-                                    .foregroundStyle(VaporTheme.inkMuted)
+                                    .foregroundStyle(mark == .working ? VaporTheme.rexBlue : VaporTheme.inkMuted)
                                     .lineLimit(1)
                                     .layoutPriority(1)
                             }
@@ -222,7 +220,7 @@ private struct MenuSessionRow: View {
                                 tint: VaporTheme.providerColor(task.provider)
                             )
                             VaporSessionSlot(.sessionRowMeta, task: task) {
-                                if reportsLanding {
+                                if display.reportsLanding {
                                     LandingMetaLine(segments: segments, isStuck: mark == .failed)
                                 } else {
                                     display.rowText(meta, task: task)
@@ -230,14 +228,18 @@ private struct MenuSessionRow: View {
                                         .foregroundStyle(
                                             mark == .needsYou ? VaporTheme.ink.opacity(0.86) : VaporTheme.inkMuted
                                         )
-                                        .lineLimit(request ? nil : 1)
-                                        .fixedSize(horizontal: false, vertical: request)
+                                        .lineLimit(request ? nil : (useStatus && !task.needsYou && display.supplement == nil ? 2 : 1))
+                                        .fixedSize(horizontal: false, vertical: useStatus)
                                         .multilineTextAlignment(.leading)
                                         .truncationMode(.tail)
                                         .modifier(SummaryShimmer(active: display.showingPreview))
                                         .privacySensitive()
                                 }
                             }
+                        }
+                        if let extra = display.supplement {
+                            SessionSummaryNote(note: extra, lines: 1)
+                                .padding(.leading, 15)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -474,6 +476,9 @@ private struct MenuSessionRow: View {
         if let attention = task.attention, task.needsYou {
             lines.append("\(attention.kind.label): \(attention.message)")
         }
+        if let progress = display.progress { lines.append(progress) }
+        if !task.needsYou, let report = display.status { lines.append(report) }
+        if let extra = display.supplement { lines.append(extra.text) }
         let prompt = task.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         if !prompt.isEmpty {
             lines.append(String(prompt.prefix(400)))
@@ -492,8 +497,9 @@ private struct MenuSessionRow: View {
         case .done: "Finished"
         case .failed: "Failed"
         }
-        let progress = display.showingPreview && display.activity == nil ? ", Summarizing" : ""
-        return "\(display.title), \(state)\(progress), \(meta). Opens in Vapor"
+        let progress = display.showingPreview && display.activity == nil ? "Summarizing" : nil
+        let parts = [display.title, display.status == state ? nil : state, progress, meta, display.supplement?.text]
+        return parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ") + ". Opens in Vapor"
     }
 }
 

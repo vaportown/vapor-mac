@@ -96,8 +96,8 @@ private struct ScopedFuelContent: View {
                         .disabled(!display.canChangeFile)
                         .accessibilityIdentifier("scoped-fuel-open")
                     }
-                    if reader != nil {
-                        Button("Refresh") { files.refresh = UUID() }.accessibilityIdentifier("scoped-fuel-refresh")
+                    if reader != nil, display.phase == .unavailable {
+                        Button("Retry") { files.refresh = UUID() }.accessibilityIdentifier("scoped-fuel-retry")
                     }
                 }
                 if files.sourceError, reader != nil {
@@ -223,9 +223,9 @@ private struct ScopedFuelContent: View {
                 Button("Check save status") { files.work = Task { await display.check(field: field) } }
                     .accessibilityIdentifier("scoped-fuel-check")
             }
-        } else if display.selectedPoint != nil {
-            Text("Saving to Field requires permission from the host.")
-                .foregroundStyle(VaporTheme.secondaryInk).accessibilityIdentifier("scoped-fuel-read-only")
+        } else if let selected = display.selectedPoint {
+            Text(verbatim: selected.interval + " UTC · " + selected.quantity).foregroundStyle(VaporTheme.secondaryInk)
+                .accessibilityIdentifier("scoped-fuel-read-only")
         }
     }
 }

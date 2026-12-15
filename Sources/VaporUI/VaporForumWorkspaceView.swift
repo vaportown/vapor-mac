@@ -46,6 +46,7 @@ public struct VaporForumWorkspaceView: View {
     private let postActions: (@MainActor (ForumPost) -> AnyView)?
     private let lastReply: ForumReplyReceipt?
     private let readState: ForumReadState
+    private let updateFailed: Bool
     private let onRetry: (@MainActor () async -> Void)?
     private let client: VaporClient?
     private let threadClient: VaporClient?
@@ -98,6 +99,7 @@ public struct VaporForumWorkspaceView: View {
         handoff: Binding<WorkspacePageHandoff?> = .constant(nil),
         lastReply: ForumReplyReceipt? = nil,
         readState: ForumReadState = .ready,
+        updateFailed: Bool = false,
         onRetry: (@MainActor () async -> Void)? = nil,
         onAnswerQuestion: (@MainActor (ForumQuestion, String, Bool) async -> Bool)? = nil,
         onPostReply: (@MainActor (ForumThread, String) async -> Bool)? = nil,
@@ -116,6 +118,7 @@ public struct VaporForumWorkspaceView: View {
         self.postActions = postActions
         self.lastReply = lastReply
         self.readState = readState
+        self.updateFailed = updateFailed
         self.onRetry = onRetry
         self.onPostReply = onPostReply
     }
@@ -185,6 +188,17 @@ public struct VaporForumWorkspaceView: View {
                                                     hostId: hostId, filter: searchable ? filter : "",
                                                     canAnswer: onAnswerQuestion != nil)
         return VStack(spacing: 0) {
+            if updateFailed, let onRetry {
+                HStack {
+                    Text("Couldn’t update Forum. Showing the last posts.")
+                        .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.warn)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Retry") { Task { await onRetry() } }
+                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                        .accessibilityIdentifier("vapor.forum.retry")
+                }
+                .padding(.horizontal, 16).padding(.vertical, 6)
+            }
             if reading ? !usesWindowBack : searchable {
                 headerBar(reading: reading)
                 VaporHairline(subtle: true)
@@ -341,7 +355,7 @@ public struct VaporForumWorkspaceView: View {
                 .id(ReaderID(mode: threadClient?.mode, host: hostId, project: Data(thread.project.utf8), thread: thread.id))
 
             if let onPostReply {
-                ForumComposer(target: target, drafts: drafts) { body in
+                ForumComposer(target: target, drafts: drafts, current: !updateFailed) { body in
                     await onPostReply(thread, body.text)
                 }
                 .id(target)
@@ -425,7 +439,7 @@ public struct VaporForumWorkspaceView: View {
                     Text(verbatim: drafts[target].text).font(VaporFont.reading(13)).textSelection(.enabled)
                 }
             } else if let onAnswerQuestion {
-                ForumComposer(target: target, drafts: drafts) { body in
+                ForumComposer(target: target, drafts: drafts, current: !updateFailed) { body in
                     await onAnswerQuestion(q, body.text, body.keepDecision)
                 }
                 .id(target)
@@ -456,13 +470,14 @@ public struct VaporForumWorkspaceView: View {
 private struct ForumComposer: View {
     let target: ForumDrafts.Destination
     let drafts: ForumDrafts
+    let current: Bool
     let submit: @MainActor (ForumDrafts.Body) async -> Bool
 
     private var replying: Bool { target.kind == .reply }
 
     var body: some View {
         let draft = Binding(get: { drafts[target] }, set: { drafts[target] = $0 })
-        let enabled = drafts.canSubmit(target)
+        let enabled = current && drafts.canSubmit(target)
         VStack(alignment: .leading, spacing: 8) {
             TextField(replying ? "Reply to thread" : "Your answer", text: draft.text, axis: .vertical)
                 .lineLimit(1...7)
@@ -493,7 +508,7 @@ private struct ForumComposer: View {
                 Spacer(minLength: 0)
                 if drafts.sending == target { ProgressView().controlSize(.small).accessibilityLabel("Sending") }
                 Button(replying ? "Post reply" : "Answer") {
-                    guard let submission = drafts.begin(target) else { return }
+                    guard current, let submission = drafts.begin(target) else { return }
                     Task {
                         let confirmed = await submit(submission.body)
                         drafts.finish(submission, confirmed: confirmed)

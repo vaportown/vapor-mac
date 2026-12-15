@@ -35,6 +35,96 @@ final class SessionSummaryTests: XCTestCase {
         return value
     }
 
+    // spec[verify session.grid.activity] spec[verify session.summary.one]
+    func testPullRequestsLeaveRoomForTheTurnAndLiveActivity() throws {
+        let request = try XCTUnwrap(SessionSummaryRequest(tasks: [task()], features: features, local: true))
+        let summary = try XCTUnwrap(request.read(response([row])).first)
+        for phase in ["merged", "merging", "advisory", "checking"] {
+            var active = task()
+            active.facets[TaskLanding.facetKey] = .object(["pr": .int(23), "phase": .string(phase)])
+            let finished = SessionDisplay(active, summary: summary.withoutPreview())
+            XCTAssertEqual(finished.status, summary.latest.summary)
+            XCTAssertTrue(finished.statusIsProse)
+            XCTAssertEqual(finished.activity, "Reading files")
+            XCTAssertEqual(finished.supplement?.text, TaskPresentation.landingStatus(active))
+            XCTAssertFalse(finished.reportsLanding)
+            XCTAssertTrue(SessionDisplay(active).reportsLanding)
+            let during = SessionDisplay(active, summary: summary)
+            XCTAssertEqual(during.latestTurn, summary.latest.summary)
+            XCTAssertTrue(during.showingPreview)
+            XCTAssertEqual(during.supplement, .turn(summary.latest.summary))
+            XCTAssertEqual(during.progress, "Reading files")
+            XCTAssertEqual(SessionDisplay(active).status, TaskPresentation.landingStatus(active))
+        }
+    }
+
+    // spec[verify summary.final.fallback] spec[verify session.timeline.from-trail]
+    func testLocalExcerptNeedsAnAdvertisedFeatureAndExactTurn() throws {
+        let modern = DaemonFeatures(version: nil, features: features.features + ["history-reply-excerpt-v1"], host: "studio")
+        let current = task()
+        let request = try XCTUnwrap(SessionSummaryRequest(tasks: [current], features: modern, local: true))
+        let older = try XCTUnwrap(SessionSummaryRequest(tasks: [current], features: features, local: true))
+        let query = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? [String: Any])
+        let selection = try XCTUnwrap((query["tasks"] as? [[String: Any]])?.first)
+        XCTAssertEqual(selection["reply_excerpt"] as? Bool, true)
+        var fallback = row
+        fallback["source"] = "indexed_activity"
+        fallback["chapter"] = ["first_turn": 1, "last_turn": 3, "summary": "Three turns."]
+        fallback["latest_turn"] = ["turn": 3, "exchange_id": "e3", "summary": "Completed."]
+        fallback["pending_turn"] = nil
+        func excerpt(_ summary: String, turn: Int = 3, exchange: String = "e3") -> [String: Any] {
+            ["turn": turn, "exchange_id": exchange, "summary": summary]
+        }
+        fallback["reply_excerpt"] = excerpt("The dashboard test passed.")
+        let reply = try response([fallback])
+        let summary = try XCTUnwrap(request.read(reply).first)
+        let display = SessionDisplay(current, summary: summary)
+        XCTAssertNil(display.latestTurn)
+        XCTAssertFalse(display.showingPreview)
+        XCTAssertFalse(display.statusIsProse)
+        XCTAssertTrue(display.status?.contains("dashboard test passed") == true)
+        XCTAssertNil(SessionDisplay(task(session: "other"), summary: summary).status)
+        XCTAssertThrowsError(try older.read(reply))
+        for bad in ["", "e2", "e3\n", String(repeating: "e", count: 257)] {
+            var invalid = fallback
+            invalid["reply_excerpt"] = excerpt("Wrong exchange", exchange: bad)
+            XCTAssertThrowsError(try request.read(response([invalid])))
+        }
+        var later = row
+        later["pending_turn"] = nil
+        later["reply_excerpt"] = excerpt("The retry passed.", turn: 5, exchange: "e5")
+        let hybrid = try XCTUnwrap(request.read(response([later])).first)
+        let displayAfterRetry = SessionDisplay(current, summary: hybrid)
+        XCTAssertEqual(displayAfterRetry.title, "Editor layout")
+        XCTAssertEqual(displayAfterRetry.status, "Reply · The retry passed.")
+        XCTAssertEqual(hybrid.latest.summary, "The resize tests passed.")
+        XCTAssertNil(displayAfterRetry.latestTurn)
+        later["reply_excerpt"] = excerpt("Out of range", turn: Int(UInt32.max) + 1, exchange: "e6")
+        XCTAssertThrowsError(try request.read(response([later])))
+        later["reply_excerpt"] = excerpt("Old turn")
+        XCTAssertThrowsError(try request.read(response([later])))
+        later["reply_excerpt"] = excerpt("Reused exchange", turn: 4)
+        XCTAssertThrowsError(try request.read(response([later])))
+        later["reply_excerpt"] = excerpt("New exchange", turn: 4, exchange: "e4")
+        later["pending_from"] = nil
+        XCTAssertThrowsError(try request.read(response([later])))
+        for pending in [1, 2, 3, 5] {
+            var invalid = fallback
+            invalid["pending_from"] = pending
+            XCTAssertThrowsError(try request.read(response([invalid])))
+        }
+        for bad in ["", "a\nb", String(repeating: "a ", count: 41), String(repeating: "字", count: 141)] {
+            fallback["reply_excerpt"] = excerpt(bad)
+            XCTAssertThrowsError(try request.read(response([fallback])))
+        }
+        for kind in ["supplied_digests", "indexed_activity"] {
+            var invalid = row
+            invalid["source"] = kind
+            invalid["reply_excerpt"] = excerpt("Old reply")
+            XCTAssertThrowsError(try request.read(response([invalid])))
+        }
+    }
+
     // spec[verify markdown.rich.shared] spec[verify session.summary.one]
     func testProseInCompactRowsNeverInterpretsAPermissionOrAReplacedSession() throws {
         let request = try XCTUnwrap(SessionSummaryRequest(tasks: [task()], features: features, local: true))
@@ -374,7 +464,9 @@ final class SessionSummaryTests: XCTestCase {
         XCTAssertEqual(display.pending?.request, "Try again")
         XCTAssertEqual(display.activity, "Reading files")
         XCTAssertEqual(SessionDisplay(task(headline: "unverified text")).activity, "Working")
-        for label in ["Thinking", "Reading files", "Editing files", "Running commands", "Searching", "Calling tools", "Working"] {
+        XCTAssertEqual(SessionDisplay(task(), current: false).activity, "Updates paused")
+        XCTAssertNil(SessionDisplay(task(), current: false).status)
+        for label in ["Thinking", "Reading files", "Editing files", "Running commands", "Searching", "Calling tools", "Working", "Waiting for client status"] {
             XCTAssertEqual(SessionDisplay(task(headline: label)).activity, label)
             XCTAssertNil(SessionDisplay(task(headline: label)).status)
         }

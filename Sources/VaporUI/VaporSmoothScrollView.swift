@@ -143,6 +143,18 @@ struct VaporScrollFade {
 /// so the compositor can reuse existing layers while scrolling on ProMotion displays.
 public final class VaporGPUClipView: NSClipView {
     override public var isFlipped: Bool { true }
+    fileprivate var wheelTargetsViewport = false
+
+    // spec[impl session.grid.scale]
+    // A grid with no nested scroll areas has one wheel target. Leave the
+    // gesture, momentum, and elastic edges to the enclosing NSScrollView.
+    public override func hitTest(_ point: NSPoint) -> NSView? {
+        if wheelTargetsViewport, window?.currentEvent?.type == .scrollWheel,
+           frame.contains(point), !isHiddenOrHasHiddenAncestor {
+            return self
+        }
+        return super.hitTest(point)
+    }
 
     override public init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -516,11 +528,19 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
 public final class VaporScrollController {
     #if os(macOS)
     private(set) weak var scrollView: NSScrollView?
+    private var wheelTargetsViewport = false
+
+    /// Use only for documents whose controls all scroll with the page.
+    public init(wheelTargetsViewport: Bool) {
+        self.wheelTargetsViewport = wheelTargetsViewport
+    }
+
     var didAttach: ((NSScrollView) -> Void)?
 
     func attach(_ view: NSScrollView) {
         guard view !== scrollView else { return }
         scrollView = view
+        (view.contentView as? VaporGPUClipView)?.wheelTargetsViewport = wheelTargetsViewport
         didAttach?(view)
     }
     #elseif os(iOS)

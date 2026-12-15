@@ -340,12 +340,6 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         }
         // The Mission workspace owns its menus and text editing while it covers Sessions.
         if model.showsMissions { return event }
-        if model.showsSessionHistory {
-            if overlayCoordinator.isOpen(id: VaporSessionHistoryView.hostMenuID),
-               overlayCoordinator.handleKeyDown(event) { return nil }
-            if event.keyCode == MainWindowKeys.escapeKey && textView?.isEditable != true { model.showsSessionHistory = false; return nil }
-            return event
-        }
         if event.modifierFlags.intersection([.command, .shift, .control, .option]) == .command, event.charactersIgnoringModifiers == "/" {
             store.openModelPicker(in: overlayCoordinator)
             return nil
@@ -441,7 +435,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
                     return
                 }
                 model.compactShowsDetail = false
-                overlayCoordinator.keyboardContextMenuID = "main.session.\(task.hostIdentity)"
+                overlayCoordinator.keyboardContextMenuID = model.cellMenuID(task, store: store)
             }
         case .openBrowser:
             Task { await store.openVaporBrowser() }

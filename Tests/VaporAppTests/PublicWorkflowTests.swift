@@ -66,13 +66,16 @@ final class PublicWorkflowTests: XCTestCase {
     }
 
     private func find(_ id: String, in element: AnyObject) -> AnyObject? {
-        if element.accessibilityIdentifier?() == id { return element }
-        for child in element.accessibilityChildrenInNavigationOrder?() ?? element
-            .accessibilityChildren?() ?? []
-        {
-            if let match = find(id, in: child as AnyObject) { return match }
+        var seen = Set<ObjectIdentifier>()
+        func visit(_ node: AnyObject) -> AnyObject? {
+            guard seen.insert(ObjectIdentifier(node)).inserted else { return nil }
+            if node.accessibilityIdentifier?() == id { return node }
+            for child in SnapshotRenderer.accessibilityChildren(of: node) {
+                if let match = visit(child) { return match }
+            }
+            return nil
         }
-        return nil
+        return visit(element)
     }
 
     func testUpdatingTheSameBriefWithdrawsAReferenceAboveTheByteLimit() {

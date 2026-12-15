@@ -12,20 +12,11 @@ struct BrowserSection: View {
     @State private var copiedBrowserInstall = false
 
     var body: some View {
-        browserSection
-    }
-
-    // MARK: - Flat Vapor Browser Section
-
-    private var browserSection: some View {
         VStack(alignment: .leading, spacing: 4) {
             switch store.browserStatus {
             case .notInstalled:
-                VaporSectionHeader("Vapor Browser") {
-                    VaporActionLabel(.refresh, at: .compactToolbar, target: "Vapor Browser status")
-                        .toolButton(iconSize: 13.5) { store.refreshBrowserStatus() }
-                }
-                .padding(.horizontal, VaporTheme.horizontalMargin)
+                VaporSectionHeader("Vapor Browser")
+                    .padding(.horizontal, VaporTheme.horizontalMargin)
 
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Agents can open pages here without using your personal browser.")
@@ -70,11 +61,6 @@ struct BrowserSection: View {
                     .buttonStyle(VaporActionButtonStyle(variant: store.showsSetup ? .secondary : .inverted, compact: true))
                     .disabled(store.isBusy)
                     .accessibilityIdentifier("vapor.browser.start")
-
-                    Button("Refresh") {
-                        store.refreshBrowserStatus()
-                    }
-                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 }
                 .padding(.horizontal, VaporTheme.horizontalMargin)
                 .padding(.vertical, 6)

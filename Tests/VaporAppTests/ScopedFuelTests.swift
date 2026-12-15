@@ -465,28 +465,6 @@ final class ScopedFuelTests: XCTestCase {
         XCTAssertEqual(sent, [first, second, second])
     }
 
-    func testReviewingRemovalUsesOnlyTheLastAuthorizedPage() throws {
-        let id = String(repeating: "1", count: 32)
-        func result(_ items: [[String: Any]]) throws -> ScopedFuelField.Page {
-            try JSONDecoder().decode(ScopedFuelField.Page.self, from: JSONSerialization.data(withJSONObject: ["items": items]))
-        }
-        var selection = SavedFuelPointSelection()
-        let full = try result([FuelFixture.savedPoint])
-        for replaced in [try result([]), nil] {
-            selection.replace(with: full)
-            selection.review(id)
-            XCTAssertEqual(selection.selected?.comment, "Review sample")
-            selection.replace(with: replaced)
-            XCTAssertNil(selection.selected)
-            XCTAssertNil(selection.takeRemoval())
-            selection.replace(with: full)
-            XCTAssertNil(selection.selected)
-        }
-        selection.review(id)
-        XCTAssertEqual(selection.takeRemoval(), id)
-        XCTAssertNil(selection.takeRemoval())
-    }
-
     private func match(_ id: String, _ element: NSObject) -> NSObject? {
         var visited = Set<ObjectIdentifier>()
         func visit(_ item: NSObject) -> NSObject? {
@@ -530,7 +508,7 @@ final class ScopedFuelTests: XCTestCase {
         host.frame = rect
         defer { window.contentView = nil }
         _ = try await waitFor("scoped-sessions-open-layout", in: host)
-        _ = try await waitFor("scoped-sessions-refresh", in: host)
+        _ = try await waitFor("scoped-sessions-retry", in: host)
         XCTAssertNil(match("scoped-fuel-edit", host))
         XCTAssertNil(match("scoped-fuel-open", host))
         XCTAssertFalse(window.isVisible)
@@ -560,9 +538,9 @@ final class ScopedFuelTests: XCTestCase {
         try await press("scoped-fuel-review")
         _ = try await waitFor("scoped-fuel-apply", in: host)
         XCTAssertNil(window.attachedSheet)
-        XCTAssertNil(match("scoped-sessions-refresh", host))
+        XCTAssertNil(match("scoped-sessions-retry", host))
         try await press("scoped-fuel-cancel")
-        _ = try await waitFor("scoped-sessions-refresh", in: host)
+        _ = try await waitFor("scoped-sessions-retry", in: host)
         XCTAssertNil(match("scoped-fuel-open", host))
 
         try await press("scoped-fuel-edit")
@@ -570,85 +548,12 @@ final class ScopedFuelTests: XCTestCase {
         XCTAssertNil(match("scoped-fuel-open", host))
         try await press("scoped-fuel-apply")
         _ = try await waitFor("scoped-fuel-open", in: host)
-        XCTAssertNil(match("scoped-sessions-refresh", host))
-        XCTAssertNil(match("scoped-fuel-refresh", host))
+        XCTAssertNil(match("scoped-sessions-retry", host))
+        XCTAssertNil(match("scoped-fuel-retry", host))
         try await press("scoped-fuel-restore")
-        _ = try await waitFor("scoped-sessions-refresh", in: host)
+        _ = try await waitFor("scoped-sessions-retry", in: host)
         XCTAssertNil(match("scoped-fuel-open", host))
         XCTAssertFalse(window.isVisible)
-    }
-
-    // spec[verify field.browse.per-host]
-    func testSavedPointsScrollToTheSheetEdge() async throws {
-        let points = (0..<6).map { index in
-            var point = FuelFixture.savedPoint
-            point["request_id"] = String(format: "%032x", index + 1)
-            return point
-        }
-        let page = try JSONSerialization.data(withJSONObject: ["items": points])
-        let field = ScopedFuelField { operation, _ in
-            XCTAssertEqual(operation, .search)
-            return page
-        }
-        let root = SavedFuelPoints(access: .init(host: "studio", field: field), project: "review")
-            .environment(\.accessibilityEnabled, true).environment(\.scenePhase, .active)
-        let rect = NSRect(x: 0, y: 0, width: 320, height: 360)
-        let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
-        let host = NSHostingView(rootView: root)
-        host.sizingOptions = []
-        window.contentView = host
-        host.frame = rect
-        defer { window.contentView = nil }
-
-        func pointsList(_ view: NSView) -> NSScrollView? {
-            if let scroll = view as? NSScrollView, scroll.hasVerticalScroller { return scroll }
-            for child in view.subviews {
-                if let scroll = pointsList(child) { return scroll }
-            }
-            return nil
-        }
-        _ = try await waitFor("Review sample", in: host)
-        host.layoutSubtreeIfNeeded()
-        let scroll = try XCTUnwrap(pointsList(host))
-        let bounds = host.convert(scroll.bounds, from: scroll)
-        XCTAssertEqual(bounds.maxX, host.bounds.maxX, accuracy: 0.5)
-        XCTAssertGreaterThan(bounds.height, 0)
-        XCTAssertGreaterThan(try XCTUnwrap(scroll.documentView).bounds.height, bounds.height)
-        XCTAssertFalse(window.isVisible)
-    }
-
-    // spec[verify field.browse.per-host]
-    func testEmptySavedPointPagesCanLeadToLaterMatches() async throws {
-        let finalPage = try JSONSerialization.data(withJSONObject: ["items": [FuelFixture.savedPoint]])
-        let field = ScopedFuelField { operation, body in
-            XCTAssertEqual(operation, .search)
-            let input = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
-            XCTAssertEqual(input["host_id"] as? String, "studio")
-            XCTAssertEqual(input["project"] as? String, "review")
-            switch input["before"] as? Int {
-            case nil: return Data(#"{"items":[],"next_before":13}"#.utf8)
-            case 13: return Data(#"{"items":[],"next_before":5}"#.utf8)
-            case 5: return finalPage
-            default: throw ScopedSessionsReaderError.unavailable
-            }
-        }
-        let root = SavedFuelPoints(access: .init(host: "studio", field: field), project: "review")
-            .environment(\.accessibilityEnabled, true).environment(\.scenePhase, .active)
-        let rect = NSRect(x: 0, y: 0, width: 425, height: 650)
-        let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
-        let host = NSHostingView(rootView: root)
-        window.contentView = host
-        host.frame = rect
-        defer { window.contentView = nil }
-
-        for page in 1...2 {
-            if page == 2 { _ = try await waitFor("First page", in: host) }
-            _ = try await waitFor("No matching Fuel points on this page.", in: host)
-            let more = try await waitFor("More points", in: host)
-            XCTAssertTrue((more as AnyObject).accessibilityPerformPress?() == true)
-        }
-        _ = try await waitFor("Review sample", in: host)
-        XCTAssertNil(match("More points", host))
     }
 
     // spec[ref ui.selection.exact-source+2]
@@ -799,6 +704,9 @@ final class ScopedFuelTests: XCTestCase {
         let point = try await waitFor("scoped-fuel-" + FuelFixture.id(0), in: host)
         XCTAssertTrue((point as AnyObject).accessibilityPerformPress?() == true)
         _ = try await waitFor("scoped-fuel-read-only", in: host)
+        XCTAssertNil(match("scoped-fuel-project", host))
+        XCTAssertNil(match("scoped-fuel-comment", host))
+        XCTAssertNil(match("Saved Fuel points", host))
         XCTAssertNil(match("scoped-fuel-confirm", host))
         if let output = ProcessInfo.processInfo.environment["VAPOR_TEST_IMAGES"] {
             let raster = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: rect))

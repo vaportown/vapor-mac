@@ -411,19 +411,20 @@ final class DisplayScrollTests: XCTestCase {
         guard samples.count == cadence.total, cadence.framesPerPass >= 3 * ScrollCadence.headlineUpdates,
               SessionGridMeasurement.active == nil else { return }
         var passes: [[String: Any]] = []
-        // Then cross the Mission/session boundary. Put the manager sessions
-        // below the measured viewport so each edit changes one visible row.
+        // Cross the Mission/session boundary with the same 100 session rows.
+        // Each extra manager appears only on its Mission card.
         for (shift, missionCount) in [(0, 0), (1, 0), (0, 16)] {
             guard ContinuousClock.now - start < .seconds(30) else { break }
-            store.state.tasks = tasks
+            let managers = (0..<missionCount).map { task(tasks.count + $0, headline: initial) }
+            store.state.tasks = tasks + managers
             let keyboard = app.isFullKeyboardAccessEnabled
             if missionCount > 0 {
-                let managers = tasks.suffix(missionCount).map(\.id)
+                let managerIDs = managers.map(\.id)
                 store.state.hosts = [HostSummary(hostId: "desk", name: "Desk", online: true, lastSeenSecs: now,
-                                                 projectCount: 1, activeTasks: tasks.count)]
-                let page = try missionPage("desk", ids: managers, running: true)
+                                                 projectCount: 1, activeTasks: store.state.tasks.count)]
+                let page = try missionPage("desk", ids: managerIDs, running: true)
                 await model.missionGrid.load(MissionGridScope(store)) { _, _ in page }
-                guard model.gridHasMissions(store), model.missionGrid.rows.compactMap(\.activeRunId) == managers else { break }
+                guard model.gridHasMissions(store), model.missionGrid.rows.compactMap(\.activeRunId) == managerIDs else { break }
             }
             let missions = model.missionGrid.rows.map(\.gridKey.subject)
             guard missions.count == missionCount else { break }
@@ -436,11 +437,10 @@ final class DisplayScrollTests: XCTestCase {
                     trace.work.lastEdited = rows[index]
                     return probe.changeHeadline(index - missionCount, tick)
                 }
-                // Body counters measure sessions, including a manager mounted for keyboard navigation.
-                let offset = tasks.count - missionCount + index
-                let manager = tasks[offset]
+                let offset = tasks.count + index
+                let manager = managers[index]
                 guard store.state.tasks[offset] == manager else { return nil }
-                trace.work.lastEdited = ids[offset]
+                trace.work.lastEdited = manager.hostIdentity
                 let question = TaskAttention(kind: .question, message: "Which build?", sinceSecs: now)
                 store.state.tasks[offset] = TaskRecord(
                     id: manager.id, prompt: manager.prompt, title: manager.title, provider: manager.provider,

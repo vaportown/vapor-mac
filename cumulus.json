@@ -419,7 +419,7 @@
       "review": "Compare the sign-in reason and the two notice actions in PoolStore with the offscreen fixture. Confirm both use the shared message. Inspect the warning in the recovery replay without connecting to a host, signing in, or retrying a claim."
     },
     "session.archive": {
-      "statement": "Archive offers Stop for a working session. The Mac records the archive after its host confirms closure. Unarchive returns the entry to the grid on this Mac. Archived sessions appear newest first. Each page adds up to 24 sessions. The archive menu offers only Unarchive.",
+      "statement": "Archive offers Stop for a working session. The Mac records the archive after its host confirms closure. Unarchive returns the entry to the grid on this Mac. Archived sessions appear newest first, up to 24 at a time. The archive menu offers only Unarchive. Show older reads filtered previews beyond the tracked sessions. These previews have no session actions.",
       "sources": [
         {"path": "Sources/VaporMacCore/KeyChord.swift", "line": "public static let showArchived = KeyChord([.command, .shift], \"A\")"},
         {"path": "Sources/VaporMacCore/KeyChord.swift", "line": "public static let archive = KeyChord(.command, \"⌫\", spoken: \"Delete\")"},
@@ -427,18 +427,22 @@
         {"path": "Sources/VaporMacCore/MainWindowKeys.swift", "range": {"start": "if keyCode == deleteKey, context.pane == .sessions, context.hasSelection, !context.isTyping {", "end": "return .archiveSelected"}},
         {"path": "Sources/VaporApp/MainWindow/MainWindowController.swift", "range": {"start": "case .archiveSelected:", "end": "case .dispatch:"}},
         {"path": "Sources/VaporApp/MainWindow/MainWindowModel.swift", "range": {"start": "private func apply(_ change: GridChange?, _ store: PoolStore) {", "end": "private func toggleArchive() {"}},
-        {"path": "Sources/VaporApp/MainWindow/SessionGridView.swift", "range": {"start": "section: GridSection, edges: Edges? = nil) -> [VaporMenuItem] {", "end": "accessibilityId: \"vapor.grid.menu.archive\","}},
+        {"path": "Sources/VaporApp/MainWindow/SessionGridView.swift", "range": {"start": "static func sessionActions(task: TaskRecord, store: PoolStore, model: MainWindowModel,", "end": "var items = sessionActions(task: task, store: store, model: model, mission: nil)"}},
+        {"path": "Tests/VaporAppTests/MissionGridTests.swift", "range": {"start": "func testGroupedMenuActionsRemainBoundToTheOriginalMissionAndSession() async throws {", "end": "XCTAssertFalse(store.marks.isArchived(run))"}},
         {"path": "Sources/VaporApp/MainWindow/SessionMarksStore.swift", "range": {"start": "// MARK: - Changing", "end": "/// Writes a move, pin, or unpin computed by `SessionGrid`."}},
         {"path": "Sources/VaporApp/SessionArchive.swift"},
+        {"path": "Sources/VaporApp/MainWindow/OlderSessions.swift", "range": {"start": "guard archived, current, state.hasCurrentHosts else { return [] }", "end": ".font(VaporFont.reading(13)).privacySensitive()"}},
+        {"path": "Tests/VaporAppTests/OlderSessionTests.swift"},
         {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "guard allowConnections else { return nil }", "end": "return outcome"}},
         {"path": "Tests/VaporAppTests/SessionGridAppTests.swift", "range": {"start": "func testArchiveLeavesAWorkingSessionVisibleAndOffersStop() throws {", "end": "private func controlStore() -> PoolStore {"}},
         {"path": "Tests/VaporAppTests/SessionGridAppTests.swift", "range": {"start": "func testOnlyTheOwningHostsConfirmedCloseRecordsTheArchive() async throws {", "end": "XCTAssertFalse(s.marks.isArchived(missing))"}},
         {"path": "Sources/VaporMacCore/SessionGrid.swift", "line": "public static let recentPage = 24"},
         {"path": "Sources/VaporMacCore/SessionGrid.swift", "range": {"start": "let shown = (open + ended).filter { lookup.mark(for: $0)?.archivedAtMs != nil }", "end": "return a != b ? a > b : $0.hostIdentity < $1.hostIdentity"}},
         {"path": "Sources/VaporApp/MainWindow/MainWindowModel.swift", "line": "var archiveShown = SessionGrid.recentPage"},
-        {"path": "Sources/VaporApp/MainWindow/SessionGridView.swift", "range": {"start": "} else if model.showsArchive {", "end": "missionSection(missions)"}},
+        {"path": "Sources/VaporApp/MainWindow/SessionGridView.swift", "range": {"start": "if sections.showsMissions {", "end": "section(.pinned, tasks: layout.pinned, total: layout.pinned.count, pending: [])"}},
         {"path": "Sources/VaporApp/MainWindow/SessionGridView.swift", "line": "Button(\"Show more\") { model.archiveShown += SessionGrid.recentPage }"},
-        {"path": "Sources/VaporApp/MainWindow/MainSidebarView.swift", "range": {"start": "if model.showsArchive {", "end": ".accessibilityIdentifier(\"vapor.grid.archive.back\")"}},
+        {"path": "Sources/VaporApp/MainWindow/MainSidebarView.swift", "range": {"start": "let tab = Binding(get: { model.workspaceTab }, set: { model.selectTab($0, store: store) })", "end": ".init(id: .forum, label: \"Forum\" + badge, accessibilityId: \"vapor.main.forum\")"}},
+        {"path": "Sources/VaporApp/MainWindow/MainWindowModel.swift", "range": {"start": "func selectTab(_ tab: WorkspaceTab, store: PoolStore) {", "end": "private var canComposeBesideRecord: Bool {"}},
         {"path": "Sources/VaporApp/SnapshotRenderer+Grid.swift", "range": {"start": "(\"76-grid-archive.png\", wide, {", "end": "(\"78-grid-compact-cells.png\", wide, {"}},
         {"path": "vlint.journeys.json", "pointer": "/journeys/session-grid/steps/6/image", "equals": "76-grid-archive.png"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/session-grid/steps/6/action"},
@@ -451,12 +455,13 @@
         {"path": "README.md", "quote": "If the session is starting or working", "context": "line"},
         {"path": "README.md", "quote": "If the host asks you to resolve", "context": "line"},
         {"path": "README.md", "quote": "Choose **Unarchive**", "context": "line"},
+        {"path": "README.md", "quote": "To look beyond the sessions in the grid", "context": "line"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/session-grid/steps/6/expect", "quote": "The grid lists archived sessions"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/session-grid/steps/7/expect", "quote": "Unarchive"}
       ],
       "terms": ["Unarchive", "Stop this session", "archived sessions"],
       "maxAgeDays": 180,
-      "review": "Run the working, host confirmation, and menu cases in SessionGridAppTests. Check the shortcuts with selection and typing. Follow Stop and Archive through the selected host, including a connection change, an older host, and a pane that is already closed. Check the pinned daemon’s state/archive.rs for pane closure. Unarchive should change the grid without launching a process. Check the timestamp sort, initial count, and Show more operation separately from the two sessions in the replay. Compare the archive and its menu with the captured results."
+      "review": "Run the working, host confirmation, and menu cases in SessionGridAppTests. Check the shortcuts with selection and typing. Follow Stop and Archive through the selected host, including a connection change, an older host, and a pane that is already closed. Check the pinned daemon’s state/archive.rs for pane closure. Unarchive should change the grid without launching a process. Check the timestamp sort, initial count, and Show more operation separately from the two sessions in the replay. Compare the archive and its menu with the captured results. Run OlderSessionTests and follow the filter, host, and cursor through the preview. Check the controls on a marked preview."
     },
     "session.prompts": {
       "statement": "The session filter searches earlier prompts. Recent prompts can reopen an unsent draft or a copy of the last prompt for editing. Sending needs a separate action. The compact composer keeps the history control. The history view shows prompt excerpts, projects, dates, and filters.",
@@ -475,7 +480,7 @@
         {"path": "Sources/VaporMacCore/CurrentPromptDraft.swift", "range": {"start": "public func recoverClearedDraft() {", "end": "entries.body = cleared"}},
         {"path": "Sources/VaporUI/VaporComposerHistory.swift", "range": {"start": "let availableProjects = local ? (device?.projects ?? []) : projects", "end": "Text(row.excerpt).font(VaporFont.regular(13)).foregroundStyle(VaporTheme.ink)"}},
         {"path": "Sources/VaporMacCore/ComposerHistory.swift", "range": {"start": "public mutating func setDays(from first: Date, through last: Date, calendar: Calendar = .current) {", "end": "static func oneEdit(_ lhs: String, _ rhs: String) -> Bool {"}},
-        {"path": "Sources/VaporApp/SnapshotRenderer.swift", "range": {"start": "(\"composer-prompt-history.png\", NSSize(width: 410, height: 470), {", "end": "(\"49-session-history-retry.png\", MainWindowMetrics.compactPreviewSize, {"}},
+        {"path": "Sources/VaporApp/SnapshotRenderer.swift", "range": {"start": "(\"composer-prompt-history.png\", NSSize(width: 410, height: 470), {", "end": "(\"49-sessions-after-archive.png\", MainWindowMetrics.compactPreviewSize, {"}},
         {"path": "Sources/VaporApp/SnapshotRenderer+Grid.swift", "range": {"start": "(\"79-grid-narrow-composer.png\", CGSize(width: 264, height: 148), {", "end": "(\"83-grid-marks-set-aside.png\", size, {"}},
         {"path": "Sources/VaporApp/DispatchBar.swift", "range": {"start": "func controlRow(speech: SpeechControl) -> some View {", "end": "private var destination: some View {"}},
         {"path": "Sources/VaporApp/DispatchBar.swift", "range": {"start": "private func speechControl(_ speech: SpeechControl) -> some View {", "end": ".accessibilityIdentifier(\"vapor.dispatch.send\")"}},
@@ -686,7 +691,7 @@
         {"path": "Sources/VaporMacCore/AccountHelpers.swift", "line": "return \"Managing shared fuel from a paired device requires a stable Vapor host 0.7.2 or later. Use vapor mission pool and vapor mission share directly on this host.\""},
         {"path": "Sources/VaporMacCore/AccountHelpers.swift", "range": {"start": "static func legacyMeets(_ version: String?, _ minimum: (Int, Int, Int), stableOnly: Bool = false) -> Bool {", "end": "return current.meets(minimum)"}},
         {"path": "Sources/VaporUI/VaporMissionWorkspace.swift", "line": "action(\"Discuss shared fuel\") { model.interview(.sharedFuel, notes: model.notes, project: project, cwd: cwd) }"},
-        {"path": "Sources/VaporUI/MissionWorkspaceModel.swift", "range": {"start": "func readFuelShares() async throws {", "end": "fuelPool = pool"}},
+        {"path": "Sources/VaporUI/MissionWorkspaceModel.swift", "range": {"start": "func readFuelShares(whileReading: Bool = false) async throws {", "end": "if fuelPool != pool { fuelPool = pool }"}},
         {"path": "Sources/VaporUI/MissionJourneyView.swift", "range": {"start": "case .poolUpdate:", "end": "model.alert = VaporClient.classifyHTTPError(statusCode: 409, data: Data(refusal.utf8)).localizedDescription"}},
         {"path": "scripts/replay-ios.sh", "line": "'mission-pool-update:14-ios-mission-pool-update' \\"},
         {"path": "Sources/VaporIOS/IOSPreview.swift", "line": "case missionPoolUpdate = \"mission-pool-update\""},
@@ -696,12 +701,12 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/missions/steps/2/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-cloud-state-recovery/steps/19/image", "equals": "14-ios-mission-pool-update.png"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-cloud-state-recovery/steps/19/action"},
-        {"path": "Sources/VaporUI/VaporMissionWorkspace.swift", "range": {"start": "action(model.fuelPool == nil ? \"View shares\" : \"Refresh shares\") { model.work { try await model.readFuelShares() } }", "end": "Text(verbatim: id + \"  ·  \" + String(weight) + (weight == 1 ? \" share\" : \" shares\")).textSelection(.enabled)"}},
+        {"path": "Sources/VaporUI/VaporMissionWorkspace.swift", "range": {"start": "action(\"View shares\") { model.work { try await model.readFuelShares() } }", "end": "Text(verbatim: id + \"  ·  \" + String(weight) + (weight == 1 ? \" share\" : \" shares\")).textSelection(.enabled)"}},
         {"path": "Sources/VaporMacCore/AccountHelpers.swift", "range": {"start": "private struct HostVersion: Sendable {", "end": "func meets(_ minimum: (Int, Int, Int)) -> Bool {"}},
         {"path": "Sources/VaporMacCore/AccountHelpers.swift", "line": "number > minimum || (number == minimum && !isPrerelease)"}
       ],
       "targets": [
-        {"path": "README.md", "quote": "Open **Missions** in the Sessions toolbar"},
+        {"path": "README.md", "quote": "In **Sessions**, choose **New Mission** beside the filter"},
         {"path": "AGENTS.md", "quote": "fuel-share upgrade notice", "context": "line"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/missions/steps/2/expect", "quote": "The Mission stays open."},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-cloud-state-recovery/steps/19/expect", "quote": "The Mission stays open."}

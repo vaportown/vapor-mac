@@ -14,8 +14,8 @@
   "apps.spaces": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "Checked the Tools route on a7a9c5f with the navigation changes and followed NativeAppsPage into SpacesView, SpaceItems, and the request models. Invitation and recipient choices precede reading, and Add item opens the editor before Copy from Apps is offered for a saved item. The signed exchange sends the selected fields or design, without session access. The Apps and Spaces tests use synthetic lists and sign-out.",
-    "fingerprint": "1ffdc7e49a83d1bab1770ba8fc43e80e22d7fe334d977a68eefb3456fc9a229d"
+    "evidence": "On 48eeed2 with the design recovery wording, traced Spaces invitations, the reader, review of a copy, and installation of signed designs. The 16 SpacesFlowTests and the service encoding tests passed. The navigation tip returns to Apps. Retry applies to a failed read and pending submissions retain their original receipt.",
+    "fingerprint": "11f31774e6bffdcc7fba90a3f4ff2094f55f8d87ec4f18b3514305398fd4fdfd"
   },
   "browser.bundle": {
     "assessment": "supported",
@@ -43,9 +43,9 @@
   },
   "fuel.paired": {
     "assessment": "supported",
-    "date": "2026-12-13",
-    "evidence": "With host 0.7.26 pinned, the fallback accepts Missions from 0.7.0. Both Swift checks matched Cloud Relay at vaportown/vaportown f3e97fc across 18 version inputs. Stable 0.7.2 and build metadata pass. Prereleases fail. The share controls show daily fuel and weights. A failed refresh clears the weights. All 21 MissionRecoveryTests passed. The Mac update notice names vapor mission pool and vapor mission share, present in vapor cc1bb8e7. The iPhone map uses the same preview state.",
-    "fingerprint": "d2f00059e6d1076794bb7571a68d429fc94e64111ce2f7872e1ccf4ebc9ee87c"
+    "date": "2026-12-15",
+    "evidence": "On 24530d0 with the workspace changes, traced DaemonFeatures and HostVersion against supportsCompletePoolWeights at vaportown/vaportown 488f23f4. Missions start at 0.7.0. Shared fuel accepts stable 0.7.2 with build metadata and rejects prereleases. MissionRecoveryTests and MissionWireTests passed. Checked the failed read clears the weights, the Mac and iOS notice paths, captures 50 and 53, and the pool and share commands in Vapor 0.7.35.",
+    "fingerprint": "e4c687a0c5305c478fc0035de9f0a07205b8305dbb9b95f23b1b0da31e44e525"
   },
   "host.install": {
     "assessment": "supported",
@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "On a1006a0b with separate Home windows and a final control lookup, vlint 0.9.3 map and map --summary listed 30 journeys and eight commands. Traced VLINT_WALK_DIR through all eight runners. Matched the four compact images, 27 iOS preview paths, and ordered share, writing, and access lists of 3, 8, and 11 images. All 127 Home paths matched the prior capture set. vlint rejected version 2 and a missing action. It accepted a note and an extra step. All 467 Cumulus cases passed.",
-    "fingerprint": "0254e950e8d34649d62ba05126a93d510f7881b8e01a6dee8fa8c6e2dbe07de5"
+    "evidence": "On babbea1 with the chapter reader and accessibility changes, vlint 0.9.3 map --summary listed 30 journeys and eight commands. Checked the output directory in the Mac and iOS runners, including the share replay. All 123 distinct images for the 127 illustrated steps in the 22 Home journeys were present in a fresh capture. SessionSummaryCacheTests, PublicWorkflowTests, and MarkdownLinkTests passed.",
+    "fingerprint": "27f79f4aee915ccbee33d8ffc4a4f0a1ae410132da15204f056faf121630c97a"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -122,14 +122,14 @@
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "All 37 SessionGridAppTests passed on the build with the v0.7.35 pin. Replays 76 and 77 on dd9ad4b6 show the two archived entries and Unarchive. SessionGrid sorts descending and MainWindowModel and Show more use 24 entries. In the 661225ed trial, state/archive.rs checks host, wrapper, and pane and requires a separate Stop for active work. The app waits for confirmation before storing a local mark.",
-    "fingerprint": "3427774822b81824cbd8429937144aae7e3812070e2c9261f0030937e483eda2"
+    "evidence": "Compared README Archive a session with the shared session menu, host confirmation, local marks, footer, and older previews on 48eeed2 plus the grouped Mission actions. SessionGridTests, SessionGridAppTests, MissionGridTests, and OlderSessionTests passed. Archive on a working run offers Stop. Moving that run to another Mission invalidates the open menu. The archived grid remains newest first in groups of 24 with Unarchive alone for a closed session. Previews have no session actions. The home replay produced both archived grid and menu captures.",
+    "fingerprint": "55efb1d103d6bfbc9d7c4bb17789a7099cff7447d900be3bfa1ebaf4eb295868"
   },
   "session.prompts": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "On aa4893e2 with the login changes, traced search, recent paging, ordering, and keyboard actions in SessionBrowser and the grid. Use draft and Use a copy open the editor and leave sending to a separate action. The 44 draft and history tests passed. The compact and narrow replays kept Recent prompts. The history image showed Close, excerpts, projects, dates, and both filters.",
-    "fingerprint": "6f9546e29851a0cc1fb1a1df92f9393ef0e56142b705fac790318037b2fe0d25"
+    "evidence": "On 24530d0 with the workspace changes, traced the filter and keys through MainWindowModel, SessionBrowser, and SessionGrid. CurrentPromptDraftTests, ComposerHistoryTests, ComposerHistoryLookupTests, and ModelPickerTests passed for unfinished text, changed filters, missing destinations, and rejected sends. The compact and expanded captures show the history control, project and date filters, previews, and separate edit and send actions.",
+    "fingerprint": "c05e9615202c11c8aa08a26dc2fa2a4e96b4d273fbbfd784e181ebc3fdd807f2"
   },
   "share.draft": {
     "assessment": "supported",

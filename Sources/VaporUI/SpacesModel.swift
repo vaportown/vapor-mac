@@ -200,8 +200,8 @@ final class SpacesModel {
             switch failure {
             case .signIn: message = "Sign in to Vapor to open Spaces."
             case .unavailable: message = "That space or item is unavailable."
-            case .limit: message = "Wait a minute before refreshing Spaces."
-            default: message = "Could not load Spaces. Check your connection and refresh."
+            case .limit: message = "Wait a minute before trying again."
+            default: message = "Could not load Spaces. Check your connection and choose Retry."
             }
         }
     }
@@ -241,7 +241,7 @@ final class SpacesModel {
         guard current(id), self.background == background, accessNotice == nil else { return }
         guard reader == index?.code, previous?.generation == detail?.generation, previous?.me == detail?.me else {
             close()
-            message = "Your access changed. Refresh Spaces to continue."
+            message = "Your access changed. Reopen Spaces to continue."
             return
         }
         // Never turn an uncertain write into a new command, even after an
@@ -360,7 +360,7 @@ final class SpacesModel {
             switch error as? SpaceFailure {
             case .unavailable, .signIn:
                 close()
-                message = "This action is unavailable. Refresh Spaces to check your access."
+                message = "This action is unavailable. Reopen Spaces to check your access."
             case .stale:
                 uncertain = nil
                 review = nil
@@ -406,7 +406,7 @@ final class SpacesModel {
         guard current(id) else { return }
         busy = false
         guard let preview, preview.kind == .share else {
-            message = "Could not prepare this design. Reload Apps and try again."
+            message = "Could not prepare this design. Return to Apps and try again."
             return
         }
         prepare(.offer(preview))
@@ -441,7 +441,7 @@ final class SpacesModel {
         } catch {
             guard current(id) else { return }
             self.installation = nil
-            message = "Could not install this design. Reload Apps and review the offer again."
+            message = "Could not install this design. Return to Apps and review the offer again."
         }
     }
 }

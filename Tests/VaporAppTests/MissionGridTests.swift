@@ -14,10 +14,10 @@ func missionPage(_ host: String, id: String, next: String? = nil) throws -> Miss
 }
 
 func missionPage(_ host: String, ids: [String], next: String? = nil, running: Bool = false,
-                 result: String? = nil) throws -> MissionPage {
+                 result: String? = nil, status: MissionStatus = .active, runID: String? = nil) throws -> MissionPage {
     let rows: [[String: Any]] = ids.map { id in [
-        "id": id, "host": host, "revision": 1, "status": "active", "balance_microfuel": 12,
-        "last_result": result as Any, "active_run_id": (running ? id : nil) as Any,
+        "id": id, "host": host, "revision": 1, "status": status.rawValue, "balance_microfuel": 12,
+        "last_result": result as Any, "active_run_id": (running ? (runID ?? id) : nil) as Any,
         "pending_wake": false, "goals": [], "brief": [
             "title": "Review " + id, "project": "fixture", "cwd": "/fixture", "instructions": "Review",
             "work_class": "routine", "daily_microfuel": 20, "capacity_microfuel": 30,
@@ -61,6 +61,270 @@ private actor DeferredMissionPage {
                                 host: host, hosts: hosts, online: online)
     }
 
+    private func session(_ id: String, host: String? = nil, state: TaskState = .working,
+                         needsYou: Bool = false) -> TaskRecord {
+        TaskRecord(id: id, prompt: "Compile build", title: "Mission: Review run", provider: .codex,
+                   cwd: "/work/app", project: "app", rexSession: "rex", state: state,
+                   headline: "Reading files", createdAtSecs: id == "run" ? 1 : 2, updatedAtSecs: 3, hostId: host,
+                   attention: needsYou ? TaskAttention(kind: .question, message: "Which build?", sinceSecs: 3) : nil)
+    }
+
+    private func missionStore(_ tasks: [TaskRecord], hosts: [String] = ["desk"], relay: Bool = false) -> PoolStore {
+        let store = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, tasks: tasks, mode: relay ? scope().mode : nil)
+        store.state.hosts = hosts.map {
+            HostSummary(hostId: $0, name: $0, online: true, lastSeenSecs: 3, projectCount: 1, activeTasks: tasks.count)
+        }
+        return store
+    }
+
+    // spec[verify mission.grid.section]
+    func testOnlyAVisibleMissionGroupsItsLiveSession() async throws {
+        let run = session("run"), other = session("other")
+        let store = missionStore([run, other])
+        let model = MainWindowModel(defaults: nil)
+        let source = MissionGridScope(store)
+        await model.missionGrid.load(source) { _, _ in try missionPage("desk", ids: ["run"], running: true) }
+        XCTAssertEqual(model.layout(store).sessions.map(\.id), ["other"])
+        XCTAssertEqual(model.selectionOrder(store), ["run", "other"])
+        XCTAssertEqual(model.walkOrder(store), ["run", "other"])
+        model.moveSelection(by: 1, store: store, across: true)
+        XCTAssertEqual(model.selection, run.hostIdentity)
+        model.moveSelection(by: 1, store: store, across: true)
+        XCTAssertEqual(model.selection, other.hostIdentity)
+        model.filter = "Compile build"
+        XCTAssertEqual(model.layout(store).sessions.map(\.id), ["other", "run"])
+        model.filter = "fixture"
+        XCTAssertTrue(model.layout(store).sessions.isEmpty)
+        GridMenu.open(run, store: store, model: model)
+        model.syncSelection(store)
+        XCTAssertEqual(model.panelTask(store)?.id, run.id)
+        model.filter = ""
+        store.state.awaitingHosts = true
+        XCTAssertEqual(model.layout(store).sessions.map(\.id), ["other", "run"])
+        store.state.awaitingHosts = false
+        XCTAssertEqual(model.layout(store).sessions.map(\.id), ["other"])
+        await model.missionGrid.load(source) { _, _ in throw URLError(.cannotConnectToHost) }
+        XCTAssertTrue(model.missionGrid.failed)
+        XCTAssertEqual(model.layout(store).sessions.map(\.id), ["other", "run"])
+    }
+
+    // spec[verify mission.grid.section]
+    func testFilterCannotResolveAnAmbiguousRun() async throws {
+        let store = missionStore([session("run")])
+        let model = MainWindowModel(defaults: nil)
+        await model.missionGrid.load(MissionGridScope(store)) { _, _ in
+            try missionPage("desk", ids: ["first", "second"], running: true, runID: "run")
+        }
+        func sections() -> MissionGridSections { model.gridSections(store, rows: model.arrangement(store)) }
+        for filter in ["", "first", "second"] {
+            model.filter = filter
+            XCTAssertTrue(sections().managers.isEmpty, filter)
+        }
+        store.state.tasks[0].facets["vapor.mission"] = .object(["mission_id": .string("first"), "run_id": .string("run")])
+        XCTAssertTrue(sections().managers.isEmpty)
+        model.filter = "first"
+        XCTAssertEqual(sections().orderedManagers.map(\.id), ["run"])
+    }
+
+    // spec[verify mission.grid.section]
+    func testKeyboardArrangesTheCellThatContainsTheSelectionAtBothWidths() async throws {
+        for compact in [true, false] {
+            let run = session("run")
+            let store = missionStore([run, session("other")])
+            let model = MainWindowModel(defaults: nil)
+            model.compactLayout = compact
+            let grid = model.missionGrid
+            await grid.load(MissionGridScope(store)) { _, _ in
+                try missionPage("desk", ids: ["run", "zeta"], running: true)
+            }
+            let key = try XCTUnwrap(grid.rows.first?.gridKey)
+            XCTAssertEqual(key.id, "run")
+            model.moveSelection(by: 1, store: store, across: true)
+            let task = try XCTUnwrap(model.selectedTask(store))
+            XCTAssertEqual(task.hostIdentity, run.hostIdentity)
+            XCTAssertEqual(model.cellMenuID(task, store: store), key.subject)
+            XCTAssertFalse(model.canStep(task, by: -1, store: store))
+            XCTAssertTrue(model.canStep(task, by: 1, store: store))
+            model.step(task, by: 1, store: store)
+            XCTAssertEqual(grid.rows.map(\.id), ["zeta", "run"])
+            model.togglePin(task, store: store)
+            XCTAssertTrue(grid.isPinned(key))
+            XCTAssertFalse(store.marks.isPinned(task))
+            XCTAssertFalse(model.canStep(task, by: 1, store: store))
+            model.filter = "Compile build"
+            XCTAssertEqual(model.cellMenuID(task, store: store), "main.session.\(task.hostIdentity)")
+            model.togglePin(task, store: store)
+            XCTAssertTrue(grid.isPinned(key))
+            XCTAssertTrue(store.marks.isPinned(task))
+        }
+    }
+
+    // spec[verify mission.grid.section] spec[verify session.grid.context-menu+2] spec[verify ui.grid.assistive]
+    func testGroupedMenuActionsRemainBoundToTheOriginalMissionAndSession() async throws {
+        let run = session("run")
+        let store = missionStore([run])
+        let model = MainWindowModel(defaults: nil)
+        let grid = model.missionGrid
+        let source = MissionGridScope(store)
+        await grid.load(source) { _, _ in try missionPage("desk", ids: ["run"], running: true) }
+        let key = try XCTUnwrap(grid.rows.first?.gridKey)
+        let link = GridMenu.MissionBinding(key: key, scope: grid.dragScope)
+        let items = GridMenu.sessionActions(task: run, store: store, model: model, mission: link)
+        XCTAssertEqual(items.map(\.title), ["Open in Rex", "Archive session"])
+        XCTAssertEqual(items.first?.shortcut, VaporShortcut.openInRex)
+        let archive = try XCTUnwrap(items.last)
+        XCTAssertEqual(archive.shortcut, VaporShortcut.archive)
+        XCTAssertTrue(GridMenu.isCurrent(run, store: store, model: model, mission: link))
+        XCTAssertFalse(GridMenu.isCurrent(run, store: store, model: model, mission: .init(key: key, scope: UUID())))
+        archive.action()
+        XCTAssertEqual(store.notice?.message, "Stop this session before archiving it.")
+        store.notice = nil
+        // The run itself is current after relinking. Its old Mission is not.
+        await grid.load(source) { _, _ in try missionPage("desk", ids: ["replacement"], running: true, runID: "run") }
+        XCTAssertTrue(GridMenu.isCurrent(run, store: store, model: model))
+        XCTAssertFalse(GridMenu.isCurrent(run, store: store, model: model, mission: link))
+        archive.action()
+        XCTAssertNil(store.notice)
+        XCTAssertFalse(store.marks.isArchived(run))
+    }
+
+    // spec[verify mission.grid.section]
+    func testHostAndRunMustAgreeEvenWithTheSameTitle() async throws {
+        let run = session("run", host: "a"), peer = session("run", host: "b")
+        let store = missionStore([run, peer], hosts: ["a", "b"], relay: true)
+        let model = MainWindowModel(defaults: nil)
+        let source = MissionGridScope(store)
+        await model.missionGrid.load(source) { host, _ in
+            try missionPage(XCTUnwrap(host), ids: ["run"], running: host == "a")
+        }
+        func sections() -> MissionGridSections { model.gridSections(store, rows: model.arrangement(store)) }
+        XCTAssertEqual(sections().orderedManagers.map(\.hostIdentity), [run.hostIdentity])
+        XCTAssertEqual(sections().layout.sessions.map(\.hostIdentity), [peer.hostIdentity])
+        store.state.tasks[0].facets["vapor.mission"] = .object(["mission_id": .string("elsewhere"), "run_id": .string("run")])
+        XCTAssertTrue(sections().managers.isEmpty)
+        XCTAssertEqual(sections().layout.sessions.count, 2)
+        store.state.tasks[0] = session("run", host: "a", state: .exited)
+        XCTAssertTrue(sections().managers.isEmpty)
+        XCTAssertEqual(sections().layout.recent.map(\.hostIdentity), [run.hostIdentity])
+        store.state.tasks[0] = run
+        store.connectionModeOverride = scope(token: "different").mode
+        XCTAssertFalse(sections().showsMissions)
+        XCTAssertEqual(sections().layout.sessions.count, 2)
+    }
+
+    // spec[verify mission.grid.section]
+    func testEndedMissionsShareTheArchiveAndLeaveLiveSessionsReachable() async throws {
+        let store = missionStore([session("run")])
+        let model = MainWindowModel(defaults: nil)
+        let scope = MissionGridScope(store)
+        func sections() -> MissionGridSections { model.gridSections(store, rows: model.arrangement(store)) }
+        await model.missionGrid.load(scope) { _, _ in
+            try missionPage("desk", ids: ["run"], running: true, status: .paused)
+        }
+        XCTAssertEqual(sections().missions.map(\.status), [.paused])
+        XCTAssertEqual(sections().orderedManagers.map(\.id), ["run"])
+        await model.missionGrid.refresh(scope) { _, _ in
+            try missionPage("desk", ids: ["run"], running: true, status: .ended)
+        }
+        XCTAssertFalse(sections().showsMissions)
+        XCTAssertEqual(sections().layout.sessions.map(\.id), ["run"])
+        model.showsArchive = true
+        XCTAssertTrue(sections().showsMissions)
+        XCTAssertEqual(sections().missions.map(\.status), [.ended])
+        XCTAssertTrue(sections().managers.isEmpty)
+        XCTAssertTrue(model.walkOrder(store).isEmpty)
+        model.filter = "unrelated"
+        XCTAssertFalse(sections().showsMissions)
+        model.filter = "review"
+        XCTAssertTrue(sections().showsMissions)
+    }
+
+    func testRefreshFollowsNewCursorsWithoutHidingLoadedRowsOrStartingASecondRead() async throws {
+        let grid = MissionGrid(), source = scope()
+        let read: MissionGrid.Read = { host, cursor in
+            if host == "b" { return try missionPage("b", id: "other") }
+            return try missionPage("a", id: cursor == nil ? "b" : "c", next: cursor == nil ? "b" : nil)
+        }
+        await grid.load(source, read: read)
+        await grid.load(source, nextPage: true, read: read)
+        XCTAssertEqual(grid.rows.map(\.id), ["b", "other", "c"])
+        let delayed = DeferredMissionPage()
+        let refreshing = Task {
+            await grid.refresh(source) { host, cursor in
+                if host == "b" {
+                    XCTAssertNil(cursor)
+                    return try missionPage("b", id: "other", next: "other")
+                }
+                if cursor == nil { return await delayed.read() }
+                XCTAssertEqual(cursor, "a")
+                return try missionPage("a", id: "b", next: "b")
+            }
+        }
+        await delayed.waitForRead()
+        XCTAssertTrue(grid.busy)
+        XCTAssertEqual(grid.rows.map(\.id), ["b", "other", "c"])
+        await grid.refresh(source) { _, _ in XCTFail("Already refreshing"); throw URLError(.cancelled) }
+        await delayed.deliver(try missionPage("a", id: "a", next: "a"))
+        await refreshing.value
+        XCTAssertEqual(grid.rows.map(\.id), ["a", "b", "other"])
+        XCTAssertEqual(grid.more, [Data("a".utf8): "b", Data("b".utf8): "other"])
+        await grid.refresh(scope(host: "a")) { _, _ in XCTFail("Wrong scope"); throw URLError(.cancelled) }
+        XCTAssertFalse(grid.failed)
+    }
+
+    // spec[verify mission.grid.section]
+    func testMissionAndSessionButtonsOpenDistinctDetailsAtBothWidths() async throws {
+        _ = NSApplication.shared
+        for size in [MainWindowMetrics.compactPreviewSize, CGSize(width: 1_378, height: 934)] {
+            let run = session("run", state: .waiting, needsYou: true)
+            let store = missionStore([run, session("other")])
+            let model = MainWindowModel(defaults: nil)
+            model.compactLayout = size.width < 620
+            let source = MissionGridScope(store)
+            await model.missionGrid.load(source) { _, _ in try missionPage("desk", ids: ["run"], running: true) }
+            let key = try XCTUnwrap(model.missionGrid.rows.first?.gridKey)
+            let overlay = VaporOverlayCoordinator()
+            let root = SessionGridView(store: store, model: model, overlayCoordinator: overlay)
+                .environment(overlay)
+                .environment(\.accessibilityEnabled, true)
+            let host = NSHostingView(rootView: root)
+            let rect = NSRect(origin: .zero, size: size)
+            let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            host.sizingOptions = []
+            host.frame = rect
+            window.contentView = host
+            let card = try SnapshotRenderer.element(in: host, id: "vapor.grid.mission.desk.run", inScroll: true)
+            let label = try XCTUnwrap(card.accessibilityLabel?())
+            XCTAssertTrue(label.contains("Needs you"))
+            XCTAssertFalse(label.contains("Pass admitted"))
+            XCTAssertEqual(card.accessibilityPerformPress?(), true)
+            XCTAssertEqual(model.pane, .mission(key))
+            let button = try SnapshotRenderer.element(in: host, id: "vapor.grid.mission.session.desk.run", inScroll: true)
+            XCTAssertEqual(button.accessibilityPerformPress?(), true)
+            XCTAssertEqual(model.pane, .sessions)
+            XCTAssertEqual(model.panelTask(store)?.hostIdentity, run.hostIdentity)
+            XCTAssertEqual(model.walkOrder(store), ["run", "other"])
+            store.state.tasks[0] = session("run")
+            var updated = ""
+            for _ in 0..<12 {
+                await Task.yield()
+                let current = try SnapshotRenderer.element(in: host, id: "vapor.grid.mission.desk.run")
+                updated = current.accessibilityLabel?() ?? ""
+                if updated.contains("Reading files") { break }
+            }
+            XCTAssertTrue(updated.contains("Reading files"))
+            XCTAssertFalse(updated.contains("Needs you"))
+
+            await model.missionGrid.refresh(source) { _, _ in throw URLError(.cannotConnectToHost) }
+            let read = model.missionGridRead(on: source)
+            let retry = try SnapshotRenderer.element(in: host, id: "vapor.grid.missions.retry", enabled: true)
+            XCTAssertEqual(retry.accessibilityPerformPress?(), true)
+            XCTAssertNotEqual(model.missionGridRead(on: source), read)
+        }
+    }
+
     // spec[verify markdown.rich.shared] spec[verify mission.grid.section]
     func testGridReadsTheFormattedMissionResultAndUpdatesTheSameCell() throws {
         func cell(_ result: String) throws -> some View {
@@ -84,8 +348,42 @@ private actor DeferredMissionPage {
         _ = try SnapshotRenderer.element(in: host, id: id, text: expected)
     }
 
+    // spec[verify mission.grid.section] spec[verify markdown.rich.shared]
+    func testMissionManagerPreservesCommandsAndFormatsQuestions() throws {
+        _ = NSApplication.shared
+        let message = "echo **value** `command`"
+        func run(_ kind: AttentionKind) -> TaskRecord {
+            TaskRecord(id: "run", prompt: "Review", title: "Review", provider: .codex,
+                       cwd: "/fixture", project: "fixture", rexSession: "rex", state: .waiting,
+                       headline: "", createdAtSecs: 1, updatedAtSecs: 2,
+                       attention: TaskAttention(kind: kind, message: message, sinceSecs: 2))
+        }
+        let mission = try XCTUnwrap(missionPage("desk", ids: ["run"], running: true).missions.first)
+        func cell(_ kind: AttentionKind) -> some View {
+            let task = run(kind)
+            return VaporMissionCell(mission, host: nil, density: .standard, selected: false, needsYou: true,
+                                    manager: (task, SessionDisplay(task))) {}
+                .environment(\.accessibilityEnabled, true)
+        }
+        let host = NSHostingView(rootView: cell(.question))
+        let rect = NSRect(x: 0, y: 0, width: 380, height: 180)
+        let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.contentView = nil }
+        host.sizingOptions = []
+        host.frame = rect
+        window.contentView = host
+        let id = "vapor.grid.mission.desk.run"
+        let card = try SnapshotRenderer.element(in: host, id: id)
+        let label = try XCTUnwrap(card.accessibilityLabel?()).replacingOccurrences(of: message, with: "echo value command")
+        XCTAssertTrue(label.contains("Question: echo value command"))
+        _ = try SnapshotRenderer.element(in: host, id: id, text: label)
+        host.rootView = cell(.permission)
+        let command = label.replacingOccurrences(of: "Question: echo value command", with: "Permission: " + message)
+        _ = try SnapshotRenderer.element(in: host, id: id, text: command)
+    }
+
     // spec[verify mission.grid.section] spec[verify session.grid.activity]
-    func testMissionObservesItsManagerAcrossActivityAndAmbiguity() throws {
+    func testMissionObservesItsManagerAcrossActivityAndAmbiguity() async throws {
         let mission = try XCTUnwrap(missionPage("desk", ids: ["run"], running: true).missions.first)
         func task(_ id: String, _ model: String, host: String? = nil, waiting: Bool = false) -> TaskRecord {
             TaskRecord(id: id, prompt: "Review", title: "Review", provider: .codex, cwd: "/fixture", project: "fixture",
@@ -93,13 +391,15 @@ private actor DeferredMissionPage {
                        hostId: host, model: model,
                        attention: waiting ? TaskAttention(kind: .question, message: "Which build?", sinceSecs: 2) : nil)
         }
-        let store = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, tasks: [task("run", "First"), task("other", "Other")])
+        let store = missionStore([task("run", "First"), task("other", "Other")])
         let model = MainWindowModel(defaults: nil)
+        await model.missionGrid.load(MissionGridScope(store)) { _, _ in try missionPage("desk", ids: ["run"], running: true) }
         let rows = model.arrangement(store)
+        let sections = model.gridSections(store, rows: rows)
         XCTAssertEqual(rows.layout.sessions.count, 2)
         nonisolated(unsafe) var changes = 0
         let first = withObservationTracking {
-            rows.missionManager(mission, local: true, allInSessions: true, store: store)
+            sections.manager(for: mission, rows: rows)
         } onChange: { changes += 1 }
         XCTAssertEqual(first?.model, "First")
         store.state.tasks[1] = task("other", "Changed", waiting: true)
@@ -107,23 +407,28 @@ private actor DeferredMissionPage {
         store.state.tasks[0] = task("run", "Second", waiting: true)
         XCTAssertEqual(changes, 1)
         XCTAssertTrue(rows === model.arrangement(store))
-        let waiting = try XCTUnwrap(rows.missionManager(mission, local: true, allInSessions: true, store: store))
+        let waiting = try XCTUnwrap(sections.manager(for: mission, rows: rows))
         XCTAssertEqual(waiting.model, "Second")
         XCTAssertTrue(waiting.needsYou)
-        XCTAssertNil(rows.missionManager(mission, local: false, allInSessions: true, store: store))
+        XCTAssertNil(MissionGrid.manager(mission.activeRunId, on: mission.host, in: store.state.tasks, local: false))
 
         // A named run and a local run can share an ID. Neither can stand in for both.
         let named = task("run", "Named", host: "desk")
         store.state.tasks[1] = named
         let rebound = model.arrangement(store)
         XCTAssertFalse(rows === rebound)
-        XCTAssertNil(rebound.missionManager(mission, local: true, allInSessions: true, store: store))
-        XCTAssertEqual(rebound.missionManager(mission, local: false, allInSessions: true, store: store), named)
+        XCTAssertNil(model.gridSections(store, rows: rebound).manager(for: mission, rows: rebound))
+        XCTAssertEqual(MissionGrid.manager(mission.activeRunId, on: mission.host, in: store.state.tasks, local: false), named)
         store.state.tasks[0] = task("unrelated", "Other")
-        model.togglePin(named, store: store)
+        var marks = SessionMarks()
+        marks.update(named, nowMs: 3) { $0.pinned = true }
+        store.marks.replaceForJourney(marks, now: Date(timeIntervalSince1970: 3))
         let partial = model.arrangement(store)
         XCTAssertEqual(partial.layout.sessions.count, 1)
-        XCTAssertEqual(partial.missionManager(mission, local: true, allInSessions: false, store: store), named)
+        let grouped = model.gridSections(store, rows: partial)
+        XCTAssertEqual(grouped.manager(for: mission, rows: partial), named)
+        XCTAssertTrue(grouped.layout.pinned.isEmpty)
+        XCTAssertTrue(store.marks.isPinned(named))
     }
 
     func testGridMissionNavigationWaitsForConsentAcrossBothWidths() throws {
@@ -131,8 +436,8 @@ private actor DeferredMissionPage {
         let start = try XCTUnwrap(missionPage("desk", id: "edit").missions.first).gridKey
         let other = try XCTUnwrap(missionPage("desk", id: "other").missions.first).gridKey
         let destinations: [MainWindowModel.Navigation.Destination] = [
-            .list(clearSelection: false), .list(clearSelection: true), .archive, .history, .missions,
-            .pane(.pool), .pane(.forum), .pane(.settings), .pane(.newSession), .pane(.mission(other)),
+            .list(clearSelection: false), .list(clearSelection: true), .archive, .newMission,
+            .pane(.pool), .pane(.forum), .pane(.settings), .pane(.mission(other)),
             .filter, .settings(.tools), .settings(.accounts), .closeMissions,
         ]
         for compact in [true, false] {
@@ -142,10 +447,16 @@ private actor DeferredMissionPage {
             window.hasMissionInput = true
             window.request(.pane(.mission(start)), store: s)
             XCTAssertNil(window.pendingNavigation)
-            for destination in destinations {
+            if !compact {
+                window.request(.pane(.newSession), store: s)
+                XCTAssertNil(window.pendingNavigation)
+                XCTAssertTrue(window.hasMissionInput)
+                XCTAssertEqual(window.pane, .mission(start))
+            }
+            for destination in destinations + (compact ? [.pane(.newSession)] : []) {
                 window.request(destination, store: s)
                 XCTAssertNotNil(window.pendingNavigation)
-                XCTAssertFalse(window.showsSessionHistory || window.showsMissions || window.showsArchive)
+                XCTAssertFalse(window.showsMissions || window.showsArchive)
                 XCTAssertTrue(window.hasMissionInput)
                 XCTAssertEqual(window.pane, .mission(start))
                 XCTAssertNil(window.filterFocusRequest)
@@ -168,7 +479,7 @@ private actor DeferredMissionPage {
     func testFilterFocusWaitsForTheNewSidebarAndCanBeTakenOnlyOnce() throws {
         let s = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, tasks: [])
         let window = MainWindowModel(defaults: nil)
-        window.showsSessionHistory = true
+        window.showsMissions = true
         window.request(.filter, store: s)
         let first = try XCTUnwrap(window.filterFocusRequest)
         window.request(.filter, store: s)

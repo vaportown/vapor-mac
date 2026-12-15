@@ -95,8 +95,10 @@ final class HarnessReplyTests: XCTestCase {
                 XCTAssertEqual(command.glyph, .edit)
                 model.showPool()
                 store.selectedProvider = nil
+                let focus = store.promptFocusRequest
                 command.action()
-                XCTAssertEqual(model.pane, .newSession)
+                XCTAssertEqual(model.pane, .pool)
+                XCTAssertEqual(store.promptFocusRequest, focus + 1)
                 XCTAssertEqual(store.selectedProvider, provider)
                 XCTAssertEqual(store.dispatchPrompt, text)
                 XCTAssertEqual(store.composerAttachments, files)

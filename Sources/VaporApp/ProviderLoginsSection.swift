@@ -225,9 +225,7 @@ struct ProviderLoginsSection: View {
         let endpoint: DaemonEndpoint
         let meters: Set<TrailRunways.Meter>
         let discovery: Int
-        let refresh: Int
     }
-    @State private var refresh = 0
     @State private var pendingForceRemove: (target: AccountActionTarget, activeSessions: UInt32,
                                             isCurrent: @MainActor () -> Bool)?
     @State private var hoveredAccount: String?
@@ -253,7 +251,7 @@ struct ProviderLoginsSection: View {
     private var harnesses: some View {
         let accounts = AccountReading.grouped(store.state.filteredAccounts)
         let read: RunwayRead? = if (detailed || accounts.contains(where: { $0.provider == .antigravity || $0.provider == .codex })), case .local(let endpoint) = store.connectionMode, endpoint.isLocalLoopback {
-            RunwayRead(endpoint: endpoint, meters: TrailRunways.meters(in: accounts), discovery: store.accountDiscoveryRevision, refresh: refresh)
+            RunwayRead(endpoint: endpoint, meters: TrailRunways.meters(in: accounts), discovery: store.accountDiscoveryRevision)
         } else { nil }
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
@@ -262,18 +260,6 @@ struct ProviderLoginsSection: View {
                     .foregroundStyle(VaporTheme.ink)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                if !accounts.isEmpty {
-                    Button(store.isSyncingUsage ? "Refreshing…" : "Refresh usage") {
-                        Task {
-                            await store.syncUsage(userInitiated: true)
-                            if detailed { refresh &+= 1 }
-                        }
-                    }
-                    .buttonStyle(VaporActionButtonStyle())
-                    .disabled(!store.canSyncUsage || !store.state.hasCurrentHosts)
-                    .help("Ask the connected Mac for the latest usage reported by each provider.")
-                    .accessibilityIdentifier("vapor.accounts.freshness")
-                }
             }
             .padding(.horizontal, VaporTheme.horizontalMargin)
             .padding(.vertical, 6)

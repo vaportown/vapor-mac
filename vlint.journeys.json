@@ -89,7 +89,7 @@
         },
         {
           "action": "Withdraw the summary while the history reader returns its last page.",
-          "expect": "The old chapter and turn disappear. Reload chapter history stays available.",
+          "expect": "The old chapter and turn disappear. You can retry the chapter read.",
           "image": "session-chapters-withdrawn.png"
         },
         {
@@ -600,7 +600,7 @@
         },
         {
           "action": "Shrink the window to its minimum size.",
-          "expect": "At 360 pt the grid forms one column below the prompt. The ellipsis opens Workspace. The bottom bar offers Sessions, Forum, and Settings. Logins and Tools are in Settings.",
+          "expect": "At 360 pt the prompt sits above a single column. The footer offers Sessions, Archived, Forum, and a separate Settings button.",
           "image": "39-main-narrow.png"
         },
         {
@@ -624,14 +624,14 @@
           "image": "46-device-extension-approval.png"
         },
         {
-          "action": "Choose Session history from Workspace to find an earlier build.",
-          "expect": "The previous build appears as a selectable row with a search field and a return to the live sessions.",
-          "image": "48-older-session-history.png"
+          "action": "Choose Archived in the footer and filter for build.",
+          "expect": "The archived build appears in a session card. The Archived tab is selected.",
+          "image": "48-archived-build.png"
         },
         {
-          "action": "Open Session history while the selected host is offline.",
-          "expect": "The request error is visible, Retry stays available, and Back to sessions still returns to the live browser.",
-          "image": "49-session-history-retry.png"
+          "action": "Open Forum from Archived, then choose Sessions.",
+          "expect": "Sessions is selected and the prompt appears above the active grid.",
+          "image": "49-sessions-after-archive.png"
         },
         {
           "action": "Draw the real window with its title bar.",
@@ -661,38 +661,18 @@
       ]
     },
     "inspect-local-health": {
-      "title": "Inspect local Health and review an optimization draft",
-      "start": "The Mac renderer uses a synthetic v1 report. It never reads the machine, opens a session, or sends a prompt.",
+      "title": "Manage local measurements in Advanced settings",
+      "start": "The Mac renderer uses synthetic settings. It never reads or changes the setting on this Mac.",
       "steps": [
         {
-          "action": "Expand Health in General settings before turning on measurements.",
-          "expect": "The setup explains local retention and offers Turn on measurements. No measurements or optimization action appear.",
+          "action": "Open Advanced in General settings with local measurements off.",
+          "expect": "The control explains local retention and offers Turn on measurements.",
           "image": "health-setup.png"
         },
         {
-          "action": "Read Health for one session in a narrow panel.",
-          "expect": "Approval errors and time waiting for a person appear above the timing details. The estimate from submission to the first token shows both bounds.",
-          "image": "health-session.png"
-        },
-        {
-          "action": "Expand Timing and outcomes on This Mac.",
-          "expect": "Submission and host receipt have distinct ranges. The client first-token time is a direct measurement. Timing rows include sample counts.",
-          "image": "health-timings.png"
-        },
-        {
-          "action": "Choose Optimize for a session.",
-          "expect": "The editable draft offers Open in New session, Copy draft, and Cancel. Only Send in the composer starts a session.",
-          "image": "health-draft.png"
-        },
-        {
-          "action": "Review the draft while another prompt is in New session.",
-          "expect": "Opening the draft is disabled. The explanation offers a way to copy the measurements without replacing the other prompt.",
-          "image": "health-occupied.png"
-        },
-        {
-          "action": "Choose Open in New session with an empty composer.",
-          "expect": "The composer shows the reviewed measurements and model choice. The prompt waits for Send.",
-          "image": "health-composer.png"
+          "action": "Inspect the same setting with local measurements on.",
+          "expect": "Stop measurements opens a confirmation. The control shows no report or draft.",
+          "image": "health-enabled.png"
         }
       ],
       "run": ["bash", "scripts/replay-home.sh"],
@@ -701,12 +681,8 @@
         "Sources/VaporApp/LocalHealthReport.swift",
         "Sources/VaporApp/LocalHealthReader.swift",
         "Sources/VaporApp/LocalHealthSection.swift",
-        "Sources/VaporApp/LocalHealthExample.swift",
-        "Sources/VaporApp/MainWindow/MainWindowView.swift",
-        "Sources/VaporApp/MainWindow/MainWindowController.swift",
-        "Sources/VaporMacCore/MainWindowKeys.swift",
+        "Sources/VaporApp/SettingsView.swift",
         "Sources/VaporApp/SnapshotRenderer.swift",
-        "Tests/VaporMacCoreTests/MainWindowKeysTests.swift",
         "Tests/VaporAppTests/LocalHealthTests.swift",
         "Tests/VaporAppTests/LocalHealthViewTests.swift"
       ]
@@ -810,8 +786,8 @@
           "image": "75-grid-context-menu.png"
         },
         {
-          "action": "Choose Archived from Workspace.",
-          "expect": "The grid lists archived sessions, newest first, 24 at a time. Back to sessions returns to the live list. Command-Delete restores the selection.",
+          "action": "Choose Archived in the footer.",
+          "expect": "The grid lists archived sessions, newest first, 24 at a time. Sessions returns to the live list. Command-Delete restores the selection.",
           "image": "76-grid-archive.png"
         },
         {
@@ -1290,27 +1266,28 @@
     },
     "prompt-to-mission": {
       "title": "Review a prompt as a Mission brief",
-      "start": "On a Mac, open the Mission list with an unsent text prompt in a synthetic workspace.",
+      "start": "On a Mac, open Sessions and type a prompt without sending it.",
       "steps": [
         {
-          "action": "Read the choices at 320 points wide.",
-          "expect": "Both New Mission from prompt and Start blank fit in the visible list.",
+          "action": "Find New Mission at 320 points wide.",
+          "expect": "New Mission fits beside the filter above the unsent prompt.",
           "image": "mission-choice.png"
         },
         {
-          "action": "Press New Mission from prompt.",
+          "action": "Press New Mission.",
           "expect": "The editor contains the prompt. The original text stays in the composer and the host receives no command.",
           "image": "prompt-brief.png"
         },
         {
-          "action": "In a wider window, press Start blank with the same prompt in the composer.",
-          "expect": "The editor opens with an empty brief and the prompt stays in the composer.",
+          "action": "Expand an empty composer in a wider window. Press New Mission.",
+          "expect": "The editor opens with an empty brief. The host receives no command.",
           "image": "blank-brief.png"
         }
       ],
       "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.MissionRecoveryTests/testNewMissionActionsOpenTheEditorAtCompactAndWideWidths"],
       "sources": [
         "Sources/VaporApp/MainWindow/MainWindowView.swift",
+        "Sources/VaporApp/MainWindow/MainSidebarView.swift",
         "Sources/VaporUI/VaporMissionWorkspace.swift",
         "Sources/VaporUI/MissionWorkspaceModel.swift",
         "Tests/VaporAppTests/MissionRecoveryTests.swift"
