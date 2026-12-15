@@ -32,7 +32,7 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate, Not
     var onNotificationClick: (@MainActor () -> Void)?
 
     /// True only when running inside a proper `.app` bundle with a bundle identifier.
-    static var isBundledApp: Bool {
+    nonisolated static var isBundledApp: Bool {
         Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil
     }
 
