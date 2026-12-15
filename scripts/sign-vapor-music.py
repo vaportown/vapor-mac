@@ -10,6 +10,7 @@ from pathlib import Path, PurePosixPath
 import plistlib
 import re
 import secrets
+import shlex
 import subprocess
 import sys
 import tarfile
@@ -136,18 +137,26 @@ def sign_release(app, private):
     key.chmod(0o600)
     keychain = private / "signing.keychain-db"
     secret = secrets.token_urlsafe(32)
+    search = ("security", "list-keychains", "-d", "user")
+    original = shlex.split(run(*search))
     run("security", "create-keychain", "-p", secret, keychain, quiet=True)
     try:
         run("security", "set-keychain-settings", "-lut", "7200", keychain)
         run("security", "unlock-keychain", "-p", secret, keychain, quiet=True)
-        run("security", "import", p12, "-P", password, "-T", "/usr/bin/codesign", "-k", keychain, quiet=True)
+        run("security", "import", p12, "-P", password, "-T", "/usr/bin/codesign", "-f", "pkcs12",
+            "-k", keychain, quiet=True)
         p12.unlink()
         run("security", "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:", "-s", "-k", secret,
             keychain, quiet=True)
-        available = run("security", "find-identity", "-v", "-p", "codesigning", keychain)
+        # codesign looks up identities on the caller's search list even when
+        # security can find them by inspecting a keychain directly.
+        run(*search, "-s", keychain, *original)
+        lookup = ("security", "find-identity", "-v", "-p", "codesigning")
+        available = run(*lookup, keychain)
         matches = re.findall(rf'([A-F0-9]{{40}}) "Developer ID Application: [^"]+ \({TEAM}\)"', available)
         require(len(matches) == 1, "Expected one Developer ID Application signing identity")
-        sign = ("codesign", "--force", "--timestamp", "--keychain", keychain, "--sign", matches[0])
+        require(matches[0] in run(*lookup), "Developer ID is missing from the user search list")
+        sign = ("codesign", "--force", "--timestamp", "--sign", matches[0])
         sign_bundle(app, sign, private)
         dist = Path("dist")
         dist.mkdir()
@@ -164,7 +173,10 @@ def sign_release(app, private):
         notarize(dmg, dmg, key, key_id)
         (dist / "source.txt").write_text(os.environ["MUSIC_SOURCE"] + "\n")
     finally:
-        run("security", "delete-keychain", keychain)
+        try:
+            run(*search, "-s", *original)
+        finally:
+            run("security", "delete-keychain", keychain)
 
 
 if __name__ == "__main__":
