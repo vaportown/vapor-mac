@@ -67,9 +67,9 @@
   },
   "journeys.replay": {
     "assessment": "supported",
-    "date": "2026-12-14",
-    "evidence": "Eight writing tests on an isolated iPhone 16 simulator produced all eight images. With the 668c063c composer, c7f1d4ed scrolling, and touch selection, Auto and offline choices withheld the Mission action. Mac Studio opened the exact prompt as a brief. Discarding title edits returned to the unsent text. A failed capability check allowed review and an unanswered launch blocked it. Verified vlint 0.9.3 map, summary, version 2 refusal, VLINT_WALK_DIR, the compact and iPhone paths, and 19 expected combined images across four suites. All 308 Cumulus cases passed, including an added step, a missing action, and a note.",
-    "fingerprint": "18ce245bdb1215c3628365aeb4efda9b9359eee749548951e788dd504681bc15"
+    "date": "2026-12-15",
+    "evidence": "On a7a9c5f7, replay-ios.sh keeps writing for vlint walk ios-prompt-history and routes composer-history and draft-recovery to their two suites and eight PNG captures. Preview, access, and share retain all 27 synthetic checkpoints and 19 UI attachments. All four scope tests and 463 Cumulus cases passed.",
+    "fingerprint": "00db41b41805ed7f7ac5f05c2037712edbe53ee6d35447a78e7c9f7eeccdf6c0"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -134,8 +134,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "At 6b01153 the CI matrix selects share and passes it through replay-ios.sh to PromptShareTests. Its three captures match the map in order. The review precedes the editor. The test requires original text after Save and one appended link after an explicit add and relaunch. Both inbox and 33 draft tests passed. Removing the share job or its argument breaks the claim in the 463-case run.",
-    "fingerprint": "b2e7ada37217701a9f10e02bc1b55a3296d3c01333718fda7d859f6b45e8b425"
+    "evidence": "On a7a9c5f7, the five-leg ios-journey matrix selects share and passes it through replay-ios.sh to PromptShareTests. Its three captures match the map in order. The review precedes the editor. Removing the share leg or its argument breaks the claim across the 463-case run.",
+    "fingerprint": "c468934132b110a12af1b61f8ab63bc75ed9610cdb8ed8c8af033985eae1323b"
   },
   "shortcut.notation": {
     "assessment": "supported",

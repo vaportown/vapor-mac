@@ -238,7 +238,7 @@
         {"path": "scripts/replay-ios.sh", "line": "OUT_DIR=\"${VLINT_WALK_DIR:-$ROOT_DIR/dist/ios-journey}\""},
         {"path": "scripts/replay-home.sh", "line": "\"$binary\" --render-snapshots \"$OUT_DIR\""},
         {"path": "scripts/replay-menu-bar.sh", "line": "VAPOR_MAC_MENU_BAR_JOURNEY=\"$OUT_DIR\" \\"},
-        {"path": "scripts/replay-ios.sh", "range": {"start": "if [[ \"${1:-}\" == \"writing\" || \"${1:-}\" == \"share\" || \"${1:-}\" == \"access\" ]]; then", "end": "exit 0"}},
+        {"path": "scripts/replay-ios.sh", "range": {"start": "if [[ \"${1:-}\" == \"writing\" || \"${1:-}\" == \"composer-history\" || \"${1:-}\" == \"draft-recovery\" || \"${1:-}\" == \"share\" || \"${1:-}\" == \"access\" ]]; then", "end": "exit 0"}},
         {"path": "scripts/replay-ios.sh", "range": {"start": "print('Verified iOS projection:', d['scenario'])", "end": "echo \"iOS preview checkpoints verified; live push delivery remains unqualified.\""}},
         {"path": "scripts/replay-ios-share.py", "line": "phone, output = sys.argv[1], Path(sys.argv[2])"},
         {"path": "scripts/replay-ios-share.py", "line": "shutil.copyfile(source, output / (name + \".png\"))"},
@@ -821,7 +821,7 @@
         {"path": "Sources/VaporIOS/IOSTasksView.swift", "range": {"start": "if let inbox = store.promptShareInbox {", "end": "IOSSharedPromptReview(store: store, draft: store.currentDraft, inbox: inbox)"}},
         {"path": "scripts/replay-ios-share.py", "line": "selected = list(journeys.values()) if journey == \"ci\" else [journeys[journey]]"},
         {"path": "scripts/replay-ios.sh", "line": "python3 \"$ROOT_DIR/scripts/replay-ios-share.py\" \"$TASK_DEVICE\" \"$OUT_DIR\" \"$1\""},
-        {"path": ".github/workflows/ci.yml", "line": "journey: [writing, access, share]"},
+        {"path": ".github/workflows/ci.yml", "line": "journey: [preview, composer-history, draft-recovery, access, share]"},
         {"path": ".github/workflows/ci.yml", "line": "run: bash scripts/replay-ios.sh \"${{ matrix.journey }}\""}
       ],
       "targets": [
