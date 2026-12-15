@@ -26,8 +26,8 @@
   "browser.shortcut": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "Checked the panel event, MainWindowKeys, View menu, and openVaporBrowser on a7a9c5f with Tools. Command-Shift-B remains the browser command. The keyboard and browser tests pass. The compact Tools replays show Open Browser and the chord for an empty running browser, Start Vapor Browser when stopped, and Install Vapor Browser when missing.",
-    "fingerprint": "495a86ce96a5b1b0ad73bf5d218e05c4dee4685dc6acdfde81e7930bd307f30d"
+    "evidence": "On 6480531 with the recovery changes, the panel key handler, MainWindowKeys, and View menu take Command-Shift-B to openVaporBrowser. All 18 shortcut and 10 Browser tests passed. The journey matches the open, empty, stopped, and missing cases. A closed tab refreshes the list and shows a way back without opening a different tab.",
+    "fingerprint": "35ca87463eee8fda2fd72bc4a101837fb53b574c0cffda15965ebe4d50c1916b"
   },
   "dispatch.diagram": {
     "assessment": "supported",

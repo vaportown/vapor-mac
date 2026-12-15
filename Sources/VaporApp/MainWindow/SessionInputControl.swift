@@ -53,7 +53,7 @@ struct SessionInputControl: View {
         .task(id: Read(state: active ? state : nil, refresh: refresh,
                        interruption: active ? editor.interruptedRead : 0)) {
             guard active else { return }
-            await editor.read(while: current)
+            await editor.read(in: state, while: current)
         }
         .task(id: Follow(turn: turn, resume: turn == nil ? 0 : editor.resumeChecks)) {
             if let turn { await editor.follow(turn, while: current) }

@@ -3648,6 +3648,19 @@ final class PoolStore {
         throw BrowserActionError.message("VaporBrowser started but is not responding yet. Try Open VaporBrowser again.")
     }
 
+    // spec[impl ui.empty.next-action]
+    var closedBrowserTabMessage: String {
+        let closed = "This browser tab has closed."
+        switch browserStatus {
+        case .running(_, let tabs, _) where !tabs.isEmpty:
+            return "\(closed) Choose another tab."
+        case .running:
+            return "\(closed) In Settings, choose \(MainSettingsSection.tools.title), then Open Browser."
+        default:
+            return "\(closed) Check Vapor Browser in Settings under \(MainSettingsSection.tools.title)."
+        }
+    }
+
     func openVaporBrowser(tabId: String? = nil) async {
         guard !isOpeningBrowser else { return }
         isOpeningBrowser = true
@@ -3668,11 +3681,16 @@ final class PoolStore {
 
             // A failed list must remain an error, rather than being interpreted
             // as an empty browser and creating an unexpected new tab.
+            let generation = self.browserRefreshGeneration
             let tabs: [BrowserTab] = try await self.browserRPC(.listTabs())
             var target = tabId
             if let tabId {
                 guard tabs.contains(where: { $0.tabId == tabId }) else {
-                    throw BrowserActionError.message("This browser tab has closed. Refresh and choose another tab.")
+                    if self.browserRefreshGeneration == generation,
+                       case .running(let version, _, let profiles) = self.browserStatus {
+                        self.browserStatus = .running(version: version, tabs: tabs, profiles: profiles)
+                    }
+                    throw BrowserActionError.message(self.closedBrowserTabMessage)
                 }
             } else if tabs.isEmpty {
                 let created: BrowserTab = try await self.browserRPC(.openTab(url: "https://vapor.town", profile: "default"))

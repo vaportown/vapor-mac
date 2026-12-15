@@ -1,0 +1,3 @@
+- Choose Add login above the session grid to sign in with a provider on this Mac.
+- If a browser tab closes before it opens, Vapor shows the remaining tabs or directs you to Open Browser in Settings.
+- When a session becomes idle before its prompt is ready, Vapor checks again for Reply. A message you started queuing stays in Queue.

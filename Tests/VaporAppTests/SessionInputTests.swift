@@ -200,6 +200,75 @@ final class SessionInputTests: XCTestCase {
         XCTAssertEqual(cli.calls.filter { $0 == "send" }.count, 8)
     }
 
+    func testIdleRowChecksAnEmptyPromptOnceWithoutChangingAnEditedQueue() async throws {
+        let cli = CLI()
+        let editor = SessionInput(subject: subject, run: cli.run)
+        cli.idle = false
+        await editor.read(in: .working, wait: { _ in XCTFail("Working sessions stay queued") }) { true }
+        XCTAssertEqual(editor.timing, .queue)
+        await editor.read(in: .idle, wait: { delay in
+            XCTAssertEqual(delay, .seconds(6))
+            XCTAssertEqual(editor.timing, .queue)
+            cli.idle = true
+            cli.hold = {
+                XCTAssertFalse(editor.loading)
+                XCTAssertEqual(editor.timing, .queue)
+            }
+        }) { true }
+        XCTAssertEqual(editor.timing, .reply)
+        XCTAssertEqual(cli.calls, ["read", "read", "read"])
+
+        cli.hold = nil
+        cli.idle = false
+        await editor.read(in: .idle, wait: { _ in }) { true }
+        XCTAssertEqual(cli.calls.count, 5, "A still busy offer must not start another check")
+        await editor.read(in: .idle, wait: { _ in editor.draft = "Keep this" }) { true }
+        XCTAssertEqual(cli.calls.count, 6)
+        XCTAssertEqual(editor.intent?.timing, .queue)
+        editor.draft = ""
+        await editor.read(in: .idle, wait: { _ in
+            cli.idle = true
+            cli.hold = { editor.draft = "Typed during the check" }
+        }) { true }
+        XCTAssertEqual(editor.draft, "Typed during the check")
+        let intent = try XCTUnwrap(editor.intent)
+        XCTAssertEqual(intent.timing, .queue)
+        cli.hold = nil
+        await editor.send(intent) { true }
+        cli.idle = false
+        await editor.read(in: .idle, wait: { _ in XCTFail("Do not refresh over an unsettled receipt") }) { true }
+        XCTAssertEqual(cli.calls.count, 10)
+    }
+
+    func testIdleCheckCannotReviveAnEarlierReadOrAdoptAnotherWrapper() async {
+        let cli = CLI()
+        let editor = SessionInput(subject: subject, run: cli.run)
+        cli.idle = false
+        await editor.read(in: .idle, wait: { _ in
+            cli.idle = true
+            cli.generation = String(repeating: "c", count: 32)
+        }) { true }
+        XCTAssertNil(editor.timing)
+        cli.idle = false
+        await editor.read(in: .idle, wait: { _ in
+            cli.hold = {
+                cli.hold = nil
+                await editor.read { true }
+                cli.idle = true
+            }
+        }) { true }
+        XCTAssertEqual(editor.timing, .queue)
+        cli.idle = false
+        let before = editor.interruptedRead
+        await Task {
+            await editor.read(in: .idle, wait: { _ in withUnsafeCurrentTask { $0?.cancel() } }) { true }
+        }.value
+        XCTAssertEqual(editor.interruptedRead, before + 1)
+        XCTAssertEqual(editor.timing, .queue)
+        XCTAssertEqual(cli.calls.count, 6)
+        XCTAssertTrue(cli.outgoing.isEmpty)
+    }
+
     func testSurvivingSurfaceRereadsOnlyAfterTheLatestOfferReadIsInterrupted() async throws {
         let cli = CLI()
         let editor = SessionInput(subject: subject, run: cli.run)

@@ -112,7 +112,7 @@ enum SnapshotRenderer {
             }),
             ("16-browser-open-error.png", {
                 let store = makeBrowserStore(nowSecs: baseNow)
-                store.errorMessage = "This browser tab has closed. Refresh and choose another tab."
+                store.errorMessage = store.closedBrowserTabMessage
                 return AnyView(makeRoot(store: store))
             }),
             ("17-cloud-offline-recovery.png", {
