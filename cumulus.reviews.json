@@ -134,8 +134,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "Compared PromptShareTests at 80f870e6 with the named Share assertions. Only failure messages changed. Run 49499577878 used the same Share sources. Its extension, review and restored images show Save to Vapor, Add to draft above the original text, and one appended URL after relaunch, in the order replay-ios-share.py and vlint.journeys.json specify. The iPhone composer puts sharedContent above the editor. PromptShareTransfer claims, appends and finishes the item for that draft. All 33 CurrentPromptDraftTests and both PromptShareInboxTests passed on Mac, including interrupted writes, a failed save and a different pairing. The separate text cancellation test failed without identifying the step in run 49507869142.",
-    "fingerprint": "60a0df024a38d8ccb7bdb8decf08278efa81f36db283acfd72c488502ed2823e"
+    "evidence": "On 1b8c11c0 with the Share test update, fresh iPhone 16 simulators on iOS 26.5 and 27.2 passed both tests. Inspected the extension, pending review, and restored draft in replay order on each runtime, including separate runs through More. The link appeared once after Add to draft. Cancel left no pending item. All 38 inbox, current prompt, and reviewed capture tests passed, including interrupted transfers.",
+    "fingerprint": "26e2928976806667ff7d091ac904986cce2fa3d96ce78ad7d5fda57e1435a809"
   },
   "shortcut.notation": {
     "assessment": "supported",

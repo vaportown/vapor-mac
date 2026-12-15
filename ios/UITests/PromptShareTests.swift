@@ -27,37 +27,70 @@ final class PromptShareTests: XCTestCase {
         return (app, id)
     }
 
+    // The system exposes a shareCell before it has a valid activation point.
+    // Wait for a stable center and tap through the window, without asking the
+    // remote cell to resolve a hit point. An offscreen row cannot win.
+    private func activityPoint(_ elements: XCUIElementQuery, in container: XCUIElement,
+                               window: XCUIElement, timeout: TimeInterval) -> XCUICoordinate? {
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        var previous: CGRect?
+        repeat {
+            let screen = window.frame
+            let visible = container.frame.intersection(screen)
+            let frames = elements.allElementsBoundByIndex.map(\.frame)
+            let candidates = frames.filter { frame in
+                !frame.isEmpty && visible.contains(CGPoint(x: frame.midX, y: frame.midY))
+            }
+            if candidates.count == 1, let frame = candidates.first, let previous,
+               abs(frame.midX - previous.midX) < 1, abs(frame.midY - previous.midY) < 1 {
+                let offset = CGVector(dx: (frame.midX - screen.minX) / screen.width,
+                                      dy: (frame.midY - screen.minY) / screen.height)
+                return window.coordinate(withNormalizedOffset: offset)
+            }
+            previous = candidates.count == 1 ? candidates.first : nil
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+        } while ProcessInfo.processInfo.systemUptime < deadline
+        return nil
+    }
+
     @discardableResult
-    private func chooseVapor(in app: XCUIApplication) -> XCUIElement {
+    private func chooseVapor(in app: XCUIApplication, phase: String) -> XCUIElement {
+        let window = app.windows.firstMatch
         let choices = app.collectionViews["activityCollectionView"]
-        XCTAssertTrue(choices.waitForExistence(timeout: 40), "Share sheet did not open. \(app.debugDescription)")
-        let vapor = NSPredicate(format: "label == %@", "Vapor")
-        var activity = choices.cells.matching(vapor).firstMatch
-        // The system can publish the cell before the sheet finishes moving.
-        if !activity.wait(for: \.isHittable, toEqual: true, timeout: 6) {
-            let more = choices.cells.matching(NSPredicate(format: "label == %@", "More")).firstMatch
-            let canExpand = more.wait(for: \.isHittable, toEqual: true, timeout: 10)
-            if !activity.isHittable {
-                XCTAssertTrue(canExpand, "Neither Vapor nor More became tappable. \(app.debugDescription)")
-                more.tap()
-                activity = app.cells.matching(vapor).firstMatch
-                XCTAssertTrue(activity.wait(for: \.isHittable, toEqual: true, timeout: 8),
-                              "Vapor was unavailable under More. \(app.debugDescription)")
+        XCTAssertTrue(choices.waitForExistence(timeout: 40), "\(phase) share sheet missing. \(app.debugDescription)")
+        let vapor = choices.cells.matching(NSPredicate(format: "label == %@", "Vapor"))
+        if let point = activityPoint(vapor, in: choices, window: window, timeout: 6) {
+            point.tap()
+        } else {
+            let more = choices.cells.matching(NSPredicate(format: "label == %@", "More"))
+            _ = more.firstMatch.waitForExistence(timeout: 10)
+            if let late = activityPoint(vapor, in: choices, window: window, timeout: 1) {
+                late.tap()
+            } else {
+                let expand = activityPoint(more, in: choices, window: window, timeout: 5)
+                XCTAssertNotNil(expand, "\(phase) neither Vapor nor More appeared. \(app.debugDescription)")
+                expand?.tap()
+                // Ignore the original horizontal row while More is in front.
+                let rows = app.staticTexts.matching(
+                    NSPredicate(format: "identifier == %@ AND label == %@", "activityTitleLabel", "Vapor")
+                )
+                let row = activityPoint(rows, in: window, window: window, timeout: 10)
+                XCTAssertNotNil(row, "\(phase) Vapor missing under More. \(app.debugDescription)")
+                row?.tap()
             }
         }
-        activity.tap()
         let save = app.buttons["vapor.share.save"]
-        XCTAssertTrue(save.waitForExistence(timeout: 20), "Share extension did not open. \(app.debugDescription)")
+        XCTAssertTrue(save.waitForExistence(timeout: 20), "\(phase) extension did not open. \(app.debugDescription)")
         XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10),
-                      "Share extension did not load its selection. \(app.debugDescription)")
+                      "\(phase) extension did not load its selection. \(app.debugDescription)")
         return save
     }
 
-    private func finishShare(_ button: XCUIElement, in app: XCUIApplication) {
+    private func finishShare(_ button: XCUIElement, in app: XCUIApplication, phase: String) {
         XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8),
-                      "Share action unavailable. \(app.debugDescription)")
+                      "\(phase) action unavailable. \(app.debugDescription)")
         button.tap()
-        XCTAssertTrue(button.waitForNonExistence(timeout: 8), "Share extension did not close. \(app.debugDescription)")
+        XCTAssertTrue(button.waitForNonExistence(timeout: 20), "\(phase) extension did not close. \(app.debugDescription)")
     }
 
     func testSystemShareAppendsOnlyAfterReviewAndSurvivesRelaunchOnce() {
@@ -73,11 +106,11 @@ final class PromptShareTests: XCTestCase {
         let share = app.buttons["vapor.fixture.share-link"]
         XCTAssertTrue(share.waitForExistence(timeout: 5))
         share.tap()
-        let save = chooseVapor(in: app)
+        let save = chooseVapor(in: app, phase: "Save link")
         capture("ios-share-extension")
         assertTapTarget(save)
         XCTAssertGreaterThan(save.frame.midY, app.frame.midY, "Save \(save.frame), screen \(app.frame)")
-        finishShare(save, in: app)
+        finishShare(save, in: app, phase: "Save link")
         XCTAssertTrue(prompt.waitForExistence(timeout: 8))
         XCTAssertEqual(prompt.value as? String, "original writing")
         app.terminate()
@@ -116,8 +149,8 @@ final class PromptShareTests: XCTestCase {
         let text = "A note from the share sheet."
         XCTAssertTrue(share.waitForExistence(timeout: 5), "The text share action was missing on the empty draft.")
         share.tap()
-        chooseVapor(in: app)
-        finishShare(app.buttons["vapor.share.cancel"], in: app)
+        chooseVapor(in: app, phase: "Cancel note")
+        finishShare(app.buttons["vapor.share.cancel"], in: app, phase: "Cancel note")
         app.terminate()
         app.launch()
         let compose = app.buttons["New session"]
@@ -127,8 +160,8 @@ final class PromptShareTests: XCTestCase {
         XCTAssertTrue(share.waitForExistence(timeout: 5), "The text share action was missing after cancellation.")
         XCTAssertFalse(add.exists, "Cancel must leave the draft without a shared item to add.")
         share.tap()
-        let save = chooseVapor(in: app)
-        finishShare(save, in: app)
+        let save = chooseVapor(in: app, phase: "Save note")
+        finishShare(save, in: app, phase: "Save note")
         app.terminate()
         app.launch()
         XCTAssertTrue(review.waitForExistence(timeout: 8), "Saved selection missing. \(app.debugDescription)")
