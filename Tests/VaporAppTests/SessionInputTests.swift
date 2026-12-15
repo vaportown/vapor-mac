@@ -548,6 +548,39 @@ final class SessionInputTests: XCTestCase {
         XCTAssertTrue(cli.outgoing.allSatisfy { $0["request_id"] as? String == queued.id })
     }
 
+    func testCheckOrDismissAnUnconfirmedReplyAfterRelaunchBeforeSending() async throws {
+        for result in ["queued", "submitted", "cancelled", "refused", "expired", "dismiss"] {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: file) }
+            let id = String(repeating: "c", count: 32)
+            let cli = CLI()
+            XCTAssertTrue(SessionReplyKeys(file: file).add(.init(subject: subject, request_id: id)))
+            let editor = SessionInput(subject: subject, receipts: SessionReplyKeys(file: file), run: cli.run)
+            let earlier = try XCTUnwrap(editor.items.first)
+            editor.draft = "Continue reviewing"
+            await editor.read { true }
+            XCTAssertNil(editor.intent, "After a restart the previous text is unavailable for comparison")
+            // A claimed turn cannot return to the queue, expire, or be cancelled.
+            cli.loseReply = ["queued", "cancelled", "expired"].contains(result)
+            cli.phase = "outcome_unknown"
+            await editor.check(earlier) { true }
+            cli.loseReply = false
+            XCTAssertFalse(editor.canSubmit)
+            if result == "dismiss" {
+                editor.dismiss(earlier)
+                XCTAssertTrue(editor.items.isEmpty)
+            } else {
+                cli.phase = result
+                await editor.check(earlier) { true }
+                XCTAssertEqual(editor.items.first?.phase.rawValue, result)
+            }
+            XCTAssertEqual(editor.draft, "Continue reviewing")
+            XCTAssertEqual(editor.intent?.timing, result == "queued" ? .queue : .reply)
+            XCTAssertEqual(SessionReplyKeys(file: file).pending[subject], result == "queued" ? [id] : nil)
+            XCTAssertEqual(cli.calls, result == "dismiss" ? ["read", "status"] : ["read", "status", "status"])
+        }
+    }
+
     func testRecoverOnlyKeysBeforeDeliveryAndRecheckOnDemand() async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }

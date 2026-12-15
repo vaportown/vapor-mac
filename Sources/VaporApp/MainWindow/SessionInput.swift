@@ -145,8 +145,11 @@ final class SessionInput {
         }
     }
 
+    // After relaunch there is no saved text to compare with a retyped draft.
+    var needsStatusCheck: Bool { items.contains { $0.phase == .unknown && $0.text.isEmpty } }
+
     var canSubmit: Bool {
-        timing != nil && sending == nil && !draft.isEmpty &&
+        timing != nil && sending == nil && !draft.isEmpty && !needsStatusCheck &&
             items.filter { $0.phase != .submitted }.count < 8 && pendingDraftID == nil
     }
 
