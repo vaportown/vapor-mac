@@ -78,7 +78,7 @@ final class HarnessReplyTests: XCTestCase {
         store.localBrowserPath = "/fixture/browser"
         var row = AccountRecord(id: "claude:work", label: "Work", provider: .claude, readiness: .ready)
         store.state.accounts = [row]
-        let menu = try XCTUnwrap(SnapshotRenderer.harnessMenu(store: store, anchorY: 112).activeMenu)
+        let menu = try XCTUnwrap(SnapshotRenderer.harnessMenu(store: store).activeMenu)
         XCTAssertEqual(menu.id, "account.\(row.hostIdentity)")
         XCTAssertEqual(menu.items.map(\.title), ["New Claude session", "Sign in to claude.ai…", "Pause routing", "Remove harness"])
         XCTAssertTrue(menu.items.allSatisfy { $0.subtitle == nil })

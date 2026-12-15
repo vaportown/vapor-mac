@@ -136,8 +136,9 @@ struct NeedsYouFormsButton: View {
     let access: NotificationFormAccess
     @State private var visible = false
     var body: some View {
-        Button("Review Needs You requests…") { visible = true }
+        Button("Requests") { visible = true }
             .buttonStyle(VaporActionButtonStyle(compact: true))
+            .help("Review requests from this Mac")
             .accessibilityIdentifier("notification-forms-open")
             .sheet(isPresented: $visible) { NeedsYouForms(access: access) }
     }

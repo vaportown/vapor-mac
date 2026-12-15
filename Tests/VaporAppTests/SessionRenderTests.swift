@@ -448,6 +448,12 @@ final class SessionRenderTests: XCTestCase {
         let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: tasks)
         let model = MainWindowModel(defaults: nil)
         model.compactLayout = true
+#if DEBUG
+        let measurement = SessionGridMeasurement()
+        let previous = SessionGridMeasurement.active
+        SessionGridMeasurement.active = measurement
+        defer { SessionGridMeasurement.active = previous }
+#endif
         let content = SessionGridView(store: store, model: model, overlayCoordinator: VaporOverlayCoordinator())
         let host = NSHostingView(rootView: content)
         let frame = CGRect(x: 0, y: 0, width: 390, height: 642)
@@ -480,14 +486,26 @@ final class SessionRenderTests: XCTestCase {
         await layout()
         let initial = clip.bounds.minY
         XCTAssertGreaterThan(initial, 0)
+#if DEBUG
+        let measured = measurement.mappedFrames
+        XCTAssertGreaterThanOrEqual(measured, tasks.count)
+#endif
         clip.scroll(to: .zero)
         scroll.reflectScrolledClipView(clip)
         await layout()
         XCTAssertEqual(clip.bounds.minY, 0)
+#if DEBUG
+        XCTAssertEqual(measurement.mappedFrames, measured, "A clip move must not rebuild the document")
+#endif
         XCTAssertEqual(model.selection, id)
         model.select(id, store: store, reveal: true)
         await layout()
         XCTAssertEqual(clip.bounds.minY, initial, accuracy: 1)
+#if DEBUG
+        window.setContentSize(CGSize(width: frame.width + 60, height: frame.height))
+        await layout()
+        XCTAssertGreaterThanOrEqual(measurement.mappedFrames, measured + tasks.count, "Resizing changes every frame")
+#endif
         XCTAssertFalse(window.isVisible)
     }
 

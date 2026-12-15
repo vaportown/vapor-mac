@@ -28,7 +28,7 @@ struct BrowserSection: View {
                 .padding(.horizontal, VaporTheme.horizontalMargin)
 
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Shared headless WebKit browser for agents.")
+                    Text("Agents can open pages here without using your personal browser.")
                         .font(VaporFont.regular(12))
                         .foregroundStyle(VaporTheme.inkMuted)
 
@@ -158,7 +158,7 @@ private struct BrowserTabRowView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Show \(label) in VaporBrowser")
+            .help("Show \(label) in Vapor Browser")
             .disabled(isBusy)
             .accessibilityLabel("Open browser tab \(target)")
             .accessibilityIdentifier("vapor.browser.showTab.\(tab.tabId)")

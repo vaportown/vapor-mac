@@ -244,7 +244,7 @@ struct OnboardingView: View {
                 card(done: checklist.isDone(.harness), title: checklist.harnesses.title,
                      detail: checklist.harnessDetail) {
                     if checklist.harnesses.needsReview {
-                        Button("Open Harnesses") { store.openMainWindow(pane: .pool) }
+                        Button("Open Logins") { store.openMainWindow(pane: .pool) }
                             .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
                             .accessibilityIdentifier("vapor.setup.reviewHarnesses")
                     } else if case .observed(enrolled: 0, ready: _) = checklist.harnesses {

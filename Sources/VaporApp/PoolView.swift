@@ -226,25 +226,15 @@ struct PoolView: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .accessibilityIdentifier("vapor.footer.connection")
-                } else if let panelShortcut {
-                    VaporShortcutHint(panelShortcut, label: "Open from any app")
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Open Vapor from any app with \(panelShortcut.spoken)")
-                        .accessibilityIdentifier("vapor.footer.shortcut")
+                }
+                if isConnected, !store.browsingPromptHistory, let forms = store.notificationForms {
+                    NeedsYouFormsButton(access: forms).id(Data(forms.host.utf8))
                 }
             }
             .padding(.horizontal, VaporTheme.horizontalMargin)
             .frame(height: VaporTheme.bottomBarHeight)
             .background(VaporTheme.footerBg)
         }
-    }
-
-    /// The shortcut that opens this panel from any app, as the person recorded it, or `nil`
-    /// when it is off or macOS refused it.
-    private var panelShortcut: KeyChord? {
-        let state = PanelShortcutController.shared.state
-        if state.failure != nil, state.active == nil { return nil }
-        return state.shownBinding?.chord
     }
 
     private func focusPromptIfNeeded() {
@@ -280,10 +270,6 @@ struct PoolView: View {
                 if filter.showsFilter { hostFilterBar(filter) }
                 // A new Mac's first steps: the service, Rex, then a harness.
                 SetupSection(store: store)
-                if let forms = store.notificationForms {
-                    NeedsYouFormsButton(access: forms).id(Data(forms.host.utf8))
-                        .padding(.horizontal, VaporTheme.horizontalMargin)
-                }
                 // Sessions come first: what needs the person, then what is running.
                 TasksView(
                     store: store,
@@ -299,11 +285,12 @@ struct PoolView: View {
 
                 AccountsSection(store: store, overlayCoordinator: overlayCoordinator)
 
-                VaporHairline()
-                    .padding(.horizontal, VaporTheme.horizontalMargin)
-                    .padding(.top, 8)
-
-                BrowserSection(store: store)
+                if case .running(_, let tabs, _) = store.browserStatus, !tabs.isEmpty {
+                    VaporHairline()
+                        .padding(.horizontal, VaporTheme.horizontalMargin)
+                        .padding(.top, 8)
+                    BrowserSection(store: store)
+                }
 
                 if !groups.done.isEmpty {
                     VaporHairline()

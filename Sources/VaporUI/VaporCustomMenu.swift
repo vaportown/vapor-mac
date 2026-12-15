@@ -19,6 +19,8 @@ public struct VaporMenuItem: Identifiable {
     public var subtitle: String?
     /// Muted context shown at the trailing edge (a path, a count); it gives way to the title.
     public var detail: String?
+    /// Keep a key chord intact so it has the same keycaps as its command.
+    public var shortcut: KeyChord?
     public var providerIcon: ProviderKind?
     public var dotColor: Color?
     public var glyph: VaporGlyph?
@@ -35,6 +37,7 @@ public struct VaporMenuItem: Identifiable {
         title: String,
         subtitle: String? = nil,
         detail: String? = nil,
+        shortcut: KeyChord? = nil,
         providerIcon: ProviderKind? = nil,
         dotColor: Color? = nil,
         glyph: VaporGlyph? = nil,
@@ -48,6 +51,7 @@ public struct VaporMenuItem: Identifiable {
         self.title = title
         self.subtitle = subtitle
         self.detail = detail
+        self.shortcut = shortcut
         self.providerIcon = providerIcon
         self.dotColor = dotColor
         self.glyph = glyph
@@ -868,10 +872,12 @@ public struct VaporMenuOverlayHost: View {
             let subWidth: CGFloat = item.subtitle.map {
                 VaporMenuTypography.measureWidth($0, size: 12) + 18
             } ?? 0
-            let detailWidth: CGFloat = item.detail.map {
+            let detailWidth: CGFloat = item.shortcut.map {
+                CGFloat($0.caps.count) * 27 + 12
+            } ?? item.detail.map {
                 VaporMenuTypography.measureWidth($0, size: 10.5) + 12
             } ?? 0
-            let leadingWidth: CGFloat = (item.providerIcon != nil || item.dotColor != nil || item.glyph != nil) ? 24 : 0
+            let leadingWidth: CGFloat = (item.providerIcon != nil || item.dotColor != nil || item.glyph != nil) ? 28 : 0
             let trailingCheckWidth: CGFloat = item.isSelected ? 22 : 6
             let rowWidth = ceil(titleWidth + subWidth + detailWidth + leadingWidth + trailingCheckWidth + 34)
             width = min(widthLimit, max(width, rowWidth))
@@ -1078,7 +1084,7 @@ private struct VaporMenuRow: View {
         .buttonStyle(.plain)
         .accessibilityAddTraits(item.isSelected ? .isSelected : [])
         .onHover(perform: onHoverChange)
-        .help(item.detail.map { "\(item.title) — \($0)" } ?? item.title)
+        .help(item.shortcut?.labelling(item.title) ?? item.detail.map { "\(item.title) (\($0))" } ?? item.title)
         .modifier(VaporOptionalAccessibilityId(id: item.accessibilityId))
     }
 
@@ -1086,16 +1092,17 @@ private struct VaporMenuRow: View {
         HStack(spacing: 8) {
             if let provider = item.providerIcon {
                 VaporProviderIcon(provider: provider, size: 13.5)
-                    .frame(width: 15, alignment: .center)
+                    .frame(width: 19, alignment: .center)
             } else if let dotColor = item.dotColor {
                 Circle()
                     .fill(dotColor)
                     .frame(width: 6, height: 6)
-                    .frame(width: 15, alignment: .center)
+                    .frame(width: 19, alignment: .center)
             } else if let glyph = item.glyph {
-                VaporGlyphIcon(glyph: glyph, size: 14)
+                // A solid stop square needs less ink than a line drawing.
+                VaporGlyphIcon(glyph: glyph, size: glyph == .stop ? 12 : (VaporFontRegistry.isRegularAvailable ? 20 : 16))
                     .foregroundStyle(iconColor)
-                    .frame(width: 15, alignment: .center)
+                    .frame(width: 19, alignment: .center)
             }
 
             Text(item.title)
@@ -1121,7 +1128,12 @@ private struct VaporMenuRow: View {
 
             Spacer(minLength: 6)
 
-            if showsDetail, let detail = item.detail, !detail.isEmpty {
+            if showsDetail, let shortcut = item.shortcut {
+                VaporKeycapGroup(shortcut, highlighted: isHighlighted)
+                    .fixedSize()
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(shortcut.spoken)
+            } else if showsDetail, let detail = item.detail, !detail.isEmpty {
                 Text(detail)
                     .font(VaporFont.regular(10.5))
                     .foregroundStyle(VaporTheme.inkSubtle)

@@ -31,6 +31,25 @@ final class SurfaceTabTests: XCTestCase {
         XCTAssertGreaterThan(try XCTUnwrap(samples.max()) - XCTUnwrap(samples.min()), 0.35)
     }
 
+    @MainActor
+    func testMacTabsKeepLoginsAndAppsInsideSettings() throws {
+        let tabs = VaporSurfaceTabBar(selected: .sessions, sessions: 12, needsYou: 2, questions: 3) { _ in }
+        let root = NSHostingView(rootView: tabs.environment(\.accessibilityEnabled, true))
+        let frame = NSRect(x: 0, y: 0, width: 360, height: 40)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = root
+        root.frame = frame
+        root.layoutSubtreeIfNeeded()
+        XCTAssertEqual(VaporSurfaceTabBar.destinations, [.sessions, .forum, .settings])
+        for tab in VaporSurfaceTabBar.destinations {
+            let id = "vapor.compact.tab.\(tab.rawValue)"
+            let element = try SnapshotRenderer.element(in: root, id: id)
+            XCTAssertTrue(window.frame.contains(try XCTUnwrap(element.accessibilityFrame?())), id)
+        }
+    }
+
     func testCompactTabsExplainTheirCountEvenWhenTheBadgeIsCapped() {
         let sessions = VaporSurfaceTab.sessions
         let active = sessions.badge(sessions: 14, needsYou: 0)

@@ -185,7 +185,16 @@ public struct VaporGlyphIcon: View {
     var size: CGFloat = 13
 
     public var body: some View {
-        if VaporFontRegistry.isRegularAvailable {
+        if glyph == .ellipsis {
+            // Identical circles on whole-point centers avoid uneven font hinting.
+            let diameter = max(2, (size / 5).rounded())
+            HStack(spacing: diameter) {
+                Circle().frame(width: diameter, height: diameter)
+                Circle().frame(width: diameter, height: diameter)
+                Circle().frame(width: diameter, height: diameter)
+            }
+            .accessibilityHidden(true)
+        } else if VaporFontRegistry.isRegularAvailable {
             Text(glyph.rawValue)
                 .font(.custom(VaporFontRegistry.regularPostScriptName, size: size))
                 .lineLimit(1)
