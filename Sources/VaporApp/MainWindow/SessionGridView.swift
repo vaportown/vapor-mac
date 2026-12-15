@@ -175,7 +175,7 @@ private struct SessionGridDocument: View {
             VaporSectionHeader("Missions") {
                 if grid.failed {
                     Button("Retry") { model.refreshMissions() }
-                        .disabled(grid.busy).buttonStyle(.plain)
+                        .modifier(MissionReadAvailability(grid: grid)).buttonStyle(.plain)
                         .accessibilityIdentifier("vapor.grid.missions.retry")
                 }
             }
@@ -187,9 +187,9 @@ private struct SessionGridDocument: View {
             }
             FixedCellGrid(columns: columns, cell: cellSize, gap: CGFloat(GridDensity.gap)) {
                 ForEach(missions, id: \.gridKey) { mission in
-                    let host = isLocal ? nil : snapshot.uniqueHost(mission.host)?.name ?? mission.host
-                    let manager = sections.manager(for: mission, rows: rows)
-                    MissionGridCell(mission: mission, host: host, density: density, manager: manager,
+                    let host = isLocal ? nil : snapshot.uniqueHost(mission.gridKey.host)?.name ?? mission.gridKey.host
+                    let manager = sections.manager(for: mission.gridKey, rows: rows)
+                    MissionGridCell(item: mission, host: host, density: density, manager: manager,
                                     scope: actionScope, store: store, model: model, overlayCoordinator: overlayCoordinator)
                 }
             }
@@ -203,7 +203,7 @@ private struct SessionGridDocument: View {
             .onChange(of: layout) { _, _ in canDropMission = false }
             if !grid.more.isEmpty {
                 Button("Show more Missions") { loadMoreMissions() }
-                    .buttonStyle(.plain).disabled(grid.busy)
+                    .buttonStyle(.plain).modifier(MissionReadAvailability(grid: grid))
             }
         }
         .accessibilityElement(children: .contain)
@@ -505,6 +505,13 @@ struct FixedCellGrid: Layout {
     }
 }
 
+// Observe the read on the two buttons that depend on it.
+private struct MissionReadAvailability: ViewModifier {
+    let grid: MissionGrid
+
+    func body(content: Content) -> some View { content.disabled(grid.busy) }
+}
+
 private struct MissionDropLayout: Equatable {
     let keys: [MissionGridKey]
     let columns: Int
@@ -521,7 +528,7 @@ private struct MissionDropLayout: Equatable {
 
 /// The session stays reachable from its Mission through the same selection and summary paths as a session row.
 private struct MissionGridCell: View {
-    let mission: VaporMission
+    let item: MissionGridItem
     let host: String?
     let density: GridDensity
     let manager: TaskRecord?
@@ -532,7 +539,8 @@ private struct MissionGridCell: View {
 
     var body: some View {
         let grid = model.missionGrid
-        let key = mission.gridKey
+        let mission = item.mission
+        let key = item.gridKey
         let selected = manager.map { model.pane == .sessions && model.selection == $0.hostIdentity } ?? false
         let details = manager.map { (task: $0, display: store.display($0)) }
         let card = VaporMissionCell(mission, host: host, density: density, selected: selected || model.pane == .mission(key),
