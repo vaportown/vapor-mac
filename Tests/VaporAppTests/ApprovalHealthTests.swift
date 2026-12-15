@@ -380,6 +380,51 @@ final class ApprovalHealthTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(try notes(10, 100, 60, handoff: true).count, 1)
     }
 
+    // spec[verify health.review.outcomes] spec[verify health.sample.evidence]
+    func testUnreadableHandoffsExplainWhatWasVisibleWithoutChangingTheDraft() throws {
+        func sample(_ details: Object?) throws -> LocalHealthReport {
+            try matched([]) { a in
+                a["causes"] = ["unreadable": 5, "timeout": 1]
+                a["unreadable_by_reason"] = details
+            }
+        }
+        let prior = try sample(nil)
+        let report = try sample(["wrap_limit": 2, "hidden_lines": 1, "other": 1, "unmeasured": 1])
+        let window = report.development.current
+        for target in [LocalHealthContext.Target.mac, .session("selected")] {
+            let earlier = try XCTUnwrap(LocalHealthReport.ApprovalTiming(prior.development.current, for: target))
+            let current = try XCTUnwrap(LocalHealthReport.ApprovalTiming(window, for: target))
+            let reasons = current.observations.filter { $0.label == "Unreadable requests" }
+            XCTAssertEqual(reasons, [.init("Unreadable requests",
+                                           "Ambiguous line breaks (2) · Hidden lines (1) · Other reasons (1) · No detail recorded (1)")])
+            XCTAssertEqual(current.handoffs, earlier.handoffs)
+            XCTAssertEqual(try XCTUnwrap(report.draft(for: target)), try XCTUnwrap(prior.draft(for: target)))
+        }
+        XCTAssertNil(LocalHealthReport.ApprovalTiming(window, for: .mission("selected")))
+        XCTAssertNil(LocalHealthReport.ApprovalTiming(window, for: .harness("selected")))
+    }
+
+    // spec[verify health.sample.evidence]
+    func testEachApprovalDetailNeedsItsOwnCompleteCount() throws {
+        for reasons: Any in [
+            ["hidden_lines": 1], ["other": 3], ["unmeasured": 2],
+            ["wrap_limit": 2, "unknown": 0], ["unknown": 2],
+            ["wrap_limit": UInt64.max], ["hidden_lines": -1],
+            ["other": "private content"], "private content", NSNull()
+        ] {
+            let sample = try matched([]) { a in
+                a["causes"] = ["unreadable": 2]
+                a["unreadable_by_reason"] = reasons
+                a["withdrawn"] = 1
+                a["withdrawn_at"] = ["after_handoff": 1]
+                a["withdrawn_on"] = "private content"
+            }
+            let data = try XCTUnwrap(LocalHealthReport.ApprovalTiming(sample.development.current, for: .mac))
+            XCTAssertEqual(data.observations, [.init("Withdrawals across all modes", "1 after handoff")])
+            XCTAssertFalse(try XCTUnwrap(sample.draft(for: .mac)).contains("private content"))
+        }
+    }
+
     private func matched(_ comparisons: [Object], previous: Int? = 32,
                          _ edit: (inout Object) -> Void = { _ in }) throws -> LocalHealthReport {
         var root = try XCTUnwrap(JSONSerialization.jsonObject(with: LocalHealthExample.data) as? Object)
@@ -404,7 +449,11 @@ final class ApprovalHealthTests: XCTestCase, @unchecked Sendable {
 
     private func element(_ item: NSObject, _ id: String, depth: Int = 0) -> AnyObject? {
         guard depth < 24 else { return nil }
-        if (item as AnyObject).accessibilityIdentifier?() == id { return item }
+        let node = item as AnyObject
+        if node.accessibilityIdentifier?() == id { return item }
+        let value = NSSelectorFromString("accessibilityValue")
+        if item.responds(to: value),
+           let text = item.perform(value)?.takeUnretainedValue() as? String, text.contains(id) { return item }
         let selector = NSSelectorFromString("accessibilityChildren")
         guard item.responds(to: selector),
               let children = item.perform(selector)?.takeUnretainedValue() as? NSArray else { return nil }
@@ -417,7 +466,13 @@ final class ApprovalHealthTests: XCTestCase, @unchecked Sendable {
     // spec[verify health.review.outcomes]
     func testApprovalDetailsStartClosedForThisMacAndTheSelectedSession() async throws {
         _ = NSApplication.shared
-        let value = try report()
+        let value = try report { approvals in
+            approvals["causes"] = ["unreadable": 3]
+            approvals["unreadable_by_reason"] = ["wrap_limit": 2, "hidden_lines": 1]
+        }
+        let detail = try XCTUnwrap(LocalHealthReport.ApprovalTiming(value.development.current, for: .mac))
+        XCTAssertEqual(detail.observations.first { $0.label == "Unreadable requests" }?.value,
+                       "Ambiguous line breaks (2) · Hidden lines (1)")
         for target in [LocalHealthContext.Target.mac, .session("selected")] {
             let content = LocalHealthContent(report: value, target: target, refresh: { XCTFail("Opening details triggered a read") })
             let host = NSHostingView(rootView: content.environment(\.accessibilityEnabled, true))
@@ -435,6 +490,7 @@ final class ApprovalHealthTests: XCTestCase, @unchecked Sendable {
             }
             let toggle = try XCTUnwrap(element(host, "vapor.health.approvals"))
             XCTAssertNil(element(host, "vapor.health.approvals.intervals"))
+            XCTAssertNil(element(host, "Hidden lines (1)"))
             XCTAssertEqual(toggle.accessibilityPerformPress?(), true)
             let until = ContinuousClock.now + .seconds(2)
             while element(host, "vapor.health.approvals.intervals") == nil, ContinuousClock.now < until {
@@ -442,6 +498,8 @@ final class ApprovalHealthTests: XCTestCase, @unchecked Sendable {
                 host.layoutSubtreeIfNeeded()
             }
             XCTAssertNotNil(element(host, "vapor.health.approvals.intervals"))
+            XCTAssertNotNil(element(host, "Ambiguous line breaks (2)"))
+            XCTAssertNotNil(element(host, "Hidden lines (1)"))
             XCTAssertFalse(window.isVisible)
         }
     }

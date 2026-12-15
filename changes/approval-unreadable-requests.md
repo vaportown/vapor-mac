@@ -1,0 +1,1 @@
+- Expand Approval details in Health to see how often hidden lines or ambiguous line breaks left a request for you.

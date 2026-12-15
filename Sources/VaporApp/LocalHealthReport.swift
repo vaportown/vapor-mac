@@ -79,7 +79,7 @@ struct LocalHealthReport: Decodable {
 
         // Older Health reports have the overall review and person times only.
         let intervention, withdrawal: Fraction?
-        let withdrawnAt, withdrawnOn: [String: UInt64]?
+        private let withdrawnAt, withdrawnOn, unreadableByReason: Breakdown?
         let oldestReviewAgeSecs, oldestWaitAgeSecs, untimed, answerExpired: UInt64?
         let autoReviewMs, queueMs, lookupMs, judgeMs, verdictDeliveryMs: Distribution?
         let verdictToWriteMs, requestToWriteMs, acceptanceMs, withdrawnMs: Distribution?
@@ -93,15 +93,19 @@ struct LocalHealthReport: Decodable {
             return share
         }
 
-        // Each withdrawal has one stage and one closing event. Both cover every mode.
-        // Keep each breakdown independent and complete, using only known labels.
-        // spec[impl health.review.outcomes]
-        func withdrawalDetails(total: UInt64) -> [Row] {
-            guard withdrawn > 0, withdrawn <= total else { return [] }
-            func breakdown(_ counts: [String: UInt64]?, _ labels: [(String, String)],
-                           _ format: (UInt64, String) -> String) -> String? {
-                guard let counts else { return nil }
-                var remaining = withdrawn
+        // A malformed optional breakdown must not hide the other measurements.
+        // Only show known labels that account for the entire reported count.
+        private struct Breakdown: Decodable {
+            let counts: [String: UInt64]?
+
+            init(from decoder: Decoder) {
+                counts = try? decoder.singleValueContainer().decode([String: UInt64].self)
+            }
+
+            func text(total: UInt64, labels: [(String, String)], showUnmeasured: Bool = false,
+                      format: (UInt64, String) -> String) -> String? {
+                guard let counts, total > 0, showUnmeasured || counts["unmeasured"] != total else { return nil }
+                var remaining = total
                 var parts: [String] = []
                 for (key, label) in labels {
                     guard let count = counts[key], count > 0 else { continue }
@@ -112,12 +116,28 @@ struct LocalHealthReport: Decodable {
                 guard remaining == 0, parts.count == counts.count else { return nil }
                 return parts.joined(separator: " · ")
             }
-            let stages = breakdown(withdrawnAt, [
+        }
+
+        // spec[impl health.review.outcomes] spec[impl health.sample.evidence]
+        func unreadableRequests(total: UInt64) -> Row? {
+            guard let count = causes?["unreadable"], count <= reachedPerson, reachedPerson <= total else { return nil }
+            let detail = unreadableByReason?.text(total: count, labels: [
+                ("wrap_limit", "Ambiguous line breaks"), ("hidden_lines", "Hidden lines"),
+                ("other", "Other reasons"), ("unmeasured", "No detail recorded")
+            ]) { "\($1) (\($0))" }
+            return detail.map { Row("Unreadable requests", $0) }
+        }
+
+        // Each withdrawal has one stage and one closing event. Both cover every mode.
+        // spec[impl health.review.outcomes]
+        func withdrawalDetails(total: UInt64) -> [Row] {
+            guard withdrawn > 0, withdrawn <= total else { return [] }
+            let stages = withdrawnAt?.text(total: withdrawn, labels: [
                 ("before_lookup", "before lookup"), ("in_review", "in review"),
                 ("after_verdict", "after verdict"), ("after_write", "after Enter"),
                 ("after_handoff", "after handoff"), ("unmeasured", "without a measured stage")
-            ]) { "\($0) \($1)" }
-            let events = breakdown(withdrawnOn, [
+            ], showUnmeasured: true) { "\($0) \($1)" }
+            let events = withdrawnOn?.text(total: withdrawn, labels: [
                 ("client_moved_on", "Client moved on"), ("different_request", "Another request appeared"),
                 ("menu_disappeared", "Menu disappeared"), ("other_dialog", "Another dialog appeared"),
                 ("client_exited", "Client exited"), ("client_switched", "Session switched clients"),
@@ -126,7 +146,7 @@ struct LocalHealthReport: Decodable {
             ]) { "\($1) (\($0))" }
             var rows: [Row] = []
             if let stages { rows.append(Row("Withdrawals across all modes", stages)) }
-            if let events, withdrawnOn?["unmeasured"] != withdrawn {
+            if let events {
                 rows.append(Row(stages == nil ? "Withdrawal events across all modes" : "Closing events for those requests", events))
             }
             return rows
@@ -189,6 +209,7 @@ struct LocalHealthReport: Decodable {
             if let expired = a.answerExpired, expired > 0, expired <= total {
                 status.append(Row("Expired before Enter", String(expired)))
             }
+            if let row = a.unreadableRequests(total: total) { status.append(row) }
             status += a.withdrawalDetails(total: total)
             observations = status
             let recorded = a.untimed.map { $0 <= total && a.reviewMs.count == total - $0 } ?? true
