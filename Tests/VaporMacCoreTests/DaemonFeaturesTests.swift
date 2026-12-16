@@ -143,6 +143,18 @@ final class DaemonFeaturesTests: XCTestCase {
         XCTAssertTrue(DaemonCapabilitySet(healthVersion: nil, features: features).needsUpdate)
     }
 
+    func testMissionsAndPairedFuelUseDifferentLegacyVersionBoundaries() {
+        for (version, missions, fuel) in [
+            ("0.7.0-rc.1", false, false), ("0.7.0", true, false), ("0.7.1+build", true, false),
+            ("0.7.2-rc.1", true, false), ("0.7.2", true, true), ("0.7.2+build.1", true, true),
+            ("0.8.0-beta.1+build", true, false), ("1.0.0", true, true), ("0.7.02", false, false)
+        ] {
+            let capabilities = DaemonCapabilitySet(healthVersion: version, features: nil)
+            XCTAssertEqual(capabilities.supports(.missions), missions, version)
+            XCTAssertEqual(capabilities.supports(.pairedFuel), fuel, version)
+        }
+    }
+
     func testOldDaemonsFallBackToTheirHealthVersion() throws {
         // No /v2/meta at all (404): version thresholds decide.
         let old = DaemonCapabilitySet(healthVersion: "0.6.4", features: nil)
