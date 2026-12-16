@@ -113,6 +113,34 @@ class CIScopeTests(unittest.TestCase):
         cls.required_script = step_run_script(cls.workflow_text, "Check every build result")
         cls.ios_paths = parse_ios_paths(cls.check_script)
 
+    def test_only_a_missing_live_apps_checkpoint_can_relaunch_once(self):
+        from unittest.mock import patch
+        fixture = (ROOT / "scripts/replay-ios.sh").read_text(encoding="utf-8")
+        start = fixture.index("from pathlib import Path", fixture.index('python3 -IB - "$CHECKPOINT"'))
+        replay = compile(fixture[start:fixture.index("\nPY\n", start)], "checkpoint", "exec")
+        with tempfile.TemporaryDirectory() as folder:
+            checkpoint = Path(folder, "source.json")
+            args = ["-", str(checkpoint), str(Path(folder, "capture.json")), "apps-design", "device", "bundle"]
+            with patch("sys.argv", args), patch("builtins.print"), patch("time.monotonic", side_effect=range(0, 5000, 65)), \
+                    patch("subprocess.run") as command:
+                with self.assertRaises(SystemExit):
+                    exec(replay, {})
+                self.assertEqual([call.args[0] for call in command.call_args_list], [
+                    ["xcrun", "simctl", "terminate", "device", "bundle"],
+                    ["xcrun", "simctl", "launch", "device", "bundle"],
+                ])
+                self.assertEqual(command.call_args.kwargs["env"]["SIMCTL_CHILD_VAPOR_IOS_PREVIEW_SCENARIO"],
+                                 "apps-design")
+                command.reset_mock()
+                args[3] = "offline-forum-edit"
+                with self.assertRaises(SystemExit):
+                    exec(replay, {})
+                args[3] = "apps-design"
+                checkpoint.write_text('{"scenario":"apps-design","passed":false}', encoding="utf-8")
+                with self.assertRaises(AssertionError):
+                    exec(replay, {})
+                command.assert_not_called()
+
     def test_workflow_jobs_wire_run_mac_and_run_ios_independently(self):
         detect_lines = {line.strip() for line in self.jobs["detect-mac-changes"].splitlines()}
         self.assertIn("run_mac: ${{ steps.check.outputs.run_mac }}", detect_lines)

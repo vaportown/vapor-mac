@@ -321,11 +321,48 @@ final class SessionBrowserPanelTests: XCTestCase {
         }
     }
 
+    func testExplicitPinSwitchesWithoutOverwritingUnpinnedSelectionOrFallingBack() {
+        let browser = BrowserPanelFixture()
+        let first = browser.tab(id: "a")
+        let second = browser.tab(id: "b", need: "pick")
+        let other = browser.tab(id: "c", owner: BrowserSessionLink(taskId: "unrelated"))
+        func selected(_ pin: String?, duplicates: Bool = false) -> SessionBrowserTab? {
+            SessionBrowserPanel.selection(in: [first, second, other] + (duplicates ? [second] : []),
+                link: browser.link, pinned: pin, selected: "a", requested: second)
+        }
+        XCTAssertEqual(selected("b"), second)
+        XCTAssertEqual(selected("a"), first)
+        XCTAssertNil(selected("c"))
+        XCTAssertNil(selected("missing"))
+        XCTAssertNil(selected("b", duplicates: true))
+        XCTAssertEqual(selected(nil), first)
+    }
+
+    func testPinnedTabMissingAndRecoveryDoNotRedirectToLiveRequest() async throws {
+        let browser = BrowserPanelFixture()
+        let live = browser.tab(id: "other", need: "pick")
+        browser.listed = [live]
+        let window = offscreen(browser, need: "pick", pin: "report", width: 320)
+        defer { window.contentView = nil }
+        let host = try XCTUnwrap(window.contentView)
+        _ = try SnapshotRenderer.element(in: host, id: "vapor.session.browser.missing")
+        browser.onCheck = { [weak browser] in
+            guard let browser else { return }
+            browser.listed = [live, browser.tab(picking: true)]
+        }
+        try press("vapor.session.browser.refresh", in: host)
+        try await wait { browser.calls == ["refresh"] }
+        try press("vapor.session.browser.focus", in: host)
+        try await wait { browser.calls == ["refresh", "focus.report"] }
+        browser.listed = [live]
+        _ = try SnapshotRenderer.element(in: host, id: "vapor.session.browser.missing")
+    }
+
     private func offscreen(_ browser: BrowserPanelFixture, editor: SessionInput? = nil, need: String? = nil,
-                           width: CGFloat) -> NSWindow {
+                           pin: String? = nil, width: CGFloat) -> NSWindow {
         let view = VStack(alignment: .leading, spacing: 18) {
             SessionBrowserPanel(source: browser, task: browser.row(need: need), link: browser.link,
-                                editor: editor, current: { true })
+                                editor: editor, current: { true }, pinnedTab: pin)
             if let editor {
                 SessionInputControl(editor: editor, accepting: true, visible: true, state: .idle, current: { true })
             }

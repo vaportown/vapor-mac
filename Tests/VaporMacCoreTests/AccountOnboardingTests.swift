@@ -92,6 +92,22 @@ final class AccountOnboardingTests: XCTestCase {
         XCTAssertFalse(script.contains("daemon restart"))
     }
 
+    func testHostVersionRequiresOneCompleteBoundedVersion() {
+        let longest = "1.2.3+" + String(repeating: "a", count: 122)
+        XCTAssertEqual(longest.utf8.count, 128)
+        XCTAssertEqual(LocalDaemonDiscovery.supportsAccountDiscovery(longest), true)
+        XCTAssertEqual(LocalDaemonDiscovery.supportsAccountDiscovery("9007199254740991.0.0"), true)
+        for invalid in ["", "+", "-", longest + "a", "9007199254740992.0.0", "1.02.3", "1.2", "v1.2.3", " 1.2.3",
+                        "1.2.3\n", "0.6.5\r\n", "1.2.3\u{0}", "１.2.3", "1.2.3-β", "1.2.3-rc..1", "1.2.3-",
+                        "1.2.3+", "1.2.3+a+b", "1.2.3-rc.+a", "1.2.3+x.", "1.2.3+.x", "1..3"] {
+            XCTAssertNil(LocalDaemonDiscovery.supportsAccountDiscovery(invalid), invalid)
+            XCTAssertFalse(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(invalid), invalid)
+        }
+        XCTAssertFalse(LocalDaemonDiscovery.legacyMeets("1.2.3-rc.2+build-4", (1, 2, 3)))
+        XCTAssertTrue(LocalDaemonDiscovery.legacyMeets("1.2.3+build-4", (1, 2, 3), stableOnly: true))
+        XCTAssertFalse(LocalDaemonDiscovery.legacyMeets("1.2.4-rc.2", (1, 2, 3), stableOnly: true))
+    }
+
     func testLegacyHostAdviceIdentifiesTheTargetAndHowToUpdateSafely() {
         for version in ["0.8.0-beta.1+test", "0.7.02", "0.7.2+..", "9007199254740992.0.0"] {
             XCTAssertFalse(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
