@@ -851,6 +851,9 @@ struct MissionResult: View {
             Text(verbatim: title).font(VaporFont.bold(13))
             VaporMarkdown(text)
         }
+        #if os(macOS)
+        PanelFileChips(text)
+        #endif
     }
 }
 
