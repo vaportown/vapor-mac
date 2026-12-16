@@ -4,7 +4,8 @@
 import Foundation
 
 enum IOSTabError: Error {
-    case unavailable, access, busy, invalid, pairing, storage, presence, camera, interrupted, expired, returnUnconfirmed
+    case unavailable, access, busy, invalid, pairing, storage, presence, camera, interrupted, expired
+    case pairingUnconfirmed, openUnconfirmed, returnUnconfirmed
 
     var recovery: String {
         switch self {
@@ -15,6 +16,10 @@ enum IOSTabError: Error {
         case .pairing: "Pairing didn’t finish. If your Mac shows this iPhone, forget it there. Then scan a new code."
         case .storage: "Vapor couldn’t use the pairing saved on this device. Check your passcode and try again."
         case .presence: "Vapor couldn’t confirm it’s you. Try again with Face ID, Touch ID, or your passcode."
+        case .pairingUnconfirmed: "Vapor couldn’t confirm it’s you. Scan the pairing code again and use Face ID, Touch ID, or your passcode."
+        case .openUnconfirmed:
+            "Vapor couldn’t confirm it’s you. On your Mac, choose Stop sharing if you see it. "
+            + "Choose iPhone, then Share tab. On this iPhone, tap Open shared tab."
         case .camera: "Vapor needs the camera to scan a code. Check Camera access in Settings and try again."
         case .interrupted: "The connection ended. Check the tab on your Mac before opening it again."
         case .expired: "Sharing timed out. Share the tab again on your Mac."

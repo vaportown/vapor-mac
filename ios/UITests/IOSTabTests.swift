@@ -24,6 +24,9 @@ private final class IOSTabStub: URLProtocol {
 
 @available(iOS 26, *)
 @MainActor final class IOSTabTests: XCTestCase {
+    private let openRecovery = "Vapor couldn’t confirm it’s you. On your Mac, choose Stop sharing if you see it. "
+        + "Choose iPhone, then Share tab. On this iPhone, tap Open shared tab."
+
     func testRelayHandlesChunkedAndOversizedReplies() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [IOSTabStub.self]
@@ -131,6 +134,28 @@ private final class IOSTabStub: URLProtocol {
     }
 
     // spec[verify view.remote.biometric-presence+2]
+    func testDeclinedPairingCanRescanWithoutRestartingSharing() async throws {
+        let fixture = try TabFixture()
+        let model = IOSTabSession(fixture.actions())
+        let code = try fixture.invitation()
+        fixture.authenticated = false
+        model.scan()
+        model.scanned(code)
+        await waitUntil { model.phase == .setup }
+        XCTAssertEqual(model.message,
+                       "Vapor couldn’t confirm it’s you. Scan the pairing code again and use Face ID, Touch ID, or your passcode.")
+        XCTAssertFalse(model.linked)
+        XCTAssertNil(fixture.pin)
+        fixture.authenticated = true
+        model.scan()
+        model.scanned(code)
+        await waitUntil { model.linked }
+        XCTAssertNil(model.message)
+        XCTAssertEqual(fixture.proofs, [true, true])
+        XCTAssertTrue(fixture.commands.isEmpty)
+    }
+
+    // spec[verify view.remote.biometric-presence+2]
     func testEnrollmentDoesNotOpenAndDeniedPresenceNeverSendsControl() async throws {
         let (fixture, model) = try await paired()
         XCTAssertEqual(fixture.proofs, [true])
@@ -141,6 +166,24 @@ private final class IOSTabStub: URLProtocol {
         XCTAssertEqual(fixture.proofs, [true, false])
         XCTAssertNil(model.image)
         XCTAssertTrue(fixture.commands.isEmpty)
+        XCTAssertEqual(model.message, openRecovery)
+
+        // A second challenge cannot reuse the pending offer, even with device confirmation available.
+        fixture.authenticated = true
+        model.open()
+        await waitUntil { model.phase == .setup }
+        XCTAssertEqual(fixture.proofs, [true, false])
+        XCTAssertNil(model.image)
+        XCTAssertTrue(fixture.commands.isEmpty)
+
+        fixture.stopAndShareAgain()
+        model.open()
+        await waitUntil { model.canInteract }
+        XCTAssertNil(model.message)
+        XCTAssertEqual(fixture.proofs, [true, false, false])
+        XCTAssertEqual(fixture.commands, [.poll])
+        model.stop()
+        await waitUntil { model.phase == .setup }
         model.forget()
         XCTAssertNil(fixture.pin)
         XCTAssertFalse(model.linked)
@@ -173,6 +216,16 @@ private final class IOSTabStub: URLProtocol {
         XCTAssertNil(model.image)
         XCTAssertEqual(fixture.proofs, [true, false])
         XCTAssertTrue(fixture.commands.isEmpty)
+        XCTAssertEqual(model.message, openRecovery)
+        fixture.beforeSign = nil
+        fixture.stopAndShareAgain()
+        model.open()
+        await waitUntil { model.canInteract }
+        XCTAssertNil(model.message)
+        XCTAssertEqual(fixture.proofs, [true, false, false])
+        XCTAssertEqual(fixture.commands, [.poll])
+        model.stop()
+        await waitUntil { model.phase == .setup }
     }
 
     // spec[verify view.remote.stills-sealed]

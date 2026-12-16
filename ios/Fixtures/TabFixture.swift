@@ -48,6 +48,9 @@ import VaporTabLink
 
     func invitation() throws -> String { try host.beginPairing(now: Date()) }
 
+    /// The Mac stopped sharing, then offered the same handoff with its saved pairing.
+    func stopAndShareAgain() { host.stop() }
+
     private func receive(_ bytes: Data) async throws -> Data {
         let event = try host.receive(bytes, context: context, offered: pin == nil ? nil : offer, now: Date())
         switch event {
