@@ -1,0 +1,1 @@
+- Open a session in the Mac window or menu bar while it starts. If the first check for Reply or Queue fails, Vapor checks once more while the same session stays open and the draft stays empty.

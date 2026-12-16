@@ -547,15 +547,22 @@ final class SessionApprovalControlTests: XCTestCase {
         }
     }
 
-    // The menu must offer an action on the row before any command runs.
+    func testOpeningAWorkingSessionRecoversQueueWithoutPressingCheckSession() async throws {
+        try await checkOpeningEditor(width: 430, idle: false, failures: 1)
+    }
+
     func testUnavailableReplyDoesNotOfferAnEmptyEditorAndRechecksInPlace() async throws {
+        try await checkOpeningEditor(width: 290, idle: true, failures: 2)
+    }
+
+    private func checkOpeningEditor(width: CGFloat, idle: Bool, failures: Int) async throws {
         var calls = [String]()
         let editor = SessionInput(subject: subject) { args, data, _ in
             calls.append(args[2])
-            guard calls.count > 1 else { throw CocoaError(.fileReadUnknown) }
+            guard calls.count > failures else { throw CocoaError(.fileReadUnknown) }
             let token = String(repeating: "a", count: 32)
             return try JSONSerialization.data(withJSONObject: [
-                "idle": true, "prompt_revision": 7,
+                "idle": idle, "prompt_revision": 7,
                 "target": ["subject": try JSONSerialization.jsonObject(with: data),
                            "instance": token, "generation": token]
             ])
@@ -564,28 +571,33 @@ final class SessionApprovalControlTests: XCTestCase {
         final class Visit { var current = true }
         let visit = Visit()
         let control = SessionInputControl(editor: editor, accepting: true, visible: true,
-                                          state: .idle, current: { visit.current }, openInRex: { opens += 1 })
+                                          state: idle ? .idle : .working, current: { visit.current }, openInRex: { opens += 1 })
         let host = NSHostingView(rootView: control.environment(\.accessibilityEnabled, true))
         host.sizingOptions = []
-        let frame = NSRect(x: 0, y: 0, width: 290, height: 140)
+        let frame = NSRect(x: 0, y: 0, width: width, height: 140)
         let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = host
         defer { window.contentView = nil }
         host.frame = frame
-        let retry = try await element("vapor.session.input.retry", in: host)
-        XCTAssertNil(SnapshotRenderer.visibleTextField(in: host, placeholder: "Reply to this session"))
-        let open = try await element("vapor.session.input.openRex", in: host)
-        XCTAssertTrue(open.accessibilityPerformPress?() == true)
-        XCTAssertEqual(opens, 1)
-        visit.current = false
-        XCTAssertTrue(open.accessibilityPerformPress?() == true)
-        XCTAssertEqual(opens, 1)
-        visit.current = true
-        XCTAssertNil(editor.intent)
-        XCTAssertTrue(retry.accessibilityPerformPress?() == true)
+        if failures == 2 {
+            let retry = try await element("vapor.session.input.retry", in: host)
+            XCTAssertNil(SnapshotRenderer.visibleTextField(in: host, placeholder: "Reply to this session"))
+            let open = try await element("vapor.session.input.openRex", in: host)
+            XCTAssertTrue(open.accessibilityPerformPress?() == true)
+            XCTAssertEqual(opens, 1)
+            visit.current = false
+            XCTAssertTrue(open.accessibilityPerformPress?() == true)
+            XCTAssertEqual(opens, 1)
+            visit.current = true
+            XCTAssertNil(editor.intent)
+            XCTAssertTrue(retry.accessibilityPerformPress?() == true)
+        }
         _ = try await element("vapor.session.input.send", in: host)
-        XCTAssertNotNil(SnapshotRenderer.visibleTextField(in: host, placeholder: "Reply to this session"))
-        XCTAssertEqual(calls, ["read", "read"])
+        let prompt = idle ? "Reply to this session" : "Queue for the next turn"
+        XCTAssertNotNil(SnapshotRenderer.visibleTextField(in: host, placeholder: prompt))
+        XCTAssertEqual(editor.timing, idle ? .reply : .queue)
+        XCTAssertEqual(calls, Array(repeating: "read", count: failures + 1))
+        XCTAssertFalse(window.isVisible)
     }
 
     func testMenuCanReachTheSelectedConversationWithoutOpeningTheWindow() async throws {
