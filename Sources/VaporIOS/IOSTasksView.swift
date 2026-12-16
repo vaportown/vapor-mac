@@ -26,7 +26,6 @@ struct IOSTasksView: View {
         return colours?.slots[project]
     }
 
-    @State private var fieldVisible = false
     @State private var rowMenu: SessionRowMenuTarget?
     @State private var restoreMenu: CompanionArchivedSession?
     @State private var archiveAfterMenu: (TaskRecord, RelayConnectionMode)?
@@ -169,8 +168,6 @@ struct IOSTasksView: View {
                     sessionList(width: width)
                 }
             }
-            .environment(\.vaporFieldWindowWidth, width)
-            .onPreferenceChange(VaporFieldVisible.self) { fieldVisible = $0 }
             .frame(width: width, height: geometry.size.height, alignment: .topLeading)
             .background(VaporTheme.panelBg)
         }
@@ -281,8 +278,7 @@ struct IOSTasksView: View {
         switch panel {
         case .none: return width
         case .session:
-            let columns: CGFloat = fieldVisible && width >= FieldPanelLayout.wideWidth ? 3 : 2
-            return max(sidebar, (width / columns).rounded(.down))
+            return max(sidebar, (width / 2).rounded(.down))
         case .newSession, .pane: return sidebar
         }
     }
@@ -444,14 +440,13 @@ struct IOSTasksView: View {
                     .environment(\.vaporProjectLabels, VaporAppCoreBridge.shared.labels(for: visibleTasks, width: Float(pane.size.width)))
             }
         }
-        .recordHeader { field in
+        .recordHeader {
             IOSSheetHeader(title: "Session", cancelTitle: closeTitle, onCancel: {
                 store.inspectedTaskIdentity = nil
             }) {
                 #if DEBUG && targetEnvironment(simulator)
                 IOSPreview.activityControl(in: store, for: task)
                 #endif
-                field
             }
         }
     }

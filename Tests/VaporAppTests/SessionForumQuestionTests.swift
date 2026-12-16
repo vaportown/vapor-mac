@@ -112,7 +112,7 @@ final class SessionForumQuestionTests: XCTestCase {
             XCTAssertEqual(editor.visibleRect.size, frame.size)
             XCTAssertEqual(send.isAccessibilityEnabled?(), false)
             _ = try SnapshotRenderer.element(in: editor, text: "Desk")
-            let management: Set<String> = ["Expand Field", "Pause", "Edit brief", "Brief"]
+            let management: Set<String> = ["Expand Forum", "Pause", "Edit brief", "Brief"]
             let visible = labels(in: editor)
             XCTAssertTrue(visible.contains("Send answer"))
             XCTAssertEqual(visible.intersection(management), [])
@@ -132,8 +132,49 @@ final class SessionForumQuestionTests: XCTestCase {
         }
     }
 
-    // spec[verify field.panel.bottom-when-narrow] spec[verify field.panel.beside-session]
-    func testFieldDisclosureStaysInTheFooterWhenTheHostIsUnavailable() throws {
+    // spec[verify field.tab.several] spec[verify field.agent.tabs+2]
+    func testPanelPinsAndSelectionStayBoundToTheRecordAndRevision() throws {
+        let subject = FieldSubject(kind: .session, id: "session", host: "studio", project: "demo")
+        let reading = FieldForumReading(subject, mode: .local(.defaultLocal))
+        func panel(_ tabs: [String], revision: Int, focus: String? = nil) throws -> ConversationPanel {
+            var object = try XCTUnwrap(JSONSerialization.jsonObject(with: ConversationPanel.query(subject)) as? [String: Any])
+            object["tabs"] = tabs.map { ["id": $0, "app": "forum", "title": $0, "target": "thread-" + $0] }
+            object["revision"] = revision
+            object["focus"] = focus
+            return try ConversationPanel.read(JSONSerialization.data(withJSONObject: object), for: subject)
+        }
+        let initial = try panel(["first", "last"], revision: 0)
+        reading.folded = true
+        reading.apply(initial)
+        XCTAssertEqual(reading.thread, "thread-first")
+        XCTAssertFalse(reading.folded)
+        reading.select(initial.tabs.last)
+        reading.thread = "another-post"
+        reading.folded = true
+        reading.apply(try panel(["last", "first"], revision: 1))
+        XCTAssertEqual(reading.thread, "another-post")
+        XCTAssertTrue(reading.folded)
+        reading.apply(try panel(["last", "first"], revision: 2, focus: "first"))
+        XCTAssertEqual(reading.thread, "thread-first")
+        XCTAssertFalse(reading.folded)
+        reading.apply(try panel(["stale"], revision: 1))
+        XCTAssertEqual(reading.tab?.id, "first")
+        let empty = try panel([], revision: 3)
+        reading.apply(empty)
+        XCTAssertNil(reading.thread)
+        let edited = try XCTUnwrap(empty.adding(.forum))
+        XCTAssertEqual(edited.revision, 3)
+        XCTAssertEqual(edited.tabs.first?.id, edited.focus)
+        XCTAssertEqual(edited.removing(try XCTUnwrap(edited.tabs.first)), empty)
+        XCTAssertThrowsError(try panel(["duplicate", "duplicate"], revision: 4))
+        XCTAssertThrowsError(try panel(["unsafe/path"], revision: 4))
+        XCTAssertThrowsError(try panel(["good"], revision: 4, focus: "missing"))
+        let other = FieldSubject(kind: .mission, id: "session", host: "studio", project: "demo")
+        XCTAssertThrowsError(try ConversationPanel.read(JSONEncoder().encode(edited), for: other))
+    }
+
+    // spec[verify field.panel.above-title]
+    func testForumPanelStaysAboveTheSelectionWhenTheHostIsUnavailable() throws {
         _ = NSApplication.shared
         VaporFonts.register()
         let subject = FieldSubject(kind: .session, id: "item", host: "studio", project: "demo")
@@ -141,7 +182,7 @@ final class SessionForumQuestionTests: XCTestCase {
             let frame = CGRect(x: 0, y: 0, width: width, height: 540)
             let root = VaporFieldDetail(subject: subject, client: nil, projects: []) {
                 Text("Selected session")
-            }.environment(\.vaporFieldWindowWidth, width >= 680 ? 1280 : 900)
+            }
                 .environment(\.accessibilityEnabled, true)
             let host = NSHostingView(rootView: root)
             host.sizingOptions = []
@@ -149,15 +190,20 @@ final class SessionForumQuestionTests: XCTestCase {
             window.contentView = host
             host.frame = frame
             defer { window.contentView = nil }
-            for action in ["Expand Field", "Collapse Field"] {
+            for action in ["Expand Forum", "Collapse Forum"] {
                 let button = try SnapshotRenderer.element(in: host, text: action, enabled: true)
                 let hit = try XCTUnwrap(button.accessibilityFrame?())
                 XCTAssertGreaterThanOrEqual(hit.height, 30)
-                XCTAssertLessThan(abs(hit.minY - window.frame.minY), 4)
+                let selected = try SnapshotRenderer.element(in: host, text: "Selected session")
+                let title = try XCTUnwrap(selected.accessibilityFrame?())
+                XCTAssertGreaterThan(hit.minY, title.maxY)
+                if action == "Collapse Forum" {
+                    XCTAssertGreaterThan(window.frame.maxY - hit.maxY, 140)
+                }
                 XCTAssertTrue(labels(in: host).isDisjoint(with: ["Saved Fuel points", "Show Field", "Hide Field", "Refresh"]))
                 XCTAssertEqual(button.accessibilityPerformPress?(), true)
             }
-            _ = try SnapshotRenderer.element(in: host, text: "Expand Field", enabled: true)
+            _ = try SnapshotRenderer.element(in: host, text: "Expand Forum", enabled: true)
         }
     }
 

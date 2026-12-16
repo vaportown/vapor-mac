@@ -13,6 +13,7 @@ struct SessionBrowserPanel: View {
     let link: BrowserSessionLink
     let editor: SessionInput?
     let current: @MainActor () -> Bool
+    var pinnedTab: String?
 
     @Environment(VaporOverlayCoordinator.self) private var menus: VaporOverlayCoordinator?
     @Environment(\.scenePhase) private var phase
@@ -52,7 +53,7 @@ struct SessionBrowserPanel: View {
         let tabs = source.tabs(for: task)
         let request = task.browserNeed
         let target = request.flatMap { need in tabs.first { need.matches($0) } }
-        let selected = tabs.first(where: { $0.tabId == selectedID })
+        let selected = tabs.first(where: { $0.tabId == (selectedID ?? pinnedTab) })
             ?? target ?? tabs.first(where: { $0.requestId != nil }) ?? tabs.first
         VStack(alignment: .leading, spacing: 8) {
             if request != nil, target == nil {

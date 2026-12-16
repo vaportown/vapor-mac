@@ -274,6 +274,10 @@ final class MarkdownLinkTests: XCTestCase {
                 try data.write(to: URL(fileURLWithPath: folder).appendingPathComponent("markdown-\(Int(width))-\(name).png"))
             }
             settle()
+            XCTAssertNil(paragraph(host))
+            let excerpt = try SnapshotRenderer.element(in: host, id: "vapor.mission.result", enabled: true)
+            XCTAssertEqual(excerpt.accessibilityPerformPress?(), true)
+            settle()
             let view = try XCTUnwrap(paragraph(host))
             let menus = try XCTUnwrap(view.menus)
             XCTAssertEqual(view.chips.map(\.link.url.absoluteString), [pull, action, news])

@@ -366,21 +366,21 @@
     },
     "spec.rule": {
       "path": ".spec/index.json",
-      "pointer": "/statements/field.panel.bottom-when-narrow/text",
+      "pointer": "/statements/field.panel.above-title/text",
       "value": "Keep three columns on a phone.",
       "expect": ["spec.pin"],
       "expectBroken": []
     },
     "spec.scope": {
       "path": ".spec/index.json",
-      "pointer": "/statements/field.panel.bottom-when-narrow/applies",
+      "pointer": "/statements/field.panel.above-title/applies",
       "value": ["core"],
       "expect": ["spec.pin"],
       "expectBroken": []
     },
     "spec.line": {
       "path": ".spec/index.json",
-      "pointer": "/statements/field.panel.bottom-when-narrow/line",
+      "pointer": "/statements/field.panel.above-title/line",
       "value": 1,
       "expect": [],
       "expectBroken": []
@@ -394,14 +394,14 @@
     "docs.spec.version": {
       "kind": "document",
       "path": "AGENTS.md",
-      "before": "pinned revision with [Cumulus](https://github.com/vaportown/cumulus) 0.13.",
+      "before": "pinned revision with [Cumulus](https://github.com/vaportown/cumulus) 0.16.",
       "after": "pinned revision with [Cumulus](https://github.com/vaportown/cumulus) 0.12.",
       "expect": ["spec.pin"]
     },
     "docs.spec.show": {
       "kind": "document",
       "path": "AGENTS.md",
-      "before": "cumulus spec show field.panel.bottom-when-narrow",
+      "before": "cumulus spec show field.panel.above-title",
       "after": "cumulus spec show missing.rule",
       "expect": ["spec.pin"]
     },
@@ -422,8 +422,8 @@
     "docs.spec.probe": {
       "kind": "document",
       "path": "AGENTS.md",
-      "before": "--pointer /statements/field.panel.bottom-when-narrow/text",
-      "after": "--pointer /statements/field.panel.bottom-when-narrow/line",
+      "before": "--pointer /statements/field.panel.above-title/text",
+      "after": "--pointer /statements/field.panel.above-title/line",
       "expect": ["spec.pin"]
     },
     "docs.spec.result": {

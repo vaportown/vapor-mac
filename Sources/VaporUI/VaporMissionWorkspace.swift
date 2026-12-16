@@ -139,6 +139,7 @@ struct MissionPageView: View {
     @Environment(\.scenePhase) private var scenePhase
     #if os(macOS)
     @Environment(\.vaporQuoteRecovery) private var quoteRecovery
+    @Environment(\.missionConversation) private var conversation
     #endif
 
     init(client: VaporClient, host: String?, projects: [ProjectInfo], allowFieldReads: Bool = true, seed: TaskRecord?, prompt: CurrentPromptDraft? = nil, promptReview: Binding<MissionPromptReview?>? = nil, initialMission: String? = nil, startsBrief: Bool = false,
@@ -179,7 +180,18 @@ struct MissionPageView: View {
 
     var body: some View {
         let subject = model.screen == .detail && model.answerReview == nil ? model.current.map(FieldSubject.init) : nil
-        VaporFieldDetail(subject: subject, client: fieldClient, projects: projects) { workspace }
+        VaporFieldDetail(subject: subject, client: fieldClient, projects: projects) {
+            VStack(spacing: 0) {
+                workspace
+                #if os(macOS)
+                if !frozen, subject != nil, let current = model.current, let conversation,
+                   fieldClient?.mode == .local(.defaultLocal), SessionIdentity.same(current.host, conversation.host) {
+                    MissionChatFooter(mission: current, source: conversation, model: model)
+                        .id(Data(current.id.utf8))
+                }
+                #endif
+            }
+        }
             .recordNavigation(navigation)
             #if os(macOS)
             .environment(\.vaporFieldRecord, subject == nil ? nil : model.current.map { .mission($0.revision) })
@@ -415,6 +427,9 @@ struct MissionPageView: View {
     }
 
     @ViewBuilder private func management(_ m: VaporMission) -> some View {
+        if let last = m.lastResult, !last.isEmpty {
+            MissionResult(title: "Last result", text: last).id(last)
+        }
         if m.status != .ended { controls(m) }
         VStack(alignment: .leading, spacing: 5) {
             if m.status != .ended && !m.brief.wake.waitsForReply && model.linkedQuestion == nil && !showEventInStatus(m) {
@@ -423,14 +438,12 @@ struct MissionPageView: View {
             if let event = m.pendingEvent {
                 Text(verbatim: "Pending event  " + event.key + " · " + event.eventId).textSelection(.enabled)
             }
-            if let id = m.activeRunId { Text(verbatim: "Current pass  " + id).textSelection(.enabled) }
-            VaporDisclosure("Budget", detail: MissionWorkspaceModel.fuelBalance(m.balanceMicrofuel), expanded: $model.showingBudget) {
-                budget(m)
+            HStack(alignment: .top, spacing: 8) {
+                MissionFuelMeter(mission: m).padding(.top, 10)
+                VaporDisclosure("Budget", detail: MissionWorkspaceModel.fuelBalance(m.balanceMicrofuel), expanded: $model.showingBudget) {
+                    budget(m)
+                }
             }
-        }
-        if let last = m.lastResult, !last.isEmpty {
-            sectionTitle("Last result")
-            VaporMarkdown(last)
         }
         if !m.goals.isEmpty {
             sectionTitle("Goals")
@@ -449,6 +462,7 @@ struct MissionPageView: View {
         }
         VaporHairline()
         VaporDisclosure("Routing and setup", expanded: $model.showingRouting) {
+            if let id = m.activeRunId { Text(verbatim: "Current pass  " + id).textSelection(.enabled) }
             routes(project: m.brief.project, cwd: m.brief.cwd, work: m.nextWorkClass ?? m.brief.workClass)
         }
         VaporHairline()
@@ -761,7 +775,9 @@ struct MissionPassHistory: View {
                     if let time = pass.retryAtSecs, time > 0, pass.actualMicrofuel == nil {
                         Text("Next check  " + Date(timeIntervalSince1970: TimeInterval(time)).formatted())
                     }
-                    if let result = pass.checkpoint?.result { VaporMarkdown(result) }
+                    if let result = pass.checkpoint?.result, !result.isEmpty {
+                        MissionResult(title: "Pass result", text: result).id(result)
+                    }
                     if let eligible = pass.workClass { Text("Work class  " + eligible.rawValue) }
                     if let checkpoint = pass.checkpoint {
                         Text("Next return  " + missionWakeLabel(checkpoint.nextWake))
@@ -805,6 +821,39 @@ struct MissionPassHistory: View {
     }
 }
 
+/// An excerpt is always identified as such. It is never labelled as an
+/// agent summary or interpreted as a partial Markdown document.
+struct MissionResult: View {
+    let title: String
+    let text: String
+    @State private var expanded = false
+
+    static func excerpt(_ text: String) -> String? {
+        let prefix = text.prefix(180)
+        guard prefix.endIndex < text.endIndex || prefix.contains(where: \.isNewline) else { return nil }
+        let paragraph = prefix.components(separatedBy: "\n\n").first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
+        let line = paragraph.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard prefix.endIndex < text.endIndex, paragraph.count == prefix.count else { return line }
+        let cut = line.lastIndex(of: " ").flatMap { line.distance(from: line.startIndex, to: $0) >= 120 ? $0 : nil }
+        return String(line[..<(cut ?? line.endIndex)]) + "…"
+    }
+
+    var body: some View {
+        if let preview = Self.excerpt(text) {
+            VaporDisclosure(title, detail: expanded ? nil : "Excerpt · " + preview, expanded: $expanded,
+                            stacked: true, identifier: "vapor.mission.result") {
+                VaporMarkdown(text)
+                Button("Collapse result") { expanded = false }
+                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+            }
+            .privacySensitive()
+        } else {
+            Text(verbatim: title).font(VaporFont.bold(13))
+            VaporMarkdown(text)
+        }
+    }
+}
+
 private func missionWakeLabel(_ wake: MissionWake) -> String {
     func time(_ n: UInt64?) -> String {
         guard let n else { return "Unknown time" }
@@ -813,7 +862,13 @@ private func missionWakeLabel(_ wake: MissionWake) -> String {
     switch wake.kind {
     case .manual: return "When you wake it"
     case .at: return time(wake.atSecs)
-    case .interval: return "Every \(wake.everySecs ?? 0)s · next \(time(wake.nextAtSecs))"
+    case .interval:
+        guard let seconds = wake.everySecs, seconds > 0 else { return "Interval unavailable" }
+        let units: [(UInt64, String)] = [(86400, "day"), (3600, "hour"), (60, "minute"), (1, "second")]
+        let (unit, name) = units.first { seconds.isMultiple(of: $0.0) } ?? (1, "second")
+        let count = seconds / unit
+        let cadence = count == 1 ? "Every " + name : "Every \(count) \(name)s"
+        return wake.nextAtSecs == nil ? cadence : cadence + " · next " + time(wake.nextAtSecs)
     case .event: return wake.waitsForReply ? "Reply to a request" : "Event " + (wake.key ?? "")
     case .question: return "Answer to Forum question " + (wake.questionId ?? "")
     }

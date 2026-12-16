@@ -55,8 +55,11 @@ public struct VaporMissionCell: View {
                     }
                     summary.font(VaporFont.regular(11)).lineLimit(density == .large ? 5 : 2).privacySensitive()
                     Spacer(minLength: 0)
-                    Text(MissionWorkspaceModel.fuelBalance(mission.balanceMicrofuel) + " · Daily " + MissionFuel.format(mission.brief.dailyMicrofuel))
-                        .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted).lineLimit(1)
+                    HStack(spacing: 5) {
+                        MissionFuelMeter(mission: mission)
+                        Text(MissionWorkspaceModel.fuelBalance(mission.balanceMicrofuel) + " · Daily " + MissionFuel.format(mission.brief.dailyMicrofuel))
+                            .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted).lineLimit(1)
+                    }
                 }
             }
             .padding(7)
@@ -102,5 +105,25 @@ public struct VaporMissionCell: View {
         if needsYou { return mission.status == .paused ? "Paused · Needs you" : "Needs you" }
         if mission.status == .active, mission.activeRunId != nil { return managerStatus ?? "Active" }
         return MissionWorkspaceModel.state(mission)
+    }
+}
+
+struct MissionFuelMeter: View {
+    let mission: VaporMission
+
+    var body: some View {
+        let cap = Double(mission.brief.capacityMicrofuel)
+        let fraction = cap > 0 ? min(1, max(0, Double(mission.balanceMicrofuel) / cap)) : 0
+        Capsule().fill(VaporTheme.meterTrack)
+            .frame(width: 32, height: 5)
+            .overlay(alignment: .leading) {
+                if fraction > 0 {
+                    Capsule().fill(fraction < 0.2 ? VaporTheme.warn : VaporTheme.accent)
+                        .frame(width: max(2, fraction * 32))
+                }
+            }
+            .accessibilityElement()
+            .accessibilityLabel("Fuel remaining")
+            .accessibilityValue(fraction.formatted(.percent))
     }
 }

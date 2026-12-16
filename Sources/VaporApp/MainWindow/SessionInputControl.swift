@@ -13,6 +13,7 @@ extension TaskRecord {
 /// the new-session composer, including when the host cannot confirm delivery.
 struct SessionInputControl: View {
     @Bindable var editor: SessionInput
+    var boundedFeedback = false
     let accepting: Bool
     let visible: Bool
     let state: TaskState
@@ -38,20 +39,16 @@ struct SessionInputControl: View {
         let active = visible && accepting
         let turn = visible ? editor.followUp(in: state) : nil
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(editor.items) { item in
-                receipt(item)
-            }
-            if editor.needsStatusCheck {
-                Text("Check status or dismiss to continue. Dismiss won’t cancel the reply.")
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let error = editor.receiptError {
-                Text(error)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let attachment = editor.browserAttachment {
-                SessionAttachmentReview(attachment: attachment, editor: editor)
-                    .id(attachment.reference)
+            if boundedFeedback && (!editor.items.isEmpty || editor.receiptError != nil || editor.browserAttachment != nil || editor.needsStatusCheck) {
+                // Keep a pile of receipts or a large attachment review from
+                // displacing the editor or the entire conversation.
+                ViewThatFits(in: .vertical) {
+                    feedback.fixedSize(horizontal: false, vertical: true)
+                    VaporSmoothScrollView { feedback }
+                }
+                .frame(maxHeight: 126)
+            } else {
+                feedback
             }
             if active {
                 composer
@@ -71,6 +68,27 @@ struct SessionInputControl: View {
         .task(id: Follow(turn: turn, resume: turn == nil ? 0 : editor.resumeChecks)) {
             if let turn { await editor.follow(turn, while: current) }
         }
+    }
+
+    private var feedback: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(editor.items) { item in
+                receipt(item)
+            }
+            if editor.needsStatusCheck {
+                Text("Check status or dismiss to continue. Dismiss won’t cancel the reply.")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let error = editor.receiptError {
+                Text(error)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let attachment = editor.browserAttachment {
+                SessionAttachmentReview(attachment: attachment, editor: editor)
+                    .id(attachment.reference)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder private var composer: some View {

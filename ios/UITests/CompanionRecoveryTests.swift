@@ -127,16 +127,23 @@ final class CompanionRecoveryTests: XCTestCase {
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "file change.")).firstMatch.exists)
     }
 
-    // spec[verify ui.button.effect]
-    func testSessionSharesOneHeaderWithItsField() {
+    // spec[verify ui.button.effect] spec[verify field.panel.above-title]
+    func testForumExpandsAboveTheSessionHeader() {
         launch("session-row-actions")
         button("vapor.sessions.row.studio:studio-review").tap()
         let back = button("Back")
         let field = button("vapor.field.toggle")
         assertTapTarget(back)
         assertTapTarget(field)
-        XCTAssertEqual(back.frame.midY, field.frame.midY, accuracy: 1)
-        XCTAssertLessThan(back.frame.maxX, field.frame.minX)
+        let collapsed = field.frame.minY
+        XCTAssertLessThanOrEqual(field.frame.maxY, back.frame.minY + 1)
+        field.tap()
+        XCTAssertTrue(field.wait(for: \.label, toEqual: "Collapse Forum", timeout: 5))
+        XCTAssertGreaterThan(field.frame.minY, collapsed)
+        XCTAssertLessThanOrEqual(field.frame.maxY, back.frame.minY + 1)
+        field.tap()
+        XCTAssertTrue(field.wait(for: \.label, toEqual: "Expand Forum", timeout: 5))
+        XCTAssertEqual(field.frame.minY, collapsed, accuracy: 1)
         back.tap()
         button("vapor.sessions.row.studio:studio-review")
     }

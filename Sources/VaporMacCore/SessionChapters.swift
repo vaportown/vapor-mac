@@ -52,6 +52,7 @@ public struct SessionChapterRequest: Encodable, Hashable, Sendable {
     // The panel's SwiftUI identity follows the same local binding as the grid.
     private let selection: SessionSummaryRequest.Selection
     package let tracksSummary: Bool
+    private let originals: Bool
 
     package enum ReadFailure: Error { case conversationChanged }
 
@@ -64,6 +65,15 @@ public struct SessionChapterRequest: Encodable, Hashable, Sendable {
         sessionID = task.sessionId
         self.selection = selection
         tracksSummary = selection.canReadBatch(on: features)
+        originals = features.features.contains("history-turn-original-v1")
+    }
+
+    package func original(_ turn: SessionChapters.Turn, trail: String? = nil) -> OriginalTurnRequest? {
+        guard originals, let sessionID, let trail = trail ?? selection.trailID,
+              selection.source?.accepts(trail) == true, let number = UInt32(exactly: turn.turn), number > 0,
+              !turn.exchangeID.isEmpty, turn.exchangeID.utf8.count <= 256 else { return nil }
+        return OriginalTurnRequest(host: hostID, row: taskID, session: sessionID, trail: trail,
+                                   turn: number, exchange: turn.exchangeID)
     }
 
     enum CodingKeys: String, CodingKey {

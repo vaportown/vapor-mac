@@ -113,6 +113,8 @@ final class MissionWorkspaceModel {
     var grant = ""
     var eventId = ""
     var notes = ""
+    var chatDraft = ""
+    var chatUnconfirmed = false
     var showingGrant = false
     var showingSignal = false
     var showingBudget = false
@@ -130,7 +132,7 @@ final class MissionWorkspaceModel {
     }
     var hasUnsentInput: Bool {
         (screen == .editor && draft != editorOrigin) || !answer.isEmpty || keep
-            || !eventId.isEmpty || !notes.isEmpty || !grant.isEmpty
+            || !eventId.isEmpty || !notes.isEmpty || !grant.isEmpty || !chatDraft.isEmpty || chatUnconfirmed
     }
     var needsInitialLoad: Bool { screen == .list && !loaded && !busy && !hasUnsentInput }
     var canRefresh: Bool { !busy && pending == nil && !hasUnsentInput && !confirmingEnd && fieldDrafts.isEmpty }
@@ -148,7 +150,8 @@ final class MissionWorkspaceModel {
             let question: SHA256Digest?
             let editor: MissionDraft?
             let origin: MissionDraft?
-            let answer, notes, event, grant: String
+            let answer, notes, event, grant, chatDraft: String
+            let chatUnconfirmed: Bool
         }
 
         private weak var active: MissionWorkspaceModel?
@@ -194,12 +197,13 @@ final class MissionWorkspaceModel {
                 page.screen = .list
             }
             guard field || editing || !page.answer.isEmpty || !page.notes.isEmpty
-                    || !page.eventId.isEmpty || !page.grant.isEmpty else { return }
+                    || !page.eventId.isEmpty || !page.grant.isEmpty || !page.chatDraft.isEmpty || page.chatUnconfirmed else { return }
             saved = Edit(mode: page.client.mode, host: host, mission: page.current?.id,
                          revision: page.current?.revision, brief: page.current.flatMap { Self.stamp($0.brief) },
                          question: page.linkedQuestion.flatMap(Self.stamp),
                          editor: editing ? page.draft : nil, origin: editing ? page.editorOrigin : nil,
-                         answer: page.answer, notes: page.notes, event: page.eventId, grant: page.grant)
+                         answer: page.answer, notes: page.notes, event: page.eventId, grant: page.grant,
+                         chatDraft: page.chatDraft, chatUnconfirmed: page.chatUnconfirmed)
         }
 
         /// Reauthorize before publishing anything to the replacement editor.
@@ -271,6 +275,8 @@ final class MissionWorkspaceModel {
                 }
                 page.answer = saved.answer
                 page.notes = saved.notes
+                page.chatDraft = saved.chatDraft
+                page.chatUnconfirmed = saved.chatUnconfirmed
                 page.grant = saved.grant
                 page.eventId = saved.event
                 page.showingSignal = !saved.event.isEmpty
@@ -361,6 +367,8 @@ final class MissionWorkspaceModel {
     private func clearInteraction() {
         readAlert = nil
         notes = ""
+        chatDraft = ""
+        chatUnconfirmed = false
         grant = ""
         eventId = ""
         clearAnswer()

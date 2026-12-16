@@ -86,7 +86,7 @@
       "review": "Use two independent libraries. Preview the file, verify that its contents omit the first item, and add it on the second device. Return one of two changes. Update the design and reopen the second library to verify its own item, favorite, and local name."
     },
     "spec.pin": {
-      "statement": "Cumulus reads the Field panel rule for narrow screens from the local index and checks that index against the locked vapor-spec commit. The pre-push command runs the checker from that commit.",
+      "statement": "Cumulus reads the shared panel rule for all screen sizes from the local index and checks that index against the locked vapor-spec commit. The pre-push command runs the checker from that commit.",
       "maxAgeDays": 365,
       "sources": [
         {
@@ -100,11 +100,11 @@
         },
         {
           "path": ".spec/index.json",
-          "pointer": "/statements/field.panel.bottom-when-narrow/text"
+          "pointer": "/statements/field.panel.above-title/text"
         },
         {
           "path": ".spec/index.json",
-          "pointer": "/statements/field.panel.bottom-when-narrow/applies"
+          "pointer": "/statements/field.panel.above-title/applies"
         },
         {
           "path": ".github/workflows/ci.yml",

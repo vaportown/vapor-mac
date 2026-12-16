@@ -95,7 +95,76 @@ extension SnapshotRenderer {
             try checkOrder(["Recorded activity", "Latest activity 1", outcome])
             try rejectChapterText(prior + [activity, "Current chapter"], in: host)
         }
-        return paths.map(\.path)
+        return paths.map(\.path) + (try renderOriginal(in: folder, row: task, sample: complete))
+    }
+
+    // spec[verify session.timeline.composer] spec[verify summary.reader.disclosure]
+    private static func renderOriginal(in folder: URL, row: TaskRecord, sample: ChapterSample) throws -> [String] {
+        let features = DaemonFeatures(version: nil, features: ["history-chapters-v1", "history-turn-original-v1"], host: "demo")
+        guard let chapter = SessionChapterRequest(task: row, features: features, local: true),
+              let turn = sample.rows.first?.latest, let request = chapter.original(turn) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let subject = SessionApprovalSubject(hostID: "demo", taskID: row.id, createdAtSecs: row.createdAtSecs, sessionID: "wrapper")
+        let editor = SessionInput(subject: subject) { args, input, _ in
+            guard args == ["sessions", "input", "read", "--stdin"] else { throw CocoaError(.fileReadCorruptFile) }
+            let scope = try JSONSerialization.jsonObject(with: input)
+            let target: [String: Any] = ["subject": scope, "instance": String(repeating: "a", count: 32),
+                                         "generation": String(repeating: "b", count: 32)]
+            return try JSONSerialization.data(withJSONObject: ["target": target, "idle": true, "prompt_revision": 7])
+        }
+        let reader = SessionConversation {
+            VaporSmoothScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Verified the download and its signing key.").font(VaporFont.bold(13))
+                    OriginalReplyView(request: request, label: "Latest turn 4", summary: turn.summary) { query in
+                        let data = try JSONEncoder().encode(query)
+                        guard var value = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                            throw CocoaError(.fileReadCorruptFile)
+                        }
+                        value["state"] = "ready"
+                        value["source_revision"] = String(repeating: "a", count: 64)
+                        value["response"] = "The checksum matches. The release signature matches the published key.\n\nI also verified the download from another mirror. Both copies contain the same files. The installation guide links to the signed copy."
+                        value["attachments"] = [["id": String(repeating: "b", count: 64), "kind": "image", "label": "Signature verification log"]]
+                        return try query.read(JSONSerialization.data(withJSONObject: value))
+                    }
+                }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } footer: {
+            VaporHairline(subtle: true)
+            SessionInputControl(editor: editor, boundedFeedback: true, accepting: true, visible: true,
+                                state: .idle, current: { true }).padding(12)
+        }
+        .background(VaporTheme.panelBg).preferredColorScheme(.dark)
+        .environment(\.accessibilityEnabled, true)
+        let size = NSSize(width: 320, height: 400)
+        let opened = folder.appendingPathComponent("session-original-expanded.png")
+        let closed = folder.appendingPathComponent("session-original-folded.png")
+        try renderPNG(view: reader, to: closed, size: size) { host in
+            _ = try element(in: host, id: "vapor.session.input.send")
+            guard let edit = visibleTextField(in: host, placeholder: "Reply to this session") else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            let before = edit.convert(edit.bounds, to: nil)
+            let button = try element(in: host, id: "vapor.session.original", enabled: true)
+            guard button.accessibilityPerformPress?() == true else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            _ = try element(in: host, text: "Original reply")
+            guard visibleTextField(in: host, placeholder: "Reply to this session") === edit,
+                  abs(edit.convert(edit.bounds, to: nil).minY - before.minY) < 1,
+                  (0...45).contains(before.minY) else { throw CocoaError(.fileReadCorruptFile) }
+            try writePNG(host, to: opened, size: size)
+            let close = try element(in: host, id: "vapor.session.original", enabled: true)
+            guard close.accessibilityPerformPress?() == true else { throw CocoaError(.fileReadCorruptFile) }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            try rejectChapterText(["Original reply", "Signature verification log"], in: host)
+            let media = try element(in: host, id: "vapor.session.media", enabled: true)
+            guard media.accessibilityPerformPress?() == true else { throw CocoaError(.fileReadCorruptFile) }
+            _ = try element(in: host, text: "Signature verification log")
+            try rejectChapterText(["Original reply", "Both copies"], in: host)
+        }
+        return [opened.path, closed.path]
     }
 
     static func rejectChapterText(_ forbidden: [String], in host: NSView) throws {
