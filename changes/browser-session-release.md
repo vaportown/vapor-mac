@@ -1,1 +1,0 @@
-- Vapor for Mac includes Vapor Browser 0.10.3. Install Vapor 0.7.40 from the app to see Browser requests in Needs you.

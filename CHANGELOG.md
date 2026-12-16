@@ -2,6 +2,12 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.55
+
+- Vapor for Mac includes Vapor Browser 0.10.3. Install Vapor 0.7.40 from the app to see Browser requests in Needs you.
+- Open a Vapor Browser tab from a session on your Mac. Add the page to your draft or point to one element and review it before sending.
+- When an agent needs your help in Browser, open the request from Needs you. On a paired iPhone, you can take over a tab you shared from your Mac.
+
 ## 0.14.54
 
 - Scroll through sessions in the menu bar with fewer pauses as rows pass under the pointer and the list moves past your logins.
