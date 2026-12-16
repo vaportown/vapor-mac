@@ -142,11 +142,11 @@ import VaporMacCore
         let take = try await MusicTake.load(source, subject, tab: tab)
         XCTAssertEqual(take.title, "Night Bus")
         XCTAssertEqual(take.project, project)
-        let invalid = MusicTake.Metadata(id: projectID, bytes: project.count, sha256: hash,
-                                         mime: "application/octet-stream", name: "track.vmusic.txt")
+        let invalid = PanelFile(id: projectID, name: "track.vmusic.txt", mime: "application/octet-stream",
+                                bytes: project.count, sha256: hash)
         XCTAssertFalse(invalid.accepts(id: projectID, project: true))
         XCTAssertFalse(invalid.matches(Data(repeating: 0, count: project.count)))
-        XCTAssertFalse(MusicTake.fileID("f_../../name"))
+        XCTAssertFalse(PanelFile.validID("f_../../name"))
         for score in ["http://example.org", "v19.Name/tempo=118", "v19.Name/A=x?y", "v19./A="] {
             let malformed = Data("{\"version\":1,\"score\":\"\(score)\",\"credits\":[]}".utf8)
             XCTAssertThrowsError(try MusicTake(bytes: malformed, audioID: audioID))
@@ -162,7 +162,7 @@ import VaporMacCore
             withUnsafeBytes(of: UInt32(value).littleEndian) { audio.replaceSubrange(index..<index + 4, with: $0) }
         }
         XCTAssertTrue(MusicTake.isWAV(audio))
-        let snapshot = try XCTUnwrap(SelectedMediaSource.openVerifiedAudio(audio))
+        let snapshot = try XCTUnwrap(SelectedMediaSource.openVerifiedMedia(audio, ext: "wav"))
         XCTAssertEqual(try snapshot.read(offset: 0, upTo: audio.count), audio)
         audio[22] = 1
         XCTAssertFalse(MusicTake.isWAV(audio))

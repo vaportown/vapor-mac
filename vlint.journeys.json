@@ -755,6 +755,39 @@
         "Tests/VaporAppTests/MarkdownSketchTests.swift"
       ]
     },
+    "panel-files": {
+      "title": "Preview a local File and recover when a second file disappears",
+      "start": "A narrow Mac panel shows two synthetic local Files. All bytes come from an in-memory host fixture.",
+      "steps": [
+        {
+          "action": "Open Files on this Mac.",
+          "expect": "The list shows both file names, their types and sizes.",
+          "image": "files-library.png"
+        },
+        {
+          "action": "Choose Field notes.txt.",
+          "expect": "The verified text preview shows a Thursday walkthrough with a reminder about the bridge.",
+          "image": "files-text.png"
+        },
+        {
+          "action": "Return to All files and choose Route.pdf after it disappears.",
+          "expect": "The previous preview disappears. The panel explains that the file is unavailable.",
+          "image": "files-unavailable.png"
+        },
+        {
+          "action": "Go back to All files.",
+          "expect": "The user can return to the notes without reopening the session.",
+          "image": "files-return.png"
+        }
+      ],
+      "run": ["bash", "scripts/replay-home.sh"],
+      "sources": [
+        "Sources/VaporApp/SnapshotRenderer+Files.swift",
+        "Sources/VaporUI/FilesPanel.swift",
+        "Sources/VaporUI/PanelFile.swift",
+        "Tests/VaporAppTests/PanelFileTests.swift"
+      ]
+    },
     "panel-library": {
       "title": "Review a PDF suggestion and open a local Music project",
       "start": "A synthetic Mission has one PDF suggestion and one Music take. The app renders offscreen. No website, audio device, or file dialog opens.",

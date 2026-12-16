@@ -83,10 +83,10 @@ struct PanelAppChoices: View {
     #if os(macOS)
     @Environment(\.panelLibrary) private var library
     private var links: Bool { library?.links == true }
-    private var music: Bool { library != nil }
+    private var files: Bool { library != nil }
     #else
     private var links: Bool { false }
-    private var music: Bool { false }
+    private var files: Bool { false }
     #endif
     let add: (ConversationPanel.App) -> Void
 
@@ -95,7 +95,7 @@ struct PanelAppChoices: View {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach([ConversationPanel.App.forum, .browser, .music, .links, .files] + (notes ? [.notes] : []), id: \.rawValue) { app in
                     let available = app == .forum || (app == .notes && notes) || (browser && app == .browser)
-                        || (links && app == .links) || (music && app == .music)
+                        || (links && app == .links) || (files && (app == .music || app == .files))
                     Button { add(app) } label: {
                         HStack(spacing: 8) {
                             VaporGlyphIcon(glyph: app.icon, size: 15)

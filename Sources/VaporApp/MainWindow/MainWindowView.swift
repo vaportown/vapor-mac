@@ -647,21 +647,26 @@ struct MainWindowView: View {
               store.daemonFeatures?.features.contains("conversation-panel-v1") == true else { return nil }
         let generation = store.connectionGeneration
         let links = store.daemonFeatures?.features.contains("links-v1") == true
-        return PanelLibrary(links: links) { subject, action, file, data in
+        return PanelLibrary(links: links, pdf: {
+            SelectedPDFPreview.read(data: $0, size: .regular, executable: nil)
+        }) { subject, action, file, data in
             @MainActor func allowed() -> Bool {
                 store.isMainWindowOpen && !store.state.subscriptionRequired && store.connectionGeneration == generation
                     && SessionIdentity.same(store.confirmedApprovalHost, host) && SessionIdentity.same(subject.host, host)
                     && subject.permits(.local(.defaultLocal), projects: store.state.projects)
                     && store.daemonFeatures?.features.contains("conversation-panel-v1") == true
-                    && (file != nil || store.daemonFeatures?.features.contains("links-v1") == true)
+                    && (action == .files || file != nil || store.daemonFeatures?.features.contains("links-v1") == true)
             }
             try Task.checkCancellation()
             guard allowed() else { throw CancellationError() }
             try CloudHostLinker.requirePerson()
             let args: [String]
             switch action {
+            case .files:
+                guard data.isEmpty, file.map(PanelFile.validID) != false else { throw CancellationError() }
+                args = ["files", "ls", "--json"] + (file.map { ["--after", $0] } ?? [])
             case .cat, .meta:
-                guard let file, MusicTake.fileID(file), data.isEmpty else { throw CancellationError() }
+                guard let file, PanelFile.validID(file), data.isEmpty else { throw CancellationError() }
                 args = ["files", action.rawValue, file]
             case .status, .on, .off:
                 guard file == nil, data.isEmpty, links else { throw CancellationError() }

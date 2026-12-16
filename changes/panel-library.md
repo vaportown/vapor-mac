@@ -4,3 +4,5 @@
 - Read a Vapor sketch in Markdown, enlarge it, or inspect the source alongside its description.
 - Choose whether to save eligible links from sent session replies on this Mac. Pick individual links from longer lists.
 - A pinned Browser tab stays on the requested page when other tabs need attention. Check again if the tab disappears.
+- Browse approved Vapor Files on this Mac. Preview text, images, a PDF’s first page, or supported media in the panel.
+- Inspect a Vapor File ID in a session or Mission reply to check its name and type before opening it.

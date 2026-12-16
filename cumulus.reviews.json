@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "On 75d530eb, pinned vlint 0.9.3 listed 35 journeys. The offscreen read-sketch and panel-library walks produced ten checkpoints with a drawing, source, PDF page, review, unavailable audio, and partial Forum results. The writing action probe reopened only journeys.replay with no broken list.",
-    "fingerprint": "33cbed89f66d1668773025d66a136c84b18ebebfc8e9c96f8dc1ec1cd85e0382"
+    "evidence": "At 8a37e9b with the Files reader, vlint 0.9.3 listed 36 journeys. The offscreen read-sketch, panel-library, and panel-files walks verified 14 checkpoints including page-two PDF review, a missing WAV, a disappearing File and recovery. Probing the second Files action reopened only journeys.replay with no broken list.",
+    "fingerprint": "a097867b29e830580434808a5dd7c98d173dd0c08964bac5e5655cd8d3189b5d"
   },
   "mac.minimum": {
     "assessment": "supported",

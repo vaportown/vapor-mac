@@ -394,17 +394,22 @@ public struct VaporFieldDetail<Detail: View>: View {
     #if os(macOS)
     private var linkDestination: LinkDestination? {
         guard let key = panelRequest, let reading, let tabs = reading.tabs, !reading.saving,
-              reading.subject == key.subject, reading.record == key.record, library?.links == true else { return nil }
-        return LinkDestination(subject: key.subject) { target in
-            guard self.reading === reading, key == self.panelRequest, reading.tabs == tabs else { return }
+              reading.subject == key.subject, reading.record == key.record, library != nil else { return nil }
+        @MainActor func present(_ next: ConversationPanel?) {
+            guard self.reading === reading, key == self.panelRequest, reading.tabs == tabs, !reading.saving else { return }
             reading.folded = false
-            guard let next = tabs.pinningLink(target) else { reading.changeFailed = true; return }
+            guard let next else { reading.changeFailed = true; return }
             if let existing = tabs.tabs.first(where: { $0.id == next.focus }) {
                 reading.select(existing)
             } else {
                 save(next, page: reading)
             }
         }
+        return LinkDestination(subject: key.subject, open: { target in
+            if library?.links == true { present(tabs.pinningLink(target)) }
+        }, openFile: { target in
+            present(tabs.pinningFile(target))
+        })
     }
 
     private func save(_ tabs: ConversationPanel?, page: FieldForumReading) {
@@ -554,10 +559,13 @@ public struct VaporFieldDetail<Detail: View>: View {
                     } else if tab.app == .notes, let notes, let key = try? MeetingNote.Subject(reading.subject) {
                         MeetingNotesPanel(source: notes, subject: key, target: tab.target)
                             .id([key.host_id, key.id, tab.id, tab.target ?? ""])
-                    } else if tab.app == .links || tab.app == .music {
+                    } else if tab.app == .links || tab.app == .music || tab.app == .files {
                         #if os(macOS)
                         if let library, tab.app == .links && library.links {
                             LinksPanel(source: library, subject: reading.subject, target: tab.target)
+                                .id([ObjectIdentifier(reading).debugDescription, tab.id, tab.target ?? ""])
+                        } else if let library, tab.app == .files {
+                            FilesPanel(source: library, subject: reading.subject, target: tab.target)
                                 .id([ObjectIdentifier(reading).debugDescription, tab.id, tab.target ?? ""])
                         } else if let library, tab.app == .music {
                             MusicPanel(source: library, subject: reading.subject, tab: tab)

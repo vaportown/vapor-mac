@@ -8,6 +8,7 @@ import VaporMacCore
 struct LinkDestination {
     let subject: FieldSubject
     let open: @MainActor (String) -> Void
+    let openFile: @MainActor (String) -> Void
 }
 
 extension EnvironmentValues {

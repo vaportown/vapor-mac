@@ -2,44 +2,27 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 #if os(macOS)
-import CryptoKit
 import Foundation
 import VaporMacCore
+
+extension PanelFile {
+    func accepts(id: String, project: Bool) -> Bool {
+        guard valid, self.id == id else { return false }
+        if project {
+            return (1...128 * 1024).contains(bytes) && (mime == "application/vnd.vapor.music+json"
+                || (mime == "application/octet-stream" && name.lowercased().hasSuffix(".vmusic")))
+        }
+        return mime == "audio/wav" && (48...PanelFile.mediaLimit).contains(bytes)
+    }
+}
 
 /// The local Music project and its audio are two independently verified
 /// Files. Verify the project hash on the tab before exposing its score.
 package struct MusicTake: Sendable {
-    package static let audioLimit = 44 + 44_100 * 4 * 240
     let title: String
     let credits: String
     let project: Data
     let audioID: String
-
-    package static func fileID(_ value: String) -> Bool {
-        value.utf8.count == 28 && value.hasPrefix("f_")
-            && value.utf8.dropFirst(2).allSatisfy { "0123456789abcdefghjkmnpqrstvwxyz".utf8.contains($0) }
-    }
-
-    struct Metadata: Decodable, Sendable {
-        let id: String
-        let bytes: Int
-        let sha256: String
-        let mime: String
-        let name: String
-
-        func accepts(id: String, project: Bool) -> Bool {
-            guard self.id == id, MusicTake.fileID(id), sha256.utf8.count == 64 else { return false }
-            if project {
-                return (1...128 * 1024).contains(bytes) && (mime == "application/vnd.vapor.music+json"
-                    || (mime == "application/octet-stream" && name.lowercased().hasSuffix(".vmusic")))
-            }
-            return mime == "audio/wav" && (48...MusicTake.audioLimit).contains(bytes)
-        }
-
-        func matches(_ data: Data) -> Bool {
-            bytes == data.count && SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() == sha256
-        }
-    }
 
     private struct Project: Decodable {
         let version: UInt8
@@ -77,7 +60,7 @@ package struct MusicTake: Sendable {
     init(bytes: Data, audioID: String) throws {
         let raw = try JSONSerialization.jsonObject(with: bytes) as? [String: Any]
         let validKeys: Set<String> = ["section", "part", "source", "model", "start", "end", "lane"]
-        guard Self.fileID(audioID), bytes.count <= 128 * 1024, raw?.count == 3,
+        guard PanelFile.validID(audioID), bytes.count <= 128 * 1024, raw?.count == 3,
               let credits = raw?["credits"] as? [[String: Any]], credits.allSatisfy({ Set($0.keys).isSubset(of: validKeys) }) else {
             throw CocoaError(.fileReadCorruptFile)
         }
@@ -102,7 +85,7 @@ package struct MusicTake: Sendable {
     }
 
     static func isWAV(_ audio: Data) -> Bool {
-        guard (48...audioLimit).contains(audio.count), audio.count % 4 == 0 else { return false }
+        guard (48...PanelFile.mediaLimit).contains(audio.count), audio.count % 4 == 0 else { return false }
         let bytes = Array(audio.prefix(44))
         func word(_ start: Int) -> Int {
             bytes[start..<start + 4].reversed().reduce(0) { $0 << 8 | Int($1) }
@@ -117,7 +100,7 @@ package struct MusicTake: Sendable {
     // spec[impl app.music.project]
     static func load(_ library: PanelLibrary, _ scope: FieldSubject, tab: ConversationPanel.Tab) async throws -> Self {
         let ids = tab.target?.components(separatedBy: ":") ?? []
-        guard tab.app == .music, ids.count == 2, ids.allSatisfy(fileID), ids[0] != ids[1] else {
+        guard tab.app == .music, ids.count == 2, ids.allSatisfy(PanelFile.validID), ids[0] != ids[1] else {
             throw CocoaError(.coderInvalidValue)
         }
         let bytes = try await read(library, scope, id: ids[0], projectTab: tab.id)
@@ -126,22 +109,17 @@ package struct MusicTake: Sendable {
 
     func preview(_ library: PanelLibrary, _ scope: FieldSubject) async throws -> SelectedMediaSource {
         let audio = try await Self.read(library, scope, id: audioID, projectTab: nil)
-        guard Self.isWAV(audio), let stream = SelectedMediaSource.openVerifiedAudio(audio) else {
+        guard Self.isWAV(audio), let stream = SelectedMediaSource.openVerifiedMedia(audio, ext: "wav") else {
             throw CocoaError(.fileReadCorruptFile)
         }
         return stream
     }
 
     private static func read(_ library: PanelLibrary, _ scope: FieldSubject, id: String, projectTab: String?) async throws -> Data {
-        let response = try await library.run(scope, .meta, id, Data())
-        let meta = try JSONDecoder().decode(Metadata.self, from: response)
+        let meta = try await PanelFile.read(library, scope, id: id)
         guard meta.accepts(id: id, project: projectTab != nil),
               projectTab.map({ $0 == "take-" + meta.sha256 }) != false else { throw CocoaError(.fileReadCorruptFile) }
-        try Task.checkCancellation()
-        let bytes = try await library.run(scope, .cat, id, Data())
-        guard meta.matches(bytes) else { throw CocoaError(.fileReadCorruptFile) }
-        try Task.checkCancellation()
-        return bytes
+        return try await meta.contents(library, scope)
     }
 }
 #endif

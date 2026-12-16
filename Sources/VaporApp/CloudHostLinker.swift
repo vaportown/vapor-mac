@@ -154,9 +154,9 @@ private final class CloudHostCommand {
                 // Only a verified Files request can return a four-minute WAV.
                 // History attachments carry 12 MiB as base64 plus a receipt.
                 let args = process.arguments ?? []
-                let audio = args.count == 3 && args.starts(with: ["files", "cat"]) && MusicTake.fileID(args[2])
+                let file = args.count == 3 && args.starts(with: ["files", "cat"]) && PanelFile.validID(args[2])
                 let attachment = args == ["history", "attachment", "--query-stdin"]
-                let limit = audio ? MusicTake.audioLimit : (attachment ? 17 : 4) * 1024 * 1024
+                let limit = file ? PanelFile.mediaLimit : (attachment ? 17 : 4) * 1024 * 1024
                 let drain = CLIOutputDrain(handle: stdout.fileHandleForReading, limit: limit)
                 self.drain = drain
                 drain.start { [weak self] result in

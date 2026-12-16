@@ -9,11 +9,14 @@ import VaporMacCore
 /// Only the selected local host may resolve a tab. Neither an agent's target
 /// nor a piece of Markdown may supply a command, path or destination.
 package struct PanelLibrary: Sendable {
-    package enum Action: String, Sendable { case list, search, read, keep, forget, meta, cat, status, on, off, choices, save }
+    package enum Action: String, Sendable { case files, list, search, read, keep, forget, meta, cat, status, on, off, choices, save }
     package let links: Bool
+    let pdf: (@Sendable (Data) -> CGImage?)?
     package let run: @MainActor @Sendable (FieldSubject, Action, String?, Data) async throws -> Data
 
-    package init(links: Bool, run: @escaping @MainActor @Sendable (FieldSubject, Action, String?, Data) async throws -> Data) {
+    package init(links: Bool, pdf: (@Sendable (Data) -> CGImage?)? = nil,
+                 run: @escaping @MainActor @Sendable (FieldSubject, Action, String?, Data) async throws -> Data) {
+        self.pdf = pdf
         self.links = links
         self.run = run
     }

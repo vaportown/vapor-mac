@@ -316,6 +316,7 @@ private struct TurnText: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
                 VaporMarkdown(turn.summary, size: 13)
+                PanelFileChips(turn.summary)
             }
         }
     }

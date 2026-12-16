@@ -1,7 +1,6 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
-import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 import VaporMacCore
@@ -65,6 +64,7 @@ struct OriginalReplyView: View {
                 .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 .accessibilityIdentifier("vapor.session.media")
             }
+            PanelFileChips(expanded ? reply?.response ?? summary : summary)
             if expanded || media {
                 VStack(alignment: .leading, spacing: 8) {
                     if let reply {
@@ -185,15 +185,10 @@ private struct ReplyAttachment: View {
             return .raster(first)
         case .image(let bytes): data = bytes
         }
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let type = CGImageSourceGetType(source) as String?,
-              [UTType.png.identifier, UTType.jpeg.identifier, UTType.webP.identifier,
-               UTType.gif.identifier, "public.avif", "public.avif-sequence"].contains(type),
-              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                  kCGImageSourceCreateThumbnailFromImageAlways: true,
-                  kCGImageSourceCreateThumbnailWithTransform: true,
-                  kCGImageSourceThumbnailMaxPixelSize: 1600
-              ] as CFDictionary) else { throw CocoaError(.fileReadCorruptFile) }
+        guard let thumbnail = PanelFile.thumbnail(data, types: [
+            UTType.png.identifier, UTType.jpeg.identifier, UTType.webP.identifier,
+            UTType.gif.identifier, "public.avif", "public.avif-sequence"
+        ]) else { throw CocoaError(.fileReadCorruptFile) }
         return .raster(thumbnail)
     }
 }
