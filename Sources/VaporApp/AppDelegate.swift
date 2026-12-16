@@ -1097,6 +1097,8 @@ struct RootPopoverView: View {
 
         ZStack(alignment: .topLeading) {
             PoolView(store: store, keepAwake: keepAwake, overlayCoordinator: overlayCoordinator)
+                .environment(overlayCoordinator)
+                .environment(\.markdownLinkPreviews, store.allowConnections ? MarkdownPreviewLoader.shared : nil)
                 .frame(width: VaporTheme.panelWidth, height: VaporTheme.panelHeight, alignment: .top)
 
             VaporMenuOverlayHost(coordinator: overlayCoordinator)

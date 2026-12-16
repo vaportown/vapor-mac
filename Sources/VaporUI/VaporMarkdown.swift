@@ -403,9 +403,11 @@ public struct VaporMarkdownPreview: View {
 public struct VaporMarkdown: View {
     private let source: MarkdownSource
     private let size: CGFloat
+    private let isTitle: Bool
     @StateObject private var reading = MarkdownReading()
 
-    public init(_ source: String, size: CGFloat? = nil) {
+    public init(_ source: String, size: CGFloat? = nil, isTitle: Bool = false) {
+        self.isTitle = isTitle
         self.source = MarkdownSource(text: source)
         #if os(iOS)
         self.size = size ?? 16
@@ -422,7 +424,7 @@ public struct VaporMarkdown: View {
             if let entries {
                 let visible = entries.prefix { $0.page <= reading.page }
                 ForEach(visible) { entry in
-                    MarkdownEntry(entry: entry, size: size)
+                    MarkdownEntry(entry: entry, size: size, isTitle: isTitle)
                 }
                 if visible.count < entries.count {
                     Button("Show more") { reading.showMore(projection) }
@@ -431,7 +433,7 @@ public struct VaporMarkdown: View {
                 }
             } else {
                 Text(verbatim: reading.preview)
-                    .font(VaporFont.prose(size))
+                    .font(isTitle ? VaporFont.bold(size) : VaporFont.prose(size))
                     .lineLimit(reading.renderedHeight == nil ? 12 : nil)
                     .frame(maxHeight: reading.renderedHeight, alignment: .topLeading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -457,15 +459,16 @@ public struct VaporMarkdown: View {
 private struct MarkdownEntry: View {
     let entry: MarkdownReading.Entry
     let size: CGFloat
+    let isTitle: Bool
+    @Environment(\.openURL) private var openURL
     @State private var selected: MarkdownWebLink?
     private var block: MarkdownBlock { entry.block }
-    private var bodyFont: Font { VaporFont.prose(size) }
     private var codeFont: Font { VaporFont.code(size - 1, inheriting: VaporFont.hostRegular(size - 1)) }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             if !block.marker.isEmpty {
-                Text(verbatim: block.marker).font(bodyFont.monospacedDigit()).foregroundStyle(VaporTheme.secondaryInk)
+                Text(verbatim: block.marker).font(VaporFont.regular(size).monospacedDigit()).foregroundStyle(VaporTheme.secondaryInk)
                     .fixedSize()
             }
             VStack(alignment: .leading, spacing: 6) {
@@ -491,76 +494,15 @@ private struct MarkdownEntry: View {
         return CGFloat(depth) * 14 + CGFloat(min(block.quoteDepth, 3)) * 4
     }
 
-    // Keep each paragraph selectable, including text on both sides of a link.
-    private func text(_ runs: [MarkdownRun], font: Font? = nil) -> some View {
-        var value = AttributedString()
-        #if os(macOS)
-        var actions = [MarkdownWebLink.Caption]()
-        #endif
-        let prose = font ?? bodyFont
-        let code = codeFont
-        // A single SDK run can contain hundreds of short web addresses.
-        // Further addresses remain visible as text within the page budget.
-        var remaining = MarkdownWebLink.limit - entry.captions.count
-        for (index, original) in runs.enumerated() {
-            if entry.captions[index - 1] != nil { continue }
-            let caption = entry.captions[index]
-            var part = original
-            if let caption { part.text.removeLast(caption.name.count) }
-            var face = part.code ? code : prose
-            if part.strong { face = face.bold() }
-            if part.emphasis { face = face.italic() }
-            func append(_ text: String, link: MarkdownWebLink? = nil) {
-                guard !text.isEmpty else { return }
-                var run = AttributedString(text)
-                run.font = face
-                if part.strike { run.strikethroughStyle = .single }
-                if part.code { run.foregroundColor = VaporTheme.codeInk }
-                if let link {
-                    if link.reference != nil {
-                        let icon = VaporFontRegistry.isRegularAvailable
-                        // Keep the chip edges with the glyph and label when a line wraps.
-                        var badge = AttributedString(icon ? "\u{202F}\u{F09B}\u{00A0}" : "GitHub\u{00A0}")
-                        badge.font = icon ? VaporFont.hostRegular(size - 1) : code
-                        run.font = code
-                        run = badge + run + AttributedString("\u{202F}")
-                        run.backgroundColor = VaporTheme.accent.opacity(0.16)
-                        run.foregroundColor = VaporTheme.ink
-                    } else {
-                        run.underlineStyle = .single
-                        run.foregroundColor = VaporTheme.accent
-                    }
-                    run.link = link.url
-                    #if os(macOS)
-                    actions.append(.init(name: text, link: link))
-                    #endif
-                }
-                value.append(run)
-            }
-            let links = block.kind == .literal ? [] : MarkdownWebLink.matches(part, limit: remaining)
-            defer { if let caption { append(caption.name, link: caption.link) } }
-            guard !links.isEmpty else { append(part.text); continue }
-            remaining -= links.count
-            var start = part.text.startIndex
-            for (range, link) in links {
-                append(String(part.text[start..<range.lowerBound]))
-                append(link.reference?.label ?? link.url.absoluteString, link: link)
-                start = range.upperBound
-            }
-            append(String(part.text[start...]))
-        }
-        #if os(macOS)
-        return MarkdownParagraph(value: value, actions: actions)
-        #else
-        return Text(value)
-        #endif
+    private func text(_ runs: [MarkdownRun], heading: CGFloat? = nil) -> some View {
+        MarkdownParagraph(runs, entry: entry, size: heading ?? size, title: isTitle || heading != nil, open: openURL)
     }
 
     @ViewBuilder private var contents: some View {
         switch block.kind {
         case .heading:
             let extra: CGFloat = block.level == 1 ? 5 : block.level == 2 ? 3 : 1
-            text(block.runs, font: VaporFont.prose(size + extra).bold())
+            text(block.runs, heading: size + extra)
                 .accessibilityAddTraits(.isHeader)
         case .code:
             VStack(alignment: .leading, spacing: 5) {
@@ -593,7 +535,7 @@ private struct MarkdownEntry: View {
                 Grid(alignment: .topLeading, horizontalSpacing: 16, verticalSpacing: 6) {
                     GridRow {
                         ForEach(block.cells.indices, id: \.self) { index in
-                            text(block.cells[index].runs, font: bodyFont.bold())
+                            text(block.cells[index].runs, heading: size)
                         }
                     }
                     ForEach(entry.rows, id: \.start) { row in
@@ -609,7 +551,7 @@ private struct MarkdownEntry: View {
             VStack(alignment: .leading, spacing: 6) {
                 if entry.rows.isEmpty {
                     ForEach(block.cells.indices, id: \.self) { index in
-                        text(block.cells[index].runs, font: bodyFont.bold())
+                        text(block.cells[index].runs, heading: size)
                     }
                 }
                 ForEach(entry.rows, id: \.start) { row in
@@ -617,7 +559,7 @@ private struct MarkdownEntry: View {
                     ForEach(row.cells.indices, id: \.self) { index in
                         VStack(alignment: .leading, spacing: 1) {
                             if block.cells.indices.contains(index) {
-                                text(block.cells[index].runs, font: bodyFont.bold())
+                                text(block.cells[index].runs, heading: size)
                             }
                             text(row.cells[index].runs)
                         }

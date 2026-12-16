@@ -45,7 +45,7 @@ private struct NotificationFormContent: View {
                             && request.actions.allSatisfy { ["reply", "choose", "choose_many", "dismiss", "open", "view"].contains($0.id) }
                     } ?? false
                     Group {
-                        if narrative { VaporMarkdown(record.title, size: 18).bold() }
+                        if narrative { VaporMarkdown(record.title, size: 18, isTitle: true) }
                         else { Text(verbatim: record.title).font(VaporFont.bold(18)) }
                     }.accessibilityAddTraits(.isHeader)
                     if let body = record.body, !body.isEmpty {

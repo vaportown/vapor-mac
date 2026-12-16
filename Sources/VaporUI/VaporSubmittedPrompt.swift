@@ -126,7 +126,7 @@ private struct PromptBody: View {
     @ViewBuilder private var passage: some View {
         if let excerpt = document.excerpt, !expanded {
             // An excerpt may end inside a code block. Format only the complete source.
-            Text(verbatim: excerpt).font(VaporFont.reading(size)).lineSpacing(3)
+            Text(verbatim: excerpt).font(isTitle ? VaporFont.bold(15) : VaporFont.reading(size)).lineSpacing(3)
                 .lineLimit(10).textSelection(.enabled)
         } else if original {
             Text(verbatim: document.original)
@@ -134,7 +134,7 @@ private struct PromptBody: View {
                 .lineSpacing(3).lineLimit(nil).textSelection(.enabled)
         } else {
             // spec[impl markdown.rich.shared]
-            VaporMarkdown(document.source.text, size: isTitle ? 15 : size)
+            VaporMarkdown(document.source.text, size: isTitle ? 15 : size, isTitle: isTitle)
         }
     }
 

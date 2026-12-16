@@ -63,6 +63,16 @@ public final class VaporAppearanceModel: Observable, @unchecked Sendable {
         return lock.withLock { storedTypography }
     }
 
+    // Keep the stored default separate from a person's explicit choice.
+    // spec[impl ui.design.site-and-app]
+    var readingFace: VaporTypeface {
+        let face = typography.reading
+        #if os(macOS)
+        if face == .host { return .plexSans }
+        #endif
+        return face
+    }
+
     func setTypeface(_ face: VaporTypeface, for role: VaporTextRole) {
         guard typography[keyPath: role.keyPath] != face else { return }
         registrar.withMutation(of: self, keyPath: \.typography) {

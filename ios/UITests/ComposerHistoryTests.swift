@@ -162,16 +162,20 @@ final class ComposerHistoryTests: XCTestCase {
         app.buttons["Hide keyboard"].tap()
         let attach = app.buttons["ios.prompt.attach"]
         XCTAssertTrue(attach.waitForExistence(timeout: 8))
-        XCTAssertEqual(attach.label, "Add attachment")
+        let attachmentLabel = attach.label
+        XCTAssertEqual(attachmentLabel, "Add attachment")
         for control in [attach, app.buttons["vapor.media.choose"], app.buttons["vapor.prompt.expand"]] {
             assertTapTarget(control)
         }
         let context = app.buttons["vapor.context.open"]
         XCTAssertFalse(context.exists)
+        // The hint expires after two seconds. Check its identifier and label
+        // in one snapshot so a second lookup cannot race the dismissal.
+        let help = app.staticTexts.matching(NSPredicate(
+            format: "identifier == %@ AND label == %@", "vapor.icon.tooltip", attachmentLabel
+        )).firstMatch
         attach.press(forDuration: 0.65)
-        let help = app.staticTexts["vapor.icon.tooltip"]
         XCTAssertTrue(help.waitForExistence(timeout: 2))
-        XCTAssertEqual(help.label, attach.label)
         capture("ios-attach-hint", in: app)
         XCTAssertFalse(context.exists)
         attach.tap()

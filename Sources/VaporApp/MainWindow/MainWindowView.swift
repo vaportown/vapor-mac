@@ -192,6 +192,7 @@ struct MainWindowView: View {
         .background(VaporTheme.panelBg)
         .modifier(SessionUpdates(store: store))
         .environment(overlayCoordinator)
+        .environment(\.markdownLinkPreviews, store.allowConnections ? MarkdownPreviewLoader.shared : nil)
         .environment(\.vaporFieldQuoteAccess, fieldQuoteAccess)
         .environment(\.vaporQuoteRecovery, quoteRecovery)
         .environment(\.vaporBlobSource, store.allowConnections && store.isConnected ? VaporBlobSource(client: store.client, hostId: store.gridPresentation.selectedHostId) : nil)

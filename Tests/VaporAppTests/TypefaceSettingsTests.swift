@@ -15,6 +15,9 @@ final class TypefaceSettingsTests: XCTestCase {
         defaults.set("unavailable", forKey: VaporTextRole.reading.defaultsKey)
         let model = VaporAppearanceModel(defaults: defaults)
         XCTAssertEqual(model.typography.reading, .host)
+        XCTAssertEqual(model.readingFace.registeredPostScriptName, "IBMPlexSans")
+        XCTAssertEqual(model.typography.ui, .host)
+        XCTAssertEqual(model.typography.code, .host)
         let initialPalette = model.preference
         let frame = NSRect(x: 0, y: 0, width: 390, height: 560)
         let host = NSHostingView(rootView: VaporAppearancePicker(model: model).environment(\.accessibilityEnabled, true))
@@ -53,6 +56,10 @@ final class TypefaceSettingsTests: XCTestCase {
         try press("ui.host")
         XCTAssertNil(defaults.object(forKey: VaporTextRole.ui.defaultsKey))
         XCTAssertEqual(model.typography.reading, .plexSerif)
+        XCTAssertEqual(model.readingFace, .plexSerif)
+        try press("reading.host")
+        XCTAssertNil(defaults.object(forKey: VaporTextRole.reading.defaultsKey))
+        XCTAssertEqual(model.readingFace, .plexSans)
         XCTAssertEqual(model.typography.code, .plexMono)
         XCTAssertEqual(model.preference, initialPalette)
     }

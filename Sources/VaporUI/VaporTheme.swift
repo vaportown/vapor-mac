@@ -44,14 +44,16 @@ public enum VaporFont {
     }
 
     public static func reading(_ size: CGFloat) -> Font {
-        VaporAppearanceModel.shared.typography.reading.font(size: size, relativeTo: .body, inheriting: hostRegular(size))
+        VaporAppearanceModel.shared.readingFace.font(size: size, relativeTo: .body, inheriting: hostRegular(size))
     }
 
-    // OpenMono ships in regular and bold. Use the system's light mono face
-    // for prose unless the person chose a reading face.
     static func prose(_ size: CGFloat) -> Font {
+        #if os(macOS)
+        return reading(size)
+        #else
         let host = Font.system(size: size, weight: .light, design: .monospaced)
-        return VaporAppearanceModel.shared.typography.reading.font(size: size, relativeTo: .body, inheriting: host)
+        return VaporAppearanceModel.shared.readingFace.font(size: size, relativeTo: .body, inheriting: host)
+        #endif
     }
 
     public static func code(_ size: CGFloat, inheriting host: Font) -> Font {

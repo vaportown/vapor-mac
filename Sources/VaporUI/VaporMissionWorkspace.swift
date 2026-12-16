@@ -322,6 +322,7 @@ struct MissionPageView: View {
             .vaporPageMargin().padding(.vertical, 12)
         }
         .disabled(model.busy)
+        .environment(menus)
         .overlay { VaporMenuOverlayHost(coordinator: menus) }
         .coordinateSpace(name: "vaporPanel")
         .onKeyPress { key in menus.handleHardwareKey(key.key) ? .handled : .ignored }
