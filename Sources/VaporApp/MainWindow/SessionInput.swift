@@ -167,10 +167,10 @@ final class SessionInput {
         sending = nil
     }
 
-    private func call<T: Decodable>(_ operation: String, _ body: some Encodable) async -> T? {
-        guard let data = try? await run(["sessions", "input", operation, "--stdin"],
-                                        JSONEncoder().encode(body), .defaultLocal),
-              data.count <= 4096 else { return nil }
+    private func call<T: Decodable>(_ operation: String, _ body: some Encodable) async throws -> T? {
+        let data = try await run(["sessions", "input", operation, "--stdin"],
+                                 JSONEncoder().encode(body), .defaultLocal)
+        guard data.count <= 4096 else { return nil }
         return try? JSONDecoder().decode(T.self, from: data)
     }
 
@@ -178,12 +178,36 @@ final class SessionInput {
               wait: @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) },
               while current: () -> Bool) async {
         guard current(), !Task.isCancelled else { return }
+        let opening = (state == .working || state == .idle) && offer == nil
+            && draft.isEmpty && sending == nil && items.isEmpty
         let id = UUID()
         reading = id
         // Retire a stale press across failed reads, even if a later read returns the same prompt.
         edit = UUID()
         offer = nil
-        let reply: Offer? = await call("read", subject)
+        let initial = edit
+        func stillOpening() -> Bool {
+            opening && reading == id && edit == initial && !Task.isCancelled && current()
+        }
+        // The session can appear before its wrapper registers. Only retry a failed
+        // read on a blank editor. A malformed response must stay unavailable.
+        func readOffer() async -> Offer? {
+            do {
+                return try await call("read", subject)
+            } catch is CancellationError {
+                return nil
+            } catch let error as URLError where error.code == .timedOut || error.code == .cancelled {
+                // The CLI already waited for the host, or the caller closed the read.
+                return nil
+            } catch {
+                guard stillOpening() else { return nil }
+                await wait(.seconds(1))
+                guard stillOpening() else { return nil }
+                let retry: Offer? = try? await call("read", subject)
+                return stillOpening() ? retry : nil
+            }
+        }
+        let reply = await readOffer()
         guard reading == id else { return }
         reading = nil
         // The other surface lost its offer when this read began. Only an
@@ -212,7 +236,7 @@ final class SessionInput {
         }
         await wait(.seconds(6))
         guard unchanged() else { return }
-        let fresh: Offer? = await call("read", subject)
+        let fresh: Offer? = try? await call("read", subject)
         guard unchanged() else { return }
         offer = fresh?.target == reply.target ? fresh : nil
     }
@@ -289,7 +313,7 @@ final class SessionInput {
         // Cancel can overtake a slow status read. Its late snapshot must not restore the queue.
         let request = Request(operation: operation)
         busy[id] = request
-        let reply: Receipt? = await call(operation.rawValue, body)
+        let reply: Receipt? = try? await call(operation.rawValue, body)
         guard busy[id] == request else { return }
         busy[id] = nil
         // Wake a waiting surface only if a check is due for this same turn.
