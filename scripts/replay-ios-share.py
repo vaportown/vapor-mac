@@ -43,6 +43,10 @@ else:
         ))
         selected.append(("SessionRowActionTests/testOpenSessionTracksActivityAndRetiresOldRequests", ()))
         selected.append(("SessionRowActionTests/testIdleSessionShowsItsTitleAndOneCopyableRexPathWithoutADecision", ()))
+        selected.append((
+            "SessionRowActionTests/testBrowserRequestsPointToTheRightDeviceAndLeavePermissionsAlone",
+            ("ios-session-point", "ios-session-browser", "ios-session-shared"),
+        ))
         # Pairing and the single-tab viewer require the iOS 26 CryptoKit API.
         runtime = json.loads((output / "runner.json").read_text())["runtimeVersion"]
         if int(runtime.split(".")[0]) >= 26:

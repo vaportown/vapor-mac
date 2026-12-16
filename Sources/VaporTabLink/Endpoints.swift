@@ -141,9 +141,17 @@ import Foundation
         return offer.request
     }
 
-    public func prepare(_ reply: Data, now: Date) throws -> Data {
+    /// A session shortcut can narrow the offer, never choose or authorize a tab.
+    /// Refuse a changed request before asking the person for device presence.
+    // spec[impl view.remote.biometric-presence+2]
+    public func prepare(_ reply: Data, now: Date, expectedRequest: String? = nil) throws -> Data {
         guard case let .offered(offer) = consume() else { throw TabLinkError.unavailable }
         let challenge = try offer.verify(reply, pins: pins, now: now)
+        if let expectedRequest {
+            let bytes = Data(("vapor.browser.request.v1:" + challenge.target.uuidString).utf8)
+            let offered = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+            guard offered.utf8.elementsEqual(expectedRequest.utf8) else { throw TabLinkError.unavailable }
+        }
         state = .signing(challenge)
         return challenge.presence
     }

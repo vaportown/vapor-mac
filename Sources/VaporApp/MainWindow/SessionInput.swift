@@ -87,6 +87,46 @@ final class SessionInput {
     var draft = "" {
         didSet { if !draft.utf8.elementsEqual(oldValue.utf8) { edit = UUID() } }
     }
+    private(set) var browserAttachment: SessionBrowserAttachment?
+    private var browserCheck: UUID?
+    private(set) var browserCheckFailed = false
+
+    var checkingBrowser: Bool { browserCheck != nil }
+
+    /// A point request can start with an empty draft. The editor's revision
+    /// changes on every edit and when it reads a different reply prompt.
+    var browserIntent: UUID? {
+        guard timing != nil, browserAttachment == nil, sending == nil else { return nil }
+        return edit
+    }
+
+    func attach(_ context: SessionBrowserAttachment) {
+        guard browserAttachment == nil, context.belongs(to: subject), context.available else { return }
+        browserAttachment = context
+        edit = UUID()
+    }
+
+    func removeBrowserAttachment() {
+        browserCheck = nil
+        browserCheckFailed = false
+        browserAttachment = nil
+        edit = UUID()
+    }
+
+    private var replyText: String {
+        guard let browserAttachment else { return draft }
+        return draft + " " + browserAttachment.reference
+    }
+
+    var draftCorrection: String? {
+        if let browserAttachment {
+            let available = Self.byteLimit - 1 - browserAttachment.reference.utf8.count
+            if draft.utf8.prefix(available + 1).count > available {
+                return "Shorten your reply to \(available) bytes or remove the browser context."
+            }
+        }
+        return Self.correction(for: draft)
+    }
 
     init(subject: SessionApprovalSubject, receipts: SessionReplyKeys? = nil, run: @escaping SessionApprovalModel.Run) {
         self.receipts = receipts
@@ -97,14 +137,15 @@ final class SessionInput {
 
     // Match vapor_proto::session_input::valid_text, including scalar prefixes
     // and byte limits. Never silently strip part of a pasted instruction.
-    static func fits(_ text: String) -> Bool { text.utf8.prefix(501).count <= 500 }
+    private static let byteLimit = 500
+    static func fits(_ text: String) -> Bool { text.utf8.prefix(byteLimit + 1).count <= byteLimit }
 
     static func valid(_ text: String) -> Bool { correction(for: text) == nil }
 
     static func correction(for text: String) -> String? {
         let scalars = text.unicodeScalars
         guard let first = scalars.first else { return "Enter a reply." }
-        guard fits(text) else { return "Shorten the reply to 500 bytes." }
+        guard fits(text) else { return "Shorten the reply to \(byteLimit) bytes." }
         if "/!#".unicodeScalars.contains(first) || text.utf8.starts(with: "Vapor:".utf8) {
             return "Run commands in the terminal."
         }
@@ -136,7 +177,9 @@ final class SessionInput {
     }
 
     fileprivate var pendingDraftID: String? {
-        items.first { $0.unsettled && $0.text.utf8.elementsEqual(draft.utf8) }?.id
+        guard !items.isEmpty, Self.fits(draft) else { return nil }
+        let text = replyText
+        return items.first { $0.unsettled && $0.text.utf8.elementsEqual(text.utf8) }?.id
     }
 
     // A lost reply must keep blocking the same draft after an eviction.
@@ -157,16 +200,17 @@ final class SessionInput {
 
     var canSubmit: Bool {
         timing != nil && sending == nil && !draft.isEmpty && !needsStatusCheck &&
+            !checkingBrowser && browserAttachment?.available != false &&
             items.filter { $0.phase != .submitted }.count < 8 && pendingDraftID == nil
     }
 
     var intent: Intent? {
-        guard canSubmit, let offer, let timing, Self.valid(draft) else { return nil }
+        guard canSubmit, let offer, let timing, draftCorrection == nil else { return nil }
         return Intent(target: offer.target, promptRevision: offer.prompt_revision, timing: timing, edit: edit)
     }
 
     func invalidate() {
-        edit = UUID()
+        removeBrowserAttachment()
         reading = nil
         offer = nil
         busy.removeAll()
@@ -250,9 +294,21 @@ final class SessionInput {
 
     func send(_ displayed: Intent, while current: () -> Bool) async {
         guard current(), !Task.isCancelled, displayed == intent else { return }
+        if let browserAttachment {
+            // The person may change the draft, switch sessions, or remove the
+            // attachment before Browser confirms this document is current.
+            let check = UUID()
+            browserCheck = check
+            browserCheckFailed = false
+            let fresh = await browserAttachment.check()
+            guard browserCheck == check else { return }
+            browserCheck = nil
+            guard current(), !Task.isCancelled, displayed == intent else { return }
+            guard fresh else { browserCheckFailed = true; return }
+        }
         let id = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
         let request = Send(target: displayed.target, prompt_revision: displayed.promptRevision,
-                           request_id: id, timing: displayed.timing, text: draft)
+                           request_id: id, timing: displayed.timing, text: replyText)
         // A quit between issuing the command and receiving its receipt must
         // leave a way to inspect this exact turn. An unsaved turn stays a draft.
         if receipts?.add(Key(subject: subject, request_id: id)) == false {
@@ -261,7 +317,8 @@ final class SessionInput {
         }
         receiptError = nil
         items.removeAll { $0.phase == .submitted }
-        items.append(Item(id: id, text: draft, phase: .unknown, offerID: offerID))
+        items.append(Item(id: id, text: request.text, phase: .unknown, offerID: offerID))
+        removeBrowserAttachment()
         draft = ""
         sending = id
         await exchange(id, operation: .send, body: request)
@@ -511,7 +568,8 @@ final class SessionInputs {
             } else if tasks.count == PoolState.maxTrackedTasks, !row.editor.draft.isEmpty,
                       SessionInput.fits(row.editor.draft) {
                 if displaced.count == PoolState.maxTrackedTasks { displaced.removeFirst() }
-                displaced.append((subject, row.pid, row.editor.draft, row.editor.pendingDraftID))
+                let pending = row.editor.browserAttachment == nil ? row.editor.pendingDraftID : nil
+                displaced.append((subject, row.pid, row.editor.draft, pending))
             }
             row.editor.invalidate()
             rows[subject] = nil

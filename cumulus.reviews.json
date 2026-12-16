@@ -25,9 +25,9 @@
   },
   "browser.shortcut": {
     "assessment": "supported",
-    "date": "2026-12-15",
-    "evidence": "On 6480531 with the recovery changes, the panel key handler, MainWindowKeys, and View menu take Command-Shift-B to openVaporBrowser. All 18 shortcut and 10 Browser tests passed. The journey matches the open, empty, stopped, and missing cases. A closed tab refreshes the list and shows a way back without opening a different tab.",
-    "fingerprint": "35ca87463eee8fda2fd72bc4a101837fb53b574c0cffda15965ebe4d50c1916b"
+    "date": "2026-12-16",
+    "evidence": "At tree a8f83f2b, the panel handler, MainWindowKeys, and the View menu take Command-Shift-B to openVaporBrowser and showWindow. KeyChordTests, MainWindowKeysTests, PanelShortcutTests, SessionBrowserStoreTests, and BrowserOpenTests passed. The general shortcut starts the installed service, opens the home page only with no tabs, and offers installation when missing. A session checks readiness through health alone. Compared all six browser-open-and-recovery actions, including a tab that closed during the request.",
+    "fingerprint": "6b8ac2c5ab9a371ccfbf1d35ea139474f751f3f193a19af502cd9dd31f18cf40"
   },
   "dispatch.diagram": {
     "assessment": "supported",
@@ -67,9 +67,9 @@
   },
   "journeys.replay": {
     "assessment": "supported",
-    "date": "2026-12-15",
-    "evidence": "On ec6053de with the shared tab suites, vlint 0.9.3 mapped 30 journeys and eight commands. Version 2 and a missing action failed. A note kept 189 steps and an extra step gave 190. Traced VLINT_WALK_DIR through the Mac, compact composer, and iOS runners. All 49 mapped iOS checkpoint names match. The access and CI runs on iOS 26 also check four tab PNGs. The simulator produced all four in each appearance.",
-    "fingerprint": "2cac3aa999c88bdefc30a07d85581590258e2fe3e464296291fa4502efdca9f2"
+    "date": "2026-12-16",
+    "evidence": "At tree 9fa88fb4 the pinned vlint 0.9.3 map and summary report 32 journeys, nine commands, and 204 steps. Version 2 and a missing action failed. A note kept 204 steps and an extra step yielded 205. Traced VLINT_WALK_DIR through the offscreen, menu, compact composer, and simulator runners. All 52 mapped iOS checkpoint names match their output paths. Replayed session-browser at compact and wide sizes and ios-session-browser on a new simulator, with all ten Mac and three iPhone checkpoints saved and the two iPhone actions asserted.",
+    "fingerprint": "4367b6d18e2ceebf5a9435aee7e87337738aa5fb6f3c020508f43c3afa9883c2"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -79,9 +79,9 @@
   },
   "panel.controls": {
     "assessment": "supported",
-    "date": "2026-12-15",
-    "evidence": "On aaa512a with the optional shortcut, 17-home-needs-you showed Set shortcut, Needs you, Working, Ready, Provider logins, and Open App. Typing hid Set shortcut. 07-home-offline offered Start Daemon and Retry. 10-onboarding-no-daemon offered Install in Terminal. 30-main-needs-you showed six sessions. PromptToolbarTests exercised widths from 300 to 620 points. All 30 PanelShortcutTests and 12 MainWindowKeysTests passed.",
-    "fingerprint": "bc2d6ba3299760384a81c28768b7d6a69a57833292e6267ed32a923115813aaa"
+    "date": "2026-12-16",
+    "evidence": "Compared PoolView and the session list with the offscreen Home replays on a9cede4 plus the menu edits. 17-home-needs-you shows the prompt, Set shortcut, Needs you, Working, Ready, Provider logins, and Open App in order. 08-home-busy-multiline keeps Send beside the prompt tools. 07-home-offline keeps Start Daemon, Retry, and Open App available. 10-onboarding-no-daemon offers Install in Terminal. 94 and 95 preserve session order at both widths. PanelShortcutTests, MainWindowKeysTests, PromptToolbarTests, and SessionGridWheelTests passed.",
+    "fingerprint": "1800ba3050e94d40cd7e20ddb1c96e9e6b13a439fc6636924afd14f9b5f5c616"
   },
   "reset.recovery": {
     "assessment": "supported",

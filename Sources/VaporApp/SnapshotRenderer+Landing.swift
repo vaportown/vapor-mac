@@ -16,9 +16,10 @@ extension SnapshotRenderer {
         }
         // The panel scrolls, so the list is drawn on its own at a height that fits every row.
         func list(_ size: CGSize) -> AnyView {
-            AnyView(
-                TasksView(store: store(), overlayCoordinator: VaporOverlayCoordinator(),
-                          sections: [.needsYou, .working, .ready])
+            let source = store()
+            return AnyView(
+                TasksView(store: source, overlayCoordinator: VaporOverlayCoordinator(),
+                          rows: TasksView.sections(in: source).active)
                     .padding(.vertical, 8)
                     .frame(width: size.width, height: size.height, alignment: .top)
                     .background(VaporTheme.panelBg)

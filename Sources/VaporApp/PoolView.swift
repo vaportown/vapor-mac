@@ -11,7 +11,7 @@ struct PoolView: View {
     let keepAwake: KeepAwakeController
     let overlayCoordinator: VaporOverlayCoordinator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var homeScrollController = VaporScrollController()
+    @State private var homeScroll = MenuScrollActivity()
     /// The first-run telemetry notice, once counted as seen, stays until the person closes it.
     @State private var keepsTelemetryNotice = false
     @State private var telemetryNoticeWindow = TelemetryNoticeWindow()
@@ -262,22 +262,18 @@ struct PoolView: View {
     // MARK: - Unified Home View (Work Summary -> Accounts & Usage -> Task Details -> Browser)
 
     private var homeContent: some View {
-        let groups = TaskPresentation.groups(store.state.filteredTasks)
+        let sessions = TasksView.sections(in: store)
 
-        return VaporSmoothScrollView(controller: homeScrollController) {
+        return VaporSmoothScrollView(controller: homeScroll.controller) {
             VStack(alignment: .leading, spacing: 0) {
                 let filter = MacHostFilter(store.state)
                 if filter.showsFilter { hostFilterBar(filter) }
                 // A new Mac's first steps: the service, Rex, then a harness.
                 SetupSection(store: store)
                 // Sessions come first: what needs the person, then what is running.
-                TasksView(
-                    store: store,
-                    overlayCoordinator: overlayCoordinator,
-                    sections: [.needsYou, .working, .ready]
-                )
+                TasksView(store: store, overlayCoordinator: overlayCoordinator, rows: sessions.active)
 
-                if groups.activeCount > 0 || !store.visiblePendingDispatches.isEmpty {
+                if !sessions.active.isEmpty {
                     VaporHairline()
                         .padding(.horizontal, VaporTheme.horizontalMargin)
                         .padding(.top, 8)
@@ -286,30 +282,40 @@ struct PoolView: View {
                 ProviderLoginsSection(store: store, overlayCoordinator: overlayCoordinator)
 
                 if case .running(_, let tabs, _) = store.browserStatus, !tabs.isEmpty {
-                    VaporHairline()
-                        .padding(.horizontal, VaporTheme.horizontalMargin)
-                        .padding(.top, 8)
-                    BrowserSection(store: store)
+                    // Linked requests already have one action in Needs you.
+                    // Keep unrelated tabs available without a second request.
+                    let waiting = store.sessionBrowser.tabIDsWithActions(
+                        in: store.state.filteredTasks, hiding: store.pendingDispatches.hides
+                    )
+                    if tabs.contains(where: { !waiting.contains($0.tabId) }) {
+                        VaporHairline()
+                            .padding(.horizontal, VaporTheme.horizontalMargin)
+                            .padding(.top, 8)
+                        BrowserSection(store: store, excluding: waiting)
+                    }
                 }
 
-                if !groups.done.isEmpty {
+                if !sessions.closed.isEmpty {
                     VaporHairline()
                         .padding(.horizontal, VaporTheme.horizontalMargin)
                         .padding(.top, 8)
-                    TasksView(store: store, overlayCoordinator: overlayCoordinator, sections: [.done])
+                    TasksView(store: store, overlayCoordinator: overlayCoordinator, rows: sessions.closed)
                 }
             }
             .padding(.top, 2)
             .padding(.bottom, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
-            .loginViewport(homeScrollController)
+            .loginViewport(homeScroll.controller)
+            .environment(\.menuScroll, homeScroll)
         }
+        .background { MenuScrollObserver(store: store, activity: homeScroll) }
+        .sessionRequestUpdates(store, visible: store.isPopoverOpen)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .task {
             // The prompt and list settle at different heights on first presentation.
             await Task.yield()
-            if !Task.isCancelled, !store.isInlineAddExpanded { homeScrollController.scrollToTop(animated: false) }
+            if !Task.isCancelled, !store.isInlineAddExpanded { homeScroll.controller.scrollToTop(animated: false) }
         }
     }
 

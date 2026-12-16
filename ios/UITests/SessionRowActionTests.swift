@@ -68,6 +68,44 @@ final class SessionRowActionTests: XCTestCase {
         checkQuestionWhileReadingALongPrompt(in: app)
     }
 
+    // spec[verify notification.browser.private]
+    func testBrowserRequestsPointToTheRightDeviceAndLeavePermissionsAlone() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "browser"
+        app.launch()
+        let row = app.descendants(matching: .any).matching(identifier: "vapor.sessions.row.studio:studio-build").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        row.tap()
+        let next = app.buttons["ios.preview.next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 8))
+        let heading = app.staticTexts["ios.activity.heading"]
+        let text = app.staticTexts["ios.activity.message"]
+        let copy = app.buttons["Copy session info"]
+        for (checkpoint, expected) in [
+            ("ios-session-point", "Point to an element in Vapor Browser on Mac Studio."),
+            ("ios-session-browser", "Continue in Vapor Browser on Mac Studio."),
+            ("ios-session-shared", "Mac Studio is sharing a tab with your paired iPhone."),
+        ] {
+            next.tap()
+            XCTAssertTrue(text.wait(for: \.label, toEqual: expected, timeout: 8))
+            XCTAssertEqual(heading.label, "Vapor Browser")
+            XCTAssertFalse(copy.exists)
+            XCTAssertFalse(app.staticTexts["ios.activity.guidance"].exists)
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = checkpoint
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        next.tap()
+        XCTAssertTrue(heading.wait(for: \.label, toEqual: "Permission", timeout: 8))
+        XCTAssertTrue(copy.waitForExistence(timeout: 8))
+        next.tap()
+        XCTAssertTrue(text.wait(for: \.label, toEqual: "Editing files", timeout: 8))
+        XCTAssertFalse(next.exists)
+    }
+
     private func checkQuestionWhileReadingALongPrompt(in app: XCUIApplication) {
         app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "scrolled"
         app.launch()

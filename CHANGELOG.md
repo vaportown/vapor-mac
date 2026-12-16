@@ -2,6 +2,11 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.54
+
+- Scroll through sessions in the menu bar with fewer pauses as rows pass under the pointer and the list moves past your logins.
+- Open a session in the Mac window or menu bar while it starts. If the reply prompt isn’t ready, Vapor can check once more for Reply or Queue while you keep that session open and the draft empty.
+
 ## 0.14.53
 
 - Vapor for Mac includes Vapor Browser 0.9.9 and offers to install Vapor 0.7.39 for the local service. If you cancel an identity check on your iPhone, Vapor shows you how to try again.

@@ -8,6 +8,30 @@ import XCTest
 @testable import VaporApp
 @testable import VaporUI
 
+/// Both the hidden tests and the display run use the full menu, including
+/// the logins and the folded Closed section between the prompt and footer.
+@MainActor
+enum MenuScrollFixture {
+    static let rect = NSRect(x: 0, y: 0, width: VaporTheme.panelWidth, height: VaporTheme.panelHeight)
+
+    static func store() -> PoolStore {
+        let now: UInt64 = 1_799_222_400
+        let tasks = (0..<30).map { i in
+            TaskRecord(id: "fixture-\(i)", prompt: "Build", title: "Session \(i)", provider: .codex,
+                       cwd: "/work/app", project: "app", rexSession: "fixture", state: i < 10 ? .working : .exited,
+                       headline: "Reading files", createdAtSecs: now, updatedAtSecs: now - UInt64(i))
+        }
+        return SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
+    }
+
+    static func host() -> NSView {
+        let host = NSHostingView(rootView: SnapshotRenderer.makeRoot(store: store()))
+        host.sizingOptions = []
+        host.frame = rect
+        return host
+    }
+}
+
 @MainActor
 final class SessionGridWheelTests: XCTestCase {
     private final class FixtureWindow: NSWindow {
@@ -27,6 +51,13 @@ final class SessionGridWheelTests: XCTestCase {
     private final class WheelRecorder: VaporOverlayScrollView {
         var inputs: [NSEvent] = []
         override func scrollWheel(with event: NSEvent) { inputs.append(event) }
+    }
+
+    private func settle(_ host: NSView) async {
+        for _ in 0..<12 {
+            host.layoutSubtreeIfNeeded()
+            await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }
+        }
     }
 
     private func event(y: Int32, phase: CGScrollPhase? = nil, momentum: CGMomentumScrollPhase = .none) throws -> NSEvent {
@@ -63,10 +94,7 @@ final class SessionGridWheelTests: XCTestCase {
             window.isReleasedWhenClosed = false
             window.contentView = host
             defer { window.close() }
-            for _ in 0..<12 {
-                host.layoutSubtreeIfNeeded()
-                await Task.yield()
-            }
+            await settle(host)
             func list(in parent: NSView) -> NSScrollView? {
                 if let scroll = parent as? NSScrollView,
                    (scroll.documentView?.frame.height ?? 0) > scroll.bounds.height + 200 { return scroll }
@@ -94,6 +122,192 @@ final class SessionGridWheelTests: XCTestCase {
             XCTAssertTrue(clip.hitTest(point) === card)
             card.removeFromSuperview()
         }
+    }
+
+    func testLoginRowsObserveAccountAndHostChangesIndependentlyOfSessionEdits() throws {
+        let store = MenuScrollFixture.store()
+        let account = try XCTUnwrap(store.state.accounts.first)
+        func invalidated(by edit: (inout PoolState) -> Void) -> Bool {
+            nonisolated(unsafe) var changed = false
+            withObservationTracking { _ = store.accountPresentation } onChange: { changed = true }
+            edit(&store.state)
+            return changed
+        }
+        XCTAssertFalse(invalidated { $0.tasks.removeFirst() })
+        XCTAssertFalse(invalidated { $0.metadata["version"] = "1.2.3" })
+        XCTAssertTrue(invalidated { $0.accounts.removeFirst() })
+        XCTAssertFalse(store.accountPresentation.accounts.contains(account))
+        XCTAssertTrue(invalidated { $0.accounts.append(account) })
+        XCTAssertTrue(invalidated {
+            $0.leases.append(Lease(token: 1, sessionId: "fixture", hostId: "desk", accountId: account.id,
+                                   provider: account.provider, tier: .standard, acquiredAtSecs: 1, expiresAtSecs: 2))
+        })
+        XCTAssertTrue(invalidated {
+            $0.hosts = [HostSummary(hostId: "desk", name: "Desk", online: true, lastSeenSecs: 1,
+                                    projectCount: 1, activeTasks: 1)]
+        })
+        XCTAssertTrue(invalidated { $0.selectedHostId = "desk" })
+        XCTAssertTrue(invalidated { $0.connection = .disconnected })
+        XCTAssertTrue(invalidated { $0.subscriptionRequired = true })
+        XCTAssertFalse(store.accountPresentation.hasCurrentHosts)
+    }
+
+    // spec[verify session.archive.still-notifies+2]
+    func testMenuSectionsFollowArchiveAndNewRequests() throws {
+        let store = MenuScrollFixture.store()
+        let tasks = store.state.tasks
+        let first = tasks[0]
+        store.marks.archive(first)
+        store.marks.archive(tasks[10])
+        let rows = TasksView.sections(in: store)
+        XCTAssertEqual(rows.active.first?.items.count, 9)
+        XCTAssertEqual(rows.closed.first?.items.count, 19)
+        let request = TaskAttention(kind: .question, message: "Which build?", sinceSecs: store.nowSecs)
+        store.state.tasks[0] = TaskRecord(id: first.id, prompt: first.prompt, title: first.title, provider: first.provider,
+                                          cwd: first.cwd, project: first.project, rexSession: first.rexSession,
+                                          state: .waiting, headline: request.message, createdAtSecs: first.createdAtSecs,
+                                          updatedAtSecs: store.nowSecs, attention: request)
+        let updated = TasksView.sections(in: store)
+        XCTAssertEqual(updated.active.map(\.section), [.needsYou, .working])
+        XCTAssertEqual(updated.closed.first?.items.count, 19)
+        store.state.tasks = []
+        XCTAssertTrue(TasksView.sections(in: store).active.isEmpty)
+        XCTAssertTrue(TasksView.sections(in: store).closed.isEmpty)
+    }
+
+    func testMenuBoundsTheRowBufferAfterResizingAndJumpingPastBothEdges() {
+        let rows = SessionRenderWindow(keyboardNavigation: { false })
+        let section = CGRect(x: 0, y: 0, width: 300, height: 2_000)
+        let frames = ["first": CGRect(x: 0, y: 0, width: 300, height: 40),
+                      "last": CGRect(x: 0, y: 1_960, width: 300, height: 40)]
+        func update(y: CGFloat, height: CGFloat) {
+            let clip = CGRect(x: 0, y: y, width: 300, height: height)
+            rows.update(frames: frames, clip: SessionRenderWindow.menuClip(clip, in: section), changed: false)
+        }
+        update(y: -900, height: 400)
+        XCTAssertNil(rows.placeholder("first"))
+        XCTAssertNil(rows.placeholder("last"))
+        update(y: -900, height: 250)
+        XCTAssertNil(rows.placeholder("first"))
+        XCTAssertEqual(rows.placeholder("last"), 40)
+        update(y: 2_400, height: 250)
+        XCTAssertEqual(rows.placeholder("first"), 40)
+        XCTAssertNil(rows.placeholder("last"))
+        update(y: 0, height: 0)
+        XCTAssertEqual(rows.placeholder("first"), 40)
+        update(y: 0, height: 400)
+        XCTAssertNil(rows.placeholder("first"))
+        XCTAssertNil(rows.placeholder("last"))
+    }
+
+    // spec[verify session.menu-bar.opens-app] spec[verify session.menu-bar.summaries]
+    func testMenuScrollKeepsShortSectionsMountedAndTargetsTheViewport() async throws {
+        _ = NSApplication.shared
+        let host = MenuScrollFixture.host()
+        let rect = MenuScrollFixture.rect
+        let window = FixtureWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        func views(_ root: NSView) -> [NSView] {
+            [root] + root.subviews.flatMap(views)
+        }
+        await settle(host)
+        let scroll = try XCTUnwrap(views(host).compactMap { $0 as? NSScrollView }.first {
+            ($0.documentView?.frame.height ?? 0) > $0.bounds.height + 200
+        })
+        let document = try XCTUnwrap(scroll.documentView)
+        let clip = scroll.contentView
+        let height = document.frame.height
+        let end = height - clip.bounds.height
+
+        // The menu has two short session lists on either side of the logins.
+        // Both fit their row buffers. Moving across the logins must not tear
+        // down either list's controls or rebind them on the way back.
+        func controls() -> [NSView] {
+            views(document).filter { String(describing: type(of: $0)) == "RightClickCatcherView" }
+        }
+        let initial = controls()
+        XCTAssertGreaterThanOrEqual(initial.count, 10 + TaskPresentation.recentLimit)
+        for y in [end / 2, end, end / 2, 0] {
+            clip.scroll(to: NSPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(clip)
+            await settle(host)
+            XCTAssertTrue(initial.allSatisfy { $0.isDescendant(of: document) })
+            XCTAssertEqual(controls().count, initial.count)
+            XCTAssertEqual(clip.bounds.minY, y, accuracy: 1)
+            XCTAssertEqual(document.frame.height, height, accuracy: 1)
+        }
+
+        let point = NSPoint(x: clip.frame.midX, y: clip.frame.midY)
+        for input in try flick() {
+            window.input = input
+            XCTAssertTrue(clip.hitTest(point) === clip)
+        }
+        window.input = nil
+        XCTAssertFalse(clip.hitTest(point) === clip)
+        XCTAssertFalse(window.isVisible)
+    }
+
+    // spec[verify ui.row.context-actions]
+    func testMenuWaitsForItsOwnScrollToEndBeforeRevealingActionsAndUpdatingClocks() async throws {
+        _ = NSApplication.shared
+        let store = SnapshotRenderer.makeStore(nowSecs: 100, tasks: [])
+        let menu = MenuScrollActivity()
+        func content(nested: Bool) -> some View {
+            VaporSmoothScrollView(controller: menu.controller) {
+                Color.clear.frame(height: 900)
+                    .preference(key: VaporNestedScrollKey.self, value: nested)
+                    .background { MenuScrollObserver(store: store, activity: menu) }
+            }
+        }
+        let host = NSHostingView(rootView: content(nested: false))
+        let window = FixtureWindow(contentRect: NSRect(x: 0, y: 0, width: 390, height: 320),
+                                   styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+
+        await settle(host)
+        let scroll = try XCTUnwrap(menu.controller.scrollView)
+        let notifications = NotificationCenter.default
+        let other = NSScrollView()
+        notifications.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        var first = false, last = false
+        let a = Binding(get: { first }, set: { first = $0 })
+        let b = Binding(get: { last }, set: { last = $0 })
+        menu.hover(true, id: "first", target: a)
+        menu.hover(true, id: "last", target: b)
+        menu.hover(false, id: "first", target: a)
+        store.nowSecs = 104
+        notifications.post(name: NSScrollView.didEndLiveScrollNotification, object: other)
+        await settle(host)
+        XCTAssertEqual(menu.displayTime, 100)
+        XCTAssertFalse(first || last)
+        notifications.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        XCTAssertEqual(menu.displayTime, 104)
+        XCTAssertTrue(last)
+        XCTAssertFalse(first)
+        menu.hover(false, id: "last", target: b)
+        menu.begin()
+        menu.hover(true, id: "first", target: a)
+        menu.tick(108)
+        menu.finish(cancelled: true)
+        menu.finish()
+        XCTAssertFalse(first || last)
+        XCTAssertEqual(menu.displayTime, 108)
+
+        // A plugin can add and remove a nested scrolling surface while the menu is open.
+        let clip = scroll.contentView
+        let point = NSPoint(x: clip.frame.midX, y: clip.frame.midY)
+        window.input = try event(y: -12)
+        XCTAssertTrue(clip.hitTest(point) === clip)
+        host.rootView = content(nested: true)
+        await settle(host)
+        XCTAssertFalse(clip.hitTest(point) === clip)
+        host.rootView = content(nested: false)
+        await settle(host)
+        XCTAssertTrue(clip.hitTest(point) === clip)
     }
 
     func testOnlyOptedInDocumentsForwardTheOriginalWheelEventsToAppKit() throws {

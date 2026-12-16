@@ -86,6 +86,10 @@ final class PushNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNot
         let level = notification.request.content.interruptionLevel
         let urgent = level == .critical || level == .timeSensitive
         return await MainActor.run { [weak self] in
+            #if DEBUG && targetEnvironment(simulator)
+            // Put the fixture in Notification Center before the runner presses Home.
+            if IOSPreviewScenario.current == .sessionAlert { return [.list] }
+            #endif
             if IOSReviewedSessions.isSelected { return [] }
             if PhoneAvailability.shared.quiet(urgent: urgent) { return [.list, .badge] }
             if let waiting, self?.store?.alreadyShown(waiting) == true { return [.badge] }
