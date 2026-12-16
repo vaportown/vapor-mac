@@ -130,7 +130,8 @@ package struct FilesPanel: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text(verbatim: file.name).font(VaporFont.bold(13)).lineLimit(2).truncationMode(.middle)
                 Text(verbatim: ByteCountFormatter.string(fromByteCount: Int64(file.bytes), countStyle: .file)
-                    + " · " + file.mime).foregroundStyle(VaporTheme.inkMuted).lineLimit(2)
+                    + " · " + file.typeLabel).foregroundStyle(VaporTheme.inkMuted).lineLimit(1)
+                    .help(file.mime)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

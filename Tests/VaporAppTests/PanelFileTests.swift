@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 #if os(macOS)
+import AppKit
 import CryptoKit
+import SwiftUI
+@testable import VaporApp
 import Foundation
 import XCTest
 import VaporMacCore
@@ -60,6 +63,39 @@ import VaporMacCore
         XCTAssertEqual(next.pinningFile(id), next)
     }
 
+    func testInspectFileNeedsAnExplicitSecondPressToPinIt() throws {
+        @MainActor final class History {
+            var actions = [String]()
+        }
+        let history = History()
+        let file = row()
+        let destination = LinkDestination(subject: scope, open: { _ in XCTFail("Unexpected link") },
+                                         openFile: { history.actions.append("open:" + $0) })
+        let library = PanelLibrary(links: false) { [self] subject, action, target, _ in
+            XCTAssertEqual(subject, scope)
+            XCTAssertEqual(action, .meta)
+            XCTAssertEqual(target, id)
+            history.actions.append("inspect")
+            return try JSONEncoder().encode(file)
+        }
+        let chip = PanelFileChips("Open \(id).")
+            .environment(\.panelLibrary, library).environment(\.linkDestination, destination)
+            .environment(\.accessibilityEnabled, true)
+        let view = NSHostingView(rootView: chip)
+        let frame = NSRect(x: 0, y: 0, width: 324, height: 100)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.contentView = nil }
+        window.contentView = view
+        view.frame = frame
+        let inspect = try SnapshotRenderer.element(in: view, id: "vapor.files.inspect." + id, enabled: true)
+        XCTAssertTrue(history.actions.isEmpty)
+        XCTAssertTrue(inspect.accessibilityPerformPress?() == true)
+        let open = try SnapshotRenderer.element(in: view, id: "vapor.files.open." + id, enabled: true)
+        XCTAssertEqual(history.actions, ["inspect"])
+        XCTAssertTrue(open.accessibilityPerformPress?() == true)
+        XCTAssertEqual(history.actions, ["inspect", "open:" + id])
+    }
+
     func testOversizeMediaUnknownTypesAndUntrustedTargetsMakeNoRead() async throws {
         let unused = PanelLibrary(links: false) { _, _, _, _ in XCTFail("Unexpected host read"); return Data() }
         for item in [row(mime: "video/mp4"), row(mime: "application/x-other"),
@@ -74,6 +110,10 @@ import VaporMacCore
                 XCTFail("Accepted an untrusted file reference")
             } catch { XCTAssertEqual((error as? CocoaError)?.code, .coderInvalidValue) }
         }
+        XCTAssertEqual(row(mime: "text/plain").typeLabel, "Text")
+        XCTAssertEqual(row(mime: "application/pdf").typeLabel, "PDF")
+        XCTAssertEqual(row(mime: "application/vnd.vapor.music+json").typeLabel, "Music")
+        XCTAssertEqual(row(mime: "audio/wav").typeLabel, "WAV")
         XCTAssertFalse(row(name: "../file").valid)
         XCTAssertFalse(row(name: "\u{202e}exe").valid)
         XCTAssertNil(SelectedMediaSource.openVerifiedMedia(content, ext: "mp4"))

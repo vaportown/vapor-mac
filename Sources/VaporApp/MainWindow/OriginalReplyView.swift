@@ -40,7 +40,7 @@ struct OriginalReplyView: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 5) {
-                            if !SessionChapters.isExcerpt(summary) {
+                            if SessionChapters.isGenerated(summary) {
                                 Text("✦").foregroundStyle(VaporTheme.accent).accessibilityHidden(true)
                             }
                             Text(verbatim: label)
@@ -117,11 +117,13 @@ private struct ReplyAttachment: View {
     let request: OriginalTurnRequest
     let reply: OriginalTurnRequest.Reply
     let attachment: OriginalTurnRequest.Attachment
-    private enum Preview: Sendable { case raster(CGImage), source(String) }
+    private enum Preview: Sendable { case raster(CGImage), source(String), media(SelectedMediaSource) }
     @State private var preview: Preview?
     private var kind: String? {
         switch attachment.kind {
         case "image": "image"
+        case "video": "video"
+        case "audio": "audio"
         case "diagram": "diagram source"
         case "document": "first page"
         default: nil
@@ -145,13 +147,15 @@ private struct ReplyAttachment: View {
                         switch preview {
                         case .raster(let image):
                             Image(decorative: image, scale: 1).resizable().scaledToFit().frame(maxHeight: 480)
+                        case .media(let stream):
+                            SelectedMediaPlayer(source: stream).frame(height: attachment.kind == "audio" ? 64 : 240)
                         case .source(let text):
                             // Preserve source without treating SVG, Mermaid,
                             // or diagram JSON as executable markup.
                             Text(verbatim: text).font(VaporFont.regular(12)).textSelection(.enabled)
                                 .fixedSize(horizontal: false, vertical: true)
                         case nil:
-                            Text(failed ? "Preview unavailable." : "Loading preview…")
+                            Text(failed ? "Preview unavailable. Open the session in Rex to check this attachment." : "Loading preview…")
                         }
                     }
                     .task {
@@ -183,6 +187,12 @@ private struct ReplyAttachment: View {
                 throw CocoaError(.fileReadCorruptFile)
             }
             return .raster(first)
+        case .media(let bytes, let mime):
+            guard let ext = PanelFile.mediaExtension(for: mime),
+                  let stream = SelectedMediaSource.openVerifiedMedia(bytes, ext: ext) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            return .media(stream)
         case .image(let bytes): data = bytes
         }
         guard let thumbnail = PanelFile.thumbnail(data, types: [

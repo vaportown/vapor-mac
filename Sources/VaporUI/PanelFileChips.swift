@@ -50,7 +50,7 @@ package struct PanelFileChips: View {
                 HStack(spacing: 5) {
                     VaporGlyphIcon(glyph: .file, size: 13)
                     if let item {
-                        Text(verbatim: item.name + " · " + item.mime)
+                        Text(verbatim: item.name + " · " + item.typeLabel)
                             .lineLimit(1).truncationMode(.middle)
                         VaporGlyphIcon(glyph: .chevronRight, size: 12)
                     } else {
@@ -59,7 +59,7 @@ package struct PanelFileChips: View {
                     }
                 }
             }
-            .help(item == nil ? "Check this Vapor File on this Mac" : "Preview in Files")
+            .help(item.map { "Preview in Files · " + $0.mime } ?? "Check this Vapor File on this Mac")
             .accessibilityIdentifier((item == nil ? "vapor.files.inspect." : "vapor.files.open.") + id)
             .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
             .disabled(looking)

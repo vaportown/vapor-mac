@@ -22,6 +22,27 @@ package struct PanelFile: Codable, Identifiable, Sendable, Equatable {
         ConversationPanel.validFileID(value)
     }
 
+    var typeLabel: String {
+        switch mime {
+        case "application/pdf": "PDF"
+        case "application/vnd.vapor.music+json": "Music"
+        case "application/octet-stream" where name.lowercased().hasSuffix(".vmusic"): "Music"
+        case "application/json", "application/x-ndjson": "JSON"
+        case "text/markdown": "Markdown"
+        case "image/svg+xml": "SVG"
+        case "image/jpeg": "JPEG"
+        case "image/png": "PNG"
+        case "image/heic": "HEIC"
+        case "image/avif": "AVIF"
+        case "image/webp": "WebP"
+        case "image/gif": "GIF"
+        default:
+            if let ext = Self.mediaExtension(for: mime) { ext.uppercased() }
+            else if mime.hasPrefix("text/") { "Text" }
+            else { "File" }
+        }
+    }
+
     var valid: Bool {
         Self.validID(id) && bytes >= 0 && sha256.utf8.count == 64
             && sha256.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
@@ -81,7 +102,7 @@ package struct PanelFile: Codable, Identifiable, Sendable, Equatable {
         case details(String)
     }
 
-    private var mediaExtension: String? {
+    package static func mediaExtension(for mime: String) -> String? {
         switch mime {
         case "audio/wav": "wav"
         case "audio/mp4": "m4a"
@@ -95,11 +116,11 @@ package struct PanelFile: Codable, Identifiable, Sendable, Equatable {
         }
     }
 
-    var playable: Bool { mediaExtension != nil && bytes <= Self.mediaLimit }
+    var playable: Bool { Self.mediaExtension(for: mime) != nil && bytes <= Self.mediaLimit }
 
     // spec[impl files.preview.panel]
     @concurrent func preview(_ source: PanelLibrary, _ scope: FieldSubject, includeMedia: Bool) async throws -> Preview {
-        if let ext = mediaExtension {
+        if let ext = Self.mediaExtension(for: mime) {
             guard playable else { return .details("This media file exceeds the preview limit.") }
             guard includeMedia else { return .details("Load audio or video to preview this file.") }
             let data = try await contents(source, scope)
