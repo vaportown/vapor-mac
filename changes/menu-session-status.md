@@ -1,2 +1,0 @@
-- See the session status beside long project names in the Mac menu bar. If a reply loses its receipt, Vapor checks delivery up to three times without sending your text again.
-- When a session becomes Ready before the next reply appears, the Mac window and menu bar share one early check for the new turn.
