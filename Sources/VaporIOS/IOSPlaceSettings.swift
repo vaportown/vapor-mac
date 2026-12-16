@@ -168,7 +168,7 @@ struct IOSPlaceSettings: View {
         if !grants.isEmpty || !places.rules.isEmpty {
             IOSGroup(title: "Places") {
                 Text("iOS can remind you when you cross a 200 metre circle around this phone’s current position. The lock screen can show your action label. Confirm within five minutes to send the command. The location stays on this phone.")
-                    .font(IOSType.meta).padding(14)
+                    .font(IOSType.caption).padding(14)
                 ForEach(grants) { grant in
                     IOSRowDivider()
                     if let arrival = places.rules[grant.id.uuidString]?.arrival {
@@ -182,7 +182,7 @@ struct IOSPlaceSettings: View {
                 if !places.rules.isEmpty {
                     IOSActionRow(title: "Remove all place reminders", tint: VaporTheme.err) { places.reset() }
                 }
-                if let status = places.status { Text(status).font(IOSType.meta).padding(14) }
+                if let status = places.status { Text(status).font(IOSType.caption).padding(14) }
             }
             .confirmationDialog("Set a reminder here?", isPresented: Binding(get: { selected != nil },
                 set: { if !$0 { selected = nil } }), presenting: selected) { id in

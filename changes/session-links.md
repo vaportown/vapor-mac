@@ -1,0 +1,2 @@
+- Hover over a link in the session grid or menu bar to see its destination. Click the chip to open the link without opening the session.
+- Read questions, replies, and instructions in IBM Plex Sans. Choose separate typefaces for the interface, reading, and code in Appearance.

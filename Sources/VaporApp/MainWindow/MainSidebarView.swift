@@ -219,7 +219,7 @@ struct MainSidebarView: View {
                 Text(store.connectionMode.isLocalLoopback
                      ? store.loginDiscoveryDetail
                      : "Open Logins to set up the Mac that runs your sessions.")
-                    .font(VaporFont.regular(11.5))
+                    .font(VaporFont.reading(11.5))
                     .foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }

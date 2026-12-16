@@ -67,7 +67,7 @@ struct SessionBrowserPanel: View {
                     .accessibilityIdentifier("vapor.session.browser.open")
             }
             if let notice {
-                Text(verbatim: notice)
+                Text(verbatim: notice).font(VaporFont.reading(12))
                     .foregroundStyle(VaporTheme.warn)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("vapor.session.browser.error")
@@ -128,7 +128,7 @@ struct SessionBrowserPanel: View {
                     }
                     if waiting {
                         Text(tab.requestKind == "pick" ? "Your agent asked you to point to an element."
-                             : "Your agent needs you in Vapor Browser.")
+                             : "Your agent needs you in Vapor Browser.").font(VaporFont.reading(12))
                             .foregroundStyle(VaporTheme.ink)
                             .fixedSize(horizontal: false, vertical: true)
                     } else if let edit {
@@ -141,7 +141,7 @@ struct SessionBrowserPanel: View {
                                 .accessibilityIdentifier("vapor.session.browser.point")
                         }
                     } else if point?.documentID == tab.documentId && !tab.canPick {
-                        Text("Choose an element in Vapor Browser.")
+                        Text("Choose an element in Vapor Browser.").font(VaporFont.reading(12))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -268,15 +268,17 @@ struct SessionBrowserWait: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if task.browserNeed?.primary == true, let attention = task.attention {
-                Text(verbatim: attention.message)
-                    .font(VaporFont.bold(12))
+                Group {
+                    if attention.kind == .question { VaporMarkdown(attention.message, size: 12) }
+                    else { Text(verbatim: attention.message).font(VaporFont.bold(12)) }
+                }
                     .foregroundStyle(VaporTheme.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if task.browserNeed?.shared == true {
-                Text("This tab is shared with your paired iPhone.")
+                Text("This tab is shared with your paired iPhone.").font(VaporFont.reading(12))
             } else if focus == nil || task.browserNeed?.primary != true {
-                Text("Open Vapor Browser on the Mac running this session.")
+                Text("Open Vapor Browser on the Mac running this session.").font(VaporFont.reading(12))
             }
             if let focus, let refresh {
                 MainFlowLayout {

@@ -39,20 +39,16 @@ struct OriginalReplyView: View {
                     expanded.toggle()
                     if !expanded && !media { reply = nil; failed = false }
                 } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 5) {
-                            if !SessionChapters.isExcerpt(summary) {
-                                Text("✦").foregroundStyle(VaporTheme.accent).accessibilityHidden(true)
-                            }
-                            Text(verbatim: label)
-                            Spacer(minLength: 4)
-                            Text(expanded ? "Hide original" : "Original")
-                            VaporGlyphIcon(glyph: expanded ? .chevronDown : .chevronRight, size: 12)
+                    HStack(spacing: 5) {
+                        if !SessionChapters.isExcerpt(summary) {
+                            Text("✦").foregroundStyle(VaporTheme.accent).accessibilityHidden(true)
                         }
-                        .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
-                        Text(verbatim: summary).font(VaporFont.reading(13)).foregroundStyle(VaporTheme.ink)
-                            .fixedSize(horizontal: false, vertical: true)
+                        Text(verbatim: label)
+                        Spacer(minLength: 4)
+                        Text(expanded ? "Hide original" : "Original")
+                        VaporGlyphIcon(glyph: expanded ? .chevronDown : .chevronRight, size: 12)
                     }
+                    .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -65,18 +61,20 @@ struct OriginalReplyView: View {
                 .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 .accessibilityIdentifier("vapor.session.media")
             }
+            VaporMarkdown(summary, size: 13)
+                .fixedSize(horizontal: false, vertical: true)
             if expanded || media {
                 VStack(alignment: .leading, spacing: 8) {
                     if let reply {
-                        // Treat the reply as untrusted text. Opening it must not
-                        // activate links or load local or remote resources.
+                        // Opening a reply must not fetch its links or load media.
+                        // spec[ref session.turn.fold+4] spec[impl markdown.remote.no-fetch]
                         if expanded {
                             Text("Original reply").font(VaporFont.bold(12))
-                            Text(verbatim: reply.response).font(VaporFont.reading(13))
+                            VaporMarkdown(reply.response, size: 13)
                                 .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                         }
                         if media {
-                            if reply.attachments.isEmpty { Text("No media on this turn.") }
+                            if reply.attachments.isEmpty { Text("No media on this turn.").font(VaporFont.reading(12)) }
                             ForEach(reply.attachments) { attachment in
                                 ReplyAttachment(request: request, reply: reply, attachment: attachment)
                             }
@@ -86,7 +84,7 @@ struct OriginalReplyView: View {
                             Button("Collapse reply") { expanded = false; if !media { self.reply = nil } }
                         }
                     } else if failed {
-                        Text("This reply is unavailable. Check the session or try again.")
+                        Text("This reply is unavailable. Check the session or try again.").font(VaporFont.reading(12))
                         Button("Try again") { failed = false; retry += 1 }
                     } else {
                         Text("Loading reply…")
@@ -148,7 +146,7 @@ private struct ReplyAttachment: View {
                         case .source(let text):
                             // Preserve source without treating SVG, Mermaid,
                             // or diagram JSON as executable markup.
-                            Text(verbatim: text).font(VaporFont.regular(12)).textSelection(.enabled)
+                            Text(verbatim: text).font(VaporFont.code(12)).textSelection(.enabled)
                                 .fixedSize(horizontal: false, vertical: true)
                         case nil:
                             Text(failed ? "Preview unavailable." : "Loading preview…")
@@ -165,7 +163,7 @@ private struct ReplyAttachment: View {
                     }
                 }
             } else {
-                Text("Open the session in Rex for this attachment.").foregroundStyle(VaporTheme.inkMuted)
+                Text("Open the session in Rex for this attachment.").font(VaporFont.reading(12)).foregroundStyle(VaporTheme.inkMuted)
             }
         }
     }

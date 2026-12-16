@@ -76,11 +76,11 @@ struct SessionInputControl: View {
                 receipt(item)
             }
             if editor.needsStatusCheck {
-                Text("Check status or dismiss to continue. Dismiss won’t cancel the reply.")
+                Text("Check status or dismiss to continue. Dismiss won’t cancel the reply.").font(VaporFont.reading(11.5))
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let error = editor.receiptError {
-                Text(error)
+                Text(error).font(VaporFont.reading(11.5))
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let attachment = editor.browserAttachment {
@@ -145,18 +145,18 @@ struct SessionInputControl: View {
             }
             .frame(minHeight: 28)
             if let correction, editor.timing != nil {
-                Text(correction)
+                Text(correction).font(VaporFont.reading(11.5))
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("vapor.session.input.correction")
             } else if editor.timing == nil && !checking && editor.items.isEmpty {
-                Text("No reply prompt available. Continue in this session’s terminal.")
+                Text("No reply prompt available. Continue in this session’s terminal.").font(VaporFont.reading(11.5))
                     .fixedSize(horizontal: false, vertical: true)
             } else if !editor.needsStatusCheck {
                 if editor.timing != nil && !editor.canSubmit && !editor.draft.isEmpty && editor.sending == nil
                     && !editor.checkingBrowser && editor.browserAttachment?.available != false {
-                    Text("Check the pending replies before sending another.")
+                    Text("Check the pending replies before sending another.").font(VaporFont.reading(11.5))
                 } else if queue {
-                    Text("Waits up to 1 hour for an empty prompt.")
+                    Text("Waits up to 1 hour for an empty prompt.").font(VaporFont.reading(11.5))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -200,13 +200,13 @@ struct SessionInputControl: View {
                 }
             }
             if item.text.isEmpty && item.phase == .queued {
-                Text("Reply from a previous visit.")
+                Text("Reply from a previous visit.").font(VaporFont.reading(11.5))
                     .fixedSize(horizontal: false, vertical: true)
             } else if !item.text.isEmpty && item.phase != .submitted {
-                Text(verbatim: item.text).lineLimit(2).textSelection(.enabled)
+                VaporMarkdownPreview(item.text, size: 12).lineLimit(2).textSelection(.enabled)
             }
             if !sending && !confirming && !item.text.isEmpty && item.phase == .unknown {
-                Text("Check the terminal before sending this again.")
+                Text("Check the terminal before sending this again.").font(VaporFont.reading(11.5))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -268,11 +268,11 @@ private struct SessionAttachmentReview: View {
                 .transition(VaporMotion.inlineReveal(reduceMotion: reduceMotion))
             }
             if !attachment.available {
-                Text("This browser context is unavailable. Remove it and choose a tab again.")
+                Text("This browser context is unavailable. Remove it and choose a tab again.").font(VaporFont.reading(11.5))
                     .foregroundStyle(VaporTheme.warn)
                     .fixedSize(horizontal: false, vertical: true)
             } else if editor.browserCheckFailed {
-                Text("Couldn’t check the tab. Try sending again or remove the attachment.")
+                Text("Couldn’t check the tab. Try sending again or remove the attachment.").font(VaporFont.reading(11.5))
                     .foregroundStyle(VaporTheme.warn)
                     .fixedSize(horizontal: false, vertical: true)
             } else if editor.checkingBrowser {

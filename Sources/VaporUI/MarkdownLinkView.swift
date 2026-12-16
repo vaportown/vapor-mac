@@ -23,7 +23,7 @@ final class MarkdownLinkView: NSTextView, @MainActor NSLayoutManagerDelegate {
     private var style: MarkdownTextStyle?
     private var enabled = true
     private(set) var chips = [MarkdownChip]()
-    private var fragments = [Int: [CGRect]]()
+    private var fragments = [Int: [MarkdownChip.Fragment]]()
     private weak var trackedClip: NSClipView?
     private var tracking: NSTrackingArea?
     private var pressed: (index: Int, point: CGPoint, dragged: Bool)?
@@ -49,7 +49,9 @@ final class MarkdownLinkView: NSTextView, @MainActor NSLayoutManagerDelegate {
             }
         }
         let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = 3
+        paragraph.lineSpacing = style.compact ? 0 : 3
+        textContainer?.maximumNumberOfLines = style.lines
+        textContainer?.lineBreakMode = style.lines > 0 ? .byTruncatingTail : .byWordWrapping
         text.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: text.length))
         textStorage?.setAttributedString(text)
         invalidateIntrinsicContentSize()
@@ -94,13 +96,15 @@ final class MarkdownLinkView: NSTextView, @MainActor NSLayoutManagerDelegate {
     }
 
     func rects(for index: Int) -> [CGRect] {
+        pieces(for: index).map(\.hit)
+    }
+
+    private func pieces(for index: Int) -> [MarkdownChip.Fragment] {
         if let ready = fragments[index] { return ready }
         guard chips.indices.contains(index), bounds.width > 0,
               let layout = layoutManager, let container = textContainer else { return [] }
         layoutText(width: bounds.width)
-        let result = chips[index].rects(in: layout, container: container).map {
-            $0.offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
-        }
+        let result = chips[index].fragments(in: layout, container: container, origin: textContainerOrigin)
         fragments[index] = result
         return result
     }
@@ -108,9 +112,15 @@ final class MarkdownLinkView: NSTextView, @MainActor NSLayoutManagerDelegate {
     func hit(_ point: CGPoint) -> (index: Int, rect: CGRect)? {
         guard enabled, visibleRect.contains(point) else { return nil }
         for index in chips.indices {
-            if let rect = rects(for: index).first(where: { $0.contains(point) }) { return (index, rect) }
+            if let part = pieces(for: index).first(where: { $0.hit.contains(point) }) { return (index, part.hit) }
         }
         return nil
+    }
+
+    // A row owns the rest of its button, including the inter-word space.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if !isSelectable, style?.compact == true, hit(convert(point, from: superview)) == nil { return nil }
+        return super.hitTest(point)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -119,43 +129,19 @@ final class MarkdownLinkView: NSTextView, @MainActor NSLayoutManagerDelegate {
         for index in chips.indices {
             let hovering = index == active?.index
             let tint = hovering ? style.accent : style.ink
-            for (line, rect) in rects(for: index).enumerated() where dirtyRect.intersects(rect) {
-                let path = NSBezierPath(roundedRect: rect.insetBy(dx: 0, dy: 1), xRadius: 4, yRadius: 4)
+            for part in pieces(for: index) where dirtyRect.intersects(part.hit) {
+                let path = NSBezierPath(roundedRect: part.border, xRadius: 4, yRadius: 4)
                 tint.withAlphaComponent(hovering ? 0.17 : 0.075).setFill()
                 path.fill()
                 tint.withAlphaComponent(hovering ? 0.65 : 0.18).setStroke()
                 path.lineWidth = 0.6
                 path.stroke()
-                if line == 0 { drawMark(chips[index], in: rect, style: style) }
+                if let mark = part.mark {
+                    MarkdownChipMark.draw(chips[index], in: mark, previews: previews, ink: style.ink)
+                }
             }
         }
         super.draw(dirtyRect)
-    }
-
-    private func drawMark(_ chip: MarkdownChip, in rect: CGRect, style: MarkdownTextStyle) {
-        let link = chip.link
-        let size = style.size - 1
-        let box = CGRect(x: rect.minX + 4, y: rect.midY - size / 2, width: size, height: size)
-        if let request = chip.request, case .icon(let image) = previews?.cached(request) {
-            NSImage(cgImage: image, size: box.size).draw(in: box, from: .zero, operation: .sourceOver,
-                                                        fraction: 1, respectFlipped: true, hints: nil)
-            return
-        }
-        if link.url.host()?.lowercased() == "vapor.town", let context = NSGraphicsContext.current?.cgContext {
-            context.saveGState()
-            context.setFillColor(style.ink.cgColor)
-            for part in [VaporMarkShape.Part.left, .right, .middle] {
-                context.addPath(VaporMarkShape(part: part).path(in: box).cgPath)
-                context.fillPath()
-            }
-            context.restoreGState()
-            return
-        }
-        let font = NSFont(name: VaporFontRegistry.regularPostScriptName, size: size)
-        let icon = font == nil ? "↗" : (link.forge?.glyph ?? VaporGlyph.globe.rawValue)
-        let attrs: [NSAttributedString.Key: Any] = [.font: font ?? .systemFont(ofSize: size), .foregroundColor: style.ink]
-        let measured = icon.size(withAttributes: attrs)
-        icon.draw(at: CGPoint(x: box.midX - measured.width / 2, y: box.midY - measured.height / 2), withAttributes: attrs)
     }
 
     // Restore whole destinations on copy. Partial selections keep just the
@@ -179,7 +165,8 @@ final class MarkdownLinkView: NSTextView, @MainActor NSLayoutManagerDelegate {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if let tracking { removeTrackingArea(tracking) }
+        // AppKit follows the visible clip for an inVisibleRect area.
+        guard tracking == nil else { return }
         let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .inVisibleRect, .activeAlways],
                                   owner: self, userInfo: nil)
         addTrackingArea(area)
@@ -187,10 +174,10 @@ final class MarkdownLinkView: NSTextView, @MainActor NSLayoutManagerDelegate {
     }
 
     override func resetCursorRects() {
-        super.resetCursorRects()
+        if isSelectable { super.resetCursorRects() }
         guard enabled else { return }
         for index in chips.indices {
-            for rect in rects(for: index) { addCursorRect(rect, cursor: .pointingHand) }
+            for part in pieces(for: index) { addCursorRect(part.hit, cursor: .pointingHand) }
         }
     }
 
@@ -240,6 +227,7 @@ final class MarkdownLinkView: NSTextView, @MainActor NSLayoutManagerDelegate {
         guard press.dragged || hypot(point.x - press.point.x, point.y - press.point.y) > 3 else { return }
         hideCard()
         pressed?.dragged = true
+        guard isSelectable else { return }
         window?.makeFirstResponder(self)
         let first = characterIndexForInsertion(at: press.point)
         let last = characterIndexForInsertion(at: point)

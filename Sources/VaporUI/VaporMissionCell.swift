@@ -39,7 +39,7 @@ public struct VaporMissionCell: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     VaporEntityAvatar(.mission, id: mission.id, size: 18)
-                    Text(mission.brief.title).font(VaporFont.bold(13)).lineLimit(1)
+                    VaporMarkdownPreview(mission.brief.title, size: 13, role: .heading).lineLimit(1)
                     if pinned {
                         VaporGlyphIcon(glyph: .pin, size: 10).foregroundStyle(VaporTheme.inkSubtle).accessibilityLabel("Pinned")
                     }
@@ -53,7 +53,7 @@ public struct VaporMissionCell: View {
                     if let managerModel {
                         Text(managerModel).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted).lineLimit(1)
                     }
-                    summary.font(VaporFont.regular(11)).lineLimit(density == .large ? 5 : 2).privacySensitive()
+                    summary.lineLimit(density == .large ? 5 : 2).privacySensitive()
                     Spacer(minLength: 0)
                     HStack(spacing: 5) {
                         MissionFuelMeter(mission: mission)
@@ -71,6 +71,7 @@ public struct VaporMissionCell: View {
         .buttonStyle(.plain)
         .frame(height: density.cellHeight)
         .accessibilityElement(children: .combine)
+        .markdownRowActions()
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("vapor.grid.mission." + mission.host + "." + mission.id)
         .overlay(alignment: .topTrailing) {
@@ -93,11 +94,12 @@ public struct VaporMissionCell: View {
     // spec[impl markdown.rich.shared]
     @ViewBuilder private var summary: some View {
         if let manager, manager.display.showingPreview, let turn = manager.display.latestTurn {
-            VaporMarkdownPreview(turn)
+            let display = SessionDisplay.Prose.turn(turn)
+            VaporMarkdownPreview(display.source, size: 11, prefix: display.prefix)
         } else if let manager, let text = manager.display.status {
             manager.display.rowText(text, task: manager.task)
         } else if let result = mission.lastResult, !result.isEmpty {
-            VaporMarkdownPreview(result)
+            VaporMarkdownPreview(result, size: 11)
         }
     }
 

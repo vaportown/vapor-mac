@@ -73,8 +73,8 @@ public struct VaporSelectablePassage: NSViewRepresentable {
             installText(in: text)
             text.delegate = context.coordinator
         }
-        let name = VaporAppearanceModel.shared.readingFace.registeredPostScriptName ?? VaporFontRegistry.regularPostScriptName
-        let font = NSFont(name: name, size: 13) ?? .monospacedSystemFont(ofSize: 13, weight: .regular)
+        let name = VaporAppearanceModel.shared.readingFace.registeredPostScriptName
+        let font = name.flatMap { NSFont(name: $0, size: 13) } ?? .systemFont(ofSize: 13)
         if text.font != font { text.font = font }
         text.textColor = NSColor(VaporTheme.ink)
     }

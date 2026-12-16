@@ -37,7 +37,8 @@ struct MarkdownWebLink: Equatable, Sendable {
         reference = forge.flatMap { Reference.parse(target, forge: $0) }
     }
 
-    static let limit = 16
+    // Keep the same upper bound as the reader for one dense paragraph.
+    static let limit = MarkdownReading.runLimit
 
     struct Caption: Sendable {
         let name: String

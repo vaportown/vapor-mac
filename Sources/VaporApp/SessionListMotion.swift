@@ -302,8 +302,8 @@ struct QueuedDispatchRow: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(pending.title)
-                        .font(VaporFont.regular(12))
+                    VaporMarkdownPreview(pending.titleSource, size: 12, role: .title,
+                                         ink: pending.isFailed ? VaporTheme.inkMuted : VaporTheme.ink)
                         .foregroundStyle(pending.isFailed ? VaporTheme.inkMuted : VaporTheme.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)

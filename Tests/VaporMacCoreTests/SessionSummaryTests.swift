@@ -14,6 +14,40 @@ final class SessionSummaryTests: XCTestCase {
                          state: .working, headline: headline, createdAtSecs: created, updatedAtSecs: 2, hostId: host, attention: attention))
     }
 
+    // spec[verify session.grid.activity] spec[verify markdown.rich.shared]
+    func testOnlyAnAuthoredHeadlineUsesReadingTypeAndMarkdown() {
+        func headline(_ text: String, _ state: TaskState) -> String? {
+            SessionDisplay(TaskRecord(id: "build", prompt: "Build", title: "Build",
+                                      provider: .codex, cwd: "/example", project: "sample", rexSession: "example",
+                                      state: state, headline: text, createdAtSecs: 1, updatedAtSecs: 2)).prose?.source
+        }
+        let note = "Review **logs** at https://example.invalid/build/42"
+        XCTAssertEqual(headline(note, .exited), note)
+        XCTAssertEqual(headline(note, .failed), note)
+        XCTAssertEqual(headline(note, .idle), note)
+        XCTAssertNil(headline(note, .working))
+        XCTAssertNil(headline("Continued on codex:work", .working))
+        XCTAssertNil(headline("Reading files", .waiting))
+        XCTAssertNil(headline("Exited with status 1", .failed))
+        XCTAssertNil(headline("Waiting for client status", .waiting))
+        XCTAssertNil(headline("Ready", .idle))
+    }
+
+    // spec[verify session.title.automatic] spec[verify markdown.link.target-shown]
+    func testUseTheIntactFirstLineOnlyWhenThePromptSuppliesTheTitle() {
+        let line = "Read [guide](https://example.invalid/" + String(repeating: "part/", count: 18) + "last)"
+        let shortened = String(line.prefix(80))
+        func display(_ title: String) -> SessionDisplay {
+            SessionDisplay(TaskRecord(id: "build", prompt: "  \n  " + line + "\nPrivate notes", title: title,
+                                      provider: .codex, cwd: "/example", project: "sample", rexSession: "example",
+                                      state: .working, headline: "Reading files", createdAtSecs: 1, updatedAtSecs: 2))
+        }
+        XCTAssertEqual(display("").title, shortened)
+        XCTAssertEqual(display("").titleSource, line)
+        XCTAssertEqual(display(shortened).titleSource, shortened)
+        XCTAssertEqual(display("Another name").titleSource, "Another name")
+    }
+
     private let row: [String: Any] = [
         "task_id": "build", "session_id": "wrapper", "source": "supplied_digests",
         "trail_session_id": "codex:22635b11502532f4bbc60355",
@@ -81,7 +115,7 @@ final class SessionSummaryTests: XCTestCase {
         let display = SessionDisplay(current, summary: summary)
         XCTAssertNil(display.latestTurn)
         XCTAssertFalse(display.showingPreview)
-        XCTAssertFalse(display.statusIsProse)
+        XCTAssertTrue(display.statusIsProse)
         XCTAssertTrue(display.status?.contains("dashboard test passed") == true)
         XCTAssertNil(SessionDisplay(task(session: "other"), summary: summary).status)
         XCTAssertThrowsError(try older.read(reply))
@@ -136,9 +170,13 @@ final class SessionSummaryTests: XCTestCase {
         let current = SessionDisplay(task(), summary: summary)
         XCTAssertTrue(current.statusIsProse)
         XCTAssertEqual(current.status, "Run **tests**")
+        XCTAssertEqual(current.prose?.prefix, "✦ ")
+        let excerpt = SessionDisplay.Prose.turn("Excerpt · ## Reply")
+        XCTAssertEqual(excerpt.prefix, "Excerpt · ")
+        XCTAssertEqual(excerpt.source, "## Reply")
         XCTAssertFalse(SessionDisplay(task(session: "other"), summary: summary).statusIsProse)
         let pending = try XCTUnwrap(request.read(response([row])).first)
-        XCTAssertFalse(SessionDisplay(task(), summary: pending).statusIsProse)
+        XCTAssertTrue(SessionDisplay(task(), summary: pending).statusIsProse)
         for kind in [AttentionKind.question, .permission] {
             let attention = TaskAttention(kind: kind, message: "Run **tests**", sinceSecs: 2)
             let display = SessionDisplay(task(attention: attention), summary: summary)

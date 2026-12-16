@@ -54,7 +54,7 @@ struct VaporWorkspacePages<Forum: View>: View {
             if missingPage {
                 HStack {
                     Text("This page is unavailable on this device. Review its extension in Settings.")
-                        .font(VaporFont.regular(12))
+                        .font(VaporFont.reading(12))
                     Button("Dismiss") { missingPage = false }
                         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 }.padding(12)
@@ -86,12 +86,12 @@ struct VaporWorkspacePages<Forum: View>: View {
                         guard action.hasPrefix("workspace.page.") else { return }
                         let next = String(action.dropFirst("workspace.page.".count))
                         if let nextPage = pages.first(where: { $0.id == next }) { selected = nextPage }
-                    }) { Text("This page is empty.").font(VaporFont.regular(12)) }
+                    }) { Text("This page is empty.").font(VaporFont.reading(12)) }
                     .frame(maxWidth: .infinity, alignment: .leading).padding(16)
                 }
             } else if let failure, failure.0 == request {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(failure.1).font(VaporFont.regular(12))
+                    Text(failure.1).font(VaporFont.reading(12))
                     Button("Retry") { refresh &+= 1 }.buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 }.padding(16)
             } else { ProgressView().controlSize(.small).padding(16) }

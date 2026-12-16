@@ -95,7 +95,7 @@ private struct MissionPermissionForm: View {
 
     @ViewBuilder private func review(_ mission: VaporMission) -> some View {
         let brief = mission.brief
-        Text(brief.title).font(IOSType.headline)
+        VaporMarkdownPreview(brief.title, size: 15, role: .heading)
         Text("\(brief.project) · \(mission.id)").font(IOSType.meta)
         Text(brief.cwd).font(IOSType.meta)
         Text(brief.instructions)

@@ -30,7 +30,7 @@ struct IOSTelemetryPrompt: View {
                         .font(VaporFont.bold(16))
                         .foregroundStyle(VaporTheme.ink)
                     Text(TelemetryNoticeCopy.promptBody)
-                        .font(VaporFont.regular(13))
+                        .font(VaporFont.reading(13))
                         .foregroundStyle(VaporTheme.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 8) {
@@ -72,7 +72,7 @@ struct IOSTelemetrySettingsGroup: View {
             .frame(minHeight: IOSMetric.touch)
             IOSRowDivider()
             Text(TelemetryNoticeCopy.detail)
-                .font(IOSType.meta)
+                .font(IOSType.caption)
                 .foregroundStyle(VaporTheme.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(14)

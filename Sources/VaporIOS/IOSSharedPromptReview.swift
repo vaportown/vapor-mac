@@ -24,19 +24,22 @@ struct IOSSharedPromptReview: View {
                         let occupied = item.capture != nil && draft.body.capture != nil && item.id != draft.appliedShareID
                         if let capture = item.capture {
                             CapturePreview(capture: capture).id(item.id).privacySensitive()
-                            if occupied { Text("Remove the draft attachment to add this file.").font(IOSType.meta) }
+                            if occupied { Text("Remove the draft attachment to add this file.").font(IOSType.caption) }
+                        } else if item.kind == .link {
+                            VaporMarkdownPreview(item.body, size: 14).lineLimit(5)
                         } else {
-                            Text(verbatim: String(item.body.prefix(1200))).lineLimit(5)
+                            // Review exactly what will be inserted in the editor.
+                            Text(verbatim: String(item.body.prefix(1200))).font(VaporFont.code(13)).lineLimit(5)
                         }
                         if let email = store.accountEmail {
-                            Text("Add to your draft for \(email).").font(IOSType.meta)
+                            Text("Add to your draft for \(email).").font(IOSType.caption)
                         }
                         Button("Add to draft") { accept(item.id) }.buttonStyle(.ios(.primary))
                             .disabled(occupied)
                             .accessibilityIdentifier("vapor.share.add")
                     }
                     if let message {
-                        Text(message).font(IOSType.meta)
+                        Text(message).font(IOSType.caption)
                         Button("Try again", action: refresh).buttonStyle(.ios(.secondary))
                     }
                     if let itemID, itemID != draft.appliedShareID {

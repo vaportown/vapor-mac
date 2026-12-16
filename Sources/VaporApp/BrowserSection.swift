@@ -21,7 +21,7 @@ struct BrowserSection: View {
 
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Agents can open pages here without using your personal browser.")
-                        .font(VaporFont.regular(12))
+                        .font(VaporFont.reading(12))
                         .foregroundStyle(VaporTheme.inkMuted)
 
                     HStack(spacing: 8) {

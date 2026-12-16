@@ -486,7 +486,7 @@
         {"path": "Sources/VaporMacCore/CurrentPromptDraft.swift", "range": {"start": "public func previous(_ kind: Previous) -> Preview? {", "end": "case .submitted: restoreSubmittedDraft()"}},
         {"path": "Sources/VaporMacCore/CurrentPromptDraft.swift", "range": {"start": "public func restoreSubmittedDraft() {", "end": "replaceDocument(submitted)"}},
         {"path": "Sources/VaporMacCore/CurrentPromptDraft.swift", "range": {"start": "public func recoverClearedDraft() {", "end": "entries.body = cleared"}},
-        {"path": "Sources/VaporUI/VaporComposerHistory.swift", "range": {"start": "let availableProjects = local ? (device?.projects ?? []) : projects", "end": "Text(row.excerpt).font(VaporFont.regular(13)).foregroundStyle(VaporTheme.ink)"}},
+        {"path": "Sources/VaporUI/VaporComposerHistory.swift", "range": {"start": "let availableProjects = local ? (device?.projects ?? []) : projects", "end": "VaporHairline(subtle: true)"}},
         {"path": "Sources/VaporMacCore/ComposerHistory.swift", "range": {"start": "public mutating func setDays(from first: Date, through last: Date, calendar: Calendar = .current) {", "end": "static func oneEdit(_ lhs: String, _ rhs: String) -> Bool {"}},
         {"path": "Sources/VaporApp/SnapshotRenderer.swift", "range": {"start": "(\"composer-prompt-history.png\", NSSize(width: 410, height: 470), {", "end": "(\"49-sessions-after-archive.png\", MainWindowMetrics.compactPreviewSize, {"}},
         {"path": "Sources/VaporApp/SnapshotRenderer+Grid.swift", "range": {"start": "(\"79-grid-narrow-composer.png\", CGSize(width: 264, height: 148), {", "end": "(\"83-grid-marks-set-aside.png\", size, {"}},

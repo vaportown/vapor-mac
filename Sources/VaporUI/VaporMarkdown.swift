@@ -76,6 +76,8 @@ final class MarkdownReading: ObservableObject {
         var id: UInt64 { rows.first?.start ?? block.start }
     }
 
+    nonisolated static let runLimit = 96
+
     // A single line of styled spans and a tall, narrow table cost more to
     // lay out than plain prose of the same length. Count the stacked form too.
     private struct Cost {
@@ -101,7 +103,7 @@ final class MarkdownReading: ObservableObject {
             }
         }
 
-        var fits: Bool { bytes <= 5_120 && lines <= Self.lineLimit && runs <= 96 && cells <= 32 }
+        var fits: Bool { bytes <= 5_120 && lines <= Self.lineLimit && runs <= MarkdownReading.runLimit && cells <= 32 }
     }
 
     private static let inlineByteLimit = 2_048
@@ -144,7 +146,7 @@ final class MarkdownReading: ObservableObject {
 
     // A few bytes per paragraph can still produce hundreds of blocks.
     // Keep a short reply within one page's line budget during layout.
-    private static func fitsInline(_ text: String) -> Bool {
+    static func fitsInline(_ text: String) -> Bool {
         guard text.utf8.count <= inlineByteLimit else { return false }
         var lines = 1
         for byte in text.utf8 where byte == 10 || byte == 13 {
@@ -266,147 +268,17 @@ final class MarkdownReading: ObservableObject {
     }
 }
 
-/// A row keeps its own last result. The shared worker serializes short SDK
-/// reads and holds no messages between calls.
-actor MarkdownPreview {
-    static let shared = MarkdownPreview()
-
-    struct Input: Equatable, Sendable {
-        let source: MarkdownSource
-        let truncated: Bool
-
-        init(_ text: String) {
-            let prefix = MarkdownReading.prefix(text, limit: 1_024)
-            source = MarkdownSource(text: prefix)
-            truncated = prefix.utf8.count < text.utf8.count
-        }
-
-        /// An ordinary line needs no parser, task, or second layout. Start with
-        /// a letter to exclude lists and keep all markup and controls on the SDK.
-        var plainText: String? {
-            let scalars = source.text.unicodeScalars
-            guard !truncated, source.text.utf8.count <= 512, let first = scalars.first,
-                  first.isASCII, first.properties.isAlphabetic, scalars.last != " ",
-                  scalars.allSatisfy({
-                      switch $0 {
-                      case "A"..."Z", "a"..."z", "0"..."9", " ", "!", "'", "(", ")", ",", "-", ".", "/", ":", "?": true
-                      default: false
-                      }
-                  }) else { return nil }
-            return source.text
-        }
-
-        var fallback: String {
-            let visible = MarkdownReading.literalPreview(source.text, limit: 512)
-            return visible.replacingOccurrences(of: "\n", with: " ")
-                + (truncated || source.text.utf8.count > 512 ? "…" : "")
-        }
-    }
-
-    struct Row: Sendable {
-        let input: Input
-        let value: AttributedString
-
-        func cached(for input: Input) -> AttributedString? {
-            guard self.input == input else { return nil }
-            // Resolve ink at display time so a palette change also reaches cached rows.
-            var displayed = value
-            for run in value.runs where run.inlinePresentationIntent?.contains(.code) == true {
-                displayed[run.range].foregroundColor = VaporTheme.codeInk
-            }
-            return displayed
-        }
-    }
-
-    // spec[impl markdown.rich.shared] spec[impl markdown.remote.no-fetch]
-    func render(_ input: Input) -> Row? {
-        guard !Task.isCancelled else { return nil }
-        var value = AttributedString()
-        var bytes = 0
-        var parts = 0
-        var clipped = false
-        func append(_ text: String, _ style: InlinePresentationIntent = []) {
-            guard !text.isEmpty, !clipped else { return }
-            bytes += text.utf8.count
-            parts += 1
-            guard bytes <= 1_536, parts <= 32 else { clipped = true; return }
-            var part = AttributedString(text.replacingOccurrences(of: "\n", with: " "))
-            if !style.isEmpty { part.inlinePresentationIntent = style }
-            value.append(part)
-        }
-        for block in markdownDocument(source: input.source.text) {
-            if clipped { break }
-            if block.kind == .rule { continue }
-            if parts > 0 { append(block.marker.isEmpty ? " · " : " ") }
-            if !block.marker.isEmpty { append(block.marker + " ") }
-            let bold = block.kind == .heading || block.kind == .tableHeader
-            let groups = block.cells.isEmpty ? [block.runs] : block.cells.map(\.runs)
-            for (index, runs) in groups.enumerated() {
-                if index > 0 { append(" · ") }
-                for run in runs {
-                    var style: InlinePresentationIntent = []
-                    if run.strong || bold { style.insert(.stronglyEmphasized) }
-                    if run.emphasis { style.insert(.emphasized) }
-                    if run.strike { style.insert(.strikethrough) }
-                    if run.code { style.insert(.code) }
-                    append(run.text, style)
-                }
-            }
-        }
-        if value.characters.isEmpty { value = AttributedString(input.fallback) }
-        else if clipped || input.truncated { value.append(AttributedString("…")) }
-        return Row(input: input, value: value)
-    }
-}
-
-/// A noninteractive excerpt of saved prose. The enclosing row supplies
-/// its font and line limit. Keep the authored text for editing and copying.
-public struct VaporMarkdownPreview: View {
-    private let input: MarkdownPreview.Input
-    private let prefix: String
-
-    public init(_ source: String) { self.init(source, prefix: "") }
-
-    package init(_ source: String, prefix: String) {
-        input = MarkdownPreview.Input(source)
-        self.prefix = prefix
-    }
-
-    public var body: some View {
-        if let text = input.plainText {
-            Text(verbatim: prefix.isEmpty ? text : prefix + text)
-        } else {
-            Formatted(input: input, prefix: prefix)
-        }
-    }
-
-    private struct Formatted: View {
-        let input: MarkdownPreview.Input
-        let prefix: String
-        @State private var row: MarkdownPreview.Row?
-
-        var body: some View {
-            let cached = row?.cached(for: input)
-            let value = cached ?? AttributedString(input.fallback)
-            Text(prefix.isEmpty ? value : AttributedString(prefix) + value)
-                .task(id: input) {
-                    guard cached == nil, let ready = await MarkdownPreview.shared.render(input),
-                          !Task.isCancelled else { return }
-                    row = ready
-                }
-        }
-    }
-}
-
-/// Use only for complete prose. Editors, selected source ranges, and partial
-/// previews keep their original punctuation and offsets.
+/// Documents keep their block structure and selection. A bounded row
+/// uses VaporMarkdownPreview. Editors keep the original UTF-8 source.
 public struct VaporMarkdown: View {
     private let source: MarkdownSource
     private let size: CGFloat
     private let isTitle: Bool
+    private let ink: Color
     @StateObject private var reading = MarkdownReading()
 
-    public init(_ source: String, size: CGFloat? = nil, isTitle: Bool = false) {
+    public init(_ source: String, size: CGFloat? = nil, isTitle: Bool = false, ink: Color = VaporTheme.ink) {
+        self.ink = ink
         self.isTitle = isTitle
         self.source = MarkdownSource(text: source)
         #if os(iOS)
@@ -424,7 +296,7 @@ public struct VaporMarkdown: View {
             if let entries {
                 let visible = entries.prefix { $0.page <= reading.page }
                 ForEach(visible) { entry in
-                    MarkdownEntry(entry: entry, size: size, isTitle: isTitle)
+                    MarkdownEntry(entry: entry, size: size, isTitle: isTitle, ink: ink)
                 }
                 if visible.count < entries.count {
                     Button("Show more") { reading.showMore(projection) }
@@ -433,7 +305,7 @@ public struct VaporMarkdown: View {
                 }
             } else {
                 Text(verbatim: reading.preview)
-                    .font(isTitle ? VaporFont.bold(size) : VaporFont.prose(size))
+                    .font(isTitle ? VaporFont.bold(size) : VaporFont.reading(size))
                     .lineLimit(reading.renderedHeight == nil ? 12 : nil)
                     .frame(maxHeight: reading.renderedHeight, alignment: .topLeading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -450,7 +322,7 @@ public struct VaporMarkdown: View {
             if ready { reading.rememberHeight(height, for: projection) }
         }
         .frame(maxWidth: .infinity, minHeight: ready ? nil : reading.renderedHeight, alignment: .topLeading)
-        .foregroundStyle(VaporTheme.ink)
+        .foregroundStyle(ink)
         .lineLimit(nil)
         .textSelection(.enabled)
     }
@@ -460,10 +332,11 @@ private struct MarkdownEntry: View {
     let entry: MarkdownReading.Entry
     let size: CGFloat
     let isTitle: Bool
+    let ink: Color
     @Environment(\.openURL) private var openURL
     @State private var selected: MarkdownWebLink?
     private var block: MarkdownBlock { entry.block }
-    private var codeFont: Font { VaporFont.code(size - 1, inheriting: VaporFont.hostRegular(size - 1)) }
+    private var codeFont: Font { VaporFont.code(size - 1) }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -495,7 +368,8 @@ private struct MarkdownEntry: View {
     }
 
     private func text(_ runs: [MarkdownRun], heading: CGFloat? = nil) -> some View {
-        MarkdownParagraph(runs, entry: entry, size: heading ?? size, title: isTitle || heading != nil, open: openURL)
+        let spans = MarkdownParagraph.project(runs, block: block, captions: entry.captions)
+        return MarkdownParagraph(spans: spans, size: heading ?? size, title: isTitle || heading != nil, open: openURL, ink: ink)
     }
 
     @ViewBuilder private var contents: some View {

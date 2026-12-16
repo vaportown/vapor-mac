@@ -451,9 +451,9 @@ enum SnapshotRenderer {
     static func renderMainWindowInChrome(
         store: PoolStore,
         model: MainWindowModel,
+        size: CGSize = MainWindowMetrics.defaultSize,
         to pngURL: URL
     ) throws -> (frameView: NSView, hosting: NSView) {
-        let size = MainWindowMetrics.defaultSize
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],

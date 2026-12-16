@@ -15,6 +15,9 @@ struct MarkdownLinkText: NSViewRepresentable {
     let size: CGFloat
     let title: Bool
     let open: OpenURLAction
+    let compact: Bool
+    let selectable: Bool
+    let ink: Color?
     @Environment(\.openURL) private var reveal
     @Environment(VaporOverlayCoordinator.self) private var menus: VaporOverlayCoordinator?
 
@@ -22,7 +25,6 @@ struct MarkdownLinkText: NSViewRepresentable {
         let view = MarkdownLinkView(usingTextLayoutManager: false)
         view.drawsBackground = false
         view.isEditable = false
-        view.isSelectable = true
         view.isVerticallyResizable = false
         view.isHorizontallyResizable = false
         view.textContainerInset = CGSize(width: Self.gutter, height: 0)
@@ -36,11 +38,16 @@ struct MarkdownLinkText: NSViewRepresentable {
     }
 
     func updateNSView(_ view: MarkdownLinkView, context: Context) {
+        if view.isSelectable != selectable { view.isSelectable = selectable }
         view.menus = menus
         view.openLink = open
         view.revealLink = reveal
         view.previews = context.environment.markdownLinkPreviews
-        view.install(spans, style: MarkdownTextStyle(size: size, title: title), enabled: context.environment.isEnabled)
+        var style = MarkdownTextStyle(size: size, title: title)
+        style.compact = compact
+        style.lines = compact ? context.environment.lineLimit ?? 0 : 0
+        if let ink { style.ink = NSColor(ink) }
+        view.install(spans, style: style, enabled: context.environment.isEnabled)
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: MarkdownLinkView, context: Context) -> CGSize? {
@@ -55,6 +62,8 @@ struct MarkdownLinkText: NSViewRepresentable {
 struct MarkdownTextStyle: Equatable {
     let size: CGFloat
     let title: Bool
+    var compact = false
+    var lines = 0
     var reading = VaporAppearanceModel.shared.readingFace.registeredPostScriptName
     var ui = VaporAppearanceModel.shared.typography.ui.registeredPostScriptName
     var code = VaporAppearanceModel.shared.typography.code.registeredPostScriptName
@@ -71,8 +80,8 @@ struct MarkdownTextStyle: Equatable {
         let run = span.run
         let link = span.link != nil
         let bold = !link && (run.strong || (title && !run.code))
-        let name = link ? ui : run.code ? code : title ? ui : reading
-        let points = link || run.code ? size - 1 : size
+        let name = link ? ui : run.code ? code : title || span.label ? ui : reading
+        let points = link || run.code ? max(10, size - 1) : size
         let face = name.flatMap { NSFont(name: $0, size: points) } ?? mono(points, bold: bold)
         var attributes: [NSAttributedString.Key: Any] = [
             .font: face, .foregroundColor: run.code ? codeInk : ink,
@@ -82,46 +91,6 @@ struct MarkdownTextStyle: Equatable {
         if run.emphasis && !link { attributes[.obliqueness] = 0.18 }
         if run.strike { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
         return attributes
-    }
-}
-
-struct MarkdownChip {
-    let link: MarkdownWebLink
-    let request: MarkdownLinkRequest?
-    let range: NSRange
-    let width: CGFloat
-
-    /// One small reserved space for the leading mark. The rest remains
-    /// text, so line breaks and selections inside an address work normally.
-    init(link: MarkdownWebLink, label: String, attributes: [NSAttributedString.Key: Any],
-         size: CGFloat, in text: NSMutableAttributedString) {
-        self.link = link
-        request = MarkdownLinkRequest(link)
-        let start = text.length
-        var prefix = attributes
-        prefix[.kern] = size
-        text.append(NSAttributedString(string: "\u{00A0}", attributes: prefix))
-        text.append(NSAttributedString(string: label + "\u{202F}", attributes: attributes))
-        range = NSRange(location: start, length: text.length - start)
-        width = ceil(text.attributedSubstring(from: range).size().width)
-    }
-
-    // Use the actual glyphs, not the nearest insertion point. In particular,
-    // whitespace to the right of a short line must not open the last link.
-    @MainActor func rects(in layout: NSLayoutManager, container: NSTextContainer) -> [CGRect] {
-        let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
-        var rects = [CGRect]()
-        layout.enumerateLineFragments(forGlyphRange: glyphs) { _, used, _, line, _ in
-            let part = NSIntersectionRange(line, glyphs)
-            let rect = layout.boundingRect(forGlyphRange: part, in: container).intersection(used)
-            if !rect.isEmpty {
-                let extra = MarkdownLinkText.gutter
-                let left = part.location == glyphs.location ? 0 : extra
-                let right = NSMaxRange(part) == NSMaxRange(glyphs) ? 0 : extra
-                rects.append(CGRect(x: rect.minX - left, y: rect.minY, width: rect.width + left + right, height: rect.height))
-            }
-        }
-        return rects
     }
 }
 #endif

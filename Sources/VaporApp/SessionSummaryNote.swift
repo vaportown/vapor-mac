@@ -6,8 +6,8 @@ import VaporMacCore
 import VaporUI
 
 /// spec[impl session.grid.activity] spec[impl markdown.rich.shared]
-/// A compact row parses only the generated turn as prose. The host shortens
-/// local replies to one line and reports landing state as text.
+/// A saved reply and a generated turn share the same renderer. A landing
+/// report is a status label.
 struct SessionSummaryNote: View {
     let note: SessionDisplay.Supplement
     let lines: Int
@@ -15,7 +15,11 @@ struct SessionSummaryNote: View {
     var body: some View {
         Group {
             switch note {
-            case .turn(let text): VaporMarkdownPreview(text, prefix: SessionChapters.isExcerpt(text) ? "" : "✦ ")
+            case .turn(let text):
+                let turn = SessionDisplay.Prose.turn(text)
+                VaporMarkdownPreview(turn.source, size: 11, ink: VaporTheme.inkMuted, prefix: turn.prefix)
+            case .reply(let text):
+                VaporMarkdownPreview(text, size: 11, ink: VaporTheme.inkMuted, prefix: SessionDisplay.Supplement.replyPrefix)
             case .report(let text): Text(verbatim: text)
             }
         }

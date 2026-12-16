@@ -46,10 +46,10 @@ private struct ScopedFuelReviewView: View {
             } else if availability != .available {
                 if let availability {
                     if availability == .update {
-                        Text("To send a Fuel point to a session, update the Vapor host and CLI on this Mac.")
+                        Text("To send a Fuel point to a session, update the Vapor host and CLI on this Mac.").font(VaporFont.reading(13))
                             .accessibilityIdentifier("scoped-fuel-model-update")
                     } else {
-                        Text("Model disclosure is unavailable for this point.")
+                        Text("Model disclosure is unavailable for this point.").font(VaporFont.reading(13))
                     }
                     Button("Retry") { checkAvailability() }
                         .accessibilityIdentifier("scoped-fuel-model-unavailable")
@@ -86,8 +86,8 @@ private struct ScopedFuelReviewView: View {
                     .accessibilityIdentifier("scoped-fuel-model-recipient")
                 Button("Preview exact line and recipient") { prepare() }
                     .disabled(pending || requestForInput == nil).accessibilityIdentifier("scoped-fuel-model-prepare")
-                if expired { Text("This review expired. Request a new preview to continue.").accessibilityIdentifier("scoped-fuel-model-expired") }
-                if unavailable { Text("Model disclosure unavailable for this point and session.") }
+                if expired { Text("This review expired. Request a new preview to continue.").font(VaporFont.reading(13)).accessibilityIdentifier("scoped-fuel-model-expired") }
+                if unavailable { Text("Model disclosure unavailable for this point and session.").font(VaporFont.reading(13)) }
                 Button("Cancel") { close() }
             }
         }
@@ -159,7 +159,7 @@ private struct ScopedFuelReceiptView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(statusText)
+            Text(statusText).font(VaporFont.reading(13))
             Text("Receipt " + delivery.receipt.id).font(VaporFont.regular(11)).textSelection(.enabled)
             if let outcome = delivery.outcome {
                 if outcome != .expired {

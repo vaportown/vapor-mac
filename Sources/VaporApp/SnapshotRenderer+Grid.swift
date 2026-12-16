@@ -155,6 +155,11 @@ extension SnapshotRenderer {
                           "A short delay keeps a session in place when its status changes. Sessions waiting for a reply move to the top immediately.",
                           "Three quick updates produce one move.")
         ]
+        installChapterExamples(in: store, examples: examples)
+    }
+
+    static func installChapterExamples(in store: PoolStore, examples: [String: (title: String, chapter: String, latest: String)]) {
+        guard !store.allowConnections else { return }
         var all = store.state.tasks
         for i in all.indices where examples[all[i].id] != nil {
             let native = String(format: "11111111-1111-1111-1111-%012lld", Int64(i))

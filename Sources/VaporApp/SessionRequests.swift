@@ -101,9 +101,10 @@ struct SessionRequests: View {
                     }
                     ForEach(rows) { row in
                         Button { selected = row } label: {
-                            Text(row.title).lineLimit(2).multilineTextAlignment(.leading)
+                            VaporMarkdownPreview(row.title, size: 12, role: .title).lineLimit(2).multilineTextAlignment(.leading)
                         }
                         .buttonStyle(VaporActionButtonStyle(compact: true))
+                        .markdownRowActions()
                         .accessibilityLabel("Review request, " + row.title)
                         .accessibilityIdentifier("vapor.session.question." + row.id)
                     }

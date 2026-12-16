@@ -41,8 +41,8 @@ struct IOSPhoneContext: View {
                 if let preview {
                     Text(verbatim: preview).font(IOSType.body).privacySensitive()
                     Text("Your paired host can share this text with Anthropic, OpenAI, or Google when the session starts or switches providers. It may appear in history and trails. Removing it cannot recall sent copies.")
-                        .font(IOSType.meta)
-                    if !hasDestination { Text("Choose a Mac before adding this reading.").font(IOSType.meta) }
+                        .font(IOSType.caption)
+                    if !hasDestination { Text("Choose a Mac before adding this reading.").font(IOSType.caption) }
                     Button("Add to preview") {
                         guard hasDestination, stillCurrent() else { close(); return }
                         insert(preview)
@@ -54,7 +54,7 @@ struct IOSPhoneContext: View {
                 } else if request != nil {
                     Text("Reading phone context…").font(IOSType.meta)
                 } else {
-                    if let error { Text(error).font(IOSType.meta).foregroundStyle(VaporTheme.err) }
+                    if let error { Text(error).font(IOSType.caption).foregroundStyle(VaporTheme.err) }
                     if !isPreview {
                         choices
                     } else {
@@ -93,7 +93,7 @@ struct IOSPhoneContext: View {
     }
 
     @ViewBuilder private var choices: some View {
-        Text("Preview one reading. You can also type a place in your prompt.").font(IOSType.meta)
+        Text("Preview one reading. You can also type a place in your prompt.").font(IOSType.caption)
         Button("Approximate location") { locate(precise: false) }
         Button("Precise location") { locate(precise: true) }
         Button("Choose a contact name…") { if let id = begin() { editor = Editor(id: id, isContact: true) } }
@@ -105,7 +105,7 @@ struct IOSPhoneContext: View {
         Button("Available") { preview = "Available as of " + Date().ISO8601Format() }
         Button("Busy for 30 minutes") { preview = "Busy until " + Date(timeIntervalSinceNow: 1800).ISO8601Format() }
         Text("Checking busy time requires full calendar access. Vapor reads timed events on this device and previews only your availability.")
-            .font(IOSType.meta)
+            .font(IOSType.caption)
         Button("Check busy time") {
             guard let id = begin() else { return }
             calendarTask = Task {
@@ -116,7 +116,7 @@ struct IOSPhoneContext: View {
             }
         }
         Text("Calendar").font(IOSType.bodyBold)
-        Text("The event editor saves directly to your calendar. It adds nothing to the prompt.").font(IOSType.meta)
+        Text("The event editor saves directly to your calendar. It adds nothing to the prompt.").font(IOSType.caption)
         Button("Create calendar event…") { if let id = begin() { editor = Editor(id: id, isContact: false) } }
     }
 

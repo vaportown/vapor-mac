@@ -510,7 +510,7 @@ public struct VaporFieldDetail<Detail: View>: View {
                     .disabled(reading.saving)
                     .buttonStyle(.plain)
                     VaporHairline(subtle: true)
-                    if reading.changeFailed { Text("Couldn’t confirm the change. Check the tabs and try again.").padding(6) }
+                    if reading.changeFailed { Text("Couldn’t confirm the change. Check the tabs and try again.").font(VaporFont.reading(12)).padding(6) }
                 }
                 #endif
                 if let tabs = reading.tabs, reading.choosingApp || tabs.tabs.isEmpty {
@@ -525,7 +525,7 @@ public struct VaporFieldDetail<Detail: View>: View {
                     } else if tab.app == .custom, let target = tab.target {
                         PinnedNativeApp(target: target).id([tab.id, target])
                     } else {
-                        Text("This version of Vapor can’t open this tab.").font(VaporFont.regular(13)).padding()
+                        Text("This version of Vapor can’t open this tab.").font(VaporFont.reading(13)).padding()
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }
                 } else {
@@ -535,7 +535,7 @@ public struct VaporFieldDetail<Detail: View>: View {
             }
         } else {
             Text("Connect to the host with this registered project to read its Forum.")
-                .font(VaporFont.regular(13)).padding()
+                .font(VaporFont.reading(13)).padding()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
     }
@@ -602,7 +602,7 @@ private struct ProjectForumPanel: View {
                 reader(snapshot)
                 #endif
             } else if reading.failed {
-                Text("This host could not provide the Forum for this project.").padding()
+                Text("This host could not provide the Forum for this project.").font(VaporFont.reading(13)).padding()
             } else { ProgressView().padding() }
             Spacer(minLength: 0)
         }

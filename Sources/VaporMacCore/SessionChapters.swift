@@ -100,7 +100,8 @@ public struct SessionChapterRequest: Encodable, Hashable, Sendable {
 public struct SessionChapters: Decodable, Sendable {
     /// The host may repair a gap with a labelled excerpt of the reply.
     /// Its presence in the summary timeline does not imply generation.
-    package static func isExcerpt(_ text: String) -> Bool { text.hasPrefix("Excerpt · ") }
+    package static let excerptPrefix = "Excerpt · "
+    package static func isExcerpt(_ text: String) -> Bool { text.hasPrefix(excerptPrefix) }
 
     public enum Source: String, Decodable, Sendable {
         case summaries = "supplied_digests", activity = "indexed_activity"

@@ -71,15 +71,15 @@ private struct NotificationFormContent: View {
                 case .submitting: Text("Submitting answer…")
                 case .unavailable:
                     if !interrupted {
-                        Text("Request unavailable.")
-                        if access.surface == "mac", access.list == nil { Text("Check Requests in the Vapor menu.") }
+                        Text("Request unavailable.").font(VaporFont.reading(13))
+                        if access.surface == "mac", access.list == nil { Text("Check Requests in the Vapor menu.").font(VaporFont.reading(13)) }
                         retry
                     }
                 case .unconfirmed:
-                    Text("Answer unconfirmed. Check the host for its recorded answer.")
+                    Text("Answer unconfirmed. Check the host for its recorded answer.").font(VaporFont.reading(13))
                     retry
                 case .retryAvailable:
-                    Text("The host still has this question open.")
+                    Text("The host still has this question open.").font(VaporFont.reading(13))
                     Button("Retry the same answer") { answerTask = Task { await display.retry(id, access: access) } }
                         .accessibilityIdentifier("notification-form-retry")
                 case .current: EmptyView()
@@ -92,7 +92,7 @@ private struct NotificationFormContent: View {
         VStack(spacing: 0) {
             if interrupted {
                 HStack {
-                    Text("Couldn’t update request.").font(VaporFont.regular(12)).foregroundStyle(VaporTheme.warn)
+                    Text("Couldn’t update request.").font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     retry
                 }.padding(.horizontal, 12).padding(.top, 8)
@@ -159,7 +159,7 @@ private struct NotificationAnswerControls: View {
                     .buttonStyle(VaporActionButtonStyle(variant: .inverted))
                     .accessibilityIdentifier("notification-form-confirm")
                 }
-                VaporDisclosure("Request details", detail: access.host, expanded: $details) {
+                VaporDisclosure("Request details", detail: access.host, role: .identifier, expanded: $details) {
                     Text(verbatim: record.id + "\n" + record.updated)
                         .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.secondaryInk)
                 }
@@ -185,7 +185,7 @@ private struct NotificationAnswerControls: View {
                             .disabled(!current || !canSubmit(action.id)).accessibilityIdentifier("notification-form-" + action.id)
                     }
                 }
-                if actions.isEmpty { Text("This request has no answer available here.") }
+                if actions.isEmpty { Text("This request has no answer available here.").font(VaporFont.reading(13)) }
             }
         }
     }

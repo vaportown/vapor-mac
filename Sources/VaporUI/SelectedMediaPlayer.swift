@@ -109,7 +109,7 @@ struct MediaPreviewView: View {
                         if playback.player === player { playback.failed() }
                     }
             } else if let message = playback.message {
-                Text(message)
+                Text(message).font(VaporFont.reading(13))
             } else {
                 ProgressView()
             }

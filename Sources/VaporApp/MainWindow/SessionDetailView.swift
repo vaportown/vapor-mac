@@ -228,7 +228,7 @@ struct SessionDetailView: View {
                     .accessibilityIdentifier("vapor.main.detail.answer")
                 } else {
                     Text(terminalDirection)
-                        .font(VaporFont.regular(11.5))
+                        .font(VaporFont.reading(11.5))
                         .foregroundStyle(VaporTheme.inkMuted)
                 }
             }
@@ -260,7 +260,7 @@ struct SessionDetailView: View {
                 .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(VaporTheme.fieldBg))
             if let reason = approval.clientReason, !reason.isEmpty {
                 Text("\(approval.provider.displayName) says: \(reason)")
-                    .font(VaporFont.regular(11.5))
+                    .font(VaporFont.reading(11.5))
                     .foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -268,7 +268,7 @@ struct SessionDetailView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     VaporMark(size: 12).foregroundStyle(VaporTheme.inkMuted)
                     Text("Left for you: \(rationale)")
-                        .font(VaporFont.regular(11.5))
+                        .font(VaporFont.reading(11.5))
                         .foregroundStyle(VaporTheme.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -315,9 +315,15 @@ struct SessionDetailView: View {
             if let report = TaskPresentation.statusText(task), report != stateWord, report != store.display(task).title,
                store.sessionsCurrent || !store.allowConnections || mark != .working,
                mark != .ready || report != TaskPresentation.idleStatus {
-                Text(report)
-                    .font(VaporFont.reading(12))
-                    .foregroundStyle(mark == .failed ? VaporTheme.err.opacity(0.9) : VaporTheme.inkMuted)
+                let ink = mark == .failed ? VaporTheme.err.opacity(0.9) : VaporTheme.inkMuted
+                Group {
+                    if let body = SessionDisplay.authoredHeadline(task, status: report) {
+                        VaporMarkdown(body.source, size: 12, ink: ink)
+                    } else {
+                        Text(verbatim: report).font(VaporFont.regular(12))
+                    }
+                }
+                    .foregroundStyle(ink)
                     .lineSpacing(2)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
@@ -452,19 +458,17 @@ struct SessionHeaderView: View {
     @Bindable var model: MainWindowModel
     let overlayCoordinator: VaporOverlayCoordinator
 
-    private var title: String { store.display(task).title }
-
     var body: some View {
+        let display = store.display(task)
         HStack(spacing: 8) {
             VaporSessionSlot(.sessionDetailHeaderVisual, task: task)
 
             // spec[impl session.title.automatic]
-            Text(title)
-                .font(VaporFont.regular(13))
+            VaporMarkdownPreview(display.titleSource, size: 13, role: .title)
                 .foregroundStyle(VaporTheme.ink)
                 .lineLimit(2)
                 .truncationMode(.tail)
-                .help(title)
+                .help(display.title)
                 .accessibilityAddTraits(.isHeader)
                 .privacySensitive()
                 .accessibilityIdentifier("vapor.main.detail.title")

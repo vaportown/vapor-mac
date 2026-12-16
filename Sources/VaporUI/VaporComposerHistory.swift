@@ -238,17 +238,23 @@ public struct VaporComposerHistory: View {
                                 if row.kind != .prompt { Text(row.kind.label) }
                                 Spacer()
                                 Text(Date(timeIntervalSince1970: Double(row.startedAtSecs)), format: .dateTime.month(.abbreviated).day().year())
+                                VaporGlyphIcon(glyph: expanded == row.id ? .chevronDown : .chevronRight, size: 12)
+                                    .accessibilityHidden(true)
                             }.font(VaporFont.regular(10.5)).foregroundStyle(VaporTheme.inkMuted)
-                            Text(row.excerpt).font(VaporFont.regular(13)).foregroundStyle(VaporTheme.ink)
-                                .multilineTextAlignment(.leading).lineLimit(expanded == row.id ? nil : 4)
+                            if expanded != row.id {
+                                VaporMarkdownPreview(row.excerpt, size: 13)
+                                    .multilineTextAlignment(.leading).lineLimit(4)
+                            }
                         }
                         .frame(maxWidth: .infinity, minHeight: controlHeight, alignment: .leading)
                         .contentShape(Rectangle())
                     }.buttonStyle(.plain)
+                     .markdownRowActions()
                      #if os(iOS)
                      .accessibilityValue(expanded == row.id ? "Expanded" : "Collapsed")
                      #endif
                      .accessibilityHint(expanded == row.id ? "Collapse excerpt" : "Read the available excerpt")
+                    if expanded == row.id { VaporMarkdown(row.excerpt, size: 13) }
                     VaporHairline(subtle: true)
                 }
             }
@@ -362,7 +368,7 @@ public struct VaporComposerHistory: View {
     }
 
     private func hint(_ text: String) -> some View {
-        Text(text).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
+        Text(text).font(VaporFont.reading(12)).foregroundStyle(VaporTheme.inkMuted)
     }
 
     private func updateRange() {

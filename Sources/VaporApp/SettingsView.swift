@@ -100,7 +100,7 @@ struct SettingsView: View {
 
                         if isTranslocated {
                             Text("Move Vapor.app to /Applications to enable Launch at Login.")
-                                .font(VaporFont.regular(11.5))
+                                .font(VaporFont.reading(11.5))
                                 .foregroundStyle(VaporTheme.inkMuted)
                         }
 
@@ -118,7 +118,7 @@ struct SettingsView: View {
                         if notificationsToggle, let hint = notificationHint {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(hint)
-                                    .font(VaporFont.regular(11.5))
+                                    .font(VaporFont.reading(11.5))
                                     .foregroundStyle(VaporTheme.inkMuted)
                                     .fixedSize(horizontal: false, vertical: true)
                                 Button("Open Notifications settings") {
@@ -229,7 +229,7 @@ struct SettingsView: View {
                     if let statusNote {
                         HStack(spacing: 8) {
                             Text(statusNote)
-                                .font(VaporFont.regular(11.5))
+                                .font(VaporFont.reading(11.5))
                                 .foregroundStyle(VaporTheme.inkMuted)
                                 .fixedSize(horizontal: false, vertical: true)
                             if statusNote.localizedCaseInsensitiveContains("System Settings") {
@@ -261,7 +261,7 @@ struct SettingsView: View {
                 .foregroundStyle(VaporTheme.inkSubtle)
 
             Text("Set the address Vapor uses for a direct connection to a daemon.")
-                .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
+                .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.inkMuted)
             TextField("http://127.0.0.1:7845", text: $urlDraft)
                 .textFieldStyle(.plain)
                 .font(VaporFont.regular(13))
@@ -341,7 +341,7 @@ struct SettingsView: View {
                     }
                     if let error = store.cloudHostLinkError {
                         Text(error)
-                            .font(VaporFont.regular(12))
+                            .font(VaporFont.reading(12))
                             .foregroundStyle(VaporTheme.err)
                             .fixedSize(horizontal: false, vertical: true)
                         Button("Retry Connecting This Mac") {
@@ -447,7 +447,7 @@ struct TelemetrySettingRow: View {
             .accessibilityIdentifier("vapor.settings.telemetry")
 
             Text(status?.override != nil ? TelemetryNoticeCopy.overridden : TelemetryNoticeCopy.detail)
-                .font(VaporFont.regular(11.5))
+                .font(VaporFont.reading(11.5))
                 .foregroundStyle(VaporTheme.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }

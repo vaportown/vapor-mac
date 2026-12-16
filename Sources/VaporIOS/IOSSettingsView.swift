@@ -55,7 +55,7 @@ struct IOSSettingsView: View {
                             IOSRowDivider()
                             if store.state.subscriptionRequired {
                                 Text(store.accessCheck.recoveryMessage)
-                                    .font(IOSType.meta)
+                                    .font(IOSType.caption)
                                     .foregroundStyle(VaporTheme.inkMuted)
                                     .padding(14)
                             }
@@ -81,7 +81,7 @@ struct IOSSettingsView: View {
                             .frame(minHeight: IOSMetric.touch)
                         IOSRowDivider()
                         Text("Feel a tap when you change a selection or a session needs you. Feedback pauses while you record.")
-                            .font(IOSType.meta)
+                            .font(IOSType.caption)
                             .foregroundStyle(VaporTheme.inkMuted)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(14)
@@ -98,7 +98,7 @@ struct IOSSettingsView: View {
                         if let pushError = store.pushError {
                             IOSRowDivider()
                             Text(pushError)
-                                .font(IOSType.meta)
+                                .font(IOSType.caption)
                                 .foregroundStyle(VaporTheme.err)
                                 .padding(14)
                         }

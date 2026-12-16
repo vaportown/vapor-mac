@@ -194,14 +194,12 @@ public struct PendingDispatch: Equatable, Hashable, Identifiable, Sendable {
     }
 
     /// The row title: the first non-empty line of the prompt, like a session's.
-    public var title: String {
-        let firstLine = prompt
-            .split(whereSeparator: \.isNewline)
-            .lazy
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .first { !$0.isEmpty } ?? ""
-        return firstLine.isEmpty ? "Untitled session" : String(firstLine.prefix(80))
+    private var sessionTitle: (display: String, source: String) {
+        TaskPresentation.sessionTitle("", prompt: prompt, project: "")
     }
+
+    public var title: String { sessionTitle.display }
+    public var titleSource: String { sessionTitle.source }
 
     /// The muted second line.
     public var metaLine: String { metaLine(nowSecs: sentAtSecs) }

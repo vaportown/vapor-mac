@@ -15,16 +15,16 @@ extension SpacesView {
             action("People") { model.show(.people) }
             action("View") { model.show(.design) }
         }
-        if space.archived { caption("This space is archived. Members can read it.") }
+        if space.archived { explanation("This space is archived. Members can read it.") }
         if let design { caption("Your view · \(design.name)") }
         if space.items.count > 5 || !model.search.isEmpty {
             field("Search", $model.search, "Find an item")
         }
         if space.items.isEmpty {
-            caption("No items yet.")
+            explanation("No items yet.")
         } else {
             let groups = model.groups(space, design: design)
-            if groups.isEmpty { caption("No matching items.") }
+            if groups.isEmpty { explanation("No matching items.") }
             ForEach(groups, id: \.key) { group in
                 if let field = design?.layout.group {
                     heading(group.key.isEmpty ? "No \(field.rawValue)" : group.key)
@@ -42,11 +42,16 @@ extension SpacesView {
         return HStack(alignment: .top, spacing: 8) {
             Button { model.show(.item(item.id)) } label: {
                 VStack(alignment: .leading, spacing: 6) {
-                    heading(item.values.title)
+                    VaporMarkdownPreview(item.values.title, size: 15, role: .heading)
                     ForEach(design?.fields ?? [.author, .note, .tag], id: \.self) { field in
                         if !item.value(field).isEmpty {
-                            Text(verbatim: item.value(field)).lineLimit(2)
-                                .font(VaporFont.regular(13)).foregroundStyle(VaporTheme.inkMuted)
+                            Group {
+                                if field == .note || field == .url {
+                                    VaporMarkdownPreview(item.value(field), size: 13, ink: VaporTheme.inkMuted)
+                                } else {
+                                    Text(verbatim: item.value(field)).font(VaporFont.regular(13))
+                                }
+                            }.lineLimit(2).foregroundStyle(VaporTheme.inkMuted)
                         }
                     }
                 }
@@ -54,6 +59,7 @@ extension SpacesView {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .markdownRowActions()
             .multilineTextAlignment(.leading)
             .accessibilityIdentifier("vapor.spaces.item")
             Button { model.customize(favorite: item.id) } label: {
@@ -83,7 +89,7 @@ extension SpacesView {
             }
         }
         VaporHairline(subtle: true)
-        caption("Share this address with other members.")
+        explanation("Share this address with other members.")
         copyable(SpaceAddress(space: space.id, item: item.id).text, label: "Copy address")
     }
 
@@ -113,11 +119,12 @@ extension SpacesView {
 
     @ViewBuilder func values(_ fields: NativeAppValues) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            heading(fields.title)
+            VaporMarkdown(fields.title, size: 15, isTitle: true)
             ForEach(NativeAppDesign.Field.allCases, id: \.self) { field in
                 if field != .author, !fields[field].isEmpty {
                     caption(field.label)
-                    Text(verbatim: fields[field]).fixedSize(horizontal: false, vertical: true)
+                    if field == .note || field == .url { VaporMarkdown(fields[field]) }
+                    else { Text(verbatim: fields[field]).fixedSize(horizontal: false, vertical: true) }
                 }
             }
         }
@@ -125,7 +132,7 @@ extension SpacesView {
     }
 
     @ViewBuilder func copyFromApps(_ id: String?) -> some View {
-        caption("Choose one item. Review every field before posting a copy.")
+        explanation("Choose one item. Review every field before posting a copy.")
         if let app = apps.snapshot?.app(id) {
             ForEach(app.items) { item in
                 row(item.values.title, "") { model.copy(item.values) }
@@ -140,7 +147,7 @@ extension SpacesView {
     @ViewBuilder func designs(_ space: SpaceDetail) -> some View {
         let designs = apps.snapshot?.apps ?? []
         heading("Your view")
-        caption("Your view and favorites stay on this device. Open any item to read all its fields.")
+        explanation("Your view and favorites stay on this device. Open any item to read all its fields.")
         let selected = apps.snapshot?.app(model.choices.designID)
         row("Built-in list", selected == nil ? "Selected" : "") {
             model.customize()
@@ -164,7 +171,7 @@ extension SpacesView {
         if !space.archived && !designs.isEmpty {
             VaporHairline(subtle: true)
             heading("Offer a design")
-            caption("Members can choose to install it. Your personal items stay here.")
+            explanation("Members can choose to install it. Your personal items stay here.")
             ForEach(designs) { app in
                 row(app.view.name, "Version \(app.view.version)") {
                     Task { await model.previewDesign(app, apps: apps) }

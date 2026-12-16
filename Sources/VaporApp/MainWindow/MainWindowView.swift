@@ -35,7 +35,7 @@ struct MissionNavigationPrompt: ViewModifier {
 
     private var message: some View {
         Text(model.fieldDrafts.isEmpty ? "Leave this Mission and discard unsaved edits?" : "Discard unsaved edits, including passages and comments?")
-            .font(VaporFont.regular(12))
+            .font(VaporFont.reading(12))
             .foregroundStyle(VaporTheme.ink)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -96,7 +96,7 @@ struct MainWindowView: View {
         }
         let connection = store.connectionGeneration
         return AnyView(VStack(alignment: .leading, spacing: 8) {
-            Text(message).font(VaporFont.regular(13))
+            Text(message).font(VaporFont.reading(13))
             Button("Retry") {
                 store.retryWorkspace(resource, connection: connection, refresh: store.refreshTasksAndProjects)
             }
@@ -363,14 +363,12 @@ struct MainWindowView: View {
                 // Rex action must describe the session on screen throughout.
                 let displayed = store.isConnected && model.compactShowsDetail ? model.panelTask(store) : nil
                 if model.compactShowsDetail, let pending = model.panelPending(store) {
-                    Text(pending.title)
-                        .font(VaporFont.regular(12.5))
+                    VaporMarkdownPreview(pending.titleSource, size: 12.5, role: .title)
                         .foregroundStyle(VaporTheme.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 } else if let task = displayed {
-                    let title = Text(verbatim: store.display(task).title)
-                        .font(VaporFont.regular(12.5))
+                    let title = VaporMarkdownPreview(store.display(task).titleSource, size: 12.5, role: .title)
                         .foregroundStyle(VaporTheme.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -519,7 +517,7 @@ struct MainWindowView: View {
                 .id(key)
                 .id(store.missionVisit)
             } else {
-                Text("This Mission is unavailable on the selected host.").foregroundStyle(VaporTheme.inkMuted)
+                Text("This Mission is unavailable on the selected host.").font(VaporFont.reading(12)).foregroundStyle(VaporTheme.inkMuted)
             }
         case .settings:
             MainSettingsView(
@@ -592,7 +590,7 @@ struct MainWindowView: View {
                                 .padding(12).id(link)
                         }
                     } else {
-                        Text("This browser tab is unavailable for the selected session.").padding()
+                        Text("This browser tab is unavailable for the selected session.").font(VaporFont.reading(13)).padding()
                     }
                 }
                 .recordHeader {
@@ -608,7 +606,7 @@ struct MainWindowView: View {
                         .font(VaporFont.regular(12.5))
                         .foregroundStyle(VaporTheme.inkMuted)
                     Text("Clear the filter to see every session.")
-                        .font(VaporFont.regular(11.5))
+                        .font(VaporFont.reading(11.5))
                         .foregroundStyle(VaporTheme.inkSubtle)
                 }
                 .padding(MainWindowMetrics.detailPadding)
@@ -749,7 +747,7 @@ struct MainNoticeBar: View {
                     .foregroundStyle(tint)
                     .padding(.top, 1)
                 Text(notice.message)
-                    .font(VaporFont.regular(11.5))
+                    .font(VaporFont.reading(11.5))
                     .foregroundStyle(VaporTheme.ink.opacity(0.92))
                     .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)

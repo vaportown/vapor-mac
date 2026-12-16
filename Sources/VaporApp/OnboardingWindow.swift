@@ -165,7 +165,7 @@ struct OnboardingView: View {
                 .font(VaporFont.bold(20))
                 .foregroundStyle(VaporTheme.ink)
             Text(subtitle)
-                .font(VaporFont.regular(12))
+                .font(VaporFont.reading(12))
                 .foregroundStyle(VaporTheme.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -196,7 +196,7 @@ struct OnboardingView: View {
             .padding(.top, 8)
             Spacer()
             Text("Setup takes about a minute. Vapor never needs Accessibility, Input Monitoring, or Screen Recording.")
-                .font(VaporFont.regular(11))
+                .font(VaporFont.reading(11))
                 .foregroundStyle(VaporTheme.inkSubtle)
                 .padding(.bottom, 16)
         }
@@ -210,7 +210,7 @@ struct OnboardingView: View {
                 .padding(.top, 1)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(VaporFont.regular(13)).foregroundStyle(VaporTheme.ink)
-                Text(detail).font(VaporFont.regular(11.5)).foregroundStyle(VaporTheme.inkMuted)
+                Text(detail).font(VaporFont.reading(11.5)).foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -290,7 +290,7 @@ struct OnboardingView: View {
             HStack(spacing: 6) {
                 VaporGlyphIcon(glyph: .pass, size: 11).foregroundStyle(VaporTheme.ok)
                 Text("No Accessibility, Input Monitoring, or Screen Recording access needed.")
-                    .font(VaporFont.regular(11))
+                    .font(VaporFont.reading(11))
                     .foregroundStyle(VaporTheme.inkSubtle)
             }
             .padding(.bottom, 16)
@@ -393,7 +393,7 @@ struct OnboardingCard: View {
                     .foregroundStyle(done ? VaporTheme.inkMuted : VaporTheme.ink)
                 if !done {
                     Text(detail)
-                        .font(VaporFont.regular(11.5))
+                        .font(VaporFont.reading(11.5))
                         .foregroundStyle(VaporTheme.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
                 }

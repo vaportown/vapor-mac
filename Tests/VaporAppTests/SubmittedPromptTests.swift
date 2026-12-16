@@ -13,21 +13,22 @@ final class SubmittedPromptTests: XCTestCase {
         func read(_ text: String, fold: Bool = true) -> SubmittedPromptReading.Document {
             cache.document(for: MarkdownSource(text: text), fold: fold)
         }
-        XCTAssertNil(read(String(repeating: "a", count: 700)).excerpt)
-        XCTAssertTrue(read(String(repeating: "a", count: 701)).excerpt != nil)
-        XCTAssertNil(read(String(repeating: "a\n", count: 9) + "z").excerpt)
-        XCTAssertTrue(read(String(repeating: "a\n", count: 10) + "z").excerpt != nil)
+        XCTAssertFalse(read(String(repeating: "a", count: 700)).collapsible)
+        XCTAssertTrue(read(String(repeating: "a", count: 701)).collapsible)
+        XCTAssertFalse(read(String(repeating: "a\n", count: 9) + "z").collapsible)
+        XCTAssertTrue(read(String(repeating: "a\n", count: 10) + "z").collapsible)
         let long = "  **é**\n" + String(repeating: "a", count: 24_000)
         let document = read(long)
-        let excerpt = try XCTUnwrap(document.excerpt)
+        XCTAssertTrue(document.collapsible)
+        let excerpt = MarkdownPreview.Input(document.source.text).source.text
         XCTAssertTrue(excerpt.hasPrefix("  **é**\n"))
-        XCTAssertLessThanOrEqual(excerpt.utf8.count, 2_048)
+        XCTAssertLessThanOrEqual(excerpt.utf8.count, 1_024)
         for _ in 0..<100 { XCTAssertTrue(read(long) === document) }
         XCTAssertTrue(document.original.utf8.elementsEqual(long.utf8))
         let changed = long.decomposedStringWithCanonicalMapping
         XCTAssertFalse(read(changed) === document)
         XCTAssertTrue(read(changed).original.utf8.elementsEqual(changed.utf8))
-        XCTAssertNil(read(changed, fold: false).excerpt)
+        XCTAssertFalse(read(changed, fold: false).collapsible)
         let controls = read("**Input**\u{202e}\u{001b}")
         XCTAssertEqual(controls.original, "**Input**⟦U+202E⟧⟦U+001B⟧")
         XCTAssertTrue(controls.source.text.utf8.elementsEqual("**Input**\u{202e}\u{001b}".utf8))

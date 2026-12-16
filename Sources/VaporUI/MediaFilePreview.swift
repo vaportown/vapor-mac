@@ -39,7 +39,7 @@ public struct MediaFilePreview: ViewModifier {
                         .font(VaporFont.regular(14))
                         .accessibilityIdentifier("vapor.media.preview")
                     Text(playback.player == nil ? "Preview only" : "Preview only. Tap the player to show controls.")
-                        .font(VaporFont.regular(12.5))
+                        .font(VaporFont.reading(12.5))
                         .foregroundStyle(VaporTheme.inkMuted)
                         .padding(12)
                 }

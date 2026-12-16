@@ -172,7 +172,7 @@ enum MarketingRenderer {
 
     /// Two Claude subscriptions, one Codex, one Antigravity. The first Claude account has just
     /// run out; the second is carrying its sessions.
-    private static func pool(nowSecs: UInt64) -> [AccountRecord] {
+    static func pool(nowSecs: UInt64) -> [AccountRecord] {
         [
             AccountRecord(
                 id: "claude:personal",

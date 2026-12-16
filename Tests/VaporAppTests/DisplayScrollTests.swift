@@ -494,47 +494,53 @@ final class DisplayScrollTests: XCTestCase {
         // The compact grid and menu have different documents and row lifetimes.
         // Send wheel deltas to the menu's native viewport on the same display.
         window.orderOut(nil)
-        let panel = FloatingPanel(contentRect: MenuScrollFixture.rect)
-        defer { panel.close() }
-        let menu = MenuScrollFixture.host()
-        panel.contentView = menu
-        panel.setFrameOrigin(NSPoint(x: display.visibleFrame.midX - panel.frame.width / 2,
-                                    y: display.visibleFrame.midY - panel.frame.height / 2))
-        panel.orderFrontRegardless()
-        let deadline = ContinuousClock.now + .seconds(3)
-        while !panel.isPresented(on: display), ContinuousClock.now < deadline {
-            deliverAppEvents()
-            try await Task.sleep(for: .milliseconds(25))
+        for (key, linked) in [("menu", false), ("linkedMenu", true)] {
+            let panel = FloatingPanel(contentRect: MenuScrollFixture.rect)
+            defer { panel.close() }
+            let menu = MenuScrollFixture.host(linked: linked)
+            panel.contentView = menu
+            panel.setFrameOrigin(NSPoint(x: display.visibleFrame.midX - panel.frame.width / 2,
+                                        y: display.visibleFrame.midY - panel.frame.height / 2))
+            panel.orderFrontRegardless()
+            let deadline = ContinuousClock.now + .seconds(3)
+            let expectedLinks = linked ? 10 + TaskPresentation.recentLimit : 0
+            while (!panel.isPresented(on: display) || MenuScrollFixture.linkCount(in: menu) != expectedLinks),
+                  ContinuousClock.now < deadline {
+                deliverAppEvents()
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            menu.layoutSubtreeIfNeeded()
+            guard panel.isPresented(on: display) else { return XCTFail("Expected the menu on the selected display") }
+            let list = try XCTUnwrap(scrollViews(in: menu).first {
+                ($0.documentView?.frame.height ?? 0) > $0.bounds.height + 200
+            })
+            XCTAssertEqual(MenuScrollFixture.linkCount(in: menu), expectedLinks)
+            let pass = try MenuWheelPass(scroll: list, hz: cadence.hz)
+            let driver = menu.displayLink(target: pass, selector: #selector(MenuWheelPass.tick))
+            driver.preferredFrameRateRange = CAFrameRateRange(minimum: hz, maximum: hz, preferred: hz)
+            driver.add(to: .main, forMode: .common)
+            defer { driver.invalidate() }
+            let end = ContinuousClock.now + .seconds(10)
+            while pass.intervals.count < 2 * cadence.hz, ContinuousClock.now < end {
+                deliverAppEvents()
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            var result = cadence.stats(pass.intervals)
+            result["positions"] = pass.positions
+            result["scrollPointsTraversed"] = zip(pass.positions, pass.positions.dropFirst()).reduce(CGFloat.zero) {
+                $0 + abs($1.1 - $1.0)
+            }
+            result["measuredIntervalsMs"] = pass.intervals
+            result["visibleThroughout"] = pass.visible
+            result["links"] = expectedLinks
+            receipt[key] = result
+            try JSONSerialization.data(withJSONObject: receipt, options: [.prettyPrinted, .sortedKeys]).write(to: output, options: .atomic)
+            XCTAssertEqual(pass.intervals.count, 2 * cadence.hz)
+            XCTAssertTrue(pass.visible)
+            let peak = try XCTUnwrap(pass.positions.max())
+            XCTAssertGreaterThan(peak, list.contentView.bounds.height / 2)
+            XCTAssertLessThan(try XCTUnwrap(pass.positions.last), peak / 2)
         }
-        menu.layoutSubtreeIfNeeded()
-        guard panel.isPresented(on: display) else { return XCTFail("Expected the menu on the selected display") }
-        let list = try XCTUnwrap(scrollViews(in: menu).first {
-            ($0.documentView?.frame.height ?? 0) > $0.bounds.height + 200
-        })
-        let pass = try MenuWheelPass(scroll: list, hz: cadence.hz)
-        let driver = menu.displayLink(target: pass, selector: #selector(MenuWheelPass.tick))
-        driver.preferredFrameRateRange = CAFrameRateRange(minimum: hz, maximum: hz, preferred: hz)
-        driver.add(to: .main, forMode: .common)
-        defer { driver.invalidate() }
-        let end = ContinuousClock.now + .seconds(10)
-        while pass.intervals.count < 2 * cadence.hz, ContinuousClock.now < end {
-            deliverAppEvents()
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        var result = cadence.stats(pass.intervals)
-        result["positions"] = pass.positions
-        result["scrollPointsTraversed"] = zip(pass.positions, pass.positions.dropFirst()).reduce(CGFloat.zero) {
-            $0 + abs($1.1 - $1.0)
-        }
-        result["measuredIntervalsMs"] = pass.intervals
-        result["visibleThroughout"] = pass.visible
-        receipt["menu"] = result
-        try JSONSerialization.data(withJSONObject: receipt, options: [.prettyPrinted, .sortedKeys]).write(to: output, options: .atomic)
-        XCTAssertEqual(pass.intervals.count, 2 * cadence.hz)
-        XCTAssertTrue(pass.visible)
-        let peak = try XCTUnwrap(pass.positions.max())
-        XCTAssertGreaterThan(peak, list.contentView.bounds.height / 2)
-        XCTAssertLessThan(try XCTUnwrap(pass.positions.last), peak / 2)
     }
 }
 

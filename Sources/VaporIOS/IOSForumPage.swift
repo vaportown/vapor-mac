@@ -90,13 +90,13 @@ struct IOSForumPage: View {
             }
             if pending > 0, readState == .ready {
                 Text("Changes saved on this device. Waiting to sync.")
-                    .font(IOSType.micro).foregroundStyle(VaporTheme.inkMuted)
+                    .font(VaporFont.reading(11.5)).foregroundStyle(VaporTheme.inkMuted)
                     .padding(.horizontal, IOSMetric.gutter).padding(.top, 6)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if let failure, readState == .ready {
                 HStack(spacing: 10) {
-                    Text(failure).font(IOSType.meta).foregroundStyle(VaporTheme.warn)
+                    Text(failure).font(IOSType.caption).foregroundStyle(VaporTheme.warn)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button("Retry") { [scope] in Task { await refresh(scope) } }.buttonStyle(.ios(.secondary, compact: true))
                 }

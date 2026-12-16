@@ -176,29 +176,25 @@ public enum TaskPresentation {
 
     /// Prefer the automatic title, then the first prompt line, project, or folder.
     public static func title(_ task: TaskRecord) -> String {
-        sessionTitle(task.title, prompt: task.prompt, project: task.project, cwd: task.cwd)
+        sessionTitle(task.title, prompt: task.prompt, project: task.project, cwd: task.cwd).display
     }
 
-    static func sessionTitle(_ name: String, prompt: String, project: String, cwd: String = "") -> String {
+    /// Only the plain label has a character limit. Markdown needs the intact
+    /// first line so a link destination survives truncation during layout.
+    static func sessionTitle(_ name: String, prompt: String, project: String, cwd: String = "")
+        -> (display: String, source: String) {
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !title.isEmpty {
-            return title
-        }
-        let firstLine = prompt
-            .split(whereSeparator: \.isNewline)
-            .lazy
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .first { !$0.isEmpty } ?? ""
-        if !firstLine.isEmpty {
-            return String(firstLine.prefix(80))
+        if !title.isEmpty { return (title, title) }
+        for line in prompt.lazy.split(whereSeparator: \.isNewline) {
+            let first = String(line).trimmingCharacters(in: .whitespaces)
+            if !first.isEmpty { return (String(first.prefix(80)), first) }
         }
         let project = project.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !project.isEmpty {
-            return project
-        }
+        if !project.isEmpty { return (project, project) }
         // An empty path must not resolve to this app’s working directory.
         let folder = (cwd as NSString).lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
-        return folder.isEmpty ? "Untitled session" : folder
+        let fallback = folder.isEmpty ? "Untitled session" : folder
+        return (fallback, fallback)
     }
 
     /// The parts of the muted line under the title: where the session runs, on what, and

@@ -2753,6 +2753,20 @@
       "expect": ["session.prompts"],
       "expectBroken": []
     },
+    "prompt.excerpt": {
+      "path": "Sources/VaporUI/VaporComposerHistory.swift",
+      "before": "Read the available excerpt",
+      "after": "Open the session",
+      "expect": ["session.prompts"],
+      "expectBroken": []
+    },
+    "prompt.excerpt-control": {
+      "path": "Sources/VaporUI/VaporComposerHistory.swift",
+      "before": "visibleCount += 25",
+      "after": "visibleCount += 30",
+      "expect": [],
+      "expectBroken": []
+    },
     "prompt.size": {
       "path": "Sources/VaporApp/SnapshotRenderer+Grid.swift",
       "before": "(\"79-grid-narrow-composer.png\", CGSize(width: 264",

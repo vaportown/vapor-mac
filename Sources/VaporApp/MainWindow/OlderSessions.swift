@@ -190,19 +190,21 @@ struct OlderSessionSection: View {
     // spec[impl session.grid.layout]
     @ViewBuilder private func cards(_ rows: [SessionHistoryRow], page: SessionHistoryPage) -> some View {
         let marked = source.archivedIDs(store.marks.marks)
+        let excerpts = Set(page.previewIds.map(SessionIdentity.component))
         if let index = rows.firstIndex(where: { $0.identityKey == browser.displayed?.identityKey }) {
             let end = min(rows.count, (index / max(1, columns) + 1) * max(1, columns))
-            grid(rows.prefix(end), marked: marked)
-            preview(rows[index], abbreviated: page.previewIds.contains { SessionIdentity.same($0, rows[index].id) })
-            if end < rows.count { grid(rows.dropFirst(end), marked: marked) }
+            grid(rows.prefix(end), marked: marked, excerpts: excerpts)
+            preview(rows[index], abbreviated: excerpts.contains(rows[index].identityKey))
+            if end < rows.count { grid(rows.dropFirst(end), marked: marked, excerpts: excerpts) }
         } else {
-            grid(rows[...], marked: marked)
+            grid(rows[...], marked: marked, excerpts: excerpts)
         }
     }
 
-    private func grid(_ rows: ArraySlice<SessionHistoryRow>, marked: Set<String>) -> some View {
+    private func grid(_ rows: ArraySlice<SessionHistoryRow>, marked: Set<String>, excerpts: Set<String>) -> some View {
         FixedCellGrid(columns: columns, cell: size, gap: CGFloat(GridDensity.gap)) {
             ForEach(rows, id: \.identityKey) { row in
+                let abbreviated = excerpts.contains(row.identityKey)
                 let selected = row.identityKey == browser.displayed?.identityKey
                 let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
                 Button {
@@ -210,15 +212,16 @@ struct OlderSessionSection: View {
                     browser.displayed = selected ? nil : row
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(verbatim: row.displayTitle)
-                            .font(VaporFont.regular(12)).lineLimit(size.height < 80 ? 1 : 2)
+                        VaporMarkdownPreview(row.titleSource, size: 12, role: .title, abbreviated: abbreviated)
+                            .lineLimit(size.height < 80 ? 1 : 2)
                         HStack(spacing: 6) {
                             if marked.contains(row.identityKey) { Text("Archived").foregroundStyle(VaporTheme.accent) }
                             Text(verbatim: row.project)
                         }
                         .font(VaporFont.regular(10.5)).foregroundStyle(VaporTheme.inkMuted).lineLimit(1)
                         if size.height >= 90, let headline = row.headline, !headline.isEmpty {
-                            Text(verbatim: headline).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted).lineLimit(2)
+                            VaporMarkdownPreview(headline, size: 11, ink: VaporTheme.inkMuted, abbreviated: abbreviated)
+                                .foregroundStyle(VaporTheme.inkMuted).lineLimit(2)
                         }
                     }
                     .privacySensitive()
@@ -229,6 +232,7 @@ struct OlderSessionSection: View {
                     .contentShape(shape)
                 }
                 .buttonStyle(.plain)
+                .markdownRowActions()
                 .accessibilityValue(selected ? "Expanded" : "Collapsed")
                 .accessibilityHint(selected ? "Hide saved details." : "Read saved details.")
             }
@@ -238,7 +242,7 @@ struct OlderSessionSection: View {
     private func preview(_ row: SessionHistoryRow, abbreviated: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(verbatim: row.displayTitle).font(VaporFont.bold(13)).textSelection(.enabled)
+                VaporMarkdownPreview(row.titleSource, size: 13, role: .heading, abbreviated: abbreviated)
                 Spacer()
                 Button("Close preview") { browser.displayed = nil }
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
@@ -246,11 +250,11 @@ struct OlderSessionSection: View {
             if let state = row.state { note("Saved state · " + state.displayLabel) }
             if abbreviated { note("Large record · abbreviated preview") }
             if !row.prompt.isEmpty, !SessionIdentity.same(row.prompt, row.displayTitle) {
-                if abbreviated { Text(verbatim: row.prompt).textSelection(.enabled) }
+                if abbreviated { VaporMarkdownPreview(row.prompt, size: 13, abbreviated: true, selectable: true).textSelection(.enabled) }
                 else { VaporMarkdown(row.prompt) }
             }
             if let headline = row.headline, !headline.isEmpty {
-                if abbreviated { Text(verbatim: headline).textSelection(.enabled) }
+                if abbreviated { VaporMarkdownPreview(headline, abbreviated: true, selectable: true).textSelection(.enabled) }
                 else { VaporMarkdown(headline, size: 12) }
             }
         }
