@@ -281,7 +281,7 @@ The shared Mission views render a synthetic host ledger, an unconfirmed command,
 
 ## Session history journey
 
-Run the offscreen Mac journey at narrow and wide widths. It uses the shared Mac and iPhone history view with a synthetic host. The first read of older sessions fails. Check the retry control, the rows on both sides of the page boundary, and the restored position after leaving a result. No simulator, signed-in account, or running daemon is needed.
+Run the offscreen Mac journey at narrow and wide widths. It uses the shared Mac and iPhone history view with a synthetic host. The first read of older sessions fails. Check the retry control, the rows on both sides of the page boundary, and the restored position after leaving a result. The replay runs without a simulator, sign-in, or daemon.
 
 ```bash
 bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk continuous-session-history
