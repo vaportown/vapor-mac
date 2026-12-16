@@ -8,13 +8,10 @@ import UIKit
 #endif
 import QuartzCore
 import SwiftUI
+import VaporViewport
 
-/// Align the header, document, and footer. Apply the margin inside a
-/// scroller so its indicator and drag target stay against the window edge.
-public enum VaporPageMargin: CGFloat {
-    case compact = 12
-    case regular = 16
-}
+public typealias VaporPageMargin = VaporViewport.VaporPageMargin
+typealias VaporScrollThumb = VaporViewport.VaporScrollThumb
 
 public extension View {
     func vaporPageMargin(_ margin: VaporPageMargin = .regular) -> some View {
@@ -112,25 +109,6 @@ private struct VaporScrollDocument<Content: View>: View {
     }
 }
 
-/// Paint at the viewport edge, independently of AppKit's wider hit target.
-enum VaporScrollThumb {
-    static func frame(in bounds: CGRect, knob: CGRect) -> CGRect? {
-        guard bounds.width >= 4, knob.height > 4, !knob.isEmpty else { return nil }
-        let rail = CGRect(x: bounds.maxX - 4, y: knob.minY + 2, width: 4, height: knob.height - 4)
-        let clipped = rail.intersection(bounds)
-        return clipped.isEmpty ? nil : clipped
-    }
-
-    static func frame(in bounds: CGRect, document: CGFloat) -> CGRect? {
-        let height = bounds.height
-        guard bounds.width >= 4, height > 8, document.isFinite, document > height + 2 else { return nil }
-        let track = height - 8
-        let thumb = min(track, max(20, height / document * track))
-        let progress = min(1, max(0, bounds.minY / (document - height)))
-        return CGRect(x: bounds.maxX - 4, y: bounds.minY + 4 + progress * (track - thumb), width: 4, height: thumb)
-    }
-}
-
 /// A gesture extends one deadline. Only the first event schedules the wake-up.
 struct VaporScrollFade {
     private var deadline: TimeInterval?
@@ -153,70 +131,12 @@ struct VaporScrollFade {
 // MARK: - macOS Layer-Backed NSScrollView + Matte Overlay Scroller
 
 #if os(macOS)
-/// Flipped `NSClipView` with GPU-backed layer compositing (`layerContentsRedrawPolicy = .onSetNeedsDisplay`)
-/// so the compositor can reuse existing layers while scrolling on ProMotion displays.
-public final class VaporGPUClipView: NSClipView {
-    override public var isFlipped: Bool { true }
-    fileprivate var wheelTargetsViewport = false
-    fileprivate var hasNestedScroll = false
+public typealias VaporGPUClipView = VaporViewport.VaporGPUClipView
+public typealias VaporOverlayScroller = VaporViewport.VaporOverlayScroller
 
-    // spec[impl session.grid.scale]
-    // A document with no nested scroll areas has one wheel target. Leave the
-    // gesture, momentum, and elastic edges to the enclosing NSScrollView.
-    public override func hitTest(_ point: NSPoint) -> NSView? {
-        if wheelTargetsViewport, !hasNestedScroll, window?.currentEvent?.type == .scrollWheel,
-           frame.contains(point), !isHiddenOrHasHiddenAncestor {
-            return self
-        }
-        return super.hitTest(point)
-    }
-
-    override public init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        layerContentsRedrawPolicy = .onSetNeedsDisplay
-        drawsBackground = false
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-}
-
-/// The system retains the drag target and autohide behavior.
-public final class VaporOverlayScroller: NSScroller {
-    override public class var isCompatibleWithOverlayScrollers: Bool { true }
-
-    override public init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    // AppKit clips the paint and drag target to the native knob. Align
-    // both by moving the local origin, keeping the frame inside the pane.
-    override public func layout() {
-        super.layout()
-        let knob = rect(for: .knob)
-        guard !knob.isEmpty else { return }
-        let x = knob.maxX - bounds.width
-        if bounds.minX != x { bounds.origin.x = x }
-    }
-
-    override public func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {}
-
-    override public func drawKnob() {
-        guard let thumb = VaporScrollThumb.frame(in: bounds, knob: rect(for: .knob)) else { return }
-        let path = NSBezierPath(roundedRect: thumb, xRadius: 2, yRadius: 2)
-        let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        VaporTheme.inkNSColor.withAlphaComponent(contrast ? 0.8 : 0.42).setFill()
-        path.fill()
-    }
+/// Keep the app palette live when a person changes appearance.
+open class VaporOverlayScrollView: VaporViewport.VaporOverlayScrollView {
+    public override var indicatorInk: NSColor { VaporTheme.inkNSColor }
 }
 
 /// AppKit can give SwiftUI the previous document height for one frame as rows
@@ -240,38 +160,6 @@ private struct TopAlignedDocument: Layout {
         for child in subviews {
             child.place(at: bounds.origin, anchor: .topLeading, proposal: proposal)
         }
-    }
-}
-
-/// One viewport for hosted documents, editors, and selectable native text.
-/// AppKit can change the system scroller preference while a window is open.
-open class VaporOverlayScrollView: NSScrollView {
-    public override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        contentView = VaporGPUClipView(frame: .zero)
-        automaticallyAdjustsContentInsets = false
-        wantsLayer = true
-        layerContentsRedrawPolicy = .onSetNeedsDisplay
-        drawsBackground = false
-        borderType = .noBorder
-        hasVerticalScroller = true
-        hasHorizontalScroller = false
-        autohidesScrollers = true
-        scrollerStyle = .overlay
-        verticalScroller = VaporOverlayScroller()
-        verticalScrollElasticity = .automatic
-        horizontalScrollElasticity = .none
-        usesPredominantAxisScrolling = true
-    }
-
-    @available(*, unavailable)
-    public required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    public final override var scrollerStyle: NSScroller.Style {
-        get { .overlay }
-        set { super.scrollerStyle = .overlay }
     }
 }
 

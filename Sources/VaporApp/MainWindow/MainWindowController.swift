@@ -5,6 +5,7 @@ import AppKit
 import SwiftUI
 import VaporMacCore
 import VaporUI
+import VaporViewport
 
 /// Owns the main window: builds it on first use, turns the app into a regular one (Dock
 /// icon, app switcher, menu bar) while it is open, and handles its keyboard.
@@ -234,39 +235,16 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         return window
     }
 
-    /// A dark window whose content runs under a transparent title bar. An empty compact
-    /// toolbar gives the bar the height of the strips drawn under it and centres the
-    /// window buttons in it.
+    // spec[impl ui.surfaces.shared]
     static func configureChrome(_ window: NSWindow) {
-        window.title = "Vapor"
-        window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
-        window.backgroundColor = VaporTheme.panelNSColor
-        window.isReleasedWhenClosed = false
-        window.isMovableByWindowBackground = false
-        window.tabbingMode = .disallowed
-        window.collectionBehavior = [.fullScreenPrimary]
-        let toolbar = NSToolbar(identifier: "VaporMainToolbar")
-        toolbar.displayMode = .iconOnly
-        toolbar.allowsUserCustomization = false
-        window.toolbar = toolbar
-        window.toolbarStyle = .unifiedCompact
-        window.titlebarSeparatorStyle = .none
+        VaporWindowChrome.configure(window, title: "Vapor", background: VaporTheme.panelNSColor,
+                                    toolbarID: "VaporMainToolbar")
     }
 
-    /// Reads the title bar's real height and the room the window buttons take, so the
-    /// strips drawn under the bar line up with them on every macOS version.
     static func measureChrome(_ window: NSWindow, into model: MainWindowModel) {
-        let titlebar = window.frame.height - window.contentLayoutRect.height
-        if titlebar >= 24, titlebar <= 64 {
-            model.titlebarHeight = titlebar.rounded()
-        }
-        if let zoom = window.standardWindowButton(.zoomButton), let host = zoom.superview {
-            let frame = host.convert(zoom.frame, to: nil)
-            if frame.maxX > 20, frame.maxX < 140 {
-                model.windowButtonsInset = (frame.maxX + 12).rounded()
-            }
-        }
+        let metrics = VaporWindowChrome.metrics(in: window)
+        model.titlebarHeight = metrics.height
+        model.windowButtonsInset = metrics.buttonsInset
     }
 
     // MARK: - Window delegate
