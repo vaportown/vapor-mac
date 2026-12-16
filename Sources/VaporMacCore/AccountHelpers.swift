@@ -330,13 +330,29 @@ public enum LocalDaemonDiscovery {
         let isPrerelease: Bool
 
         init?(_ value: String?) {
-            guard let value, value.utf8.count <= 128,
-                  let match = value.wholeMatch(of: #/(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*))?(?:\+[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)?/#),
-                  let major = Int(match.1), let minor = Int(match.2), let patch = Int(match.3),
-                  // Cloud Relay compares version components as JavaScript safe integers.
-                  max(major, minor, patch) <= 9_007_199_254_740_991 else { return nil }
+            guard let value, !value.isEmpty, value.utf8.count <= 128 else { return nil }
+            // Keep empty fields so leading or trailing separators fail validation.
+            let build = value.split(separator: "+", maxSplits: 1, omittingEmptySubsequences: false)
+            let release = build[0].split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
+            let parts = release[0].split(separator: ".", omittingEmptySubsequences: false)
+            guard parts.count == 3, let major = Self.component(parts[0]), let minor = Self.component(parts[1]),
+                  let patch = Self.component(parts[2]), build.dropFirst().allSatisfy(Self.validIdentifiers),
+                  release.dropFirst().allSatisfy(Self.validIdentifiers) else { return nil }
             number = (major, minor, patch)
-            isPrerelease = match.4 != nil
+            isPrerelease = release.count == 2
+        }
+
+        private static func component(_ text: Substring) -> Int? {
+            // Cloud Relay compares version components as JavaScript safe integers.
+            guard !text.isEmpty, text.first != "0" || text == "0", text.allSatisfy({ $0.isASCII && $0.isNumber }),
+                  let number = Int(text), number <= 9_007_199_254_740_991 else { return nil }
+            return number
+        }
+
+        private static func validIdentifiers(_ text: Substring) -> Bool {
+            text.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { part in
+                !part.isEmpty && part.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+            }
         }
 
         func meets(_ minimum: (Int, Int, Int)) -> Bool {
@@ -349,14 +365,18 @@ public enum LocalDaemonDiscovery {
     private static let installerVersion = HostVersion(String(pinnedRelease.dropFirst()))
 
     public static func needsAccountDiscoveryUpdate(_ version: String?) -> Bool {
-        guard let current = HostVersion(version), let installerVersion else { return false }
+        needsUpdate(HostVersion(version))
+    }
+
+    private static func needsUpdate(_ current: HostVersion?) -> Bool {
+        guard let current, let installerVersion else { return false }
         return !current.meets(installerVersion.number)
     }
 
     public static func updateMessage(for version: String?) -> String? {
         guard let version else { return nil }
         let current = HostVersion(version)
-        if needsAccountDiscoveryUpdate(version) {
+        if needsUpdate(current) {
             return "Update vapord from \(version) to \(pinnedRelease). Finish active sessions and jobs, then stop your local host before updating."
         }
         if current?.supportsPairedFuel == true { return nil }
