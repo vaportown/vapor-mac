@@ -2621,10 +2621,17 @@
       "expectBroken": ["panel.controls"]
     },
     "panel.order": {
-      "path": "Sources/VaporApp/PoolView.swift",
-      "before": "sections: [.needsYou, .working, .ready]",
-      "after": "sections: [.ready, .working, .needsYou]",
+      "path": "Sources/VaporApp/TasksView.swift",
+      "before": "SessionListSection.visible([.needsYou, .working, .ready, .done]",
+      "after": "SessionListSection.visible([.ready, .working, .needsYou, .done]",
       "expect": ["panel.controls"],
+      "expectBroken": []
+    },
+    "panel.order-neighbor": {
+      "path": "Sources/VaporApp/TasksView.swift",
+      "before": "let folds = row.section == .done && items.count > TaskPresentation.recentLimit",
+      "after": "let folds = row.section == .done && items.count > 10",
+      "expect": [],
       "expectBroken": []
     },
     "panel.offline-retry": {

@@ -216,11 +216,33 @@ enum HarnessMenu {
 
 /// Provider logins in Settings and the menu bar.
 struct ProviderLoginsSection: View {
-    @Bindable var store: PoolStore
+    let store: PoolStore
     let overlayCoordinator: VaporOverlayCoordinator
     /// Settings includes reset dates and local estimates. The menu shows dates on hover.
     var detailed = false
     var openBrowserSettings: (() -> Void)?
+
+    var setupOffersFirstHarness: Bool {
+        guard !detailed, !store.isInlineAddExpanded, store.showsSetup,
+              let checklist = store.setupChecklist else { return false }
+        return checklist.next == .harness && checklist.harnesses == .observed(enrolled: 0, ready: 0)
+    }
+
+    var body: some View {
+        ProviderLoginRows(store: store, overlayCoordinator: overlayCoordinator, detailed: detailed,
+                          openBrowserSettings: openBrowserSettings, setupOffersFirstHarness: setupOffersFirstHarness)
+    }
+}
+
+/// Setup watches the clock and the whole pool. Only changes to the resulting
+/// setup step should rebuild every login in the menu.
+private struct ProviderLoginRows: View {
+    @Bindable var store: PoolStore
+    let overlayCoordinator: VaporOverlayCoordinator
+    let detailed: Bool
+    let openBrowserSettings: (() -> Void)?
+    let setupOffersFirstHarness: Bool
+
     private struct RunwayRead: Equatable {
         let endpoint: DaemonEndpoint
         let meters: Set<TrailRunways.Meter>
@@ -231,14 +253,8 @@ struct ProviderLoginsSection: View {
     @State private var hoveredAccount: String?
     @State private var shownDetail: String?
 
-    var setupOffersFirstHarness: Bool {
-        guard !detailed, !store.isInlineAddExpanded, store.showsSetup,
-              let checklist = store.setupChecklist else { return false }
-        return checklist.next == .harness && checklist.harnesses == .observed(enrolled: 0, ready: 0)
-    }
-
     var body: some View {
-        if setupOffersFirstHarness && store.state.filteredAccounts.isEmpty {
+        if setupOffersFirstHarness && store.accountPresentation.filteredAccounts.isEmpty {
             // Setup owns discovery and enrollment. Keep its result, recovery
             // instructions, and any daemon update visible below it.
             discoveryStatus.padding(.horizontal, VaporTheme.horizontalMargin)
@@ -249,7 +265,7 @@ struct ProviderLoginsSection: View {
 
     @ViewBuilder
     private var harnesses: some View {
-        let accounts = AccountReading.grouped(store.state.filteredAccounts)
+        let accounts = AccountReading.grouped(store.accountPresentation.filteredAccounts)
         let read: RunwayRead? = if (detailed || accounts.contains(where: { $0.provider == .antigravity || $0.provider == .codex })), case .local(let endpoint) = store.connectionMode, endpoint.isLocalLoopback {
             RunwayRead(endpoint: endpoint, meters: TrailRunways.meters(in: accounts), discovery: store.accountDiscoveryRevision)
         } else { nil }
@@ -298,7 +314,7 @@ struct ProviderLoginsSection: View {
             }
             shownDetail = hoveredAccount
         }
-        .onChange(of: MacHostFilter(store.state)) { _, _ in
+        .onChange(of: MacHostFilter(store.accountPresentation)) { _, _ in
             if overlayCoordinator.activeMenu?.id.hasPrefix("account.") == true { overlayCoordinator.dismiss() }
         }
         .task(id: read) {
@@ -329,13 +345,13 @@ struct ProviderLoginsSection: View {
     }
 
     private func accountRow(_ account: AccountRecord, now: UInt64, detailAbove: Bool) -> some View {
-        let state = store.state
+        let state = store.accountPresentation
         let target = AccountActionTarget(row: account, origin: store.connectionMode, hosts: state.hosts)
         let host = target.isLocal ? "This Mac" : state.uniqueHost(target.hostID)?.name ?? "Remote Mac"
         let unavailable = target.unavailableReason(in: state)
         let available = unavailable == nil && !account.isPreviousLogin
         let reading = AccountReading(account, now: now, unavailable: unavailable)
-        let title = store.accountTitle(account)
+        let title = store.accountTitle(account, at: now)
         let displayTitle = title != account.provider.displayName && !title.isEmpty ? title : nil
         let login = target.isLocal ? store.trailRunways.nativeLogin(for: account, at: now) : nil
         let verify = available && store.canQualifyAccount(account)
@@ -403,7 +419,7 @@ struct ProviderLoginsSection: View {
                     // login and availability when the host publishes a new snapshot.
                     LiveClock(store: store) { tick in
                         if let row = target.current(in: store.state, mode: store.connectionMode) {
-                            AccountHoverCard(account: row, title: store.accountTitle(row), plan: login?.plan, now: tick,
+                            AccountHoverCard(account: row, title: store.accountTitle(row, at: tick), plan: login?.plan, now: tick,
                                              unavailable: target.unavailableReason(in: store.state))
                         }
                     }

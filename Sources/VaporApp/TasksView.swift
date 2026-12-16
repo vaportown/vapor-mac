@@ -10,7 +10,7 @@ import VaporUI
 struct TasksView: View {
     let store: PoolStore
     let overlayCoordinator: VaporOverlayCoordinator
-    let sections: [TaskSection]
+    let rows: [SessionListSection]
 
     @State private var showsAllRecent = false
     @State private var renderWindow = SessionRenderWindow()
@@ -20,20 +20,21 @@ struct TasksView: View {
 
     /// spec[impl session.archive.still-notifies+2]
     /// Archived sessions leave the list unless they are waiting on the person.
-    private var visibleTasks: [TaskRecord] {
-        store.state.filteredTasks.filter { !store.marks.isArchived($0) || $0.needsYou }
+    static func sections(in store: PoolStore) -> (active: [SessionListSection], closed: [SessionListSection]) {
+        let tasks = store.state.filteredTasks.filter { !store.marks.isArchived($0) || $0.needsYou }
+        // Both sides of the login list use the same session order and dispatch ledger.
+        let groups = VaporAppCoreBridge.shared.sessionGroups(tasks, query: "", width: 360)
+        let rows = SessionListSection.visible([.needsYou, .working, .ready, .done], groups: groups,
+                                              pending: store.visiblePendingDispatches, ledger: store.pendingDispatches)
+        return (rows.filter { $0.section != .done }, rows.filter { $0.section == .done })
     }
 
     /// Rows name their Mac only when there is more than one to tell apart.
     private var showHostBadges: Bool {
-        store.state.showsSessionHost
+        store.accountPresentation.showsSessionHost
     }
 
     var body: some View {
-        let groups = VaporAppCoreBridge.shared.sessionGroups(visibleTasks, query: "", width: 360)
-        let rows = SessionListSection.visible(sections, groups: groups, pending: store.visiblePendingDispatches,
-                                              ledger: store.pendingDispatches)
-
         VStack(alignment: .leading, spacing: 0) {
             ForEach(rows) { row in
                 sectionView(row)
@@ -42,7 +43,6 @@ struct TasksView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .summaryDocument(store, renderWindow: renderWindow)
-        .sessionRequestUpdates(store, visible: store.isPopoverOpen)
         // Every arrival, departure, reorder and state change animates on one spring,
         // whether it came from ⌘↩, the daemon's reply, an event or a refresh.
         .animation(reduceMotion ? nil : SessionListMotion.spring, value: rows.flatMap { $0.items.map(\.motionSignature) })
@@ -109,17 +109,18 @@ struct TaskRowView: View {
     let overlayCoordinator: VaporOverlayCoordinator
     var isHovering = false
 
-    // Keep the broad pool observation here. Only rows whose inputs change
-    // need to rebuild their controls, slot views, and accessibility text.
+    // Only the affected session and changes to its model or host need
+    // to rebuild its controls, slot views, and accessibility text.
     var body: some View {
         let display = store.display(task)
+        let pool = store.accountPresentation
         let model = TaskModelResolver.resolve(
             task: task,
-            leases: store.state.leases,
-            accounts: store.state.accounts, relay: store.connectionMode.isCloudRelay
+            leases: pool.leases,
+            accounts: pool.accounts, relay: store.connectionMode.isCloudRelay
         )
         // With more than one Mac in view, the line opens with the Mac the session runs on.
-        let hostName = showHostBadge ? store.state.hostName(for: task.hostId) : nil
+        let hostName = showHostBadge ? pool.hostName(for: task.hostId) : nil
         MenuSessionRow(task: task, store: store, overlayCoordinator: overlayCoordinator,
                        display: display, modelLabel: model.shortLabel, hostName: hostName, isHovering: isHovering)
     }
@@ -132,6 +133,7 @@ private struct MenuSessionRow: View {
     let display: SessionDisplay
     let modelLabel: String
     let hostName: String?
+    @Environment(\.menuScroll) private var menuScroll
     @State var isHovering = false
     @State private var controlChangedAt: Date?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -160,6 +162,14 @@ private struct MenuSessionRow: View {
                     .padding(.horizontal, 8)
                     .padding(.bottom, 8)
             }
+        }
+    }
+
+    private func setHover(_ hovering: Bool) {
+        if let menuScroll {
+            menuScroll.hover(hovering, id: task.hostIdentity, target: $isHovering)
+        } else {
+            isHovering = hovering
         }
     }
 
@@ -320,9 +330,7 @@ private struct MenuSessionRow: View {
         }
         .background(rowBackground)
         .flashOnChange(of: TaskPresentation.changeSignal(for: task), key: store.pendingDispatches.rowKey(for: task), tint: mark == .needsYou ? VaporTheme.warn : VaporTheme.accent)
-        .onHover { hovering in
-            isHovering = hovering
-        }
+        .onHover(perform: setHover)
         .onChange(of: permission) { _, _ in controlChangedAt = Date() }
         .onChange(of: TaskRowControl.control(for: task)) { _, _ in controlChangedAt = Date() }
         .vaporContextMenu(id: "task.\(task.hostIdentity)", coordinator: overlayCoordinator) {

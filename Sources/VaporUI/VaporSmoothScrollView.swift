@@ -38,6 +38,17 @@ public struct SelectedSessionFrameKey: PreferenceKey {
 @MainActor
 private final class VaporScrollHeightRelay {
     var onChange: ((CGFloat) -> Void)?
+    #if os(macOS)
+    weak var clip: VaporGPUClipView?
+    #endif
+}
+
+/// A plugin can embed a scrolling document in a session row.
+struct VaporNestedScrollKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
 }
 
 private struct VaporScrollHeightKey: PreferenceKey {
@@ -72,6 +83,9 @@ private struct VaporScrollDocument<Content: View>: View {
             // document's frame. An inserted row can then grow past that frame.
             .fixedSize(horizontal: false, vertical: true)
             .environment(\.self, environment)
+            .onPreferenceChange(VaporNestedScrollKey.self) { [relay] nested in
+                Task { @MainActor in relay.clip?.hasNestedScroll = nested }
+            }
             #elseif os(iOS)
             // Copy the window's inputs. Replacing the child controller's
             // environment makes disabled buttons report as enabled.
@@ -144,12 +158,13 @@ struct VaporScrollFade {
 public final class VaporGPUClipView: NSClipView {
     override public var isFlipped: Bool { true }
     fileprivate var wheelTargetsViewport = false
+    fileprivate var hasNestedScroll = false
 
     // spec[impl session.grid.scale]
-    // A grid with no nested scroll areas has one wheel target. Leave the
+    // A document with no nested scroll areas has one wheel target. Leave the
     // gesture, momentum, and elastic edges to the enclosing NSScrollView.
     public override func hitTest(_ point: NSPoint) -> NSView? {
-        if wheelTargetsViewport, window?.currentEvent?.type == .scrollWheel,
+        if wheelTargetsViewport, !hasNestedScroll, window?.currentEvent?.type == .scrollWheel,
            frame.contains(point), !isHiddenOrHasHiddenAncestor {
             return self
         }
@@ -288,6 +303,7 @@ final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView, Vapor
         // This view owns its document frame. Avoid intrinsic, minimum,
         // and maximum size probes for an unconstrained hosting view.
         hostingController.sizingOptions = []
+        heightRelay.clip = contentView as? VaporGPUClipView
         heightRelay.onChange = { [weak self] height in
             guard let self, self.measuredWidth != nil,
                   max(ceil(height), 1) != self.hostingView.frame.height else { return }
@@ -527,7 +543,7 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
 @MainActor
 public final class VaporScrollController {
     #if os(macOS)
-    private(set) weak var scrollView: NSScrollView?
+    package private(set) weak var scrollView: NSScrollView?
     private var wheelTargetsViewport = false
 
     /// Use only for documents whose controls all scroll with the page.

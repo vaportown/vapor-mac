@@ -41,6 +41,17 @@ final class SessionRenderWindow {
         for grid in grids.allObjects { grid.finishDrag() }
     }
 
+    /// Each list in the menu scrolls past the other sections. A normal row
+    /// buffer spans three viewports. Keep a list that fits in two such buffers
+    /// intact, and stop a longer list's buffer at its own first and last rows.
+    static func menuClip(_ clip: CGRect, in section: CGRect) -> CGRect {
+        guard !clip.isEmpty, !section.isEmpty else { return clip }
+        if section.height <= 6 * clip.height { return section }
+        var result = clip
+        result.origin.y = max(section.minY, min(clip.minY, section.maxY - clip.height))
+        return result
+    }
+
     func update(frames: [String: CGRect], clip: CGRect, changed: Bool) {
         // Keyboard navigation is independent of VoiceOver and Switch Control.
         // AppKit does not publish changes to this setting through KVO. Read it
@@ -59,7 +70,7 @@ final class SessionRenderWindow {
             }
             return
         }
-        guard !clip.isEmpty, changed || !coverage.contains(clip) else { return }
+        guard !clip.isEmpty, changed || coverage.height != 2 * clip.height || !coverage.contains(clip) else { return }
         coverage = clip.insetBy(dx: 0, dy: -clip.height * 0.5)
         let buffered = clip.insetBy(dx: 0, dy: -clip.height)
         var next: [String: CGFloat] = [:]
@@ -194,7 +205,9 @@ private struct SessionSummaryViewport: NSViewRepresentable {
             scheduled = false
             guard let store else { return }
             let clip = window?.occlusionState.contains(.visible) == true ? visibleRect : .zero
-            renderWindow?.update(frames: frames, clip: clip, changed: changedGeometry)
+            // Only the actual clip below can request summaries.
+            let renderClip = grid == nil ? SessionRenderWindow.menuClip(clip, in: bounds) : clip
+            renderWindow?.update(frames: frames, clip: renderClip, changed: changedGeometry)
             if !clip.isEmpty { changedGeometry = false }
             guard store.allowConnections else { return }
             let ids: Set<String> = clip.isEmpty ? [] : Set(frames.compactMap { id, rect in

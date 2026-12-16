@@ -99,7 +99,17 @@ final class PoolStore {
     // subscribed to layout, project names and host changes.
     @ObservationIgnored private var gridInputs: GridInputs?
 
-    private struct GridInputs {
+    // A session edit can leave the login rows, host labels, and model choices
+    // untouched. Observe those inputs separately from the grid arrangement.
+    @ObservationIgnored private var accountInputs: AccountInputs?
+
+    var accountPresentation: PoolState {
+        access(keyPath: \.accountPresentation)
+        if accountInputs == nil { accountInputs = AccountInputs(_state) }
+        return _state
+    }
+
+    private struct AccountInputs {
         let accounts: [AccountRecord]
         let leases: [Lease]
         let hosts: [HostSummary]
@@ -107,6 +117,31 @@ final class PoolStore {
         let selected: String?
         let subscription: Bool
         let current: Bool
+
+        init(_ state: PoolState) {
+            accounts = state.accounts
+            leases = state.leases
+            hosts = state.hosts
+            connection = state.connection
+            selected = state.selectedHostId
+            subscription = state.subscriptionRequired
+            current = state.hasCurrentHosts
+        }
+
+        func matches(_ state: PoolState) -> Bool {
+            func same<T>(_ left: [T], _ right: [T]) -> Bool {
+                left.withUnsafeBufferPointer { a in
+                    right.withUnsafeBufferPointer { b in a.count == b.count && a.baseAddress == b.baseAddress }
+                }
+            }
+            return same(accounts, state.accounts) && same(leases, state.leases) && same(hosts, state.hosts)
+                && connection == state.connection && subscription == state.subscriptionRequired
+                && current == state.hasCurrentHosts && SessionIdentity.same(selected, state.selectedHostId)
+        }
+    }
+
+    private struct GridInputs {
+        let pool: AccountInputs
         let projects: Set<Data>
         private let claims: Set<MissionClaim>
 
@@ -131,26 +166,13 @@ final class PoolStore {
         }
 
         init(_ state: PoolState) {
-            accounts = state.accounts
-            leases = state.leases
-            hosts = state.hosts
-            connection = state.connection
-            selected = state.selectedHostId
-            subscription = state.subscriptionRequired
-            current = state.hasCurrentHosts
+            pool = AccountInputs(state)
             projects = Set(state.tasks.map { Data($0.project.utf8) })
             claims = Set(state.tasks.compactMap(MissionClaim.init))
         }
 
         func matches(_ state: PoolState) -> Bool {
-            func same<T>(_ left: [T], _ right: [T]) -> Bool {
-                left.withUnsafeBufferPointer { a in
-                    right.withUnsafeBufferPointer { b in a.count == b.count && a.baseAddress == b.baseAddress }
-                }
-            }
-            return same(accounts, state.accounts) && same(leases, state.leases) && same(hosts, state.hosts)
-                && connection == state.connection && subscription == state.subscriptionRequired
-                && current == state.hasCurrentHosts && SessionIdentity.same(selected, state.selectedHostId)
+            pool.matches(state)
                 && projects == Set(state.tasks.map { Data($0.project.utf8) })
                 && claims == Set(state.tasks.compactMap(MissionClaim.init))
         }
@@ -184,6 +206,9 @@ final class PoolStore {
             if connectionMode.isLocalLoopback, state.hosts.count == 1,
                !SessionIdentity.same(marks.localHostId, state.hosts[0].hostId) {
                 marks.localHostId = state.hosts[0].hostId
+            }
+            if let accountInputs, !accountInputs.matches(state) {
+                withMutation(keyPath: \.accountPresentation) { self.accountInputs = nil }
             }
             let previous = sessionArrangement
             refreshSessionArrangement()
@@ -936,10 +961,7 @@ final class PoolStore {
             try TerminalLauncher.launchScript(LocalBrowserDiscovery.installScript(), prefix: "vapor-browser-install")
         }
         self.localDaemonPath = LocalDaemonDiscovery.findExecutable(homeDirectory: homeDir)
-        self.localBrowserPath = LocalBrowserDiscovery.findExecutable(
-            homeDir: homeDir,
-            bundlePath: Bundle.main.bundlePath
-        )
+        self.localBrowserPath = self.findBrowserExecutable()
         self.localClaudeResetPath = LocalPluginDiscovery.findClaudeResetExecutable(
             homeDir: homeDir,
             bundlePath: Bundle.main.bundlePath
@@ -3269,9 +3291,9 @@ final class PoolStore {
     }
 
     func canQualifyAccount(_ account: AccountRecord) -> Bool {
-        guard daemonCapabilities.supports(.accountDiscovery),
-              canManageLocalAccount(hostId: account.hostId ?? account.pinnedHost), account.provider == .codex,
-              account.id.hasPrefix("codex:managed:"),
+        guard account.provider == .codex, account.id.hasPrefix("codex:managed:"),
+              daemonCapabilities.supports(.accountDiscovery),
+              canManageLocalAccount(hostId: account.hostId ?? account.pinnedHost),
               AccountActionTarget(row: account, origin: connectionMode, hosts: state.hosts).canUseHost(in: state) else { return false }
         if let reason = AccountAvailability.managedReason(for: account) { return reason == "qualification_expired" }
         guard case .limited = account.readiness else { return false }
