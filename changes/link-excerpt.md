@@ -1,2 +1,0 @@
-- In Links, quoted passages appear as excerpts. A star marks generated summaries.
-- Save transcripts up to 1 MiB in Notes, including transcripts with many quotation marks and line breaks.

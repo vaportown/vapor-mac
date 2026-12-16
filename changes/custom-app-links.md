@@ -1,1 +1,0 @@
-- Open links in a custom app or its pinned tab. When you post a copy to a Space, review the full Markdown and link addresses before sending.
