@@ -267,7 +267,8 @@ final class SessionBrowserPanelTests: XCTestCase {
         XCTAssertEqual(source.tabIDsWithActions(in: []), [])
         XCTAssertEqual(source.tabIDsWithActions(in: [browser.row()]), [])
         XCTAssertEqual(source.tabIDsWithActions(in: [browser.row(need: "handoff")]), [])
-        XCTAssertEqual(source.tabIDsWithActions(in: [row]), [selected.tabId])
+        XCTAssertEqual(source.tabIDsWithActions(in: [row], hiding: { $0.id == row.id }), [])
+        XCTAssertEqual(source.tabIDsWithActions(in: [browser.row(), row]), [selected.tabId])
         let stale = SessionBrowserStore(preview: [another])
         XCTAssertEqual(stale.tabIDsWithActions(in: [row]), [])
         let unrelated = SessionBrowserStore(preview: [

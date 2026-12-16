@@ -18,6 +18,8 @@ final class SessionInputTests: XCTestCase {
         var wrongSubject = false
         var wrongID = false
         var loseReply = false
+        var unavailableReads = 0
+        var readError: any Error = URLError(.cannotConnectToHost)
         var calls: [String] = []
         var outgoing: [[String: Any]] = []
         var hold: (() async -> Void)?
@@ -30,6 +32,10 @@ final class SessionInputTests: XCTestCase {
             let body = try XCTUnwrap(JSONSerialization.jsonObject(with: input) as? [String: Any])
             if op == "read" {
                 if let hold { await hold() }
+                if unavailableReads > 0 {
+                    unavailableReads -= 1
+                    throw readError
+                }
                 var target = body
                 if wrongSubject { target["session_id"] = "other" }
                 var offer: [String: Any] = [
@@ -198,6 +204,88 @@ final class SessionInputTests: XCTestCase {
         }
         XCTAssertEqual(editor.draft, "Next draft")
         XCTAssertEqual(cli.calls.filter { $0 == "send" }.count, 8)
+    }
+
+    // spec[verify naming.compat.features]
+    func testOpeningASessionRechecksOneMissingOfferWithoutAnotherStateChange() async {
+        for state in [TaskState.working, .idle] {
+            let cli = CLI()
+            cli.unavailableReads = 1
+            cli.idle = state == .idle
+            let editor = SessionInput(subject: subject, run: cli.run)
+            var delays = [Duration]()
+            await editor.read(in: state, wait: { delay in
+                delays.append(delay)
+                XCTAssertNil(editor.intent)
+                XCTAssertTrue(editor.loading)
+            }, while: { true })
+            XCTAssertEqual(delays, [.seconds(1)])
+            XCTAssertEqual(cli.calls, ["read", "read"])
+            XCTAssertEqual(editor.timing, state == .idle ? .reply : .queue)
+            XCTAssertFalse(editor.loading)
+            XCTAssertTrue(cli.outgoing.isEmpty)
+        }
+    }
+
+    func testFirstReadRecoveryStopsOnEditsSelectionChangesAndANewerMenuRead() async {
+        for change in ["draft", "moved", "invalidated", "menu", "edit during read"] {
+            let cli = CLI()
+            cli.unavailableReads = 1
+            let editor = SessionInput(subject: subject, run: cli.run)
+            var visible = true
+            var waits = 0
+            await editor.read(in: .working, wait: { _ in
+                waits += 1
+                switch change {
+                case "draft": editor.draft = "Do this first"
+                case "moved": visible = false
+                case "invalidated": editor.invalidate()
+                case "menu":
+                    cli.revision = 9
+                    await editor.read { true }
+                default: cli.hold = { editor.draft = "Do this first" }
+                }
+            }, while: { visible })
+            XCTAssertEqual(waits, 1, change)
+            XCTAssertFalse(editor.loading, change)
+            XCTAssertTrue(cli.outgoing.isEmpty, change)
+            if change == "menu" {
+                editor.draft = "Question"
+                XCTAssertEqual(editor.intent?.promptRevision, 9)
+            } else {
+                XCTAssertNil(editor.timing, change)
+                if change == "draft" || change == "edit during read" {
+                    XCTAssertEqual(editor.draft, "Do this first")
+                }
+            }
+            let reread = change == "menu" || change == "edit during read"
+            XCTAssertEqual(cli.calls, reread ? ["read", "read"] : ["read"], change)
+        }
+    }
+
+    func testRecoveryDoesNotLoopOrAdoptAnInvalidOfferOrAnEditedDraft() async {
+        for mode in ["offline", "different", "invalid", "draft", "cancelled", "interrupted", "timeout", "closed"] {
+            let cli = CLI()
+            cli.unavailableReads = 2
+            let editor = SessionInput(subject: subject, run: cli.run)
+            if mode == "different" { cli.unavailableReads = 0; cli.wrongSubject = true }
+            if mode == "invalid" { cli.unavailableReads = 0; cli.revision = nil }
+            if mode == "draft" { editor.draft = "Keep this draft" }
+            if mode == "interrupted" { cli.readError = CancellationError() }
+            if mode == "timeout" { cli.readError = URLError(.timedOut) }
+            if mode == "closed" { cli.readError = URLError(.cancelled) }
+            if mode == "cancelled" { cli.hold = { withUnsafeCurrentTask { $0?.cancel() } } }
+            var waits = 0
+            await Task { @MainActor in
+                await editor.read(in: .idle, wait: { _ in waits += 1 }, while: { true })
+            }.value
+            XCTAssertEqual(waits, mode == "offline" ? 1 : 0, mode)
+            XCTAssertEqual(cli.calls, mode == "offline" ? ["read", "read"] : ["read"], mode)
+            XCTAssertFalse(editor.loading)
+            XCTAssertNil(editor.timing)
+            XCTAssertEqual(editor.draft, mode == "draft" ? "Keep this draft" : "")
+            XCTAssertTrue(cli.outgoing.isEmpty)
+        }
     }
 
     func testIdleRowChecksAnEmptyPromptOnceWithoutChangingAnEditedQueue() async throws {

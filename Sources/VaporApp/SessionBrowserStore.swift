@@ -71,9 +71,9 @@ final class SessionBrowserStore: SessionTabSource {
 
     // Browser can be ahead of the service. A session with multiple requests
     // offers one action at a time, so leave the other tabs in the menu.
-    func tabIDsWithActions(in rows: [TaskRecord]) -> Set<String> {
+    func tabIDsWithActions(in rows: [TaskRecord], hiding: (TaskRecord) -> Bool = { _ in false }) -> Set<String> {
         Set(rows.compactMap { task in
-            guard let need = task.browserNeed else { return nil }
+            guard let need = task.browserNeed, !hiding(task) else { return nil }
             return tabs(for: task).first(where: need.matches)?.tabId
         })
     }

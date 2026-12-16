@@ -288,7 +288,9 @@ struct PoolView: View {
                 if case .running(_, let tabs, _) = store.browserStatus, !tabs.isEmpty {
                     // Linked requests already have one action in Needs you.
                     // Keep unrelated tabs available without a second request.
-                    let waiting = store.sessionBrowser.tabIDsWithActions(in: groups.needsYou)
+                    let waiting = store.sessionBrowser.tabIDsWithActions(
+                        in: store.state.filteredTasks, hiding: store.pendingDispatches.hides
+                    )
                     if tabs.contains(where: { !waiting.contains($0.tabId) }) {
                         VaporHairline()
                             .padding(.horizontal, VaporTheme.horizontalMargin)

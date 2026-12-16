@@ -1,0 +1,1 @@
+- Open a session in the Mac window or menu bar while it starts. If the reply prompt isn’t ready, Vapor can check once more for Reply or Queue while you keep that session open and the draft empty.
