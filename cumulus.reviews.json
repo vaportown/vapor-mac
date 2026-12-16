@@ -80,8 +80,8 @@
   "panel.controls": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "Compared PoolView and the session list with the offscreen Home replays on a9cede4 plus the menu edits. 17-home-needs-you shows the prompt, Set shortcut, Needs you, Working, Ready, Provider logins, and Open App in order. 08-home-busy-multiline keeps Send beside the prompt tools. 07-home-offline keeps Start Daemon, Retry, and Open App available. 10-onboarding-no-daemon offers Install in Terminal. 94 and 95 preserve session order at both widths. PanelShortcutTests, MainWindowKeysTests, PromptToolbarTests, and SessionGridWheelTests passed.",
-    "fingerprint": "1800ba3050e94d40cd7e20ddb1c96e9e6b13a439fc6636924afd14f9b5f5c616"
+    "evidence": "On 6ae7749f with the menu reuse change, 44 shortcut and key tests and 58 app tests passed. Eight offscreen Home journeys show the prompt, Needs you, Working, Ready, and Open App in compact and wide layouts. Offline shows Start Daemon and Retry. DaemonRecoveryView offers Install in Terminal for a missing executable. SessionActivityProjectionTests cover settled aliases, another connection, archived questions, and live edits.",
+    "fingerprint": "194ba6b03234abf2248037bd56cde5255ab75975a5d9bedf334aad02efc0a596"
   },
   "reset.recovery": {
     "assessment": "supported",

@@ -756,7 +756,7 @@
         {"path": "Sources/VaporApp/DispatchBar.swift", "range": {"start": "private var promptRow: some View {", "end": ".frame(maxWidth: .infinity, minHeight: 18, alignment: .leading)"}},
         {"path": "Sources/VaporMacCore/PanelShortcut.swift", "range": {"start": "public var openingChord: KeyChord? {", "end": "return shownBinding?.chord"}},
         {"path": "Sources/VaporApp/PoolView.swift", "range": {"start": "private var content: some View {", "end": "ProviderLoginsSection(store: store, overlayCoordinator: overlayCoordinator)"}},
-        {"path": "Sources/VaporApp/TasksView.swift", "range": {"start": "static func sections(in store: PoolStore) -> (active: [SessionListSection], closed: [SessionListSection]) {", "end": "return (rows.filter { $0.section != .done }, rows.filter { $0.section == .done })"}},
+        {"path": "Sources/VaporApp/TasksView.swift", "range": {"start": "struct CachedSections {", "end": "return sections"}},
         {"path": "Sources/VaporApp/DispatchBar.swift", "range": {"start": "func controlRow(speech: SpeechControl) -> some View {", "end": "private var promptTools: some View {"}},
         {"path": "Sources/VaporApp/DispatchBar.swift", "range": {"start": "let title = expanded ? \"Collapse prompt\" : \"Expand prompt\"", "end": ".accessibilityIdentifier(\"vapor.dispatch.send\")"}},
         {"path": "Sources/VaporApp/DaemonRecoveryView.swift", "range": {"start": "} else if store.usesManagedHostEndpoint {", "end": "Text(\"Install vapor & vapord locally to manage your harnesses.\")"}},

@@ -76,6 +76,7 @@ final class PoolStore {
 
     // Keep the last layout with its sessions, including while the window is hidden.
     @ObservationIgnored var sessionArrangement: MainWindowModel.GridArrangement?
+    @ObservationIgnored var menuSections: TasksView.CachedSections?
 
     private func refreshSessionArrangement() {
         guard let arrangement = sessionArrangement else { return }
@@ -199,6 +200,7 @@ final class PoolStore {
 
     var state = PoolState() {
         didSet {
+            if menuSections?.matches(state) == false { menuSections = nil }
             if state.tasks.isEmpty || state.subscriptionRequired { VaporAppCoreBridge.shared.discardSessionProjections() }
             if state.subscriptionRequired, wakeHosts != nil { invalidateConnection() }
             invalidateForumIfNeeded()
@@ -276,7 +278,11 @@ final class PoolStore {
     }
     /// Prompts sent but not yet answered, listed as "Queued" the moment they are sent.
     var pendingDispatches = PendingDispatchLedger() {
-        didSet { keepUnsettledDispatches() }
+        didSet {
+            // A settled prompt can leave a new row key even with an empty queue.
+            menuSections = nil
+            keepUnsettledDispatches()
+        }
     }
     /// Keeps prompts with no session yet across a relaunch.
     @ObservationIgnored private let dispatchFile: PendingDispatchStore

@@ -1,0 +1,1 @@
+- The menu bar reuses the session list when a quota or status update leaves your sessions unchanged.

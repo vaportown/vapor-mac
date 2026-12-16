@@ -18,15 +18,44 @@ struct TasksView: View {
     /// Rows moving between Needs you, Working and Ready fly to their new place.
     @Namespace private var rowSpace
 
+    typealias Sections = (active: [SessionListSection], closed: [SessionListSection])
+
+    /// Keep one set of rows while the store owns the same records. Activity,
+    /// including an edit inside a record, advances the list revision.
+    struct CachedSections {
+        let revision: SessionListRevision
+        let host: String?
+        let marksRevision: UUID
+        let rows: Sections
+
+        func matches(_ state: PoolState) -> Bool {
+            !state.subscriptionRequired && revision == state.sessionListRevision
+                && SessionIdentity.same(host, state.selectedHostId)
+        }
+    }
+
     /// spec[impl session.archive.still-notifies+2]
     /// Archived sessions leave the list unless they are waiting on the person.
-    static func sections(in store: PoolStore) -> (active: [SessionListSection], closed: [SessionListSection]) {
-        let tasks = store.state.filteredTasks.filter { !store.marks.isArchived($0) || $0.needsYou }
+    static func sections(in store: PoolStore) -> Sections {
+        // Read each observable input on a hit too. The store invalidates rows
+        // when the ledger changes. Never cache a queued or failed prompt.
+        let state = store.state
+        let marksRevision = store.marks.revision
+        let ledger = store.pendingDispatches
+        let pending = ledger.isEmpty ? [] : store.visiblePendingDispatches
+        if pending.isEmpty, let cached = store.menuSections, cached.marksRevision == marksRevision,
+           cached.matches(state) { return cached.rows }
+        let tasks = state.filteredTasks.filter { !store.marks.isArchived($0) || $0.needsYou }
         // Both sides of the login list use the same session order and dispatch ledger.
         let groups = VaporAppCoreBridge.shared.sessionGroups(tasks, query: "", width: 360)
         let rows = SessionListSection.visible([.needsYou, .working, .ready, .done], groups: groups,
-                                              pending: store.visiblePendingDispatches, ledger: store.pendingDispatches)
-        return (rows.filter { $0.section != .done }, rows.filter { $0.section == .done })
+                                              pending: pending, ledger: ledger)
+        let sections = (rows.filter { $0.section != .done }, rows.filter { $0.section == .done })
+        if pending.isEmpty, !state.subscriptionRequired, !state.tasks.isEmpty, state.tasks.count <= PoolState.maxTrackedTasks {
+            store.menuSections = CachedSections(revision: state.sessionListRevision, host: state.selectedHostId,
+                                               marksRevision: marksRevision, rows: sections)
+        }
+        return sections
     }
 
     /// Rows name their Mac only when there is more than one to tell apart.
