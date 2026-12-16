@@ -79,6 +79,28 @@ import VaporMacCore
         XCTAssertEqual(result.hits.first?.headings, ["Planets"])
     }
 
+    // spec[verify library.reader.markdown] spec[verify markdown.link.target-shown]
+    func testSearchNeverOffersAPartialPullRequestAtTheExcerptBoundary() async throws {
+        let row = item(id: kept, revision: 1, kept: true, markdown: "")
+        let guide = "https://example.invalid/guide"
+        let pull = "https://github.com/team/demo/pull/123"
+        let start = guide + " e\u{301} "
+        for length in [239, 240, 241] {
+            let address = length == 239 ? pull : String(pull.dropLast(2))
+            let count = length - start.unicodeScalars.count - address.unicodeScalars.count - 1
+            let text = start + String(repeating: "a", count: count) + " " + address
+            XCTAssertEqual(text.unicodeScalars.count, length)
+            XCTAssertLessThan(text.count, length)
+            let hit = PanelLibrary.Hit(item: row, headings: [], page: nil, excerpt: text)
+            for mode in ["semantic", "lexical"] {
+                let input = MarkdownPreview.Input(hit.excerpt, end: hit.excerptEnd(mode: mode))
+                let result = await MarkdownPreview.shared.render(input)
+                let expected = mode == "semantic" && length < 240 ? [guide, pull] : [guide]
+                XCTAssertEqual(result?.spans.compactMap(\.link?.url.absoluteString), expected, "\(mode) \(length)")
+            }
+        }
+    }
+
     func testMustReviewTheExactOriginalAndReceiveTheProposedBytes() async throws {
         let proposed = item(id: proposal, revision: 3, kept: false, markdown: "New\n\n[source](https://example.org)")
         let saved = item(id: kept, revision: 7, kept: true)

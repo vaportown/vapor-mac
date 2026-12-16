@@ -133,12 +133,12 @@ package struct LinksPanel: View {
                     Text(verbatim: [hit.item.source, hit.item.label, hit.page.map { "Page \($0)" }]
                         .compactMap { $0 }.joined(separator: " · ")).lineLimit(1).foregroundStyle(VaporTheme.inkMuted)
                     if !hit.headings.isEmpty {
-                        VaporMarkdownPreview(hit.headings.joined(separator: " › "), role: .title, ink: VaporTheme.secondaryInk)
+                        // The index keeps only visible heading text. It omits link targets and code delimiters.
+                        Text(verbatim: hit.headings.joined(separator: " › "))
                             .lineLimit(1).foregroundStyle(VaporTheme.secondaryInk)
                     }
                     if !hit.excerpt.isEmpty {
-                        // Lexical results end at a character limit before the host folds whitespace.
-                        VaporMarkdownPreview(hit.excerpt, end: results.mode == "semantic" ? .complete : .unverified).lineLimit(2)
+                        VaporMarkdownPreview(hit.excerpt, end: hit.excerptEnd(mode: results.mode)).lineLimit(2)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).padding(8)

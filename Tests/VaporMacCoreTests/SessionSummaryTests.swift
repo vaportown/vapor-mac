@@ -160,9 +160,10 @@ final class SessionSummaryTests: XCTestCase {
     }
 
     // spec[verify session.summary.one] spec[verify markdown.rich.shared]
-    func testInterruptedTurnStaysAStatusBesideANewQuestionAndInTheRow() throws {
+    func testMissingSummaryStaysAStatusBesideANewQuestionAndInTheRow() throws {
         let request = try XCTUnwrap(SessionSummaryRequest(tasks: [task()], features: features, local: true))
-        for message in ["Summary unavailable. Turn failed.", "Summary unavailable. Turn interrupted."] {
+        for message in ["Summary unavailable. Turn failed.", "Summary unavailable. Turn interrupted.",
+                        "Summary unavailable. Open the original reply."] {
             var finished = row
             finished["pending_from"] = nil
             finished["pending_turn"] = nil

@@ -47,6 +47,77 @@ final class SessionMarkdownTests: XCTestCase {
         return view.subviews.flatMap { linkedRows($0) }
     }
 
+    // spec[verify summary.reader.disclosure] spec[verify markdown.rich.shared]
+    func testMissingSummaryKeepsOriginalDisclosureAndItsLinks() throws {
+        _ = NSApplication.shared
+        MarkdownLinkTests.registerCaptureFonts()
+        let request = try JSONDecoder().decode(OriginalTurnRequest.self, from: Data("""
+        {"host_id":"demo","task_id":"a","session_id":"s","trail_session_id":"t","turn":1,"exchange_id":"e"}
+        """.utf8))
+        let address = "https://github.com/team/demo/actions/runs/42"
+        let reader = OriginalReplyView(request: request, label: "Turn 1",
+            summary: "Summary unavailable. Open the original reply.") { query in
+                try query.read(Data("""
+                {"host_id":"demo","task_id":"a","session_id":"s","trail_session_id":"t","turn":1,"exchange_id":"e",
+                 "state":"ready","source_revision":"\(String(repeating: "a", count: 64))",
+                 "response":"Read **results** at \(address)","attachments":[]}
+                """.utf8))
+            }
+            .environment(\.accessibilityEnabled, true)
+        let frame = NSRect(x: 0, y: 0, width: 296, height: 260)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(rootView: reader)
+        host.sizingOptions = []
+        window.contentView = host
+        host.frame = frame
+        let toggle = try SnapshotRenderer.element(in: host, id: "vapor.session.original", enabled: true)
+        XCTAssertTrue(linkedRows(host).isEmpty)
+        XCTAssertEqual(toggle.accessibilityPerformPress?(), true)
+        let deadline = ContinuousClock.now + .seconds(2)
+        while linkedRows(host).flatMap(\.chips).isEmpty && ContinuousClock.now < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+            host.layoutSubtreeIfNeeded()
+        }
+        XCTAssertEqual(linkedRows(host).flatMap { $0.chips.map(\.link.url.absoluteString) }, [address])
+    }
+
+    // spec[verify library.reader.markdown] spec[verify markdown.link.target-shown]
+    func testSearchRowOffersOnlyAnIntactLinkInBothTheViewAndItsAccessibilityActions() throws {
+        _ = NSApplication.shared
+        MarkdownLinkTests.registerCaptureFonts()
+        let subject = FieldSubject(kind: .session, id: "reading", host: "demo", project: "docs")
+        let id = String(repeating: "a", count: 32)
+        let full = "https://example.invalid/guide"
+        let source = PanelLibrary(links: true) { _, action, _, _ in
+            if action == .status { return Data(#"{"enabled":false}"#.utf8) }
+            XCTAssertEqual(action, .list)
+            return Data("""
+            {"mode":"lexical","hits":[{"item":{"id":"\(id)","revision":1,
+            "url":"https://example.invalid/article","title":"Article","format":"article","markdown":"",
+            "summary":"","kept":true},"headings":["https://example.invalid/only-a-caption"],
+            "excerpt":"\(full) and https://github.com/team/demo/pull/1"}]}
+            """.utf8)
+        }
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 425, height: 438),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(rootView: LinksPanel(source: source, subject: subject, target: nil)
+            .environment(\.accessibilityEnabled, true))
+        host.sizingOptions = []
+        window.contentView = host
+        let name = "vapor.links.item." + id
+        let row = try SnapshotRenderer.element(in: host, id: name)
+        let deadline = ContinuousClock.now + .seconds(2)
+        while (row.accessibilityCustomActions?() ?? []).isEmpty, ContinuousClock.now < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        XCTAssertEqual(row.accessibilityCustomActions?()?.map(\.name), ["Open " + full])
+        XCTAssertEqual(linkedRows(host).flatMap { $0.chips.map(\.link.url.absoluteString) }, [full])
+    }
+
     // spec[verify library.reader.markdown] spec[verify library.reader.chip]
     func testSavedArticleUsesChipsOnlyInReadingMode() throws {
         _ = NSApplication.shared

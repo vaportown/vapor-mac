@@ -60,7 +60,7 @@ struct OriginalReplyView: View {
                 .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 .accessibilityIdentifier("vapor.session.media")
             }
-            VaporMarkdown(summary, size: 13)
+            SessionSummaryBody(text: summary)
                 .fixedSize(horizontal: false, vertical: true)
             PanelFileChips(expanded ? reply?.response ?? summary : summary)
             if expanded || media {

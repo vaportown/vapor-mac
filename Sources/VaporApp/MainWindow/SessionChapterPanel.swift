@@ -215,7 +215,7 @@ struct SessionChapterList: View {
                 VaporMarkdownPreview(chapterLabel(chapter, current: current), size: 11, role: .title, ink: VaporTheme.inkMuted)
                     .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
             }
-            VaporMarkdown(chapter.summary, size: 13)
+            SessionSummaryBody(text: chapter.summary)
             if canExpand && open {
                 if chapter.turns != nil {
                     ForEach(result.expandedTurns(for: chapter), id: \.turn) { turn in
@@ -257,7 +257,7 @@ struct CurrentChapterText: View {
                     Text("Current chapter")
                 }
                 .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
-                VaporMarkdown(chapter.summary, size: 13)
+                SessionSummaryBody(text: chapter.summary)
                 if reply == nil { TurnText(turn: latest, label: "Latest turn", original: request?.original(latest)) }
             }
             if let reply { LastReply(text: reply) }
@@ -303,6 +303,26 @@ private struct OriginalTurn: View {
     }
 }
 
+/// Use the same host status, quotation label, and authored body in
+/// history, the current chapter, and the original reply disclosure.
+struct SessionSummaryBody: View {
+    let text: String
+
+    var body: some View {
+        if SessionChapters.isStatus(text) {
+            Text(verbatim: text).font(VaporFont.regular(12))
+                .foregroundStyle(VaporTheme.inkMuted).textSelection(.enabled)
+        } else if SessionChapters.isExcerpt(text) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Excerpt").font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                VaporMarkdown(SessionDisplay.Prose.turn(text).source, size: 13)
+            }
+        } else {
+            VaporMarkdown(text, size: 13)
+        }
+    }
+}
+
 private struct TurnText: View {
     let turn: SessionChapters.Turn
     var label: String = "Turn"
@@ -310,7 +330,7 @@ private struct TurnText: View {
 
     var body: some View {
         let title = "\(label) \(turn.turn)"
-        if SessionChapters.isStatus(turn.summary) {
+        if original == nil && SessionChapters.isStatus(turn.summary) {
             Text(verbatim: title + " · " + turn.summary)
                 .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
         } else if let original {
@@ -319,7 +339,7 @@ private struct TurnText: View {
         } else {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
-                VaporMarkdown(turn.summary, size: 13)
+                SessionSummaryBody(text: turn.summary)
                 PanelFileChips(turn.summary)
             }
         }

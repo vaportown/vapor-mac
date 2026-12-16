@@ -104,6 +104,12 @@ package struct PanelLibrary: Sendable {
         let headings: [String]
         let page: Int?
         let excerpt: String
+
+        // Semantic search folds whitespace before taking 240 Unicode scalars.
+        // Lexical search cuts first, so even a short excerpt can end mid-link.
+        func excerptEnd(mode: String) -> VaporMarkdownPreview.SourceEnd {
+            mode == "semantic" && excerpt.unicodeScalars.count < 240 ? .complete : .unverified
+        }
     }
 
     struct Result: Decodable, Sendable {
