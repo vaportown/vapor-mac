@@ -42,13 +42,34 @@ final class ScopedSessionsDisplay {
         let extent: Int
         let total: Int
 
-        func stride(viewportHeight: CGFloat) -> Int? {
-            // The marker starts a read half a viewport before either edge.
-            // Retain a full viewport on each side plus two rows of tolerance
-            // so the opposing marker cannot immediately request a reversal.
-            let minimumRowHeight: CGFloat = 44
-            let step = 50 - Int(ceil(2 * viewportHeight / minimumRowHeight)) - 2
-            return viewportHeight > 0 && step > 0 ? min(step, 25) : nil
+        /// The direction comes from a moving viewport. Only the incoming
+        /// edge can request a grant, even when both edges fit on screen.
+        func destination(visible: CGRect, height: CGFloat, forward: Bool, heights: [Int: CGFloat]) -> Int? {
+            let lead = min(100, visible.height / 3)
+            let overlap = Int(ceil((visible.height + lead) / 47)) + 1
+            let step = min(25, max(1, 50 - overlap))
+            let start = range.lowerBound, end = range.upperBound
+            if forward {
+                guard end < total, visible.maxY + lead >= height - Self.space(end..<extent, heights) else { return nil }
+                // A thumb drag can cross several windows between frames.
+                var row = extent, y = height
+                while row > end, y > visible.maxY {
+                    y -= (heights[row - 1] ?? 44) + 3
+                    row -= 1
+                }
+                return min(total - 50, max(start + step, row + 1 - 50))
+            }
+            guard start > first, visible.minY <= Self.space(first..<start, heights) + lead else { return nil }
+            var row = first, y: CGFloat = 0
+            while row < start, y + (heights[row] ?? 44) + 3 <= visible.minY {
+                y += (heights[row] ?? 44) + 3
+                row += 1
+            }
+            return max(first, min(start - step, row))
+        }
+
+        static func space(_ range: Range<Int>, _ heights: [Int: CGFloat]) -> CGFloat {
+            range.reduce(CGFloat(0)) { $0 + (heights[$1] ?? 44) + 3 }
         }
     }
 
@@ -66,6 +87,15 @@ final class ScopedSessionsDisplay {
     @ObservationIgnored private var generation: UUID?
     @ObservationIgnored private var navigation = 0
     @ObservationIgnored private var locating: Reference?
+    private struct Motion {
+        let visible: CGRect
+        let height: CGFloat
+        let forward: Bool
+        let heights: [Int: CGFloat]
+        let extent: Int
+    }
+    @ObservationIgnored private var motion: Motion?
+    @ObservationIgnored private var scheduled = false
 
     init(scope: UUID) { self.scope = scope }
 
@@ -113,6 +143,7 @@ final class ScopedSessionsDisplay {
     }
 
     private func clear(_ next: State) {
+        if next != .loading || window == nil { motion = nil }
         rows = []
         offset = 0
         total = 0
@@ -154,6 +185,30 @@ final class ScopedSessionsDisplay {
         locating = nil
         statusMessage = nil
         clear(.loading)
+    }
+
+    func moved(visible: CGRect, height: CGFloat, forward: Bool, heights: [Int: CGFloat]) {
+        guard let window else { return }
+        motion = Motion(visible: visible, height: height, forward: forward, heights: heights, extent: window.extent)
+        followMotion()
+    }
+
+    // Coalesce native bounds notifications. If the thumb moves during a
+    // read, follow its latest position after the new grant arrives.
+    private func followMotion() {
+        guard motion != nil, state == .page, !scheduled else { return }
+        scheduled = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            scheduled = false
+            guard state == .page, let window, let move = motion else { return }
+            motion = nil
+            let added = min(move.extent, window.extent)..<window.extent
+            let height = move.height + Window.space(added, move.heights)
+            if let next = window.destination(visible: move.visible, height: height, forward: move.forward, heights: move.heights) {
+                page(UInt16(next), scrolling: true)
+            }
+        }
     }
 
     private func consume(_ message: String) {
@@ -198,6 +253,7 @@ final class ScopedSessionsDisplay {
             offset = start
             total = count
             state = .page
+            followMotion()
         }
     }
 }

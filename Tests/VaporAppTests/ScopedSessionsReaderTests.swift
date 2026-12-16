@@ -271,11 +271,44 @@ extension ScopedSessionsReaderTests {
 
     // spec[verify ui.surfaces.shared]
     func testScrollingARestrictedTableKeepsTheClipAndReauthorizesRowsInBothDirections() async throws {
+        try await checkRestrictedScroll(height: 580)
+    }
+
+    func testScrollingATallRestrictedTableAfterSelection() async throws {
+        try await checkRestrictedScroll(height: 1_460)
+    }
+
+    func testReversingADragDuringARestrictedReadFollowsTheLatestPosition() async throws {
+        let reader = ControlledSessionsReader()
+        let display = ScopedSessionsDisplay(scope: UUID())
+        let run = Task { await display.read { _ in reader } }
+        defer { display.stop(); run.cancel() }
+        func emit(_ start: Int) throws {
+            reader.emit(try snapshot((start..<(start + 50)).map { ($0, "Row \($0)", $0 + 1) },
+                                     offset: start, total: 200))
+        }
+        try await eventually { reader.waiting }
+        try emit(0)
+        try await eventually { display.state == .page && reader.waiting }
+        display.moved(visible: CGRect(x: 0, y: 1900, width: 550, height: 450),
+                      height: 2350, forward: true, heights: [:])
+        try await eventually { reader.requests == [25] && display.rows.isEmpty }
+        display.moved(visible: CGRect(x: 0, y: 0, width: 550, height: 450),
+                      height: 2350, forward: false, heights: [:])
+        XCTAssertEqual(reader.requests, [25], "One grant at a time")
+        try emit(25)
+        try await eventually { reader.requests == [25, 0] && display.rows.isEmpty }
+        try emit(0)
+        try await eventually { display.rows.first?.name == "Row 0" && display.state == .page }
+        XCTAssertEqual(reader.requests, [25, 0])
+    }
+
+    private func checkRestrictedScroll(height: CGFloat) async throws {
         let reader = ControlledSessionsReader()
         let view = ScopedSessionsView(scopeID: UUID()) { _ in reader }.environment(\.accessibilityEnabled, true)
         let host = NSHostingView(rootView: view)
         host.sizingOptions = []
-        let frame = CGRect(x: 0, y: 0, width: 550, height: 580)
+        let frame = CGRect(x: 0, y: 0, width: 550, height: height)
         let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = host
         host.frame = frame
@@ -315,6 +348,10 @@ extension ScopedSessionsReaderTests {
         XCTAssertNil(findRow(0))
         XCTAssertTrue(viewport(host) === scroll)
         XCTAssertEqual(clip.bounds.minY, y, accuracy: 1)
+        let focus = try XCTUnwrap(findRow(46))
+        XCTAssertEqual((focus as AnyObject).accessibilityPerformPress?(), true)
+        try await eventually { (self.nativeNode("save", in: host) as AnyObject?)?.isAccessibilityEnabled?() == true }
+        XCTAssertEqual(reader.requests, [next])
         clip.scroll(to: .zero)
         scroll.reflectScrolledClipView(clip)
         try await eventually { reader.requests == [next, 0] && findRow(50) == nil }

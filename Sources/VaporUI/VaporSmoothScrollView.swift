@@ -169,6 +169,13 @@ private protocol VaporDocumentLayout: AnyObject {
 }
 
 final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView, VaporDocumentLayout {
+    fileprivate weak var motion: VaporScrollController?
+
+    override func reflectScrolledClipView(_ clipView: NSClipView) {
+        super.reflectScrolledClipView(clipView)
+        motion?.moved(to: clipView.bounds, height: documentView?.frame.height ?? 0)
+    }
+
     private let hostingController: NSHostingController<VaporScrollDocument<Content>>
     private var hostingView: NSView { hostingController.view }
     // Only the document or its proposed width can change the fitted
@@ -243,6 +250,8 @@ final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView, Vapor
         let visible = contentView.bounds
         guard visible.origin == pendingReveal.origin, pendingReveal.bottom > visible.maxY else { return }
         let end = max(0, hostingView.frame.height - visible.height)
+        motion?.revealing = true
+        defer { motion?.revealing = false }
         contentView.scroll(to: NSPoint(x: 0, y: min(pendingReveal.bottom - visible.height, end)))
         reflectScrolledClipView(contentView)
     }
@@ -279,6 +288,7 @@ final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView, Vapor
 
 #if os(iOS)
 private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UIScrollViewDelegate {
+    fileprivate weak var motion: VaporScrollController?
     private let hostingController: UIHostingController<VaporScrollDocument<Content>>
     private var hostingView: UIView { hostingController.view }
     private var lastScrollResetToken: Int = 0
@@ -394,6 +404,7 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        motion?.moved(to: bounds, height: contentSize.height)
         guard window != nil, updateIndicatorGeometry() else { return }
         if indicatorThumbLayer.opacity < 1 { showIndicator(true) }
         guard fade.show(at: CACurrentMediaTime()) else { return }
@@ -430,6 +441,21 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
 /// Programmatic scroll controller shared by macOS (`NSScrollView`) and iOS (`UIScrollView`).
 @MainActor
 public final class VaporScrollController {
+    /// A restricted reader replaces its one authorized window as the person
+    /// scrolls. Revealing a selected row must not request another window.
+    var onScroll: ((CGRect, CGFloat, Bool) -> Void)?
+    fileprivate var revealing = false
+    private var lastY: CGFloat = 0
+
+    fileprivate func moved(to bounds: CGRect, height: CGFloat) {
+        guard let onScroll, bounds.height > 0, height > 0 else { return }
+        let y = min(max(0, bounds.minY), max(0, height - bounds.height))
+        let previous = lastY
+        lastY = y
+        guard !revealing, y != previous else { return }
+        onScroll(bounds, height, y > previous)
+    }
+
     #if os(macOS)
     package private(set) weak var scrollView: NSScrollView?
     private var wheelTargetsViewport = false
@@ -487,6 +513,8 @@ public final class VaporScrollController {
     }
 
     public func scrollTo(y: CGFloat, animated: Bool = true) {
+        revealing = true
+        defer { revealing = false }
         #if os(macOS)
         guard let scrollView else { return }
         (scrollView as? VaporDocumentLayout)?.pendingReveal = nil
@@ -546,6 +574,7 @@ public struct VaporSmoothScrollView<Content: View>: NSViewRepresentable {
     public func makeNSView(context: Context) -> NSScrollView {
         let root = content()
         let scrollView = VaporHostingScrollView(rootView: root, environment: context.environment, keepsTopVisible: keepsTopVisible)
+        scrollView.motion = controller
         controller?.attach(scrollView)
         return scrollView
     }
@@ -560,6 +589,7 @@ public struct VaporSmoothScrollView<Content: View>: NSViewRepresentable {
 
     public func updateNSView(_ nsView: NSScrollView, context: Context) {
         guard let scrollView = nsView as? VaporHostingScrollView<Content> else { return }
+        scrollView.motion = controller
         controller?.attach(scrollView)
         scrollView.update(rootView: content(), scrollToTopTrigger: scrollToTopTrigger,
                           environment: context.environment, keepsTopVisible: keepsTopVisible)
@@ -584,12 +614,14 @@ public struct VaporSmoothScrollView<Content: View>: UIViewRepresentable {
     public func makeUIView(context: Context) -> UIScrollView {
         let root = content()
         let scrollView = VaporIOSHostingScrollView(rootView: root, environment: context.environment)
+        scrollView.motion = controller
         controller?.scrollView = scrollView
         return scrollView
     }
 
     public func updateUIView(_ uiView: UIScrollView, context: Context) {
         guard let scrollView = uiView as? VaporIOSHostingScrollView<Content> else { return }
+        scrollView.motion = controller
         controller?.scrollView = scrollView
         scrollView.update(rootView: content(), scrollToTopTrigger: scrollToTopTrigger, environment: context.environment)
     }

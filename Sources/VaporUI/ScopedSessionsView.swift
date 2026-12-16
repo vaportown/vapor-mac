@@ -248,7 +248,10 @@ private struct ScopedSessionsContent: View {
                     }
                     .padding(.horizontal, 10).vaporPageMargin()
                 }
-                tableBody(layout, compact: compact, window: window, step: window.stride(viewportHeight: proxy.size.height))
+                tableBody(layout, compact: compact, window: window)
+                    // Keep the last authorized row reachable by scrolling on
+                    // displays tall enough to show an entire grant at once.
+                    .frame(maxHeight: window.total > 50 ? 47 * 45 : .infinity)
             }
         }
     }
@@ -271,22 +274,18 @@ private struct ScopedSessionsContent: View {
     // A placeholder reserves the old geometry until the SDK authorizes the
     // new rows. It holds no session names, identifiers, actions, or references.
     private func space(_ range: Range<Int>) -> some View {
-        let height = range.reduce(CGFloat(0)) { $0 + (rowHeights[$1] ?? 44) + 3 }
+        let height = ScopedSessionsDisplay.Window.space(range, rowHeights)
         return Color.clear.frame(height: max(1, height - 3)).accessibilityHidden(true)
     }
 
     private func tableBody(_ layout: ScopedSessionsLayout, compact: Bool,
-                           window: ScopedSessionsDisplay.Window, step: Int?) -> some View {
+                           window: ScopedSessionsDisplay.Window) -> some View {
         let start = window.range.lowerBound
         let end = window.range.upperBound
-        let cursor = step != nil && display.selected == nil && display.state == .page ? window : nil
         return VaporSmoothScrollView(controller: scroll) {
             VStack(spacing: 3) {
                 if start > window.first {
-                    space(window.first..<start).vaporLoadMore(id: cursor) {
-                        guard let step, window == display.window else { return }
-                        display.page(UInt16(max(window.first, start - step)), scrolling: true)
-                    }
+                    space(window.first..<start)
                 }
                 if display.state == .loading { space(window.range) }
                 ForEach(Array(display.rows.enumerated()), id: \.element.id) { index, row in
@@ -332,10 +331,7 @@ private struct ScopedSessionsContent: View {
                     }
                 }
                 if end < window.total {
-                    space(end..<window.extent).vaporLoadMore(id: cursor) {
-                        guard let step, window == display.window else { return }
-                        display.page(UInt16(start + step), scrolling: true)
-                    }
+                    space(end..<window.extent)
                 }
             }
             .vaporPageMargin()
@@ -353,6 +349,12 @@ private struct ScopedSessionsContent: View {
                 focused = id
             }
         }
+        .onAppear {
+            scroll.onScroll = { [weak reader = display, heights = _rowHeights] bounds, height, forward in
+                reader?.moved(visible: bounds, height: height, forward: forward, heights: heights.wrappedValue)
+            }
+        }
+        .onDisappear { scroll.onScroll = nil }
     }
 
     private var referenceActions: some View {
