@@ -3,29 +3,9 @@
 
 import CoreGraphics
 import Foundation
-import ImageIO
 import VaporTabLink
 
-@available(iOS 26, *)
-struct IOSTabImage: Sendable {
-    let pixels: CGImage
-    let origin: String
-    let revision: UInt64
-
-    /// TabFrame bounds the JPEG and checks its size and orientation before pixel allocation.
-    /// Only a fully decoded bitmap of that exact size can receive taps.
-    init(_ frame: TabFrame) throws {
-        guard let source = CGImageSourceCreateWithData(frame.jpeg as CFData, nil),
-              let pixels = CGImageSourceCreateImageAtIndex(source, 0,
-                                                            [kCGImageSourceShouldCacheImmediately: true] as CFDictionary),
-              CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete,
-              pixels.width == frame.width, pixels.height == frame.height
-        else { throw IOSTabError.invalid }
-        self.pixels = pixels
-        origin = frame.origin
-        revision = frame.revision
-    }
-}
+typealias IOSTabImage = TabImage
 
 /// Maps the visible image, including the local zoom and pan, to the top-left origin of the remote tab.
 struct IOSTabViewport: Equatable {

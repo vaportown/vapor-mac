@@ -21,7 +21,7 @@ struct IOSTabPreview: View {
             // Pair only after simulated launch has finished. An inactive scene cancels a pending view.
             guard scene == .active, session == nil else { return }
             do {
-                let fixture = try TabFixture()
+                let fixture = try TabFixture(streaming: true)
                 let model = IOSTabSession(fixture.actions())
                 session = model
                 model.scan()

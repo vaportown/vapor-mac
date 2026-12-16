@@ -26,9 +26,27 @@ import VaporTabLink
     var beforeSign: (() async -> Void)?
     var afterRequest: ((TabCommand) async -> Void)?
 
-    init() throws {
+    var duringDiscovery: (() -> Void)?
+    var localAvailable = true
+    var localClosed = false
+    var patchNextUpdate = false
+    private(set) var localRequests: [TabCommand] = []
+
+    @MainActor private final class Local: IOSTabLocalPath {
+        let fixture: TabFixture
+        init(_ fixture: TabFixture) { self.fixture = fixture }
+        var connected: Bool { fixture.localAvailable && !fixture.localClosed }
+        func waitForConnection() async throws -> Bool {
+            fixture.duringDiscovery?()
+            return connected
+        }
+        func update(_ request: Data) async throws -> Data { try await fixture.receive(request, local: true) }
+        func close() { fixture.localClosed = true }
+    }
+
+    init(streaming: Bool = false) throws {
         let mac = P256.Signing.PrivateKey()
-        host = try TabHost(hostPublicKey: mac.publicKey.x963Representation, peer: nil) {
+        host = try TabHost(hostPublicKey: mac.publicKey.x963Representation, peer: nil, streaming: streaming) {
             try mac.signature(for: $0).derRepresentation
         }
         context = try TabContext(ownerID: "fixture", hostID: "mac", hostDeviceID: "desktop", deviceID: "phone")
@@ -43,7 +61,10 @@ import VaporTabLink
                           await self.beforeSign?()
                           guard self.authenticated else { throw IOSTabError.presence }
                           return try self.phone.signature(for: bytes).derRepresentation
-                      }, exchange: { try await self.receive($0) })
+                      }, exchange: { try await self.receive($0) }, localPath: { _ in
+                          self.localClosed = false
+                          return Local(self)
+                      })
     }
 
     func invitation() throws -> String { try host.beginPairing(now: Date()) }
@@ -51,12 +72,13 @@ import VaporTabLink
     /// The Mac stopped sharing, then offered the same handoff with its saved pairing.
     func stopAndShareAgain() { host.stop() }
 
-    private func receive(_ bytes: Data) async throws -> Data {
-        let event = try host.receive(bytes, context: context, offered: pin == nil ? nil : offer, now: Date())
+    private func receive(_ bytes: Data, local: Bool = false) async throws -> Data {
+        let event = try host.receive(bytes, context: context, offered: pin == nil ? nil : offer, now: Date(), local: local)
         switch event {
         case .paired(_, let reply), .reply(let reply): return reply
         case .command(_, let command):
             commands.append(command)
+            if local { localRequests.append(command) }
             await afterRequest?(command)
             let response: TabReply
             switch command {
@@ -64,7 +86,24 @@ import VaporTabLink
                 response = .ended
                 revision = 0
                 selectedSlot = nil
-            case .poll where revision > 0 && !changeNextPoll:
+            case .startLocal, .heartbeat:
+                response = .acknowledged
+            case .localUpdate where patchNextUpdate && revision > 0:
+                patchNextUpdate = false
+                let format = UIGraphicsImageRendererFormat()
+                format.scale = 1
+                let size = CGSize(width: 32, height: 16)
+                let data = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.88) { canvas in
+                    UIColor.blue.setFill()
+                    canvas.fill(CGRect(origin: .zero, size: size))
+                }
+                let rect = try TabRegion(x: 12, y: 20, width: 32, height: 16, base: revision)
+                revision += 1
+                response = .frame(try TabFrame(jpeg: data, width: 960, height: 720, origin: "https://calendar.example",
+                                               revision: revision, region: rect))
+            case .poll where revision > 0 && !changeNextPoll,
+                 .updates where revision > 0 && !changeNextPoll,
+                 .localUpdate where revision > 0 && !changeNextPoll:
                 response = .unchanged
             default:
                 changeNextPoll = false
@@ -72,8 +111,13 @@ import VaporTabLink
                     let point = CGPoint(x: x * 960, y: y * 720)
                     if let slot = (0..<3).first(where: { Self.slotRect($0).contains(point) }) { selectedSlot = slot }
                 }
-                revision += 1
-                response = .frame(try page(revision))
+                if host.stream != nil, command != .localUpdate {
+                    changeNextPoll = true
+                    response = .acknowledged
+                } else {
+                    revision += 1
+                    response = .frame(try page(revision))
+                }
             }
             let reply = try host.respond(response, now: Date())
             if loseNextResponse {

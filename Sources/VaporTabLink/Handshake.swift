@@ -50,6 +50,7 @@ struct Challenge {
     static let size = 32 + 32 + 16 + 8
     static let sealedSize = size + 8 + 16
     let target: UUID
+    let stream: TabStream?
     let presence: Data
     let pins: Pins
     let input: RecordKey
@@ -73,13 +74,14 @@ struct Challenge {
         presence = transcript("presence", pins.identity, view, challenge, Data("open".utf8),
                               Data("control".utf8), Data("handoff".utf8), uuid, bytes(expires), transport)
         let binding = transcript("view", view, digest(challenge), digest(presence))
+        stream = TabStream(view: view, secret: secret, salt: transport, binding: binding)
         confirmation = RecordKey(secret: secret, salt: transport, purpose: "confirmation", binding: binding)
         input = RecordKey(secret: secret, salt: transport, purpose: "viewer-input", binding: binding)
         output = RecordKey(secret: secret, salt: transport, purpose: "host-frames", binding: binding)
     }
 
     static func answer(_ reader: inout Reader, target: UUID, pins: Pins, now: Date,
-                       sign: (Data) throws -> Data) throws -> (Challenge, Data) {
+                       streaming: Bool, sign: (Data) throws -> Data) throws -> (Challenge, Data) {
         let offer = try reader.take(1216)
         guard try reader.take(32) == Offer.binding(pins, offer) else { throw TabLinkError.unauthorized }
         try reader.finish()
@@ -87,7 +89,7 @@ struct Challenge {
         guard result.encapsulated.count == 1120 else { throw TabLinkError.unavailable }
         let transport = transportDigest(pins: pins, offer: offer, encapsulated: result.encapsulated)
         let expiry = try milliseconds(now) + 60_000
-        let clear = random32() + random32() + withUnsafeBytes(of: target.uuid) { Data($0) } + bytes(expiry)
+        let clear = TabStream.viewID(advertise: streaming) + random32() + withUnsafeBytes(of: target.uuid) { Data($0) } + bytes(expiry)
         let challenge = try Challenge(clear, secret: result.sharedSecret, pins: pins, transport: transport)
         let key = RecordKey(secret: result.sharedSecret, salt: transport, purpose: "target", binding: pins.identity)
         let header = Packet.challenged.header

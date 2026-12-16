@@ -15,6 +15,7 @@ struct IOSTabSheet: View {
     @Environment(\.isSceneCaptured) private var captured
     @Environment(\.dismiss) private var dismiss
     @State private var confirmingForget = false
+    @State private var local = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -97,7 +98,19 @@ struct IOSTabSheet: View {
                     if online, session.phase == .setup {
                         if session.linked {
                             instruction("Tap and scroll on this iPhone. Use your Mac to type.")
-                            Button("Open shared tab") { session.open() }
+                            Toggle("Local screen updates", isOn: $local)
+                                .font(IOSType.body)
+                                .toggleStyle(VaporToggleStyle())
+                                .allowsHitTesting(false)
+                                .frame(minHeight: IOSMetric.touch)
+                                .contentShape(Rectangle())
+                                .onTapGesture { local.toggle() }
+                                .accessibilityRepresentation { Toggle("Local screen updates", isOn: $local) }
+                                .accessibilityIdentifier("ios.browser.local")
+                            if local {
+                                instruction("Allow local network access for faster updates from your Mac. Cloud Relay carries controls and delivers screen updates if the local connection is unavailable.")
+                            }
+                            Button("Open shared tab") { session.open(local: local) }
                                 .buttonStyle(.ios(.primary, fill: true))
                                 .accessibilityIdentifier("ios.browser.open")
                         } else {
@@ -182,6 +195,11 @@ struct IOSTabSheet: View {
     private func address(_ image: IOSTabImage) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(verbatim: "Shared by \(hostName)").font(IOSType.meta).foregroundStyle(VaporTheme.inkMuted).lineLimit(1)
+            if session.requestedLocal {
+                Text(session.localUpdates ? "Local screen updates" : "Screen updates via Cloud Relay")
+                    .font(IOSType.meta).foregroundStyle(VaporTheme.inkMuted)
+                    .accessibilityIdentifier("ios.browser.delivery")
+            }
             Text(verbatim: image.origin).font(IOSType.bodyBold).textSelection(.disabled)
                 .accessibilityLabel("Page origin, " + image.origin)
         }

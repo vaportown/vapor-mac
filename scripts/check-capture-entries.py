@@ -425,6 +425,9 @@ PHONE_PLIST_KEYS = {
     "CFBundleInfoDictionaryVersion", "CFBundleName", "CFBundlePackageType", "CFBundleShortVersionString", "CFBundleTypeRole",
     "CFBundleURLName", "CFBundleURLSchemes", "CFBundleURLTypes", "CFBundleVersion", "ITSAppUsesNonExemptEncryption",
     "NSHumanReadableCopyright", "NSMicrophoneUsageDescription",
+    # Local screen updates require an explicit choice and a verified shared tab.
+    # Discovery carries a fresh per-view name and accepts no audio or input.
+    "NSBonjourServices", "NSLocalNetworkUsageDescription",
     # Pairing and opening a shared tab ask the device to verify the person.
     "NSFaceIDUsageDescription", "NSCameraUsageDescription", "NSLocationWhenInUseUsageDescription", "NSCalendarsFullAccessUsageDescription", "NSMotionUsageDescription",
     "UIAppFonts", "UIBackgroundModes", "UILaunchScreen", "UISupportedInterfaceOrientations~ipad", "VaporAPNSEnvironment",
@@ -646,6 +649,8 @@ def scan_plists(root=ROOT):
 
     walk(phone)
     compare(problems, "phone Info.plist keys", keys, PHONE_PLIST_KEYS)
+    if phone.get("NSBonjourServices") != ["_vapor-tab._tcp"]:
+        problems.append("phone discovery: expected only the shared tab service")
     share = plistlib.loads((root / "ios/Share/Info.plist").read_bytes())
     expected = {"NSExtensionPointIdentifier": "com.apple.share-services",
                 "NSExtensionPrincipalClass": "$(PRODUCT_MODULE_NAME).ShareViewController",
