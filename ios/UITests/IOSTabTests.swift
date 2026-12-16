@@ -537,7 +537,11 @@ private final class IOSTabStub: URLProtocol {
         let local = app.switches["ios.browser.local"]
         XCTAssertTrue(local.waitForExistence(timeout: 5))
         XCTAssertEqual(local.value as? String, "0")
+        XCTAssertTrue(local.wait(for: \.isHittable, toEqual: true, timeout: 5))
         local.tap()
+        // The custom toggle and its accessibility representation can update on different passes.
+        let enabled = expectation(for: NSPredicate(format: "value == %@", "1"), evaluatedWith: local)
+        wait(for: [enabled], timeout: 5)
         XCTAssertEqual(local.value as? String, "1")
         capture("Shared tab local setup")
         open.tap()
