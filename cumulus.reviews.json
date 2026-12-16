@@ -80,8 +80,8 @@
   "panel.controls": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "On 6ae7749f with the menu reuse change, 44 shortcut and key tests and 58 app tests passed. Eight offscreen Home journeys show the prompt, Needs you, Working, Ready, and Open App in compact and wide layouts. Offline shows Start Daemon and Retry. DaemonRecoveryView offers Install in Terminal for a missing executable. SessionActivityProjectionTests cover settled aliases, another connection, archived questions, and live edits.",
-    "fingerprint": "194ba6b03234abf2248037bd56cde5255ab75975a5d9bedf334aad02efc0a596"
+    "evidence": "At 7b4b05f, 72 app and 46 core tests passed, including archive and dispatch changes, settled aliases, connection changes, menu shortcuts and Browser recovery. The eight offscreen Home journeys passed. Their 57 checkpoints show the prompt, Needs you, Working, Ready and Open App across compact and wide layouts. Offline shows Start Daemon and Retry. DaemonRecoveryView offers Install in Terminal for a missing executable.",
+    "fingerprint": "c64ce4616904026fc9c6fc3fead6e3b93ea869295ec235cbbb30ab9a5977443a"
   },
   "reset.recovery": {
     "assessment": "supported",
