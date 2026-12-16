@@ -286,10 +286,15 @@ struct PoolView: View {
                 ProviderLoginsSection(store: store, overlayCoordinator: overlayCoordinator)
 
                 if case .running(_, let tabs, _) = store.browserStatus, !tabs.isEmpty {
-                    VaporHairline()
-                        .padding(.horizontal, VaporTheme.horizontalMargin)
-                        .padding(.top, 8)
-                    BrowserSection(store: store)
+                    // Linked requests already have one action in Needs you.
+                    // Keep unrelated tabs available without a second request.
+                    let waiting = Set(store.sessionBrowser.tabs.compactMap { $0.requestId == nil ? nil : $0.tabId })
+                    if tabs.contains(where: { !waiting.contains($0.tabId) }) {
+                        VaporHairline()
+                            .padding(.horizontal, VaporTheme.horizontalMargin)
+                            .padding(.top, 8)
+                        BrowserSection(store: store, excluding: waiting)
+                    }
                 }
 
                 if !groups.done.isEmpty {

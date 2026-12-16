@@ -1,0 +1,390 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import AppKit
+import SwiftUI
+import XCTest
+import VaporMacCore
+import VaporUI
+@testable import VaporApp
+
+/// No application windows are ordered on screen and no browser service is started.
+@MainActor @Observable
+private final class BrowserPanelFixture: SessionTabSource {
+    let link = BrowserSessionLink(sessionId: "wrapper", taskId: "task")
+    let subject = SessionApprovalSubject(hostID: "desk", taskID: "task", createdAtSecs: 41, sessionID: "wrapper")
+    let document = UUID().uuidString
+    let picked = UUID().uuidString
+    let request = String(repeating: "e", count: 64)
+    var listed: [SessionBrowserTab] = []
+    var online = true
+    var fresh = true
+    var onCheck: (() -> Void)?
+    var calls: [String] = []
+    var sent: [String] = []
+
+    func row(need: String? = nil) -> TaskRecord {
+        var task = TaskRecord(id: subject.taskID, prompt: "", title: "Review the export page", provider: .codex,
+                              cwd: "/fixture", project: "reports", rexSession: "", sessionId: subject.sessionID,
+                              pid: 11, state: need == nil ? .idle : .working, headline: "", createdAtSecs: 41,
+                              updatedAtSecs: 62, hostId: subject.hostID,
+                              attention: need.map { _ in .init(kind: .question, message: "Open Vapor Browser", sinceSecs: 62) })
+        if let need {
+            task.facets["vapor.browser"] = .object(["request_id": .string(request), "kind": .string(need),
+                                                   "primary": .bool(true), "count": .int(1), "shared": .bool(false)])
+        }
+        return task
+    }
+
+    func tab(id: String = "report", documentID: String? = nil, need: String? = nil, selected: String? = nil,
+             owner: BrowserSessionLink? = nil, picking: Bool = false) -> SessionBrowserTab {
+        let element = BrowserPickedElement(tag: "button", role: "button", selector: "body>header>nav>button:nth-child(2)",
+                                           label: "Export report")
+        return SessionBrowserTab(tabId: id, link: owner ?? link, documentId: documentID ?? document,
+            origin: "https://reports.example", profile: "work", requestId: need == nil ? nil : request,
+            requestKind: need, canPick: need == nil && !picking, canPreview: need == nil && !picking,
+            selection: selected.map { .init(id: $0, element: element) })
+    }
+
+    func link(for task: TaskRecord) -> BrowserSessionLink? {
+        online && task.hostId == subject.hostID && task.id == subject.taskID ? link : nil
+    }
+
+    func tabs(for task: TaskRecord) -> [SessionBrowserTab] { listed }
+
+    func open(_ link: BrowserSessionLink) async throws -> SessionBrowserTab {
+        XCTAssertEqual(link, self.link)
+        calls.append("open")
+        let created = tab()
+        listed = [created]
+        return created
+    }
+
+    func perform(_ action: String, on tab: SessionBrowserTab) async throws -> SessionBrowserResult {
+        calls.append(action + "." + tab.tabId)
+        if action == "point" {
+            let busy = self.tab(picking: true)
+            listed = [busy]
+            return .init(tab: busy, selectionId: picked)
+        }
+        return .init(tab: tab)
+    }
+
+    func focusRequest(for task: TaskRecord) async throws {
+        XCTAssertEqual(task.browserNeed?.requestId, request)
+        calls.append("request")
+    }
+
+    func refresh() async -> Bool {
+        calls.append("refresh")
+        onCheck?()
+        return fresh
+    }
+
+    func editor(host: String = "desk") -> SessionInput {
+        let key = SessionApprovalSubject(hostID: host, taskID: subject.taskID,
+                                         createdAtSecs: subject.createdAtSecs, sessionID: subject.sessionID)
+        return SessionInput(subject: key) { args, data, _ in
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            if args[2] == "read" {
+                let id = String(repeating: "f", count: 32)
+                return try JSONSerialization.data(withJSONObject: [
+                    "idle": true, "prompt_revision": 2,
+                    "target": ["subject": body, "instance": id, "generation": id]
+                ])
+            }
+            XCTAssertEqual(args[2], "send")
+            self.sent.append(try XCTUnwrap(body["text"] as? String))
+            return try JSONSerialization.data(withJSONObject: ["request_id": body["request_id"]!, "phase": "queued"])
+        }
+    }
+}
+
+@MainActor
+final class SessionBrowserPanelTests: XCTestCase {
+    func testBothReferencesNeedAConfirmedReplyToTheSameSession() async throws {
+        for element in [false, true] {
+            let browser = BrowserPanelFixture(), editor = browser.editor()
+            let tab = browser.tab(selected: browser.picked)
+            browser.listed = [tab]
+            let attachment = try XCTUnwrap(SessionBrowserAttachment(source: browser, task: browser.row(), tab: tab, useElement: element))
+            let other = browser.editor(host: "second")
+            other.attach(attachment)
+            XCTAssertNil(other.browserAttachment)
+            await editor.read { true }
+            editor.draft = "Increase the contrast."
+            let prior = try XCTUnwrap(editor.intent)
+            editor.attach(attachment)
+            await editor.send(prior) { true }
+            XCTAssertTrue(browser.sent.isEmpty)
+            let draft = try XCTUnwrap(editor.intent)
+            await editor.send(draft) { true }
+            await editor.send(draft) { true }
+            XCTAssertEqual(browser.sent, ["Increase the contrast. Browser context: vapor-browser context " +
+                                         (element ? browser.picked : browser.document)])
+            XCTAssertEqual(browser.calls, ["refresh"])
+            XCTAssertNil(editor.browserAttachment)
+            XCTAssertTrue(editor.draft.isEmpty)
+            editor.draft = "Increase the contrast."
+            editor.attach(attachment)
+            XCTAssertNil(editor.intent, "A second view cannot repeat a queued reply")
+        }
+    }
+
+    func testNavigationReassignmentAndAnUnavailableBrowserLeaveTheDraft() async throws {
+        let browser = BrowserPanelFixture(), editor = browser.editor()
+        let tab = browser.tab(selected: browser.picked)
+        browser.listed = [tab]
+        await editor.read { true }
+        editor.draft = "Use the first option."
+        editor.attach(try XCTUnwrap(SessionBrowserAttachment(source: browser, task: browser.row(), tab: tab, useElement: true)))
+        let intent = try XCTUnwrap(editor.intent)
+        for changed in [[], [tab, tab], [browser.tab(documentID: UUID().uuidString, selected: browser.picked)],
+                        [browser.tab(need: "handoff", selected: browser.picked)], [browser.tab(selected: UUID().uuidString)],
+                        [browser.tab(selected: browser.picked, owner: BrowserSessionLink(taskId: "other"))]] {
+            browser.onCheck = { browser.listed = changed }
+            await editor.send(intent) { true }
+            XCTAssertNil(editor.intent)
+            XCTAssertTrue(browser.sent.isEmpty)
+            browser.listed = [tab]
+        }
+        browser.onCheck = nil
+        browser.fresh = false
+        await editor.send(intent) { true }
+        XCTAssertTrue(editor.browserCheckFailed)
+        browser.fresh = true
+        browser.onCheck = { editor.removeBrowserAttachment() }
+        await editor.send(intent) { true }
+        browser.onCheck = nil
+        XCTAssertNil(editor.browserAttachment)
+        XCTAssertTrue(browser.sent.isEmpty)
+        XCTAssertEqual(editor.draft, "Use the first option.")
+        XCTAssertNotNil(editor.intent)
+    }
+
+    func testTheReferenceCountsAgainstTheReplyBudgetAndCommandsCannotComeFromThePage() async throws {
+        let browser = BrowserPanelFixture(), editor = browser.editor()
+        for tab in [browser.tab(documentID: "invalid"), browser.tab(need: "pick"),
+                    browser.tab(picking: true), browser.tab(owner: BrowserSessionLink(sessionId: "other"))] {
+            browser.listed = [tab]
+            XCTAssertNil(SessionBrowserAttachment(source: browser, task: browser.row(), tab: tab, useElement: false))
+        }
+        for invalid in ["", "@group", "x\n", UUID().uuidString + "\u{0}extra"] {
+            let tab = browser.tab(selected: invalid)
+            browser.listed = [tab]
+            XCTAssertNil(SessionBrowserAttachment(source: browser, task: browser.row(), tab: tab, useElement: true))
+        }
+        let tab = browser.tab()
+        browser.listed = [tab]
+        let context = try XCTUnwrap(SessionBrowserAttachment(source: browser, task: browser.row(), tab: tab, useElement: false))
+        editor.attach(context)
+        await editor.read { true }
+        editor.draft = String(repeating: "a", count: 499 - context.reference.utf8.count)
+        XCTAssertNotNil(editor.intent)
+        editor.draft += "é"
+        XCTAssertNil(editor.intent)
+        XCTAssertNotNil(editor.draftCorrection)
+        editor.removeBrowserAttachment()
+        XCTAssertNotNil(editor.intent)
+        editor.attach(context)
+        editor.invalidate()
+        XCTAssertNil(editor.browserAttachment)
+    }
+
+    // spec[verify ui.action.gesture] spec[verify ui.action.primary]
+    func testPointReviewAndRemoveInTheNarrowAndWideReplyEditors() async throws {
+        for width: CGFloat in [320, 688] {
+            let browser = BrowserPanelFixture()
+            let editor = browser.editor()
+            editor.draft = "Increase the contrast."
+            await editor.read { true }
+            let window = offscreen(browser, editor: editor, width: width)
+            defer { window.contentView = nil }
+            let host = try XCTUnwrap(window.contentView)
+            try press("vapor.session.browser.open", in: host)
+            try await wait { browser.calls == ["open"] }
+            try press("vapor.session.browser.point", in: host)
+            try await wait { browser.calls == ["open", "point.report"] }
+            XCTAssertNil(editor.browserAttachment)
+            browser.listed = [browser.tab(selected: browser.picked)]
+            try await wait { editor.browserAttachment?.selection?.id == browser.picked }
+            try snapshot("attached-\(Int(width))", in: host)
+            try press("vapor.session.context.review", in: host)
+            _ = try XCTUnwrap(try? SnapshotRenderer.element(in: host, id: "vapor.session.context.reference"),
+                              "The review should expose the exact reference")
+            if ProcessInfo.processInfo.environment["VLINT_WALK_DIR"] != nil {
+                // Record the settled disclosure, after its reveal animation.
+                try await Task.sleep(for: .milliseconds(450))
+            }
+            try snapshot("review-\(Int(width))", in: host)
+            try press("vapor.session.context.remove", in: host)
+            XCTAssertNil(editor.browserAttachment)
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.session.browser.element", enabled: true)
+            try snapshot("selection-\(Int(width))", in: host)
+            try press("vapor.session.browser.element", in: host)
+            XCTAssertEqual(editor.browserAttachment?.selection?.id, browser.picked)
+            try press("vapor.session.context.remove", in: host)
+            try press("vapor.session.browser.attach", in: host)
+            XCTAssertTrue(editor.browserAttachment?.reference.hasSuffix(browser.document) == true)
+            XCTAssertEqual(editor.draft, "Increase the contrast.")
+            XCTAssertTrue(browser.sent.isEmpty)
+        }
+    }
+
+    func testEditsCancellationAndOtherSelectionsNeverAdoptAStalePick() async throws {
+        for change in ["edited", "cancelled", "different", "navigation"] {
+            let browser = BrowserPanelFixture()
+            let editor = browser.editor()
+            editor.draft = "Try a darker blue."
+            browser.listed = [browser.tab()]
+            let window = offscreen(browser, editor: editor, width: 320)
+            defer { window.contentView = nil }
+            let host = try XCTUnwrap(window.contentView)
+            try await wait { editor.browserIntent != nil }
+            try press("vapor.session.browser.point", in: host)
+            try await wait { browser.calls == ["point.report"] }
+            if change == "edited" { editor.draft = "Try a lighter blue." }
+            let selection = change == "different" ? UUID().uuidString : browser.picked
+            let document = change == "navigation" ? UUID().uuidString : browser.document
+            browser.listed = [browser.tab(documentID: document, selected: change == "cancelled" ? nil : selection)]
+            _ = try XCTUnwrap(try? SnapshotRenderer.element(in: host, id: "vapor.session.browser.point", enabled: true), change)
+            XCTAssertNil(editor.browserAttachment, change)
+            XCTAssertTrue(browser.sent.isEmpty)
+        }
+    }
+
+    func testOnlyTheRequestedTabOpensAndAnAbsentRequestCannotFallBackToAnotherTab() async throws {
+        for kind in ["handoff", "pick"] {
+            let browser = BrowserPanelFixture()
+            let unrelated = browser.tab(id: "elsewhere", documentID: UUID().uuidString)
+            browser.listed = [unrelated]
+            let window = offscreen(browser, need: kind, width: 320)
+            defer { window.contentView = nil }
+            let host = try XCTUnwrap(window.contentView)
+            try press("vapor.session.browser.request", in: host)
+            try await wait { browser.calls == ["request"] }
+            try press("vapor.session.browser.refresh", in: host)
+            try await wait { browser.calls == ["request", "refresh"] }
+            browser.listed = [unrelated, browser.tab(need: kind)]
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.session.browser.focus", enabled: true)
+            try snapshot(kind, in: host)
+            try press("vapor.session.browser.focus", in: host)
+            try await wait { browser.calls == ["request", "refresh", "focus.report"] }
+        }
+    }
+
+    private func offscreen(_ browser: BrowserPanelFixture, editor: SessionInput? = nil, need: String? = nil,
+                           width: CGFloat) -> NSWindow {
+        let view = VStack(alignment: .leading, spacing: 18) {
+            SessionBrowserPanel(source: browser, task: browser.row(need: need), link: browser.link,
+                                editor: editor, current: { true })
+            if let editor {
+                SessionInputControl(editor: editor, accepting: true, visible: true, state: .idle, current: { true })
+            }
+        }
+        .padding(MainWindowMetrics.detailPadding)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(VaporTheme.panelBg)
+        .environment(VaporOverlayCoordinator())
+        .environment(\.scenePhase, .active)
+        .environment(\.accessibilityEnabled, true)
+        let host = NSHostingView(rootView: view)
+        host.sizingOptions = []
+        let frame = NSRect(x: 0, y: 0, width: width, height: need == nil ? 390 : 158)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: SnapshotRenderer.snapshotAppearance)
+        window.contentView = host
+        host.frame = frame
+        host.layoutSubtreeIfNeeded()
+        return window
+    }
+
+    private func press(_ id: String, in host: NSView) throws {
+        let button = try XCTUnwrap(try? SnapshotRenderer.element(in: host, id: id, enabled: true), id)
+        XCTAssertTrue(button.accessibilityPerformPress?() == true, id)
+    }
+
+    private func wait(_ ready: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !ready(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(ready())
+    }
+
+    private func snapshot(_ name: String, in host: NSView) throws {
+        guard let folder = ProcessInfo.processInfo.environment["VLINT_WALK_DIR"] else { return }
+        host.layoutSubtreeIfNeeded()
+        host.displayIfNeeded()
+        let url = URL(fileURLWithPath: folder).appendingPathComponent("session-browser-\(name).png")
+        try SnapshotRenderer.writePNG(host, to: url, size: host.bounds.size)
+    }
+
+    func testHiddenSessionNeverAsksForPixels() async throws {
+        for width: CGFloat in [320, 688] {
+            let browser = BrowserPanelFixture()
+            let editor = browser.editor()
+            browser.listed = [browser.tab()]
+            let window = offscreen(browser, editor: editor, width: width)
+            defer { window.contentView = nil }
+            let host = try XCTUnwrap(window.contentView)
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.session.browser.point", enabled: true)
+            try snapshot("tab-\(Int(width))", in: host)
+            try press("vapor.session.browser.focus", in: host)
+            try await wait { browser.calls == ["focus.report"] }
+            XCTAssertFalse(window.isVisible)
+        }
+    }
+
+    func testPreviewExpandsInPlaceAndCanBeCollapsedWithTheSameControl() async throws {
+        let context = try XCTUnwrap(CGContext(data: nil, width: 840, height: 560, bitsPerComponent: 8,
+                                             bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let image = try XCTUnwrap(context.makeImage())
+        for compact in [true, false] {
+            var expanded = false
+            let control = SessionPreviewImage(image: image, compact: compact,
+                                              expanded: .init(get: { expanded }, set: { expanded = $0 }))
+            let view = control.environment(VaporOverlayCoordinator())
+                .environment(\.accessibilityEnabled, true)
+            let host = NSHostingView(rootView: view)
+            let frame = NSRect(x: 0, y: 0, width: compact ? 244 : 560, height: 366)
+            let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.contentView = host
+            defer { window.contentView = nil }
+            host.frame = frame
+            host.layoutSubtreeIfNeeded()
+            try press("vapor.session.browser.preview", in: host)
+            XCTAssertTrue(expanded)
+            host.rootView = view
+            host.layoutSubtreeIfNeeded()
+            try press("vapor.session.browser.preview", in: host)
+            XCTAssertFalse(expanded)
+            XCTAssertFalse(window.isVisible)
+        }
+    }
+
+    func testThumbnailOnlyAcceptsBoundedJPEGs() async throws {
+        func sample(width: Int, type: NSBitmapImageRep.FileType) throws -> String {
+            let context = try XCTUnwrap(CGContext(data: nil, width: width, height: 180, bitsPerComponent: 8,
+                                                 bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                                 bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+            context.setFillColor(CGColor(gray: 0.5, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: width, height: 180))
+            let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(context.makeImage()))
+            let data = try XCTUnwrap(bitmap.representation(using: type, properties: [:]))
+            return data.base64EncodedString()
+        }
+        let thumbnail = await SessionTabPreview.thumbnail(try sample(width: 360, type: .jpeg))
+        XCTAssertEqual(thumbnail?.width, 360)
+        XCTAssertEqual(thumbnail?.height, 180)
+        let large = await SessionTabPreview.thumbnail(try sample(width: 1008, type: .jpeg))
+        XCTAssertEqual(large?.width, 840)
+        for invalid in [try sample(width: 1025, type: .jpeg), try sample(width: 360, type: .png)] {
+            let image = await SessionTabPreview.thumbnail(invalid)
+            XCTAssertNil(image)
+        }
+        for data in ["not base64", "AA==", String(repeating: "A", count: 360_000)] {
+            let image = await SessionTabPreview.thumbnail(data)
+            XCTAssertNil(image)
+        }
+    }
+}

@@ -72,6 +72,7 @@ final class PoolStore {
     let summaries = SessionSummaryCache()
     let sessionRequests = SessionRequestList()
     let sessionInputs: SessionInputs
+    let sessionBrowser = SessionBrowserStore()
 
     // Keep the last layout with its sessions, including while the window is hidden.
     @ObservationIgnored var sessionArrangement: MainWindowModel.GridArrangement?
@@ -936,10 +937,7 @@ final class PoolStore {
             try TerminalLauncher.launchScript(LocalBrowserDiscovery.installScript(), prefix: "vapor-browser-install")
         }
         self.localDaemonPath = LocalDaemonDiscovery.findExecutable(homeDirectory: homeDir)
-        self.localBrowserPath = LocalBrowserDiscovery.findExecutable(
-            homeDir: homeDir,
-            bundlePath: Bundle.main.bundlePath
-        )
+        self.localBrowserPath = self.findBrowserExecutable()
         self.localClaudeResetPath = LocalPluginDiscovery.findClaudeResetExecutable(
             homeDir: homeDir,
             bundlePath: Bundle.main.bundlePath
@@ -960,6 +958,7 @@ final class PoolStore {
             pendingDispatches = ledger
             recorder.record(level: .info, event: "dispatch_rows_restored", detail: "rows=\(ledger.pending.count)")
         }
+        sessionBrowser.pool = self
         refreshDraftScope()
         if let relaunchDraftURL, !connectionMode.isCloudRelay {
             switch RelaunchDraft.take(from: relaunchDraftURL, build: appBuild, now: launchedAt, currentText: currentDraft.hadSavedState ? currentDraft.body.text : nil) {
@@ -1244,6 +1243,7 @@ final class PoolStore {
     private(set) var workspaceGeneration: UInt64 = 0
 
     private func invalidateConnection(keepingPageOn hostID: String? = nil) {
+        sessionBrowser.invalidate()
         if let page = workspacePageHandoff, hostID == nil || !SessionIdentity.same(page.link.hostID, hostID) {
             workspacePageHandoff = nil
         }
@@ -3607,6 +3607,7 @@ final class PoolStore {
     }
 
     private func recheckVisibleBrowser() {
+        sessionBrowser.recheck(visible: isPopoverOpen || (isMainWindowOpen && NSApp?.isActive == true))
         // The popover has no BrowserSection until its first tab appears.
         // Use the shared foreground clock even when no rows are mounted.
         let visible = isPopoverOpen || (browserSettingsOpen && isMainWindowOpen && NSApp?.isActive == true)
@@ -3753,7 +3754,7 @@ final class PoolStore {
         }
     }
 
-    private func startInstalledBrowser(binaryPath: String) async throws {
+    private func startInstalledBrowser(binaryPath: String, ready: (() async throws -> Bool)? = nil) async throws {
         guard !LocalDaemonDiscovery.isTranslocatedOrDMG(bundlePath: Bundle.main.bundlePath) else {
             throw BrowserActionError.message("Move Vapor.app to /Applications before starting the bundled VaporBrowser.")
         }
@@ -3761,8 +3762,12 @@ final class PoolStore {
         for attempt in 0..<8 {
             try Task.checkCancellation()
             if attempt > 0 { try await Task.sleep(for: .milliseconds(400)) }
-            await performBrowserStatusRefresh()
-            if case .running = browserStatus { return }
+            if let ready {
+                if try await ready() { return }
+            } else {
+                await performBrowserStatusRefresh()
+                if case .running = browserStatus { return }
+            }
         }
         throw BrowserActionError.message("VaporBrowser started but is not responding yet. Try Open VaporBrowser again.")
     }
@@ -3828,6 +3833,52 @@ final class PoolStore {
             errorMessage = error.localizedDescription
             recorder.record(level: .error, event: "install_vapor_browser", detail: error.localizedDescription)
         }
+    }
+
+    /// The Browser companion always belongs to this Mac. A matching task ID
+    /// from another machine must never expose a local tab.
+    var sessionBrowserHost: String? {
+        guard usesLocalBrowserForSignIn, !state.subscriptionRequired else { return nil }
+        return confirmedApprovalHost
+    }
+
+    func prepareSessionBrowser() async throws {
+        guard sessionBrowserHost != nil else { throw SessionBrowserStore.Failure.unavailable }
+        if try await sessionBrowserReady() { return }
+        try Task.checkCancellation()
+        guard sessionBrowserHost != nil else { throw SessionBrowserStore.Failure.changed }
+        guard let path = findBrowserExecutable() else { throw SessionBrowserStore.Failure.missingBrowser }
+        try await startInstalledBrowser(binaryPath: path, ready: sessionBrowserReady)
+    }
+
+    // Opening one session does not need the list of unrelated tabs or profiles.
+    private func sessionBrowserReady() async throws -> Bool {
+        guard let data = try? await sessionBrowserRequest(path: "/health"),
+              let health = try? JSONDecoder().decode(BrowserHealthResponse.self, from: data)
+        else { return false }
+        guard DaemonCapabilities.isAtLeast(health.version, major: 0, minor: 10)
+        else { throw SessionBrowserStore.Failure.olderBrowser }
+        return true
+    }
+
+    func sessionBrowserRPC(_ command: SessionBrowserCommand) async throws -> Data {
+        try await sessionBrowserRequest(path: "/rpc", body: JSONEncoder().encode(command))
+    }
+
+    private func sessionBrowserRequest(path: String, body: Data? = nil) async throws -> Data {
+        guard sessionBrowserHost != nil, let url = URL(string: path, relativeTo: browserBaseURL)
+        else { throw SessionBrowserStore.Failure.unavailable }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 2.5)
+        if let body {
+            request.httpMethod = "POST"
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+        let (data, response) = try await session.data(for: request, delegate: SessionBrowserLocalRequest())
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+              data.count <= 768 * 1024 else { throw SessionBrowserStore.Failure.unavailable }
+        return data
     }
 
     private func browserRPC<T: Decodable & Sendable>(_ command: BrowserCommand) async throws -> T {

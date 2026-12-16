@@ -129,6 +129,28 @@ private func requireXWing() throws {
     }
 
     // spec[verify view.remote.biometric-presence+2]
+    func testSessionShortcutVerifiesOnlyTheOfferedRequestBeforePresence() throws {
+        let other = try Devices()
+        try other.pair()
+        let wrong = try other.reply(to: other.viewer.challenge())
+        XCTAssertThrowsError(try other.viewer.prepare(wrong, now: other.now,
+                                                        expectedRequest: String(repeating: "0", count: 64)))
+        XCTAssertThrowsError(try other.viewer.prepare(wrong, now: other.now))
+        XCTAssertNil(other.host.activeHandoff)
+
+        let same = try Devices()
+        try same.pair()
+        let offer = try same.reply(to: same.viewer.challenge())
+        let key = Data(("vapor.browser.request.v1:" + same.target.uuidString).utf8)
+        let match = SHA256.hash(data: key).map { String(format: "%02x", $0) }.joined()
+        let proof = try same.viewer.prepare(offer, now: same.now, expectedRequest: match)
+        let signed = try same.phone.signature(for: proof).derRepresentation
+        let open = try same.viewer.open(signature: signed, now: same.now)
+        try same.viewer.accept(same.reply(to: open), now: same.now)
+        XCTAssertEqual(same.host.activeHandoff, same.target)
+    }
+
+    // spec[verify view.remote.biometric-presence+2]
     func testInterruptedOpeningConsumesTheChallenge() throws {
         let d = try Devices()
         try d.pair()

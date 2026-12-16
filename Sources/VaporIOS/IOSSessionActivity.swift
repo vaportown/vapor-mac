@@ -28,8 +28,26 @@ struct IOSSessionActivity {
             updatedAtSecs = nil
             return
         }
-        updatedAtSecs = task.updatedAtSecs > 0 ? task.updatedAtSecs : nil
         needsYou = task.needsYou
+        // A Browser request can share a row with a terminal permission. Keep
+        // the permission and its own response instructions first in that case.
+        if let need = task.browserNeed, need.primary {
+            heading = "Vapor Browser"
+            if need.kind == "pick" {
+                message = "Point to an element in Vapor Browser on \(mac)."
+            } else if need.shared {
+                message = "\(mac) is sharing a tab with your paired iPhone."
+            } else {
+                message = "Continue in Vapor Browser on \(mac)."
+            }
+            guidance = nil
+            rexPath = nil
+            location = nil
+            stateLabel = nil
+            updatedAtSecs = task.attention?.sinceSecs
+            return
+        }
+        updatedAtSecs = task.updatedAtSecs > 0 ? task.updatedAtSecs : nil
         if needsYou, let request = task.attention {
             heading = request.kind.label
             let blank = request.message.allSatisfy(\.isWhitespace)

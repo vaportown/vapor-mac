@@ -5,8 +5,8 @@ import SwiftUI
 import VaporMacCore
 import VaporUI
 
-/// A session provides a shortcut to the Mac's offered tab. Its attention message, notification,
-/// and session ID cannot choose the tab or authorize opening it.
+/// Sessions offer a shortcut only to their own shared request. Pairing
+/// and the Mac's offer control access even when a request is current.
 @available(iOS 26, *)
 struct IOSTabLauncher: View {
     let store: IOSPoolStore
@@ -40,7 +40,10 @@ struct IOSTabLauncher: View {
             guard let task else { return store.selectedTab == .hosts }
             guard store.selectedTab == .tasks, store.sessionActivity.isCurrent(task),
                   let row = store.sessionSelection.inspected(in: store.state.filteredTasks),
-                  row.hasSameArchiveBinding(as: task), row.needsYou else { return false }
+                  row.hasSameArchiveBinding(as: task),
+                  let expected = task.browserNeed, expected.shared,
+                  let live = row.browserNeed, live.shared, live.requestId == expected.requestId
+            else { return false }
             return SessionIdentity.same(host.hostId, row.hostId)
         }
 
@@ -52,12 +55,12 @@ struct IOSTabLauncher: View {
     var body: some View {
         VStack(spacing: 0) {
             if task == nil || linked {
-                IOSActionRow(title: task == nil ? "Vapor Browser" : "Shared tab on " + host.name, chevron: true) {
+                IOSActionRow(title: task == nil ? "Vapor Browser" : "Open shared tab on " + host.name, chevron: true) {
                     present()
                 }
                 .accessibilityIdentifier("ios.browser." + host.identityKey)
                 .accessibilityLabel("Vapor Browser on " + host.name)
-                .accessibilityHint("Manage pairing or open the one tab shared on this Mac.")
+                .accessibilityHint(task == nil ? "Manage pairing or open the tab shared on this Mac." : "Open the tab shared for this session.")
                 .disabled(!source.current)
             }
             if failed { Text(IOSTabError.interrupted.recovery).font(IOSType.meta).foregroundStyle(VaporTheme.err) }
@@ -96,7 +99,8 @@ struct IOSTabLauncher: View {
                 },
                 generate: IOSTabKey.generate,
                 sign: { try await $0.sign($1, pairing: $2) },
-                exchange: { try await relay.exchange($0) }
+                exchange: { try await relay.exchange($0) },
+                expectedRequest: source.task?.browserNeed?.requestId
             )
             presentation = Presentation(id: source.visit, session: IOSTabSession(actions))
             failed = false

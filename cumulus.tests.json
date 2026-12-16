@@ -872,8 +872,8 @@
     },
     "replay.ios-access": {
       "path": "vlint.journeys.json",
-      "before": "\"scripts/replay-ios.sh\", \"access\"",
-      "after": "\"scripts/replay-ios.sh\", \"share\"",
+      "pointer": "/journeys/ios-access-and-hosts/run",
+      "value": ["bash", "scripts/replay-ios.sh", "share"],
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
@@ -973,6 +973,34 @@
       "path": "vlint.journeys.json",
       "before": "\"image\": \"ios-saved-macs.png\"",
       "after": "\"image\": \"ios-saved-macs.png\", \"note\": \"Simulated connection\"",
+      "expect": [],
+      "expectBroken": []
+    },
+    "replay.session-browser-command": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/session-browser/run",
+      "value": ["bash", "scripts/replay-home.sh"],
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.session-browser-title": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/session-browser/title",
+      "value": "Browser in a session",
+      "expect": [],
+      "expectBroken": []
+    },
+    "replay.ios-session-browser-command": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-session-browser/run",
+      "value": ["bash", "scripts/replay-home.sh"],
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-session-browser-title": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-session-browser/title",
+      "value": "Browser in a session",
       "expect": [],
       "expectBroken": []
     },

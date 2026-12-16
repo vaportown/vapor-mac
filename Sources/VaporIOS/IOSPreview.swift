@@ -263,7 +263,7 @@ enum IOSPreview {
     /// Hold each synthetic update until the test has inspected the open session.
     @ViewBuilder static func activityControl(in store: IOSPoolStore, for task: TaskRecord) -> some View {
         if store.isPreview, IOSPreviewScenario.current == .sessionRowActions,
-           ["1", "scrolled"].contains(ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? ""),
+           ["1", "scrolled", "browser"].contains(ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? ""),
            task.hostId == "studio", task.id == "studio-build", (now..<(now + 5)).contains(store.nowSecs) {
             let tick = store.nowSecs
             Button("Next") {
@@ -280,7 +280,19 @@ enum IOSPreview {
         guard let row = state.tasks.first(where: { $0.hostId == "studio" && $0.id == "studio-build" }) else { return }
         let timestamp = now + UInt64(step)
         let attention: TaskAttention?
+        var facets = [String: JSONValue]()
+        let browser = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "browser"
         switch step {
+        case 1...4 where browser:
+            let permission = step == 4
+            attention = TaskAttention(kind: permission ? .permission : .question,
+                                      message: permission ? "Review changes" : "Continue in Vapor Browser.",
+                                      sinceSecs: timestamp)
+            facets["vapor.browser"] = .object([
+                "request_id": .string(String(repeating: step == 1 ? "a" : "b", count: 64)),
+                "kind": .string(step == 1 ? "pick" : "handoff"), "primary": .bool(!permission),
+                "count": .int(1), "shared": .bool(step >= 3), "since_secs": .int(Int64(timestamp))
+            ])
         case 1: attention = TaskAttention(kind: .question, message: "Run the **tests** again?", sinceSecs: timestamp)
         case 2: attention = TaskAttention(kind: .permission, message: "Review **the**  file change.", sinceSecs: timestamp)
         case 3:
@@ -295,7 +307,7 @@ enum IOSPreview {
         let changed = TaskRecord(id: row.id, prompt: row.prompt, title: row.title, provider: row.provider,
             cwd: row.cwd, project: row.project, rexSession: row.rexSession, rexWindow: row.rexWindow,
             state: attention == nil ? .working : .waiting, headline: headline, createdAtSecs: row.createdAtSecs,
-            updatedAtSecs: timestamp, hostId: row.hostId, attention: attention)
+            updatedAtSecs: timestamp, hostId: row.hostId, attention: attention, facets: facets)
         _ = PoolReducer.reduce(state: &state, event: .taskUpdated(changed), nowSecs: timestamp, hostId: row.hostId)
     }
     #endif
