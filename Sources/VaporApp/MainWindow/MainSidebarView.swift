@@ -63,7 +63,10 @@ struct MainSidebarView: View {
                                 DaemonRecoveryView(store: store, onShowSettings: { model.request(.settings(.general), store: store) })
                             }
                         } else {
-                            if showsComposer, needsSetup { noAccounts.padding(.horizontal, 12).padding(.bottom, 8) }
+                            if showsComposer, needsSetup {
+                                noAccounts(width: geometry.size.width)
+                                    .padding(.horizontal, 12).padding(.bottom, 8)
+                            }
                             VaporHairline(subtle: true)
                             sessionList
                         }
@@ -207,10 +210,12 @@ struct MainSidebarView: View {
     }
 
     // spec[impl ui.empty.next-action] spec[impl onboarding.harness.several]
-    private var noAccounts: some View {
+    private func noAccounts(width: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-        let layout = isCompact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                               : AnyLayout(HStackLayout(spacing: 12))
+        // Opening a panel can narrow this column without changing the window size.
+        let narrow = VaporAppCoreBridge.shared.viewportClass(widthPoints: Double(width)) == .compact
+        let layout = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                            : AnyLayout(HStackLayout(spacing: 12))
         return layout {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Set up a login to start a session")
