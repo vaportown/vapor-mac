@@ -34,18 +34,20 @@ final class CompanionRecoveryTests: XCTestCase {
         button("vapor.sessions.row.studio:studio-review")
         XCUIDevice.shared.press(.home)
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: 6) || app.state == .runningBackgroundSuspended,
-                      "Vapor did not enter the background to post the session notification.")
+                      "Vapor did not enter the background.")
         let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let start = home.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0))
         let end = home.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.8))
         let alert = home.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Session needs you")).firstMatch
-        start.press(forDuration: 0.1, thenDragTo: end)
-        if !alert.waitForExistence(timeout: 8) {
-            // A notification delivered during the swipe can leave Notification Center empty.
-            XCUIDevice.shared.press(.home)
+        // SpringBoard can miss the first drag while the Home Screen settles.
+        for visit in 0..<2 {
+            if visit > 0 { XCUIDevice.shared.press(.home) }
+            XCTAssertTrue(home.icons.firstMatch.waitForExistence(timeout: 6), "The Home Screen did not appear.")
             start.press(forDuration: 0.1, thenDragTo: end)
-            XCTAssertTrue(alert.waitForExistence(timeout: 8),
-                          "Notification Center did not show Session needs you after the second swipe.")
+            if alert.waitForExistence(timeout: 6) { break }
+        }
+        guard alert.exists else {
+            return XCTFail("Notification Center did not show Session needs you.")
         }
         // A provisional alert can include Keep and Turn Off in its frame.
         // Tap the title once it has settled on screen, above those controls.
