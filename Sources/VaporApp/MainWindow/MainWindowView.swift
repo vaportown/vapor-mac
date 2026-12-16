@@ -193,6 +193,7 @@ struct MainWindowView: View {
         .environment(overlayCoordinator)
         .environment(\.markdownLinkPreviews, store.allowConnections ? MarkdownPreviewLoader.shared : nil)
         .environment(\.conversationPanelSource, panelSource)
+        .environment(\.meetingNotes, store.meetingNotes(.mac))
         .environment(\.missionConversation, missionConversation)
         .environment(\.vaporFieldQuoteAccess, fieldQuoteAccess)
         .environment(\.vaporQuoteRecovery, quoteRecovery)

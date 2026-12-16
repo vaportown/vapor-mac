@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "At tree 9fa88fb4 the pinned vlint 0.9.3 map and summary report 32 journeys, nine commands, and 204 steps. Version 2 and a missing action failed. A note kept 204 steps and an extra step yielded 205. Traced VLINT_WALK_DIR through the offscreen, menu, compact composer, and simulator runners. All 52 mapped iOS checkpoint names match their output paths. Replayed session-browser at compact and wide sizes and ios-session-browser on a new simulator, with all ten Mac and three iPhone checkpoints saved and the two iPhone actions asserted.",
-    "fingerprint": "4367b6d18e2ceebf5a9435aee7e87337738aa5fb6f3c020508f43c3afa9883c2"
+    "evidence": "Ran vlint 0.9.3 map and map --summary. A version 2 copy was refused. Compared all twenty documented commands with their runners and traced VLINT_WALK_DIR to the Mac snapshot, status button, and iOS screenshot outputs. All three compact composer and both iOS lists match the source checkpoints. Cumulus passed the extra step, missing action, and ignored note mutations. The microphone, visible UI, and Simulator stayed idle.",
+    "fingerprint": "ed9de7c06c2cefacf27ec63f14514fa2a70639c582182879fb65973047f74809"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -146,7 +146,7 @@
   "spec.pin": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "Cumulus 0.16.0 displayed field.panel.above-title verbatim from vapor-spec 6fcc69665fa0 at behaviour/launch.md:136. Both pinned checks passed and rejected a disposable index with the rule and its digest changed together. Probing the text affected only spec.pin. Probing the date affected no claims.",
-    "fingerprint": "6ea1fc485c0a7b692a3dff2269cdaa76a06e75fdc6ec527e4362029ff7d5070d"
+    "evidence": "Cumulus 0.16.0 showed the same field.panel.above-title wording and four platforms as vapor-spec dc685c7f4b17 at behaviour/launch.md line 136. Both pinned checks passed. Both rejected a temporary index with changed text and a matching local digest. The text probe touched only spec.pin and the date probe touched no claims.",
+    "fingerprint": "cd9af775434075f488ed6406cb98cf00132e8a9a7d2c131c5f42e5782473de91"
   }
 }

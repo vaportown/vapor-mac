@@ -104,7 +104,14 @@ final class IOSPoolStore {
     var cloudToken: String? {
         didSet {
             guard !SessionIdentity.same(oldValue, cloudToken) else { return }
-            if !isPreview, oldValue != nil { IOSTabKeychain.signedOut() }
+            if !isPreview, let oldValue {
+                IOSTabKeychain.signedOut()
+                let meeting = currentDraft.meeting
+                if meeting.active { meeting.finish(Date()) }
+                meeting.discard()
+                let retired = RelayConnectionMode.cloudRelay(baseURL: RelayConnectionMode.defaultCloudRelayURL, token: oldValue)
+                Task { try? await DeviceMeetingNotes.shared.clear(retired) }
+            }
             spacesVisit = UUID()
             accountVisit = UUID()
             accessCheck = CompanionAccessCheck()
