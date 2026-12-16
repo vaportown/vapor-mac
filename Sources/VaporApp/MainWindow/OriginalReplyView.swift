@@ -40,7 +40,9 @@ struct OriginalReplyView: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 5) {
-                            Text("✦").foregroundStyle(VaporTheme.accent).accessibilityHidden(true)
+                            if !SessionChapters.isExcerpt(summary) {
+                                Text("✦").foregroundStyle(VaporTheme.accent).accessibilityHidden(true)
+                            }
                             Text(verbatim: label)
                             Spacer(minLength: 4)
                             Text(expanded ? "Hide original" : "Original")

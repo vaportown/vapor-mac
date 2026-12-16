@@ -23,6 +23,12 @@ final class SessionChapterTests: XCTestCase {
         return try Data(contentsOf: url)
     }
 
+    func testOnlyHostLabelledFallbacksLoseTheSummaryMark() {
+        XCTAssertTrue(SessionChapters.isExcerpt("Excerpt · The build is green."))
+        XCTAssertFalse(SessionChapters.isExcerpt("Excerpt reviewed in the guide."))
+        XCTAssertFalse(SessionChapters.isExcerpt("Read Excerpt · Chapter 2."))
+    }
+
     func testNegotiatesTheLocalHostAndEchoesScope() throws {
         XCTAssertNil(SessionChapterRequest(task: task(), features: features, local: false))
         XCTAssertNil(SessionChapterRequest(task: task(host: "other"), features: features, local: true))

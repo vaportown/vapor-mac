@@ -149,8 +149,10 @@ struct SessionChapterList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 5) {
-                if result.source == .summaries { SummaryMark() }
-                Text(result.source == .activity ? "Recorded activity" : "Chapter summaries")
+                let excerpt = result.latestTurn.map { SessionChapters.isExcerpt($0.summary) } == true
+                    || result.current.map { SessionChapters.isExcerpt($0.summary) } == true
+                if result.source == .summaries && !excerpt { SummaryMark() }
+                Text(result.source == .activity ? "Recorded activity" : (excerpt ? "Chapter history" : "Chapter summaries"))
             }
             .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
             if let current = result.current {
@@ -244,7 +246,9 @@ struct CurrentChapterText: View {
         VStack(alignment: .leading, spacing: 10) {
             if let chapter = display.chapter, let latest = display.latest {
                 HStack(spacing: 5) {
-                    SummaryMark()
+                    if !SessionChapters.isExcerpt(chapter.summary) && !SessionChapters.isExcerpt(latest.summary) {
+                        SummaryMark()
+                    }
                     Text("Current chapter")
                 }
                 .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
