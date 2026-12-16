@@ -112,19 +112,20 @@ struct MarkdownWebLink: Equatable, Sendable {
     }
 }
 
-#if os(macOS)
 /// The address of a saved item or a candidate for saving. Use the same
 /// destination, hit testing, and preview as a link in a paragraph.
 // spec[impl library.reader.chip] spec[impl markdown.link.target-shown]
 struct MarkdownAddress: View {
     let source: String
+    var compact = false
     @State private var selected: MarkdownWebLink?
     @Environment(\.openURL) private var openURL
 
     var body: some View {
         if let span = MarkdownParagraph.Span.address(source) {
             VStack(alignment: .leading, spacing: 4) {
-                MarkdownParagraph(spans: [span], size: 13, title: false, open: openURL)
+                MarkdownParagraph(spans: [span], size: 13, title: false, open: openURL, compact: compact)
+                    .markdownRowLinks(compact ? [span] : [])
                     .environment(\.openURL, MarkdownLinkActions.reveal($selected))
                 if let selected, selected == span.link {
                     MarkdownLinkActions(link: selected, dismiss: { self.selected = nil })
@@ -136,7 +137,6 @@ struct MarkdownAddress: View {
         }
     }
 }
-#endif
 
 // spec[impl markdown.link.target-shown] spec[impl markdown.link.person-opens]
 struct MarkdownLinkActions: View {

@@ -208,7 +208,7 @@ final class SpacesFlowTests: XCTestCase {
         await model.open(space: space)
         var fields = NativeAppValues()
         fields.title = "One book"
-        fields.note = "The full note"
+        fields.note = "Read [log](https://example.invalid/a)"
         model.copy(fields)
         let page = SpacesView(model: model, apps: NativeAppsModel(), close: {})
             .environment(\.accessibilityEnabled, true)
@@ -216,7 +216,7 @@ final class SpacesFlowTests: XCTestCase {
         try SnapshotRenderer.renderPNG(view: page, to: url, size: CGSize(width: 320, height: 540)) { host in
             let review = try SnapshotRenderer.element(in: host, id: "vapor.spaces.review", inScroll: true, enabled: true)
             XCTAssertEqual(review.accessibilityPerformPress?(), true)
-            for text in ["Shelf", "Kim (you) · Owner", "One book", "The full note"] {
+            for text in ["Shelf", "Kim (you) · Owner", "One book", fields.note] {
                 _ = try SnapshotRenderer.element(in: host, text: text, inScroll: true)
             }
             _ = try SnapshotRenderer.element(in: host, id: "vapor.spaces.confirm", text: "Post item",

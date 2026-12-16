@@ -314,10 +314,14 @@ struct SpacesView: View {
     }
 
     func row(_ title: String, _ subtitle: String, _ run: @escaping () -> Void) -> some View {
+        row(subtitle: subtitle, run: run) { heading(title) }
+    }
+
+    func row<Title: View>(subtitle: String, run: @escaping () -> Void, @ViewBuilder title: () -> Title) -> some View {
         Button(action: run) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    heading(title)
+                    title()
                     if !subtitle.isEmpty { caption(subtitle) }
                 }
                 Spacer(minLength: 0)

@@ -47,6 +47,67 @@ final class SessionMarkdownTests: XCTestCase {
         return view.subviews.flatMap { linkedRows($0) }
     }
 
+    // spec[verify app.panel.custom] spec[verify app.native.local+3]
+    // spec[verify markdown.rich.shared] spec[verify markdown.link.target-shown]
+    func testLocalItemAndPinnedTabUseTheSameExactDestinations() async throws {
+        _ = NSApplication.shared
+        MarkdownLinkTests.registerCaptureFonts()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let client = NativeAppsClient(directory: folder)
+        let model = NativeAppsModel(client: client)
+        await model.load()
+        await model.apply(.create(name: "Reading"))
+        let id = try XCTUnwrap(model.activeID)
+        model.editDesign()
+        model.draft?.fields = [.note, .url, .tag]
+        await model.saveDesign()
+        let title = "https://github.com/team/demo/pull/45"
+        let note = "https://example.invalid/notes"
+        let address = "https://example.invalid/guide?path=one#end."
+        var values = NativeAppValues()
+        values.title = "Review \(title)"
+        values.note = "Read [notes](\(note)) and `https://example.invalid/code`."
+        values.url = address
+        values.tag = "https://example.invalid/tag"
+        await model.apply(.save(app: id, id: nil, values: values))
+        XCTAssertNil(model.error)
+        XCTAssertEqual(model.app?.items.first?.values, values)
+
+        let itemID = try XCTUnwrap(model.app?.items.first?.id)
+        let expected: Set<String> = [title, note, address]
+        func verify(_ content: some View, width: CGFloat, pinned: Bool) async throws {
+            let frame = NSRect(x: 0, y: 0, width: width, height: 520)
+            let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            let host = NSHostingView(rootView: content.environment(\.accessibilityEnabled, true))
+            host.sizingOptions = []
+            window.contentView = host
+            host.frame = frame
+            func destinations() -> Set<String> {
+                host.layoutSubtreeIfNeeded()
+                return Set(linkedRows(host).flatMap { $0.chips.map(\.link.url.absoluteString) })
+            }
+            let deadline = ContinuousClock.now + .seconds(2)
+            while destinations().count < expected.count && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertEqual(destinations(), expected, "Pinned: \(pinned), width: \(width)")
+            if !pinned {
+                let button = try SnapshotRenderer.element(in: host, id: "vapor.apps.item." + itemID)
+                while (button.accessibilityCustomActions?() ?? []).isEmpty && ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                XCTAssertEqual(Set(button.accessibilityCustomActions?()?.map(\.name) ?? []), Set(expected.map { "Open " + $0 }))
+            }
+        }
+        for width in [CGFloat(296), 558] {
+            try await verify(NativeAppsPage(model: model), width: width, pinned: false)
+            try await verify(PinnedNativeApp(target: id, client: client), width: width, pinned: true)
+        }
+    }
+
     // spec[verify summary.reader.disclosure] spec[verify markdown.rich.shared]
     func testMissingSummaryKeepsOriginalDisclosureAndItsLinks() throws {
         _ = NSApplication.shared

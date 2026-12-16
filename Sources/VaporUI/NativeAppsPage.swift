@@ -328,12 +328,8 @@ public struct NativeAppsPage: View {
                     ForEach(app.view.fields, id: \.self) { field in
                         let value = item.values[field]
                         if !value.isEmpty && field != app.view.layout.group {
-                            if field == .note || field == .url {
-                                VaporMarkdownPreview(value, size: 13, ink: VaporTheme.inkMuted)
-                                    .foregroundStyle(VaporTheme.inkMuted).lineLimit(4)
-                            } else {
-                                caption(value).lineLimit(4)
-                            }
+                            NativeAppFieldText(field: field, value: value, compact: true)
+                                .foregroundStyle(VaporTheme.inkMuted).lineLimit(4)
                         }
                     }
                 }
@@ -342,6 +338,7 @@ public struct NativeAppsPage: View {
             }
             .buttonStyle(.plain)
             .markdownRowActions()
+            .accessibilityIdentifier("vapor.apps.item." + item.id)
             Button {
                 Task { await model.apply(.favorite(app: app.id, id: item.id, favorite: !item.favorite)) }
             } label: {
@@ -370,6 +367,30 @@ public struct NativeAppsPage: View {
             input().textFieldStyle(.plain).padding(11)
                 .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 8))
                 .accessibilityLabel(Text(verbatim: label))
+        }
+    }
+}
+
+/// A note is authored prose. A Link field stores one exact destination,
+/// including any punctuation. Group names and other metadata stay literal.
+// spec[impl markdown.rich.shared] spec[impl markdown.link.target-shown]
+struct NativeAppFieldText: View {
+    let field: NativeAppDesign.Field
+    let value: String
+    var compact = false
+
+    var body: some View {
+        switch field {
+        case .note:
+            if compact {
+                VaporMarkdownPreview(value, size: 13, ink: VaporTheme.inkMuted)
+            } else {
+                VaporMarkdown(value)
+            }
+        case .url:
+            MarkdownAddress(source: value, compact: compact)
+        case .author, .tag, .date:
+            Text(verbatim: value).font(VaporFont.regular(13))
         }
     }
 }

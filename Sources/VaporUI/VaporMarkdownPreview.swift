@@ -209,9 +209,7 @@ public struct VaporMarkdownPreview: View {
                         MarkdownParagraph(spans: decorated(cached), size: size, title: role == .heading,
                                           open: openURL, compact: true, selectable: selectable, ink: ink)
                             .environment(\.openURL, MarkdownLinkActions.reveal($selected))
-                            .transformPreference(MarkdownDestinations.self) { links in
-                                links.append(contentsOf: cached.compactMap { $0.link?.url })
-                            }
+                            .markdownRowLinks(cached)
                         if let selected, cached.contains(where: { $0.link == selected }) {
                             MarkdownLinkActions(link: selected, dismiss: { self.selected = nil })
                         }
@@ -270,5 +268,11 @@ private struct MarkdownRowActions: ViewModifier {
 }
 
 extension View {
+    func markdownRowLinks(_ spans: [MarkdownParagraph.Span]) -> some View {
+        transformPreference(MarkdownDestinations.self) { links in
+            links.append(contentsOf: spans.compactMap { $0.link?.url })
+        }
+    }
+
     public func markdownRowActions() -> some View { modifier(MarkdownRowActions()) }
 }

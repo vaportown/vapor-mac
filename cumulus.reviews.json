@@ -14,8 +14,8 @@
   "apps.spaces": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "On the Mac changes over f7872bff, checked SpacesView, SpaceItems, and SpaceReview with the 0.7.35 SDK. The compact review names the space and audience before sending the selected copy. The title and note fields use the source face, and the search field uses interface type. SpacesFlowTests and SpaceServiceTests passed for exact request fields, invitation and membership changes, private view selection, signed design review, and late replies after sign-out.",
-    "fingerprint": "cb1b89c1f492beadc0f3923102bfa93a44d819b28908fc462e5484440228a7d4"
+    "evidence": "On the changes over 347ff86b with the 0.7.35 SDK, reviewed SpacesView, SpaceItems, SpaceReview, SpacesModel, and SpaceService. The compact post review showed the destination, audience, and literal Markdown including the link target before any write. SpacesFlowTests and SpaceServiceTests passed for invitation and membership changes, exact request fields, private layout choices, signed design exchange, and sign-out. The custom app and pinned tab showed the same three destinations at widths of 296 and 558 points.",
+    "fingerprint": "cab8d55aa2d34f4f9188073de704ec77bad053016b68369eaeb4005029a15e05"
   },
   "browser.bundle": {
     "assessment": "supported",

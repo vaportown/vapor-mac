@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import SwiftUI
+import VaporCoreBindings
 import VaporMacCore
 
 extension SpacesView {
@@ -45,13 +46,8 @@ extension SpacesView {
                     VaporMarkdownPreview(item.values.title, size: 15, role: .heading)
                     ForEach(design?.fields ?? [.author, .note, .tag], id: \.self) { field in
                         if !item.value(field).isEmpty {
-                            Group {
-                                if field == .note || field == .url {
-                                    VaporMarkdownPreview(item.value(field), size: 13, ink: VaporTheme.inkMuted)
-                                } else {
-                                    Text(verbatim: item.value(field)).font(VaporFont.regular(13))
-                                }
-                            }.lineLimit(2).foregroundStyle(VaporTheme.inkMuted)
+                            NativeAppFieldText(field: field, value: item.value(field), compact: true)
+                                .lineLimit(2).foregroundStyle(VaporTheme.inkMuted)
                         }
                     }
                 }
@@ -117,14 +113,24 @@ extension SpacesView {
         .accessibilityIdentifier("vapor.spaces.review")
     }
 
-    @ViewBuilder func values(_ fields: NativeAppValues) -> some View {
+    // spec[impl shared-space.post.preview]
+    // Review the source of every contribution, including link captions
+    // and destinations. Only the reader interprets the Markdown.
+    @ViewBuilder func values(_ fields: NativeAppValues, reviewing: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            VaporMarkdown(fields.title, size: 15, isTitle: true)
+            if reviewing {
+                Text(verbatim: markdownSource(source: fields.title)).font(VaporFont.code(14))
+            } else {
+                VaporMarkdown(fields.title, size: 15, isTitle: true)
+            }
             ForEach(NativeAppDesign.Field.allCases, id: \.self) { field in
                 if field != .author, !fields[field].isEmpty {
                     caption(field.label)
-                    if field == .note || field == .url { VaporMarkdown(fields[field]) }
-                    else { Text(verbatim: fields[field]).fixedSize(horizontal: false, vertical: true) }
+                    if reviewing {
+                        Text(verbatim: markdownSource(source: fields[field])).font(VaporFont.code(13))
+                    } else {
+                        NativeAppFieldText(field: field, value: fields[field]).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
         }
@@ -135,7 +141,10 @@ extension SpacesView {
         explanation("Choose one item. Review every field before posting a copy.")
         if let app = apps.snapshot?.app(id) {
             ForEach(app.items) { item in
-                row(item.values.title, "") { model.copy(item.values) }
+                row(subtitle: "", run: { model.copy(item.values) }) {
+                    VaporMarkdownPreview(item.values.title, size: 15, role: .heading)
+                }
+                .markdownRowActions()
             }
         } else {
             ForEach(apps.snapshot?.apps ?? []) { app in

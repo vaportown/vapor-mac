@@ -127,6 +127,7 @@ struct PanelAppChoices: View {
 // spec[impl app.panel.custom]
 struct PinnedNativeApp: View {
     let target: String
+    var client: any NativeAppsServing = NativeAppsClient()
     @State private var app: NativeApp?
     @State private var search = ""
     @State private var limit = 40
@@ -163,11 +164,11 @@ struct PinnedNativeApp: View {
                                 Text(verbatim: row.title).foregroundStyle(VaporTheme.inkMuted)
                             }
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(verbatim: row.item.values.title).font(VaporFont.bold(13))
+                                VaporMarkdown(row.item.values.title, size: 13, isTitle: true)
                                 ForEach(app.view.fields, id: \.self) { field in
                                     let text = row.item.values[field]
                                     if field != app.view.layout.group && !text.isEmpty {
-                                        Text(verbatim: text).fixedSize(horizontal: false, vertical: true)
+                                        NativeAppFieldText(field: field, value: text).fixedSize(horizontal: false, vertical: true)
                                     }
                                 }
                             }
@@ -180,7 +181,7 @@ struct PinnedNativeApp: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else if failed {
-                Text("This app isn’t available on this device.")
+                Text("This app isn’t available on this device.").font(VaporFont.reading(12))
             } else {
                 Text("Opening app…")
             }
@@ -190,7 +191,7 @@ struct PinnedNativeApp: View {
         .font(VaporFont.regular(12))
         .privacySensitive()
         .task(id: refresh) {
-            let snapshot = try? await NativeAppsClient().perform(.list, revision: nil)
+            let snapshot = try? await client.perform(.list, revision: nil)
             guard !Task.isCancelled else { return }
             app = snapshot.flatMap { Self.resolve(target, in: $0) }
             failed = app == nil

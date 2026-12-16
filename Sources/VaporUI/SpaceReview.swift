@@ -77,16 +77,16 @@ extension SpacesView {
             }
         case .add(let fields):
             heading("Post this item")
-            values(fields)
+            values(fields, reviewing: true)
         case .edit(let item, let fields):
             caption("Replace revision \(item.revision)")
-            values(item.values)
+            values(item.values, reviewing: true)
             VaporHairline(subtle: true)
             heading("New version")
-            values(fields)
+            values(fields, reviewing: true)
         case .delete(let item):
             explanation("Remove this item by \(item.authorLabel) for every member")
-            values(item.values)
+            values(item.values, reviewing: true)
         case .offer(let info):
             explanation("Anyone with this design can reuse and share it. Your personal items stay on this device.")
             designDetails(info)
