@@ -53,7 +53,7 @@ class Installation(unittest.TestCase):
         self.program(self.cmd / "curl", """
 case "$*" in
   *127.0.0.1*) exit "${PROBE:-7}" ;;
-  *v0.7.39/scripts/install.sh*) ;;
+  *v0.7.40/scripts/install.sh*) ;;
   *) exit 3 ;;
 esac
 printf '%s\\n' 'echo "$VAPOR_VERSION" > "$HOME/downloaded"' > "$4"
@@ -93,7 +93,7 @@ esac""")
         self.install(False, DOWNLOAD_STATUS="9")
         self.assertFalse((self.root / "downloaded").exists())
         self.install(True)
-        self.assertEqual((self.root / "downloaded").read_text(), "v0.7.39\n")
+        self.assertEqual((self.root / "downloaded").read_text(), "v0.7.40\n")
 
     def test_unmanaged_0710_with_active_work_stays_intact(self):
         self.binaries("0.7.10", "0.7.10")
@@ -122,7 +122,7 @@ esac""")
         self.install(False, UPDATE_STATUS="27")
         self.assertFalse((self.root / "downloaded").exists())
         self.install(True)
-        self.assertEqual((self.root / "updated").read_text(), "update --version 0.7.39 --yes\n")
+        self.assertEqual((self.root / "updated").read_text(), "update --version 0.7.40 --yes\n")
 
     def test_managed_upgrade_waits_for_a_stopped_host_before_staging(self):
         self.binaries("0.7.14", "0.7.14", update=True)
@@ -151,17 +151,19 @@ esac""")
                         "0.7.35", "0.7.35+build.1", "0.7.36-rc.1", "0.7.36-local.1.gabcdef",
                         "0.7.36", "0.7.36+build.1", "0.7.37-rc.1", "0.7.37-local.1.gabcdef",
                         "0.7.37", "0.7.37+build.1", "0.7.38-rc.1", "0.7.38-local.1.gabcdef",
-                        "0.7.38", "0.7.38+build.1", "0.7.39-rc.1", "0.7.39-local.1.gabcdef"]:
+                        "0.7.38", "0.7.38+build.1", "0.7.39-rc.1", "0.7.39-local.1.gabcdef",
+                        "0.7.39", "0.7.39+build.1", "0.7.40-rc.1", "0.7.40-local.1.gabcdef"]:
             with self.subTest(version=version):
                 self.binaries(version, version, update=True)
                 self.install(True, SERVICE_STATUS="112" if version == "0.7.17" else "113")
-                self.assertEqual((self.root / "staged").read_text(), "0.7.39\n")
+                self.assertEqual((self.root / "staged").read_text(), "0.7.40\n")
                 (self.root / "staged").unlink()
 
     def test_stable_and_local_builds_wait_for_sessions_and_jobs_before_updating(self):
         for version in ["0.7.29", "0.7.30", "0.7.31", "0.7.32", "0.7.33", "0.7.33-local.1.gabcdef",
                         "0.7.34", "0.7.34-local.1.gabcdef", "0.7.35-local.1.gabcdef", "0.7.35",
-                        "0.7.36", "0.7.37", "0.7.38", "0.7.39-local.1.gabcdef"]:
+                        "0.7.36", "0.7.37", "0.7.38", "0.7.39-local.1.gabcdef",
+                        "0.7.39", "0.7.40-local.1.gabcdef"]:
             self.binaries(version, version, update=True)
             for environment in [dict(SERVICE_STATUS="0"), dict(SERVICE_STATUS="1"), dict(RUNNING="0"),
                                 dict(RUNNING="2"), dict(PROBE="0"), dict(PROBE="28")]:
@@ -196,7 +198,7 @@ esac""")
         self.assertIn(str(default / "vapord"), self.install(False))
 
     def test_matching_current_and_newer_pairs_are_preserved(self):
-        for version in ["0.7.39", "0.7.39+build.1", "0.7.40", "0.8.0-rc.1"]:
+        for version in ["0.7.40", "0.7.40+build.1", "0.7.41", "0.8.0-rc.1"]:
             self.binaries(version, version, update=True)
             self.install(True, RUNNING="0", SERVICE_STATUS="0", PROBE="0")
         self.assertFalse((self.root / "updated").exists())

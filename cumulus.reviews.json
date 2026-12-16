@@ -20,8 +20,8 @@
   "browser.bundle": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "Browser 0.9.9 build 27 at 58684f8286f7 passed release metadata, checksum, archive, signature, notarization, Gatekeeper, and Sparkle verification. LocalBrowserDiscovery matches the release pin. The staging and helper fixtures passed. release-bundle-app.sh passes the admitted app to bundle-app.sh with --preserve-browser-signature. The bundler copies the helper into Contents/Helpers and compares files, modes, and links. This review covers the input and bundler before the parent release.",
-    "fingerprint": "53c8665db24f88fe8cbccb97263f6ee88a4c95c850046328f908142cea2c1331"
+    "evidence": "Verified the immutable Browser 0.10.3 build 33 package at 43a0fe7c against the new manifest, digest, signature, notarization, Gatekeeper, and Sparkle feed. LocalBrowserDiscovery agrees with the manifest. The staging and helper tests passed. release-bundle-app.sh supplies the admitted helper and bundle-app.sh preserves its signature in Contents/Helpers and compares files, links, and executable bits. This review covers the helper and the bundler before publication of the parent.",
+    "fingerprint": "060f9736a8d799107424cbd537354ce1ca9fa3f5dccb8fd8dceb0bf7ee0125f4"
   },
   "browser.shortcut": {
     "assessment": "supported",
@@ -32,14 +32,14 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "Both diagram themes and the README describe the optional Option-Space shortcut, Command-O window, and Command-Return to send. At 279d4eb6, MainWindowModel opens a draft for the selected provider. HarnessReplyTests checks the text and attachments. SetupSection and RexInstaller cover setup and the Finder handoff. In Vapor 0.7.39 at 95cc12e7, command.rs accepts direct clients. For ordinary dispatch, dispatch.rs and state.rs choose a matching tab with space or an exited pane under the default four-pane limit.",
-    "fingerprint": "b389d85e6ca81b7927d199d117566d54837303cfc7aaf46920e99d17b6ebebe7"
+    "evidence": "Read the two dispatch diagrams, README, and MainWindowModel after f689efb5. Option-Space is optional, Command-O opens the full window, and Command-Return sends. HarnessReplyTests covers choosing a provider without losing the draft. SetupSection and RexInstaller handle the Finder step. In Vapor 0.7.40 at 687bd542, command.rs supports direct clients and state.rs and dispatch.rs choose matching Rex tabs or reuse exited panes with a default limit of four.",
+    "fingerprint": "5cae3de913d1e0a3c6e6d0a394b89461544220bead7beccaa02294475c8a1566"
   },
   "dispatch.recovery": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "At 279d4eb6, PendingDispatch preserves the original request ID and PoolStore checks the saved host before sending. NativeModelDispatch checks the prompt bytes and session identity. ModelPickerTests verifies refusal, explicit send with a fresh ID, and recovery with that same ID and no second send. DispatchTimeoutTests and PendingDispatchStoreTests cover restart, timeout, and a failed write. In Vapor 0.7.39 at 95cc12e7, state.rs only lets Start reserve a missing launch. The receipt lookup cannot spawn one.",
-    "fingerprint": "482f6278198771179535cb2ee0026bf6a1ed2c9282885fcd7a5a38539374511e"
+    "evidence": "Compared PendingDispatch and PoolStore at f689efb5 with state.rs and model_dispatch.rs in Vapor 0.7.40 at 687bd542. The Mac keeps the originating host and request ID. A receipt lookup cannot start a session. ModelPickerTests, DispatchTimeoutTests, and PendingDispatchStoreTests cover refusal, an explicit send, repeated lookup, timeout, and restart. The dispatch recovery replay retains the two-line draft.",
+    "fingerprint": "b1738c127c986e475b9b458dd7086b856139724ccead9dc29e9cb427502f2fe6"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -50,20 +50,20 @@
   "host.install": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "Exercised scripts/install.sh from the v0.7.39 pin update in four disposable directories with stub downloads and a stub service. The app installed in all four. Only --with-vapor requested the host. Only --with-vapor plus --start-new-host requested daemon install. test-host-install.py covers a managed host, an occupied port, and incomplete downloads.",
-    "fingerprint": "d45f21e56fd0d5c554f381bf4133602edc372e45147b68f076828687fb0f0aad"
+    "evidence": "Tested four combinations of --with-vapor and --start-new-host using the 0.7.40 installer pin, isolated app directories, and local test downloads. All four installed the app. Only --with-vapor requested the host, and only the pair of switches requested daemon install. The Python fixtures also exercise a managed host and interrupted downloads.",
+    "fingerprint": "f35051c020294728cabfacad2e19160dd3f83379b874c1cabedd3f79f52a7985"
   },
   "host.release": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "On 279d4eb6 with the pin update, LocalDaemonDiscovery.pinnedRelease and scripts/install.sh both select v0.7.39. The onboarding tests check the host-only arguments and the fresh start switch. The installer fixture downloaded the tagged script and an older managed pair requested update --version 0.7.39 --yes.",
-    "fingerprint": "dad52b8ca281561ce4233148f4ddfe9499221179132c59de6251c47d9c295f35"
+    "evidence": "Compared scripts/install.sh and LocalDaemonDiscovery after f689efb5. Both select Vapor 0.7.40 at 687bd542. The Mac onboarding suite checks the host-only command and the fresh install option. The installer fixture requested the tagged script on first use and update --version 0.7.40 --yes for an older managed pair.",
+    "fingerprint": "ad35fb7028307be5b63de14207062433f85fe379eb6278dc92c5beafc6c07f4a"
   },
   "host.update": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "At the v0.7.39 pin, ProviderLoginsSection passes the observed version to PoolStore. The update path checks the managed endpoint and version, then opens the installer in Terminal. The 17 installer tests covered loaded, running, busy, and mismatched hosts. A matching 0.7.39 or newer pair kept its files. A stopped older managed pair requested the pinned update.",
-    "fingerprint": "534f5609b48d35ca36ff8c34543851f8a56fc93f72e7200a14fe98dc34d2c3ab"
+    "evidence": "At the 0.7.40 pin, ProviderLoginsSection and PoolStore check the reported host version and endpoint before sending the update to Terminal. The installer suite exercised loaded and busy hosts, a running process, mismatched binaries, and a stopped managed pair. It updated 0.7.39 and prereleases of 0.7.40 and retained matching stable and newer pairs.",
+    "fingerprint": "ac9bcf9828fd397010d8ef47df482e038c90bf7e870be9a9c618ed19f75f1c6b"
   },
   "journeys.replay": {
     "assessment": "supported",
@@ -116,14 +116,14 @@
   "rotation.handoff": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "In Vapor 0.7.39 at 95cc12e7, swap.rs handles Claude Code and Codex limits. An Antigravity quota report alone leaves the harness in place. The replacement must be ready, and input, activity, and transcript checks can cancel the switch. Both provider readers cap public messages at 20. swap.rs allows 80 terminal lines and stage.rs keeps an optional transcript path.",
-    "fingerprint": "497913046338b0bf16b72c49d74cbfede1c7fc35ed37de86d7478981fc065af9"
+    "evidence": "Vapor 0.7.40 at 687bd542. swap.rs 5297–5481 checks that the replacement is ready and rechecks activity in the original. The limit path handles Claude Code and Codex. An Antigravity quota reading alone does not cause a swap. The Claude and Codex readers cap the handoff at 20 public turns. swap.rs 5213–5234 reads up to 80 terminal lines and stage.rs can retain the path to the transcript.",
+    "fingerprint": "ae0809d94570a06b29917902ccfe49997b0dc70a60bc2666986db188d0db07ca"
   },
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "Compared 279d4eb6 with Vapor 0.7.39 at 95cc12e7. SessionArchive and PoolStore require a matching connection and confirmed closure before marking the session. The host checks pane ownership and verifies closure. SessionGrid sorts local archive dates newest first and pages by 24. Unarchive removes the local mark. OlderSessions and workspace_http apply the filter and cursor, exclude tracked sessions, and show previews without session commands. SessionGridAppTests and OlderSessionTests passed.",
-    "fingerprint": "d38e9e2bb008ba27e23cb8411f580ba4b66661f3481a0f1ea3f231140fa143f2"
+    "evidence": "Compared Mac f689efb5 with Vapor 0.7.40 at 687bd542. SessionArchive, PoolStore, and state/archive.rs check the host, pane, and closure before recording a local archive mark. The working path requires Stop. SessionGrid pages through the newest marks first in groups of 24 and Unarchive removes the mark. OlderSessions and workspace_http apply the filter and cursor and omit tracked sessions. SessionGridAppTests and OlderSessionTests passed.",
+    "fingerprint": "af9856b2bb4a3de06036f59085a87d7cc853daa9355c24ad6af72a04d56314bc"
   },
   "session.prompts": {
     "assessment": "supported",
