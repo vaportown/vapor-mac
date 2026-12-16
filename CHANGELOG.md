@@ -2,6 +2,13 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.58
+
+- The bundled Vapor Browser 0.10.5 shows matching pages as you type. Agents waiting for text or controls can continue sooner when the page changes.
+- Choose **Transcribe a meeting** in the menu bar, Mac window, or iPhone prompt. Stop and resume in a separate draft. The prompt stays unchanged.
+- Save a recording to Notes on a compatible local Mac, then read it in a session tab. On iPhone the encrypted copy stays on the phone until you delete it or sign out. Saving sends no prompt.
+- The menu bar reuses the session list when a quota or status update leaves your sessions unchanged.
+
 ## 0.14.57
 
 - Reply at the bottom of a session on Mac while you read earlier chapters. With a compatible local host, expand a turn summary to read the original reply and preview images, read diagram source, or see the first page of an attached PDF.
