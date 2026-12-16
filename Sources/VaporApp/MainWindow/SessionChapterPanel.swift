@@ -62,10 +62,10 @@ struct SessionChapterPanel: View {
         VStack(alignment: .leading, spacing: 10) {
             let display = project(result, head: displayedHead)
             if let history = display.history {
-                SessionChapterList(result: history, expanded: $expanded, preview: display.preview,
+                SessionChapterList(result: history, request: request, expanded: $expanded, preview: display.preview,
                                    currentTitle: currentTitle(in: history), reply: summary?.replyExcerpt)
             } else if !conversationChanged && (display.chapter != nil || display.preview != nil || summary?.replyExcerpt != nil) {
-                CurrentChapterText(display: display, reply: summary?.replyExcerpt)
+                CurrentChapterText(display: display, request: request, reply: summary?.replyExcerpt)
             }
             if failed || unavailable {
                 Text(failed ? "Couldn’t load chapter history." : "Chapter history is unavailable for this session.")
@@ -76,6 +76,7 @@ struct SessionChapterPanel: View {
         }
         .foregroundStyle(VaporTheme.ink)
         .privacySensitive()
+        .environment(\.originalReadRevision, check?.eligible == true ? check?.revision : nil)
         // Returning to a row must not replay a tick that happened elsewhere.
         .onChange(of: check?.revision) { previous, _ in
             guard previous != nil, check?.eligible == true, !reading else { return }
@@ -139,6 +140,7 @@ struct SessionChapterPanel: View {
 
 struct SessionChapterList: View {
     let result: SessionChapters
+    var request: SessionChapterRequest?
     @Binding var expanded: Int?
     let preview: SessionChapters.PendingTurn?
     var currentTitle: String?
@@ -146,8 +148,13 @@ struct SessionChapterList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(result.source == .activity ? "Recorded activity" : "Chapter summaries")
-                .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
+            HStack(spacing: 5) {
+                let excerpt = result.latestTurn.map { SessionChapters.isExcerpt($0.summary) } == true
+                    || result.current.map { SessionChapters.isExcerpt($0.summary) } == true
+                if result.source == .summaries && !excerpt { SummaryMark() }
+                Text(result.source == .activity ? "Recorded activity" : (excerpt ? "Chapter history" : "Chapter summaries"))
+            }
+            .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
             if let current = result.current {
                 let latest = result.latestTurn
                 // For one recorded turn the outcome includes every chapter count.
@@ -156,7 +163,7 @@ struct SessionChapterList: View {
                 if let reply {
                     LastReply(text: reply)
                 } else if let latest {
-                    TurnText(turn: latest, label: result.source == .summaries ? "Latest turn" : "Latest activity")
+                    turnRow(latest, label: result.source == .summaries ? "Latest turn" : "Latest activity")
                 }
             }
             // The visible batch is the lifetime of an original excerpt. If it
@@ -193,7 +200,7 @@ struct SessionChapterList: View {
                         Text(chapterLabel(chapter, current: current))
                     }
                     .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
-                    .frame(minHeight: 22)
+                    .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -207,7 +214,7 @@ struct SessionChapterList: View {
             if canExpand && open {
                 if chapter.turns != nil {
                     ForEach(result.expandedTurns(for: chapter), id: \.turn) { turn in
-                        TurnText(turn: turn)
+                        turnRow(turn)
                     }
                     .padding(.leading, 17)
                 } else {
@@ -215,6 +222,11 @@ struct SessionChapterList: View {
                 }
             }
         }
+    }
+
+    private func turnRow(_ turn: SessionChapters.Turn, label: String = "Turn") -> some View {
+        TurnText(turn: turn, label: label, original: result.source == .summaries
+                 ? request?.original(turn, trail: result.trailSessionID) : nil)
     }
 
     private func chapterLabel(_ chapter: SessionChapters.Chapter, current: Bool) -> String {
@@ -228,14 +240,20 @@ struct SessionChapterList: View {
 /// complete history. Keep the same chapter and latest-turn order in both cases.
 struct CurrentChapterText: View {
     let display: SessionChapterDisplay
+    var request: SessionChapterRequest?
     var reply: String?
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let chapter = display.chapter, let latest = display.latest {
-                Text("Current chapter")
-                    .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                HStack(spacing: 5) {
+                    if !SessionChapters.isExcerpt(chapter.summary) && !SessionChapters.isExcerpt(latest.summary) {
+                        SummaryMark()
+                    }
+                    Text("Current chapter")
+                }
+                .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
                 VaporMarkdown(chapter.summary, size: 13)
-                if reply == nil { TurnText(turn: latest, label: "Latest turn") }
+                if reply == nil { TurnText(turn: latest, label: "Latest turn", original: request?.original(latest)) }
             }
             if let reply { LastReply(text: reply) }
             if let pending = display.preview { OriginalTurn(turn: pending) }
@@ -287,11 +305,24 @@ private struct OriginalTurn: View {
 private struct TurnText: View {
     let turn: SessionChapters.Turn
     var label: String = "Turn"
+    var original: OriginalTurnRequest?
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("\(label) \(turn.turn)")
-                .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
-            VaporMarkdown(turn.summary, size: 13)
+        let title = "\(label) \(turn.turn)"
+        if let original {
+            OriginalReplyView(request: original, label: title, summary: turn.summary)
+                .id(original.identity + [Data(turn.summary.utf8)])
+        } else {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                VaporMarkdown(turn.summary, size: 13)
+            }
         }
+    }
+}
+
+private struct SummaryMark: View {
+    var body: some View {
+        Text("✦").foregroundStyle(VaporTheme.accent).accessibilityHidden(true)
     }
 }

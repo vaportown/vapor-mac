@@ -87,14 +87,10 @@ public struct FieldSubject: Hashable, Sendable {
 }
 
 public enum FieldPanelLayout {
-    public static let wideWidth = 1180.0
-    /// At 40 percent, a 480-point column leaves about 190 points for the Forum
-    /// and the rest for detail. A shorter compact touch surface uses a sheet.
-    public static func needsCompactSheet(window: Double, height: Double) -> Bool {
-        window < 620 && height < 480
-    }
-
-    public static func beside(window: Double, detail: Double) -> Bool {
-        window >= wideWidth && detail >= 681
+    /// Leave the conversation, its title and the reply field usable after a
+    /// resize, including when the keyboard reduces the available height.
+    public static func height(available: Double, preferred: Double? = nil) -> Double {
+        let maximum = max(0, available - 240)
+        return min(maximum, max(140, preferred ?? available * 0.4))
     }
 }

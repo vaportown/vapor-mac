@@ -15,6 +15,7 @@ struct SessionDetailView: View {
 
     /// Return in the grid moves keyboard focus here.
     @FocusState private var hasFocus: Bool
+    @Environment(\.conversationShowsBrowser) private var showingBrowser
 
     private var mark: TaskMark { TaskPresentation.mark(for: task) }
 
@@ -44,24 +45,13 @@ struct SessionDetailView: View {
                 }
                 SessionRequests(task: task, store: store)
                 SessionDetailSection {
-                    if showingSession, store.isMainWindowOpen, let link = store.sessionBrowser.link(for: task) {
+                    if !showingBrowser, showingSession, store.isMainWindowOpen, let link = store.sessionBrowser.link(for: task) {
                         let editor = task.acceptsSessionInput ? inputMount.map { store.sessionInputs.editor($0) } : nil
                         SessionBrowserPanel(source: store.sessionBrowser, task: task, link: link, editor: editor,
                                             current: { showingSession && store.isMainWindowOpen })
                             .id(link)
-                    } else if task.browserNeed != nil {
+                    } else if !showingBrowser, task.browserNeed != nil {
                         SessionBrowserWait(task: task)
-                    }
-                }
-                SessionDetailSection {
-                    if let mount = inputMount {
-                        SessionInputControl(editor: store.sessionInputs.editor(mount),
-                                            accepting: task.acceptsSessionInput,
-                                            visible: store.isMainWindowOpen,
-                                            state: task.state,
-                                            current: { store.isMainWindowOpen && inputMount == mount },
-                                            openInRex: canOpen ? { Task { await store.focusTask(task) } } : nil)
-                            .id(mount)
                     }
                 }
                 let local = store.canReadLocalChapters && store.isMainWindowOpen
@@ -107,9 +97,12 @@ struct SessionDetailView: View {
                 if hasPrompt {
                     let prompt = VaporSubmittedPrompt(task.prompt) { SessionActions.copy($0) }
                     if source == nil { prompt }
-                    else { DisclosureGroup("Launch prompt") { prompt }.id(task.hostIdentity) }
+                    else { SessionDisclosure("Launch prompt") { prompt } }
                 }
-                factsBlock
+                // Follow project visibility and connection changes even while
+                // the details are collapsed. Other rows remain unobserved.
+                let facts = factsBlock
+                SessionDisclosure("Session details") { facts }
                 VaporSessionSlot(.sessionDetailBodyCards, task: task, onAction: handleSlotAction)
                 VaporSessionSlot(.sessionDetailFooter, task: task, onAction: handleSlotAction)
             }
@@ -122,21 +115,41 @@ struct SessionDetailView: View {
         }
     }
 
+    // spec[impl session.timeline.composer]
     var body: some View {
-        document
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .modifier(SessionDetailRequests(store: store))
-            .focusable()
-            .focusEffectDisabled()
-            .focused($hasFocus)
-            .onChange(of: model.panelFocusRequest, initial: true) { _, request in
-                guard request == .session(task.hostIdentity) else { return }
-                hasFocus = true
-                model.panelFocusRequest = nil
+        SessionConversation {
+            document
+                .focusable()
+                .focusEffectDisabled()
+                .focused($hasFocus)
+                .onChange(of: model.panelFocusRequest, initial: true) { _, request in
+                    guard request == .session(task.hostIdentity) else { return }
+                    hasFocus = true
+                    model.panelFocusRequest = nil
+                }
+        } footer: {
+            SessionDetailSection {
+                if let mount = inputMount {
+                    VaporHairline(subtle: true)
+                    SessionInputControl(editor: store.sessionInputs.editor(mount),
+                                        boundedFeedback: true,
+                                        accepting: task.acceptsSessionInput,
+                                        visible: store.isMainWindowOpen,
+                                        state: task.state,
+                                        current: { store.isMainWindowOpen && inputMount == mount },
+                                        openInRex: canOpen ? { Task { await store.focusTask(task) } } : nil)
+                        .frame(maxWidth: MainWindowMetrics.readableWidth, alignment: .leading)
+                        .padding(.horizontal, MainWindowMetrics.detailPadding)
+                        .padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .id(mount)
+                }
             }
-            .accessibilityIdentifier("vapor.panel.body")
-            // A different session starts folded and uncopied.
-            .id(task.hostIdentity)
+        }
+        .modifier(SessionDetailRequests(store: store))
+        .accessibilityIdentifier("vapor.panel.body")
+        // A different session starts folded and uncopied.
+        .id(task.hostIdentity)
     }
 
     private var showingSession: Bool {
@@ -409,6 +422,21 @@ private struct SessionDetailSection<Content: View>: View {
     var body: some View { content() }
 }
 
+private struct SessionDisclosure<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> Content
+    @State private var expanded = false
+
+    init(_ title: String, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.content = content
+    }
+
+    var body: some View {
+        VaporDisclosure(title, expanded: $expanded, content: content)
+    }
+}
+
 private struct SessionDetailRequests: ViewModifier {
     let store: PoolStore
 
@@ -505,5 +533,19 @@ struct OpenInRexButton: View {
         .disabled(!canOpen)
         .accessibilityLabel("Open in Rex")
         .help(canOpen ? "Open in Rex" : "Started outside Rex")
+    }
+}
+
+/// Preserve both the editor's focus and the reader's scroll position when
+/// a reply expands, a host read completes or the latest chapter changes.
+struct SessionConversation<Reader: View, Footer: View>: View {
+    @ViewBuilder let reader: () -> Reader
+    @ViewBuilder let footer: () -> Footer
+
+    var body: some View {
+        VStack(spacing: 0) {
+            reader().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            footer().layoutPriority(1)
+        }
     }
 }

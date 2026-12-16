@@ -22,7 +22,7 @@ public struct VaporAdvancedSettings<Content: View>: View {
 }
 
 /// A compact summary stays visible when its controls are collapsed.
-struct VaporDisclosure<Content: View>: View {
+public struct VaporDisclosure<Content: View>: View {
     let title: String
     let detail: String?
     @Binding var expanded: Bool
@@ -30,7 +30,7 @@ struct VaporDisclosure<Content: View>: View {
     let identifier: String?
     @ViewBuilder let content: () -> Content
 
-    init(_ title: String, detail: String? = nil, expanded: Binding<Bool>, stacked: Bool = false,
+    public init(_ title: String, detail: String? = nil, expanded: Binding<Bool>, stacked: Bool = false,
          identifier: String? = nil, @ViewBuilder content: @escaping () -> Content) {
         self.title = title
         self.detail = detail
@@ -40,7 +40,7 @@ struct VaporDisclosure<Content: View>: View {
         self.content = content
     }
 
-    var body: some View {
+    public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let identifier { control.accessibilityIdentifier(identifier) } else { control }
             if expanded { content() }

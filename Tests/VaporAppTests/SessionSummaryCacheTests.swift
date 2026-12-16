@@ -49,7 +49,7 @@ final class SessionSummaryCacheTests: XCTestCase {
         let paths = try SnapshotRenderer.renderChapterChanges(to: folder)
         XCTAssertEqual(paths, ["pending", "complete", "withdrawn", "rebound"].map {
             folder.appendingPathComponent("session-chapters-" + $0 + ".png").path
-        })
+        } + ["expanded", "folded"].map { folder.appendingPathComponent("session-original-" + $0 + ".png").path })
         var screens = Set<Data>()
         for path in paths {
             let bytes = try Data(contentsOf: URL(fileURLWithPath: path))

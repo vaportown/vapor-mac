@@ -156,7 +156,6 @@ struct MainWindowView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
-            .environment(\.vaporFieldWindowWidth, geo.size.width)
             .onPreferenceChange(VaporForumBack.self) { model.forumBack = $0 }
             .onPreferenceChange(VaporFieldVisible.self) { fieldVisible = $0 }
             .onAppear { model.compactLayout = viewport == .compact }
@@ -193,6 +192,8 @@ struct MainWindowView: View {
         .modifier(SessionUpdates(store: store))
         .environment(overlayCoordinator)
         .environment(\.markdownLinkPreviews, store.allowConnections ? MarkdownPreviewLoader.shared : nil)
+        .environment(\.conversationPanelSource, panelSource)
+        .environment(\.missionConversation, missionConversation)
         .environment(\.vaporFieldQuoteAccess, fieldQuoteAccess)
         .environment(\.vaporQuoteRecovery, quoteRecovery)
         .environment(\.vaporBlobSource, store.allowConnections && store.isConnected ? VaporBlobSource(client: store.client, hostId: store.gridPresentation.selectedHostId) : nil)
@@ -253,8 +254,7 @@ struct MainWindowView: View {
         if case .mission = model.pane { opensSession = true } else {
             opensSession = model.pane == .sessions && (model.panelSelection != nil || model.panelPending(store) != nil)
         }
-        let columns: CGFloat = fieldVisible && width >= FieldPanelLayout.wideWidth ? 3 : 2
-        let automatic = opensSession ? (width / columns).rounded(.down) : MainWindowMetrics.sidebarWidth
+        let automatic = opensSession ? (width / 2).rounded(.down) : MainWindowMetrics.sidebarWidth
         return CGFloat(PaneSplit.gridWidth(chosen: model.chosenGridWidth, automatic: Double(automatic), window: Double(width),
                                            minimumGrid: Double(MainWindowMetrics.sidebarWidth)))
     }
@@ -290,7 +290,9 @@ struct MainWindowView: View {
                 }
 
                 VStack(spacing: 0) {
-                    if compact { compactTopStrip } else { detailStrip }
+                    if fieldVisible && model.pane == .sessions {
+                        WindowDragArea().frame(height: model.titlebarHeight)
+                    } else if compact { compactTopStrip } else { detailStrip }
                     VaporHairline(subtle: true)
                     banners
                     detail
@@ -577,6 +579,28 @@ struct MainWindowView: View {
                                  projects: store.state.projects) {
                     SessionDetailView(task: task, store: store, model: model)
                 }
+                .panelBrowser { target in
+                    if let link = store.sessionBrowser.link(for: task), target == nil ||
+                        store.sessionBrowser.tabs(for: task).contains(where: { SessionIdentity.same($0.tabId, target) }) {
+                        VaporSmoothScrollView {
+                            let mount = task.acceptsSessionInput ? store.inputMount(task) : nil
+                            SessionBrowserPanel(source: store.sessionBrowser, task: task, link: link,
+                                editor: mount.map { store.sessionInputs.editor($0) },
+                                current: { store.isMainWindowOpen && model.panelSelection == task.hostIdentity &&
+                                    model.selection == task.hostIdentity && !model.sessionsCovered },
+                                pinnedTab: target)
+                                .padding(12).id(link)
+                        }
+                    } else {
+                        Text("This browser tab is unavailable for the selected session.").padding()
+                    }
+                }
+                .recordHeader {
+                    if fieldVisible {
+                        if model.compactLayout { compactTopStrip } else { detailStrip }
+                        VaporHairline(subtle: true)
+                    }
+                }
                 .environment(\.vaporFieldRecord, store.sessionsCurrent ? .session(task) : nil)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
@@ -590,6 +614,46 @@ struct MainWindowView: View {
                 .padding(MainWindowMetrics.detailPadding)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
+        }
+    }
+
+    private var missionConversation: MissionConversation? {
+        guard store.isMainWindowOpen, !store.state.subscriptionRequired, let host = store.confirmedApprovalHost else { return nil }
+        let generation = store.connectionGeneration
+        @MainActor func available() -> Bool {
+            store.isMainWindowOpen && !store.state.subscriptionRequired && store.connectionGeneration == generation &&
+                SessionIdentity.same(store.confirmedApprovalHost, host)
+        }
+        return MissionConversation(host: host) { args, payload in
+            guard available() else { throw CancellationError() }
+            let result = try await CloudHostLinker.runInstalledCLI(arguments: args, input: payload, endpoint: .defaultLocal)
+            guard available() else { throw CancellationError() }
+            return result
+        } open: { receipt in
+            guard available(), SessionIdentity.same(receipt.host, host) else { return false }
+            let matches = store.state.filteredTasks.filter { row in
+                SessionIdentity.same(row.hostId, host) && SessionIdentity.same(row.id, receipt.task_id) &&
+                    (receipt.session_id == nil || SessionIdentity.same(row.sessionId, receipt.session_id))
+            }
+            guard matches.count == 1, let row = matches.first else { return false }
+            model.request(.row(.session(row), fromMenu: false, reveal: true), store: store)
+            return true
+        }
+    }
+
+    private var panelSource: ConversationPanelSource? {
+        guard store.isMainWindowOpen, !store.state.subscriptionRequired, let host = store.confirmedApprovalHost,
+              store.daemonFeatures?.features.contains("conversation-panel-v1") == true else { return nil }
+        let generation = store.connectionGeneration
+        return ConversationPanelSource(host: host, generation: generation) { subject, edit in
+            guard store.isMainWindowOpen, store.connectionGeneration == generation,
+                  SessionIdentity.same(store.confirmedApprovalHost, host) else { throw CancellationError() }
+            let payload = try edit.map { try JSONEncoder().encode($0) } ?? ConversationPanel.query(subject)
+            let bytes = try await CloudHostLinker.runInstalledCLI(arguments: ["panel", edit == nil ? "read" : "set", "--json-stdin"],
+                input: payload, endpoint: .defaultLocal)
+            guard store.isMainWindowOpen, !store.state.subscriptionRequired, store.connectionGeneration == generation,
+                  SessionIdentity.same(store.confirmedApprovalHost, host) else { throw CancellationError() }
+            return try ConversationPanel.read(bytes, for: subject)
         }
     }
 

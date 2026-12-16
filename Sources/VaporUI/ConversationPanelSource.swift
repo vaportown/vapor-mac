@@ -1,0 +1,188 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import SwiftUI
+import VaporMacCore
+
+package struct ConversationPanelSource: Sendable {
+    let host: String
+    let generation: UInt64
+    let request: @MainActor @Sendable (FieldSubject, ConversationPanel?) async throws -> ConversationPanel
+
+    package init(host: String, generation: UInt64,
+                 request: @escaping @MainActor @Sendable (FieldSubject, ConversationPanel?) async throws -> ConversationPanel) {
+        self.host = host
+        self.generation = generation
+        self.request = request
+    }
+}
+
+package extension EnvironmentValues {
+    @Entry var conversationPanelSource: ConversationPanelSource?
+    @Entry var conversationShowsBrowser = false
+}
+
+extension ConversationPanel.App {
+    var icon: VaporGlyph {
+        switch self {
+        case .forum: .forum
+        case .browser: .globe
+        case .music: .play
+        case .links: .external
+        case .files: .folder
+        case .custom: .apps
+        }
+    }
+}
+
+// spec[impl field.tab.several]
+struct ConversationTabs: View {
+    let tabs: [ConversationPanel.Tab]
+    let selected: String?
+    let choose: (ConversationPanel.Tab) -> Void
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: 4) {
+                    ForEach(tabs) { tab in
+                        FieldPageButton {
+                            choose(tab)
+                        } label: {
+                            HStack(spacing: 4) {
+                                VaporGlyphIcon(glyph: tab.app.icon, size: 13)
+                                Text(verbatim: tab.title).font(VaporFont.regular(12)).lineLimit(1)
+                                if tab.isPinned { VaporGlyphIcon(glyph: .pin, size: 10).accessibilityHidden(true) }
+                            }
+                            .padding(.horizontal, 8).frame(minHeight: 30)
+                            .background(selected == tab.id ? VaporTheme.fieldBg : .clear, in: RoundedRectangle(cornerRadius: 6))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected == tab.id ? .isSelected : [])
+                        .accessibilityIdentifier("vapor.panel.tab." + tab.id)
+                        .id(tab.id)
+                    }
+                }
+                .padding(.horizontal, 8)
+            }
+            .scrollIndicators(.hidden)
+            .frame(height: 36)
+            .onChange(of: selected, initial: true) { _, id in
+                if let id { proxy.scrollTo(id, anchor: .center) }
+            }
+        }
+    }
+}
+
+// spec[impl app.panel.discovery]
+struct PanelAppChoices: View {
+    let browser: Bool
+    let add: (ConversationPanel.App) -> Void
+
+    var body: some View {
+        VaporSmoothScrollView {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach([ConversationPanel.App.forum, .browser, .music, .links, .files], id: \.rawValue) { app in
+                    let available = app == .forum || (browser && app == .browser)
+                    Button { add(app) } label: {
+                        HStack(spacing: 8) {
+                            VaporGlyphIcon(glyph: app.icon, size: 15)
+                            Text(verbatim: app.rawValue.capitalized).font(VaporFont.bold(13))
+                            Spacer()
+                            if !available { Text("Unavailable here").foregroundStyle(VaporTheme.inkMuted) }
+                        }
+                        .frame(minHeight: 32)
+                        .contentShape(Rectangle())
+                    }
+                    .disabled(!available)
+                    .buttonStyle(.plain)
+                }
+                if let docs = URL(string: "https://github.com/vaportown/vapor-spec/blob/main/behaviour/launch.md#the-shared-panel") {
+                    Link("Ask an agent to create a custom app. Read the guide.", destination: docs)
+                        .foregroundStyle(VaporTheme.accent)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .font(VaporFont.regular(12))
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+/// The host owns the opaque pin. Filtering and reading the installed app's
+/// items happens on this device, with no app data in the panel response.
+// spec[impl app.panel.custom]
+struct PinnedNativeApp: View {
+    let target: String
+    @State private var app: NativeApp?
+    @State private var search = ""
+    @State private var limit = 40
+    @State private var refresh = 0
+    @State private var failed = false
+
+    static func resolve(_ target: String, in snapshot: NativeAppsSnapshot) -> NativeApp? {
+        let exact = snapshot.apps.filter { SessionIdentity.same($0.id, target) }
+        if !exact.isEmpty { return exact.count == 1 ? exact.first : nil }
+        let matches = snapshot.apps.filter { SessionIdentity.same($0.view.id, target) }
+        return matches.count == 1 ? matches.first : nil
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text(verbatim: app?.view.name ?? "On this device").font(VaporFont.bold(13)).lineLimit(1)
+                Spacer()
+                Button("Refresh") { refresh &+= 1 }
+                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+            }
+            if let app {
+                TextField("Search this app", text: $search).textFieldStyle(.plain).padding(6)
+                    .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5))
+                    .onChange(of: search) { _, _ in limit = 40 }
+                let rows = app.groups(matching: search).flatMap { group in
+                    group.items.map { (title: group.title, item: $0) }
+                }
+                VaporSmoothScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if rows.isEmpty { Text(search.isEmpty ? "No items yet." : "No matches.") }
+                        ForEach(Array(rows.prefix(limit).enumerated()), id: \.element.item.id) { index, row in
+                            if !row.title.isEmpty && (index == 0 || rows[index - 1].title != row.title) {
+                                Text(verbatim: row.title).foregroundStyle(VaporTheme.inkMuted)
+                            }
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(verbatim: row.item.values.title).font(VaporFont.bold(13))
+                                ForEach(app.view.fields, id: \.self) { field in
+                                    let text = row.item.values[field]
+                                    if field != app.view.layout.group && !text.isEmpty {
+                                        Text(verbatim: text).fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
+                            }
+                            .textSelection(.enabled)
+                        }
+                        if rows.count > limit {
+                            Button("Show more") { limit += 40 }.buttonStyle(VaporActionButtonStyle(compact: true))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else if failed {
+                Text("This app isn’t available on this device.")
+            } else {
+                Text("Opening app…")
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .font(VaporFont.regular(12))
+        .privacySensitive()
+        .task(id: refresh) {
+            let snapshot = try? await NativeAppsClient().perform(.list, revision: nil)
+            guard !Task.isCancelled else { return }
+            app = snapshot.flatMap { Self.resolve(target, in: $0) }
+            failed = app == nil
+        }
+    }
+}

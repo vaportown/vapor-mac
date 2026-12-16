@@ -20,9 +20,10 @@ public struct MissionJourneyView: View {
         let release = #"""
         {"id":"release-notes","host":"studio","revision":9,"status":"active","pending_wake":false,"balance_microfuel":240000000,
          "brief":{"title":"Publish the weekly build log","project":"Guides","cwd":"/work/guides","work_class":"taste",
-          "instructions":"Review the changes since the previous release and write a short guide to the new features.\n\n## Check the release\n\n1. Run `git log --oneline` in each project.\n2. Match **each change** with a release note.\n3. Test the installation steps on a new workspace.\n   - [x] Confirm the version.\n   - [ ] Verify the first launch.\n\n## Write the guide\n\nExplain who should update and what to try first. Link the relevant step from the [setup guide](https://example.invalid/setup).\n\n> Ask in the Field if a change needs an owner decision.\n\n| Project | Check |\n| --- | --- |\n| Desktop | Open a saved workspace |\n| Mobile | Continue the same session |\n\n```sh\ncargo test --workspace\n```",
+          "instructions":"Review the changes since the previous release and write a short guide to the new features.\n\n## Check the release\n\n1. Run `git log --oneline` in each project.\n2. Match **each change** with a release note.\n3. Test the installation steps on a new workspace.\n   - [x] Confirm the version.\n   - [ ] Verify the first launch.\n\n## Write the guide\n\nExplain who should update and what to try first. Link the relevant step from the [setup guide](https://example.invalid/setup).\n\n> Ask in the Forum if a change needs an owner decision.\n\n| Project | Check |\n| --- | --- |\n| Desktop | Open a saved workspace |\n| Mobile | Continue the same session |\n\n```sh\ncargo test --workspace\n```",
           "daily_microfuel":120000000,"capacity_microfuel":240000000,"estimate_microfuel":40000000,
-          "wake":{"kind":"event","key":"release.ready"}},"goals":[]}
+          "wake":{"kind":"event","key":"release.ready"}},"goals":[],
+         "last_result":"The Mac installation passed. One iPhone check remains before publishing.\n\n## Next steps\n\nOpen the same workspace on a phone and confirm the latest session appears. If it does, publish the guide and link the installation notes."}
         """#
         let payload = scene == .longBrief ? release : scene == .answerReceived ? #"""
         {"id":"guide","host":"studio","revision":5,"status":"active","balance_microfuel":-99965278,"pending_wake":false,

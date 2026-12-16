@@ -135,12 +135,13 @@ final class FieldForumTests: XCTestCase {
         XCTAssertNil(subject.projectPage(.init(threads: [same, same])))
     }
 
-    func testFieldFitsBesideDetailOnlyInWideWindows() {
-        XCTAssertFalse(FieldPanelLayout.needsCompactSheet(window: 390, height: 800))
-        XCTAssertTrue(FieldPanelLayout.needsCompactSheet(window: 390, height: 360))
-        XCTAssertFalse(FieldPanelLayout.needsCompactSheet(window: 620, height: 360))
-        XCTAssertFalse(FieldPanelLayout.beside(window: 1179, detail: 900))
-        XCTAssertTrue(FieldPanelLayout.beside(window: 1180, detail: 780))
-        XCTAssertFalse(FieldPanelLayout.beside(window: 1180, detail: 680))
+    // spec[verify field.panel.height]
+    func testForumHeightProtectsTheConversationWhileResizing() {
+        XCTAssertEqual(FieldPanelLayout.height(available: 800), 320)
+        XCTAssertEqual(FieldPanelLayout.height(available: 800, preferred: 460), 460)
+        XCTAssertEqual(FieldPanelLayout.height(available: 800, preferred: -10), 140)
+        XCTAssertEqual(FieldPanelLayout.height(available: 800, preferred: 800), 560)
+        XCTAssertEqual(FieldPanelLayout.height(available: 380, preferred: 460), 140)
+        XCTAssertEqual(FieldPanelLayout.height(available: 120), 0)
     }
 }

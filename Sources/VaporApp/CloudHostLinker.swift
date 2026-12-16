@@ -150,7 +150,10 @@ private final class CloudHostCommand {
             }
             do {
                 try process.run()
-                let drain = CLIOutputDrain(handle: stdout.fileHandleForReading)
+                // One requested attachment may carry 12 MiB as base64 plus
+                // its receipt. Keep the smaller bound on all other commands.
+                let attachment = process.arguments == ["history", "attachment", "--query-stdin"]
+                let drain = CLIOutputDrain(handle: stdout.fileHandleForReading, limit: (attachment ? 17 : 4) * 1024 * 1024)
                 self.drain = drain
                 drain.start { [weak self] result in
                     Task { @MainActor in self?.received(result) }
@@ -242,17 +245,19 @@ private final class CLIOutputDrain: @unchecked Sendable {
     enum Failure: LocalizedError {
         case tooLarge, unreadable
         var errorDescription: String? {
-            self == .tooLarge ? "The Vapor CLI output exceeded 4 MiB." : "Could not read the Vapor CLI output."
+            self == .tooLarge ? "The Vapor CLI output exceeded the size limit." : "Could not read the Vapor CLI output."
         }
     }
 
     private let queue = DispatchQueue(label: "town.vapor.mac.cli-output")
     private let channel: DispatchIO
+    private let limit: Int
     // Only the channel's serial callbacks touch these fields.
     private var bytes = Data()
     private var finished = false
 
-    init(handle: FileHandle) {
+    init(handle: FileHandle, limit: Int) {
+        self.limit = limit
         channel = DispatchIO(type: .stream, fileDescriptor: handle.fileDescriptor, queue: queue) { _ in try? handle.close() }
         channel.setLimit(lowWater: 1)
         channel.setLimit(highWater: 16 * 1024)
@@ -264,7 +269,7 @@ private final class CLIOutputDrain: @unchecked Sendable {
             if error != 0 {
                 finished = true
                 complete(.failure(.unreadable))
-            } else if let chunk, chunk.count > 4 * 1024 * 1024 - bytes.count {
+            } else if let chunk, chunk.count > limit - bytes.count {
                 finished = true
                 complete(.failure(.tooLarge))
             } else {

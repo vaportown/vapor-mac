@@ -144,7 +144,7 @@ extension SessionDisplay {
            question.kind == .question, value != question.kind.label {
             VaporMarkdownPreview(question.message, prefix: labelQuestion ? question.kind.label + ": " : "")
         } else if statusIsProse, !task.needsYou, let latestTurn {
-            VaporMarkdownPreview(latestTurn)
+            VaporMarkdownPreview(latestTurn, prefix: SessionChapters.isExcerpt(latestTurn) ? "" : "✦ ")
         } else {
             Text(verbatim: value)
         }

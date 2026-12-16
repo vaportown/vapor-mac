@@ -806,6 +806,48 @@ final class MissionRecoveryTests: XCTestCase {
         XCTAssertFalse(model.hasUnsentInput)
     }
 
+    // spec[verify mission.reader.target]
+    func testMissionChatChecksItsExactRevisionAndNeverWakesAPass() async throws {
+        MissionTestProtocol.host.reset()
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MissionTestProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let model = MissionWorkspaceModel(client: VaporClient(mode: .local(.defaultLocal), session: session), host: "studio")
+        try await model.openFromGrid("welcome")
+        let mission = try XCTUnwrap(model.current)
+        model.chatDraft = "Move the start to Tuesday."
+        XCTAssertTrue(model.hasUnsentInput)
+        XCTAssertNotNil(model.requestDeparture(.list))
+        XCTAssertFalse(MissionConversation.valid("  "))
+        XCTAssertFalse(MissionConversation.valid(String(repeating: "é", count: 2049)))
+        XCTAssertFalse(MissionConversation.valid("bad\u{0000}input"))
+        let conversation = MissionConversation(host: "studio") { args, payload in
+            if args.last == "--capabilities" {
+                return Data(#"{"feature":"mission-chat-v1","max_prompt_bytes":4096}"#.utf8)
+            }
+            XCTAssertEqual(args, ["mission", "chat", "--json-stdin"])
+            var response = try XCTUnwrap(JSONSerialization.jsonObject(with: payload) as? [String: Any])
+            XCTAssertEqual(response.removeValue(forKey: "prompt") as? String, model.chatDraft)
+            XCTAssertEqual(response["revision"] as? UInt64, mission.revision)
+            XCTAssertEqual(response["id"] as? String, mission.id)
+            response["task_id"] = "chat"
+            return try JSONSerialization.data(withJSONObject: response)
+        } open: { _ in XCTFail("Opening requires a user action"); return false }
+        let supported = await conversation.supported()
+        XCTAssertTrue(supported)
+        let receipt = try await conversation.start(mission, prompt: model.chatDraft)
+        XCTAssertEqual(receipt.task_id, "chat")
+        XCTAssertTrue(MissionTestProtocol.host.evidence().0.isEmpty)
+        let stale = MissionConversation(host: "studio") { _, _ in
+            Data(#"{"id":"welcome","host":"studio","revision":900,"task_id":"wrong"}"#.utf8)
+        } open: { _ in false }
+        do {
+            _ = try await stale.start(mission, prompt: model.chatDraft)
+            XCTFail("Accepted an unrelated revision")
+        } catch {}
+    }
+
     func testOpeningAGridMissionReadsTheNamedRecordAndKeepsTheHostsPendingCommand() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

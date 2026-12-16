@@ -13,10 +13,6 @@ public struct VaporFieldDrafts: PreferenceKey {
     }
 }
 
-public extension EnvironmentValues {
-    @Entry var vaporFieldWindowWidth: CGFloat = 0
-}
-
 private extension EnvironmentValues {
     @Entry var fieldDrafts = Set<UUID>()
 }
@@ -66,11 +62,41 @@ public struct VaporFieldVisible: PreferenceKey {
     public static func reduce(value: inout Bool, nextValue: () -> Bool) { value = nextValue() || value }
 }
 
-/// The Field owns its page and navigation while the reader moves between a column and sheet.
+/// The Field owns its page and navigation while the reader moves between the panel and sheet.
 @MainActor @Observable
 final class FieldForumReading {
     let subject: FieldSubject
     let mode: RelayConnectionMode?
+    var folded = false
+    var choosingApp = false
+    var saving = false
+    var changeFailed = false
+    private(set) var tabs: ConversationPanel?
+    private(set) var tab: ConversationPanel.Tab?
+
+    func select(_ next: ConversationPanel.Tab?) {
+        choosingApp = false
+        if tab?.id != next?.id || tab?.target != next?.target || tab?.app != next?.app {
+            thread = next?.app == .forum ? next?.target : nil
+            filter = ""
+            passagesFromSession = false
+        }
+        tab = next
+    }
+
+    func apply(_ next: ConversationPanel) {
+        guard tabs == nil || next.revision > (tabs?.revision ?? 0) else { return }
+        let initial = tabs == nil
+        let focus = next.tabs.first { $0.id == next.focus }
+        let current = next.tabs.first { $0.id == tab?.id }
+        let pinned = next.tabs.first(where: \.isPinned)
+        let gainedPin = pinned != nil && tabs?.tabs.contains(where: \.isPinned) != true
+        let requested = initial || tabs?.focus != next.focus ? focus : nil
+        if requested != nil || gainedPin { folded = false }
+        tabs = next
+        select(requested ?? current ?? pinned ?? next.tabs.first)
+    }
+
     var expandedSheet = false
     var snapshot: ForumSnapshot?
     var failed = false
@@ -155,12 +181,18 @@ public struct VaporFieldDetail<Detail: View>: View {
     private let projects: [ProjectInfo]
     private let detail: Detail
     private var navigation: VaporRecordNavigation?
-    private var header: ((AnyView) -> AnyView)?
+    private var header: (() -> AnyView)?
+    private var browser: ((String?) -> AnyView)?
 
-    /// Put the Field action in the detail's header, including when no project is selected.
-    public func recordHeader<Header: View>(@ViewBuilder _ make: @escaping (AnyView) -> Header) -> Self {
+    package func panelBrowser<Browser: View>(@ViewBuilder _ make: @escaping (String?) -> Browser) -> Self {
         var view = self
-        view.header = { AnyView(make($0)) }
+        view.browser = { AnyView(make($0)) }
+        return view
+    }
+
+    public func recordHeader<Header: View>(@ViewBuilder _ make: @escaping () -> Header) -> Self {
+        var view = self
+        view.header = { AnyView(make()) }
         return view
     }
 
@@ -169,11 +201,13 @@ public struct VaporFieldDetail<Detail: View>: View {
         view.navigation = navigation
         return view
     }
-    @Environment(\.vaporFieldWindowWidth) private var width
+    @State private var preferredHeight: Double?
+    @GestureState private var translation: CGFloat = 0
     @Environment(\.scenePhase) private var scene
     @State private var reading: FieldForumReading?
     @State private var drafts = Set<UUID>()
     #if os(macOS)
+    @Environment(\.conversationPanelSource) private var panelSource
     @Environment(\.vaporQuoteRecovery) private var recovery
     @Environment(\.vaporFieldRecord) private var record
     @Environment(\.vaporFieldQuoteAccess) private var access
@@ -188,58 +222,59 @@ public struct VaporFieldDetail<Detail: View>: View {
 
     public var body: some View {
         #if os(macOS)
-        let open = reading?.record == record && reading?.matches(subject, mode: client?.mode) == true
+        let selected = reading?.record == record && reading?.matches(subject, mode: client?.mode) == true
         #else
-        let open = reading?.matches(subject, mode: client?.mode) == true
+        let selected = reading?.matches(subject, mode: client?.mode) == true
         #endif
+        let open = selected && reading?.folded == false
         let allowed = open && client.map { subject?.permits($0.mode, projects: projects) == true } == true
-        let canRead = allowed && scene != .background && (drafts.isEmpty || reading?.snapshot == nil)
+        let tab = selected ? reading?.tab : nil
+        let canRead = allowed && reading?.choosingApp != true && (tab?.app == .forum || reading?.tabs == nil)
+            && scene != .background && (drafts.isEmpty || reading?.snapshot == nil)
         let request = canRead ? reading.map { Request(reading: ObjectIdentifier($0), refresh: $0.refresh) } : nil
+        // spec[impl field.panel.above-title]
         GeometryReader { geometry in
-            let window = width == 0 ? geometry.size.width : width
-            let beside = FieldPanelLayout.beside(window: window, detail: geometry.size.width)
+            let available = geometry.size.height
+            let height = FieldPanelLayout.height(available: available, preferred: preferredHeight)
             #if os(iOS)
-            let compact = window < 620
-            let needsSheet = FieldPanelLayout.needsCompactSheet(window: window, height: geometry.size.height)
-            let sheet = compact && (needsSheet || reading?.expandedSheet == true)
+            let compact = available < 380
+            let sheet = open && (compact || reading?.expandedSheet == true)
             #else
             let sheet = false
-            let compact = false
             #endif
             VStack(alignment: .leading, spacing: 0) {
-                if let header {
-                    header(AnyView(fieldToggle(open: open, beside: beside)))
-                } else if let navigation {
-                    HStack(spacing: 8) {
-                        navigation.controls
-                    }
-                    .vaporPageMargin()
-                    .padding(.vertical, 4)
-                }
-                let layout = beside ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-                layout {
-                    detail.frame(maxWidth: .infinity, maxHeight: .infinity)
-                    if open && !sheet {
-                        Rectangle().fill(VaporTheme.rule).frame(width: beside ? 1 : nil, height: beside ? nil : 1)
-                        panel(allowed, expand: compact ? { reading?.expandedSheet = true } : nil)
-                            .frame(width: beside ? (geometry.size.width - 1) / 2 : nil,
-                                   height: beside ? nil : geometry.size.height * 0.4)
-                    }
-                }
-                if header == nil, subject != nil {
+                if open && !sheet {
+                    panel(allowed, expand: expandAction)
+                        .frame(height: FieldPanelLayout.height(available: available, preferred: height + translation))
+                        .clipped()
                     VaporHairline(subtle: true)
-                    fieldToggle(open: open, beside: beside)
                 }
+                if subject != nil {
+                    HStack(spacing: 0) {
+                        fieldToggle(open: open)
+                        if open && !sheet {
+                            resizeHandle(height: height, available: available)
+                        }
+                    }
+                    VaporHairline(subtle: true)
+                }
+                if let header {
+                    header()
+                } else if let navigation {
+                    HStack(spacing: 8) { navigation.controls }
+                        .vaporPageMargin()
+                        .padding(.vertical, 4)
+                }
+                detail.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .environment(\.conversationShowsBrowser, open && allowed && tab?.app == .browser && browser != nil)
             }
             #if os(iOS)
-            .sheet(isPresented: Binding(get: { open && sheet }, set: { if !$0 && (needsSheet || reading?.expandedSheet == true) { reading = nil } })) {
+            .sheet(isPresented: Binding(get: { sheet }, set: { if !$0 { dismissSheet(compact: compact) } })) {
                 VStack(alignment: .leading, spacing: 0) {
-                    HStack {
-                        Button("Close Field") { reading = nil }.keyboardShortcut("j", modifiers: .command)
-                        if !needsSheet {
-                            Button("Show below detail") { reading?.expandedSheet = false }
-                        }
-                    }.buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true)).padding(.horizontal)
+                    Button("Return to conversation") { dismissSheet(compact: compact) }
+                        .keyboardShortcut("j", modifiers: .command)
+                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                        .padding(.horizontal)
                     panel(allowed)
                 }
                 .padding(.top).presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
@@ -268,10 +303,36 @@ public struct VaporFieldDetail<Detail: View>: View {
         .onChange(of: allowed) { _, allowed in
             if !allowed && open { recovery?.discard() }
         }
+        .onChange(of: panelSource?.generation) { previous, current in
+            if previous != current, reading?.tabs != nil { reading = nil }
+        }
+        .task(id: panelRequest) {
+            guard let key = panelRequest, let panelSource else { return }
+            while !Task.isCancelled {
+                do {
+                    let value = try await panelSource.request(key.subject, nil)
+                    try Task.checkCancellation()
+                    guard key == panelRequest, drafts.isEmpty else { return }
+                    if let reading, reading.matches(key.subject, mode: client?.mode), reading.record == key.record {
+                        reading.apply(value)
+                    } else {
+                        let page = FieldForumReading(key.subject, mode: client?.mode)
+                        page.record = key.record
+                        page.folded = true
+                        page.apply(value)
+                        reading = page
+                    }
+                } catch {
+                    if Task.isCancelled { return }
+                    if key == panelRequest, drafts.isEmpty, reading?.tabs != nil { reading = nil }
+                }
+                do { try await Task.sleep(for: .seconds(10)) } catch { return }
+            }
+        }
         #endif
         .onPreferenceChange(VaporFieldDrafts.self) { drafts = $0 }
         .preference(key: VaporFieldVisible.self, value: open)
-        .onChange(of: open) { _, open in if !open { reading = nil } }
+        .onChange(of: selected) { _, selected in if !selected { reading = nil } }
         .onChange(of: allowed) { _, allowed in if !allowed && open { reading = nil } }
         .task(id: request) {
             guard let request, let reading, ObjectIdentifier(reading) == request.reading, let client else { return }
@@ -301,24 +362,112 @@ public struct VaporFieldDetail<Detail: View>: View {
         }
     }
 
-    // spec[impl field.panel.bottom-when-narrow] spec[impl field.panel.beside-session]
-    @ViewBuilder private func fieldToggle(open: Bool, beside: Bool) -> some View {
+    #if os(macOS)
+    private struct PanelRequest: Equatable {
+        let subject: FieldSubject
+        let record: FieldQuoteRecord
+        let generation: UInt64
+    }
+
+    private var panelRequest: PanelRequest? {
+        guard scene != .background, drafts.isEmpty, let panelSource, let subject, let record,
+              client?.mode == .local(.defaultLocal), SessionIdentity.same(subject.host, panelSource.host),
+              subject.permits(.local(.defaultLocal), projects: projects) else { return nil }
+        return PanelRequest(subject: subject, record: record, generation: panelSource.generation)
+    }
+    #endif
+
+    #if os(macOS)
+    private func save(_ tabs: ConversationPanel?, page: FieldForumReading) {
+        guard let tabs, let key = panelRequest, let panelSource, !page.saving else { return }
+        page.saving = true
+        page.changeFailed = false
+        Task {
+            defer { page.saving = false }
+            do {
+                let next = try await panelSource.request(key.subject, tabs)
+                guard reading === page, key == panelRequest, drafts.isEmpty else { return }
+                page.apply(next)
+            } catch {
+                if reading === page { page.changeFailed = true }
+            }
+        }
+    }
+    #endif
+
+    private var expandAction: (() -> Void)? {
+        #if os(iOS)
+        { reading?.expandedSheet = true }
+        #else
+        nil
+        #endif
+    }
+
+    #if os(iOS)
+    private func dismissSheet(compact: Bool) {
+        reading?.expandedSheet = false
+        if compact { collapse() }
+    }
+    #endif
+
+    private func collapse() {
+        // Retain the navigation position for this record. Drop the content
+        // and stop fetching until a fresh access check on reopening.
+        reading?.folded = true
+        reading?.snapshot = nil
+        reading?.failed = false
+        #if os(macOS)
+        reading?.restoring = nil
+        #endif
+    }
+
+    // spec[impl field.panel.height]
+    private func resizeHandle(height: CGFloat, available: CGFloat) -> some View {
+        func adjust(_ offset: CGFloat) {
+            preferredHeight = FieldPanelLayout.height(available: available, preferred: height + offset)
+        }
+        return Capsule().fill(VaporTheme.inkSubtle)
+            .frame(width: 26, height: 3)
+            .frame(width: 60, height: 32)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                .updating($translation) { value, state, _ in state = value.translation.height }
+                .onEnded { adjust($0.translation.height) })
+            .focusable()
+            .onKeyPress(.upArrow) { adjust(-32); return .handled }
+            .onKeyPress(.downArrow) { adjust(32); return .handled }
+            .accessibilityElement()
+            .accessibilityLabel("Forum height")
+            .accessibilityValue("\(Int(height)) points")
+            .accessibilityAdjustableAction { adjust($0 == .increment ? 32 : -32) }
+            .help("Drag or use the arrow keys to resize the Forum")
+    }
+
+    @ViewBuilder private func fieldToggle(open: Bool) -> some View {
         if let subject {
-            let action = open ? "Collapse Field" : "Expand Field"
+            let current = reading?.matches(subject, mode: client?.mode) == true ? reading : nil
+            let title = current?.tab?.title ?? (current?.tabs == nil ? "Forum" : "Apps")
+            let action = (open ? "Collapse " : "Expand ") + title
             FieldPageButton {
-                reading = open ? nil : FieldForumReading(subject, mode: client?.mode)
-                #if os(macOS)
-                reading?.record = record
-                #endif
+                if open {
+                    collapse()
+                } else if let reading, reading.matches(subject, mode: client?.mode), reading.folded {
+                    reading.folded = false
+                } else {
+                    reading = FieldForumReading(subject, mode: client?.mode)
+                    #if os(macOS)
+                    reading?.record = record
+                    #endif
+                }
             } label: {
                 HStack(spacing: 6) {
-                    Text("Field").font(VaporFont.regular(13)).foregroundStyle(VaporTheme.ink)
-                    if header == nil { Spacer(minLength: 0) }
-                    VaporGlyphIcon(glyph: beside ? (open ? .chevronLeft : .chevronRight) : .chevronDown, size: 14)
-                        .rotationEffect(.degrees(beside || open ? 0 : 180))
+                    Text(verbatim: title).font(VaporFont.regular(13)).lineLimit(1).foregroundStyle(VaporTheme.ink)
+                    Spacer(minLength: 0)
+                    VaporGlyphIcon(glyph: .chevronDown, size: 14)
+                        .rotationEffect(.degrees(open ? 180 : 0))
                         .foregroundStyle(VaporTheme.inkMuted).accessibilityHidden(true)
                 }
-                .padding(.horizontal, header == nil ? 12 : 0)
+                .padding(.horizontal, 12)
                 #if os(macOS)
                 .frame(minHeight: 32)
                 #else
@@ -337,7 +486,53 @@ public struct VaporFieldDetail<Detail: View>: View {
 
     @ViewBuilder private func panel(_ allowed: Bool, expand: (() -> Void)? = nil) -> some View {
         if allowed, let reading {
-            ProjectForumPanel(reading: reading, client: client, expand: expand).id(ObjectIdentifier(reading))
+            VStack(alignment: .leading, spacing: 0) {
+                #if os(macOS)
+                if let tabs = reading.tabs {
+                    HStack(spacing: 4) {
+                        ConversationTabs(tabs: tabs.tabs, selected: reading.tab?.id) { reading.select($0) }
+                        if let current = reading.tab, !reading.choosingApp {
+                            FieldPageButton {
+                                save(tabs.removing(current), page: reading)
+                            } label: {
+                                VaporGlyphIcon(glyph: .close, size: 13).frame(width: 28, height: 30)
+                            }
+                            .accessibilityLabel("Close " + current.title)
+                        }
+                        FieldPageButton {
+                            reading.choosingApp.toggle()
+                        } label: {
+                            VaporGlyphIcon(glyph: reading.choosingApp ? .close : .add, size: 14).frame(width: 28, height: 30)
+                        }
+                        .disabled(tabs.tabs.isEmpty || (tabs.tabs.count >= 32 && !reading.choosingApp))
+                        .accessibilityLabel(reading.choosingApp ? "Return to tab" : "New tab")
+                    }
+                    .disabled(reading.saving)
+                    .buttonStyle(.plain)
+                    VaporHairline(subtle: true)
+                    if reading.changeFailed { Text("Couldn’t confirm the change. Check the tabs and try again.").padding(6) }
+                }
+                #endif
+                if let tabs = reading.tabs, reading.choosingApp || tabs.tabs.isEmpty {
+                    PanelAppChoices(browser: browser != nil) { app in
+                        #if os(macOS)
+                        save(tabs.adding(app), page: reading)
+                        #endif
+                    }.disabled(reading.saving)
+                } else if let tab = reading.tab, tab.app != .forum {
+                    if tab.app == .browser, let browser {
+                        browser(tab.target).id([tab.id, tab.target ?? ""])
+                    } else if tab.app == .custom, let target = tab.target {
+                        PinnedNativeApp(target: target).id([tab.id, target])
+                    } else {
+                        Text("This version of Vapor can’t open this tab.").font(VaporFont.regular(13)).padding()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    }
+                } else {
+                    ProjectForumPanel(reading: reading, client: client, expand: expand)
+                        .id(ObjectIdentifier(reading))
+                }
+            }
         } else {
             Text("Connect to the host with this registered project to read its Forum.")
                 .font(VaporFont.regular(13)).padding()

@@ -96,6 +96,16 @@
           "action": "Restore the pending preview, then switch conversations in the same session row.",
           "expect": "The new conversation shows its outcome and activity counts once. No text from the previous conversation remains.",
           "image": "session-chapters-rebound.png"
+        },
+        {
+          "action": "Expand the summary of turn 4.",
+          "expect": "The original reply appears below the marked summary. Media opens separately. Reply stays at the bottom of the session.",
+          "image": "session-original-expanded.png"
+        },
+        {
+          "action": "Collapse the original and open Media.",
+          "expect": "The attachment label appears while the original stays folded. The summary and reply field remain available.",
+          "image": "session-original-folded.png"
         }
       ],
       "run": [
@@ -104,6 +114,9 @@
       ],
       "sources": [
         "Sources/VaporApp/MainWindow/SessionChapterPanel.swift",
+        "Sources/VaporApp/MainWindow/OriginalReplyView.swift",
+        "Sources/VaporApp/MainWindow/SessionDetailView.swift",
+        "Sources/VaporApp/MainWindow/SessionInputControl.swift",
         "Sources/VaporApp/SnapshotRenderer+Chapters.swift",
         "Sources/VaporApp/SessionSummaryCache.swift",
         "Sources/VaporApp/SessionSummaryViewport.swift",
@@ -1272,7 +1285,7 @@
         },
         {
           "action": "Read the brief for the weekly build log.",
-          "expect": "The Mission names the trigger and offers Wake, Pause, and Edit brief above the instructions. The checklist, commands, and headings use Markdown formatting.",
+          "expect": "The last result opens as an excerpt. The Mission names the trigger and offers Wake, Pause, and Edit brief above the Markdown instructions.",
           "image": "20-ios-mission-brief.png"
         }
       ],
@@ -1355,7 +1368,7 @@
         },
         {
           "action": "Read the brief for the weekly build log.",
-          "expect": "The Mission names the trigger and offers Wake, Pause, and Edit brief above the instructions. The checklist, commands, and headings use Markdown formatting.",
+          "expect": "The last result opens as an excerpt. The Mission names the trigger and offers Wake, Pause, and Edit brief above the Markdown instructions.",
           "image": "57-mission-brief.png"
         }
       ],

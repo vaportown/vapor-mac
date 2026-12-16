@@ -23,6 +23,12 @@ final class SessionChapterTests: XCTestCase {
         return try Data(contentsOf: url)
     }
 
+    func testOnlyHostLabelledFallbacksLoseTheSummaryMark() {
+        XCTAssertTrue(SessionChapters.isExcerpt("Excerpt · The build is green."))
+        XCTAssertFalse(SessionChapters.isExcerpt("Excerpt reviewed in the guide."))
+        XCTAssertFalse(SessionChapters.isExcerpt("Read Excerpt · Chapter 2."))
+    }
+
     func testNegotiatesTheLocalHostAndEchoesScope() throws {
         XCTAssertNil(SessionChapterRequest(task: task(), features: features, local: false))
         XCTAssertNil(SessionChapterRequest(task: task(host: "other"), features: features, local: true))
@@ -180,5 +186,68 @@ final class SessionChapterTests: XCTestCase {
         }
         mission.facets["vapor.native_session"] = .object(["provider": .string("claude"), "id": .string("bad")])
         XCTAssertNil(SessionChapterRequest(task: mission, features: features, local: true))
+    }
+
+    // spec[verify summary.reader.recovery] spec[verify summary.reader.disclosure]
+    func testOriginalAndImageRequirePermissionAndTheExactTurnAndRevision() throws {
+        let legacy = try XCTUnwrap(SessionChapterRequest(task: task(), features: features, local: true))
+        let enabled = DaemonFeatures(version: nil, features: ["history-chapters-v1", "history-turn-original-v1"], host: "fixture-host")
+        var scope = try XCTUnwrap(SessionChapterRequest(task: task(), features: enabled, local: true))
+        scope.expand = 1
+        let page = try XCTUnwrap(scope.read(fixture("supplied_digests")))
+        let turn = try XCTUnwrap(page.latestTurn)
+        XCTAssertNil(legacy.original(turn))
+        XCTAssertNil(scope.original(turn, trail: "unrelated"))
+        let query = try XCTUnwrap(scope.original(turn, trail: page.trailSessionID))
+        var output = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(query)) as? [String: Any])
+        XCTAssertEqual(Set(output.keys), ["host_id", "task_id", "session_id", "trail_session_id", "turn", "exchange_id"])
+        output["response"] = "See the architecture."
+        let revision = String(repeating: "a", count: 64)
+        let imageID = String(repeating: "b", count: 64)
+        output["attachments"] = [["id": imageID, "kind": "diagram", "label": "Event flow"]]
+        output["source_revision"] = revision
+        output["state"] = "ready"
+        func data(_ fields: [String: Any]) throws -> Data { try JSONSerialization.data(withJSONObject: fields) }
+        var excess = output
+        excess["attachments"] = (0..<33).map { ["id": String($0), "kind": "image", "label": "Caption"] }
+        XCTAssertThrowsError(try query.read(data(excess)))
+        let reply = try query.read(data(output))
+        XCTAssertEqual(reply.response, "See the architecture.")
+        let item = try XCTUnwrap(reply.attachments.first)
+        let input = try query.input(for: item, in: reply)
+        let image = try XCTUnwrap(JSONSerialization.jsonObject(with: input) as? [String: Any])
+        XCTAssertEqual(image.count, 8)
+        XCTAssertEqual(image["expected_revision"] as? String, revision)
+        XCTAssertEqual(image["attachment_id"] as? String, imageID)
+        output["kind"] = item.kind
+        output["id"] = item.id
+        output["media_type"] = "text/vnd.mermaid"
+        let graph = "graph LR\n A-->B"
+        output["base64"] = Data(graph.utf8).base64EncodedString()
+        XCTAssertEqual(try query.content(data(output), for: item, in: reply), .diagramSource(graph))
+        for (kind, mediaType, content) in [
+            ("image", "image/avif", OriginalTurnRequest.Content.image(Data("item".utf8))),
+            ("document", "application/pdf", .pdf(Data("%PDF-item".utf8))),
+        ] {
+            var record = output
+            record["attachments"] = [["id": imageID, "kind": kind, "label": "Preview"]]
+            let original = try query.read(data(record))
+            let attachment = try XCTUnwrap(original.attachments.first)
+            record["kind"] = kind
+            record["media_type"] = mediaType
+            record["base64"] = Data((kind == "image" ? "item" : "%PDF-item").utf8).base64EncodedString()
+            XCTAssertEqual(try query.content(data(record), for: attachment, in: original), content)
+            record["media_type"] = "text/html"
+            XCTAssertThrowsError(try query.content(data(record), for: attachment, in: original))
+        }
+        for key in ["host_id", "task_id", "session_id", "trail_session_id", "turn", "exchange_id", "state",
+                    "source_revision", "id", "kind", "media_type"] {
+            var stale = output
+            if key == "turn" { stale[key] = 1000 } else { stale[key] = "other" }
+            if !["source_revision", "id", "kind", "media_type"].contains(key) {
+                XCTAssertThrowsError(try query.read(data(stale)), key)
+            }
+            XCTAssertThrowsError(try query.content(data(stale), for: item, in: reply), key)
+        }
     }
 }

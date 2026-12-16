@@ -15,7 +15,7 @@ struct SessionSummaryNote: View {
     var body: some View {
         Group {
             switch note {
-            case .turn(let text): VaporMarkdownPreview(text)
+            case .turn(let text): VaporMarkdownPreview(text, prefix: SessionChapters.isExcerpt(text) ? "" : "✦ ")
             case .report(let text): Text(verbatim: text)
             }
         }

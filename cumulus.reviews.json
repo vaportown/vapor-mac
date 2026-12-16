@@ -145,8 +145,8 @@
   },
   "spec.pin": {
     "assessment": "supported",
-    "date": "2026-12-15",
-    "evidence": "Cumulus 0.16.0 showed the narrow Field rule at 7122a2a3f092. Its native pin check and the CI checker at that commit accepted the matching index and rejected the parent index with a matching local digest. Only spec.pin reopened for the rule probe. The date probe affected no claims.",
-    "fingerprint": "f34a794ef3a8ac31c8f04a865a457c9f1abaa5e19d076caf5f844ea513e91b8a"
+    "date": "2026-12-16",
+    "evidence": "Cumulus 0.16.0 displayed field.panel.above-title verbatim from vapor-spec 6fcc69665fa0 at behaviour/launch.md:136. Both pinned checks passed and rejected a disposable index with the rule and its digest changed together. Probing the text affected only spec.pin. Probing the date affected no claims.",
+    "fingerprint": "6ea1fc485c0a7b692a3dff2269cdaa76a06e75fdc6ec527e4362029ff7d5070d"
   }
 }

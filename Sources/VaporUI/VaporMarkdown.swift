@@ -367,7 +367,7 @@ public struct VaporMarkdownPreview: View {
 
     public init(_ source: String) { self.init(source, prefix: "") }
 
-    init(_ source: String, prefix: String) {
+    package init(_ source: String, prefix: String) {
         input = MarkdownPreview.Input(source)
         self.prefix = prefix
     }

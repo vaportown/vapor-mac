@@ -37,6 +37,12 @@ final class AppsJourneyTests: XCTestCase {
         await model.load()
         await model.apply(.create(name: "Books"))
         let id = try XCTUnwrap(model.activeID)
+        // spec[verify app.panel.custom]
+        let local = try XCTUnwrap(model.snapshot)
+        let definition = try XCTUnwrap(model.app?.view.id)
+        XCTAssertEqual(PinnedNativeApp.resolve(id, in: local)?.id, id)
+        XCTAssertEqual(PinnedNativeApp.resolve(definition, in: local)?.id, id)
+        XCTAssertNil(PinnedNativeApp.resolve("another-installation", in: local))
         model.editItem()
         model.values.title = "A book"
         await model.apply(.save(app: id, id: nil, values: model.values))

@@ -45,11 +45,11 @@ All coding and writing agents must read and obey synced [`WRITING.md`](WRITING.m
 - Never edit `.spec/index.json` or `.spec/lock.json` by hand, and never raise a count in `.spec/ledger.json`. An exception in `.spec/repo.json` needs a reason a reviewer would accept.
 
 <!-- claim[spec.pin] -->
-Read the Field panel rule for narrow screens at this product’s pinned revision with [Cumulus](https://github.com/vaportown/cumulus) 0.13. Run these commands from the repository root with a trusted vapor-spec clone beside it. The clone must contain the commit in `.spec/lock.json`.
+Read the shared panel rule for all screen sizes at this product’s pinned revision with [Cumulus](https://github.com/vaportown/cumulus) 0.16. Run these commands from the repository root with a trusted vapor-spec clone beside it. The clone must contain the commit in `.spec/lock.json`.
 
 <!-- watch[spec.pin] -->
 ```sh
-cumulus spec show field.panel.bottom-when-narrow
+cumulus spec show field.panel.above-title
 cumulus spec check --verify-pin ../vapor-spec --diff-base origin/main
 VAPOR_SPEC_DIR=../vapor-spec sh ../vapor-spec/tool/ci-check.sh origin/main
 ```
@@ -62,7 +62,7 @@ Try a conflicting rule in memory. Only `spec.pin` should reopen. A date edit in 
 
 <!-- watch[spec.pin] -->
 ```sh
-cumulus probe .spec/index.json --pointer /statements/field.panel.bottom-when-narrow/text --value '"Keep three columns on a phone."' --json
+cumulus probe .spec/index.json --pointer /statements/field.panel.above-title/text --value '"Keep three columns on a phone."' --json
 ```
 
 ## Releases
