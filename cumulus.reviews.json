@@ -20,8 +20,8 @@
   "browser.bundle": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "Verified the immutable Browser 0.10.3 build 33 package at 43a0fe7c against the new manifest, digest, signature, notarization, Gatekeeper, and Sparkle feed. LocalBrowserDiscovery agrees with the manifest. The staging and helper tests passed. release-bundle-app.sh supplies the admitted helper and bundle-app.sh preserves its signature in Contents/Helpers and compares files, links, and executable bits. This review covers the helper and the bundler before publication of the parent.",
-    "fingerprint": "060f9736a8d799107424cbd537354ce1ca9fa3f5dccb8fd8dceb0bf7ee0125f4"
+    "evidence": "Admitted Browser 0.10.5 build 35 from immutable release cdd6a6f7, asset 892109844. The archive matched its pinned SHA-256 and Sparkle signature. Developer ID, notarization and Gatekeeper passed. LocalBrowserDiscovery matches the manifest. All 15 staging and four helper tests passed. The staged app matched the verified release file for file. The release wrapper passes --preserve-browser-signature and the bundler compares the embedded app after signing.",
+    "fingerprint": "c3ea22d314ee75e33b4b2298aa7391c1cf444e6fa71679c1c561f7a67a7313fc"
   },
   "browser.shortcut": {
     "assessment": "supported",
