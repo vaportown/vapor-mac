@@ -169,6 +169,18 @@ package struct LinksPanel: View {
         }
     }
 
+    /// Host extracts quote source sentences. Only a generated summary gets a star.
+    static func summary(_ text: String, expanded: Bool) -> (display: String, toggle: String?) {
+        let compact = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let expandable = compact.count > 220 || text.contains("\n")
+        let preview = String(compact.prefix(220)) + (compact.count > 220 ? "…" : "")
+        let excerpt = SessionChapters.isExcerpt(text)
+        let display = (excerpt ? "" : "✦ ") + (expanded ? text : preview)
+        guard expandable else { return (display, nil) }
+        if excerpt { return (display, expanded ? "Collapse excerpt" : "Full excerpt") }
+        return (display, expanded ? "Collapse summary" : "Full summary")
+    }
+
     @ViewBuilder private func reader(_ proposal: PanelLibrary.Item) -> some View {
         let item = showingOriginal ? original ?? proposal : proposal
         let pages = item.format == "pdf" ? item.markdown.components(separatedBy: "\u{c}") : [item.markdown]
@@ -186,13 +198,9 @@ package struct LinksPanel: View {
         Text(verbatim: item.title).font(VaporFont.bold(15))
         Text(verbatim: item.url).foregroundStyle(VaporTheme.inkMuted).textSelection(.enabled)
         if !item.summary.isEmpty {
-            let compact = item.summary.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-            let expandable = compact.count > 220 || item.summary.contains("\n")
-            let preview = String(compact.prefix(220)) + (compact.count > 220 ? "…" : "")
-            Text(verbatim: "✦ " + (fullSummary ? item.summary : preview)).textSelection(.enabled)
-            if expandable {
-                Button(fullSummary ? "Collapse summary" : "Full summary") { fullSummary.toggle() }
-            }
+            let summary = Self.summary(item.summary, expanded: fullSummary)
+            Text(verbatim: summary.display).textSelection(.enabled)
+            if let label = summary.toggle { Button(label) { fullSummary.toggle() } }
         }
         VaporActionRow {
             if item.format == "pdf" {

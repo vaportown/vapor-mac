@@ -1360,7 +1360,14 @@ public enum CRC32 {
     /// The register after `bytes`, continuing from `crc`.
     static func update(_ crc: UInt32, _ bytes: ArraySlice<UInt8>) -> UInt32 {
         var crc = crc
-        for byte in bytes { crc = table[Int((crc ^ UInt32(byte)) & 0xFF)] ^ (crc >> 8) }
+        // Recovery verifies whole recordings, often as slices after a CAF header.
+        // Keep the table local and use the slice indices to avoid per-byte iterator work.
+        let lookup = table
+        var i = bytes.startIndex
+        while i < bytes.endIndex {
+            crc = lookup[Int((crc ^ UInt32(bytes[i])) & 0xFF)] ^ (crc >> 8)
+            i += 1
+        }
         return crc
     }
 

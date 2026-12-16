@@ -38,6 +38,27 @@ final class MeetingNoteTests: XCTestCase, @unchecked Sendable {
         XCTAssertFalse(receipt.confirms(value))
     }
 
+    func testReceiptRequiresMatchingTimingAndABoundedCreationTime() throws {
+        let value = try note("Minutes / 09:00")
+        let body = try value.saveBody()
+        XCTAssertTrue(String(decoding: body, as: UTF8.self).contains("Minutes / 09:00"))
+        var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        fields["created_at"] = 4200
+        for key in ["started_at", "duration_secs"] {
+            for replacement: Int? in [nil, 50] {
+                var changed = fields
+                changed[key] = replacement
+                let receipt = try JSONDecoder().decode(MeetingNote.self,
+                    from: JSONSerialization.data(withJSONObject: changed))
+                XCTAssertFalse(receipt.confirms(value), key)
+            }
+        }
+        fields["created_at"] = 253402300800
+        let invalid = try JSONSerialization.data(withJSONObject: fields)
+        XCTAssertThrowsError(try MeetingNote.receipt(invalid, for: value.subject, id: value.id))
+        XCTAssertFalse(try JSONDecoder().decode(MeetingNote.self, from: invalid).confirms(value))
+    }
+
     // spec[verify app.notes.transcribe]
     func testLongHandsFreeCaptureRequiresExplicitStartAndStopsOnCommand() throws {
         let start = Date(timeIntervalSince1970: 100)

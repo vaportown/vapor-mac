@@ -79,17 +79,33 @@ public struct MeetingNote: Codable, Sendable, Equatable, Identifiable {
                 $0 != "\n" && $0 != "\t" && $0 != "\r" }
     }
 
+    /// JSON can double each quote, backslash or line break. Keep a fixed
+    /// allowance for the subject, title and receipt metadata.
+    package static let envelopeLimit = 2 * 1_048_576 + 4_096
+
     public func saveBody() throws -> Data {
         guard valid(for: subject, hasText: true), created_at == nil else { throw CocoaError(.coderInvalidValue) }
-        let bytes = try JSONEncoder().encode(self)
-        guard bytes.count <= 2_097_152 else { throw CocoaError(.fileReadTooLarge) }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        let bytes = try encoder.encode(self)
+        guard bytes.count <= Self.envelopeLimit else { throw CocoaError(.fileReadTooLarge) }
         return bytes
     }
 
+    package static func receipt(_ data: Data, for scope: Subject, id: String) throws -> Self {
+        guard data.count <= Self.envelopeLimit else { throw CocoaError(.fileReadTooLarge) }
+        let note = try JSONDecoder().decode(Self.self, from: data)
+        guard note.id == id, note.created_at != nil, note.valid(for: scope, hasText: true) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return note
+    }
+
     public func confirms(_ original: Self) -> Bool {
+        guard let created_at, created_at < 253402300800 else { return false }
         var expected = original
         expected.created_at = created_at
-        return created_at != nil && self == expected &&
+        return self == expected &&
             title.utf8.elementsEqual(original.title.utf8) &&
             (transcript ?? "").utf8.elementsEqual((original.transcript ?? "").utf8)
     }
