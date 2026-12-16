@@ -52,6 +52,24 @@ final class SessionBrowserContextTests: XCTestCase {
         XCTAssertFalse(tab("https://example.org", UUID().uuidString, busy: true, enabled: false).wellFormed)
     }
 
+    func testOnlyApprovedReactContextRoundTrips() throws {
+        let sample = #"{"tag":"button","selector":"body>button","react":{"components":["ExportButton","Report"],"source":"ExportButton.tsx:17:8"}}"#
+        func decode(_ json: String) throws -> BrowserPickedElement {
+            try JSONDecoder().decode(BrowserPickedElement.self, from: Data(json.utf8))
+        }
+        let picked = try decode(sample)
+        let encoded = try JSONEncoder().encode(picked)
+        XCTAssertTrue(String(decoding: encoded, as: UTF8.self).contains("ExportButton.tsx:17:8"))
+        let dom = try decode(#"{"tag":"button","selector":"body>button"}"#)
+        XCTAssertNotEqual(dom, picked)
+        for name in ["", "A", "two words", "Button\\n", "Export/Report", String(repeating: "X", count: 49)] {
+            XCTAssertThrowsError(try decode(sample.replacingOccurrences(of: "Report", with: name)))
+        }
+        for source in ["", "path/App.tsx:3:1", "App.tsx:0", "App.tsx:03:1", "App.tsx:2?query", "notes.md:1"] {
+            XCTAssertThrowsError(try decode(sample.replacingOccurrences(of: "ExportButton.tsx:17:8", with: source)))
+        }
+    }
+
     // spec[verify notification.browser.private]
     func testOneSessionOneRowEvenWithSimultaneousPermissionAndBrowserRequests() throws {
         let fields: [String: JSONValue] = [

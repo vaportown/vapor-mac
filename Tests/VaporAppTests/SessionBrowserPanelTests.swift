@@ -17,6 +17,12 @@ private final class BrowserPanelFixture: SessionTabSource {
     let picked = UUID().uuidString
     var request = String(repeating: "e", count: 64)
     var listed: [SessionBrowserTab] = []
+    var react: BrowserReactContext?
+
+    func includeReact() throws {
+        let data = Data(#"{"components":["ExportButton","Report"],"source":"ExportButton.tsx:17:8"}"#.utf8)
+        react = try JSONDecoder().decode(BrowserReactContext.self, from: data)
+    }
     var online = true
     var fresh = true
     var onCheck: (() -> Void)?
@@ -40,7 +46,7 @@ private final class BrowserPanelFixture: SessionTabSource {
     func tab(id: String = "report", documentID: String? = nil, need: String? = nil, selected: String? = nil,
              owner: BrowserSessionLink? = nil, picking: Bool = false) -> SessionBrowserTab {
         let element = BrowserPickedElement(tag: "button", role: "button", selector: "body>header>nav>button:nth-child(2)",
-                                           label: "Export report")
+                                           label: "Export report", react: react)
         return SessionBrowserTab(tabId: id, link: owner ?? link, documentId: documentID ?? document,
             origin: "https://reports.example", profile: "work", requestId: need == nil ? nil : request,
             requestKind: need, canPick: need == nil && !picking, canPreview: need == nil && !picking,
@@ -107,6 +113,7 @@ final class SessionBrowserPanelTests: XCTestCase {
     func testBothReferencesNeedAConfirmedReplyToTheSameSession() async throws {
         for element in [false, true] {
             let browser = BrowserPanelFixture(), editor = browser.editor()
+            try browser.includeReact()
             let tab = browser.tab(selected: browser.picked)
             browser.listed = [tab]
             let attachment = try XCTUnwrap(SessionBrowserAttachment(source: browser, task: browser.row(), tab: tab, useElement: element))
@@ -131,6 +138,19 @@ final class SessionBrowserPanelTests: XCTestCase {
             editor.attach(attachment)
             XCTAssertNil(editor.intent, "A second view cannot repeat a queued reply")
         }
+    }
+
+    func testAChangedComponentDoesNotReuseAnAttachment() throws {
+        let browser = BrowserPanelFixture()
+        try browser.includeReact()
+        let tab = browser.tab(selected: browser.picked)
+        browser.listed = [tab]
+        let attachment = try XCTUnwrap(SessionBrowserAttachment(source: browser, task: browser.row(), tab: tab, useElement: true))
+        XCTAssertTrue(attachment.available)
+        browser.react = nil
+        browser.listed = [browser.tab(selected: browser.picked)]
+        XCTAssertFalse(attachment.available)
+        XCTAssertEqual(attachment.reference, "Browser context: vapor-browser context " + browser.picked)
     }
 
     func testNavigationReassignmentAndAnUnavailableBrowserLeaveTheDraft() async throws {
@@ -208,12 +228,16 @@ final class SessionBrowserPanelTests: XCTestCase {
             try press("vapor.session.browser.point", in: host)
             try await wait { browser.calls == ["open", "point.report"] }
             XCTAssertNil(editor.browserAttachment)
+            try browser.includeReact()
             browser.listed = [browser.tab(selected: browser.picked)]
             try await wait { editor.browserAttachment?.selection?.id == browser.picked }
+            XCTAssertEqual(editor.browserAttachment?.selection?.element.react?.description,
+                           "React · ExportButton ← Report · ExportButton.tsx:17:8")
             try snapshot("attached-\(Int(width))", in: host)
             try press("vapor.session.context.review", in: host)
             _ = try XCTUnwrap(try? SnapshotRenderer.element(in: host, id: "vapor.session.context.reference"),
                               "The review should expose the exact reference")
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.session.context.react")
             if ProcessInfo.processInfo.environment["VLINT_WALK_DIR"] != nil {
                 // Record the settled disclosure, after its reveal animation.
                 try await Task.sleep(for: .milliseconds(450))

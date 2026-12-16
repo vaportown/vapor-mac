@@ -232,6 +232,13 @@ private struct SessionAttachmentReview: View {
                     if let element = attachment.selection?.element {
                         Text(verbatim: "\(element.selectionKind) · \(element.selector)")
                             .textSelection(.enabled)
+                        if let react = element.react {
+                            Text(verbatim: react.description)
+                                .textSelection(.enabled)
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel(react.description)
+                                .accessibilityIdentifier("vapor.session.context.react")
+                        }
                     }
                     Text(verbatim: attachment.reference)
                         .textSelection(.enabled)

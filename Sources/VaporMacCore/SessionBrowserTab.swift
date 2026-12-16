@@ -38,17 +38,20 @@ public struct BrowserPickedElement: Codable, Equatable, Sendable {
     public let role: String?
     public let selector: String
     public let label: String?
+    public let react: BrowserReactContext?
 
     public init(
         tag: String,
         role: String? = nil,
         selector: String,
-        label: String? = nil
+        label: String? = nil,
+        react: BrowserReactContext? = nil
     ) {
         self.tag = tag
         self.role = role
         self.selector = selector
         self.label = label
+        self.react = react
     }
 }
 
