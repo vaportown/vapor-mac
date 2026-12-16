@@ -200,12 +200,13 @@ final class IOSTabSession {
     }
 
     func cancel() {
+        let notice = verifyingPresence ? unconfirmed.recovery : nil
         task?.cancel()
         pause?.cancel()
         resume?.resume()
         resume = nil
         verifyingPresence = false
-        end(nil)
+        end(notice)
     }
 
     private func end(_ notice: String?) {
@@ -241,6 +242,9 @@ final class IOSTabSession {
         try pacing.check(actions.now())
     }
 
+    // Pairing signs before contacting the Mac. Opening signs a challenge the Mac has already issued.
+    private var unconfirmed: IOSTabError { phase == .pairing ? .pairingUnconfirmed : .openUnconfirmed }
+
     private func sign(_ key: IOSTabKey, bytes: Data, pairing: Bool) async throws -> Data {
         verifyingPresence = true
         do {
@@ -254,7 +258,7 @@ final class IOSTabSession {
         } catch {
             try Task.checkCancellation()
             verifyingPresence = false
-            throw IOSTabError.presence
+            throw unconfirmed
         }
     }
 

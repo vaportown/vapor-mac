@@ -54,7 +54,15 @@ final class DaemonFeaturesTests: XCTestCase {
                                      ("0.7.34-rc.1", true), ("0.7.34-local.1.gabcdef", true),
                                      ("0.7.34", true), ("0.7.34+build.1", true),
                                      ("0.7.35-rc.1", true), ("0.7.35-local.1.gabcdef", true),
-                                     ("0.7.35", false), ("0.7.35+build.1", false), ("0.7.36", false)] {
+                                     ("0.7.35", true), ("0.7.35+build.1", true),
+                                     ("0.7.36-rc.1", true), ("0.7.36-local.1.gabcdef", true),
+                                     ("0.7.36", true), ("0.7.36+build.1", true),
+                                     ("0.7.37-rc.1", true), ("0.7.37-local.1.gabcdef", true),
+                                     ("0.7.37", true), ("0.7.37+build.1", true),
+                                     ("0.7.38-rc.1", true), ("0.7.38-local.1.gabcdef", true),
+                                     ("0.7.38", true), ("0.7.38+build.1", true),
+                                     ("0.7.39-rc.1", true), ("0.7.39-local.1.gabcdef", true),
+                                     ("0.7.39", false), ("0.7.39+build.1", false), ("0.7.40", false)] {
             for (features, missing) in [([turn, quotes], "Field"), ([turn, origin], "Field"), ([quotes, origin], "Turn-completion"), ([turn, quotes, origin], "Reviewed Sessions")] {
                 let partial = DaemonFeatures(version: version, features: features)
                 let set = DaemonCapabilitySet(healthVersion: version, features: partial)
