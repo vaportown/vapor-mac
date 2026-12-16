@@ -809,7 +809,7 @@ public struct VaporMenuOverlayHost: View {
                     Color.clear.contentShape(Rectangle()).onTapGesture { coordinator.dismiss() }
                 }
                 VaporAnchoredCardLayout(anchor: card.anchorRect, prefersAbove: card.prefersAbove) {
-                    card.content.id(card.id)
+                    card.content
                 }
                 .allowsHitTesting(card.interactive)
                 .transition(.opacity)

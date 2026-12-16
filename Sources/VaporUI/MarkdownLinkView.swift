@@ -311,6 +311,7 @@ final class MarkdownLinkView: NSTextView, @MainActor NSLayoutManagerDelegate {
         }, displayed: { [weak self] in
             if self?.active?.id == id { self?.previewed = id }
         })
+        .id(id)
         .onDisappear { [weak self] in
             if self?.active?.id == id { self?.stopTrackingLink() }
         }
