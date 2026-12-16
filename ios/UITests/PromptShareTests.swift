@@ -29,9 +29,9 @@ final class PromptShareTests: XCTestCase {
         return (app, id)
     }
 
-    // The system exposes a shareCell before it has a valid activation point.
-    // Wait for a stable center and tap through the window, without asking the
-    // remote cell to resolve a hit point. An offscreen row cannot win.
+    // The system can expose a stationary shareCell before it accepts taps.
+    // Require a unique visible target that accepts a tap, then send one tap
+    // through the window so the remote cell need not supply an activation point.
     private func activityPoint(_ elements: XCUIElementQuery, in container: XCUIElement,
                                window: XCUIElement, timeout: TimeInterval) -> XCUICoordinate? {
         let deadline = ProcessInfo.processInfo.systemUptime + timeout
@@ -39,17 +39,19 @@ final class PromptShareTests: XCTestCase {
         repeat {
             let screen = window.frame
             let visible = container.frame.intersection(screen)
-            let frames = elements.allElementsBoundByIndex.map(\.frame)
-            let candidates = frames.filter { frame in
-                !frame.isEmpty && visible.contains(CGPoint(x: frame.midX, y: frame.midY))
+            let candidates = elements.allElementsBoundByIndex.compactMap { element -> (XCUIElement, CGRect)? in
+                let frame = element.frame
+                guard !frame.isEmpty, visible.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return nil }
+                return (element, frame)
             }
-            if candidates.count == 1, let frame = candidates.first, let previous,
-               abs(frame.midX - previous.midX) < 1, abs(frame.midY - previous.midY) < 1 {
+            if candidates.count == 1, let (element, frame) = candidates.first, let previous,
+               abs(frame.midX - previous.midX) < 1, abs(frame.midY - previous.midY) < 1,
+               element.isHittable {
                 let offset = CGVector(dx: (frame.midX - screen.minX) / screen.width,
                                       dy: (frame.midY - screen.minY) / screen.height)
                 return window.coordinate(withNormalizedOffset: offset)
             }
-            previous = candidates.count == 1 ? candidates.first : nil
+            previous = candidates.count == 1 ? candidates.first?.1 : nil
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
         } while ProcessInfo.processInfo.systemUptime < deadline
         return nil
@@ -61,12 +63,15 @@ final class PromptShareTests: XCTestCase {
         let choices = app.collectionViews["activityCollectionView"]
         XCTAssertTrue(choices.waitForExistence(timeout: 40), "\(phase) share sheet missing. \(app.debugDescription)")
         let vapor = choices.cells.matching(NSPredicate(format: "label == %@", "Vapor"))
+        let route: String
         if let point = activityPoint(vapor, in: choices, window: window, timeout: 6) {
+            route = "the activity row"
             point.tap()
         } else {
             let more = choices.cells.matching(NSPredicate(format: "label == %@", "More"))
             _ = more.firstMatch.waitForExistence(timeout: 10)
             if let late = activityPoint(vapor, in: choices, window: window, timeout: 1) {
+                route = "the activity row after More appeared"
                 late.tap()
             } else {
                 let expand = activityPoint(more, in: choices, window: window, timeout: 5)
@@ -78,11 +83,12 @@ final class PromptShareTests: XCTestCase {
                 )
                 let row = activityPoint(rows, in: window, window: window, timeout: 10)
                 XCTAssertNotNil(row, "\(phase) Vapor missing under More. \(app.debugDescription)")
+                route = "More"
                 row?.tap()
             }
         }
         let save = app.buttons["vapor.share.save"]
-        XCTAssertTrue(save.waitForExistence(timeout: 20), "\(phase) extension did not open. \(app.debugDescription)")
+        XCTAssertTrue(save.waitForExistence(timeout: 20), "\(phase) extension did not open from \(route). \(app.debugDescription)")
         XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10),
                       "\(phase) extension did not load its selection. \(app.debugDescription)")
         return save

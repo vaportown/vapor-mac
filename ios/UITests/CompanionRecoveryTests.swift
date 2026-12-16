@@ -33,7 +33,8 @@ final class CompanionRecoveryTests: XCTestCase {
         launch("session-alert")
         button("vapor.sessions.row.studio:studio-review")
         XCUIDevice.shared.press(.home)
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 6) || app.state == .runningBackgroundSuspended)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 6) || app.state == .runningBackgroundSuspended,
+                      "Vapor did not enter the background to post the session notification.")
         let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let start = home.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0))
         let end = home.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.8))
@@ -43,16 +44,30 @@ final class CompanionRecoveryTests: XCTestCase {
             // A notification delivered during the swipe can leave Notification Center empty.
             XCUIDevice.shared.press(.home)
             start.press(forDuration: 0.1, thenDragTo: end)
-            XCTAssertTrue(alert.waitForExistence(timeout: 8))
+            XCTAssertTrue(alert.waitForExistence(timeout: 8),
+                          "Notification Center did not show Session needs you after the second swipe.")
         }
         alert.tap()
         let open = home.buttons["Open"]
-        if open.waitForExistence(timeout: 1) { open.tap() }
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 8))
+        // The system can return directly or reveal Open after the swipe settles.
+        // Stop looking for the system action once Vapor has returned.
+        let deadline = ProcessInfo.processInfo.systemUptime + 9
+        var tappedOpen = false
+        while app.state != .runningForeground && ProcessInfo.processInfo.systemUptime < deadline {
+            if !tappedOpen && open.exists && open.isHittable && app.state != .runningForeground {
+                open.tap()
+                tappedOpen = true
+            }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+        }
+        XCTAssertEqual(app.state, .runningForeground,
+                       tappedOpen ? "Vapor did not return after tapping Open." : "Neither Vapor nor a usable Open button appeared.")
         // The offline preview cannot refresh a question after entering the background.
         button("vapor.field.toggle")
-        XCTAssertTrue(app.staticTexts["Review relay changes"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["Mac Studio"].exists)
+        XCTAssertTrue(app.staticTexts["Review relay changes"].waitForExistence(timeout: 8),
+                      "Opening the notification did not show the asking session.")
+        XCTAssertTrue(app.staticTexts["Mac Studio"].waitForExistence(timeout: 8),
+                      "The asking session did not show its host.")
     }
     #endif
 
