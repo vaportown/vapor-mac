@@ -53,9 +53,9 @@ public struct VaporAppearancePicker: View {
                 case .code: "Code"
                 }
                 VStack(alignment: .leading, spacing: 4) {
+                    let face = role == .reading ? model.readingFace : model.typography[keyPath: role.keyPath]
                     Text(label)
-                        .font(model.typography[keyPath: role.keyPath].font(size: 11.5, relativeTo: .body,
-                                                                          inheriting: VaporFont.hostRegular(11.5)))
+                        .font(face.font(size: 11.5, relativeTo: .body, inheriting: VaporFont.hostRegular(11.5)))
                         .foregroundStyle(VaporTheme.inkMuted)
                     VaporMiniSegmented(
                         selection: Binding(get: { model.typography[keyPath: role.keyPath] },

@@ -4,6 +4,7 @@
 import AppKit
 import SwiftUI
 import XCTest
+import VaporMacCore
 @testable import VaporApp
 @testable import VaporUI
 
@@ -59,6 +60,25 @@ final class MarkdownLinkTests: XCTestCase {
                      "releases/tag/v1%2Fv2"] {
             let link = try XCTUnwrap(links("\(root)/\(path)").first)
             XCTAssertNil(link.reference)
+        }
+    }
+
+    // spec[verify markdown.link.target-shown] spec[verify markdown.remote.no-fetch]
+    func testMissionReferencesKeepTheWholeDestinationIncludingTheJobAndLine() {
+        for (path, name) in [
+            ("github.com/team/demo/actions/runs/49701884592", "team/demo run 49701884592"),
+            ("github.com/team/demo/actions/runs/77/job/11#step:4:2", "team/demo job 11"),
+            ("github.com/team/demo/pull/7/files?diff=split#diff-1", "team/demo#7"),
+            ("github.com/team/demo", "team/demo"),
+            ("gitlab.com/group/child/demo/-/merge_requests/42", "group/child/demo!42"),
+            ("gitlab.com/group/demo/-/pipelines/17", "group/demo pipeline 17"),
+            ("codeberg.org/team/demo/pulls/8", "team/demo#8"),
+            ("bitbucket.org/team/demo/pull-requests/6", "team/demo#6"),
+        ] {
+            let target = "https://" + path
+            let link = links("Published (\(target)).").first
+            XCTAssertEqual(link?.reference?.label, name, target)
+            XCTAssertEqual(link?.url.absoluteString, target)
         }
     }
 
@@ -172,6 +192,199 @@ final class MarkdownLinkTests: XCTestCase {
             XCTAssertFalse(window.isVisible)
         }
     }
+
+    #if DEBUG
+    private func mission(result: String, revision: Int) throws -> VaporMission {
+        let data: [String: Any] = [
+            "id": "daily", "host": "studio", "revision": revision, "status": "active", "balance_microfuel": 360_000_000,
+            "pending_wake": false, "goals": [], "last_result": result,
+            "brief": [
+                "title": "Report the day’s developer news on vapor.town/news", "project": "demo", "cwd": "/work/demo",
+                "instructions": String(repeating: "Check each source and verify the published links. ", count: 36),
+                "work_class": "taste", "daily_microfuel": 200_000_000, "estimate_microfuel": 10,
+                "capacity_microfuel": 400_000_000, "wake": ["kind": "manual"]
+            ]
+        ]
+        return try MissionWire.decode(VaporMission.self, from: JSONSerialization.data(withJSONObject: data))
+    }
+
+    // spec[verify markdown.link.target-shown] spec[verify markdown.link.person-opens]
+    // spec[verify markdown.remote.no-fetch] spec[verify ui.design.site-and-app]
+    @MainActor func testMissionChipsOpenThePreviewedURLAndKeepSelectionAcrossWrappedLines() throws {
+        _ = NSApplication.shared
+        // XCTest runs outside Vapor.app, with its own main bundle.
+        if ProcessInfo.processInfo.environment["VAPOR_TEST_IMAGES"] != nil {
+            let fonts = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+                .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Sources/VaporApp/Resources/Fonts")
+            for face in [VaporFontRegistry.regularPostScriptName, VaporFontRegistry.boldPostScriptName] {
+                let url = fonts.appendingPathComponent(face + ".ttf")
+                CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+                XCTAssertNotNil(NSFont(name: face, size: 13))
+            }
+        }
+        let pull = "https://github.com/team/demo/pull/453"
+        let action = "https://github.com/team/demo/actions/runs/49701884592"
+        let news = "https://vapor.town/news/hcp-terraform-auto-apply-after-outage?mode=compact#changes"
+        let source = "Published three developer briefs in \(pull) (merged). Verified the deployment at \(action). \(news) Read the **summary** and run \u{60}swift test\u{60}. The next pass starts at 19:45."
+        for width in [CGFloat(298), 478, 720] {
+            let frame = NSRect(x: 0, y: 0, width: width, height: 750)
+            let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.appearance = NSAppearance(named: width == 720 ? .aqua : .darkAqua)
+            defer { window.close() }
+            let model = MissionWorkspaceModel(client: VaporClient(mode: .local(.defaultLocal)), host: "studio")
+            model.current = try mission(result: source, revision: 1)
+            model.screen = .detail
+            let previews = MarkdownLinkPreviews { request in
+                switch request.kind {
+                case .run: return Data(#"{"name":"Production deploy","run_number":441,"conclusion":"success","head_branch":"main"}"#.utf8)
+                case .pull: return Data(#"{"title":"Publish this week's articles","state":"closed","merged":true,"user":{"login":"sam"}}"#.utf8)
+                default: return nil
+                }
+            }
+            var opened = [URL]()
+            let page = MissionPageView(journey: model, fromGrid: true)
+                .foregroundStyle(VaporTheme.ink).background(VaporTheme.panelBg)
+                .environment(\.markdownLinkPreviews, previews)
+                .environment(\.accessibilityEnabled, true)
+                .environment(\.openURL, OpenURLAction { url in opened.append(url); return .handled })
+            let host = NSHostingView(rootView: page)
+            window.contentView = host
+            host.frame = frame
+            func paragraph(_ node: NSView) -> MarkdownLinkView? {
+                if let view = node as? MarkdownLinkView { return view }
+                for child in node.subviews {
+                    if let view = paragraph(child) { return view }
+                }
+                return nil
+            }
+            func settle() {
+                host.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+                host.layoutSubtreeIfNeeded()
+            }
+            func capture(_ name: String) throws {
+                guard let folder = ProcessInfo.processInfo.environment["VAPOR_TEST_IMAGES"] else { return }
+                settle()
+                settle()
+                let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                host.cacheDisplay(in: host.bounds, to: image)
+                let data = try XCTUnwrap(image.representation(using: .png, properties: [:]))
+                try data.write(to: URL(fileURLWithPath: folder).appendingPathComponent("markdown-\(Int(width))-\(name).png"))
+            }
+            settle()
+            let view = try XCTUnwrap(paragraph(host))
+            let menus = try XCTUnwrap(view.menus)
+            XCTAssertEqual(view.chips.map(\.link.url.absoluteString), [pull, action, news])
+            XCTAssertTrue(view.string.contains("vapor.town/news/hcp-terraform-auto-apply-after-outage?mode=compact#changes"))
+            XCTAssertFalse(view.string.contains("https://"))
+            XCTAssertEqual((view.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.fontName, "IBMPlexSans")
+            XCTAssertNil(menus.hoverCard)
+            XCTAssertTrue(opened.isEmpty)
+            try capture("body")
+            for request in view.chips.compactMap(\.request) { XCTAssertNil(previews.cached(request)) }
+            func middle(_ index: Int) throws -> CGPoint {
+                let rects = view.rects(for: index)
+                let rect = try XCTUnwrap(rects.last)
+                XCTAssertTrue(rects.allSatisfy { $0.minX >= -0.5 && $0.maxX <= view.bounds.maxX + 0.5 && $0.maxY <= view.bounds.maxY + 0.5 })
+                let point = CGPoint(x: rect.midX, y: rect.midY)
+                XCTAssertEqual(view.hit(point)?.index, index)
+                let target = host.hitTest(view.convert(point, to: host.superview))
+                XCTAssertTrue(target === view, "Hit \(String(describing: target)) at \(point)")
+                return point
+            }
+            func event(_ type: NSEvent.EventType, _ point: CGPoint) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.mouseEvent(with: type, location: view.convert(point, to: nil), modifierFlags: [],
+                                                timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                                eventNumber: 1, clickCount: 1, pressure: 0))
+            }
+            func click(_ point: CGPoint) throws {
+                view.mouseDown(with: try event(.leftMouseDown, point))
+                view.mouseUp(with: try event(.leftMouseUp, point))
+                settle()
+            }
+            let pullPoint = try middle(0)
+            let actionPoint = try middle(1)
+            let newsPoint = try middle(2)
+            if width < 500 { XCTAssertGreaterThan(view.rects(for: 2).count, 1) }
+            XCTAssertNil(view.hit(CGPoint(x: 0, y: 0)))
+            try click(pullPoint)
+            XCTAssertEqual(menus.hoverCard?.interactive, true)
+            XCTAssertTrue(opened.isEmpty)
+            try capture("confirm")
+            XCTAssertTrue(menus.handleHardwareKey(.escape))
+            settle()
+
+            view.rightMouseDown(with: try event(.rightMouseDown, pullPoint))
+            settle()
+            XCTAssertTrue(opened.isEmpty)
+            XCTAssertEqual(menus.hoverCard?.interactive, true)
+            // Moving to the card can cross the paragraph and another chip.
+            let pinned = menus.hoverCard?.id
+            view.mouseMoved(with: try event(.mouseMoved, .zero))
+            view.mouseMoved(with: try event(.mouseMoved, actionPoint))
+            XCTAssertEqual(menus.hoverCard?.id, pinned)
+            try press("open", in: elements(in: host))
+            settle()
+            XCTAssertEqual(opened.map(\.absoluteString), [pull])
+            opened.removeAll()
+
+            view.mouseDown(with: try event(.leftMouseDown, pullPoint))
+            view.mouseUp(with: try event(.leftMouseUp, newsPoint))
+            XCTAssertTrue(opened.isEmpty)
+            XCTAssertNil(menus.hoverCard)
+
+            view.mouseDown(with: try event(.leftMouseDown, pullPoint))
+            view.mouseDragged(with: try event(.leftMouseDragged, actionPoint))
+            view.mouseUp(with: try event(.leftMouseUp, actionPoint))
+            XCTAssertGreaterThan(view.selectedRange().length, 0)
+            XCTAssertTrue(opened.isEmpty)
+            view.selectAll(nil)
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            XCTAssertTrue(view.writeSelection(to: board, type: .string))
+            XCTAssertEqual(board.string(forType: .string), source.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "\u{60}", with: ""))
+            view.setSelectedRange(NSRange(location: 0, length: 0))
+
+            for (point, url) in [(actionPoint, action), (newsPoint, news), (pullPoint, pull)] {
+                view.mouseMoved(with: try event(.mouseMoved, point))
+                settle()
+                XCTAssertEqual(menus.hoverCard?.interactive, false)
+                XCTAssertTrue(contains(url, in: elements(in: host)), url)
+                if url == action {
+                    let deadline = ContinuousClock.now + .seconds(3)
+                    while !contains("Production deploy", in: elements(in: host)), ContinuousClock.now < deadline { settle() }
+                    let shown = elements(in: host)
+                    XCTAssertTrue(contains("Production deploy", in: shown))
+                    XCTAssertTrue(contains("success", in: shown))
+                    XCTAssertEqual(try middle(1), actionPoint)
+                    try capture("hover")
+                }
+                XCTAssertTrue(opened.isEmpty)
+                try click(point)
+                XCTAssertEqual(opened.map(\.absoluteString), [url])
+                XCTAssertNil(menus.hoverCard)
+                opened.removeAll()
+            }
+
+            view.mouseMoved(with: try event(.mouseMoved, actionPoint))
+            settle()
+            let scroll = try XCTUnwrap(view.enclosingScrollView)
+            scroll.contentView.scroll(to: CGPoint(x: 0, y: 90))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            settle()
+            XCTAssertNil(menus.hoverCard)
+            view.mouseMoved(with: try event(.mouseMoved, pullPoint))
+            model.current = try mission(result: "An updated result.", revision: 2)
+            settle()
+            XCTAssertNil(paragraph(host))
+            XCTAssertTrue(opened.isEmpty)
+            XCTAssertFalse(window.isVisible)
+        }
+    }
+
+    #endif
 
     // spec[verify markdown.link.scheme-confirm] spec[verify markdown.link.person-opens]
     @MainActor func testOnlyWebLinksOfferCopyAndOpenActions() throws {

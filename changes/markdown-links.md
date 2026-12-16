@@ -1,0 +1,2 @@
+- Rest the pointer on a link in Markdown to see its full address. Click to open it, or use a secondary click to copy it. Links to pull requests and workflow runs show the title and status when the forge responds.
+- Read Markdown in IBM Plex Sans by default on Mac. Headings, labels, and code keep their own typefaces.

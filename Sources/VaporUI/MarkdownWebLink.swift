@@ -14,15 +14,15 @@ import UIKit
 /// degraded blocks, and the author's original text stay untouched.
 // spec[impl markdown.core.one] spec[impl markdown.remote.no-fetch]
 struct MarkdownWebLink: Equatable, Sendable {
-    struct Reference: Equatable, Sendable {
-        let label: String
-        let open: String
-        let copy: String
-        let value: String
-    }
-
     let url: URL
+    let forge: MarkdownForge?
     let reference: Reference?
+
+    var label: String {
+        // Preserve spelling, escapes, port, query, and fragment, including
+        // repeated slashes, exactly as the author supplied them.
+        reference?.label ?? String(url.absoluteString.dropFirst((url.scheme?.count ?? 0) + 3))
+    }
 
     // spec[impl markdown.link.scheme-confirm]
     init?(_ text: String) {
@@ -33,7 +33,8 @@ struct MarkdownWebLink: Equatable, Sendable {
               let host = target.host(percentEncoded: true), !host.isEmpty, !host.contains("%"),
               target.port.map({ (1...65_535).contains($0) }) ?? true else { return nil }
         url = target
-        reference = Self.github(target)
+        forge = MarkdownForge(target)
+        reference = forge.flatMap { Reference.parse(target, forge: $0) }
     }
 
     static let limit = 16
@@ -108,66 +109,13 @@ struct MarkdownWebLink: Equatable, Sendable {
         }
         return result
     }
-
-    private static func github(_ url: URL) -> Reference? {
-        guard url.scheme?.lowercased() == "https", url.host()?.lowercased() == "github.com",
-              url.port == nil else { return nil }
-        let path = url.path(percentEncoded: true).dropFirst().split(separator: "/", omittingEmptySubsequences: false)
-        guard (4...5).contains(path.count), path.allSatisfy({ part in
-            !part.isEmpty && part != "." && part != ".." && part.utf8.count <= 100
-                && part.allSatisfy { $0.isLetter || $0.isNumber || "-._+".contains($0) }
-        }) else { return nil }
-        let repository = "\(path[0])/\(path[1])"
-        let value = String(path[path.count - 1])
-        switch (path[2], path.count) {
-        case ("releases", 5) where path[3] == "tag":
-            return Reference(label: "\(repository) \(value)", open: "Open release", copy: "Copy tag", value: value)
-        case ("pull", 4), ("issues", 4):
-            guard value.first != "0", value.allSatisfy(\.isNumber) else { return nil }
-            let pull = path[2] == "pull"
-            return Reference(label: "\(repository)#\(value)", open: pull ? "Open pull request" : "Open issue",
-                             copy: "Copy reference", value: "\(repository)#\(value)")
-        case ("commit", 4) where (7...40).contains(value.count) && value.allSatisfy(\.isHexDigit):
-            return Reference(label: "\(repository)@\(value.prefix(8))", open: "Open commit",
-                             copy: "Copy hash", value: value)
-        default: return nil
-        }
-    }
 }
-
-#if os(macOS)
-/// The selectable paragraph owns pointer interaction. Give VoiceOver
-/// a separate Link for each destination with the same preview-first action.
-// spec[impl markdown.link.target-shown] spec[impl markdown.link.person-opens]
-struct MarkdownParagraph: View {
-    let value: AttributedString
-    let actions: [MarkdownWebLink.Caption]
-
-    var body: some View {
-        if actions.isEmpty {
-            Text(value)
-        } else {
-            Text(value).accessibilityRepresentation {
-                VStack(alignment: .leading) {
-                    Text(verbatim: String(value.characters))
-                    ForEach(actions.indices, id: \.self) { index in
-                        let caption = actions[index]
-                        Link(destination: caption.link.url) { Text(verbatim: caption.name) }
-                            .accessibilityIdentifier("vapor.markdown.link")
-                            .accessibilityHint("Review the full address before opening")
-                    }
-                }
-                .accessibilityElement(children: .contain)
-            }
-        }
-    }
-}
-#endif
 
 // spec[impl markdown.link.target-shown] spec[impl markdown.link.person-opens]
 struct MarkdownLinkActions: View {
     let link: MarkdownWebLink
     let dismiss: () -> Void
+    var addressHeight: CGFloat? = nil
     var copy: (String) -> Void = { value in
         #if os(macOS)
         NSPasteboard.general.clearContents()
@@ -188,11 +136,24 @@ struct MarkdownLinkActions: View {
         }
     }
 
+    private var address: some View {
+        Text(verbatim: link.url.absoluteString)
+            .font(VaporFont.regular(12)).textSelection(.enabled)
+            .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(verbatim: link.url.absoluteString)
-                .font(VaporFont.regular(12)).textSelection(.enabled)
-                .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+            if let addressHeight {
+                ViewThatFits(in: .vertical) {
+                    address
+                    VaporSmoothScrollView { address }
+                        .frame(height: addressHeight)
+                }
+                .frame(maxHeight: addressHeight, alignment: .topLeading)
+            } else {
+                address
+            }
             VaporActionRow {
                 Button(link.reference?.open ?? "Open link") {
                     openURL(link.url)

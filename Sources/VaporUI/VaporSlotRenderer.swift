@@ -345,7 +345,7 @@ public struct VaporSlotRenderer<DefaultContent: View>: View {
         // spec[impl field.forum.discussions] spec[impl markdown.rich.shared]
         case .forumEntry(let title, let body, let byline):
             VStack(alignment: .leading, spacing: 4) {
-                VaporMarkdown(title, size: 13).bold().accessibilityAddTraits(.isHeader)
+                VaporMarkdown(title, size: 13, isTitle: true).accessibilityAddTraits(.isHeader)
                 if let body, !body.isEmpty { VaporMarkdown(body) }
                 if let byline, !byline.isEmpty {
                     Text(verbatim: byline).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)

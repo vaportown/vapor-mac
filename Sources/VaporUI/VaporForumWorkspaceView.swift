@@ -346,7 +346,7 @@ public struct VaporForumWorkspaceView: View {
             }
 
             // spec[impl markdown.rich.shared]
-            VaporMarkdown(thread.title, size: 15).bold().accessibilityAddTraits(.isHeader)
+            VaporMarkdown(thread.title, size: 15, isTitle: true).accessibilityAddTraits(.isHeader)
 
             let target = ForumDrafts.Destination(.reply, project: thread.project, id: thread.id)
             ForumThreadReader(thread: thread, snapshot: snapshot, client: threadClient, hostId: hostId,
@@ -382,7 +382,7 @@ public struct VaporForumWorkspaceView: View {
                         VaporSectionHeader("Kept decisions", dotColor: VaporTheme.ok)
                         ForEach(separate) { decision in
                             VStack(alignment: .leading, spacing: 4) {
-                                VaporMarkdown(decision.title, size: 13).bold().accessibilityAddTraits(.isHeader)
+                                VaporMarkdown(decision.title, size: 13, isTitle: true).accessibilityAddTraits(.isHeader)
                                 VaporMarkdown(decision.rationale)
                             }
                         }

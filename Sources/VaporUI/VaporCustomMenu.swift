@@ -115,6 +115,7 @@ public struct VaporHoverCardPresentation {
     /// The hovered view's frame in the `vaporPanel` coordinate space.
     public let anchorRect: CGRect
     public let prefersAbove: Bool
+    public let interactive: Bool
     public let content: AnyView
 }
 
@@ -141,7 +142,7 @@ public final class VaporOverlayCoordinator {
     }
     public private(set) var visibleItems: [VaporMenuItem] = []
 
-    public var isMenuOpen: Bool { activeMenu != nil || modelPicker != nil }
+    public var isMenuOpen: Bool { activeMenu != nil || modelPicker != nil || hoverCard?.interactive == true }
 
     public func showModelPicker(preference: Binding<SessionModelPreference>, checkSupport: @escaping @MainActor () async -> Bool?) {
         dismiss()
@@ -196,6 +197,7 @@ public final class VaporOverlayCoordinator {
         }
         query = ""
         modelPicker = nil
+        hoverCard = nil
         visibleItems = items
         activeMenu = VaporMenuPresentation(
             id: id,
@@ -209,9 +211,10 @@ public final class VaporOverlayCoordinator {
         highlightedIndex = items.firstIndex(where: \.isSelected) ?? (items.isEmpty ? nil : 0)
     }
 
-    public func showHoverCard(id: String, anchorRect: CGRect, prefersAbove: Bool, content: AnyView) {
+    public func showHoverCard(id: String, anchorRect: CGRect, prefersAbove: Bool, interactive: Bool = false, content: AnyView) {
+        guard !isMenuOpen else { return }
         hoverCard = VaporHoverCardPresentation(
-            id: id, anchorRect: anchorRect, prefersAbove: prefersAbove, content: content
+            id: id, anchorRect: anchorRect, prefersAbove: prefersAbove, interactive: interactive, content: content
         )
     }
 
@@ -259,6 +262,7 @@ public final class VaporOverlayCoordinator {
 
     #if os(macOS)
     public func handleKeyDown(_ event: NSEvent) -> Bool {
+        if hoverCard?.interactive == true, event.keyCode == 53 { dismiss(); return true }
         if modelPicker != nil {
             let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
             if modifiers == .command, event.charactersIgnoringModifiers == "." { modelPicker?.toggleUltra(); return true }
@@ -294,6 +298,7 @@ public final class VaporOverlayCoordinator {
 
     /// Cross-platform hardware keyboard navigation (`↑` / `↓` / `Return` / `Esc`) on iOS/iPadOS & SwiftUI `.onKeyPress`.
     public func handleHardwareKey(_ key: KeyEquivalent, modifiers: EventModifiers = []) -> Bool {
+        if hoverCard?.interactive == true, key == .escape { dismiss(); return true }
         if let picker = modelPicker {
             if modifiers == .command, key == "." { picker.toggleUltra(); return true }
             guard modifiers.isEmpty else { return false }
@@ -799,11 +804,14 @@ public struct VaporMenuOverlayHost: View {
             }
             // Above everything, and never while a menu is open: the menu is what the person
             // is looking at then.
-            if let card = coordinator.hoverCard, !coordinator.isMenuOpen {
-                VaporAnchoredCardLayout(anchor: card.anchorRect, prefersAbove: card.prefersAbove) {
-                    card.content
+            if let card = coordinator.hoverCard, coordinator.activeMenu == nil, coordinator.modelPicker == nil {
+                if card.interactive {
+                    Color.clear.contentShape(Rectangle()).onTapGesture { coordinator.dismiss() }
                 }
-                .allowsHitTesting(false)
+                VaporAnchoredCardLayout(anchor: card.anchorRect, prefersAbove: card.prefersAbove) {
+                    card.content.id(card.id)
+                }
+                .allowsHitTesting(card.interactive)
                 .transition(.opacity)
             }
         }
