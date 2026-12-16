@@ -69,6 +69,15 @@ final class SessionBrowserStore: SessionTabSource {
         return tabs.filter { $0.link.belongs(to: current) && (preview || owns($0.link)) }
     }
 
+    // Browser can be ahead of the service. A session with multiple requests
+    // offers one action at a time, so leave the other tabs in the menu.
+    func tabIDsWithActions(in rows: [TaskRecord]) -> Set<String> {
+        Set(rows.compactMap { task in
+            guard let need = task.browserNeed else { return nil }
+            return tabs(for: task).first(where: need.matches)?.tabId
+        })
+    }
+
     func invalidate() {
         generation = UUID()
         read = nil

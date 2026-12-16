@@ -15,11 +15,12 @@ private final class BrowserPanelFixture: SessionTabSource {
     let subject = SessionApprovalSubject(hostID: "desk", taskID: "task", createdAtSecs: 41, sessionID: "wrapper")
     let document = UUID().uuidString
     let picked = UUID().uuidString
-    let request = String(repeating: "e", count: 64)
+    var request = String(repeating: "e", count: 64)
     var listed: [SessionBrowserTab] = []
     var online = true
     var fresh = true
     var onCheck: (() -> Void)?
+    var frame: (() throws -> String?)?
     var calls: [String] = []
     var sent: [String] = []
 
@@ -62,6 +63,7 @@ private final class BrowserPanelFixture: SessionTabSource {
 
     func perform(_ action: String, on tab: SessionBrowserTab) async throws -> SessionBrowserResult {
         calls.append(action + "." + tab.tabId)
+        if action == "preview" { return .init(tab: tab, preview: try frame?()) }
         if action == "point" {
             let busy = self.tab(picking: true)
             listed = [busy]
@@ -253,6 +255,27 @@ final class SessionBrowserPanelTests: XCTestCase {
         }
     }
 
+    func testMenuOnlyHidesTheTabWithAMatchingSessionAction() {
+        let browser = BrowserPanelFixture()
+        let row = browser.row(need: "pick")
+        let selected = browser.tab(need: "pick")
+        let other = BrowserPanelFixture()
+        other.request = String(repeating: "a", count: 64)
+        let another = other.tab(id: "other", need: "pick")
+        let source = SessionBrowserStore(preview: [another, selected])
+
+        XCTAssertEqual(source.tabIDsWithActions(in: []), [])
+        XCTAssertEqual(source.tabIDsWithActions(in: [browser.row()]), [])
+        XCTAssertEqual(source.tabIDsWithActions(in: [browser.row(need: "handoff")]), [])
+        XCTAssertEqual(source.tabIDsWithActions(in: [row]), [selected.tabId])
+        let stale = SessionBrowserStore(preview: [another])
+        XCTAssertEqual(stale.tabIDsWithActions(in: [row]), [])
+        let unrelated = SessionBrowserStore(preview: [
+            browser.tab(need: "pick", owner: BrowserSessionLink(sessionId: "another-wrapper"))
+        ])
+        XCTAssertEqual(unrelated.tabIDsWithActions(in: [row]), [])
+    }
+
     func testOnlyTheRequestedTabOpensAndAnAbsentRequestCannotFallBackToAnotherTab() async throws {
         for kind in ["handoff", "pick"] {
             let browser = BrowserPanelFixture()
@@ -362,17 +385,42 @@ final class SessionBrowserPanelTests: XCTestCase {
         }
     }
 
-    func testThumbnailOnlyAcceptsBoundedJPEGs() async throws {
-        func sample(width: Int, type: NSBitmapImageRep.FileType) throws -> String {
-            let context = try XCTUnwrap(CGContext(data: nil, width: width, height: 180, bitsPerComponent: 8,
-                                                 bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-                                                 bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
-            context.setFillColor(CGColor(gray: 0.5, alpha: 1))
-            context.fill(CGRect(x: 0, y: 0, width: width, height: 180))
-            let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(context.makeImage()))
-            let data = try XCTUnwrap(bitmap.representation(using: type, properties: [:]))
-            return data.base64EncodedString()
+    func testPreviewRecoversAfterAMissingFrameOrFailureAndStopsOnNavigation() async throws {
+        let browser = BrowserPanelFixture()
+        let tab = browser.tab()
+        browser.listed = [tab]
+        let jpeg = try sample(width: 360, type: .jpeg)
+        var pauses = 0
+        var frames: [Int?] = []
+        browser.frame = {
+            if pauses == 1 { return nil }
+            if pauses == 3 { throw URLError(.timedOut) }
+            return jpeg
         }
+
+        let preview = SessionTabPreview(tab: tab, source: browser, task: browser.row(), compact: true,
+                                        expanded: .constant(false))
+        await preview.follow(isVisible: { pauses < 6 }, show: { frames.append($0?.width) }) {
+            pauses += 1
+            if pauses == 5 { browser.listed = [browser.tab(documentID: UUID().uuidString)] }
+        }
+        XCTAssertEqual(frames, [360, nil, 360, nil, 360])
+        XCTAssertEqual(pauses, 5)
+        XCTAssertEqual(browser.calls, Array(repeating: "preview.report", count: 5))
+    }
+
+    private func sample(width: Int, type: NSBitmapImageRep.FileType) throws -> String {
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: 180, bitsPerComponent: 8,
+                                             bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.setFillColor(CGColor(gray: 0.5, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: 180))
+        let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(context.makeImage()))
+        let data = try XCTUnwrap(bitmap.representation(using: type, properties: [:]))
+        return data.base64EncodedString()
+    }
+
+    func testThumbnailOnlyAcceptsBoundedJPEGs() async throws {
         let thumbnail = await SessionTabPreview.thumbnail(try sample(width: 360, type: .jpeg))
         XCTAssertEqual(thumbnail?.width, 360)
         XCTAssertEqual(thumbnail?.height, 180)

@@ -37,22 +37,27 @@ struct SessionTabPreview: View {
         })
         .onChange(of: preview == nil) { _, missing in if missing { expanded = false } }
         .task(id: onScreen ? tab : nil) {
-            while !Task.isCancelled, onScreen, current {
-                let update = try? await source.perform("preview", on: tab)
-                guard !Task.isCancelled else { return }
-                guard let update, current, update.tab.canPreview, update.tab.requestId == nil,
-                      update.tab.link == tab.link, update.tab.documentId == tab.documentId,
-                      update.tab.tabId == tab.tabId, let data = update.preview,
-                      let image = await Self.thumbnail(data) else {
-                    preview = nil
-                    return
-                }
-                guard !Task.isCancelled, onScreen, current else { return }
-                preview = image
-                do { try await Task.sleep(for: .seconds(4)) } catch { return }
-            }
+            await follow(isVisible: { onScreen }, show: { preview = $0 }, pause: { try await Task.sleep(for: .seconds(4)) })
         }
         .onDisappear { preview = nil; expanded = false }
+    }
+
+    func follow(isVisible: () -> Bool, show: (CGImage?) -> Void, pause: () async throws -> Void) async {
+        while !Task.isCancelled, isVisible(), current {
+            let image = await nextFrame()
+            guard !Task.isCancelled else { return }
+            guard isVisible(), current else { show(nil); return }
+            // A form or another operation can withhold a frame while the same
+            // document stays open. Clear the last frame and keep the cadence.
+            show(image)
+            do { try await pause() } catch { return }
+        }
+    }
+
+    private func nextFrame() async -> CGImage? {
+        guard let update = try? await source.perform("preview", on: tab),
+              !Task.isCancelled, current, update.tab == tab, let data = update.preview else { return nil }
+        return await Self.thumbnail(data)
     }
 
     private var current: Bool {
