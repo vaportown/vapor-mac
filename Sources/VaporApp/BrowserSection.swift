@@ -9,6 +9,7 @@ import VaporUI
 /// Vapor Browser's state, its open tabs and the ways to install, start and open it.
 struct BrowserSection: View {
     @Bindable var store: PoolStore
+    var excluding: Set<String> = []
     @State private var copiedBrowserInstall = false
 
     var body: some View {
@@ -65,7 +66,8 @@ struct BrowserSection: View {
                 .padding(.horizontal, VaporTheme.horizontalMargin)
                 .padding(.vertical, 6)
 
-            case .running(let version, let tabs, _):
+            case .running(let version, let allTabs, _):
+                let tabs = allTabs.filter { !excluding.contains($0.tabId) }
                 VaporSectionHeader("Vapor Browser", dotColor: VaporTheme.ok) {
                     HStack(spacing: 8) {
                         Text("v\(version) · \(tabs.count) \(tabs.count == 1 ? "tab" : "tabs")")
@@ -73,7 +75,7 @@ struct BrowserSection: View {
                             .monospacedDigit()
                             .foregroundStyle(VaporTheme.inkSubtle)
 
-                        if tabs.count > 1 {
+                        if tabs.count > 1, tabs.count == allTabs.count {
                             Button("Close all tabs") {
                                 Task { await store.closeAllBrowserTabs() }
                             }

@@ -1125,6 +1125,37 @@
       "run": ["bash", "scripts/replay-ios.sh", "access"],
       "sources": ["ios/UITests/CompanionRecoveryTests.swift", "ios/UITests/ForumInlinePanelTests.swift", "Sources/VaporIOS/IOSForumPage.swift", "Sources/VaporIOS/IOSDesign.swift", "Sources/VaporIOS/VaporIOSApp.swift", "Sources/VaporIOS/IOSAccessViews.swift", "Sources/VaporIOS/IOSSettingsView.swift", "Sources/VaporIOS/IOSHostsView.swift", "Sources/VaporIOS/IOSPoolView.swift", "Sources/VaporIOS/IOSPoolStore.swift", "Sources/VaporMacCore/CompanionAppStore.swift", "Sources/VaporIOS/IOSPreview.swift"]
     },
+    "session-browser": {
+      "title": "Use a Browser tab in a reply on Mac",
+      "start": "Open a session with a draft at narrow and wide widths. The example page shows a weekly report.",
+      "steps": [
+        {"action": "Open a tab in a narrow session.", "expect": "The site and Open tab fit beside each other.", "image": "session-browser-tab-320.png"},
+        {"action": "Point to Export report and confirm.", "expect": "The control appears in the draft. The text stays unsent.", "image": "session-browser-attached-320.png"},
+        {"action": "Review the selection.", "expect": "The site, button, and reference fit the narrow editor.", "image": "session-browser-review-320.png"},
+        {"action": "Remove the attachment.", "expect": "The draft keeps its text and offers the selected button again.", "image": "session-browser-selection-320.png"},
+        {"action": "Open the wide session.", "expect": "The session shows its own tab.", "image": "session-browser-tab-688.png"},
+        {"action": "Confirm Export report from the wide session.", "expect": "The attachment sits above the reply.", "image": "session-browser-attached-688.png"},
+        {"action": "Open Review.", "expect": "The editor shows which page and element will reach the agent.", "image": "session-browser-review-688.png"},
+        {"action": "Remove the button from the draft.", "expect": "The tab and button remain available separately.", "image": "session-browser-selection-688.png"},
+        {"action": "Follow a handoff from Needs you.", "expect": "Take control opens the requested tab even when another tab comes first.", "image": "session-browser-handoff.png"},
+        {"action": "Follow a request to point to an element.", "expect": "Pick element opens the requested page for selection.", "image": "session-browser-pick.png"}
+      ],
+      "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.SessionBrowserPanelTests"],
+      "sources": ["Sources/VaporApp/MainWindow/SessionBrowserPanel.swift", "Sources/VaporApp/MainWindow/SessionInputControl.swift", "Sources/VaporApp/MainWindow/SessionBrowserAttachment.swift", "Tests/VaporAppTests/SessionBrowserPanelTests.swift"]
+    },
+    "ios-session-browser": {
+      "title": "Find where to answer a Browser request on iPhone",
+      "start": "Open the session for Mac Studio on a dedicated iPhone simulator.",
+      "steps": [
+        {"action": "Advance to a request to select an element.", "expect": "The request tells you which Mac to use.", "image": "ios-session-point.png"},
+        {"action": "Advance to a handoff on the Mac.", "expect": "The session directs you to Vapor Browser on Mac Studio.", "image": "ios-session-browser.png"},
+        {"action": "Share the tab from Mac Studio.", "expect": "The session identifies a tab shared with the paired iPhone.", "image": "ios-session-shared.png"},
+        {"action": "Advance to a permission request that overlaps a Browser request.", "expect": "The permission and its own instructions take priority."},
+        {"action": "Return to work.", "expect": "The session shows the current activity."}
+      ],
+      "run": ["bash", "scripts/replay-ios.sh", "access"],
+      "sources": ["Sources/VaporIOS/IOSSessionActivity.swift", "Sources/VaporIOS/IOSPreview.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
+    },
     "ios-cloud-state-recovery": {
       "title": "Inspect iPhone cloud control and access recovery",
       "start": "Debug-only synthetic state in the real iOS SwiftUI app on a fresh run-owned iPhone simulator. Requires Xcode, XcodeGen, and an installed iOS runtime. No Keychain, network or push registration is used; this previews state and layout rather than replaying real sign-in or APNs delivery.",

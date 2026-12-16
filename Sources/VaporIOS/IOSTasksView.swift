@@ -1736,9 +1736,9 @@ private struct IOSSessionDetail: View {
                 }
                 if current { VaporSessionSlot(.sessionDetailAttentionCard, task: task) }
                 if #available(iOS 26, *), !store.isPreview, current, activity.needsYou,
-                   let host = store.macChoices.host(task.hostId) {
+                   let need = task.browserNeed, need.shared, let host = store.macChoices.host(task.hostId) {
                     IOSTabLauncher(store: store, host: host, task: task)
-                        .id(host.identityKey)
+                        .id(host.identityKey + "." + need.requestId)
                 }
                 VaporSessionSlot(.sessionDetailBodyCards, task: task, onAction: { id in
                     if id == "session.copy_prompt" { UIPasteboard.general.string = task.prompt }

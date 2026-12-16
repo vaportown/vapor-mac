@@ -136,6 +136,7 @@ private struct MenuSessionRow: View {
     @Environment(\.menuScroll) private var menuScroll
     @State var isHovering = false
     @State private var controlChangedAt: Date?
+    @State private var openingBrowser = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @Environment(\.vaporSessionSlotProjection) private var slots
@@ -180,6 +181,7 @@ private struct MenuSessionRow: View {
         let segments = metaSegments(hostName: hostName, modelLabel: modelLabel, status: display.status)
         let expanded = mount != nil && store.sessionInputs.expanded == mount
         let request = expanded && task.needsYou
+        let browser = task.browserNeed.flatMap { store.sessionBrowser.link(for: task) == nil ? nil : $0 }
         let useStatus = task.needsYou || display.latestTurn != nil || display.replyExcerpt != nil || display.showingPreview
         let detail = useStatus ? (display.status ?? segments.line) : segments.line
         let meta = permission ? "Permission · " + display.title : detail
@@ -298,12 +300,13 @@ private struct MenuSessionRow: View {
         // spec[impl ui.row.context-actions] A menu keeps Close away from Open
         // and leaves the whole row available for the permission request.
         return Group {
-            if permission {
+            if permission || browser != nil {
                 VStack(alignment: .leading, spacing: 0) {
                     inspect()
                     HStack(spacing: 0) {
-                        permissionDestination
-                        replies
+                        if permission { permissionDestination }
+                        if let browser { browserDestination(browser) }
+                        if browser == nil || !permission { replies }
                         Spacer(minLength: 0)
                         if isHovering { permissionMenu }
                     }
@@ -332,6 +335,7 @@ private struct MenuSessionRow: View {
         .flashOnChange(of: TaskPresentation.changeSignal(for: task), key: store.pendingDispatches.rowKey(for: task), tint: mark == .needsYou ? VaporTheme.warn : VaporTheme.accent)
         .onHover(perform: setHover)
         .onChange(of: permission) { _, _ in controlChangedAt = Date() }
+        .onChange(of: browser?.requestId) { _, _ in controlChangedAt = Date() }
         .onChange(of: TaskRowControl.control(for: task)) { _, _ in controlChangedAt = Date() }
         .vaporContextMenu(id: "task.\(task.hostIdentity)", coordinator: overlayCoordinator) {
             var items: [VaporMenuItem] = []
@@ -390,6 +394,28 @@ private struct MenuSessionRow: View {
             }
             return menu
         }
+    }
+
+    private func browserDestination(_ need: SessionBrowserAttention) -> some View {
+        let label = need.kind == "pick" ? "Point in Browser" : "Open in Browser"
+        return Button(label) {
+            guard !openingBrowser, TaskRowControl.acceptsClick(controlChangedAt: controlChangedAt) else { return }
+            openingBrowser = true
+            Task {
+                defer { openingBrowser = false }
+                do {
+                    try await store.sessionBrowser.focusRequest(for: task)
+                } catch {
+                    store.openMainWindow(pane: .sessions, selecting: task.hostIdentity)
+                }
+            }
+        }
+        .buttonStyle(VaporActionButtonStyle(compact: true))
+        .fixedSize()
+        .disabled(openingBrowser)
+        .accessibilityLabel(label + " for " + display.title)
+        .accessibilityIdentifier("vapor.session.browser.request")
+        .padding(.trailing, 6)
     }
 
     @ViewBuilder

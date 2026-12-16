@@ -49,6 +49,10 @@ struct SessionInputControl: View {
                 Text(error)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if let attachment = editor.browserAttachment {
+                SessionAttachmentReview(attachment: attachment, editor: editor)
+                    .id(attachment.reference)
+            }
             if active {
                 composer
             }
@@ -57,6 +61,7 @@ struct SessionInputControl: View {
         .foregroundStyle(VaporTheme.inkMuted)
         .buttonStyle(VaporActionButtonStyle(compact: true))
         .privacySensitive()
+        .onChange(of: editor.browserAttachment?.reference) { _, _ in correction = nil }
         .task(id: Read(state: active ? state : nil, refresh: refresh,
                        interruption: active ? editor.interruptedRead : 0)) {
             guard active else { return }
@@ -121,7 +126,8 @@ struct SessionInputControl: View {
                 Text("No reply prompt available. Continue in this session’s terminal.")
                     .fixedSize(horizontal: false, vertical: true)
             } else if !editor.needsStatusCheck {
-                if editor.timing != nil && !editor.canSubmit && !editor.draft.isEmpty && editor.sending == nil {
+                if editor.timing != nil && !editor.canSubmit && !editor.draft.isEmpty && editor.sending == nil
+                    && !editor.checkingBrowser && editor.browserAttachment?.available != false {
                     Text("Check the pending replies before sending another.")
                 } else if queue {
                     Text("Waits up to 1 hour for an empty prompt.")
@@ -134,7 +140,7 @@ struct SessionInputControl: View {
     private func submit(_ request: SessionInput.Intent?) {
         guard current(), editor.canSubmit else { return }
         guard let request else {
-            correction = SessionInput.correction(for: editor.draft)
+            correction = editor.draftCorrection
             return
         }
         Task { await editor.send(request, while: current) }
@@ -173,6 +179,73 @@ struct SessionInputControl: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+}
+
+/// Both reply editors share this review. Removing a reference leaves the typed
+/// text and any queued replies alone.
+// spec[impl ui.action.primary] spec[impl ui.motion.reduced]
+private struct SessionAttachmentReview: View {
+    let attachment: SessionBrowserAttachment
+    let editor: SessionInput
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                VaporGlyphIcon(glyph: .paperclip, size: 13).accessibilityHidden(true)
+                Text(verbatim: attachment.title)
+                    .help(attachment.origin)
+                    .accessibilityLabel(attachment.title)
+                    .accessibilityValue(attachment.origin)
+                    .foregroundStyle(VaporTheme.ink)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 0)
+                Button(expanded ? "Hide" : "Review") { expanded.toggle() }
+                    .fixedSize()
+                    .accessibilityLabel(expanded ? "Hide browser context" : "Review browser context")
+                    .accessibilityIdentifier("vapor.session.context.review")
+                Button("Remove") { editor.removeBrowserAttachment() }
+                    .fixedSize()
+                    .accessibilityLabel("Remove browser context")
+                    .accessibilityIdentifier("vapor.session.context.remove")
+            }
+            if expanded {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: attachment.origin)
+                        .textSelection(.enabled)
+                    if let element = attachment.selection?.element {
+                        Text(verbatim: "\(element.selectionKind) · \(element.selector)")
+                            .textSelection(.enabled)
+                    }
+                    Text(verbatim: attachment.reference)
+                        .textSelection(.enabled)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(attachment.reference)
+                        .accessibilityIdentifier("vapor.session.context.reference")
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .transition(VaporMotion.inlineReveal(reduceMotion: reduceMotion))
+            }
+            if !attachment.available {
+                Text("This browser context is unavailable. Remove it and choose a tab again.")
+                    .foregroundStyle(VaporTheme.warn)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if editor.browserCheckFailed {
+                Text("Couldn’t check the tab. Try sending again or remove the attachment.")
+                    .foregroundStyle(VaporTheme.warn)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if editor.checkingBrowser {
+                Text("Checking tab…")
+            }
+        }
+        .animation(VaporMotion.animation(VaporMotion.reveal, reduceMotion: reduceMotion), value: expanded)
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(VaporTheme.fieldBg))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("vapor.session.context")
     }
 }
 

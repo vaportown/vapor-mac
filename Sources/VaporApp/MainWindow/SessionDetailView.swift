@@ -29,14 +29,30 @@ struct SessionDetailView: View {
                     && !store.selectionNeedsSessionList && CompanionMacChoices(store.gridPresentation).permitsMissionSession(task.hostId)
                 VStack(alignment: .leading, spacing: 18) {
                     VaporSessionSlot(.sessionDetailAttentionCard, task: task, onAction: handleSlotAction) {
-                        if let attention = task.attention, task.needsYou { attentionCard(attention) }
+                        if let attention = task.attention, task.needsYou, task.browserNeed?.primary != true {
+                            attentionCard(attention)
+                        }
                     }
-                    if !task.needsYou { statusBlock }
+                    SessionDetailSection {
+                        if !task.needsYou && !store.sessionBrowser.tabs(for: task).contains(where: { $0.requestId != nil }) {
+                            statusBlock
+                        }
+                    }
                 }
                 .sessionForumQuestion(task: task, client: active ? store.client : nil) { [connection = store.connectionGeneration] review in
                     model.request(.answerMission(review, connection: connection), store: store)
                 }
                 SessionRequests(task: task, store: store)
+                SessionDetailSection {
+                    if showingSession, store.isMainWindowOpen, let link = store.sessionBrowser.link(for: task) {
+                        let editor = task.acceptsSessionInput ? inputMount.map { store.sessionInputs.editor($0) } : nil
+                        SessionBrowserPanel(source: store.sessionBrowser, task: task, link: link, editor: editor,
+                                            current: { showingSession && store.isMainWindowOpen })
+                            .id(link)
+                    } else if task.browserNeed != nil {
+                        SessionBrowserWait(task: task)
+                    }
+                }
                 SessionDetailSection {
                     if let mount = inputMount {
                         SessionInputControl(editor: store.sessionInputs.editor(mount),

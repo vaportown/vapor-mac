@@ -17,6 +17,7 @@ struct IOSTabActions {
     let generate: () throws -> IOSTabKey
     let sign: @MainActor (IOSTabKey, Data, Bool) async throws -> Data
     var exchange: @MainActor (Data) async throws -> Data
+    var expectedRequest: String? = nil
     private static let origin = ContinuousClock.now
     var now: () -> Duration = { IOSTabActions.origin.duration(to: .now) }
     var sleep: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
@@ -132,7 +133,7 @@ final class IOSTabSession {
             defer { viewer.stop() }
             let start = actions.now()
             let answer = try await send(viewer.challenge())
-            let statement = try viewer.prepare(answer, now: Date())
+            let statement = try viewer.prepare(answer, now: Date(), expectedRequest: actions.expectedRequest)
             let signature = try await sign(pin.key, bytes: statement, pairing: false)
             guard actions.now() - start < .seconds(60) else { throw IOSTabError.expired }
             let reply = try await send(viewer.open(signature: signature, now: Date()))
