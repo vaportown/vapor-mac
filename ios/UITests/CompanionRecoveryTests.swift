@@ -47,7 +47,30 @@ final class CompanionRecoveryTests: XCTestCase {
             XCTAssertTrue(alert.waitForExistence(timeout: 8),
                           "Notification Center did not show Session needs you after the second swipe.")
         }
-        alert.tap()
+        // A provisional alert can include Keep and Turn Off in its frame.
+        // Tap the title once it has settled on screen, above those controls.
+        let settleBy = ProcessInfo.processInfo.systemUptime + 3
+        var lastTitle: CGPoint?
+        var titleOffset: CGVector?
+        repeat {
+            if alert.exists && alert.isHittable {
+                let frame = alert.frame
+                let title = CGPoint(x: frame.midX, y: frame.minY + min(frame.height / 2, 28))
+                if !frame.isEmpty, home.frame.contains(title), let lastTitle,
+                   abs(title.x - lastTitle.x) < 1, abs(title.y - lastTitle.y) < 1 {
+                    titleOffset = CGVector(dx: 0.5, dy: (title.y - frame.minY) / frame.height)
+                    break
+                }
+                lastTitle = title
+            } else {
+                lastTitle = nil
+            }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+        } while ProcessInfo.processInfo.systemUptime < settleBy
+        guard let titleOffset else {
+            return XCTFail("The session notification did not settle on screen.")
+        }
+        alert.coordinate(withNormalizedOffset: titleOffset).tap()
         let open = home.buttons["Open"]
         // The system can return directly or reveal Open after the swipe settles.
         // Stop looking for the system action once Vapor has returned.
