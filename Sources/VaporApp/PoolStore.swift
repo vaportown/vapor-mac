@@ -236,6 +236,8 @@ final class PoolStore {
     @ObservationIgnored private var sessionApprovalHost: String?
     private(set) var sessionApprovalRevision: UInt64 = 0
     private(set) var supportsSessionInput = false
+    // Observed by the composer. Session headlines must not invalidate it.
+    private(set) var confirmedNotesHost: String?
 
     /// Only the named, online Mac on the default connection can confirm a local policy.
     var confirmedApprovalHost: String? {
@@ -248,6 +250,9 @@ final class PoolStore {
     }
 
     private func refreshSessionApprovalHost() {
+        let notesHost = !state.subscriptionRequired && daemonFeatures?.features.contains("notes-v1") == true
+            && daemonFeatures?.features.contains("conversation-panel-v1") == true ? confirmedApprovalHost : nil
+        if !SessionIdentity.same(confirmedNotesHost, notesHost) { confirmedNotesHost = notesHost }
         let supported = daemonFeatures?.features.contains(SessionApprovalMount.feature) == true
         let host = supported ? confirmedApprovalHost : nil
         let input = host != nil && !state.subscriptionRequired

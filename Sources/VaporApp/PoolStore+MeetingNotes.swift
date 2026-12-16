@@ -6,12 +6,6 @@ import VaporMacCore
 import VaporUI
 
 extension PoolStore {
-    private var notesHost: String? {
-        guard !state.subscriptionRequired, daemonFeatures?.features.contains("notes-v1") == true,
-              daemonFeatures?.features.contains("conversation-panel-v1") == true else { return nil }
-        return confirmedApprovalHost
-    }
-
     private func noteSessions(host: String) -> [MeetingNoteSource.Destination] {
         state.filteredTasks.compactMap { task in
             let scope = FieldSubject(task, mode: connectionMode, hosts: state.hosts)
@@ -22,11 +16,11 @@ extension PoolStore {
     }
 
     func meetingNotes(_ device: MeetingNote.Source) -> MeetingNoteSource? {
-        guard let host = notesHost else { return nil }
+        guard let host = confirmedNotesHost else { return nil }
         let generation = connectionGeneration
         let owner = currentDraft
         let sessions: @MainActor @Sendable () -> [MeetingNoteSource.Destination] = {
-            guard self.connectionGeneration == generation, SessionIdentity.same(self.notesHost, host) else { return [] }
+            guard self.connectionGeneration == generation, SessionIdentity.same(self.confirmedNotesHost, host) else { return [] }
             return self.noteSessions(host: host)
         }
         let execute: @MainActor @Sendable (MeetingNote.Subject, String, Data) async throws -> Data = { scope, action, body in
