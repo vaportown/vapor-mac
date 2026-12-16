@@ -12,6 +12,11 @@ public struct MeetingNote: Codable, Sendable, Equatable, Identifiable {
         public let kind: String
         public let id: String
 
+        public static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.kind.utf8.elementsEqual(rhs.kind.utf8) && lhs.host_id.utf8.elementsEqual(rhs.host_id.utf8)
+                && lhs.id.utf8.elementsEqual(rhs.id.utf8)
+        }
+
         public init(_ subject: FieldSubject) throws {
             guard subject.kind == .session, let host = subject.host else { throw CocoaError(.coderInvalidValue) }
             _ = try ConversationPanel.query(subject)

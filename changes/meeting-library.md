@@ -1,0 +1,1 @@
+- Choose **All notes** in the menu bar or Mac prompt to find saved meetings on this Mac, including transcripts from removed sessions.

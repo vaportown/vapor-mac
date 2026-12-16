@@ -35,7 +35,7 @@ extension PoolStore {
         struct Index: Decodable { let notes: [MeetingNote] }
         struct Removal: Decodable { let removed: Bool }
 
-        return MeetingNoteSource(device: device, sessions: sessions, save: { note, selected in
+        var source = MeetingNoteSource(device: device, sessions: sessions, save: { note, selected in
             guard note.subject == selected.subject, note.source == device, self.currentDraft === owner,
                   sessions().contains(where: { $0.matches(selected) }) else { throw CancellationError() }
             let bytes = try await execute(selected.subject, "save", note.saveBody())
@@ -83,5 +83,20 @@ extension PoolStore {
             let data = try await execute(scope, "forget", JSONEncoder().encode(Query(subject: scope, id: id)))
             guard try JSONDecoder().decode(Removal.self, from: data).removed else { throw CocoaError(.fileWriteUnknown) }
         })
+        // The host-wide index is an explicit local-person capability. Only
+        // requests through All notes can outlive a session in the grid.
+        if let connection = confirmedNoteLibrary, connection.generation == generation,
+           SessionIdentity.same(connection.host, host) {
+            source.library = MeetingNoteLibrary(connection: connection, isCurrent: { [weak self] in
+                guard let self, self.connectionGeneration == generation, self.confirmedNoteLibrary == connection,
+                      !self.state.subscriptionRequired, SessionIdentity.same(self.confirmedApprovalHost, host)
+                else { return false }
+                return true
+            }, run: { action, body in
+                try await CloudHostLinker.runInstalledCLI(arguments: ["notes", action.rawValue, "--json-stdin"],
+                                                          input: body, endpoint: .defaultLocal)
+            })
+        }
+        return source
     }
 }

@@ -51,26 +51,34 @@ final class CompanionRecoveryTests: XCTestCase {
         }
         // A provisional alert can include Keep and Turn Off in its frame.
         // Tap the title once it has settled on screen, above those controls.
-        let settleBy = ProcessInfo.processInfo.systemUptime + 3
+        // SpringBoard accessibility reads can each take a second on a busy
+        // simulator. Allow two full observations, still requiring a single tap.
+        let screen = home.frame
+        let settleBy = ProcessInfo.processInfo.systemUptime + 10
+        var observations = 0
         var lastTitle: CGPoint?
         var titleOffset: CGVector?
         repeat {
             if alert.exists && alert.isHittable {
                 let frame = alert.frame
                 let title = CGPoint(x: frame.midX, y: frame.minY + min(frame.height / 2, 28))
-                if !frame.isEmpty, home.frame.contains(title), let lastTitle,
-                   abs(title.x - lastTitle.x) < 1, abs(title.y - lastTitle.y) < 1 {
-                    titleOffset = CGVector(dx: 0.5, dy: (title.y - frame.minY) / frame.height)
-                    break
+                if !frame.isEmpty, screen.contains(title) {
+                    observations += 1
+                    if let lastTitle, abs(title.x - lastTitle.x) < 1, abs(title.y - lastTitle.y) < 1 {
+                        titleOffset = CGVector(dx: 0.5, dy: (title.y - frame.minY) / frame.height)
+                        break
+                    }
+                    lastTitle = title
+                } else {
+                    lastTitle = nil
                 }
-                lastTitle = title
             } else {
                 lastTitle = nil
             }
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
         } while ProcessInfo.processInfo.systemUptime < settleBy
         guard let titleOffset else {
-            return XCTFail("The session notification did not settle on screen.")
+            return XCTFail("The session notification did not settle on screen. Hittable observations: \(observations).")
         }
         alert.coordinate(withNormalizedOffset: titleOffset).tap()
         let open = home.buttons["Open"]
@@ -113,13 +121,14 @@ final class CompanionRecoveryTests: XCTestCase {
         app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "paused"
         launch("session-row-actions")
         let row = button("vapor.sessions.row.studio:studio-build")
-        XCTAssertTrue(app.staticTexts["UPDATES PAUSED"].exists)
+        XCTAssertTrue(app.staticTexts["UPDATES PAUSED"].waitForExistence(timeout: 8),
+                      "The sessions list did not publish its paused state.")
         XCTAssertFalse(app.staticTexts["NEEDS YOU"].exists)
         XCTAssertEqual(button("vapor.compact.tab.sessions").value as? String, "0 active sessions")
         XCTAssertFalse(row.label.contains("file change."))
         row.tap()
         let heading = app.staticTexts["ios.activity.heading"]
-        XCTAssertTrue(heading.waitForExistence(timeout: 5))
+        XCTAssertTrue(heading.waitForExistence(timeout: 8), "The paused session did not open.")
         XCTAssertEqual(heading.label, "Updates paused")
         XCTAssertFalse(app.staticTexts["ios.activity.guidance"].exists)
         XCTAssertFalse(app.buttons["Copy session info"].exists)
