@@ -6,8 +6,8 @@ import VaporMacCore
 import VaporUI
 
 /// spec[impl session.grid.activity] spec[impl markdown.rich.shared]
-/// A saved reply and a generated turn share the same renderer. A landing
-/// report is a status label.
+/// A saved reply and a generated turn share the same renderer. Landing and
+/// interrupted turn reports are status labels.
 struct SessionSummaryNote: View {
     let note: SessionDisplay.Supplement
     let lines: Int

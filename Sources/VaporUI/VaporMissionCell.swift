@@ -93,7 +93,7 @@ public struct VaporMissionCell: View {
 
     // spec[impl markdown.rich.shared]
     @ViewBuilder private var summary: some View {
-        if let manager, manager.display.showingPreview, let turn = manager.display.latestTurn {
+        if let manager, manager.display.showingPreview, case .turn(let turn) = manager.display.supplement {
             let display = SessionDisplay.Prose.turn(turn)
             VaporMarkdownPreview(display.source, size: 11, prefix: display.prefix)
         } else if let manager, let text = manager.display.status {

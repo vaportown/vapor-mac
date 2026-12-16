@@ -8,6 +8,20 @@ import XCTest
 
 @MainActor
 final class MarkdownPreviewTests: XCTestCase {
+    // spec[verify library.reader.chip] spec[verify markdown.link.target-shown]
+    func testSavedAddressKeepsTerminalPunctuationThatHasMeaningInItsPath() throws {
+        for value in ["example.invalid/a_(b)?id=4#read.", "example.invalid/path//v1!"] {
+            let url = "https://" + value
+            let span = try XCTUnwrap(MarkdownParagraph.Span.address(url))
+            XCTAssertEqual(span.link?.url.absoluteString, url)
+            XCTAssertEqual(span.run.text, value)
+            XCTAssertEqual(span.role(title: false), .ui)
+        }
+        for invalid in ["javascript:ignored", "https://user@example.invalid/", "https://example.invalid/trailing space"] {
+            XCTAssertNil(MarkdownParagraph.Span.address(invalid))
+        }
+    }
+
     // spec[verify markdown.rich.shared] spec[verify markdown.remote.no-fetch]
     func testOneRowKeepsCodeListMarkersAndLinkTargets() async throws {
         let raw = "## Summary\n\n- Run `swift test`\n- [Guide](https://example.invalid/docs)"
@@ -54,11 +68,24 @@ final class MarkdownPreviewTests: XCTestCase {
         XCTAssertFalse(value.map(\.run.text).joined().contains("Result"))
     }
 
+    // spec[verify forum.page.search] spec[verify markdown.link.target-shown]
+    func testSearchSnippetDoesNotGuessAnEndingOrAppendDotsToACompleteSentence() async {
+        let sentence = "Follow the **creek**."
+        let full = await MarkdownPreview.shared.render(.init(sentence, end: .unverified))
+        XCTAssertEqual(full?.spans.map(\.run.text).joined(), "Follow the creek.")
+        let url = "https://example.invalid/guide"
+        for end: VaporMarkdownPreview.SourceEnd in [.unverified, .truncated] {
+            let row = await MarkdownPreview.shared.render(.init("\(url) then \(url)/pa", end: end))
+            XCTAssertEqual(row?.spans.compactMap(\.link?.url.absoluteString), [url])
+            XCTAssertEqual(row?.spans.last?.run.text.hasSuffix("…"), end == .truncated)
+        }
+    }
+
     // spec[verify markdown.link.target-shown] spec[verify markdown.budget.degrade]
     func testAClippedAddressStaysReadableButCannotOpenAPartialDestination() async throws {
         let good = "https://example.invalid/guide"
         let partial = "https://example.invalid/" + String(repeating: "path/", count: 280)
-        let host = MarkdownPreview.Input("Read \(good) then https://example.invalid/pa", abbreviated: true)
+        let host = MarkdownPreview.Input("Read \(good) then https://example.invalid/pa", end: .truncated)
         let abbreviated = await MarkdownPreview.shared.render(host)
         XCTAssertEqual(abbreviated?.spans.compactMap(\.link?.url.absoluteString), [good])
         for prefix in ["", "Read \(good) then "] {

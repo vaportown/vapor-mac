@@ -197,6 +197,14 @@ final class SessionChapterTests: XCTestCase {
         let page = try XCTUnwrap(scope.read(fixture("supplied_digests")))
         let turn = try XCTUnwrap(page.latestTurn)
         XCTAssertNil(legacy.original(turn))
+        for status in ["Summary unavailable. Turn failed.", "Summary unavailable. Turn interrupted."] {
+            let failed = SessionChapters.Turn(turn: turn.turn, exchangeID: turn.exchangeID, summary: status)
+            XCTAssertTrue(SessionChapters.isStatus(status))
+            XCTAssertFalse(SessionChapters.isGenerated(status))
+            XCTAssertNil(scope.original(failed, trail: page.trailSessionID))
+            XCTAssertTrue(SessionChapters.isGenerated(status + " Details below."))
+        }
+        XCTAssertFalse(SessionChapters.isGenerated("Excerpt · Build succeeded."))
         XCTAssertNil(scope.original(turn, trail: "unrelated"))
         let query = try XCTUnwrap(scope.original(turn, trail: page.trailSessionID))
         var output = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(query)) as? [String: Any])
@@ -225,9 +233,11 @@ final class SessionChapterTests: XCTestCase {
         let graph = "graph LR\n A-->B"
         output["base64"] = Data(graph.utf8).base64EncodedString()
         XCTAssertEqual(try query.content(data(output), for: item, in: reply), .diagramSource(graph))
-        for (kind, mediaType, content) in [
-            ("image", "image/avif", OriginalTurnRequest.Content.image(Data("item".utf8))),
-            ("document", "application/pdf", .pdf(Data("%PDF-item".utf8))),
+        for (kind, mediaType, payload, content) in [
+            ("image", "image/avif", "item", OriginalTurnRequest.Content.image(Data("item".utf8))),
+            ("document", "application/pdf", "%PDF-item", .pdf(Data("%PDF-item".utf8))),
+            ("audio", "audio/wav", "RIFF0000WAVE", .media(Data("RIFF0000WAVE".utf8), mime: "audio/wav")),
+            ("video", "video/mp4", "0000ftypisom", .media(Data("0000ftypisom".utf8), mime: "video/mp4")),
         ] {
             var record = output
             record["attachments"] = [["id": imageID, "kind": kind, "label": "Preview"]]
@@ -235,8 +245,10 @@ final class SessionChapterTests: XCTestCase {
             let attachment = try XCTUnwrap(original.attachments.first)
             record["kind"] = kind
             record["media_type"] = mediaType
-            record["base64"] = Data((kind == "image" ? "item" : "%PDF-item").utf8).base64EncodedString()
+            record["base64"] = Data(payload.utf8).base64EncodedString()
             XCTAssertEqual(try query.content(data(record), for: attachment, in: original), content)
+            record["media_type"] = kind == "audio" ? "video/mp4" : "audio/wav"
+            XCTAssertThrowsError(try query.content(data(record), for: attachment, in: original))
             record["media_type"] = "text/html"
             XCTAssertThrowsError(try query.content(data(record), for: attachment, in: original))
         }

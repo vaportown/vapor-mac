@@ -15,6 +15,7 @@ struct ForumThreadReader: View {
     let scroll: VaporScrollController
     let postActions: (@MainActor (ForumPost) -> AnyView)?
     let lastReply: ForumReplyReceipt?
+    var anchor: ForumThreadPreview.Cursor? = nil
 
     @State private var index = 0
     @State private var trail: [ForumThreadPreview.Cursor?] = []
@@ -22,7 +23,9 @@ struct ForumThreadReader: View {
     @State private var failed = false
 
     var body: some View {
-        if trail.isEmpty {
+        if trail.isEmpty, let anchor {
+            ProgressView().controlSize(.small).onAppear { move(to: [anchor]) }
+        } else if trail.isEmpty {
             let pages = snapshot.postPages(for: thread)
             let page = min(index, max(0, pages.count - 1))
             // The snapshot covers at most 100 threads and 200 posts. A project panel
@@ -61,9 +64,11 @@ struct ForumThreadReader: View {
             confirmation(visible: pages.isEmpty ? [] : pages[page].map(\.id))
         } else if let client {
             VStack(alignment: .leading, spacing: 10) {
-                Button("Saved posts") { move(to: []) }
-                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                    .accessibilityIdentifier("vapor.forum.savedPosts")
+                if anchor == nil {
+                    Button("Saved posts") { move(to: []) }
+                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                        .accessibilityIdentifier("vapor.forum.savedPosts")
+                }
                 HStack(spacing: 8) {
                     if trail.count > 1 {
                         previous { move(to: Array(trail.dropLast())) }

@@ -17,16 +17,16 @@ actor MarkdownPreview {
         /// a URL we can show that word, but cannot identify its destination.
         private let incompleteWord: Bool
 
-        init(_ text: String, abbreviated: Bool = false) {
+        init(_ text: String, end: VaporMarkdownPreview.SourceEnd = .complete) {
             let prefix = MarkdownReading.prefix(text, limit: 1_024)
             source = MarkdownSource(text: prefix)
             let clipped = prefix.utf8.count < text.utf8.count
-            truncated = abbreviated || clipped
-            if clipped, !abbreviated {
+            truncated = end == .truncated || clipped
+            if clipped {
                 let next = text.utf8.dropFirst(prefix.utf8.count).first ?? 0
                 incompleteWord = ![9, 10, 13, 32].contains(next)
             } else {
-                incompleteWord = abbreviated
+                incompleteWord = end != .complete
             }
         }
 
@@ -129,6 +129,10 @@ actor MarkdownPreview {
 /// Use the same Markdown for a read-only row and its detail. A prefix
 /// such as "Question" belongs to the interface, outside the authored text.
 public struct VaporMarkdownPreview: View {
+    /// A search excerpt with folded whitespace can end inside a word even
+    /// when shorter than the host limit. Only append an ellipsis for a known cut.
+    public enum SourceEnd: Sendable { case complete, truncated, unverified }
+
     public enum Role: Sendable {
         case prose, title, heading
 
@@ -156,8 +160,8 @@ public struct VaporMarkdownPreview: View {
     private let selectable: Bool
 
     public init(_ source: String, size: CGFloat = 12, role: Role = .prose, ink: Color? = nil,
-                prefix: String = "", suffix: String = "", abbreviated: Bool = false, selectable: Bool = false) {
-        input = MarkdownPreview.Input(source, abbreviated: abbreviated)
+                prefix: String = "", suffix: String = "", end: SourceEnd = .complete, selectable: Bool = false) {
+        input = MarkdownPreview.Input(source, end: end)
         self.selectable = selectable
         self.size = size
         self.role = role

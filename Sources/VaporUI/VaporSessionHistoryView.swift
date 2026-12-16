@@ -58,18 +58,18 @@ public struct VaporSessionHistoryView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         let title = displayed.displayTitle
                         let abbreviated = browser.page?.previewIds.contains(where: { SessionIdentity.same($0, displayed.id) }) == true
-                        VaporMarkdownPreview(displayed.titleSource, size: 16, role: .heading, abbreviated: abbreviated)
+                        VaporMarkdownPreview(displayed.titleSource, size: 16, role: .heading, end: abbreviated ? .truncated : .complete)
                         if let state = displayed.state { Text(state.displayLabel).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted) }
                         if abbreviated { Text("Large record · abbreviated preview").font(VaporFont.regular(11)) }
                         if !displayed.prompt.isEmpty, !displayed.prompt.utf8.elementsEqual(title.utf8) {
                             if abbreviated {
-                                VaporMarkdownPreview(displayed.prompt, size: 14, abbreviated: true, selectable: true).textSelection(.enabled)
+                                VaporMarkdownPreview(displayed.prompt, size: 14, end: .truncated, selectable: true).textSelection(.enabled)
                             } else {
                                 VaporMarkdown(displayed.prompt)
                             }
                         }
                         if let headline = displayed.headline, !headline.isEmpty {
-                            if abbreviated { VaporMarkdownPreview(headline, abbreviated: true, selectable: true).textSelection(.enabled) }
+                            if abbreviated { VaporMarkdownPreview(headline, end: .truncated, selectable: true).textSelection(.enabled) }
                             else { VaporMarkdown(headline, size: 12) }
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).vaporPageMargin()
@@ -114,7 +114,7 @@ public struct VaporSessionHistoryView: View {
                             ForEach(page.tasks, id: \.identityKey) { row in
                                 Button { browser.displayed = row } label: {
                                     VStack(alignment: .leading, spacing: 4) {
-                                        VaporMarkdownPreview(row.titleSource, size: 13, role: .heading, abbreviated: excerpts.contains(row.identityKey))
+                                        VaporMarkdownPreview(row.titleSource, size: 13, role: .heading, end: excerpts.contains(row.identityKey) ? .truncated : .complete)
                                             .lineLimit(2)
                                         Text([row.project, row.state?.displayLabel].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")).lineLimit(1).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
                                     }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6).contentShape(Rectangle())

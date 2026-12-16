@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "On the changes over f7872bff, vlint 0.9.3 map and map --summary found 33 journeys and 212 steps. Replayed all 23 Home journeys with 131 distinct images in VLINT_WALK_DIR, including six meeting notes checkpoints. The compact history opened without sending. Traced the phone writing and share filenames to the runner and replayed history and access on isolated simulators. On disposable copies, version 2 and a missing action failed. A note kept the counts and an extra step raised the total to 213.",
-    "fingerprint": "27c8691a7efaf57dad89c4f2629d76e84f92daf0fdbb9a1b987d8dad0c847198"
+    "evidence": "With 45e1bb3a and the session text changes, vlint 0.9.3 map and map --summary reported 36 journeys and 226 steps. The 26 Home replays wrote 145 distinct images to VLINT_WALK_DIR. Checked compact history, meeting notes, saved links, files, Forum, and sketch captures. Compared the runners and checkpoint names in AGENTS.md, README.md, and vlint.journeys.json with replay-home.sh, replay-ios.sh, and the phone tests. Replayed history and access on disposable simulators. Version 2 and a step without an action failed on copies. An added step raised the count to 227. A note kept it at 226.",
+    "fingerprint": "1ed2f0c2b233933a7a59edbfe71f442b73a6bf6ce40c6d6f1d78f15a8e2d562f"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -122,8 +122,8 @@
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "SessionGridAppTests and OlderSessionTests passed on the changes over b036863b. Checked archive and menu captures against the selected host, working and already closed sessions, connection changes, and older hosts. At Vapor 0.7.35 state/archive.rs closes the selected pane. SessionArchive waits for closure before marking. Unarchive changes the local mark. The grid sorts by archive time in pages of 24. OlderSessions preserves the filter, cursor, and host in marked previews.",
-    "fingerprint": "3b0ca4a39049fa0cc68b5d024fc984157316bb0fc70c769035e2c4fb21c28afb"
+    "evidence": "Ran SessionGridAppTests, SessionGridTests, MainWindowKeysTests, and OlderSessionTests over 45e1bb3a. SessionArchive waits for the selected host to confirm closure, including a closed pane, missing capability, or host change. At Vapor 0.7.40 state/archive.rs stops work and checks the selected pane. Captures 76 and 77 show the local archive and menu. Unarchive changes a local mark. SessionGrid sorts newest first, and Show more adds 24 rows. The older reader preserves host, query, and cursor. An abbreviated preview cannot open the incomplete end of a URL.",
+    "fingerprint": "c7dcca519836d461d28b6a5a8446893400381c022f08150eb63a9710da7a005b"
   },
   "session.prompts": {
     "assessment": "supported",

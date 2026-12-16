@@ -212,7 +212,7 @@ struct OlderSessionSection: View {
                     browser.displayed = selected ? nil : row
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        VaporMarkdownPreview(row.titleSource, size: 12, role: .title, abbreviated: abbreviated)
+                        VaporMarkdownPreview(row.titleSource, size: 12, role: .title, end: abbreviated ? .truncated : .complete)
                             .lineLimit(size.height < 80 ? 1 : 2)
                         HStack(spacing: 6) {
                             if marked.contains(row.identityKey) { Text("Archived").foregroundStyle(VaporTheme.accent) }
@@ -220,7 +220,7 @@ struct OlderSessionSection: View {
                         }
                         .font(VaporFont.regular(10.5)).foregroundStyle(VaporTheme.inkMuted).lineLimit(1)
                         if size.height >= 90, let headline = row.headline, !headline.isEmpty {
-                            VaporMarkdownPreview(headline, size: 11, ink: VaporTheme.inkMuted, abbreviated: abbreviated)
+                            VaporMarkdownPreview(headline, size: 11, ink: VaporTheme.inkMuted, end: abbreviated ? .truncated : .complete)
                                 .foregroundStyle(VaporTheme.inkMuted).lineLimit(2)
                         }
                     }
@@ -242,7 +242,7 @@ struct OlderSessionSection: View {
     private func preview(_ row: SessionHistoryRow, abbreviated: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                VaporMarkdownPreview(row.titleSource, size: 13, role: .heading, abbreviated: abbreviated)
+                VaporMarkdownPreview(row.titleSource, size: 13, role: .heading, end: abbreviated ? .truncated : .complete)
                 Spacer()
                 Button("Close preview") { browser.displayed = nil }
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
@@ -250,11 +250,11 @@ struct OlderSessionSection: View {
             if let state = row.state { note("Saved state · " + state.displayLabel) }
             if abbreviated { note("Large record · abbreviated preview") }
             if !row.prompt.isEmpty, !SessionIdentity.same(row.prompt, row.displayTitle) {
-                if abbreviated { VaporMarkdownPreview(row.prompt, size: 13, abbreviated: true, selectable: true).textSelection(.enabled) }
+                if abbreviated { VaporMarkdownPreview(row.prompt, size: 13, end: .truncated, selectable: true).textSelection(.enabled) }
                 else { VaporMarkdown(row.prompt) }
             }
             if let headline = row.headline, !headline.isEmpty {
-                if abbreviated { VaporMarkdownPreview(headline, abbreviated: true, selectable: true).textSelection(.enabled) }
+                if abbreviated { VaporMarkdownPreview(headline, end: .truncated, selectable: true).textSelection(.enabled) }
                 else { VaporMarkdown(headline, size: 12) }
             }
         }

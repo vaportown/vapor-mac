@@ -112,6 +112,32 @@ struct MarkdownWebLink: Equatable, Sendable {
     }
 }
 
+#if os(macOS)
+/// The address of a saved item or a candidate for saving. Use the same
+/// destination, hit testing, and preview as a link in a paragraph.
+// spec[impl library.reader.chip] spec[impl markdown.link.target-shown]
+struct MarkdownAddress: View {
+    let source: String
+    @State private var selected: MarkdownWebLink?
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        if let span = MarkdownParagraph.Span.address(source) {
+            VStack(alignment: .leading, spacing: 4) {
+                MarkdownParagraph(spans: [span], size: 13, title: false, open: openURL)
+                    .environment(\.openURL, MarkdownLinkActions.reveal($selected))
+                if let selected, selected == span.link {
+                    MarkdownLinkActions(link: selected, dismiss: { self.selected = nil })
+                }
+            }
+            .onChange(of: source) { _, _ in selected = nil }
+        } else {
+            Text(verbatim: source).font(VaporFont.code(12)).textSelection(.enabled)
+        }
+    }
+}
+#endif
+
 // spec[impl markdown.link.target-shown] spec[impl markdown.link.person-opens]
 struct MarkdownLinkActions: View {
     let link: MarkdownWebLink
@@ -139,7 +165,7 @@ struct MarkdownLinkActions: View {
 
     private var address: some View {
         Text(verbatim: link.url.absoluteString)
-            .font(VaporFont.regular(12)).textSelection(.enabled)
+            .font(VaporFont.code(12)).textSelection(.enabled)
             .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
     }
 
@@ -155,6 +181,10 @@ struct MarkdownLinkActions: View {
             } else {
                 address
             }
+            #if os(macOS)
+            SavedLinkAction(url: link.url, dismiss: dismiss)
+                .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+            #endif
             VaporActionRow {
                 Button(link.reference?.open ?? "Open link") {
                     openURL(link.url)

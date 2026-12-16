@@ -159,6 +159,25 @@ final class SessionSummaryTests: XCTestCase {
         }
     }
 
+    // spec[verify session.summary.one] spec[verify markdown.rich.shared]
+    func testInterruptedTurnStaysAStatusBesideANewQuestionAndInTheRow() throws {
+        let request = try XCTUnwrap(SessionSummaryRequest(tasks: [task()], features: features, local: true))
+        for message in ["Summary unavailable. Turn failed.", "Summary unavailable. Turn interrupted."] {
+            var finished = row
+            finished["pending_from"] = nil
+            finished["pending_turn"] = nil
+            finished["latest_turn"] = ["turn": 3, "exchange_id": "e3", "summary": message]
+            let summary = try XCTUnwrap(request.read(response([finished])).first)
+            let current = SessionDisplay(task(), summary: summary)
+            XCTAssertEqual(current.status, message)
+            XCTAssertNil(current.prose)
+            let ask = TaskAttention(kind: .question, message: "Read **this**?", sinceSecs: 2)
+            let waiting = SessionDisplay(task(attention: ask), summary: summary)
+            XCTAssertEqual(waiting.supplement, .report(message))
+            XCTAssertEqual(waiting.prose?.source, ask.message)
+        }
+    }
+
     // spec[verify markdown.rich.shared] spec[verify session.summary.one]
     func testProseInCompactRowsNeverInterpretsAPermissionOrAReplacedSession() throws {
         let request = try XCTUnwrap(SessionSummaryRequest(tasks: [task()], features: features, local: true))

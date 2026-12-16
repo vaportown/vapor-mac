@@ -366,7 +366,7 @@ public struct SessionDisplay: Equatable, Sendable {
         showingPreview = pending != nil && !priority
         reportsLanding = blocked || (landing != nil && !showingPreview && latestTurn == nil && replyExcerpt == nil)
         if (priority || showingPreview), let latestTurn {
-            supplement = .turn(latestTurn)
+            supplement = SessionChapters.isStatus(latestTurn) ? .report(latestTurn) : .turn(latestTurn)
         } else if priority, let replyExcerpt {
             supplement = .reply(replyExcerpt)
         } else if !priority, (showingPreview || latestTurn != nil || replyExcerpt != nil), let landing {
@@ -387,7 +387,7 @@ public struct SessionDisplay: Equatable, Sendable {
                           prefix: activity == nil ? "" : "Summarizing · ")
             status = prose?.line
         } else if let latestTurn {
-            prose = .turn(latestTurn)
+            prose = SessionChapters.isStatus(latestTurn) ? nil : .turn(latestTurn)
             status = TaskPresentation.oneLine(latestTurn)
         } else if let replyExcerpt {
             prose = Prose(replyExcerpt, prefix: Supplement.replyPrefix)

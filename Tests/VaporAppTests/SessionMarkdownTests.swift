@@ -47,6 +47,58 @@ final class SessionMarkdownTests: XCTestCase {
         return view.subviews.flatMap { linkedRows($0) }
     }
 
+    // spec[verify library.reader.markdown] spec[verify library.reader.chip]
+    func testSavedArticleUsesChipsOnlyInReadingMode() throws {
+        _ = NSApplication.shared
+        MarkdownLinkTests.registerCaptureFonts()
+        let subject = FieldSubject(kind: .session, id: "reading", host: "demo", project: "docs")
+        let id = String(repeating: "a", count: 32)
+        let address = "https://example.invalid/guide?line=12#end."
+        let run = "https://github.com/team/demo/actions/runs/41"
+        let notes = "https://example.invalid/more"
+        let item = PanelLibrary.Item(id: id, revision: 1, title: "Guide", url: address, format: "article",
+                                     markdown: "See [notes](\(notes)).", summary: "Excerpt · Build \(run)\nwith Swift",
+                                     kept: true, proposal_for: nil, proposal_revision: nil)
+        let source = PanelLibrary(links: true) { _, action, _, _ in
+            XCTAssertEqual(action, .read)
+            return try JSONEncoder().encode(item)
+        }
+        for width in [CGFloat(296), 558] {
+            let frame = NSRect(x: 0, y: 0, width: width, height: 392)
+            let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            let reader = LinksPanel(source: source, subject: subject, target: id)
+                .environment(\.accessibilityEnabled, true)
+                .environment(\.openURL, OpenURLAction { _ in XCTFail("Unexpected navigation"); return .discarded })
+            let host = NSHostingView(rootView: reader)
+            host.sizingOptions = []
+            window.contentView = host
+            host.frame = frame
+            for raw in [false, true, false] {
+                let toggle = try SnapshotRenderer.element(in: host, id: "vapor.links.source", enabled: true)
+                let expected: Set<String> = raw ? [] : [address, run, notes]
+                func destinations() -> Set<String> {
+                    host.layoutSubtreeIfNeeded()
+                    return Set(linkedRows(host).flatMap { $0.chips.map(\.link.url.absoluteString) })
+                }
+                let deadline = ContinuousClock.now + .seconds(2)
+                while destinations() != expected && ContinuousClock.now < deadline {
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+                }
+                XCTAssertEqual(destinations(), expected)
+                if !raw {
+                    let expand = try SnapshotRenderer.element(in: host, id: "vapor.links.expand", text: "Full excerpt")
+                    XCTAssertEqual(expand.accessibilityPerformPress?(), true)
+                    let collapse = try SnapshotRenderer.element(in: host, id: "vapor.links.expand", text: "Collapse excerpt")
+                    XCTAssertEqual(destinations(), expected)
+                    XCTAssertEqual(collapse.accessibilityPerformPress?(), true)
+                }
+                XCTAssertEqual(toggle.accessibilityPerformPress?(), true)
+            }
+        }
+    }
+
     // spec[verify markdown.link.target-shown] spec[verify markdown.link.person-opens]
     // spec[verify markdown.rich.shared] spec[verify session.grid.activity]
     func testMenuAndGridUseTheSameChipWithoutOpeningTheSession() throws {

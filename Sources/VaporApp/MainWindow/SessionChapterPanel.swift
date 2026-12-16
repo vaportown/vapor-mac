@@ -113,7 +113,11 @@ struct SessionChapterPanel: View {
                     conversationChanged = false
                     if let priorTurn, page.source == .summaries,
                        page.latestTurn?.turn ?? 0 >= priorTurn, page.pendingTurn?.turn != priorTurn, NSApp.isActive {
-                        AccessibilityNotification.Announcement("Turn \(priorTurn) summary ready").post()
+                        if let latest = page.latestTurn, SessionChapters.isStatus(latest.summary) {
+                            AccessibilityNotification.Announcement(latest.summary).post()
+                        } else {
+                            AccessibilityNotification.Announcement("Turn \(priorTurn) summary ready").post()
+                        }
                     }
                 }
                 result = page
@@ -149,10 +153,10 @@ struct SessionChapterList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 5) {
-                let excerpt = result.latestTurn.map { SessionChapters.isExcerpt($0.summary) } == true
-                    || result.current.map { SessionChapters.isExcerpt($0.summary) } == true
-                if result.source == .summaries && !excerpt { SummaryMark() }
-                Text(result.source == .activity ? "Recorded activity" : (excerpt ? "Chapter history" : "Chapter summaries"))
+                let generated = result.latestTurn.map { SessionChapters.isGenerated($0.summary) } != false
+                    && result.current.map { SessionChapters.isGenerated($0.summary) } != false
+                if result.source == .summaries && generated { SummaryMark() }
+                Text(result.source == .activity ? "Recorded activity" : (generated ? "Chapter summaries" : "Chapter history"))
             }
             .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
             if let current = result.current {
@@ -247,7 +251,7 @@ struct CurrentChapterText: View {
         VStack(alignment: .leading, spacing: 10) {
             if let chapter = display.chapter, let latest = display.latest {
                 HStack(spacing: 5) {
-                    if !SessionChapters.isExcerpt(chapter.summary) && !SessionChapters.isExcerpt(latest.summary) {
+                    if SessionChapters.isGenerated(chapter.summary) && SessionChapters.isGenerated(latest.summary) {
                         SummaryMark()
                     }
                     Text("Current chapter")
@@ -306,13 +310,17 @@ private struct TurnText: View {
 
     var body: some View {
         let title = "\(label) \(turn.turn)"
-        if let original {
+        if SessionChapters.isStatus(turn.summary) {
+            Text(verbatim: title + " · " + turn.summary)
+                .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
+        } else if let original {
             OriginalReplyView(request: original, label: title, summary: turn.summary)
                 .id(original.identity + [Data(turn.summary.utf8)])
         } else {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
                 VaporMarkdown(turn.summary, size: 13)
+                PanelFileChips(turn.summary)
             }
         }
     }

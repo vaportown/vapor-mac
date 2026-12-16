@@ -69,7 +69,7 @@ public struct SessionChapterRequest: Encodable, Hashable, Sendable {
     }
 
     package func original(_ turn: SessionChapters.Turn, trail: String? = nil) -> OriginalTurnRequest? {
-        guard originals, let sessionID, let trail = trail ?? selection.trailID,
+        guard originals, !SessionChapters.isStatus(turn.summary), let sessionID, let trail = trail ?? selection.trailID,
               selection.source?.accepts(trail) == true, let number = UInt32(exactly: turn.turn), number > 0,
               !turn.exchangeID.isEmpty, turn.exchangeID.utf8.count <= 256 else { return nil }
         return OriginalTurnRequest(host: hostID, row: taskID, session: sessionID, trail: trail,
@@ -102,6 +102,14 @@ public struct SessionChapters: Decodable, Sendable {
     /// Its presence in the summary timeline does not imply generation.
     package static let excerptPrefix = "Excerpt · "
     package static func isExcerpt(_ text: String) -> Bool { text.hasPrefix(excerptPrefix) }
+
+    /// A status maintains turn order after failure or interruption. There
+    /// is no completed response to retrieve for either host sentinel.
+    package static func isStatus(_ text: String) -> Bool {
+        text == "Summary unavailable. Turn failed." || text == "Summary unavailable. Turn interrupted."
+    }
+
+    package static func isGenerated(_ text: String) -> Bool { !isExcerpt(text) && !isStatus(text) }
 
     public enum Source: String, Decodable, Sendable {
         case summaries = "supplied_digests", activity = "indexed_activity"

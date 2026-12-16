@@ -193,6 +193,7 @@ struct MainWindowView: View {
         .environment(overlayCoordinator)
         .environment(\.markdownLinkPreviews, store.allowConnections ? MarkdownPreviewLoader.shared : nil)
         .environment(\.conversationPanelSource, panelSource)
+        .environment(\.panelLibrary, panelLibrary)
         .environment(\.meetingNotes, store.meetingNotes(.mac))
         .environment(\.missionConversation, missionConversation)
         .environment(\.vaporFieldQuoteAccess, fieldQuoteAccess)
@@ -579,8 +580,7 @@ struct MainWindowView: View {
                     SessionDetailView(task: task, store: store, model: model)
                 }
                 .panelBrowser { target in
-                    if let link = store.sessionBrowser.link(for: task), target == nil ||
-                        store.sessionBrowser.tabs(for: task).contains(where: { SessionIdentity.same($0.tabId, target) }) {
+                    if let link = store.sessionBrowser.link(for: task) {
                         VaporSmoothScrollView {
                             let mount = task.acceptsSessionInput ? store.inputMount(task) : nil
                             SessionBrowserPanel(source: store.sessionBrowser, task: task, link: link,
@@ -637,6 +637,47 @@ struct MainWindowView: View {
             guard matches.count == 1, let row = matches.first else { return false }
             model.request(.row(.session(row), fromMenu: false, reveal: true), store: store)
             return true
+        }
+    }
+
+    private var panelLibrary: PanelLibrary? {
+        guard store.isMainWindowOpen, !store.state.subscriptionRequired, let host = store.confirmedApprovalHost,
+              store.daemonFeatures?.features.contains("conversation-panel-v1") == true else { return nil }
+        let generation = store.connectionGeneration
+        let links = store.daemonFeatures?.features.contains("links-v1") == true
+        return PanelLibrary(links: links, pdf: {
+            SelectedPDFPreview.read(data: $0, size: .regular, executable: nil)
+        }) { subject, action, file, data in
+            @MainActor func allowed() -> Bool {
+                store.isMainWindowOpen && !store.state.subscriptionRequired && store.connectionGeneration == generation
+                    && SessionIdentity.same(store.confirmedApprovalHost, host) && SessionIdentity.same(subject.host, host)
+                    && subject.permits(.local(.defaultLocal), projects: store.state.projects)
+                    && store.daemonFeatures?.features.contains("conversation-panel-v1") == true
+                    && (action == .files || file != nil || store.daemonFeatures?.features.contains("links-v1") == true)
+            }
+            try Task.checkCancellation()
+            guard allowed() else { throw CancellationError() }
+            try CloudHostLinker.requirePerson()
+            let args: [String]
+            switch action {
+            case .files:
+                guard data.isEmpty, file.map(PanelFile.validID) != false else { throw CancellationError() }
+                args = ["files", "ls", "--json"] + (file.map { ["--after", $0] } ?? [])
+            case .cat, .meta:
+                guard let file, PanelFile.validID(file), data.isEmpty else { throw CancellationError() }
+                args = ["files", action.rawValue, file]
+            case .status, .on, .off:
+                guard file == nil, data.isEmpty, links else { throw CancellationError() }
+                args = ["links", action.rawValue]
+            case .read, .search, .list, .forget, .keep, .choices, .save:
+                guard file == nil, links else { throw CancellationError() }
+                args = ["links", action.rawValue, "--json-stdin"]
+            }
+            let output = try await CloudHostLinker.runInstalledCLI(arguments: args, input: data,
+                endpoint: .defaultLocal, timeout: action == .search ? .seconds(75) : .seconds(30))
+            try Task.checkCancellation()
+            guard allowed() else { throw CancellationError() }
+            return output
         }
     }
 

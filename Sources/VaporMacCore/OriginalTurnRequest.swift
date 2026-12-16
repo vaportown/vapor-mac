@@ -85,6 +85,7 @@ package struct OriginalTurnRequest: Codable, Sendable {
         case image(Data)
         case diagramSource(String)
         case pdf(Data)
+        case media(Data, mime: String)
     }
 
     package func content(_ bytes: Data, for attachment: Attachment, in reply: Reply) throws -> Content {
@@ -106,6 +107,9 @@ package struct OriginalTurnRequest: Codable, Sendable {
         case ("image", "image/png"), ("image", "image/jpeg"), ("image", "image/webp"),
              ("image", "image/gif"), ("image", "image/avif"):
             return .image(data)
+        case ("audio", "audio/wav"), ("audio", "audio/mpeg"), ("audio", "audio/mp4"),
+             ("video", "video/mp4"), ("video", "video/quicktime"):
+            return .media(data, mime: payload.media_type)
         case ("document", "application/pdf") where data.starts(with: "%PDF-".utf8):
             return .pdf(data)
         case ("diagram", "text/vnd.mermaid"), ("diagram", "application/vnd.vapor.diagram+json"),

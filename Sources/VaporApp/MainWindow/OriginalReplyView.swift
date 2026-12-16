@@ -1,7 +1,6 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
-import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 import VaporMacCore
@@ -40,7 +39,7 @@ struct OriginalReplyView: View {
                     if !expanded && !media { reply = nil; failed = false }
                 } label: {
                     HStack(spacing: 5) {
-                        if !SessionChapters.isExcerpt(summary) {
+                        if SessionChapters.isGenerated(summary) {
                             Text("✦").foregroundStyle(VaporTheme.accent).accessibilityHidden(true)
                         }
                         Text(verbatim: label)
@@ -63,6 +62,7 @@ struct OriginalReplyView: View {
             }
             VaporMarkdown(summary, size: 13)
                 .fixedSize(horizontal: false, vertical: true)
+            PanelFileChips(expanded ? reply?.response ?? summary : summary)
             if expanded || media {
                 VStack(alignment: .leading, spacing: 8) {
                     if let reply {
@@ -115,11 +115,13 @@ private struct ReplyAttachment: View {
     let request: OriginalTurnRequest
     let reply: OriginalTurnRequest.Reply
     let attachment: OriginalTurnRequest.Attachment
-    private enum Preview: Sendable { case raster(CGImage), source(String) }
+    private enum Preview: Sendable { case raster(CGImage), source(String), media(SelectedMediaSource) }
     @State private var preview: Preview?
     private var kind: String? {
         switch attachment.kind {
         case "image": "image"
+        case "video": "video"
+        case "audio": "audio"
         case "diagram": "diagram source"
         case "document": "first page"
         default: nil
@@ -143,13 +145,15 @@ private struct ReplyAttachment: View {
                         switch preview {
                         case .raster(let image):
                             Image(decorative: image, scale: 1).resizable().scaledToFit().frame(maxHeight: 480)
+                        case .media(let stream):
+                            SelectedMediaPlayer(source: stream).frame(height: attachment.kind == "audio" ? 64 : 240)
                         case .source(let text):
                             // Preserve source without treating SVG, Mermaid,
                             // or diagram JSON as executable markup.
                             Text(verbatim: text).font(VaporFont.code(12)).textSelection(.enabled)
                                 .fixedSize(horizontal: false, vertical: true)
                         case nil:
-                            Text(failed ? "Preview unavailable." : "Loading preview…")
+                            Text(failed ? "Preview unavailable. Open the session in Rex to check this attachment." : "Loading preview…")
                         }
                     }
                     .task {
@@ -181,17 +185,18 @@ private struct ReplyAttachment: View {
                 throw CocoaError(.fileReadCorruptFile)
             }
             return .raster(first)
+        case .media(let bytes, let mime):
+            guard let ext = PanelFile.mediaExtension(for: mime),
+                  let stream = SelectedMediaSource.openVerifiedMedia(bytes, ext: ext) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            return .media(stream)
         case .image(let bytes): data = bytes
         }
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let type = CGImageSourceGetType(source) as String?,
-              [UTType.png.identifier, UTType.jpeg.identifier, UTType.webP.identifier,
-               UTType.gif.identifier, "public.avif", "public.avif-sequence"].contains(type),
-              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                  kCGImageSourceCreateThumbnailFromImageAlways: true,
-                  kCGImageSourceCreateThumbnailWithTransform: true,
-                  kCGImageSourceThumbnailMaxPixelSize: 1600
-              ] as CFDictionary) else { throw CocoaError(.fileReadCorruptFile) }
+        guard let thumbnail = PanelFile.thumbnail(data, types: [
+            UTType.png.identifier, UTType.jpeg.identifier, UTType.webP.identifier,
+            UTType.gif.identifier, "public.avif", "public.avif-sequence"
+        ]) else { throw CocoaError(.fileReadCorruptFile) }
         return .raster(thumbnail)
     }
 }

@@ -20,6 +20,13 @@ struct MarkdownParagraph: View {
             return .reading
         }
 
+        /// An address field is one destination, including punctuation at its
+        /// end. Prose tokenization would turn a final period into a full stop.
+        static func address(_ source: String) -> Self? {
+            guard let link = MarkdownWebLink(source) else { return nil }
+            return Span(run: text(link.label).run, link: link)
+        }
+
         static func text(_ text: String, label: Bool = false) -> Self {
             Span(run: MarkdownRun(text: text, strong: false, emphasis: false, strike: false,
                                   code: false, destination: false), link: nil, label: label)

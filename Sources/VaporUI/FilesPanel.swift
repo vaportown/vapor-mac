@@ -1,0 +1,163 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+#if os(macOS)
+import SwiftUI
+import VaporMacCore
+
+/// A pin selects a File, never a path. The list always belongs to the
+/// authenticated local host, even when a tab came from another agent.
+package struct FilesPanel: View {
+    let source: PanelLibrary
+    let subject: FieldSubject
+    @State private var current: String?
+    @State private var selected: PanelFile?
+    @State private var file: PanelFile?
+    @State private var preview: PanelFile.Preview?
+    @State private var page: PanelFile.Page?
+    @State private var cursors: [String] = []
+    @State private var attempt = 0
+    @State private var length = 8_192
+    @State private var media = false
+    @State private var failed = false
+
+    package init(source: PanelLibrary, subject: FieldSubject, target: String?) {
+        self.source = source
+        self.subject = subject
+        _current = State(initialValue: target)
+    }
+
+    package var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            VaporActionRow {
+                if current != nil {
+                    Button("All files") { choose(nil) }.accessibilityIdentifier("vapor.files.back")
+                } else {
+                    Text("Files on this Mac").font(VaporFont.bold(13))
+                }
+                Button("Refresh") { reload() }.accessibilityIdentifier("vapor.files.refresh")
+            }
+            .padding(.horizontal, 10).padding(.top, 8)
+            VaporSmoothScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if failed {
+                        Text("Couldn’t verify this file or listing. Refresh or choose another file.")
+                            .font(VaporFont.reading(12))
+                            .foregroundStyle(VaporTheme.warn)
+                            .accessibilityIdentifier("vapor.files.failed")
+                    } else if let file, let preview {
+                        heading(file)
+                        if file.playable {
+                            Button(media ? "Close media" : "Load media") { reload(play: !media) }
+                                .accessibilityIdentifier("vapor.files.media")
+                        }
+                        display(preview, file: file)
+                    } else if let page {
+                        if page.files.isEmpty { Text("No files available on this Mac.") }
+                        ForEach(page.files) { item in
+                            Button { choose(item) } label: {
+                                heading(item).padding(8)
+                                    .background(RoundedRectangle(cornerRadius: 8).fill(VaporTheme.fieldBg))
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("vapor.files.item." + item.id)
+                        }
+                        VaporActionRow {
+                            if !cursors.isEmpty {
+                                Button("Previous") { cursors.removeLast(); reload() }
+                            }
+                            if let cursor = page.next_cursor {
+                                Button("Next") { cursors.append(cursor); reload() }
+                            }
+                        }
+                    } else {
+                        Text(current == nil ? "Listing files…" : "Checking file…").foregroundStyle(VaporTheme.inkMuted)
+                    }
+                    if failed && current == nil && !cursors.isEmpty {
+                        Button("First page") { cursors = []; reload() }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+            }
+            .id(attempt)
+        }
+        .font(VaporFont.regular(12))
+        .foregroundStyle(VaporTheme.ink)
+        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+        .privacySensitive()
+        .task(id: attempt) {
+            let request = attempt
+            do {
+                if let current {
+                    let item = try await PanelFile.read(source, subject, id: current)
+                    guard selected == nil || item == selected else { throw CocoaError(.fileReadCorruptFile) }
+                    let result = try await item.preview(source, subject, includeMedia: media)
+                    guard !Task.isCancelled, request == attempt else { return }
+                    selected = item
+                    file = item
+                    preview = result
+                } else {
+                    let result = try await PanelFile.list(source, subject, after: cursors.last)
+                    guard !Task.isCancelled, request == attempt else { return }
+                    page = result
+                }
+            } catch {
+                if !Task.isCancelled, request == attempt { failed = true }
+            }
+        }
+    }
+
+    private func choose(_ value: PanelFile?) {
+        current = value?.id
+        selected = value
+        reload()
+    }
+
+    private func reload(play: Bool = false) {
+        attempt += 1
+        media = play
+        length = 8_192
+        file = nil
+        preview = nil
+        page = nil
+        failed = false
+    }
+
+    private func heading(_ file: PanelFile) -> some View {
+        HStack(alignment: .top, spacing: 7) {
+            VaporGlyphIcon(glyph: .file, size: 14)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(verbatim: file.name).font(VaporFont.bold(13)).lineLimit(2).truncationMode(.middle)
+                Text(verbatim: ByteCountFormatter.string(fromByteCount: Int64(file.bytes), countStyle: .file)
+                    + " · " + file.typeLabel).foregroundStyle(VaporTheme.inkMuted).lineLimit(1)
+                    .help(file.mime)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func display(_ preview: PanelFile.Preview, file: PanelFile) -> some View {
+        switch preview {
+        case .text(let text):
+            Text(verbatim: String(text.prefix(length))).font(VaporFont.code(12)).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Text preview")
+            if text.count > length {
+                Button("Show more") { length += 8_192 }
+            }
+        case .image(let image):
+            if file.mime == "application/pdf" { Text("First page").foregroundStyle(VaporTheme.inkMuted) }
+            Image(decorative: image, scale: 1).resizable().scaledToFit()
+                .accessibilityLabel(Text(verbatim: file.name))
+        case .media(let source):
+            SelectedMediaPlayer(source: source).frame(height: file.mime.hasPrefix("audio/") ? 64 : 246)
+        case .details(let message):
+            Text(verbatim: message).font(VaporFont.reading(12)).foregroundStyle(VaporTheme.inkMuted)
+        }
+    }
+}
+#endif
