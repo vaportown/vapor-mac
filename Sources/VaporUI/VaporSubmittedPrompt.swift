@@ -11,14 +11,14 @@ final class SubmittedPromptReading: ObservableObject {
     @MainActor final class Document {
         let source: MarkdownSource
         let fold: Bool
-        let excerpt: String?
+        let collapsible: Bool
         // spec[ref markdown.text.invisible-shown]
         lazy var original = markdownSource(source: source.text)
 
         init(_ source: MarkdownSource, fold: Bool) {
             self.source = source
             self.fold = fold
-            excerpt = fold && Self.isLong(source.text) ? MarkdownReading.literalPreview(source.text, limit: 2_048) : nil
+            collapsible = fold && Self.isLong(source.text)
         }
 
         private static func isLong(_ text: String) -> Bool {
@@ -124,13 +124,12 @@ private struct PromptBody: View {
     }
 
     @ViewBuilder private var passage: some View {
-        if let excerpt = document.excerpt, !expanded {
-            // An excerpt may end inside a code block. Format only the complete source.
-            Text(verbatim: excerpt).font(isTitle ? VaporFont.bold(15) : VaporFont.reading(size)).lineSpacing(3)
-                .lineLimit(10).textSelection(.enabled)
+        if document.collapsible, !expanded {
+            VaporMarkdownPreview(document.source.text, size: isTitle ? 15 : size, role: isTitle ? .heading : .prose, selectable: true)
+                .lineSpacing(3).lineLimit(10).textSelection(.enabled)
         } else if original {
             Text(verbatim: document.original)
-                .font(VaporFont.code(size, inheriting: VaporFont.hostRegular(size)))
+                .font(VaporFont.code(size))
                 .lineSpacing(3).lineLimit(nil).textSelection(.enabled)
         } else {
             // spec[impl markdown.rich.shared]
@@ -140,7 +139,7 @@ private struct PromptBody: View {
 
     private var actions: some View {
         VaporActionRow {
-            if document.excerpt != nil {
+            if document.collapsible {
                 Button {
                     expanded.toggle()
                     if !expanded { original = false }

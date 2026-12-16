@@ -388,7 +388,7 @@ struct PoolView: View {
                         .foregroundStyle(tint)
                         .padding(.top, 1)
                     Text(text)
-                        .font(VaporFont.regular(11.5))
+                        .font(VaporFont.reading(11.5))
                         .foregroundStyle(VaporTheme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)

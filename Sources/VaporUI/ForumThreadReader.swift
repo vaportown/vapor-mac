@@ -86,11 +86,11 @@ struct ForumThreadReader: View {
                         .accessibilityIdentifier("vapor.forum.nextBelow")
                     } else if previews.count == 1 {
                         Text("The host offered one page. Older hosts may omit replies.")
-                            .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
+                            .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.inkMuted)
                     }
                 } else if failed {
                     Text("This page is unavailable. Try loading it again.")
-                        .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.warn)
+                        .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn)
                     Button("Retry") { failed = false; attempt &+= 1 }
                         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 } else {

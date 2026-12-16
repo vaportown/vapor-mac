@@ -50,7 +50,7 @@ public struct NativeAppsPage: View {
                 VaporHairline(subtle: true)
                 if let problem = model.error {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(verbatim: problem).foregroundStyle(VaporTheme.err)
+                        Text(verbatim: problem).font(VaporFont.reading(13)).foregroundStyle(VaporTheme.err)
                             .accessibilityIdentifier("vapor.apps.error")
                         Button("Reload apps") { Task { await model.reload() } }
                             .buttonStyle(VaporActionButtonStyle(compact: true))
@@ -176,7 +176,7 @@ public struct NativeAppsPage: View {
                 HStack(spacing: 12) {
                     Text("Spaces").font(VaporFont.bold(14))
                     Spacer()
-                    caption("Share items with friends")
+                    explanation("Share items with friends")
                     VaporGlyphIcon(glyph: .chevronRight, size: 12).foregroundStyle(VaporTheme.inkMuted)
                 }
                 .padding(.vertical, 12).contentShape(Rectangle())
@@ -209,7 +209,7 @@ public struct NativeAppsPage: View {
         case .source: sourceEditor
         case .history: history(app)
         case .choices:
-            caption("Choose the changes to send to the publisher. Your items stay here.")
+            explanation("Choose the changes to send to the publisher. Your items stay here.")
             choices(app.edits, design: app.view, conflicts: [])
             Button("Review") { Task { await model.previewShare(suggest: true) } }
                 .buttonStyle(VaporActionButtonStyle(variant: .inverted))
@@ -237,7 +237,7 @@ public struct NativeAppsPage: View {
                 .accessibilityIdentifier("vapor.apps.open")
         }
         if apps.isEmpty {
-            caption("Name an app or open a file from a friend. Your items stay on this device.")
+            explanation("Name an app or open a file from a friend. Your items stay on this device.")
         }
         VStack(spacing: 0) {
             ForEach(apps) { app in
@@ -270,7 +270,7 @@ public struct NativeAppsPage: View {
             Button("Suggest edits", action: model.chooseChanges).buttonStyle(VaporActionButtonStyle())
         }
         if app.items.isEmpty {
-            caption("Add your first item. Only you can see it here.")
+            explanation("Add your first item. Only you can see it here.")
         } else {
             if app.items.count >= 8 || !model.search.isEmpty {
                 TextField("Find an item", text: $model.search).textFieldStyle(.plain)
@@ -278,7 +278,7 @@ public struct NativeAppsPage: View {
             }
             let groups = app.groups(matching: model.search)
             let total = groups.reduce(0) { $0 + $1.items.count }
-            if total == 0 { caption("No matching items.") }
+            if total == 0 { explanation("No matching items.") }
             ForEach(Self.prefix(groups, count: visible)) { group in
                 if !group.title.isEmpty { Text(verbatim: group.title).font(VaporFont.bold(14)) }
                 if app.view.layout == .cards {
@@ -324,11 +324,12 @@ public struct NativeAppsPage: View {
         HStack(alignment: .top, spacing: 10) {
             Button { model.editItem(item) } label: {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(verbatim: item.values.title).font(VaporFont.bold(14))
+                    VaporMarkdownPreview(item.values.title, size: 14, role: .heading)
                     ForEach(app.view.fields, id: \.self) { field in
                         let value = item.values[field]
                         if !value.isEmpty && field != app.view.layout.group {
-                            caption(value).lineLimit(4)
+                            NativeAppFieldText(field: field, value: value, compact: true)
+                                .foregroundStyle(VaporTheme.inkMuted).lineLimit(4)
                         }
                     }
                 }
@@ -336,6 +337,8 @@ public struct NativeAppsPage: View {
                 .multilineTextAlignment(.leading).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .markdownRowActions()
+            .accessibilityIdentifier("vapor.apps.item." + item.id)
             Button {
                 Task { await model.apply(.favorite(app: app.id, id: item.id, favorite: !item.favorite)) }
             } label: {
@@ -346,6 +349,11 @@ public struct NativeAppsPage: View {
             .buttonStyle(.plain)
             .accessibilityLabel(item.favorite ? "Remove favorite" : "Favorite")
         }
+    }
+
+    func explanation(_ text: String) -> some View {
+        Text(verbatim: text).font(VaporFont.reading(13))
+            .foregroundStyle(VaporTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
     }
 
     func caption(_ text: String) -> some View {
@@ -359,6 +367,30 @@ public struct NativeAppsPage: View {
             input().textFieldStyle(.plain).padding(11)
                 .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 8))
                 .accessibilityLabel(Text(verbatim: label))
+        }
+    }
+}
+
+/// A note is authored prose. A Link field stores one exact destination,
+/// including any punctuation. Group names and other metadata stay literal.
+// spec[impl markdown.rich.shared] spec[impl markdown.link.target-shown]
+struct NativeAppFieldText: View {
+    let field: NativeAppDesign.Field
+    let value: String
+    var compact = false
+
+    var body: some View {
+        switch field {
+        case .note:
+            if compact {
+                VaporMarkdownPreview(value, size: 13, ink: VaporTheme.inkMuted)
+            } else {
+                VaporMarkdown(value)
+            }
+        case .url:
+            MarkdownAddress(source: value, compact: compact)
+        case .author, .tag, .date:
+            Text(verbatim: value).font(VaporFont.regular(13))
         }
     }
 }

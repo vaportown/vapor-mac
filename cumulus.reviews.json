@@ -1,9 +1,9 @@
 {
   "apps.exchange": {
     "assessment": "supported",
-    "date": "2026-12-13",
-    "evidence": "On a1a0603 with the v0.7.28 SDK, NativeAppsFlowTests exchanged a signed design between two directories. The file omitted the first book. The recipient proposed only the layout. Opening version 2 kept the local name, book, and favorite. A stale save preserved the draft. The compact window and iPhone showed the design without either book in the sharing review.",
-    "fingerprint": "5e0523964e11e18dc294fce0efd2e83fda03ef5d462f7edefd2b125d101b7051"
+    "date": "2026-12-16",
+    "evidence": "On b036863b with the editor typography changes and the 0.7.35 SDK, NativeAppsFlowTests used two libraries. The signed Books v1 file omitted the publisher item. The recipient returned only the layout. Accepting version 2 kept the local name, item, and favorite after reopening. The native-apps replay and conflict recovery tests passed.",
+    "fingerprint": "90b146d601dd4e112c468b97ac5830d38bc8aa364b9b7ead9e10744061aa8c6d"
   },
   "apps.local": {
     "assessment": "supported",
@@ -13,9 +13,9 @@
   },
   "apps.spaces": {
     "assessment": "supported",
-    "date": "2026-12-15",
-    "evidence": "On 48eeed2 with the design recovery wording, traced Spaces invitations, the reader, review of a copy, and installation of signed designs. The 16 SpacesFlowTests and the service encoding tests passed. The navigation tip returns to Apps. Retry applies to a failed read and pending submissions retain their original receipt.",
-    "fingerprint": "11f31774e6bffdcc7fba90a3f4ff2094f55f8d87ec4f18b3514305398fd4fdfd"
+    "date": "2026-12-16",
+    "evidence": "On the changes over 347ff86b with the 0.7.35 SDK, reviewed SpacesView, SpaceItems, SpaceReview, SpacesModel, and SpaceService. The compact post review showed the destination, audience, and literal Markdown including the link target before any write. SpacesFlowTests and SpaceServiceTests passed for invitation and membership changes, exact request fields, private layout choices, signed design exchange, and sign-out. The custom app and pinned tab showed the same three destinations at widths of 296 and 558 points.",
+    "fingerprint": "cab8d55aa2d34f4f9188073de704ec77bad053016b68369eaeb4005029a15e05"
   },
   "browser.bundle": {
     "assessment": "supported",
@@ -32,8 +32,8 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "Read the two dispatch diagrams, README, and MainWindowModel after f689efb5. Option-Space is optional, Command-O opens the full window, and Command-Return sends. HarnessReplyTests covers choosing a provider without losing the draft. SetupSection and RexInstaller handle the Finder step. In Vapor 0.7.40 at 687bd542, command.rs supports direct clients and state.rs and dispatch.rs choose matching Rex tabs or reuse exited panes with a default limit of four.",
-    "fingerprint": "5cae3de913d1e0a3c6e6d0a394b89461544220bead7beccaa02294475c8a1566"
+    "evidence": "Compared both diagram themes and their README links with AppDelegate, PanelShortcut, DispatchBar, SetupSection, ProviderLoginsSection, and UpdaterDelegate. The welcome and menu captures and RexDistributionTests cover setup, the signed installer, and Finder handoff. The login action chooses a provider and preserves the draft for Command-Return. At Vapor 0.7.35 the dispatch plan uses space in a matching tab before an exited pane, with a four-pane default. Terminal launches do not need Rex.",
+    "fingerprint": "8fbadf9422eb52e26cd9c028f8d3103d1fe5655d65d8a14025926624049b9e82"
   },
   "dispatch.recovery": {
     "assessment": "supported",
@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "At 8a37e9b with the Files reader, vlint 0.9.3 listed 36 journeys. The offscreen read-sketch, panel-library, and panel-files walks verified 14 checkpoints including page-two PDF review, a missing WAV, a disappearing File and recovery. Probing the second Files action reopened only journeys.replay with no broken list.",
-    "fingerprint": "a097867b29e830580434808a5dd7c98d173dd0c08964bac5e5655cd8d3189b5d"
+    "evidence": "With c0923a41 and the shared readers, pinned vlint 0.9.3 map and map --summary reported 37 journeys, 234 steps, and 226 distinct images. Version 2 and a missing action failed on copies. An extra step raised the count to 235. A longer expectation kept it at 234. Compared the documented commands with replay-home.sh and replay-ios-share.py. All 15 selected offscreen journeys passed, including the eight history checkpoints, sessions, prompts, Mission recovery, Links, and Files. The phone access replay also selects Back and swipe from a later session. Phone interactions run on CI.",
+    "fingerprint": "1486e6edca6f0fe377a444affa94bd3869b961049a5c16cb4b4b6069c27fd0e2"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -80,8 +80,8 @@
   "panel.controls": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "At 7b4b05f, 72 app and 46 core tests passed, including archive and dispatch changes, settled aliases, connection changes, menu shortcuts and Browser recovery. The eight offscreen Home journeys passed. Their 57 checkpoints show the prompt, Needs you, Working, Ready and Open App across compact and wide layouts. Offline shows Start Daemon and Retry. DaemonRecoveryView offers Install in Terminal for a missing executable.",
-    "fingerprint": "c64ce4616904026fc9c6fc3fead6e3b93ea869295ec235cbbb30ab9a5977443a"
+    "evidence": "The Home replay on f7872bff with the panel changes kept the prompt controls and Open App visible in the active, waiting, and offline captures. DaemonRecoveryView offered Start Daemon and Retry for an installed local service and separate installation steps for a missing executable. The compact and wide window captures, PanelShortcutTests, and MainWindowKeysTests passed.",
+    "fingerprint": "b3a625b7b8cbaa6473ada829f3670feaba6f49280ffea62be5548ba5fd3ab87a"
   },
   "reset.recovery": {
     "assessment": "supported",
@@ -122,20 +122,20 @@
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "On 0363c41a, traced the archive shortcuts through SessionArchive and PoolStore to Vapor 0.7.40 at 687bd542. Working sessions require Stop. An older host, changed connection, or unconfirmed pane cannot create a mark. Unarchive removes the local mark. The session-grid captures show the newest marks first and only Unarchive in the menu. SessionGridAppTests, MainWindowKeysTests, OlderSessionTests, and ContinuousHistoryTests passed. The grid reveals 24 more rows by scrolling or keyboard. The filtered reader skips tracked sessions, preserves rows on retry, and offers Show older after an empty group.",
-    "fingerprint": "6bd9325c5d0460e5a5ceba0f3021fbfb7b3a763970d93a3558dfb5c8b3d4abdd"
+    "evidence": "On c0923a41 plus the older session reader, reviewed SessionArchive and PoolStore against the selected host checks. SessionGridAppTests, SessionGridTests, MainWindowKeysTests, OlderSessionTests, and SessionGridWheelTests passed. Captures show the archived filter and return to Sessions. Stop is required for working sessions. A missing host capability, changed host, or unconfirmed pane leaves marks alone. Unarchive removes the local mark.",
+    "fingerprint": "d551a34a6b9ebf523ada30007c8131a51bb897fc42af51138f850295bc444827"
   },
   "session.prompts": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "On 0363c41a, followed the keys and filter through MainWindowModel, SessionBrowser, and SessionGrid. The compact composer retains Recent prompts. The history captures show dated project excerpts and search filters. CurrentPromptDraftTests, ComposerHistoryTests, ComposerHistoryLookupTests, and SessionGridTests passed for unfinished text, changed filters, a missing destination, draft previews, and ordering. Use draft and Use a copy edit without sending. ContinuousListTests kept the original rows while retrying a cursor. Recent reveals groups of 24 as the list scrolls.",
-    "fingerprint": "f57d496104dad7d5eb12266fc2f3d2670d35c32e1ab7fefb51c5ff53dbf85230"
+    "evidence": "On c0923a41 with the continuous readers, traced search and project keys from the Mac grid and composer to both history views. Inspected compact and wide captures with the unsent draft, selection, dated project excerpts, and filters. CurrentPromptDraftTests and both ComposerHistory suites passed, including retry, UTF-8 cursor identity, and a change of project. The preview leaves the editor intact until the person chooses a draft.",
+    "fingerprint": "ff67e69e1f0e2a6c4c7daac374526ff985db1f66f07921e90a2580d3e23b57fe"
   },
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "At 0363c41a, the shared text preview opens above the editor. Only Add to draft calls PromptShareTransfer.append. All 35 draft and inbox tests passed, including interruption before and after the write, a failed save, retry, and another pairing. The Debug iPhone build passed. Compared the runner and journey map with all three iOS 26.5 captures from base PR 435, run 49915373616. They show Save to Vapor, review above the original writing, and one link after relaunch. The system share sheet runs on a dedicated simulator.",
-    "fingerprint": "b620a01e1b55cbe8b53f0477d390476b720b76335eb50fae20ed17a2750e9966"
+    "evidence": "With c0923a41 and the expanded inline preview, traced PromptShareTests in the iPhone replay. Save to Vapor precedes the untouched prompt and the restored draft. Only Add to draft calls PromptShareTransfer.append. PromptShareInboxTests and CurrentPromptDraftTests passed on Mac, including interruption before and after the write, a failed save, and scope changes. The Debug iPhone build passed. The phone UI case remains on CI.",
+    "fingerprint": "43591fb0d1d5c39b21bb41c205be1ab62d099b4d014b986bc199b2d16fb5ff48"
   },
   "shortcut.notation": {
     "assessment": "supported",

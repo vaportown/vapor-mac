@@ -5,6 +5,40 @@ import XCTest
 
 @MainActor
 final class SessionRowActionTests: XCTestCase {
+    // spec[verify session.grid.layout]
+    func testReturningFromALaterSessionKeepsTheListPosition() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "session-list"
+        app.launch()
+        let first = app.buttons["vapor.sessions.row.studio:studio-build"]
+        XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        let last = app.buttons["vapor.sessions.row.studio:studio-closed"]
+        XCTAssertFalse(last.exists)
+        for _ in 0..<8 {
+            if last.exists && last.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        let position = last.frame.midY
+        for swipe in [false, true] {
+            last.tap()
+            let back = app.buttons["Back"]
+            XCTAssertTrue(back.waitForExistence(timeout: 5))
+            XCTAssertFalse(last.exists)
+            if swipe {
+                let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.025, dy: 0.45))
+                edge.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)))
+            } else {
+                back.tap()
+            }
+            XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            XCTAssertEqual(last.frame.midY, position, accuracy: 2)
+            XCTAssertFalse(first.isHittable)
+        }
+    }
+
     // spec[verify session.grid.activity] spec[verify approval-request.left-needs-you]
     // spec[verify markdown.rich.shared]
     func testOpenSessionTracksActivityAndRetiresOldRequests() {

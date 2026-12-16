@@ -35,6 +35,7 @@ struct LinkCaptureControls: View {
             }
             if expanded {
                 Text("Save eligible addresses from your sent session replies on this Mac. Drafts and meeting transcripts stay out. Saved addresses remain when you turn this off.")
+                    .font(VaporFont.reading(12))
                     .fixedSize(horizontal: false, vertical: true)
                 if let enabled {
                     Button(enabled ? "Turn off automatic saving" : "Turn on automatic saving") {
@@ -43,10 +44,10 @@ struct LinkCaptureControls: View {
                     .accessibilityIdentifier("vapor.links.automatic")
                 }
                 if !choices.isEmpty {
-                    Text("More than five links in one reply. Pick the ones to keep.").font(VaporFont.bold(12))
+                    Text("More than five links in one reply. Pick the ones to keep.").font(VaporFont.reading(12))
                     ForEach(Array(choices.prefix(limit)), id: \.self) { url in
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(verbatim: url).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                            MarkdownAddress(source: url).fixedSize(horizontal: false, vertical: true)
                             Button("Save address") { operation = .save(url) }
                         }
                         .padding(6).frame(maxWidth: .infinity, alignment: .leading)
@@ -56,7 +57,7 @@ struct LinkCaptureControls: View {
                 }
             }
             if let notice {
-                Text(verbatim: notice).foregroundStyle(VaporTheme.warn)
+                Text(verbatim: notice).font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn)
                 Button("Check settings") { operation = .check }
             }
         }

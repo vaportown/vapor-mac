@@ -118,6 +118,7 @@ private struct FileReader: View {
 
     private var failure: some View {
         Text("Couldn’t verify this file or listing. Refresh or choose another file.")
+            .font(VaporFont.reading(12))
             .foregroundStyle(VaporTheme.warn)
             .accessibilityIdentifier("vapor.files.failed")
     }
@@ -186,7 +187,7 @@ private struct FileReader: View {
     private func display(_ preview: PanelFile.Preview, file: PanelFile) -> some View {
         switch preview {
         case .text(let text):
-            Text(verbatim: String(text.prefix(length))).textSelection(.enabled)
+            Text(verbatim: String(text.prefix(length))).font(VaporFont.code(12)).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Text preview")
@@ -200,7 +201,7 @@ private struct FileReader: View {
         case .media(let source):
             SelectedMediaPlayer(source: source).frame(height: file.mime.hasPrefix("audio/") ? 64 : 246)
         case .details(let message):
-            Text(verbatim: message).foregroundStyle(VaporTheme.inkMuted)
+            Text(verbatim: message).font(VaporFont.reading(12)).foregroundStyle(VaporTheme.inkMuted)
         }
     }
 }

@@ -70,7 +70,7 @@ struct IOSCapture: View {
                 }
                 .disabled(loading)
                 if loading { Text("Preparing copy…").font(IOSType.meta) }
-                if let error { Text(error).font(IOSType.meta).foregroundStyle(VaporTheme.err) }
+                if let error { Text(error).font(IOSType.caption).foregroundStyle(VaporTheme.err) }
             }
         }
         .buttonStyle(.ios(.secondary))
@@ -158,6 +158,7 @@ struct IOSCapture: View {
 struct CapturePreview: View {
     let capture: ReviewedCapture
     @State private var readingPDF = false
+    @State private var pageLimit = 4
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             switch capture.kind {
@@ -166,32 +167,35 @@ struct CapturePreview: View {
                     Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 200)
                         .accessibilityLabel("Photo preview")
                 }
-                Text("Vapor saves a smaller JPEG copy without the original metadata in this draft.")
+                Text("Vapor saves a smaller JPEG copy without the original metadata in this draft.").font(VaporFont.reading(13))
             case .text:
-                IOSPlainTextPreview(text: String(decoding: capture.data, as: UTF8.self), lines: 8)
-                Text("The draft includes the full text file.")
+                IOSPlainTextPreview(text: String(decoding: capture.data, as: UTF8.self), lines: 8, size: 12.5)
+                Text("The draft includes the full text file.").font(IOSType.caption)
             case .pdf:
-                if let pdf = PDFDocument(data: capture.data), let sheet = pdf.page(at: 0) {
-                    Image(uiImage: sheet.thumbnail(of: CGSize(width: 600, height: 600), for: .mediaBox))
-                        .resizable().scaledToFit().frame(maxHeight: 200).accessibilityLabel("PDF preview")
-                    Button(pdf.pageCount == 1 ? "Read PDF" : "Read all \(pdf.pageCount) pages") { readingPDF = true }
-                        .buttonStyle(.ios(.secondary))
-                        .sheet(isPresented: $readingPDF) {
-                            VStack(spacing: 0) {
-                                IOSSheetHeader(title: "PDF preview", cancelTitle: "Done", onCancel: { readingPDF = false }) { EmptyView() }
-                                // Render only the visible thumbnails. Attachments
-                                // stay inert, including form controls and links.
-                                ScrollView {
-                                    LazyVStack(spacing: 12) {
-                                        ForEach(0..<pdf.pageCount, id: \.self) { index in
-                                            PDFPreviewPage(document: pdf, index: index)
-                                        }
-                                    }.padding(IOSMetric.gutter)
-                                }
-                            }.background(VaporTheme.panelBg).privacySensitive()
+                if let count = PDFDocument(data: capture.data)?.pageCount, count > 0 {
+                    Button(readingPDF ? "Close PDF preview" : count == 1 ? "Read PDF" : "Read all \(count) pages") {
+                        pageLimit = 4
+                        readingPDF.toggle()
+                    }
+                    .buttonStyle(.ios(.secondary))
+                    .accessibilityIdentifier("vapor.capture.readPDF")
+                    if readingPDF {
+                        VaporWindowedColumn(count: min(pageLimit, count), height: 416) { index in
+                            PDFPreviewPage(data: capture.data, index: index, count: count)
                         }
+                        if pageLimit < count {
+                            VaporPageFooter("More pages", limit: $pageLimit, step: 4)
+                        } else if count > 1 {
+                            Button("Close PDF preview") { readingPDF = false }.buttonStyle(.ios(.secondary))
+                        }
+                    } else {
+                        PDFPreviewPage(data: capture.data, index: 0, count: count)
+                            .frame(height: 200).accessibilityLabel("PDF preview")
+                    }
+                } else {
+                    Text("PDF preview unavailable").font(IOSType.caption)
                 }
-                Text("The draft includes the full PDF and its metadata.")
+                Text("The draft includes the full PDF and its metadata.").font(IOSType.caption)
             }
             Text(ByteCountFormatter.string(fromByteCount: Int64(capture.data.count), countStyle: .file))
         }
@@ -199,20 +203,39 @@ struct CapturePreview: View {
     }
 }
 
+/// Draw inert thumbnails only. A file cannot open links or activate a form.
+/// Each load uses a private PDFDocument away from the main actor, so pages
+/// can leave the viewport without sharing a live document or retaining images.
 private struct PDFPreviewPage: View {
-    let document: PDFDocument
+    let data: Data
     let index: Int
+    let count: Int
+    @State private var image: UIImage?
+    @State private var unavailable = false
 
     var body: some View {
         VStack(spacing: 6) {
-            if let page = document.page(at: index) {
-                Image(uiImage: page.thumbnail(of: CGSize(width: 1_024, height: 1_024), for: .mediaBox))
-                    .resizable().scaledToFit().accessibilityHidden(true)
+            if let image {
+                Image(uiImage: image).resizable().scaledToFit().accessibilityHidden(true)
             } else {
-                Text("Page unavailable").font(IOSType.meta)
+                Text(unavailable ? "Page unavailable" : "Loading page…")
+                    .font(IOSType.meta).frame(maxHeight: .infinity)
             }
-            Text("Page \(index + 1) of \(document.pageCount)").font(IOSType.meta)
+            Text("Page \(index + 1) of \(count)").font(IOSType.meta).fixedSize()
         }
+        .padding(.vertical, 6)
+        .task(id: index) {
+            guard image == nil else { return }
+            let result = await Self.thumbnail(data: data, index: index)
+            guard !Task.isCancelled else { return }
+            image = result
+            unavailable = result == nil
+        }
+    }
+
+    nonisolated private static func thumbnail(data: Data, index: Int) async -> UIImage? {
+        guard !Task.isCancelled, let page = PDFDocument(data: data)?.page(at: index) else { return nil }
+        return page.thumbnail(of: CGSize(width: 1_024, height: 1_024), for: .mediaBox)
     }
 }
 
@@ -220,29 +243,32 @@ private struct PDFPreviewPage: View {
 struct IOSPlainTextPreview: View {
     let text: String
     let lines: Int
+    var size: CGFloat = 13
     @State private var reading = false
     @State private var limit = 8_192
 
     var body: some View {
         if text.count <= 80 && !text.contains(where: \.isNewline) {
-            Text(verbatim: text)
+            Text(verbatim: text).font(VaporFont.code(size))
         } else {
-            Text(verbatim: String(text.prefix(1_200))).lineLimit(lines)
-            Button("Read full text") { limit = 8_192; reading = true }
-                .buttonStyle(.ios(.secondary))
-                .sheet(isPresented: $reading) {
-                    VStack(spacing: 0) {
-                        IOSSheetHeader(title: "Text preview", cancelTitle: "Done", onCancel: { reading = false }) { EmptyView() }
-                        VaporSmoothScrollView {
-                            VStack(alignment: .leading, spacing: 12) {
-                                Text(verbatim: String(text.prefix(limit))).font(IOSType.body).textSelection(.enabled)
-                                if text.count > limit {
-                                    VaporPageFooter("More text", limit: $limit, step: 8_192)
-                                }
-                            }.frame(maxWidth: .infinity, alignment: .leading).padding(IOSMetric.gutter)
-                        }
-                    }.background(VaporTheme.panelBg).privacySensitive()
+            Button(reading ? "Close text preview" : "Read full text") {
+                limit = 8_192
+                reading.toggle()
+            }
+            .buttonStyle(.ios(.secondary))
+            .accessibilityIdentifier("vapor.capture.readText")
+            if reading {
+                Text(verbatim: String(text.prefix(limit)))
+                    .font(VaporFont.code(14)).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                if text.count > limit {
+                    VaporPageFooter("More text", limit: $limit, step: 8_192)
+                } else {
+                    Button("Close text preview") { reading = false }.buttonStyle(.ios(.secondary))
                 }
+            } else {
+                Text(verbatim: String(text.prefix(1_200))).font(VaporFont.code(size)).lineLimit(lines)
+            }
         }
     }
 }

@@ -136,7 +136,7 @@ struct VaporSessionModelPanel: View {
             Divider()
             if picker.supportsSelection == false {
                 Text("Update Vapor on this host to choose a model or use Ultra.")
-                    .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
+                    .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.inkMuted)
                     .padding(.horizontal, 16).padding(.top, 8)
             }
             Toggle("Ultra", isOn: Binding(get: { picker.preference.wrappedValue.ultra }, set: { value in

@@ -47,6 +47,12 @@ public struct ComposerHistoryFilter: Equatable, Sendable {
 
     public init() {}
 
+    /// The host binds its cursor to the exact query and project bytes.
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.query.utf8.elementsEqual(rhs.query.utf8) && SessionIdentity.same(lhs.project, rhs.project)
+            && lhs.similarMeaning == rhs.similarMeaning && lhs.after == rhs.after && lhs.before == rhs.before
+    }
+
     /// A calendar day can last 23 or 25 hours. The upper bound is the first instant of the next day.
     public mutating func setDays(from first: Date, through last: Date, calendar: Calendar = .current) {
         let lower = calendar.startOfDay(for: min(first, last))

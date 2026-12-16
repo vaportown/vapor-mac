@@ -370,10 +370,15 @@ public struct VaporSlotRenderer<DefaultContent: View>: View {
                                 .font(VaporFont.regular(11))
                                 .foregroundStyle(contrast == .increased ? VaporTheme.ink : VaporTheme.secondaryInk)
                                 .frame(width: 84, alignment: .leading)
-                            Text(row.value)
-                                .font(VaporFont.regular(11.5))
-                                .foregroundStyle(VaporTheme.ink.opacity(0.9))
-                                .fixedSize(horizontal: false, vertical: true)
+                            Group {
+                                if MarkdownWebLink(row.value) != nil {
+                                    VaporMarkdownPreview(row.value, size: 11.5, role: .title)
+                                } else {
+                                    Text(verbatim: row.value).font(VaporFont.regular(11.5))
+                                }
+                            }
+                            .foregroundStyle(VaporTheme.ink.opacity(0.9))
+                            .fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 0)
                         }
                         .padding(.vertical, 5)
@@ -399,18 +404,17 @@ public struct VaporSlotRenderer<DefaultContent: View>: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
                     Circle().fill(tint).frame(width: 6, height: 6)
-                    Group {
-                        if actionId?.hasPrefix("forum.question.") == true { VaporMarkdownPreview(title).lineLimit(3) }
-                        else { Text(verbatim: title) }
-                    }
-                    .font(VaporFont.bold(12))
-                    .foregroundStyle(tone == .neutral ? VaporTheme.ink : tint)
+                    VaporMarkdownPreview(title, size: 12, role: .heading, ink: tone == .neutral ? VaporTheme.ink : tint)
+                        .lineLimit(3)
+                        .foregroundStyle(tone == .neutral ? VaporTheme.ink : tint)
                 }
                 Group {
-                    if actionId?.hasPrefix("forum.question.") == true { VaporMarkdownPreview(message).lineLimit(3) }
-                    else { Text(verbatim: message) }
+                    if actionId?.hasPrefix("forum.question.") == true {
+                        VaporMarkdownPreview(message, size: 11.5, ink: VaporTheme.inkMuted).lineLimit(3)
+                    } else {
+                        VaporMarkdown(message, size: 11.5, ink: VaporTheme.inkMuted)
+                    }
                 }
-                .font(VaporFont.regular(11.5))
                 .foregroundStyle(VaporTheme.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -543,8 +547,7 @@ private struct VaporForumThreadNodeView: View {
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                VaporMarkdownPreview(thread.title)
-                    .font(VaporFont.bold(14))
+                VaporMarkdownPreview(thread.title, size: 14, role: .heading)
                     .foregroundStyle(VaporTheme.ink)
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -577,10 +580,11 @@ private struct VaporForumThreadNodeView: View {
                 ForEach(decisions.prefix(3)) { dec in
                     HStack(spacing: 6) {
                         VaporGlyphIcon(glyph: .check, size: 11).foregroundStyle(VaporTheme.ok)
-                        VaporMarkdownPreview("\(dec.title) · \(dec.rationale)")
-                            .font(VaporFont.regular(11))
-                            .foregroundStyle(VaporTheme.inkMuted)
-                            .lineLimit(2)
+                        VStack(alignment: .leading, spacing: 2) {
+                            VaporMarkdownPreview(dec.title, size: 11, role: .heading).lineLimit(1)
+                            VaporMarkdownPreview(dec.rationale, size: 11, ink: VaporTheme.inkMuted)
+                                .foregroundStyle(VaporTheme.inkMuted).lineLimit(2)
+                        }
                     }
                 }
             }

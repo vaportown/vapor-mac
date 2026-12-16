@@ -69,12 +69,13 @@ struct MissionChatFooter: View {
                 VaporHairline(subtle: true)
                 if let receipt {
                     Button("Continue Mission chat") { waiting = !source.open(receipt) }
-                    if waiting { Text("Waiting for the new session to appear. Try again after the list updates.") }
+                    if waiting { Text("Waiting for the new session to appear. Try again after the list updates.").font(VaporFont.reading(12)) }
                 } else {
                     Text(mission.status == .ended ? "Ask about this ended Mission" : "Ask about or edit this Mission")
                         .font(VaporFont.bold(12))
                     HStack(spacing: 6) {
                         TextField("Ask the agent about this Mission", text: $model.chatDraft, axis: .vertical)
+                            .font(VaporFont.code(12))
                             .lineLimit(1...3).textFieldStyle(.plain)
                             .padding(8).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 6))
                             .accessibilityIdentifier("vapor.mission.chat")
@@ -84,12 +85,12 @@ struct MissionChatFooter: View {
                             .disabled(!canSend)
                     }
                     if model.chatUnconfirmed && !sending {
-                        Text("Couldn’t confirm delivery. Check Sessions before sending again.")
+                        Text("Couldn’t confirm delivery. Check Sessions before sending again.").font(VaporFont.reading(12))
                         Button("I checked Sessions") { model.chatUnconfirmed = false }
                     } else if !model.chatDraft.isEmpty && !MissionConversation.valid(model.chatDraft) {
-                        Text("Enter a message of up to 4,096 bytes without control characters.")
+                        Text("Enter a message of up to 4,096 bytes without control characters.").font(VaporFont.reading(12))
                     } else {
-                        Text("Starts a separate chat without waking the Mission.")
+                        Text("Starts a separate chat without waking the Mission.").font(VaporFont.reading(12))
                     }
                 }
             }

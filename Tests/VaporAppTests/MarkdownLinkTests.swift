@@ -9,6 +9,19 @@ import VaporMacCore
 @testable import VaporUI
 
 final class MarkdownLinkTests: XCTestCase {
+    @MainActor static func registerCaptureFonts() {
+        // XCTest runs outside Vapor.app, with its own main bundle.
+        if ProcessInfo.processInfo.environment["VAPOR_TEST_IMAGES"] != nil {
+            let fonts = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+                .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Sources/VaporApp/Resources/Fonts")
+            for face in [VaporFontRegistry.regularPostScriptName, VaporFontRegistry.boldPostScriptName] {
+                let url = fonts.appendingPathComponent(face + ".ttf")
+                CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+                XCTAssertNotNil(NSFont(name: face, size: 13))
+            }
+        }
+    }
+
     private func links(_ source: String) -> [MarkdownWebLink] {
         MarkdownReading.project(source).flatMap { entry in
             entry.block.runs.flatMap { run in MarkdownWebLink.matches(run).map { $0.1 } }
@@ -91,6 +104,14 @@ final class MarkdownLinkTests: XCTestCase {
                       "    https://example.invalid", "<a href=\"https://example.invalid\">"] {
             XCTAssertTrue(links(input).isEmpty)
         }
+    }
+
+    // spec[verify markdown.rich.shared]
+    func testAllAddressesInAnOrdinaryReleaseListAreInteractive() throws {
+        let urls = (1...25).map { "https://github.com/team/demo/actions/runs/\($0)" }
+        let entry = try XCTUnwrap(MarkdownReading.project(urls.joined(separator: " ")).first)
+        let spans = MarkdownParagraph.project(entry.block.runs, block: entry.block)
+        XCTAssertEqual(spans.compactMap(\.link?.url.absoluteString), urls)
     }
 
     // spec[verify markdown.budget.degrade]
@@ -212,16 +233,7 @@ final class MarkdownLinkTests: XCTestCase {
     // spec[verify markdown.remote.no-fetch] spec[verify ui.design.site-and-app]
     @MainActor func testMissionChipsOpenThePreviewedURLAndKeepSelectionAcrossWrappedLines() throws {
         _ = NSApplication.shared
-        // XCTest runs outside Vapor.app, with its own main bundle.
-        if ProcessInfo.processInfo.environment["VAPOR_TEST_IMAGES"] != nil {
-            let fonts = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-                .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Sources/VaporApp/Resources/Fonts")
-            for face in [VaporFontRegistry.regularPostScriptName, VaporFontRegistry.boldPostScriptName] {
-                let url = fonts.appendingPathComponent(face + ".ttf")
-                CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
-                XCTAssertNotNil(NSFont(name: face, size: 13))
-            }
-        }
+        Self.registerCaptureFonts()
         let pull = "https://github.com/team/demo/pull/453"
         let action = "https://github.com/team/demo/actions/runs/49701884592"
         let news = "https://vapor.town/news/hcp-terraform-auto-apply-after-outage?mode=compact#changes"
@@ -274,7 +286,12 @@ final class MarkdownLinkTests: XCTestCase {
                 try data.write(to: URL(fileURLWithPath: folder).appendingPathComponent("markdown-\(Int(width))-\(name).png"))
             }
             settle()
-            XCTAssertNil(paragraph(host))
+            let preview = try XCTUnwrap(paragraph(host))
+            XCTAssertEqual(preview.chips.map(\.link.url.absoluteString), [pull, action, news])
+            XCTAssertFalse(preview.rects(for: 0).isEmpty)
+            XCTAssertTrue(preview.string.hasPrefix("Excerpt · "))
+            XCTAssertTrue(opened.isEmpty)
+            try capture("folded")
             let excerpt = try SnapshotRenderer.element(in: host, id: "vapor.mission.result", enabled: true)
             XCTAssertEqual(excerpt.accessibilityPerformPress?(), true)
             settle()

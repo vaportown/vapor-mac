@@ -7,7 +7,7 @@ import VaporMacCore
 #if os(iOS)
 /// Bounds in the writing document. A request disappears when its control closes or loses focus.
 public enum VaporHistoryFrame: PreferenceKey {
-    public enum Control: Sendable { case search, draft, submitted }
+    public enum Control: Sendable { case field, search, draft, submitted }
     public static let defaultValue: [Control: CGRect] = [:]
     public static func reduce(value: inout [Control: CGRect], nextValue: () -> [Control: CGRect]) {
         value.merge(nextValue()) { _, next in next }
@@ -154,6 +154,7 @@ public struct VaporComposerHistory: View {
             }
             let searchLabel = local ? "Search prompts" : "Search prompts and summaries"
             TextField(searchLabel, text: $filter.query)
+                .font(VaporFont.regular(controlHeight >= 44 ? 16 : 13))
                 .textFieldStyle(.plain)
                 .padding(8)
                 .frame(minHeight: controlHeight)
@@ -162,6 +163,9 @@ public struct VaporComposerHistory: View {
                 .accessibilityIdentifier("vapor.composer.history.search")
                 #if os(iOS)
                 .focused($searching)
+                // Reveal the whole tap target on open. Once focused, reserve
+                // the first result too, above the software keyboard.
+                .historyFrame(.field)
                 #endif
             HStack(spacing: 12) {
                 VaporMenuTrigger(id: "composer-history-project", coordinator: menus, items: {
@@ -242,17 +246,24 @@ public struct VaporComposerHistory: View {
                                 if row.kind != .prompt { Text(row.kind.label) }
                                 Spacer()
                                 Text(Date(timeIntervalSince1970: Double(row.startedAtSecs)), format: .dateTime.month(.abbreviated).day().year())
+                                VaporGlyphIcon(glyph: expanded == row.id ? .chevronDown : .chevronRight, size: 12)
+                                    .accessibilityHidden(true)
                             }.font(VaporFont.regular(10.5)).foregroundStyle(VaporTheme.inkMuted)
-                            Text(row.excerpt).font(VaporFont.regular(13)).foregroundStyle(VaporTheme.ink)
-                                .multilineTextAlignment(.leading).lineLimit(expanded == row.id ? nil : 4)
+                            if expanded != row.id {
+                                VaporMarkdownPreview(row.excerpt, size: 13)
+                                    .multilineTextAlignment(.leading).lineLimit(4)
+                            }
                         }
                         .frame(maxWidth: .infinity, minHeight: controlHeight, alignment: .leading)
                         .contentShape(Rectangle())
                     }.buttonStyle(.plain)
+                     .markdownRowActions()
                      #if os(iOS)
+                     .accessibilityLabel(historyLabel(row))
                      .accessibilityValue(expanded == row.id ? "Expanded" : "Collapsed")
                      #endif
                      .accessibilityHint(expanded == row.id ? "Collapse excerpt" : "Read the available excerpt")
+                    if expanded == row.id { VaporMarkdown(row.excerpt, size: 13) }
                     VaporHairline(subtle: true)
                 }
             }
@@ -372,6 +383,16 @@ public struct VaporComposerHistory: View {
         }
     }
 
+    #if os(iOS)
+    // Keep the disclosure identifiable when the excerpt moves out of
+    // its button into a selectable document.
+    private func historyLabel(_ row: ComposerHistoryItem) -> Text {
+        let date = Date(timeIntervalSince1970: Double(row.startedAtSecs)).formatted(.dateTime.month(.abbreviated).day().year())
+        let excerpt = MarkdownReading.literalPreview(row.excerpt, limit: 512)
+        return Text(verbatim: [row.project, row.kind.label, date, excerpt].compactMap { $0 }.joined(separator: ", "))
+    }
+    #endif
+
     private func filterLabel(_ text: String) -> some View {
         HStack(spacing: 5) {
             Text(text).lineLimit(1)
@@ -381,7 +402,7 @@ public struct VaporComposerHistory: View {
     }
 
     private func hint(_ text: String) -> some View {
-        Text(text).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
+        Text(text).font(VaporFont.reading(12)).foregroundStyle(VaporTheme.inkMuted)
     }
 
     private func updateRange() {

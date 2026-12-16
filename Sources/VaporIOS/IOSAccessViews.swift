@@ -101,7 +101,7 @@ struct IOSAccessBanner: View {
             VaporGlyphIcon(glyph: .info, size: 13)
                 .foregroundStyle(VaporTheme.inkMuted)
             Text(CompanionStorePolicy.noAccessMessage)
-                .font(IOSType.meta)
+                .font(IOSType.caption)
                 .foregroundStyle(VaporTheme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -147,7 +147,7 @@ struct IOSAccessRecovery: View {
                 IOSAccessRefresh(store: store)
                 if offersSettings {
                     Text("To switch logins, sign out in Settings.")
-                        .font(IOSType.meta)
+                        .font(IOSType.caption)
                         .foregroundStyle(VaporTheme.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
                     VaporActionLabel(.openSettings, hint: "Open Vapor settings to sign out.")
@@ -175,7 +175,7 @@ struct IOSUpdateRequiredView: View {
                     .font(IOSType.title)
                     .foregroundStyle(VaporTheme.ink)
                 Text("This version of Vapor for iOS is too old to connect. Install the latest version from the App Store to continue.")
-                    .font(IOSType.body)
+                    .font(IOSType.reading)
                     .foregroundStyle(VaporTheme.inkMuted)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
@@ -204,11 +204,11 @@ struct IOSDeleteAccountView: View {
             }
             VStack(alignment: .leading, spacing: 14) {
                 Text("This permanently deletes your vapor.town account and its synced data, ends any subscription on it, and signs out all of your devices. Sessions on your Macs stay on your Macs.")
-                    .font(IOSType.body)
+                    .font(IOSType.reading)
                     .foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(flow.accountEmail.map { "Type \($0) to confirm." } ?? "Type the email of your vapor.town account to confirm.")
-                    .font(IOSType.body)
+                    .font(IOSType.reading)
                     .foregroundStyle(VaporTheme.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 TextField("Email", text: $store.accountDeletion.typedEmail)
@@ -226,7 +226,7 @@ struct IOSDeleteAccountView: View {
                     .accessibilityIdentifier("ios.deleteAccount.email")
                 if case .failed(let message) = flow.phase {
                     Text(message)
-                        .font(IOSType.meta)
+                        .font(IOSType.caption)
                         .foregroundStyle(VaporTheme.err)
                         .fixedSize(horizontal: false, vertical: true)
                 }

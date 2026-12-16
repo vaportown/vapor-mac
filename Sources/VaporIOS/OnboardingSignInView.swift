@@ -36,7 +36,7 @@ struct OnboardingSignInView: View {
                         .foregroundStyle(VaporTheme.ink)
 
                     Text("Sign in to follow sessions and get quota alerts.")
-                        .font(IOSType.body)
+                        .font(IOSType.reading)
                         .foregroundStyle(VaporTheme.inkMuted)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 24)
@@ -44,7 +44,7 @@ struct OnboardingSignInView: View {
 
                 if !store.isSigningIn {
                     Text("For sessions, install Vapor on your Mac or Linux computer first.")
-                        .font(IOSType.body)
+                        .font(IOSType.reading)
                         .foregroundStyle(VaporTheme.ink)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 24)
@@ -54,7 +54,7 @@ struct OnboardingSignInView: View {
                 if store.isSigningIn, let auth = store.deviceAuth {
                     VStack(spacing: 14) {
                         Text("Confirm this code in Safari:")
-                            .font(VaporFont.regular(13))
+                            .font(VaporFont.reading(13))
                             .foregroundStyle(VaporTheme.inkMuted)
 
                         Text(auth.userCode)
@@ -115,7 +115,7 @@ struct OnboardingSignInView: View {
                         .disabled(store.isSigningIn)
                         .padding(.horizontal, 24)
                         Text(CompanionStorePolicy.signInFooter)
-                            .font(IOSType.meta)
+                            .font(IOSType.caption)
                             .foregroundStyle(VaporTheme.inkMuted)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 24)
@@ -131,7 +131,7 @@ struct OnboardingSignInView: View {
 
                 if let error = store.errorMessage {
                     Text(error)
-                        .font(VaporFont.regular(12.5))
+                        .font(VaporFont.reading(12.5))
                         .foregroundStyle(VaporTheme.err)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 24)

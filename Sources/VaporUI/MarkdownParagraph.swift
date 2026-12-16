@@ -6,60 +6,81 @@ import VaporCoreBindings
 
 // spec[impl markdown.core.one] spec[impl markdown.source.utf8]
 struct MarkdownParagraph: View {
-    struct Span: Equatable {
-        let run: MarkdownRun
+    struct Span: Equatable, Sendable {
+        var run: MarkdownRun
         let link: MarkdownWebLink?
+        var label = false
+
+        // spec[impl ui.design.site-and-app]
+        // Resolve the face once for both AppKit paragraphs and SwiftUI text.
+        // Bold and italic change weight and shape without changing the role.
+        func role(title: Bool) -> VaporTextRole {
+            if run.code { return .code }
+            if link != nil || title || label { return .ui }
+            return .reading
+        }
+
+        /// An address field is one destination, including punctuation at its
+        /// end. Prose tokenization would turn a final period into a full stop.
+        static func address(_ source: String) -> Self? {
+            guard let link = MarkdownWebLink(source) else { return nil }
+            return Span(run: text(link.label).run, link: link)
+        }
+
+        static func text(_ text: String, label: Bool = false) -> Self {
+            Span(run: MarkdownRun(text: text, strong: false, emphasis: false, strike: false,
+                                  code: false, destination: false), link: nil, label: label)
+        }
     }
 
     let spans: [Span]
     let size: CGFloat
     let title: Bool
     let open: OpenURLAction
+    var compact = false
+    var selectable = false
+    var ink: Color?
 
-    init(_ runs: [MarkdownRun], entry: MarkdownReading.Entry, size: CGFloat, title: Bool, open: OpenURLAction) {
-        self.size = size
-        self.title = title
-        self.open = open
+    /// Both a document and a line-limited row use this projection. The SDK
+    /// owns Markdown syntax. Only eligible runs can become web destinations.
+    nonisolated static func project(_ runs: [MarkdownRun], block: MarkdownBlock,
+                                    captions: [Int: MarkdownWebLink.Caption] = [:], heading: Bool = false) -> [Span] {
         var spans = [Span]()
-        // A single SDK run can contain hundreds of short web addresses.
-        // Leave the rest visible as text within the page budget.
-        var remaining = MarkdownWebLink.limit - entry.captions.count
+        var remaining = MarkdownWebLink.limit - captions.count
         for (index, original) in runs.enumerated() {
-            if entry.captions[index - 1] != nil { continue }
-            let caption = entry.captions[index]
+            if captions[index - 1] != nil { continue }
+            let caption = captions[index]
             var part = original
             if let caption { part.text.removeLast(caption.name.count) }
+            if block.kind == .code { part.code = true }
+            if heading { part.strong = true }
             func append(_ text: String, link: MarkdownWebLink? = nil) {
                 guard !text.isEmpty else { return }
                 var run = part
                 run.text = text
-                spans.append(Span(run: run, link: link))
+                spans.append(Span(run: run, link: link, label: heading))
             }
-            let links = entry.block.kind == .literal ? [] : MarkdownWebLink.matches(part, limit: remaining)
+            let links = block.kind == .literal ? [] : MarkdownWebLink.matches(part, limit: remaining)
             defer { if let caption { append(caption.name, link: caption.link) } }
             guard !links.isEmpty else { append(part.text); continue }
             remaining -= links.count
             var start = part.text.startIndex
             for (range, link) in links {
                 append(String(part.text[start..<range.lowerBound]))
-                #if os(macOS)
                 append(link.label, link: link)
-                #else
-                append(link.reference?.label ?? link.url.absoluteString, link: link)
-                #endif
                 start = range.upperBound
             }
             append(String(part.text[start...]))
         }
-        self.spans = spans
+        return spans
     }
 
     // Keep the inexpensive SwiftUI path for ordinary paragraphs. A linked
-    // paragraph has one selectable view, including the text between chips.
+    // paragraph has one text view, including the text between chips.
     var body: some View {
         #if os(macOS)
         if spans.contains(where: { $0.link != nil }) {
-            MarkdownLinkText(spans: spans, size: size, title: title, open: open)
+            MarkdownLinkText(spans: spans, size: size, title: title, open: open, compact: compact, selectable: !compact || selectable, ink: ink)
                 .padding(.horizontal, -MarkdownLinkText.gutter)
                 .accessibilityRepresentation { accessibleLinks }
         } else {
@@ -89,11 +110,16 @@ struct MarkdownParagraph: View {
 
     private var formatted: AttributedString {
         var value = AttributedString()
-        let prose = title ? VaporFont.bold(size) : VaporFont.prose(size)
-        let code = VaporFont.code(size - 1, inheriting: VaporFont.hostRegular(size - 1))
+        let prose = VaporFont.reading(size)
+        let interface = title ? VaporFont.bold(size) : VaporFont.regular(size)
+        let code = VaporFont.code(max(10, size - 1))
         for span in spans {
             let part = span.run
-            var face = part.code ? code : prose
+            var face: Font = switch span.role(title: title) {
+            case .reading: prose
+            case .ui: interface
+            case .code: code
+            }
             if part.strong { face = face.bold() }
             if part.emphasis { face = face.italic() }
             var run = AttributedString(part.text)
@@ -102,18 +128,14 @@ struct MarkdownParagraph: View {
             if part.code { run.foregroundColor = VaporTheme.codeInk }
             #if os(iOS)
             if let link = span.link {
-                if let forge = link.reference?.forge {
-                    let icon = VaporFontRegistry.isRegularAvailable
-                    var badge = AttributedString(icon ? "\u{202F}\(forge.glyph)\u{00A0}" : "\(forge.name)\u{00A0}")
-                    badge.font = icon ? VaporFont.hostRegular(size - 1) : code
-                    run.font = code
-                    run = badge + run + AttributedString("\u{202F}")
-                    run.backgroundColor = VaporTheme.accent.opacity(0.16)
-                    run.foregroundColor = VaporTheme.ink
-                } else {
-                    run.underlineStyle = .single
-                    run.foregroundColor = VaporTheme.accent
-                }
+                let glyph = link.forge?.glyph ?? VaporGlyph.globe.rawValue
+                let icon = VaporFontRegistry.isRegularAvailable ? glyph : "↗"
+                var badge = AttributedString("\u{202F}\(icon)\u{00A0}")
+                badge.font = VaporFont.hostRegular(size)
+                run.font = VaporFont.regular(size - 1)
+                run = badge + run + AttributedString("\u{202F}")
+                run.backgroundColor = VaporTheme.accent.opacity(0.16)
+                run.foregroundColor = VaporTheme.ink
                 run.link = link.url
             }
             #endif

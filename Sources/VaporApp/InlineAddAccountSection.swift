@@ -149,7 +149,7 @@ struct InlineAddAccountSection: View {
                     configureStepView
                     if case .failed(let failedProvider, let message) = store.harnessLogin, failedProvider == provider {
                         Text(message)
-                            .font(VaporFont.regular(11))
+                            .font(VaporFont.reading(11))
                             .foregroundStyle(VaporTheme.err)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("vapor.inlineAdd.error")
@@ -209,7 +209,7 @@ struct InlineAddAccountSection: View {
                 RemoteAccountImportView()
             } else if provider == .antigravity {
                 Text("One Antigravity harness per Mac: agy keeps a single login, so signing in to another replaces this one.")
-                    .font(VaporFont.regular(11))
+                    .font(VaporFont.reading(11))
                     .foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
@@ -299,7 +299,7 @@ struct InlineAddAccountSection: View {
             }
 
             Text(detail)
-                .font(VaporFont.regular(11))
+                .font(VaporFont.reading(11))
                 .foregroundStyle(VaporTheme.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -349,7 +349,7 @@ private struct RemoteAccountImportView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Sign in to your provider on the Mac that runs your sessions, then run this command there.")
-                .font(VaporFont.regular(12))
+                .font(VaporFont.reading(12))
                 .foregroundStyle(VaporTheme.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
             ViewThatFits(in: .horizontal) {

@@ -111,7 +111,7 @@ struct IOSTasksView: View {
         return VStack(spacing: 0) {
             IOSSheetHeader(title: "Archived sessions", cancelTitle: "Back", onCancel: { store.sessionSelection.reader = nil }) { EmptyView() }
             if entries.isEmpty {
-                Text("No archived sessions.").font(IOSType.body).padding()
+                Text("No archived sessions.").font(IOSType.reading).padding()
             } else {
                 VaporSmoothScrollView {
                     VStack(alignment: .leading, spacing: 8) {
@@ -125,11 +125,12 @@ struct IOSTasksView: View {
                                                             showProject: true, projectSlot: projectSlot(row.project))
                                     } else {
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text(entry.title.isEmpty ? entry.taskId : entry.title).font(IOSType.bodyBold)
+                                            VaporMarkdownPreview(entry.title.isEmpty ? entry.taskId : entry.title, size: 14, role: .heading)
                                             Text(store.state.hostName(for: entry.host) ?? entry.host).font(IOSType.meta)
                                         }
                                     }
                                 }.buttonStyle(.plain).frame(minHeight: IOSMetric.touch)
+                                .markdownRowActions()
                                 .vaporContextMenu(id: "archived." + entry.id, coordinator: menus, touchActions: { restoreMenu = entry }) {
                                     [VaporMenuItem(id: "session.unarchive", title: "Unarchive") { Task { await archive.restore(entry, in: store) } }]
                                 }
@@ -163,15 +164,25 @@ struct IOSTasksView: View {
                     regularLayout(width: width)
                 } else if showNewTaskSheet {
                     newSessionSheet
-                } else if let task = inspectedTask {
-                    detailPane(task, closeTitle: "Back")
-                        .vaporBackSwipe(width: width) {
-                            if store.sessionSelection.detail?.matches(task) == true {
-                                store.inspectedTaskIdentity = nil
-                            }
-                        }
                 } else {
-                    sessionList(width: width)
+                    let detail = inspectedTask
+                    ZStack(alignment: .topLeading) {
+                        // Keep the native viewport at the same row through both
+                        // Back and the edge swipe. Suspend paging while covered.
+                        sessionList(width: width, covered: detail != nil)
+                            .opacity(detail == nil ? 1 : 0)
+                            .disabled(detail != nil)
+                            .allowsHitTesting(detail == nil)
+                            .accessibilityHidden(detail != nil)
+                        if let task = detail {
+                            detailPane(task, closeTitle: "Back")
+                                .vaporBackSwipe(width: width) {
+                                    if store.sessionSelection.detail?.matches(task) == true {
+                                        store.inspectedTaskIdentity = nil
+                                    }
+                                }
+                        }
+                    }
                 }
             }
             .frame(width: width, height: geometry.size.height, alignment: .topLeading)
@@ -238,7 +249,7 @@ struct IOSTasksView: View {
         .sheet(item: Binding(get: { archive.stopOffer(in: store) }, set: { archive.stop = $0 })) { offer in
             VStack(spacing: 16) {
                 IOSSheetHeader(title: "Stop before archiving", cancelTitle: "Cancel", onCancel: { archive.stop = nil }) { EmptyView() }
-                Text("Stop this session, then archive it after it stops.").font(IOSType.body)
+                Text("Stop this session, then archive it after it stops.").font(IOSType.reading)
                 VaporActionLabel(.stop, target: "session").button {
                     archive.stop = nil
                     Task { await archive.perform(offer.task, action: .stop, in: store, mode: offer.mode) }
@@ -566,7 +577,7 @@ struct IOSTasksView: View {
         }
     }
 
-    private func sessionList(width: CGFloat) -> some View {
+    private func sessionList(width: CGFloat, covered: Bool = false) -> some View {
         let tasks = visibleTasks
         let hasArchive = !filteredArchive.isEmpty
         let placeholder = tasks.isEmpty ? CompanionListPlaceholder(state: store.state, list: .sessions, hasArchive: hasArchive) : nil
@@ -627,7 +638,7 @@ struct IOSTasksView: View {
                             sessionSections(sections, columns: columns)
                             if sections.isEmpty {
                                 Text("No matching sessions. Try a project name or a few words from a prompt.")
-                                    .font(IOSType.meta).foregroundStyle(VaporTheme.inkMuted)
+                                    .font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
                             }
                         }.padding(.horizontal, IOSMetric.gutter).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
                             .environment(\.vaporProjectLabels, groups.projectLabels)
@@ -642,10 +653,13 @@ struct IOSTasksView: View {
             }
             }
             .background(VaporTheme.panelBg)
-            .focusable()
+            .focusable(!covered)
             .focused($listFocused)
-            .onAppear { if !searching { listFocused = true } }
-            .onKeyPress { key in handleListKey(key, width: width) }
+            .onChange(of: covered, initial: true) {
+                if covered { searching = false }
+                listFocused = !covered && !searching
+            }
+            .onKeyPress { key in covered ? .ignored : handleListKey(key, width: width) }
     }
 
     /// Cards across the width once the list is wider than a phone, sized like the Mac grid's.
@@ -806,6 +820,7 @@ struct IOSTasksView: View {
         .vaporContextMenu(id: task.hostIdentity, coordinator: menus, touchActions: { showRowMenu(target) }) {
             menuItems(task, target: target)
         }
+        .markdownRowActions()
         .accessibilityIdentifier("vapor.sessions.row." + task.hostIdentity)
         .accessibilityAction(named: "Session actions") { showRowMenu(target) }
     }
@@ -1058,17 +1073,17 @@ private struct IOSNewTaskSheet: View {
     private func documentContent(height: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if let message = sendFailure {
-                Text(verbatim: message).font(IOSType.body).foregroundStyle(VaporTheme.err)
+                Text(verbatim: message).font(IOSType.reading).foregroundStyle(VaporTheme.err)
                     .fixedSize(horizontal: false, vertical: true)
             }
             sharedContent
             editor(height: height)
-            if store.currentDraft.storageUnavailable { Text("Draft recovery is unavailable on this device. Copy your prompt before leaving.").font(IOSType.meta) }
+            if store.currentDraft.storageUnavailable { Text("Draft recovery is unavailable on this device. Copy your prompt before leaving.").font(IOSType.caption) }
             if store.state.subscriptionRequired {
                 IOSAccessRecovery(store: store, offersSettings: false)
             } else if !hasOnlineDestination {
                 Text(verbatim: destinationHelp)
-                    .font(IOSType.meta)
+                    .font(IOSType.caption)
                     .foregroundStyle(VaporTheme.inkMuted)
             }
             if !expanded {
@@ -1082,7 +1097,7 @@ private struct IOSNewTaskSheet: View {
     @ViewBuilder private var sharedContent: some View {
         #if DEBUG && targetEnvironment(simulator)
         if store.isPreview, !store.currentDraft.hadSavedState, let id = IOSPreviewScenario.shareTestID {
-            ShareLink("Share sample link", item: URL(string: "https://example.test/" + id.uuidString)!)
+            ShareLink("Share sample link", item: URL(string: "https://example.test/" + id.uuidString + ".")!)
                 .accessibilityIdentifier("vapor.fixture.share-link")
             ShareLink("Share sample text", item: "A note from the share sheet.")
                 .accessibilityIdentifier("vapor.fixture.share-text")
@@ -1115,7 +1130,7 @@ private struct IOSNewTaskSheet: View {
                 .overlay(alignment: .topLeading) {
                     if prompt.isEmpty, !voiceBusy {
                         Text(TranscriptActions.recordingHint)
-                            .font(IOSType.body)
+                            .font(IOSType.reading)
                             .lineSpacing(3)
                             .foregroundStyle(VaporTheme.inkMuted)
                             .padding(.horizontal, 6).padding(.top, 8)
@@ -1323,7 +1338,7 @@ private struct IOSNewTaskSheet: View {
             .disabled(sending || attachmentLoading)
         }
         if needsReview && destination == nil {
-            Text("Choose a Mac to send this session.").font(IOSType.meta)
+            Text("Choose a Mac to send this session.").font(IOSType.caption)
         }
     }
 
@@ -1366,9 +1381,9 @@ private struct IOSNewTaskSheet: View {
                 VaporComposerHistory(records: records, menus: menus, slot: projectSlot, showsHeading: false)
                     .id(SessionHistoryScope(client: store.client, hostID: origin, hosts: store.state.hosts))
             } else if canBrowse, !store.macChoices.hosts.isEmpty {
-                Text("Choose a Mac to see its past prompts.").font(IOSType.meta)
+                Text("Choose a Mac to see its past prompts.").font(IOSType.caption)
             } else if !owner.hasClearedDraft && !owner.canRestoreSubmitted {
-                Text("No saved drafts on this device.").font(IOSType.meta)
+                Text("No saved drafts on this device.").font(IOSType.caption)
             }
         }
     }
@@ -1588,12 +1603,12 @@ private struct IOSNewTaskSheet: View {
             }
             if dictation.isRecording && dictation.lowInputLevel {
                 Text(TranscriptActions.lowInputHint)
-                    .font(IOSType.micro).foregroundStyle(VaporTheme.ink)
+                    .font(VaporFont.reading(11.5)).foregroundStyle(VaporTheme.ink)
             } else if recording.mode != .hold && finishingTake == nil {
                 Text(recording.mode == .handsFree
                      ? (recording.startedAt == nil ? "Waiting for microphone access…" : "Recording continues in other apps until you tap Stop.")
                      : "Record keeps the mic on when you switch apps or lock the screen.")
-                    .font(IOSType.micro).foregroundStyle(VaporTheme.inkMuted)
+                    .font(VaporFont.reading(11.5)).foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         } else {
@@ -1601,7 +1616,7 @@ private struct IOSNewTaskSheet: View {
                 .buttonStyle(.ios(.secondary, fill: true))
                 .disabled(installingSpeech)
         }
-        if !speechStatus.isEmpty { Text(speechStatus).font(IOSType.meta).foregroundStyle(VaporTheme.ink) }
+        if !speechStatus.isEmpty { Text(speechStatus).font(IOSType.caption).foregroundStyle(VaporTheme.ink) }
         if store.currentDraft.hasFailedSpeechSave {
             Button("Retry saving draft") {
                 if store.currentDraft.flush() { VaporHaptics.completed() }
@@ -1802,7 +1817,7 @@ private struct IOSSessionDetail: View {
                     }
                     VStack(alignment: .leading, spacing: 6) {
                         if !promptIsTitle {
-                            Text(verbatim: display.title)
+                            VaporMarkdownPreview(display.titleSource, size: 15, role: .heading)
                                 .lineLimit(activity.needsYou ? 2 : nil)
                                 .textSelection(.enabled)
                                 .accessibilityAddTraits(.isHeader)
@@ -1916,7 +1931,7 @@ private struct IOSSessionActivityCard: View {
                 }
                 if let guidance = activity.guidance {
                     Text(verbatim: guidance)
-                        .font(IOSType.meta)
+                        .font(IOSType.caption)
                         .foregroundStyle(VaporTheme.inkMuted)
                         .accessibilityIdentifier("ios.activity.guidance")
                 }

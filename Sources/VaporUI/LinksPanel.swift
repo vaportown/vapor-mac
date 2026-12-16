@@ -61,6 +61,7 @@ private struct LinkReader: View {
         let key: Load
         let results: PanelLibrary.Result
         let nextOffset: Int?
+        var madeProgress = true
     }
 
     init(source: PanelLibrary, subject: FieldSubject, target: String?, query: Binding<String>,
@@ -107,7 +108,7 @@ private struct LinkReader: View {
                         if let results {
                             list(results)
                         } else if let warning {
-                            Text(verbatim: warning).foregroundStyle(VaporTheme.warn)
+                            Text(verbatim: warning).font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn)
                         } else {
                             Text("Finding saved links…")
                         }
@@ -119,7 +120,7 @@ private struct LinkReader: View {
             } detail: {
                 VaporSmoothScrollView {
                     VStack(alignment: .leading, spacing: 8) {
-                        if let warning { Text(verbatim: warning).foregroundStyle(VaporTheme.warn) }
+                        if let warning { Text(verbatim: warning).font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn) }
                         if let entry {
                             if let confirm { confirmation(entry, change: confirm) }
                             reader(entry)
@@ -152,7 +153,7 @@ private struct LinkReader: View {
                 reload += 1
                 open(id)
             }
-            if !validQuery { Text("Use up to 16 words and 512 bytes.").foregroundStyle(VaporTheme.warn) }
+            if !validQuery { Text("Use up to 16 words and 512 bytes.").font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn) }
             VaporActionRow {
                 VaporMiniSegmented(selection: $filter.format, options: [
                     .init(id: nil, label: "All"), .init(id: "article", label: "Articles"), .init(id: "pdf", label: "PDFs")
@@ -180,51 +181,64 @@ private struct LinkReader: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 5) {
                         VaporGlyphIcon(glyph: hit.item.format == "pdf" ? .file : .external, size: 12)
-                        Text(verbatim: hit.item.title).font(VaporFont.bold(13)).lineLimit(2)
+                        VaporMarkdownPreview(hit.item.title, size: 13, role: .heading).lineLimit(2)
                     }
                     Text(verbatim: [hit.item.source, hit.item.label, hit.page.map { "Page \($0)" }]
                         .compactMap { $0 }.joined(separator: " · ")).lineLimit(1).foregroundStyle(VaporTheme.inkMuted)
                     if !hit.headings.isEmpty {
-                        Text(verbatim: hit.headings.joined(separator: " › ")).lineLimit(1).foregroundStyle(VaporTheme.secondaryInk)
+                        // The index keeps only visible heading text. It omits link targets and code delimiters.
+                        Text(verbatim: hit.headings.joined(separator: " › "))
+                            .lineLimit(1).foregroundStyle(VaporTheme.secondaryInk)
                     }
-                    if !hit.excerpt.isEmpty { Text(verbatim: hit.excerpt).lineLimit(2) }
+                    if !hit.excerpt.isEmpty {
+                        VaporMarkdownPreview(hit.excerpt, end: hit.excerptEnd(mode: results.mode)).lineLimit(2)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).padding(8)
                 .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 7))
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).markdownRowActions()
             .accessibilityIdentifier("vapor.links.item." + hit.item.id)
         }
         if let nextOffset = loaded?.nextOffset {
             let key = listing
-            VaporNextPage("More links", id: nextOffset, failure: "Couldn’t load more links.") {
+            VaporNextPage("More links", id: nextOffset, failure: "Couldn’t load more links.",
+                          automatic: loaded?.madeProgress == true) {
+                var next = key.filter
+                next.offset = nextOffset
+                let page: PanelLibrary.Result
                 do {
-                    var next = key.filter
-                    next.offset = nextOffset
-                    let page = try await source.find(subject, filter: next, semantic: key.meaning)
-                    guard !Task.isCancelled, listing == key, loaded?.nextOffset == nextOffset else { return }
-                    guard page.mode == results.mode else { throw VaporClientError.invalidResponse }
-                    let combined = results.appending(page)
-                    let more = page.hits.count == next.limit && combined.hits.count > results.hits.count
-                    loaded = Listing(key: key, results: combined, nextOffset: more ? nextOffset + next.limit : nil)
+                    // Keep the order of the first page, including a text fallback.
+                    page = try await source.find(subject, filter: next, semantic: results.mode == "semantic")
                 } catch {
-                    guard !Task.isCancelled, listing == key else { return }
+                    guard !Task.isCancelled, listing == key, loaded?.nextOffset == nextOffset else { return }
                     if VaporClientError.canRetryRead(error) { throw error }
                     loaded = nil
                     if current == nil { warning = "Couldn’t verify the saved links. Refresh to check this host." }
+                    return
                 }
+                guard !Task.isCancelled, listing == key, loaded?.nextOffset == nextOffset else { return }
+                // A busy local model can return text matches for a semantic
+                // search. Retry the same offset without mixing two rankings.
+                guard page.mode == results.mode else { throw VaporClientError.invalidResponse }
+                let combined = results.appending(page)
+                // A full page may overlap entirely after recent inserts. Keep
+                // the next offset available, but require a gesture to advance.
+                let more = page.hits.count == next.limit
+                loaded = Listing(key: key, results: combined, nextOffset: more ? nextOffset + next.limit : nil,
+                                 madeProgress: combined.hits.count > results.hits.count)
             }
         }
     }
 
     @ViewBuilder private func confirmation(_ entry: PanelLibrary.Item, change: Change) -> some View {
         if change == .forget {
-            Text(entry.kept ? "Remove this link and its pending edits from this conversation?" : "Discard this suggestion?")
+            Text(entry.kept ? "Remove this link and its pending edits from this conversation?" : "Discard this suggestion?").font(VaporFont.reading(12))
         } else if entry.proposal_for != nil {
-            Text("Compare both versions below. Applying replaces the saved title, summary, and Markdown.")
+            Text("Compare both versions below. Applying replaces the saved title, summary, and Markdown.").font(VaporFont.reading(12))
         } else {
-            Text("Review the source and Markdown below before saving this suggestion.")
+            Text("Review the source and Markdown below before saving this suggestion.").font(VaporFont.reading(12))
         }
         HStack {
             Button("Cancel") { confirm = nil; showingOriginal = false }
@@ -246,17 +260,39 @@ private struct LinkReader: View {
                 VaporMiniSegmented(selection: $showingOriginal, options: [
                     .init(id: false, label: "Proposed edit"), .init(id: true, label: "Saved version")
                 ]).onChange(of: showingOriginal) { _, _ in fullSummary = false }
-                if !proposal.replaces(original) { Text("The saved version changed. Ask for a new edit.").foregroundStyle(VaporTheme.warn) }
+                if !proposal.replaces(original) { Text("The saved version changed. Ask for a new edit.").font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn) }
             } else {
-                Text("The saved version isn’t available to compare.").foregroundStyle(VaporTheme.warn)
+                Text("The saved version isn’t available to compare.").font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn)
             }
         }
-        Text(verbatim: item.title).font(VaporFont.bold(15))
-        Text(verbatim: item.url).foregroundStyle(VaporTheme.inkMuted).textSelection(.enabled)
-        if !item.summary.isEmpty {
-            let summary = LinksPanel.summary(item.summary, expanded: fullSummary)
-            Text(verbatim: summary.display).textSelection(.enabled)
-            if let label = summary.toggle { Button(label) { fullSummary.toggle() } }
+        if raw {
+            // Review the exact proposal before accepting it. A caption can conceal a different URL.
+            Text(verbatim: item.title).font(VaporFont.code(14)).textSelection(.enabled)
+            Text(verbatim: item.url).font(VaporFont.code(12)).textSelection(.enabled)
+            if !item.summary.isEmpty {
+                Text(verbatim: item.summary).font(VaporFont.code(12)).textSelection(.enabled)
+            }
+        } else {
+            VaporMarkdownPreview(item.title, size: 15, role: .heading, selectable: true).textSelection(.enabled)
+            MarkdownAddress(source: item.url)
+            if !item.summary.isEmpty {
+                // spec[impl library.reader.summary]
+                let (prose, toggle) = LinksPanel.summary(item.summary, expanded: fullSummary)
+                if fullSummary {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(SessionChapters.isExcerpt(item.summary) ? "Excerpt" : "✦ Summary")
+                            .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
+                        VaporMarkdown(prose.source, size: 13)
+                    }
+                } else {
+                    VaporMarkdownPreview(prose.source, size: 13, prefix: prose.prefix, selectable: true)
+                        .lineLimit(toggle == nil ? nil : 4).textSelection(.enabled)
+                }
+                if let label = toggle {
+                    Button(label) { fullSummary.toggle() }
+                        .accessibilityIdentifier("vapor.links.expand")
+                }
+            }
         }
         VaporActionRow {
             if item.format == "pdf" {
@@ -266,6 +302,7 @@ private struct LinkReader: View {
             }
             if confirm != .keep {
                 Button(raw ? "Read" : "Markdown") { raw.toggle() }
+                    .accessibilityIdentifier("vapor.links.source")
             }
         }
         ForEach(index..<min(pages.count, index + visiblePages), id: \.self) { position in
@@ -274,7 +311,7 @@ private struct LinkReader: View {
                 Text("Page \(position + 1) of \(pages.count)").foregroundStyle(VaporTheme.inkMuted)
             }
             if pages[position].isEmpty {
-                Text(item.markdown.isEmpty ? "Only the address is saved. Ask an agent to add the article or a summary." : "No text on this page.")
+                Text(item.markdown.isEmpty ? "Only the address is saved. Ask an agent to add the article or a summary." : "No text on this page.").font(VaporFont.reading(12))
             } else if raw {
                 RawLinkPage(text: pages[position]).id(item.id)
             } else {
@@ -292,7 +329,7 @@ private struct LinkReader: View {
 
         var body: some View {
             Text(verbatim: String(text.prefix(limit)))
-                .font(VaporFont.reading(13)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                .font(VaporFont.code(13)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             if text.count > limit { VaporPageFooter("More text", limit: $limit, step: 8_192) }
         }
     }
@@ -326,7 +363,8 @@ private struct LinkReader: View {
                 let value = try await source.read(subject, id: id)
                 var saved: PanelLibrary.Item?
                 if let target = value.proposal_for {
-                    saved = try? await source.read(subject, id: target)
+                    do { saved = try await source.read(subject, id: target) }
+                    catch where VaporClientError.canRetryRead(error) { saved = nil }
                 }
                 guard !Task.isCancelled, request == key else { return }
                 raw = !value.kept
@@ -364,16 +402,15 @@ private struct LinkReader: View {
 }
 
 extension LinksPanel {
-    /// Host extracts quote source sentences. Only a generated summary gets a star.
-    static func summary(_ text: String, expanded: Bool) -> (display: String, toggle: String?) {
-        let compact = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        let expandable = compact.count > 220 || text.contains("\n")
-        let preview = String(compact.prefix(220)) + (compact.count > 220 ? "…" : "")
-        let excerpt = SessionChapters.isExcerpt(text)
-        let display = (excerpt ? "" : "✦ ") + (expanded ? text : preview)
-        guard expandable else { return (display, nil) }
-        if excerpt { return (display, expanded ? "Collapse excerpt" : "Full excerpt") }
-        return (display, expanded ? "Collapse summary" : "Full summary")
+    /// Preserve the entire Markdown source. Limit preview lines after parsing,
+    /// so the compact and expanded reader always use the same destinations.
+    static func summary(_ text: String, expanded: Bool) -> (prose: SessionDisplay.Prose, toggle: String?) {
+        let prose = SessionDisplay.Prose.turn(text)
+        guard text.utf8.count > 220 || text.contains("\n") else { return (prose, nil) }
+        if SessionChapters.isExcerpt(text) {
+            return (prose, expanded ? "Collapse excerpt" : "Full excerpt")
+        }
+        return (prose, expanded ? "Collapse summary" : "Full summary")
     }
 }
 #endif

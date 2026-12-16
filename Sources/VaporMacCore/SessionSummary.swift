@@ -267,16 +267,21 @@ public struct SessionChapterDisplay: Sendable {
 /// label comes only from public activity markers emitted by the host.
 public struct SessionDisplay: Equatable, Sendable {
     public let title: String
+    public let titleSource: String
     public let latestTurn: String?
     public let replyExcerpt: String?
     /// A row can report activity, a turn, and a pull request together.
     public enum Supplement: Equatable, Sendable {
         case turn(String)
+        case reply(String)
         case report(String)
+
+        public static let replyPrefix = "Reply · "
 
         public var text: String {
             switch self {
             case .turn(let text), .report(let text): text
+            case .reply(let text): Self.replyPrefix + text
             }
         }
     }
@@ -285,8 +290,43 @@ public struct SessionDisplay: Equatable, Sendable {
     public let pending: SessionChapters.PendingTurn?
     public let status: String?
     public let showingPreview: Bool
-    /// Only completed summaries and questions can contain formatted prose.
-    public let statusIsProse: Bool
+    /// Keep UI labels and Markdown separate until layout. An activity
+    /// marker, permission request, or landing state has no prose body.
+    public struct Prose: Equatable, Sendable {
+        public let prefix: String
+        public let source: String
+
+        public init(_ source: String, prefix: String = "") {
+            self.prefix = prefix
+            self.source = source
+        }
+
+        /// Only a generated turn receives a star. A host excerpt supplies
+        /// its own label, separate from the Markdown that follows.
+        package static func turn(_ text: String) -> Self {
+            if SessionChapters.isExcerpt(text) {
+                let prefix = SessionChapters.excerptPrefix
+                return Self(String(text.dropFirst(prefix.count)), prefix: prefix)
+            }
+            return Self(text, prefix: "✦ ")
+        }
+
+        var line: String { prefix + TaskPresentation.oneLine(source) }
+    }
+    /// Older sessions report their last result in the headline. While a
+    /// session works, that field carries a fixed activity or harness name.
+    package static func authoredHeadline(_ task: TaskRecord, status: String?) -> Prose? {
+        guard !task.needsYou, task.state != .working, let status, TaskPresentation.landingStatus(task) == nil,
+              status != TaskPresentation.idleStatus, TaskPresentation.activity(status) == nil,
+              !["Ready", "Launching", "Failed", "Finished", "Waiting for client status"].contains(status),
+              !status.hasPrefix("Exited with status "), !status.hasPrefix("Running on "),
+              !status.hasPrefix("Continued on "), !status.hasPrefix("Switching harness: "),
+              status == TaskPresentation.oneLine(task.headline) else { return nil }
+        return Prose(task.headline)
+    }
+
+    public let prose: Prose?
+    public var statusIsProse: Bool { prose != nil }
     public let reportsLanding: Bool
 
     /// A helper may finish one turn while the next is running.
@@ -297,7 +337,12 @@ public struct SessionDisplay: Equatable, Sendable {
         let summarized = row?.source == .summaries
         // spec[impl session.title.generated+2] spec[impl session.title.regenerated]
         let generated = summarized ? row?.chapter.title.map(TaskPresentation.oneLine) : nil
-        title = generated ?? TaskPresentation.title(task)
+        if let generated {
+            title = generated
+            titleSource = generated
+        } else {
+            (title, titleSource) = TaskPresentation.sessionTitle(task.title, prompt: task.prompt, project: task.project, cwd: task.cwd)
+        }
         latestTurn = summarized && row?.replyExcerpt == nil ? row?.latest.summary : nil
         replyExcerpt = row?.replyExcerpt?.summary
         pending = row?.pendingTurn
@@ -319,33 +364,38 @@ public struct SessionDisplay: Equatable, Sendable {
         let blocked = landing != nil && task.landing?.isStuck == true
         let priority = task.needsYou || task.state == .failed || blocked
         showingPreview = pending != nil && !priority
-        let localReply = replyExcerpt.map { "Reply · " + $0 }
-        reportsLanding = blocked || (landing != nil && !showingPreview && latestTurn == nil && localReply == nil)
+        reportsLanding = blocked || (landing != nil && !showingPreview && latestTurn == nil && replyExcerpt == nil)
         if (priority || showingPreview), let latestTurn {
-            supplement = .turn(latestTurn)
-        } else if priority, let localReply {
-            supplement = .report(localReply)
-        } else if !priority, (showingPreview || latestTurn != nil || localReply != nil), let landing {
+            supplement = SessionChapters.isStatus(latestTurn) ? .report(latestTurn) : .turn(latestTurn)
+        } else if priority, let replyExcerpt {
+            supplement = .reply(replyExcerpt)
+        } else if !priority, (showingPreview || latestTurn != nil || replyExcerpt != nil), let landing {
             supplement = .report(landing)
         } else {
             supplement = nil
         }
         // spec[impl markdown.rich.shared]
-        statusIsProse = priority
-            ? task.needsYou && task.attention?.kind == .question
-            : pending == nil && latestTurn != nil
         if priority {
             status = TaskPresentation.statusText(task)
+            if task.needsYou, let question = task.attention, question.kind == .question, status != question.kind.label {
+                prose = Prose(question.message, prefix: question.kind.label + ": ")
+            } else {
+                prose = Self.authoredHeadline(task, status: status)
+            }
         } else if let pending {
-            let excerpt = TaskPresentation.oneLine(pending.response.isEmpty ? pending.request : pending.response)
-            status = activity == nil ? excerpt : "Summarizing · \(excerpt)"
+            prose = Prose(pending.response.isEmpty ? pending.request : pending.response,
+                          prefix: activity == nil ? "" : "Summarizing · ")
+            status = prose?.line
         } else if let latestTurn {
+            prose = SessionChapters.isStatus(latestTurn) ? nil : .turn(latestTurn)
             status = TaskPresentation.oneLine(latestTurn)
-        } else if let localReply {
-            status = localReply
+        } else if let replyExcerpt {
+            prose = Prose(replyExcerpt, prefix: Supplement.replyPrefix)
+            status = prose?.line
         } else {
             let report = current || activity == nil ? TaskPresentation.statusText(task) : landing
             status = report == activity || report == title ? nil : report
+            prose = Self.authoredHeadline(task, status: status)
         }
     }
 }

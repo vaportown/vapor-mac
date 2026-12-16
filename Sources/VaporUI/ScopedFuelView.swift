@@ -101,15 +101,15 @@ private struct ScopedFuelContent: View {
                     }
                 }
                 if files.sourceError, reader != nil {
-                    Text("Couldn’t open that file. The previous Fuel view remains selected.")
+                    Text("Couldn’t open that file. The previous Fuel view remains selected.").font(VaporFont.reading(13))
                         .accessibilityIdentifier("scoped-fuel-file-error")
                 }
                 if (files.sourceError && reader == nil) || (reader != nil && display.phase == .unavailable) {
-                    Text("Fuel view unavailable.").accessibilityIdentifier("scoped-fuel-state")
+                    Text("Fuel view unavailable.").font(VaporFont.reading(13)).accessibilityIdentifier("scoped-fuel-state")
                 } else if let series = display.series {
                     data(series)
                 } else if reader == nil && files.fileID == nil {
-                    Text("Choose a Fuel view approved for this host.")
+                    Text("Choose a Fuel view approved for this host.").font(VaporFont.reading(13))
                 } else {
                     Text("Reading Fuel…").accessibilityIdentifier("scoped-fuel-state")
                 }
@@ -186,12 +186,12 @@ private struct ScopedFuelContent: View {
         if let field, reader?.usesManagedLocalHost == true {
             switch display.saveState {
             case .idle, .unavailable, .saved:
-                if display.saveState == .unavailable { Text("Field preview unavailable. Review the current point again.") }
+                if display.saveState == .unavailable { Text("Field preview unavailable. Review the current point again.").font(VaporFont.reading(13)) }
                 if display.saveState == .saved { Text("Saved to Field.").accessibilityIdentifier("scoped-fuel-saved") }
                 if display.selectedPoint != nil {
                     TextField("Field project", text: $files.project)
                         .accessibilityIdentifier("scoped-fuel-project")
-                    TextField("Comment (optional)", text: $files.comment, axis: .vertical)
+                    TextField("Comment (optional)", text: $files.comment, axis: .vertical).font(VaporFont.reading(14))
                         .lineLimit(1...3).accessibilityIdentifier("scoped-fuel-comment")
                     Button("Review save to Field") {
                         guard let reader else { return }
@@ -216,7 +216,7 @@ private struct ScopedFuelContent: View {
             case .saving: Text("Saving to Field…")
             case .checking: Text("Checking the save…")
             case .uncertain:
-                Text("Save outcome unknown.")
+                Text("Save outcome unknown.").font(VaporFont.reading(13))
                 Button("Check save status") { files.work = Task { await display.check(field: field) } }
                     .accessibilityIdentifier("scoped-fuel-check")
             }

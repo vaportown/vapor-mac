@@ -278,6 +278,10 @@ extension ScopedSessionsReaderTests {
         try await checkRestrictedScroll(height: 1_460)
     }
 
+    func testCancellingLayoutReviewReturnsToTheSameAuthorizedRowsWithoutASelection() async throws {
+        try await checkRestrictedScroll(height: 580, reviewLayout: true)
+    }
+
     func testReversingADragDuringARestrictedReadFollowsTheLatestPosition() async throws {
         let reader = ControlledSessionsReader()
         let display = ScopedSessionsDisplay(scope: UUID())
@@ -303,9 +307,14 @@ extension ScopedSessionsReaderTests {
         XCTAssertEqual(reader.requests, [25, 0])
     }
 
-    private func checkRestrictedScroll(height: CGFloat) async throws {
+    private func checkRestrictedScroll(height: CGFloat, reviewLayout: Bool = false) async throws {
         let reader = ControlledSessionsReader()
-        let view = ScopedSessionsView(scopeID: UUID()) { _ in reader }.environment(\.accessibilityEnabled, true)
+        let fuel: ScopedFuelOpener = { _ in
+            XCTFail("Cancelling review must not open the Fuel reader")
+            throw ScopedSessionsReaderError.unavailable
+        }
+        let view = ScopedSessionsView(scopeID: UUID(), openFuel: reviewLayout ? fuel : nil) { _ in reader }
+            .environment(\.accessibilityEnabled, true)
         let host = NSHostingView(rootView: view)
         host.sizingOptions = []
         let frame = CGRect(x: 0, y: 0, width: 550, height: height)
@@ -348,6 +357,17 @@ extension ScopedSessionsReaderTests {
         XCTAssertNil(findRow(0))
         XCTAssertTrue(viewport(host) === scroll)
         XCTAssertEqual(clip.bounds.minY, y, accuracy: 1)
+        if reviewLayout {
+            for id in ["scoped-fuel-edit", "scoped-fuel-cancel"] {
+                let button = try SnapshotRenderer.element(in: host, id: id, enabled: true)
+                XCTAssertTrue(button.accessibilityPerformPress?() == true, id)
+            }
+            try await eventually { findRow(49) != nil }
+            let restored = try XCTUnwrap(viewport(host))
+            XCTAssertEqual(restored.contentView.bounds.minY, y, accuracy: 1)
+            XCTAssertEqual(reader.requests, [next])
+            return
+        }
         let focus = try XCTUnwrap(findRow(46))
         XCTAssertEqual((focus as AnyObject).accessibilityPerformPress?(), true)
         try await eventually { (self.nativeNode("save", in: host) as AnyObject?)?.isAccessibilityEnabled?() == true }

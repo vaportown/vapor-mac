@@ -40,7 +40,7 @@ struct LocalHealthSection: View {
                 Text(reader.changing ? "Updating local measurements…" : "Reading the local measurement setting…")
             }
         }
-        .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
+        .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.inkMuted)
         .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .task(id: revision) { await reader.read(.mac, using: load) }
@@ -78,7 +78,7 @@ struct LocalMeasurementControls: View {
             }
         }
         .buttonStyle(VaporActionButtonStyle(compact: true))
-        .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
+        .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.inkMuted)
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
     }

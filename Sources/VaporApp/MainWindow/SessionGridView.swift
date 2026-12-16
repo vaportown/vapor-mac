@@ -180,10 +180,10 @@ private struct SessionGridDocument: View {
                 }
             }
             if grid.failed {
-                Text("Some Missions could not be read from their host.").font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                Text("Some Missions could not be read from their host.").font(VaporFont.reading(11)).foregroundStyle(VaporTheme.inkMuted)
             }
             if let error = grid.placementError {
-                Text(error).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.warn)
+                Text(error).font(VaporFont.reading(11)).foregroundStyle(VaporTheme.warn)
             }
             FixedCellGrid(columns: columns, cell: cellSize, gap: CGFloat(GridDensity.gap)) {
                 ForEach(missions, id: \.gridKey) { mission in
@@ -245,10 +245,10 @@ private struct SessionGridDocument: View {
                 .foregroundStyle(VaporTheme.warn)
             VStack(alignment: .leading, spacing: 3) {
                 Text("Vapor couldn’t read your pins and session order. The grid opened with the default order.")
-                    .font(VaporFont.regular(11.5))
+                    .font(VaporFont.reading(11.5))
                     .foregroundStyle(VaporTheme.ink)
                 Text("The old file is kept at \((path as NSString).abbreviatingWithTildeInPath).")
-                    .font(VaporFont.regular(10.5))
+                    .font(VaporFont.reading(10.5))
                     .foregroundStyle(VaporTheme.inkMuted)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
@@ -444,7 +444,7 @@ private struct SessionGridDocument: View {
                 .foregroundStyle(VaporTheme.inkMuted)
                 .lineLimit(2)
             Text(emptyDetail)
-                .font(VaporFont.regular(11))
+                .font(VaporFont.reading(11))
                 .foregroundStyle(VaporTheme.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
             if !filtering, !model.showsArchive, !store.state.filteredTasks.isEmpty {
@@ -679,9 +679,10 @@ struct SessionCell: View {
         }
         // Keep the drag source mounted when the pointer scrolls the grid.
         .draggable(identity) {
-            Text(verbatim: display.title)
+            VaporMarkdownPreview(display.titleSource, size: 12, role: .title)
+                .lineLimit(1)
+                .frame(maxWidth: 480, alignment: .leading)
                 .privacySensitive()
-                .font(VaporFont.regular(12))
                 .foregroundStyle(VaporTheme.ink)
                 .padding(8)
                 .background(RoundedRectangle(cornerRadius: 8).fill(VaporTheme.tabActiveBg))
@@ -718,6 +719,7 @@ struct SessionCell: View {
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("vapor.grid.cell.\(identity)")
         .modifier(SessionCellActions(task: task, store: store, model: model, section: section, edges: edges, onTargetChange: updateActions))
+        .markdownRowActions()
         .onHover { active in
             if active { hovered = identity }
             else if isHovering { hovered = nil }
@@ -819,9 +821,8 @@ struct SessionCell: View {
     @ViewBuilder
     private func titleRow(_ display: SessionDisplay, lines: Int) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(verbatim: display.title)
+            VaporMarkdownPreview(display.titleSource, size: 12, role: .title)
                 .privacySensitive()
-                .font(VaporFont.regular(12))
                 .foregroundStyle(VaporTheme.ink)
                 .lineLimit(lines)
                 .truncationMode(.tail)
@@ -879,9 +880,9 @@ struct SessionCell: View {
         let small = density == .compact || density == .list
         let shownState = display.progress ?? (small ? nil : SessionMarkView.spokenState(mark))
         if let line = display.status, !line.isEmpty, line != shownState {
-            display.rowText(line, task: task)
-                .font(VaporFont.regular(11))
-                .foregroundStyle(mark == .needsYou ? VaporTheme.ink.opacity(0.88) : (mark == .failed ? VaporTheme.err.opacity(0.9) : VaporTheme.inkMuted))
+            let ink = mark == .needsYou ? VaporTheme.ink.opacity(0.88) : (mark == .failed ? VaporTheme.err.opacity(0.9) : VaporTheme.inkMuted)
+            display.rowText(line, task: task, ink: ink)
+                .foregroundStyle(ink)
                 .lineLimit(lines)
                 .truncationMode(.tail)
                 .lineSpacing(1.5)

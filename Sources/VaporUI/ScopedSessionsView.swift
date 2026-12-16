@@ -97,8 +97,15 @@ private struct ScopedSessionsContent: View {
     }
 
     private var table: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if editing { proposal } else { sessionList }
+        ZStack(alignment: .topLeading) {
+            // A new viewport would start above the currently authorized rows.
+            // Keep the original clip and keep handling changes to the grant.
+            sessionList
+                .opacity(editing ? 0 : 1)
+                .disabled(editing)
+                .allowsHitTesting(!editing)
+                .accessibilityHidden(editing)
+            if editing { proposal }
         }
         .padding(.vertical, VaporPageMargin.regular.rawValue)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -148,7 +155,7 @@ private struct ScopedSessionsContent: View {
                             VStack(alignment: .leading, spacing: 8) { referenceActions; pageActions(window) }
                         }.vaporPageMargin().disabled(display.state == .loading)
                         if let status = display.statusMessage {
-                            Text(status).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.secondaryInk).vaporPageMargin()
+                            Text(status).font(VaporFont.reading(12)).foregroundStyle(VaporTheme.secondaryInk).vaporPageMargin()
                         }
                     } else {
                         message(display.state == .loading ? "Loading sessions…" : "No sessions in this view")
@@ -157,7 +164,7 @@ private struct ScopedSessionsContent: View {
             }
             if presentation.rejected {
                 Text(presentation.layout == nil ? "Layout unavailable." : "Could not apply this layout.")
-                    .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.secondaryInk)
+                    .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.secondaryInk)
                     .accessibilityIdentifier("scoped-sessions-layout-error").vaporPageMargin()
             }
             ViewThatFits(in: .horizontal) {
@@ -197,7 +204,7 @@ private struct ScopedSessionsContent: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Review Sessions layout").font(VaporFont.bold(18)).accessibilityAddTraits(.isHeader)
                 if let current = reviewed {
-                    Text("Replace the table with a Fuel chart. You can return to your table at any time.")
+                    Text("Replace the table with a Fuel chart. You can return to your table at any time.").font(VaporFont.reading(13))
                     Button("Apply Fuel chart") {
                         guard current.instance == scope, current.generation == layoutRequest.id,
                               presentation.layout == current.layout else {
@@ -211,14 +218,14 @@ private struct ScopedSessionsContent: View {
                         activeFuel = true
                     }.accessibilityIdentifier("scoped-fuel-apply")
                 } else {
-                    TextEditor(text: $edit).font(.system(.body, design: .monospaced)).frame(minHeight: 84, maxHeight: 160)
+                    TextEditor(text: $edit).font(VaporFont.code(14)).frame(minHeight: 84, maxHeight: 160)
                         .accessibilityLabel("Proposed edit")
                     Button("Review proposal") {
                         guard let layout = presentation.layout else { return }
                         reviewed = ScopedFuelPresentation(source: edit, layout: layout, instance: scope, generation: layoutRequest.id)
                         invalidEdit = reviewed == nil
                     }.accessibilityIdentifier("scoped-fuel-review")
-                    if invalidEdit { Text("This proposal could not be applied to the current table.") }
+                    if invalidEdit { Text("This proposal could not be applied to the current table.").font(VaporFont.reading(13)) }
                 }
                 Button("Cancel") { editing = false }
                     .accessibilityIdentifier("scoped-fuel-cancel")
@@ -230,7 +237,7 @@ private struct ScopedSessionsContent: View {
     }
 
     private func message(_ text: LocalizedStringKey) -> some View {
-        Text(text).font(VaporFont.regular(14)).foregroundStyle(VaporTheme.secondaryInk)
+        Text(text).font(VaporFont.reading(14)).foregroundStyle(VaporTheme.secondaryInk)
             .accessibilityIdentifier("scoped-sessions-state").vaporPageMargin()
     }
 
@@ -301,9 +308,14 @@ private struct ScopedSessionsContent: View {
                                     if compact {
                                         Text(column.label).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.secondaryInk)
                                     }
-                                    Text(value(column, row: row))
-                                        .font(column.field == .name ? VaporFont.bold(14) : VaporFont.regular(13))
-                                        .fixedSize(horizontal: false, vertical: true)
+                                    Group {
+                                        if column.field == .name {
+                                            VaporMarkdownPreview(row.name, size: 14, role: .heading)
+                                        } else {
+                                            Text(verbatim: value(column, row: row)).font(VaporFont.regular(13))
+                                        }
+                                    }
+                                    .fixedSize(horizontal: false, vertical: true)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             }
@@ -316,6 +328,7 @@ private struct ScopedSessionsContent: View {
                     }
                     .buttonStyle(.plain)
                     .focused($focused, equals: row.id)
+                    .markdownRowActions()
                     .accessibilityLabel(Text(verbatim: layout.columns.map { $0.label + ", " + value($0, row: row) }
                         .joined(separator: ". ")))
                     .accessibilityAddTraits(display.selected == row.id ? [.isSelected] : [])
@@ -349,7 +362,8 @@ private struct ScopedSessionsContent: View {
                 focused = id
             }
         }
-        .onAppear {
+        .onChange(of: editing, initial: true) {
+            guard !editing else { scroll.onScroll = nil; return }
             scroll.onScroll = { [weak reader = display, heights = _rowHeights] bounds, height, forward in
                 reader?.moved(visible: bounds, height: height, forward: forward, heights: heights.wrappedValue)
             }

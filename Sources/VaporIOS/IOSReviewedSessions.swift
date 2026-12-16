@@ -49,7 +49,7 @@ struct IOSReviewedSessions: View {
                     VStack(spacing: 14) {
                         Text("Reviewed Sessions").font(IOSType.title).accessibilityAddTraits(.isHeader)
                         Text(message ?? "Choose the Sessions view file issued by your Mac for this device.")
-                            .font(IOSType.body).foregroundStyle(VaporTheme.inkMuted).multilineTextAlignment(.center)
+                            .font(IOSType.reading).foregroundStyle(VaporTheme.inkMuted).multilineTextAlignment(.center)
                         Button("Choose view file") { choose(.locator) }
                             .buttonStyle(VaporActionButtonStyle(variant: .secondary))
                     }
@@ -60,7 +60,7 @@ struct IOSReviewedSessions: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             if locator != nil, let message, phase == .active {
-                Text(message).font(IOSType.body).accessibilityIdentifier("reviewed-document-error")
+                Text(message).font(IOSType.reading).accessibilityIdentifier("reviewed-document-error")
             }
             VaporHairline()
             VaporMenuTrigger(id: "reviewed-session-options", coordinator: menus, items: {

@@ -222,9 +222,7 @@ private struct MenuSessionRow: View {
         let browser = task.browserNeed.flatMap { store.sessionBrowser.link(for: task) == nil ? nil : $0 }
         let useStatus = task.needsYou || display.latestTurn != nil || display.replyExcerpt != nil || display.showingPreview
         let detail = useStatus ? (display.status ?? segments.line) : segments.line
-        let meta = if permission {
-            "Permission · " + display.title
-        } else if useStatus || display.reportsLanding || segments.status.isEmpty {
+        let meta = if useStatus || display.reportsLanding || segments.status.isEmpty {
             detail
         } else {
             local.menuStatus(segments.status, hostName: hostName)
@@ -252,8 +250,10 @@ private struct MenuSessionRow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
                             VaporSessionSlot(.sessionRowTitle, task: task) {
-                                Text(verbatim: heading)
-                                    .font(VaporFont.regular(12))
+                                Group {
+                                    if permission { Text(verbatim: heading).font(VaporFont.regular(12)) }
+                                    else { VaporMarkdownPreview(display.titleSource, size: 12, role: .title) }
+                                }
                                     .foregroundStyle(VaporTheme.ink)
                                     .lineLimit(permission ? (expanded ? nil : 2) : 1)
                                     .multilineTextAlignment(.leading)
@@ -276,14 +276,20 @@ private struct MenuSessionRow: View {
                                 tint: VaporTheme.providerColor(task.provider)
                             )
                             VaporSessionSlot(.sessionRowMeta, task: task) {
-                                if display.reportsLanding {
+                                if permission {
+                                    VaporMarkdownPreview(display.titleSource, size: 10.5, role: .title,
+                                                         prefix: "Permission · ")
+                                        .foregroundStyle(VaporTheme.ink.opacity(0.86))
+                                        .lineLimit(1)
+                                        .privacySensitive()
+                                } else if display.reportsLanding {
                                     LandingMetaLine(segments: segments, isStuck: mark == .failed)
                                 } else {
-                                    display.rowText(meta, task: task)
-                                        .font(VaporFont.regular(10.5))
-                                        .foregroundStyle(
-                                            mark == .needsYou ? VaporTheme.ink.opacity(0.86) : VaporTheme.inkMuted
-                                        )
+                                    let ink = mark == .needsYou ? VaporTheme.ink.opacity(0.86) : VaporTheme.inkMuted
+                                    display.rowText(meta, task: task, size: display.statusIsProse ? 11 : 10.5, ink: ink,
+                                                    leading: useStatus ? "" : hostName.map { $0 + " · " } ?? "",
+                                                    trailing: useStatus ? "" : [local.model, local.place].filter { !$0.isEmpty }.map { " · " + $0 }.joined())
+                                        .foregroundStyle(ink)
                                         .lineLimit(request ? nil : (useStatus && !task.needsYou && display.supplement == nil ? 2 : 1))
                                         .fixedSize(horizontal: false, vertical: useStatus)
                                         .multilineTextAlignment(.leading)
@@ -320,6 +326,7 @@ private struct MenuSessionRow: View {
             .help(helpText)
             .accessibilityIdentifier("vapor.task.\(task.id)")
             .accessibilityLabel(accessibilityText(display, meta: detail))
+            .markdownRowActions()
             .accessibilityAction(named: Text(verbatim: dismissHelp)) { performRowAction() }
         }
 

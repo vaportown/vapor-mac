@@ -69,7 +69,7 @@ struct SessionChapterPanel: View {
             }
             if failed || unavailable {
                 Text(failed ? "Couldn’t load chapter history." : "Chapter history is unavailable for this session.")
-                    .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                    .font(VaporFont.reading(11)).foregroundStyle(VaporTheme.inkMuted)
                 Button("Retry chapter history") { expanded = nil; retry += 1 }
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
             }
@@ -176,7 +176,7 @@ struct SessionChapterList: View {
                 OriginalTurn(turn: pending)
             } else if let pending = result.pendingFrom {
                 Text("No summary yet for turn \(pending).")
-                    .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                    .font(VaporFont.reading(11)).foregroundStyle(VaporTheme.inkMuted)
             }
             if result.chapters.count > 1 {
                 Text("Previous chapters")
@@ -201,20 +201,21 @@ struct SessionChapterList: View {
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         VaporGlyphIcon(glyph: open ? .chevronDown : .chevronRight, size: 11)
-                        Text(chapterLabel(chapter, current: current))
+                        VaporMarkdownPreview(chapterLabel(chapter, current: current), size: 11, role: .title, ink: VaporTheme.inkMuted)
                     }
                     .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
                     .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .markdownRowActions()
                 .help(open ? "Hide turn summaries" : "Show turn summaries")
                 .accessibilityValue(open ? "Expanded" : "Collapsed")
             } else {
-                Text(chapterLabel(chapter, current: current))
+                VaporMarkdownPreview(chapterLabel(chapter, current: current), size: 11, role: .title, ink: VaporTheme.inkMuted)
                     .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
             }
-            VaporMarkdown(chapter.summary, size: 13)
+            SessionSummaryBody(text: chapter.summary)
             if canExpand && open {
                 if chapter.turns != nil {
                     ForEach(result.expandedTurns(for: chapter), id: \.turn) { turn in
@@ -256,7 +257,7 @@ struct CurrentChapterText: View {
                     Text("Current chapter")
                 }
                 .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
-                VaporMarkdown(chapter.summary, size: 13)
+                SessionSummaryBody(text: chapter.summary)
                 if reply == nil { TurnText(turn: latest, label: "Latest turn", original: request?.original(latest)) }
             }
             if let reply { LastReply(text: reply) }
@@ -273,8 +274,7 @@ private struct LastReply: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Latest reply").font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
-            Text(verbatim: text).font(VaporFont.reading(13)).textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
+            VaporMarkdown(text, size: 13)
         }
         .privacySensitive()
     }
@@ -294,15 +294,32 @@ private struct OriginalTurn: View {
     }
 
     private func excerpt(_ text: String, label: String) -> some View {
-        Text(verbatim: text)
-            .font(VaporFont.reading(12))
-            .textSelection(.enabled)
-            .fixedSize(horizontal: false, vertical: true)
+        VaporMarkdown(text, size: 12)
             .modifier(SummaryShimmer(active: true))
             // spec[impl summary.pending.accessible]
             // The selectable text supplies its own value. Name its group separately.
             .accessibilityElement(children: .contain)
             .accessibilityLabel(label)
+    }
+}
+
+/// Use the same host status, quotation label, and authored body in
+/// history, the current chapter, and the original reply disclosure.
+struct SessionSummaryBody: View {
+    let text: String
+
+    var body: some View {
+        if SessionChapters.isStatus(text) {
+            Text(verbatim: text).font(VaporFont.regular(12))
+                .foregroundStyle(VaporTheme.inkMuted).textSelection(.enabled)
+        } else if SessionChapters.isExcerpt(text) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Excerpt").font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                VaporMarkdown(SessionDisplay.Prose.turn(text).source, size: 13)
+            }
+        } else {
+            VaporMarkdown(text, size: 13)
+        }
     }
 }
 
@@ -313,7 +330,7 @@ private struct TurnText: View {
 
     var body: some View {
         let title = "\(label) \(turn.turn)"
-        if SessionChapters.isStatus(turn.summary) {
+        if original == nil && SessionChapters.isStatus(turn.summary) {
             Text(verbatim: title + " · " + turn.summary)
                 .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
         } else if let original {
@@ -322,7 +339,7 @@ private struct TurnText: View {
         } else {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
-                VaporMarkdown(turn.summary, size: 13)
+                SessionSummaryBody(text: turn.summary)
                 PanelFileChips(turn.summary)
             }
         }

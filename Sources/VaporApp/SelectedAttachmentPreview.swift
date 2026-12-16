@@ -229,7 +229,7 @@ struct SelectedAttachmentSheet: View {
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading).vaporPageMargin()
                 }
-                if truncated { Text("Showing the first 256 KiB.").font(VaporFont.regular(12)).vaporPageMargin() }
+                if truncated { Text("Showing the first 256 KiB.").font(VaporFont.reading(12)).vaporPageMargin() }
             case .image(let image):
                 Image(decorative: image, scale: 1).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity).vaporPageMargin()
             case .pdf(let page):
@@ -246,7 +246,7 @@ struct SelectedAttachmentSheet: View {
                 }
                 .accessibilityIdentifier("vapor.attachment.preview.metadata")
             case .unavailable(let message):
-                Text(message).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center).vaporPageMargin()
+                Text(message).font(VaporFont.reading(12)).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center).vaporPageMargin()
             case nil:
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }

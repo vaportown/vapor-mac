@@ -42,6 +42,7 @@ else:
             ("ios-forum-threads", "ios-apps-settings", "ios-apps-library"),
         ))
         selected.append(("SessionRowActionTests/testOpenSessionTracksActivityAndRetiresOldRequests", ()))
+        selected.append(("SessionRowActionTests/testReturningFromALaterSessionKeepsTheListPosition", ()))
         selected.append(("SessionRowActionTests/testIdleSessionShowsItsTitleAndOneCopyableRexPathWithoutADecision", ()))
         selected.append((
             "SessionRowActionTests/testBrowserRequestsPointToTheRightDeviceAndLeavePermissionsAlone",

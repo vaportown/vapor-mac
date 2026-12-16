@@ -18,6 +18,8 @@ final class TypefaceSettingsTests: XCTestCase {
         XCTAssertEqual(model.readingFace.registeredPostScriptName, "IBMPlexSans")
         XCTAssertEqual(model.typography.ui, .host)
         XCTAssertEqual(model.typography.code, .host)
+        XCTAssertEqual(model.sourceFontName, VaporFontRegistry.regularPostScriptName)
+        XCTAssertEqual(model.interfaceFontName, VaporFontRegistry.regularPostScriptName)
         let initialPalette = model.preference
         let frame = NSRect(x: 0, y: 0, width: 390, height: 560)
         let host = NSHostingView(rootView: VaporAppearancePicker(model: model).environment(\.accessibilityEnabled, true))
@@ -44,6 +46,8 @@ final class TypefaceSettingsTests: XCTestCase {
         try press("code.plexMono")
         let restored = VaporAppearanceModel(defaults: defaults)
         XCTAssertEqual(restored.typography, model.typography)
+        XCTAssertEqual(restored.interfaceFontName, "IBMPlexSans")
+        XCTAssertEqual(restored.sourceFontName, "IBMPlexMono")
         for (face, expected) in [
             (restored.typography.ui, "IBMPlexSans"),
             (restored.typography.reading, "IBMPlexSerif-Regular"),

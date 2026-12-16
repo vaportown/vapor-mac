@@ -283,7 +283,7 @@ struct FieldQuotePicker: View {
                     .frame(height: 115).background(VaporTheme.panelBg)
                     .disabled(pending != nil)
                 TextField("Comment (optional)", text: $draft.comment, axis: .vertical)
-                    .textFieldStyle(.plain).font(VaporFont.regular(12)).lineLimit(1...4)
+                    .textFieldStyle(.plain).font(VaporFont.reading(12)).lineLimit(1...4)
                     .accessibilityLabel("Passage comment")
                     .disabled(pending != nil)
                 HStack {
@@ -302,7 +302,7 @@ struct FieldQuotePicker: View {
                 }.disabled(preparing != nil || checking != nil)
                     .accessibilityIdentifier("vapor.field.quote.select")
             }
-            if !feedback.isEmpty { Text(feedback).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted) }
+            if !feedback.isEmpty { Text(feedback).font(VaporFont.reading(11)).foregroundStyle(VaporTheme.inkMuted) }
         }
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
         .preference(key: VaporFieldDrafts.self, value: draft.markers)
@@ -443,7 +443,7 @@ struct FieldPassageContext: View {
                     .id(ObjectIdentifier(position))
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(VaporTheme.panelBg)
             } else if unavailable {
-                Text("The saved passage is unavailable in this revision.").font(VaporFont.regular(12)).vaporPageMargin(.compact)
+                Text("The saved passage is unavailable in this revision.").font(VaporFont.reading(12)).vaporPageMargin(.compact)
             } else { ProgressView().controlSize(.small) }
         }
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
@@ -505,7 +505,7 @@ private struct FieldPassageSearch: NSViewRepresentable {
     func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.change = change
         if field.currentEditor() == nil, !field.stringValue.utf8.elementsEqual(text.utf8) { field.stringValue = text }
-        let name = VaporAppearanceModel.shared.typography.ui.registeredPostScriptName ?? VaporFontRegistry.regularPostScriptName
+        let name = VaporAppearanceModel.shared.interfaceFontName
         let font = NSFont(name: name, size: 13) ?? .monospacedSystemFont(ofSize: 13, weight: .regular)
         if field.font != font { field.font = font }
         field.textColor = NSColor(VaporTheme.ink)
@@ -579,14 +579,14 @@ struct FieldSavedPassages: View {
                 .accessibilityIdentifier("vapor.field.quote.fromSession").vaporPageMargin(.compact)
             }
             if !query.supported {
-                Text("Session filtering is unavailable on this host.").vaporPageMargin(.compact)
+                Text("Session filtering is unavailable on this host.").font(VaporFont.reading(12)).vaporPageMargin(.compact)
             } else if query.epoch != nil, query == displayed, let page, let position {
                 VaporSmoothScrollView(controller: position.controller) {
                     VStack(alignment: .leading, spacing: 9) {
                         ForEach(page.items) { quote in
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(verbatim: quote.text).font(VaporFont.reading(13)).textSelection(.enabled)
-                                if !quote.selection.comment.isEmpty { Text(verbatim: quote.selection.comment).font(VaporFont.reading(12)) }
+                                if !quote.selection.comment.isEmpty { VaporMarkdown(quote.selection.comment, size: 12) }
                                 if let field = quote.selection.surface.field {
                                     Text(verbatim: "\(field.kind.capitalized) · \(field.id)").font(VaporFont.regular(11))
                                 }
@@ -605,7 +605,7 @@ struct FieldSavedPassages: View {
                             VaporHairline(subtle: true)
                         }
                         if page.items.isEmpty {
-                            Text(page.nextBefore == nil ? "No saved passages match." : "No matches on this page.")
+                            Text(page.nextBefore == nil ? "No saved passages match." : "No matches on this page.").font(VaporFont.reading(12))
                         }
                         if let next = page.nextBefore {
                             VaporNextPage("Older passages", id: next, failure: "Couldn’t read older passages.",
@@ -629,11 +629,11 @@ struct FieldSavedPassages: View {
                     }.frame(maxWidth: .infinity, alignment: .leading).vaporPageMargin(.compact)
                 }.id(ObjectIdentifier(position))
             } else if term.utf8.count > 256 {
-                Text("Use a shorter search.").vaporPageMargin(.compact)
+                Text("Use a shorter search.").font(VaporFont.reading(12)).vaporPageMargin(.compact)
             } else if failed {
                 Button("Search unavailable · Retry") { refresh += 1 }.vaporPageMargin(.compact)
             } else { ProgressView().controlSize(.small) }
-            if removalError { Text("Couldn’t confirm removal. Check the saved passages before trying again.").vaporPageMargin(.compact) }
+            if removalError { Text("Couldn’t confirm removal. Check the saved passages before trying again.").font(VaporFont.reading(12)).vaporPageMargin(.compact) }
         }
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
         .foregroundStyle(VaporTheme.ink)

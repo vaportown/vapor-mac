@@ -2,6 +2,14 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.59
+
+- Open links in a custom app or its pinned tab. When you post a copy to a Space, review the full Markdown and link addresses before sending.
+- In Links, quoted passages appear as excerpts. A star marks generated summaries.
+- Save transcripts up to 1 MiB in Notes, including transcripts with many quotation marks and line breaks.
+- Hover over a link in the session grid or menu bar to see its destination. Click the chip to open the link without opening the session.
+- Read questions, replies, and instructions in IBM Plex Sans. Choose separate typefaces for the interface, reading, and code in Appearance.
+
 ## 0.14.58
 
 - The bundled Vapor Browser 0.10.5 shows matching pages as you type. Agents waiting for text or controls can continue sooner when the page changes.

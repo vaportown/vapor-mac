@@ -433,7 +433,7 @@ private struct ProviderLoginRows: View {
             if detailed && available && !verify && !account.readiness.isReady && !account.readiness.isHeld,
                !AccountAvailability.ordinaryQuotaExhausted(account, now: now),
                let guidance = AccountAvailability.recovery(for: account, now: now) {
-                Text(guidance)
+                Text(guidance).font(VaporFont.reading(11.5))
             }
             if verify {
                 Button(store.verifyingAccount == account.id ? "Verifying…" : "Verify login") {
@@ -466,13 +466,13 @@ private struct ProviderLoginRows: View {
                         Button("Set up Vapor Browser", action: openBrowserSettings)
                             .accessibilityIdentifier("vapor.account.browserSetup." + account.id)
                     }
-                    Text("Optional for Claude reset checks.")
+                    Text("Optional for Claude reset checks.").font(VaporFont.reading(11.5))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .buttonStyle(VaporActionButtonStyle())
             }
             if let pending = pendingForceRemove, pending.target.matches(account), pending.isCurrent() {
-                Text("\(pending.activeSessions) active session\(pending.activeSessions == 1 ? "" : "s"). Force remove?")
+                Text("\(pending.activeSessions) active session\(pending.activeSessions == 1 ? "" : "s"). Force remove?").font(VaporFont.reading(11.5))
                     .foregroundStyle(VaporTheme.err)
                 HStack(spacing: 8) {
                     Button("Cancel") { pendingForceRemove = nil }
@@ -533,7 +533,7 @@ private struct ProviderLoginRows: View {
         if let update = store.daemonUpdateMessage {
             HStack(alignment: .top, spacing: 8) {
                 Text(update)
-                    .font(VaporFont.regular(11))
+                    .font(VaporFont.reading(11))
                     .foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 2)
@@ -549,7 +549,7 @@ private struct ProviderLoginRows: View {
                 Text(receipt.summary)
                 ForEach(receipt.recoveryNotes, id: \.self) { note in Text(note) }
             }
-            .font(VaporFont.regular(10.5))
+            .font(VaporFont.reading(10.5))
             .foregroundStyle(VaporTheme.inkMuted)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.vertical, 4)
@@ -563,7 +563,7 @@ private struct ProviderLoginRows: View {
                 Text(store.connectionMode.isLocalLoopback
                      ? store.loginDiscoveryDetail
                      : "Copy a setup command to run on the Mac that owns these logins.")
-                    .font(VaporFont.regular(12))
+                    .font(VaporFont.reading(12))
                     .foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
 

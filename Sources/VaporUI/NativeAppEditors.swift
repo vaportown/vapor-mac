@@ -6,7 +6,7 @@ import VaporMacCore
 
 extension NativeAppsPage {
     @ViewBuilder func compare(_ conflict: NativeAppsModel.Conflict) -> some View {
-        caption(conflict.canKeep
+        explanation(conflict.canKeep
                 ? "Another window made changes. Keep your draft to edit it before saving."
                 : "The saved version changed or was removed. Copy any text you want to keep.")
         if conflict.canKeep {
@@ -14,11 +14,11 @@ extension NativeAppsPage {
                 .buttonStyle(VaporActionButtonStyle(variant: .inverted))
         }
         caption("Your draft")
-        Text(verbatim: conflict.draft).textSelection(.enabled)
+        Text(verbatim: conflict.draft).font(VaporFont.code(14)).textSelection(.enabled)
         if let saved = conflict.saved {
             VaporHairline(subtle: true)
             caption("Saved version")
-            Text(verbatim: saved).textSelection(.enabled)
+            Text(verbatim: saved).font(VaporFont.code(14)).textSelection(.enabled)
         }
         Button("Discard my draft") { model.finishComparison(keepDraft: false) }
             .buttonStyle(VaporActionButtonStyle(variant: .destructive))
@@ -26,7 +26,7 @@ extension NativeAppsPage {
 
     @ViewBuilder func itemEditor(_ app: NativeApp) -> some View {
         labeled(app.view.itemLabel) {
-            TextField("Title", text: $model.values.title)
+            TextField("Title", text: $model.values.title).font(VaporFont.code(14))
                 .focused($focus, equals: .title)
                 .onSubmit { saveItem(app) }
                 .accessibilityIdentifier("vapor.apps.item.title")
@@ -35,9 +35,10 @@ extension NativeAppsPage {
             labeled(field.label) {
                 let binding = Binding(get: { model.values[field] }, set: { model.values[field] = $0 })
                 if field == .note {
-                    TextField("Optional", text: binding, axis: .vertical).lineLimit(2...14)
+                    TextField("Optional", text: binding, axis: .vertical).lineLimit(2...14).font(VaporFont.code(14))
                 } else {
                     TextField(field == .date ? "YYYY-MM-DD" : field == .url ? "https://" : "Optional", text: binding)
+                        .font(field == .url ? VaporFont.code(14) : VaporFont.regular(14))
                         .autocorrectionDisabled()
                         #if os(iOS)
                         .textInputAutocapitalization(.never)
@@ -92,7 +93,7 @@ extension NativeAppsPage {
                     }
                 )).toggleStyle(VaporToggleStyle())
             }
-            if !app.mine { caption("Changes apply to your copy. Choose Suggest edits to send changes to the publisher.") }
+            if !app.mine { explanation("Changes apply to your copy. Choose Suggest edits to send changes to the publisher.") }
             VaporHairline(subtle: true)
             Button("Edit source", action: model.editSource)
                 .buttonStyle(VaporActionButtonStyle())
@@ -105,19 +106,19 @@ extension NativeAppsPage {
     }
 
     @ViewBuilder var sourceEditor: some View {
-        caption("Edit the name, item name, layout, or fields. Keep the ID and version.")
+        explanation("Edit the name, item name, layout, or fields. Keep the ID and version.")
         labeled("Design") {
             TextField("Design", text: $model.source, axis: .vertical)
                 .lineLimit(12...48).autocorrectionDisabled()
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
                 #endif
-                .font(VaporFont.regular(12.5))
+                .font(VaporFont.code(12.5))
         }
     }
 
     @ViewBuilder func history(_ app: NativeApp) -> some View {
-        caption("Most recent first. Restoring a design keeps your items.")
+        explanation("Most recent first. Restoring a design keeps your items.")
         ForEach(Array(app.history.enumerated()), id: \.offset) { index, design in
             designSummary(design)
             Button("Restore design") {
@@ -130,9 +131,9 @@ extension NativeAppsPage {
     @ViewBuilder func deletion(_ app: NativeApp) -> some View {
         let item = model.page == .deleteItem ? model.item : nil
         if let item {
-            Text(verbatim: "Delete “\(item.values.title)” from this app?")
+            Text(verbatim: "Delete “\(item.values.title)” from this app?").font(VaporFont.reading(13))
         } else {
-            Text(verbatim: "Delete “\(app.view.name)” and all its items from this device?")
+            Text(verbatim: "Delete “\(app.view.name)” and all its items from this device?").font(VaporFont.reading(13))
         }
         HStack(spacing: 10) {
             Button("Cancel", action: model.back).buttonStyle(VaporActionButtonStyle())
@@ -172,10 +173,10 @@ extension NativeAppsPage {
     // spec[impl app.revision.update]
     @ViewBuilder func review(_ info: NativeAppReview) -> some View {
         designSummary(info.definition)
-        caption(info.explanation)
+        explanation(info.explanation)
         if !info.conflicts.isEmpty {
             Text(verbatim: "Keeping your edits to " + info.conflicts.map { $0.label.lowercased() }.joined(separator: ", ") + ".")
-                .font(VaporFont.regular(13)).foregroundStyle(VaporTheme.warn)
+                .font(VaporFont.reading(13)).foregroundStyle(VaporTheme.warn)
         }
         if info.kind == .proposal {
             choices(info.changes, design: info.definition, conflicts: info.conflicts)
@@ -204,7 +205,7 @@ extension NativeAppsPage {
     }
 
     private func selectable(_ text: String) -> some View {
-        Text(verbatim: text).font(VaporFont.regular(12)).textSelection(.enabled)
+        Text(verbatim: text).font(VaporFont.code(12)).textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
     }
 }

@@ -51,9 +51,9 @@ struct SpacesView: View {
         VStack(alignment: .leading, spacing: 14) {
             if let notice = model.accessNotice {
                 heading("Spaces")
-                caption(notice)
+                explanation(notice)
                 if model.uncertain != nil {
-                    caption("Your change may have gone through. Leaving discards the retry. Check the space before sending again.")
+                    explanation("Your change may have gone through. Leaving discards the retry. Check the space before sending again.")
                 }
                 action("Check access again", .inverted) { Task { await model.resume() } }
                     .accessibilityIdentifier("vapor.spaces.checkAccess")
@@ -97,7 +97,7 @@ struct SpacesView: View {
             VaporSmoothScrollView(scrollToTopTrigger: model.scroll) {
                 VStack(alignment: .leading, spacing: 16) {
                     if let message = model.message {
-                        Text(verbatim: message).foregroundStyle(VaporTheme.err)
+                        Text(verbatim: message).font(VaporFont.reading(13)).foregroundStyle(VaporTheme.err)
                             .accessibilityIdentifier("vapor.spaces.message")
                     }
                     content
@@ -157,7 +157,7 @@ struct SpacesView: View {
             confirmation(review)
         } else if let installation = model.installation {
             designDetails(installation.review)
-            caption("Only this device will use the design. Your personal items stay private.")
+            explanation("Only this device will use the design. Your personal items stay private.")
             action(installation.review.kind == .update ? "Update app" : "Install app", .inverted) {
                 Task { await model.install(apps: apps) }
             }
@@ -182,9 +182,9 @@ struct SpacesView: View {
     @ViewBuilder private func home(_ index: SpacesIndex) -> some View {
         switch model.page {
         case .create:
-            caption("Start with an empty list on vapor.town. People you invite can join and post items.")
+            explanation("Start with an empty list on vapor.town. People you invite can join and post items.")
             if let design = apps.snapshot?.app(model.setup) {
-                caption("Keep the \(design.view.name) view for yourself. Members and items stay in the other space.")
+                explanation("Keep the \(design.view.name) view for yourself. Members and items stay in the other space.")
             }
             field("Space name", $model.name, "Up to 64 characters")
             field("Your name in this space", $model.label, "Up to 32 characters")
@@ -193,15 +193,15 @@ struct SpacesView: View {
         case .join(let id):
             if let invite = index.invites.first(where: { $0.id == id }) {
                 heading(invite.name)
-                caption("Members will see your name and the items you post. Only accept invitations you recognize.")
+                explanation("Members will see your name and the items you post. Only accept invitations you recognize.")
                 field("Your name in this space", $model.label, "Up to 32 characters")
                 action("Review", .inverted) { model.prepare(.accept(invite, trimmed(model.label))) }
                     .disabled(!valid(model.label, 32))
                 action("Decline") { model.prepare(.decline(invite)) }
             }
         case .address:
-            field("Item address", $model.address, "vapor://spaces/…")
-            caption("Only members can open an item. An address cannot join a space for you.")
+            field("Item address", $model.address, "vapor://spaces/…", role: .code)
+            explanation("Only members can open an item. An address cannot join a space for you.")
             action("Open", .inverted) {
                 guard let address = SpaceAddress(trimmed(model.address)) else { return }
                 Task { await model.open(space: address.space, item: address.item) }
@@ -219,14 +219,14 @@ struct SpacesView: View {
                 }
             }
             if index.spaces.isEmpty {
-                caption("Create a space or give a friend your invite code. Personal apps and items stay on this device.")
+                explanation("Create a space or give a friend your invite code. Personal apps and items stay on this device.")
             }
             ForEach(index.spaces) { space in
                 row(space.name, space.archived ? "Archived" : "") { Task { await model.open(space: space.id) } }
             }
             VaporHairline(subtle: true)
             heading("Your invite code")
-            caption("People with this code can invite you to a space. You choose whether to join.")
+            explanation("People with this code can invite you to a space. You choose whether to join.")
             copyable(index.code, label: "Copy code")
         }
     }
@@ -234,7 +234,7 @@ struct SpacesView: View {
     @ViewBuilder private func people(_ space: SpaceDetail) -> some View {
         heading(space.name)
         if space.owner && !space.archived {
-            field("Invite someone", $model.recipient, "Paste their invite code")
+            field("Invite someone", $model.recipient, "Paste their invite code", role: .code)
             action("Review invitation", .inverted) { model.prepare(.invite(trimmed(model.recipient))) }
                 .disabled(!SpaceAddress.isCode(trimmed(model.recipient)) || trimmed(model.recipient) == model.index?.code)
             ForEach(space.invites) { invite in
@@ -265,7 +265,7 @@ struct SpacesView: View {
         }
         VaporHairline(subtle: true)
         if space.owner && !space.archived {
-            caption("To leave, transfer ownership or archive the space.")
+            explanation("To leave, transfer ownership or archive the space.")
             action("Archive space", .destructive) { model.prepare(.archive) }
         } else {
             action("Leave space", .destructive) { model.prepare(.leave) }
@@ -294,6 +294,11 @@ struct SpacesView: View {
         !trimmed(text).isEmpty && trimmed(text).utf16.count <= maximum
     }
 
+    func explanation(_ value: String) -> some View {
+        Text(verbatim: value).font(VaporFont.reading(13)).foregroundStyle(VaporTheme.inkMuted)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     func caption(_ value: String) -> some View {
         Text(verbatim: value).font(VaporFont.regular(13)).foregroundStyle(VaporTheme.inkMuted)
             .fixedSize(horizontal: false, vertical: true)
@@ -309,10 +314,14 @@ struct SpacesView: View {
     }
 
     func row(_ title: String, _ subtitle: String, _ run: @escaping () -> Void) -> some View {
+        row(subtitle: subtitle, run: run) { heading(title) }
+    }
+
+    func row<Title: View>(subtitle: String, run: @escaping () -> Void, @ViewBuilder title: () -> Title) -> some View {
         Button(action: run) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    heading(title)
+                    title()
                     if !subtitle.isEmpty { caption(subtitle) }
                 }
                 Spacer(minLength: 0)
@@ -323,10 +332,12 @@ struct SpacesView: View {
         .multilineTextAlignment(.leading)
     }
 
-    func field(_ label: String, _ value: Binding<String>, _ example: String, lines: Int = 1) -> some View {
+    func field(_ label: String, _ value: Binding<String>, _ example: String,
+               lines: Int = 1, role: VaporTextRole = .ui) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             caption(label)
             TextField(example, text: value, axis: lines == 1 ? .horizontal : .vertical)
+                .font(role.font(14))
                 .lineLimit(1...lines)
                 .textFieldStyle(.plain)
                 .autocorrectionDisabled()

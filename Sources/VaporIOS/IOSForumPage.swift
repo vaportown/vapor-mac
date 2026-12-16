@@ -90,13 +90,13 @@ struct IOSForumPage: View {
             }
             if pending > 0, readState == .ready {
                 Text("Changes saved on this device. Waiting to sync.")
-                    .font(IOSType.micro).foregroundStyle(VaporTheme.inkMuted)
+                    .font(VaporFont.reading(11.5)).foregroundStyle(VaporTheme.inkMuted)
                     .padding(.horizontal, IOSMetric.gutter).padding(.top, 6)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if let failure, readState == .ready {
                 HStack(spacing: 10) {
-                    Text(failure).font(IOSType.meta).foregroundStyle(VaporTheme.warn)
+                    Text(failure).font(IOSType.caption).foregroundStyle(VaporTheme.warn)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button("Retry") { [scope] in Task { await refresh(scope) } }.buttonStyle(.ios(.secondary, compact: true))
                 }
@@ -105,9 +105,11 @@ struct IOSForumPage: View {
             if canStartThread, showingNewThread {
                 VStack(alignment: .leading, spacing: 10) {
                     TextField("", text: $title, prompt: Text("Thread title").foregroundStyle(VaporTheme.inkSubtle))
+                        .font(VaporFont.code(14))
                         .padding(12).background(threadFieldBackground).disabled(creating)
                     TextField("", text: $bodyText, prompt: Text("Opening post").foregroundStyle(VaporTheme.inkSubtle), axis: .vertical)
                         .lineLimit(3...8)
+                        .font(VaporFont.code(14))
                         .padding(12).background(threadFieldBackground).disabled(creating)
                     HStack(spacing: 10) {
                         Button("Cancel") { showingNewThread = false }

@@ -207,7 +207,7 @@ struct SessionApprovalControl: View {
                         .disabled(unavailable)
                 }
                 .disabled(unavailable)
-                Text(explanation(status)).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                Text(explanation(status)).font(VaporFont.reading(11)).foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
                 if !decisions.isEmpty {
                     Button(showDecisions ? "Hide recent decisions" : "Show recent decisions") {
@@ -234,7 +234,7 @@ struct SessionApprovalControl: View {
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
                                 if let reason {
-                                    Text(reason).font(VaporFont.regular(11))
+                                    Text(reason).font(VaporFont.reading(11))
                                         .foregroundStyle(VaporTheme.inkMuted)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
@@ -250,7 +250,7 @@ struct SessionApprovalControl: View {
                 }
             } else if phase == .active && (model.uncertain || exhausted) {
                 Text(model.uncertain ? "The host has not confirmed this change." : "Vapor Approve status is unavailable for this session.")
-                    .font(VaporFont.regular(11))
+                    .font(VaporFont.reading(11))
                 Button("Check status") { refresh += 1 }
                     .buttonStyle(VaporActionButtonStyle(compact: true))
                     .accessibilityIdentifier("vapor.session.approve.check")
