@@ -20,6 +20,21 @@ import VaporMacCore
               proposal_for: kept ? nil : self.kept, proposal_revision: kept ? nil : 7)
     }
 
+    // spec[verify library.reader.summary]
+    func testQuotedSentencesStayDistinctFromGeneratedSummariesWhenExpanded() {
+        let quote = "Excerpt · " + String(repeating: "A passage near the end of the source. ", count: 8)
+        let compact = LinksPanel.summary(quote, expanded: false)
+        XCTAssertTrue(compact.display.hasPrefix("Excerpt · "))
+        XCTAssertTrue(compact.display.hasSuffix("…"))
+        XCTAssertEqual(compact.toggle, "Full excerpt")
+        let full = LinksPanel.summary(quote, expanded: true)
+        XCTAssertEqual(full.display, quote)
+        XCTAssertEqual(full.toggle, "Collapse excerpt")
+        let generated = LinksPanel.summary("The author reviews an excerpt.", expanded: false)
+        XCTAssertEqual(generated.display, "✦ The author reviews an excerpt.")
+        XCTAssertNil(generated.toggle)
+    }
+
     // spec[verify library.capture.prompt-links+2] spec[ref library.capture.per-writing-limit]
     func testStatusDoesNotEnableSavingAndSelectedAddressStaysOnStdin() async throws {
         let scope = FieldSubject(kind: .session, id: "draft", host: "east", project: "paper")

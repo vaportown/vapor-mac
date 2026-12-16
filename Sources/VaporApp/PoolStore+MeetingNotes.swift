@@ -39,7 +39,7 @@ extension PoolStore {
             guard note.subject == selected.subject, note.source == device, self.currentDraft === owner,
                   sessions().contains(where: { $0.matches(selected) }) else { throw CancellationError() }
             let bytes = try await execute(selected.subject, "save", note.saveBody())
-            let saved = try JSONDecoder().decode(MeetingNote.self, from: bytes)
+            let saved = try MeetingNote.receipt(bytes, for: selected.subject, id: note.id)
             guard saved.confirms(note) else { throw CocoaError(.fileReadCorruptFile) }
             do {
                 let subject = FieldSubject(selected.task, mode: self.connectionMode, hosts: self.state.hosts)
@@ -78,7 +78,7 @@ extension PoolStore {
             throw CocoaError(.fileReadTooLarge)
         }, read: { scope, id in
             let data = try await execute(scope, "read", JSONEncoder().encode(Query(subject: scope, id: id)))
-            return try JSONDecoder().decode(MeetingNote.self, from: data)
+            return try MeetingNote.receipt(data, for: scope, id: id)
         }, forget: { scope, id in
             let data = try await execute(scope, "forget", JSONEncoder().encode(Query(subject: scope, id: id)))
             guard try JSONDecoder().decode(Removal.self, from: data).removed else { throw CocoaError(.fileWriteUnknown) }

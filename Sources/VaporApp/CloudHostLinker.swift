@@ -156,7 +156,10 @@ private final class CloudHostCommand {
                 let args = process.arguments ?? []
                 let file = args.count == 3 && args.starts(with: ["files", "cat"]) && PanelFile.validID(args[2])
                 let attachment = args == ["history", "attachment", "--query-stdin"]
-                let limit = file ? PanelFile.mediaLimit : (attachment ? 17 : 4) * 1024 * 1024
+                let note = args == ["notes", "save", "--json-stdin"] || args == ["notes", "read", "--json-stdin"]
+                let limit = if file { PanelFile.mediaLimit }
+                    else if note { MeetingNote.envelopeLimit }
+                    else { (attachment ? 17 : 4) * 1024 * 1024 }
                 let drain = CLIOutputDrain(handle: stdout.fileHandleForReading, limit: limit)
                 self.drain = drain
                 drain.start { [weak self] result in

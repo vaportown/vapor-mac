@@ -799,7 +799,7 @@
         },
         {
           "action": "Open the matching result.",
-          "expect": "The page control shows page two, and the source includes Follow the creek.",
+          "expect": "The reader labels quoted sentences as an excerpt, shows page two, and includes Follow the creek.",
           "image": "links-page.png"
         },
         {
