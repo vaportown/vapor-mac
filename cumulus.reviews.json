@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "With 45e1bb3a and the session text changes, vlint 0.9.3 map and map --summary reported 36 journeys and 226 steps. The 26 Home replays wrote 145 distinct images to VLINT_WALK_DIR. Checked compact history, meeting notes, saved links, files, Forum, and sketch captures. Compared the runners and checkpoint names in AGENTS.md, README.md, and vlint.journeys.json with replay-home.sh, replay-ios.sh, and the phone tests. Replayed history and access on disposable simulators. Version 2 and a step without an action failed on copies. An added step raised the count to 227. A note kept it at 226.",
-    "fingerprint": "1ed2f0c2b233933a7a59edbfe71f442b73a6bf6ce40c6d6f1d78f15a8e2d562f"
+    "evidence": "On 28e19697 with Notes recovery, vlint 0.9.3 map --summary reports 36 journeys and 229 steps. Nine Notes checkpoints match the offscreen replay-home.sh route and the names in SnapshotRenderer+MeetingNotes.swift. The nine steps passed on the Notes branch before merging the shared typography, including the 364-point session reader and the 312-point library after its session was removed. The shared iOS routes and their runners match main. All 490 registry cases passed.",
+    "fingerprint": "fd3e526cb59db63edd836db9a722de4277fa184997ca8f5f887702eeccf917d9"
   },
   "mac.minimum": {
     "assessment": "supported",

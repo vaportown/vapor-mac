@@ -5,6 +5,7 @@ import Foundation
 import os
 import XCTest
 import VaporMacCore
+import VaporUI
 @testable import VaporApp
 
 private final class MetadataProbe: URLProtocol, @unchecked Sendable {
@@ -176,8 +177,16 @@ final class DaemonFeatureRefreshTests: XCTestCase {
         XCTAssertEqual(store.notificationForms.map { Data($0.host.utf8) }, Data(first.utf8))
         let revision = store.sessionApprovalRevision
 
+        let notes = try XCTUnwrap(store.daemonFeatures).features + ["notes-v1", "conversation-panel-v1"]
+        store.daemonFeatures = DaemonFeatures(version: "fixture", features: notes, host: first)
+        XCTAssertNotNil(store.meetingNotes(.menu), "An older host can use session notes")
+        XCTAssertNil(store.confirmedNoteLibrary)
+        store.daemonFeatures = DaemonFeatures(version: "fixture", features: notes + ["notes-library-v1"], host: first)
+        XCTAssertEqual(store.confirmedNoteLibrary?.host, first, "The library can open with no active session")
+
         try hosts(next)
         XCTAssertNil(store.confirmedApprovalHost)
+        XCTAssertNil(store.confirmedNoteLibrary, "A different host must confirm access before showing the library")
         XCTAssertNil(store.notificationForms)
         XCTAssertFalse(store.supportsSessionInput)
         try hosts(next)

@@ -236,7 +236,7 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/panel-files/steps", "each": "/image", "equals": ["files-library.png", "files-text.png", "files-unavailable.png", "files-return.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/meeting-notes/run", "equals": ["bash", "scripts/replay-home.sh"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/meeting-notes/steps", "each": "/action"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/meeting-notes/steps", "each": "/image", "equals": ["notes-confirmation.png", "notes-captured.png", "notes-review.png", "notes-retry.png", "notes-retry-complete.png", "notes-open.png"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/meeting-notes/steps", "each": "/image", "equals": ["notes-confirmation.png", "notes-captured.png", "notes-review.png", "notes-retry.png", "notes-retry-complete.png", "notes-open.png", "notes-library.png", "notes-recovered.png", "notes-changed.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/session-grid/run", "equals": ["bash", "scripts/replay-home.sh"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/dispatch-failure-recovery/run", "equals": ["bash", "scripts/replay-home.sh"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/menu-bar-opens-app/run", "equals": ["bash", "scripts/replay-home.sh"]},

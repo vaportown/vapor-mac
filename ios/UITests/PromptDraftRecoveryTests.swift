@@ -13,10 +13,10 @@ final class PromptDraftRecoveryTests: XCTestCase {
         if malformedReply { app.launchEnvironment["VAPOR_IOS_DRAFT_MALFORMED_REPLY"] = "1" }
         app.launch()
         let newSession = app.buttons["New session"]
-        XCTAssertTrue(newSession.waitForExistence(timeout: 10))
+        XCTAssertTrue(newSession.waitForExistence(timeout: 10), "Initial sessions list did not open.")
         newSession.tap()
         let prompt = app.textViews["vapor.compose.prompt"]
-        XCTAssertTrue(prompt.waitForExistence(timeout: 10))
+        XCTAssertTrue(prompt.waitForExistence(timeout: 10), "Initial prompt did not appear.")
         if automatic {
             let chooser = app.buttons["ios.target.mac"]
             if !chooser.isHittable { app.swipeUp() }
@@ -58,18 +58,18 @@ final class PromptDraftRecoveryTests: XCTestCase {
 
     private func send(in app: XCUIApplication, expecting error: String, capture name: String? = nil) -> XCUIElement {
         let send = app.buttons["ios.prompt.send"]
-        XCTAssertTrue(send.isEnabled)
+        XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 5), "Send did not become enabled after typing.")
         send.tap()
         let failure = app.staticTexts[error]
-        XCTAssertTrue(failure.waitForExistence(timeout: 8))
+        XCTAssertTrue(failure.waitForExistence(timeout: 8), "Missing send result: \(error)")
         if let name { capture(name, in: app) }
         let keyboard = app.keyboards.firstMatch
-        XCTAssertTrue(keyboard.exists)
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "Keyboard missing after the failed send.")
         XCTAssertFalse(failure.frame.isEmpty)
         XCTAssertGreaterThanOrEqual(failure.frame.minY, send.frame.maxY)
         XCTAssertLessThanOrEqual(failure.frame.maxY, app.buttons["vapor.compact.tab.sessions"].frame.minY)
         XCTAssertLessThanOrEqual(failure.frame.maxY, keyboard.frame.minY)
-        XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 8), "Send stayed disabled after the failure.")
         XCTAssertEqual(app.textViews["vapor.compose.prompt"].value as? String, "sample")
         return failure
     }
@@ -194,38 +194,44 @@ final class PromptDraftRecoveryTests: XCTestCase {
         let prompt = app.textViews["vapor.compose.prompt"]
         let alert = app.alerts.firstMatch
         let confirmed = app.buttons["vapor.sessions.row.studio:confirmed-repeat"]
+        // Accessibility can expose the sheet before the warning text or actions.
+        // Wait for each outcome once. Never repeat an action to recover a missing view.
         send.tap()
-        XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        XCTAssertTrue(alert.staticTexts["The original session may already be running. Sending again can start a second session."].exists)
+        XCTAssertTrue(alert.waitForExistence(timeout: 5), "Missing repeat warning on the first attempt.")
+        let caution = alert.staticTexts["The original session may already be running. Sending again can start a second session."]
+        XCTAssertTrue(caution.waitForExistence(timeout: 5), "The repeat warning omitted the duplicate launch risk.")
         capture("ios-send-repeat", in: app)
         alert.buttons["Cancel"].tap()
-        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(warning.exists)
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5), "Cancel did not dismiss the repeat warning.")
+        XCTAssertTrue(warning.waitForExistence(timeout: 5), "Cancel lost the unconfirmed launch warning.")
         XCTAssertEqual(prompt.value as? String, "sample")
         app.terminate()
         app.launch()
         let open = app.buttons["New session"]
-        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        XCTAssertTrue(open.waitForExistence(timeout: 10), "Sessions did not reopen after relaunch.")
         open.tap()
-        XCTAssertTrue(warning.waitForExistence(timeout: 5))
+        XCTAssertTrue(warning.waitForExistence(timeout: 5), "Relaunch lost the unconfirmed launch warning.")
         XCTAssertEqual(prompt.value as? String, "sample")
         XCTAssertFalse(confirmed.exists)
         send.tap()
-        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        XCTAssertTrue(alert.waitForExistence(timeout: 5), "Missing repeat warning after relaunch.")
         alert.buttons["Check Sessions"].tap()
-        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        XCTAssertTrue(open.waitForExistence(timeout: 5), "Check Sessions did not return to Sessions.")
         // Auto could have chosen either Mac. The old Sessions filter selected only Mac Studio.
-        XCTAssertTrue(app.buttons["vapor.sessions.row.laptop:laptop-docs"].waitForExistence(timeout: 5))
+        let laptop = app.buttons["vapor.sessions.row.laptop:laptop-docs"]
+        XCTAssertTrue(laptop.waitForExistence(timeout: 5), "Check Sessions did not show the other eligible Mac.")
         XCTAssertFalse(confirmed.exists)
         open.tap()
-        XCTAssertTrue(warning.waitForExistence(timeout: 5))
+        XCTAssertTrue(warning.waitForExistence(timeout: 5), "Check Sessions lost the unconfirmed launch warning.")
         XCTAssertEqual(prompt.value as? String, "sample")
         send.tap()
-        alert.buttons["Send again"].tap()
+        let repeatButton = alert.buttons["Send again"]
+        XCTAssertTrue(repeatButton.waitForExistence(timeout: 5), "Missing explicit repeat action.")
+        repeatButton.tap()
         // Only POST two can return this row. No other action should have repeated the launch.
-        XCTAssertTrue(confirmed.waitForExistence(timeout: 8))
+        XCTAssertTrue(confirmed.waitForExistence(timeout: 8), "The explicit repeat did not return the new session.")
         open.tap()
-        XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5), "The prompt did not reopen after the confirmed launch.")
         XCTAssertEqual(prompt.value as? String, "")
         XCTAssertFalse(warning.exists)
     }

@@ -240,6 +240,7 @@ final class PoolStore {
     private(set) var supportsSessionInput = false
     // Observed by the composer. Session headlines must not invalidate it.
     private(set) var confirmedNotesHost: String?
+    private(set) var confirmedNoteLibrary: MeetingNoteLibrary.Connection?
 
     /// Only the named, online Mac on the default connection can confirm a local policy.
     var confirmedApprovalHost: String? {
@@ -255,6 +256,11 @@ final class PoolStore {
         let notesHost = !state.subscriptionRequired && daemonFeatures?.features.contains("notes-v1") == true
             && daemonFeatures?.features.contains("conversation-panel-v1") == true ? confirmedApprovalHost : nil
         if !SessionIdentity.same(confirmedNotesHost, notesHost) { confirmedNotesHost = notesHost }
+        let library = notesHost.flatMap { host in
+            daemonFeatures?.features.contains("notes-library-v1") == true
+                ? MeetingNoteLibrary.Connection(host: host, generation: connectionGeneration) : nil
+        }
+        if confirmedNoteLibrary != library { confirmedNoteLibrary = library }
         let supported = daemonFeatures?.features.contains(SessionApprovalMount.feature) == true
         let host = supported ? confirmedApprovalHost : nil
         let input = host != nil && !state.subscriptionRequired
@@ -3000,7 +3006,9 @@ final class PoolStore {
 
     /// A reply for the previous connection can arrive after the person switches back.
     /// An automatic socket retry during a local reset repair keeps the same connection.
-    @ObservationIgnored private(set) var connectionGeneration: UInt64 = 0
+    @ObservationIgnored private(set) var connectionGeneration: UInt64 = 0 {
+        didSet { if confirmedNoteLibrary != nil { confirmedNoteLibrary = nil } }
+    }
 
     func harnessReplyCheck(_ selection: HarnessSelection?) -> @MainActor () -> Bool {
         let generation = connectionGeneration

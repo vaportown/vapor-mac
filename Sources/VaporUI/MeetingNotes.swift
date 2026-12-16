@@ -31,6 +31,7 @@ public struct MeetingNoteSource: Sendable {
 
     public enum Failure: Error { case savedWithoutTab }
 
+    package var library: MeetingNoteLibrary?
     let device: MeetingNote.Source
     let sessions: @MainActor @Sendable () -> [Destination]
     let save: @MainActor @Sendable (MeetingNote, Destination) async throws -> Void
@@ -177,13 +178,21 @@ public struct MeetingNotesPanel: View {
         self.target = target
     }
 
+    fileprivate init(allNotes source: MeetingNoteSource) {
+        self.source = source
+        subject = nil
+        target = nil
+    }
+
     let source: MeetingNoteSource
-    let subject: MeetingNote.Subject
+    let subject: MeetingNote.Subject?
     let target: String?
+    private var library: MeetingNoteLibrary? { subject == nil ? source.library : nil }
+    @State private var offset = 0
     @State private var opened: MeetingNote?
     @State private var rows: [MeetingNote]?
     @State private var showIndex = false
-    @State private var selection: String?
+    @State private var selection: MeetingNote?
     @State private var search = ""
     @State private var confirm = false
     @State private var busy = false
@@ -193,23 +202,24 @@ public struct MeetingNotesPanel: View {
     @State private var removalUnknown = false
 
     public var body: some View {
-        let active = showIndex ? nil : (selection ?? target)
+        let active = showIndex ? nil : (selection?.id ?? target)
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 if active != nil {
                     Button("All notes") { showIndex = true; reload() }
                 } else {
-                    Text(source.device == .ios ? "Notes on this iPhone" : "Session notes").font(VaporFont.bold(13))
+                    Text(source.device == .ios ? "Notes on this iPhone" : library == nil ? "Session notes" : "Notes on this Mac")
+                        .font(VaporFont.bold(13))
                 }
                 Spacer()
                 if let opened, !confirm {
                     Button("Forget…") { confirm = true }.accessibilityHint("Remove \(opened.title) from Notes.")
                 }
-                Button("Refresh") { reload() }
+                Button("Refresh") { reload() }.accessibilityIdentifier("vapor.notes.refresh")
             }
             .disabled(busy)
             if removalUnknown {
-                Text("Couldn’t confirm deletion. Check the session notes before retrying.")
+                Text("Couldn’t confirm deletion. Check Notes before retrying.")
                     .font(VaporFont.reading(12))
                     .foregroundStyle(VaporTheme.warn).fixedSize(horizontal: false, vertical: true)
             }
@@ -221,7 +231,9 @@ public struct MeetingNotesPanel: View {
                         .buttonStyle(VaporActionButtonStyle(variant: .destructive))
                 }.disabled(busy)
             } else if failed {
-                Text("This note isn’t available. Check the session notes or refresh.").font(VaporFont.reading(12))
+                Text(active == nil ? "Couldn’t load Notes. Refresh to try again."
+                     : "This note isn’t available. Check All notes or refresh.")
+                    .font(VaporFont.reading(12)).fixedSize(horizontal: false, vertical: true)
             } else if let note = opened, let transcript = note.transcript {
                 VaporSmoothScrollView {
                     VStack(alignment: .leading, spacing: 8) {
@@ -231,22 +243,34 @@ public struct MeetingNotesPanel: View {
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else if let rows {
-                TextField("Find a note by title", text: $search).textFieldStyle(.plain)
+                TextField(library == nil ? "Find a note by title" : "Find a title on this page", text: $search)
+                    .textFieldStyle(.plain)
                     .padding(6).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5))
                     .onChange(of: search) { _, _ in limit = 32 }
                 let matches = rows.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) }
                 VaporSmoothScrollView {
                     VStack(alignment: .leading, spacing: 10) {
-                        if matches.isEmpty { Text(rows.isEmpty ? "No saved notes in this session." : "No matching notes.").font(VaporFont.reading(12)) }
-                        ForEach(Array(matches.prefix(limit))) { row in
-                            Button { selection = row.id; showIndex = false; reload() } label: { heading(row, preview: true) }
+                        if matches.isEmpty {
+                            Text(rows.isEmpty && offset == 0 ? "No saved notes." : "No matching notes.").font(VaporFont.reading(12))
+                        }
+                        ForEach(Array(matches.prefix(limit)), id: \.libraryKey) { row in
+                            Button { selection = row; showIndex = false; reload() } label: { heading(row, preview: true) }
                                 .buttonStyle(.plain).markdownRowActions()
+                                .accessibilityIdentifier("vapor.notes.open." + row.subject.id + "." + row.id)
                         }
                         if matches.count > limit { Button("Show more") { limit += 32 } }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else {
                 Text("Opening Notes…")
+            }
+            if active == nil, library != nil, offset > 0 || rows?.count == MeetingNoteLibrary.pageSize {
+                HStack {
+                    Button("Previous") { offset -= MeetingNoteLibrary.pageSize; changePage() }.disabled(offset == 0)
+                    Text("Page \(1 + offset / MeetingNoteLibrary.pageSize)")
+                    Button("Next") { offset += MeetingNoteLibrary.pageSize; changePage() }
+                        .disabled(rows?.count != MeetingNoteLibrary.pageSize)
+                }
             }
         }
         .font(VaporFont.regular(12))
@@ -258,13 +282,25 @@ public struct MeetingNotesPanel: View {
             do {
                 if let active {
                     guard MeetingNote.validID(active) else { throw CocoaError(.coderInvalidValue) }
-                    let note = try await source.read(subject, active)
+                    let note: MeetingNote
+                    let expected: MeetingNote.Subject
+                    if let subject {
+                        expected = subject
+                        note = try await source.read(subject, active)
+                    } else if let library, let selection {
+                        expected = selection.subject
+                        note = try await library.read(selection)
+                    } else { throw CancellationError() }
                     try Task.checkCancellation()
-                    guard note.id == active, note.valid(for: subject, hasText: true), note.created_at != nil else {
+                    guard note.id == active, note.valid(for: expected, hasText: true), note.created_at != nil else {
                         throw CocoaError(.fileReadCorruptFile)
                     }
                     opened = note
-                } else {
+                } else if let library {
+                    let values = try await library.page(offset: offset)
+                    try Task.checkCancellation()
+                    rows = values
+                } else if let subject {
                     let values = try await source.list(subject)
                     try Task.checkCancellation()
                     guard Set(values.map(\.id)).count == values.count, values.allSatisfy({
@@ -286,16 +322,47 @@ public struct MeetingNotesPanel: View {
             } else {
                 VaporMarkdown(note.title, size: 14, isTitle: true)
             }
-            HStack(spacing: 6) {
-                if let date = note.started_at ?? note.created_at {
-                    Text(Date(timeIntervalSince1970: Double(date)).formatted(date: .abbreviated, time: .shortened))
+            if let date = note.started_at ?? note.created_at {
+                let when = Date(timeIntervalSince1970: Double(date)).formatted(date: .abbreviated, time: .shortened)
+                let stamp = Text(verbatim: when)
+                    .accessibilityLabel(note.started_at == nil ? "Saved" : "Started")
+                    .accessibilityValue(Text(verbatim: when))
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 5) {
+                        stamp
+                        Text("·").accessibilityHidden(true)
+                        recordingDetails(note)
+                    }.fixedSize()
+                    VStack(alignment: .leading, spacing: 3) {
+                        stamp
+                        recordingDetails(note)
+                    }.fixedSize(horizontal: false, vertical: true)
                 }
-                if let duration = note.duration_secs {
-                    Text(verbatim: TranscriptMarkdown.clock(seconds: Int64(duration)))
-                }
-                Text(note.source == .ios ? "iPhone" : note.source == .menu ? "Menu bar" : note.source == .terminal ? "Terminal" : "Mac")
-            }.foregroundStyle(VaporTheme.inkMuted)
+                .foregroundStyle(VaporTheme.inkMuted)
+            }
         }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+    }
+
+    private func recordingDetails(_ note: MeetingNote) -> some View {
+        let device = note.source == .ios ? "iPhone" : note.source == .menu ? "Menu bar" : note.source == .terminal ? "Terminal" : "Mac"
+        return HStack(spacing: 5) {
+            if let duration = note.duration_secs {
+                let elapsed = TranscriptMarkdown.clock(seconds: Int64(duration))
+                Text(verbatim: elapsed)
+                    .accessibilityLabel("Duration")
+                    .accessibilityValue(Text(verbatim: elapsed))
+                Text("·").accessibilityHidden(true)
+            }
+            Text(verbatim: device)
+                .accessibilityLabel("Recorded in")
+                .accessibilityValue(Text(verbatim: device))
+        }
+    }
+
+    private func changePage() {
+        limit = 32
+        search = ""
+        reload()
     }
 
     private func reload() {
@@ -313,7 +380,11 @@ public struct MeetingNotesPanel: View {
         Task {
             defer { busy = false }
             do {
-                try await source.forget(subject, note.id)
+                if let subject {
+                    try await source.forget(subject, note.id)
+                } else if let library {
+                    try await library.forget(note)
+                } else { throw CancellationError() }
                 showIndex = true
                 reload()
             } catch {
@@ -334,6 +405,7 @@ public struct MeetingControls: View {
     let start: () -> Void
     let stop: () -> Void
     @State private var reviewing = false
+    @State private var browsing: MeetingNoteLibrary.Connection?
     @State private var confirming = false
     @State private var discarding = false
     @State private var copyStatus: String?
@@ -359,6 +431,13 @@ public struct MeetingControls: View {
                 }
                 Text(verbatim: String(meeting.draft.body.text.suffix(160)))
                     .font(VaporFont.reading(12)).lineLimit(2)
+            } else if let browsing, let source, browsing == source.library?.connection {
+                Button("Back to prompt") { self.browsing = nil }
+                    .accessibilityIdentifier("vapor.notes.dismiss")
+                MeetingNotesPanel(allNotes: source)
+                    .frame(height: 218)
+                    .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 6))
+                    .id(browsing)
             } else if reviewing, !meeting.exceedsNoteLimit, let source, let item = meeting.draft.transcripts.first {
                 SaveMeetingNote(source: source, draft: meeting.draft, item: item, cancel: { reviewing = false },
                                 saved: { meeting.discard() })
@@ -411,10 +490,14 @@ public struct MeetingControls: View {
                     VStack(alignment: .leading) { controls }
                 }.disabled(busy)
                 if source == nil { Text("Reconnect to save in Notes.").font(VaporFont.reading(12)) }
+                if !busy { libraryButton }
             } else if !busy {
-                Button("Transcribe a meeting…") { confirming = true }
-                    .accessibilityIdentifier("vapor.meeting.review")
-                    .disabled(meeting.draft.storageUnavailable)
+                VaporActionRow {
+                    Button("Transcribe a meeting…") { confirming = true }
+                        .accessibilityIdentifier("vapor.meeting.review")
+                        .disabled(meeting.draft.storageUnavailable)
+                    libraryButton
+                }
             }
             if meeting.draft.storageUnavailable {
                 Text("Couldn’t keep the transcript. Copy any words before leaving.").font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn)
@@ -422,8 +505,18 @@ public struct MeetingControls: View {
         }
         .font(VaporFont.regular(12))
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: source?.device != .ios))
+        .onChange(of: source?.library?.connection) { _, _ in browsing = nil }
+        .onChange(of: recording) { _, recording in if recording { browsing = nil } }
         .frame(maxWidth: .infinity, alignment: .leading)
         .privacySensitive()
+    }
+
+    @ViewBuilder private var libraryButton: some View {
+        if let connection = source?.library?.connection {
+            Button("All notes") { browsing = connection }
+                .accessibilityIdentifier("vapor.notes.library")
+                .help("Read saved meetings on this Mac, including meetings from removed sessions")
+        }
     }
 
     @ViewBuilder private var controls: some View {

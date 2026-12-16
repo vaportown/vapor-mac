@@ -869,12 +869,29 @@
           "action": "Open Notes in the debrief session.",
           "expect": "The session note shows the selected recording with its title and duration. The surrounding draft and first recording stay out.",
           "image": "notes-open.png"
+        },
+        {
+          "action": "Remove the debrief session, then choose All notes in the compact prompt.",
+          "expect": "Notes on this Mac lists the saved meeting without opening a session or changing an unsaved transcript.",
+          "image": "notes-library.png"
+        },
+        {
+          "action": "Select the saved meeting.",
+          "expect": "The original title, date, duration, and transcript are available after the session has gone.",
+          "image": "notes-recovered.png"
+        },
+        {
+          "action": "Remove the saved note elsewhere and choose Refresh.",
+          "expect": "The transcript disappears. Return to All notes, refresh, or go back to the prompt.",
+          "image": "notes-changed.png"
         }
       ],
       "run": ["bash", "scripts/replay-home.sh"],
       "sources": [
         "Sources/VaporUI/TranscriptActions.swift",
         "Sources/VaporUI/MeetingNotes.swift",
+        "Sources/VaporUI/MeetingNoteLibrary.swift",
+        "Tests/VaporAppTests/MeetingNoteLibraryTests.swift",
         "Sources/VaporApp/SnapshotRenderer+MeetingNotes.swift",
         "Sources/VaporApp/PoolStore+MeetingNotes.swift",
         "Tests/VaporMacCoreTests/MeetingNoteTests.swift"
