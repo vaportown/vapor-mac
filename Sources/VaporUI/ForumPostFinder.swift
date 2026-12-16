@@ -30,12 +30,16 @@ package struct ForumPostFinder: View {
         self.search = search
     }
 
+    private func title(_ hit: ForumPostSearch.Hit) -> some View {
+        VaporMarkdownPreview(hit.title, size: 13, role: .heading, end: hit.titleMayBeClipped ? .unverified : .complete)
+    }
+
     package var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let results, let selected {
                 HStack(spacing: 6) {
                     Button("Results") { self.selected = nil; scroll.scrollToTop(animated: false) }
-                    Text(verbatim: selected.title).font(VaporFont.bold(13)).lineLimit(1)
+                    title(selected).lineLimit(1)
                 }
                 VaporSmoothScrollView(controller: scroll) {
                     ForumThreadReader(thread: results.thread(selected), snapshot: snapshot, client: client,
@@ -65,12 +69,12 @@ package struct ForumPostFinder: View {
                 VaporSmoothScrollView(controller: scroll) {
                     VStack(alignment: .leading, spacing: 8) {
                         if phrase.utf8.count > 512 {
-                            Text("Use up to 512 bytes.")
+                            Text("Use up to 512 bytes.").font(VaporFont.reading(12))
                         } else if pending {
                             Text("Searching posts…")
                         } else if failed {
                             Text("Couldn’t search posts on this Mac. Return to Forum to filter loaded discussions.")
-                                .foregroundStyle(VaporTheme.warn)
+                                .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn)
                         } else if let results {
                             if results.hits.isEmpty { Text("No matching posts.") }
                             ForEach(results.hits) { hit in
@@ -79,14 +83,16 @@ package struct ForumPostFinder: View {
                                     scroll.scrollToTop(animated: false)
                                 } label: {
                                     VStack(alignment: .leading, spacing: 4) {
-                                        Text(verbatim: hit.title).font(VaporFont.bold(13)).lineLimit(2)
-                                        Text(verbatim: hit.snippet).font(VaporFont.reading(13)).lineLimit(3)
+                                        title(hit).lineLimit(2)
+                                        // The host takes a window, then folds whitespace. Even a short result can end mid-link.
+                                        VaporMarkdownPreview(hit.snippet, size: 13, end: .unverified).lineLimit(3)
                                     }
                                     .padding(7).frame(maxWidth: .infinity, alignment: .leading)
                                     .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 6))
                                     .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain).accessibilityIdentifier("vapor.forum.match." + hit.id)
+                                .buttonStyle(.plain).markdownRowActions()
+                                .accessibilityIdentifier("vapor.forum.match." + hit.id)
                             }
                         }
                     }

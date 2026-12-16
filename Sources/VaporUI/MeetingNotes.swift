@@ -92,20 +92,22 @@ struct SaveMeetingNote: View {
                 let valid = destinations.contains { $0.matches(chosen) }
                 let note = request(chosen)
                 let canSave = valid && note != nil && (pending == nil || pending == note)
-                Button { self.chosen = nil } label: { row(chosen) }.disabled(sending || pending != nil)
-                TextField("Meeting title", text: $title)
+                Button { self.chosen = nil } label: { row(chosen) }
+                    .markdownRowActions().disabled(sending || pending != nil)
+                TextField("Meeting title", text: $title).font(VaporFont.code(12))
                     .textFieldStyle(.plain).padding(6).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5))
                     .disabled(sending || pending != nil)
                 Text(source.device == .ios
                      ? "Only this transcript stays on this iPhone until sign-out. No prompt or audio is sent."
                      : "Save this transcript on this Mac. Your prompt stays unchanged. No prompt or audio is sent.")
+                    .font(VaporFont.reading(12))
                     .foregroundStyle(VaporTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
                 if !valid {
-                    Text("The session changed. Choose it again.").foregroundStyle(VaporTheme.warn)
+                    Text("The session changed. Choose it again.").font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn)
                 } else if let message {
-                    Text(verbatim: message).foregroundStyle(VaporTheme.warn).fixedSize(horizontal: false, vertical: true)
+                    Text(verbatim: message).font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn).fixedSize(horizontal: false, vertical: true)
                 } else if !title.isEmpty && !canSave {
-                    Text("Use a single-line title up to 128 characters and a transcript up to 1 MiB.")
+                    Text("Use a single-line title up to 128 characters and a transcript up to 1 MiB.").font(VaporFont.reading(12))
                 }
                 Button(sending ? "Saving…" : pending == nil ? "Save and open in session" : "Retry save and open") {
                     guard let reviewed = request(chosen), canSave, !sending else { return }
@@ -129,6 +131,7 @@ struct SaveMeetingNote: View {
                     .accessibilityIdentifier("vapor.notes.save")
             } else if destinations.isEmpty {
                 Text("Open a session in a registered project on the selected Mac first.")
+                    .font(VaporFont.reading(12))
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 TextField("Find a session or project", text: $search)
@@ -139,9 +142,10 @@ struct SaveMeetingNote: View {
                 }
                 VaporSmoothScrollView {
                     VStack(alignment: .leading, spacing: 4) {
-                        if matches.isEmpty { Text("No matching sessions.") }
+                        if matches.isEmpty { Text("No matching sessions.").font(VaporFont.reading(12)) }
                         ForEach(matches) { destination in
                             Button { chosen = destination } label: { row(destination) }
+                                .markdownRowActions()
                                 .accessibilityIdentifier("vapor.notes.session." + destination.subject.id)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
@@ -157,7 +161,7 @@ struct SaveMeetingNote: View {
     private func row(_ destination: MeetingNoteSource.Destination) -> some View {
         HStack {
             VaporGlyphIcon(glyph: .terminal, size: 12)
-            Text(verbatim: SessionDisplay(destination.task).title).lineLimit(1)
+            VaporMarkdownPreview(SessionDisplay(destination.task).titleSource, role: .title).lineLimit(1)
             Spacer(minLength: 2)
             Text(verbatim: destination.task.project).lineLimit(1).foregroundStyle(VaporTheme.inkMuted)
         }
@@ -195,7 +199,6 @@ public struct MeetingNotesPanel: View {
     @State private var failed = false
     @State private var revision = 0
     @State private var limit = 32
-    @State private var textLimit = 8192
     @State private var removalUnknown = false
 
     public var body: some View {
@@ -217,10 +220,11 @@ public struct MeetingNotesPanel: View {
             .disabled(busy)
             if removalUnknown {
                 Text("Couldn’t confirm deletion. Check Notes before retrying.")
+                    .font(VaporFont.reading(12))
                     .foregroundStyle(VaporTheme.warn).fixedSize(horizontal: false, vertical: true)
             }
             if confirm, let opened {
-                Text("Delete this note? Its draft and other copies stay unchanged.")
+                Text("Delete this note? Its draft and other copies stay unchanged.").font(VaporFont.reading(12))
                 HStack {
                     Button("Cancel") { confirm = false }
                     Button("Delete note") { remove(opened) }
@@ -229,17 +233,13 @@ public struct MeetingNotesPanel: View {
             } else if failed {
                 Text(active == nil ? "Couldn’t load Notes. Refresh to try again."
                      : "This note isn’t available. Check All notes or refresh.")
-                    .fixedSize(horizontal: false, vertical: true)
+                    .font(VaporFont.reading(12)).fixedSize(horizontal: false, vertical: true)
             } else if let note = opened, let transcript = note.transcript {
                 VaporSmoothScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         heading(note)
-                        let visible = transcript.prefix(textLimit)
-                        Text(verbatim: String(visible)).font(VaporFont.reading(14)).textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if visible.endIndex < transcript.endIndex {
-                            Button("Read more") { textLimit += 8192 }
-                        }
+                        // The reader paginates after parsing so a page boundary cannot shorten a URL.
+                        VaporMarkdown(transcript, size: 14)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else if let rows {
@@ -251,11 +251,11 @@ public struct MeetingNotesPanel: View {
                 VaporSmoothScrollView {
                     VStack(alignment: .leading, spacing: 10) {
                         if matches.isEmpty {
-                            Text(rows.isEmpty && offset == 0 ? "No saved notes." : "No matching notes.")
+                            Text(rows.isEmpty && offset == 0 ? "No saved notes." : "No matching notes.").font(VaporFont.reading(12))
                         }
                         ForEach(Array(matches.prefix(limit)), id: \.libraryKey) { row in
-                            Button { selection = row; showIndex = false; reload() } label: { heading(row) }
-                                .buttonStyle(.plain)
+                            Button { selection = row; showIndex = false; reload() } label: { heading(row, preview: true) }
+                                .buttonStyle(.plain).markdownRowActions()
                                 .accessibilityIdentifier("vapor.notes.open." + row.subject.id + "." + row.id)
                         }
                         if matches.count > limit { Button("Show more") { limit += 32 } }
@@ -314,9 +314,14 @@ public struct MeetingNotesPanel: View {
         }
     }
 
-    private func heading(_ note: MeetingNote) -> some View {
+    private func heading(_ note: MeetingNote, preview: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: note.title).font(VaporFont.bold(14)).fixedSize(horizontal: false, vertical: true)
+            if preview {
+                VaporMarkdownPreview(note.title, size: 14, role: .heading)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                VaporMarkdown(note.title, size: 14, isTitle: true)
+            }
             if let date = note.started_at ?? note.created_at {
                 let when = Date(timeIntervalSince1970: Double(date)).formatted(date: .abbreviated, time: .shortened)
                 let stamp = Text(verbatim: when)
@@ -365,7 +370,6 @@ public struct MeetingNotesPanel: View {
         opened = nil
         rows = nil
         failed = false
-        textLimit = 8192
         removalUnknown = false
         revision &+= 1
     }
@@ -425,7 +429,8 @@ public struct MeetingControls: View {
                     Button(meeting.active ? "Stop meeting" : "Cancel") { stop() }
                         .accessibilityIdentifier("vapor.meeting.stop")
                 }
-                Text(verbatim: String(meeting.draft.body.text.suffix(160))).lineLimit(2)
+                Text(verbatim: String(meeting.draft.body.text.suffix(160)))
+                    .font(VaporFont.reading(12)).lineLimit(2)
             } else if let browsing, let source, browsing == source.library?.connection {
                 Button("Back to prompt") { self.browsing = nil }
                     .accessibilityIdentifier("vapor.notes.dismiss")
@@ -437,13 +442,14 @@ public struct MeetingControls: View {
                 SaveMeetingNote(source: source, draft: meeting.draft, item: item, cancel: { reviewing = false },
                                 saved: { meeting.discard() })
             } else if discarding {
-                Text("Delete the unsaved meeting transcript?").fixedSize(horizontal: false, vertical: true)
+                Text("Delete the unsaved meeting transcript?").font(VaporFont.reading(12)).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Button("Keep") { discarding = false }
                     Button("Delete transcript") { meeting.discard(); discarding = false }
                 }
             } else if confirming {
                 Text("Ask everyone first. The mic stays on in other apps until you stop. The transcript stays separate from your prompt.")
+                    .font(VaporFont.reading(12))
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Button("Cancel") { confirming = false }
@@ -455,14 +461,14 @@ public struct MeetingControls: View {
                 Button(expanded ? "Hide unsaved meeting" : "Review unsaved meeting") { expanded.toggle() }
                 if expanded {
                     VaporSmoothScrollView {
-                        Text(verbatim: meeting.draft.body.text).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                        VaporMarkdown(meeting.draft.body.text, size: 12)
                     }.frame(height: 88)
                 } else {
-                    Text(verbatim: String(meeting.draft.body.text.prefix(150))).lineLimit(2)
+                    VaporMarkdownPreview(meeting.draft.body.text).lineLimit(2)
                 }
                 if meeting.exceedsNoteLimit {
                     Text("The transcript exceeds the 1 MiB note limit. Copy it before discarding this draft.")
+                        .font(VaporFont.reading(12))
                         .foregroundStyle(VaporTheme.warn).fixedSize(horizontal: false, vertical: true)
                 }
                 if expanded || meeting.exceedsNoteLimit || meeting.draft.storageUnavailable {
@@ -483,7 +489,7 @@ public struct MeetingControls: View {
                     HStack { controls }.fixedSize()
                     VStack(alignment: .leading) { controls }
                 }.disabled(busy)
-                if source == nil { Text("Reconnect to save in Notes.") }
+                if source == nil { Text("Reconnect to save in Notes.").font(VaporFont.reading(12)) }
                 if !busy { libraryButton }
             } else if !busy {
                 VaporActionRow {
@@ -494,7 +500,7 @@ public struct MeetingControls: View {
                 }
             }
             if meeting.draft.storageUnavailable {
-                Text("Couldn’t keep the transcript. Copy any words before leaving.").foregroundStyle(VaporTheme.warn)
+                Text("Couldn’t keep the transcript. Copy any words before leaving.").font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn)
             }
         }
         .font(VaporFont.regular(12))

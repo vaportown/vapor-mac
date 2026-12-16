@@ -58,7 +58,7 @@ struct MainSettingsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     if let auth = store.cloudAuthSession {
                         Text("Approve this Mac in your browser")
-                            .font(VaporFont.regular(11.5))
+                            .font(VaporFont.reading(11.5))
                             .foregroundStyle(VaporTheme.inkMuted)
                         Text(verbatim: auth.userCode)
                             .font(VaporFont.bold(15))
@@ -88,7 +88,7 @@ struct MainSettingsView: View {
                         .font(VaporFont.bold(12))
                         .foregroundStyle(VaporTheme.ink)
                     Text(pro ? "Manage your devices, invoices, and plan." : CloudBillingStatus.upgradeMessage(for: store.cloudBilling))
-                        .font(VaporFont.regular(11.5))
+                        .font(VaporFont.reading(11.5))
                         .foregroundStyle(VaporTheme.inkMuted)
                 }
                 Spacer(minLength: 0)
@@ -239,7 +239,7 @@ struct ExtensionsSection: View {
             }
 
             Text("Extensions can name sessions and choose a login. Select Customize to edit a copy.")
-                .font(VaporFont.regular(11.5))
+                .font(VaporFont.reading(11.5))
                 .foregroundStyle(VaporTheme.inkMuted)
                 .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
@@ -248,7 +248,7 @@ struct ExtensionsSection: View {
 
             if let error = store.pluginsError {
                 Text(error)
-                    .font(VaporFont.regular(11.5))
+                    .font(VaporFont.reading(11.5))
                     .foregroundStyle(VaporTheme.warn)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, 8)
@@ -287,7 +287,7 @@ struct ExtensionsSection: View {
 
     private func note(_ text: String) -> some View {
         Text(text)
-            .font(VaporFont.regular(12))
+            .font(VaporFont.reading(12))
             .foregroundStyle(VaporTheme.inkSubtle)
             .padding(.vertical, 6)
     }
@@ -339,7 +339,7 @@ struct ExtensionsSection: View {
             }
             if let error = plugin.lastError, !error.isEmpty {
                 Text(error)
-                    .font(VaporFont.regular(10.5))
+                    .font(VaporFont.reading(10.5))
                     .foregroundStyle(VaporTheme.err)
                     .lineLimit(3)
                     .textSelection(.enabled)

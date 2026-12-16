@@ -69,7 +69,7 @@ public struct SessionChapterRequest: Encodable, Hashable, Sendable {
     }
 
     package func original(_ turn: SessionChapters.Turn, trail: String? = nil) -> OriginalTurnRequest? {
-        guard originals, !SessionChapters.isStatus(turn.summary), let sessionID, let trail = trail ?? selection.trailID,
+        guard originals, !SessionChapters.hasNoReply(turn.summary), let sessionID, let trail = trail ?? selection.trailID,
               selection.source?.accepts(trail) == true, let number = UInt32(exactly: turn.turn), number > 0,
               !turn.exchangeID.isEmpty, turn.exchangeID.utf8.count <= 256 else { return nil }
         return OriginalTurnRequest(host: hostID, row: taskID, session: sessionID, trail: trail,
@@ -100,12 +100,18 @@ public struct SessionChapterRequest: Encodable, Hashable, Sendable {
 public struct SessionChapters: Decodable, Sendable {
     /// The host may repair a gap with a labelled excerpt of the reply.
     /// Its presence in the summary timeline does not imply generation.
-    package static func isExcerpt(_ text: String) -> Bool { text.hasPrefix("Excerpt · ") }
+    package static let excerptPrefix = "Excerpt · "
+    package static func isExcerpt(_ text: String) -> Bool { text.hasPrefix(excerptPrefix) }
 
-    /// A status maintains turn order after failure or interruption. There
-    /// is no completed response to retrieve for either host sentinel.
-    package static func isStatus(_ text: String) -> Bool {
+    /// A missing summary can refer to a completed reply. Only failed or
+    /// interrupted turns lack an original to disclose.
+    fileprivate static func hasNoReply(_ text: String) -> Bool {
         text == "Summary unavailable. Turn failed." || text == "Summary unavailable. Turn interrupted."
+    }
+
+    package static func isStatus(_ text: String) -> Bool {
+        hasNoReply(text) || text == "Summary unavailable. Open the original reply."
+            || text == "The first turn has no generated summary."
     }
 
     package static func isGenerated(_ text: String) -> Bool { !isExcerpt(text) && !isStatus(text) }

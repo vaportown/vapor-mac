@@ -36,7 +36,7 @@ struct ForumPostSessionActions: View {
                 Text("Start a session in \(confirmation.target.project)?")
                     .font(VaporFont.bold(12))
                 Text("Vapor will choose a harness and use fuel to work from this post.")
-                    .font(VaporFont.regular(12))
+                    .font(VaporFont.reading(12))
                     .foregroundStyle(VaporTheme.inkMuted)
                 HStack {
                     Button("Cancel") { store.cancelForumSession(confirmation) }

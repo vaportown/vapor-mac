@@ -23,7 +23,7 @@ struct ComposerSearchPreparationView: View {
             .help("Index imported prompts and summaries on this Mac. Closing history pauses after the current batch.")
             if running || status != nil {
                 Text(running ? "Prepared \(updated) passages this time." : status ?? "")
-                    .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
+                    .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.inkMuted)
             }
         }
         .task(id: running) {

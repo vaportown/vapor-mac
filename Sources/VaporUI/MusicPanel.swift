@@ -38,8 +38,9 @@ package struct MusicPanel: View {
         VaporSmoothScrollView {
             VStack(alignment: .leading, spacing: 9) {
                 if let project {
-                    Text(verbatim: project.title).font(VaporFont.bold(15)).lineLimit(2)
-                    Text(verbatim: project.credits).foregroundStyle(VaporTheme.inkMuted).lineLimit(3)
+                    VaporMarkdownPreview(project.title, size: 15, role: .heading).lineLimit(2)
+                    VaporMarkdownPreview(project.credits, role: .title, ink: VaporTheme.inkMuted)
+                        .foregroundStyle(VaporTheme.inkMuted).lineLimit(3)
                     VaporActionRow {
                         Button(preview ? "Close preview" : "Load audio") {
                             player = nil
@@ -57,12 +58,12 @@ package struct MusicPanel: View {
                         Text("Verifying audio…")
                     }
                 } else if tab.target == nil {
-                    Text("Ask your agent to pin a take from Vapor Music.")
+                    Text("Ask your agent to pin a take from Vapor Music.").font(VaporFont.reading(12))
                 } else if message == nil {
                     Text("Opening project…")
                 }
                 if let message {
-                    Text(verbatim: message).foregroundStyle(VaporTheme.warn)
+                    Text(verbatim: message).font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn)
                     if project == nil { Button("Try again") { attempt += 1 } }
                 }
             }

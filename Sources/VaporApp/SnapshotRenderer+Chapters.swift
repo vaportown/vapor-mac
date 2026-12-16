@@ -117,14 +117,15 @@ extension SnapshotRenderer {
             VaporSmoothScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Verified the download and its signing key.").font(VaporFont.bold(13))
-                    OriginalReplyView(request: request, label: "Latest turn 4", summary: turn.summary) { query in
+                    OriginalReplyView(request: request, label: "Latest turn 4",
+                                      summary: turn.summary + " [Release](https://example.invalid/release)") { query in
                         let data = try JSONEncoder().encode(query)
                         guard var value = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                             throw CocoaError(.fileReadCorruptFile)
                         }
                         value["state"] = "ready"
                         value["source_revision"] = String(repeating: "a", count: 64)
-                        value["response"] = "The checksum matches. The release signature matches the published key.\n\nI also verified the download from another mirror. Both copies contain the same files. The installation guide links to the signed copy."
+                        value["response"] = "The [checksum](https://example.invalid/checksum) matches. The release signature matches the published key.\n\nI also verified the download from another mirror. Both copies contain the same files. The installation guide links to the signed copy."
                         value["attachments"] = [["id": String(repeating: "b", count: 64), "kind": "image", "label": "Signature verification log"]]
                         return try query.read(JSONSerialization.data(withJSONObject: value))
                     }
@@ -146,11 +147,15 @@ extension SnapshotRenderer {
                 throw CocoaError(.fileReadCorruptFile)
             }
             let before = edit.convert(edit.bounds, to: nil)
+            // spec[verify markdown.rich.shared] spec[verify markdown.link.target-shown]
+            _ = try element(in: host, id: "vapor.markdown.link", text: "Release")
+            try rejectChapterText(["checksum"], in: host)
             let button = try element(in: host, id: "vapor.session.original", enabled: true)
             guard button.accessibilityPerformPress?() == true else {
                 throw CocoaError(.fileReadCorruptFile)
             }
             _ = try element(in: host, text: "Original reply")
+            _ = try element(in: host, id: "vapor.markdown.link", text: "checksum")
             guard visibleTextField(in: host, placeholder: "Reply to this session") === edit,
                   abs(edit.convert(edit.bounds, to: nil).minY - before.minY) < 1,
                   (0...45).contains(before.minY) else { throw CocoaError(.fileReadCorruptFile) }
@@ -158,7 +163,8 @@ extension SnapshotRenderer {
             let close = try element(in: host, id: "vapor.session.original", enabled: true)
             guard close.accessibilityPerformPress?() == true else { throw CocoaError(.fileReadCorruptFile) }
             RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-            try rejectChapterText(["Original reply", "Signature verification log"], in: host)
+            try rejectChapterText(["Original reply", "checksum", "Signature verification log"], in: host)
+            _ = try element(in: host, id: "vapor.markdown.link", text: "Release")
             let media = try element(in: host, id: "vapor.session.media", enabled: true)
             guard media.accessibilityPerformPress?() == true else { throw CocoaError(.fileReadCorruptFile) }
             _ = try element(in: host, text: "Signature verification log")

@@ -51,7 +51,7 @@ public struct LocalModelSettings: View {
                     }
                 }.font(VaporFont.regular(11))
             }
-            if let error { Text(error).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.warn) }
+            if let error { Text(error).font(VaporFont.reading(11)).foregroundStyle(VaporTheme.warn) }
         }.task {
             do { models = try LocalModelDownload.inventory() }
             catch { self.error = error.localizedDescription }

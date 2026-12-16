@@ -175,7 +175,7 @@ struct ShortcutSettingsSection: View {
 
     private func note(_ text: String, tint: Color) -> some View {
         Text(text)
-            .font(VaporFont.regular(11.5))
+            .font(VaporFont.reading(11.5))
             .foregroundStyle(tint)
             .fixedSize(horizontal: false, vertical: true)
     }

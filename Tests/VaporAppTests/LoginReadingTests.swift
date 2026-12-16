@@ -74,6 +74,42 @@ final class LoginReadingTests: XCTestCase {
         _ = try SnapshotRenderer.element(in: host, text: "Find on this Mac", inScroll: true)
     }
 
+    // spec[verify ui.empty.next-action] spec[verify ui.design.site-and-app]
+    func testFirstLoginUsesTheWidthOfItsOwnColumnBesideAnApp() throws {
+        _ = NSApplication.shared
+        let journey = try AppsJourney()
+        defer { try? journey.close() }
+        for split in [true, false] {
+            let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [], browserTabs: [])
+            store.state.accounts = []
+            let view = SnapshotRenderer.makeMainWindow(store: store) { model, _ in
+                if split {
+                    model.apps = journey.model
+                    model.pane = .apps
+                }
+            }
+            let host = NSHostingView(rootView: view.environment(\.accessibilityEnabled, true))
+            host.sizingOptions = []
+            let bounds = NSRect(origin: .zero, size: MainWindowMetrics.defaultSize)
+            let window = NSWindow(contentRect: bounds, styleMask: .borderless, backing: .buffered, defer: false)
+            window.contentView = host
+            defer { window.contentView = nil }
+            let message = try SnapshotRenderer.element(in: host, text: store.loginDiscoveryDetail)
+            let detail = try XCTUnwrap(message.accessibilityFrame?())
+            XCTAssertGreaterThan(detail.width, MainWindowMetrics.sidebarWidth * 0.65)
+            for id in ["vapor.main.new.syncAccounts", "vapor.main.new.addLogin"] {
+                let action = try SnapshotRenderer.element(in: host, id: id, enabled: true)
+                let frame = try XCTUnwrap(action.accessibilityFrame?())
+                if split {
+                    XCTAssertLessThanOrEqual(frame.maxY, detail.minY)
+                    XCTAssertLessThanOrEqual(frame.maxX, window.frame.minX + MainWindowMetrics.sidebarWidth)
+                } else {
+                    XCTAssertGreaterThanOrEqual(frame.minX, detail.maxX)
+                }
+            }
+        }
+    }
+
     // spec[verify onboarding.harness.several] spec[verify ui.empty.next-action]
     func testFirstLoginFromSessionsOpensProviderChoicesWithoutScanningOrSigningIn() throws {
         _ = NSApplication.shared

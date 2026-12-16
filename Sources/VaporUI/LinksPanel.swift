@@ -68,7 +68,7 @@ package struct LinksPanel: View {
             VaporSmoothScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     if current == nil { controls }
-                    if let warning { Text(verbatim: warning).foregroundStyle(VaporTheme.warn) }
+                    if let warning { Text(verbatim: warning).font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn) }
                     if let entry {
                         if let confirm { confirmation(entry, change: confirm) }
                         reader(entry)
@@ -100,7 +100,7 @@ package struct LinksPanel: View {
     private var controls: some View {
         VStack(alignment: .leading, spacing: 6) {
             LinkCaptureControls(source: source, scope: subject) { open($0) }
-            if !validQuery { Text("Use up to 16 words and 512 bytes.").foregroundStyle(VaporTheme.warn) }
+            if !validQuery { Text("Use up to 16 words and 512 bytes.").font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn) }
             VaporActionRow {
                 VaporMiniSegmented(selection: $filter.format, options: [
                     .init(id: nil, label: "All"), .init(id: "article", label: "Articles"), .init(id: "pdf", label: "PDFs")
@@ -128,20 +128,24 @@ package struct LinksPanel: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 5) {
                         VaporGlyphIcon(glyph: hit.item.format == "pdf" ? .file : .external, size: 12)
-                        Text(verbatim: hit.item.title).font(VaporFont.bold(13)).lineLimit(2)
+                        VaporMarkdownPreview(hit.item.title, size: 13, role: .heading).lineLimit(2)
                     }
                     Text(verbatim: [hit.item.source, hit.item.label, hit.page.map { "Page \($0)" }]
                         .compactMap { $0 }.joined(separator: " · ")).lineLimit(1).foregroundStyle(VaporTheme.inkMuted)
                     if !hit.headings.isEmpty {
-                        Text(verbatim: hit.headings.joined(separator: " › ")).lineLimit(1).foregroundStyle(VaporTheme.secondaryInk)
+                        // The index keeps only visible heading text. It omits link targets and code delimiters.
+                        Text(verbatim: hit.headings.joined(separator: " › "))
+                            .lineLimit(1).foregroundStyle(VaporTheme.secondaryInk)
                     }
-                    if !hit.excerpt.isEmpty { Text(verbatim: hit.excerpt).lineLimit(2) }
+                    if !hit.excerpt.isEmpty {
+                        VaporMarkdownPreview(hit.excerpt, end: hit.excerptEnd(mode: results.mode)).lineLimit(2)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).padding(8)
                 .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 7))
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).markdownRowActions()
             .accessibilityIdentifier("vapor.links.item." + hit.item.id)
         }
         HStack {
@@ -152,11 +156,11 @@ package struct LinksPanel: View {
 
     @ViewBuilder private func confirmation(_ entry: PanelLibrary.Item, change: Change) -> some View {
         if change == .forget {
-            Text(entry.kept ? "Remove this link and its pending edits from this conversation?" : "Discard this suggestion?")
+            Text(entry.kept ? "Remove this link and its pending edits from this conversation?" : "Discard this suggestion?").font(VaporFont.reading(12))
         } else if entry.proposal_for != nil {
-            Text("Compare both versions below. Applying replaces the saved title, summary, and Markdown.")
+            Text("Compare both versions below. Applying replaces the saved title, summary, and Markdown.").font(VaporFont.reading(12))
         } else {
-            Text("Review the source and Markdown below before saving this suggestion.")
+            Text("Review the source and Markdown below before saving this suggestion.").font(VaporFont.reading(12))
         }
         HStack {
             Button("Cancel") { confirm = nil; showingOriginal = false }
@@ -169,16 +173,15 @@ package struct LinksPanel: View {
         }
     }
 
-    /// Host extracts quote source sentences. Only a generated summary gets a star.
-    static func summary(_ text: String, expanded: Bool) -> (display: String, toggle: String?) {
-        let compact = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        let expandable = compact.count > 220 || text.contains("\n")
-        let preview = String(compact.prefix(220)) + (compact.count > 220 ? "…" : "")
-        let excerpt = SessionChapters.isExcerpt(text)
-        let display = (excerpt ? "" : "✦ ") + (expanded ? text : preview)
-        guard expandable else { return (display, nil) }
-        if excerpt { return (display, expanded ? "Collapse excerpt" : "Full excerpt") }
-        return (display, expanded ? "Collapse summary" : "Full summary")
+    /// Preserve the entire Markdown source. Limit preview lines after parsing,
+    /// so the compact and expanded reader always use the same destinations.
+    static func summary(_ text: String, expanded: Bool) -> (prose: SessionDisplay.Prose, toggle: String?) {
+        let prose = SessionDisplay.Prose.turn(text)
+        guard text.utf8.count > 220 || text.contains("\n") else { return (prose, nil) }
+        if SessionChapters.isExcerpt(text) {
+            return (prose, expanded ? "Collapse excerpt" : "Full excerpt")
+        }
+        return (prose, expanded ? "Collapse summary" : "Full summary")
     }
 
     @ViewBuilder private func reader(_ proposal: PanelLibrary.Item) -> some View {
@@ -190,17 +193,39 @@ package struct LinksPanel: View {
                 VaporMiniSegmented(selection: $showingOriginal, options: [
                     .init(id: false, label: "Proposed edit"), .init(id: true, label: "Saved version")
                 ]).onChange(of: showingOriginal) { _, _ in fullSummary = false }
-                if !proposal.replaces(original) { Text("The saved version changed. Ask for a new edit.").foregroundStyle(VaporTheme.warn) }
+                if !proposal.replaces(original) { Text("The saved version changed. Ask for a new edit.").font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn) }
             } else {
-                Text("The saved version isn’t available to compare.").foregroundStyle(VaporTheme.warn)
+                Text("The saved version isn’t available to compare.").font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn)
             }
         }
-        Text(verbatim: item.title).font(VaporFont.bold(15))
-        Text(verbatim: item.url).foregroundStyle(VaporTheme.inkMuted).textSelection(.enabled)
-        if !item.summary.isEmpty {
-            let summary = Self.summary(item.summary, expanded: fullSummary)
-            Text(verbatim: summary.display).textSelection(.enabled)
-            if let label = summary.toggle { Button(label) { fullSummary.toggle() } }
+        if raw {
+            // Review the exact proposal before accepting it. A caption can conceal a different URL.
+            Text(verbatim: item.title).font(VaporFont.code(14)).textSelection(.enabled)
+            Text(verbatim: item.url).font(VaporFont.code(12)).textSelection(.enabled)
+            if !item.summary.isEmpty {
+                Text(verbatim: item.summary).font(VaporFont.code(12)).textSelection(.enabled)
+            }
+        } else {
+            VaporMarkdownPreview(item.title, size: 15, role: .heading, selectable: true).textSelection(.enabled)
+            MarkdownAddress(source: item.url)
+            if !item.summary.isEmpty {
+                // spec[impl library.reader.summary]
+                let (prose, toggle) = Self.summary(item.summary, expanded: fullSummary)
+                if fullSummary {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(SessionChapters.isExcerpt(item.summary) ? "Excerpt" : "✦ Summary")
+                            .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
+                        VaporMarkdown(prose.source, size: 13)
+                    }
+                } else {
+                    VaporMarkdownPreview(prose.source, size: 13, prefix: prose.prefix, selectable: true)
+                        .lineLimit(toggle == nil ? nil : 4).textSelection(.enabled)
+                }
+                if let label = toggle {
+                    Button(label) { fullSummary.toggle() }
+                        .accessibilityIdentifier("vapor.links.expand")
+                }
+            }
         }
         VaporActionRow {
             if item.format == "pdf" {
@@ -210,13 +235,14 @@ package struct LinksPanel: View {
             }
             if confirm != .keep {
                 Button(raw ? "Read" : "Markdown") { raw.toggle() }
+                    .accessibilityIdentifier("vapor.links.source")
             }
         }
         if pages[index].isEmpty {
-            Text(item.markdown.isEmpty ? "Only the address is saved. Ask an agent to add the article or a summary." : "No text on this page.")
+            Text(item.markdown.isEmpty ? "Only the address is saved. Ask an agent to add the article or a summary." : "No text on this page.").font(VaporFont.reading(12))
         } else if raw {
             Text(verbatim: String(pages[index].prefix(8192 + offset)))
-                .font(VaporFont.reading(13)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                .font(VaporFont.code(13)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             if pages[index].count > offset + 8192 { Button("Show more") { offset += 8192 } }
         } else {
             VaporMarkdown(pages[index])

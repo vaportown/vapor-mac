@@ -12,7 +12,7 @@ extension SpacesView {
             heading(space.name)
             caption(space.id)
             if command.change.publishes {
-                caption("Visible to these members and anyone who joins later")
+                explanation("Visible to these members and anyone who joins later")
                 ForEach(space.members) { person in
                     Text(verbatim: member(person, in: space))
                 }
@@ -27,7 +27,7 @@ extension SpacesView {
         }
         .accessibilityIdentifier("vapor.spaces.confirm")
         if model.uncertain != nil {
-            caption("If you leave, check the space before trying again.")
+            explanation("If you leave, check the space before trying again.")
             action("Leave without retrying") { close() }
         }
     }
@@ -36,59 +36,59 @@ extension SpacesView {
         switch command.change {
         case .create(let name, let label):
             heading(name)
-            caption("Start an empty space on vapor.town as \(label). Only you can read it until someone joins.")
+            explanation("Start an empty space on vapor.town as \(label). Only you can read it until someone joins.")
         case .accept(let invite, let label):
             heading(invite.name)
             caption(invite.spaceId)
-            caption("Join as \(label). Membership shares no devices, sessions, or fuel.")
+            explanation("Join as \(label). Membership shares no devices, sessions, or fuel.")
         case .decline(let invite):
             heading(invite.name)
-            caption("Decline this invitation. You will need another invitation to join.")
+            explanation("Decline this invitation. You will need another invitation to join.")
         case .invite(let code):
             heading("Invite someone")
             Text(verbatim: code)
-            caption("If they join, they can read every item in this space and post their own. This invitation expires in seven days.")
+            explanation("If they join, they can read every item in this space and post their own. This invitation expires in seven days.")
         case .revoke(let invite):
             heading("Revoke invitation")
             caption(invite.code ?? "")
-            caption("The recipient will need a new invitation to join.")
+            explanation("The recipient will need a new invitation to join.")
         case .remove(let person):
             heading(person.label)
             caption(person.id)
-            caption("This member loses access. Their posts stay in this space.")
+            explanation("This member loses access. Their posts stay in this space.")
         case .transfer(let person):
             heading(person.label)
             caption(person.id)
-            caption("If they accept, they can manage people and archive this space. You become a member.")
+            explanation("If they accept, they can manage people and archive this space. You become a member.")
         case .acceptTransfer:
-            caption("You will manage membership. Pending invitations will close.")
+            explanation("You will manage membership. Pending invitations will close.")
         case .cancelTransfer:
-            caption("Ownership will stay with the current owner.")
+            explanation("Ownership will stay with the current owner.")
         case .archive:
-            caption("Archiving permanently stops posts and invitations. Members can read items until they leave.")
+            explanation("Archiving permanently stops posts and invitations. Members can read items until they leave.")
         case .leave:
             if command.deletesSpace {
                 heading("You are the last member.")
-                Text("Leaving permanently deletes this archived space, all its items, and every design offer.")
+                Text("Leaving permanently deletes this archived space, all its items, and every design offer.").font(VaporFont.reading(13))
                     .foregroundStyle(VaporTheme.err)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                caption("You lose access. Your posts stay in this space.")
+                explanation("You lose access. Your posts stay in this space.")
             }
         case .add(let fields):
             heading("Post this item")
-            values(fields)
+            values(fields, reviewing: true)
         case .edit(let item, let fields):
             caption("Replace revision \(item.revision)")
-            values(item.values)
+            values(item.values, reviewing: true)
             VaporHairline(subtle: true)
             heading("New version")
-            values(fields)
+            values(fields, reviewing: true)
         case .delete(let item):
-            caption("Remove this item by \(item.authorLabel) for every member")
-            values(item.values)
+            explanation("Remove this item by \(item.authorLabel) for every member")
+            values(item.values, reviewing: true)
         case .offer(let info):
-            caption("Anyone with this design can reuse and share it. Your personal items stay on this device.")
+            explanation("Anyone with this design can reuse and share it. Your personal items stay on this device.")
             designDetails(info)
         }
     }
@@ -103,7 +103,7 @@ extension SpacesView {
             }
         }
         if !info.conflicts.isEmpty {
-            caption("Keeping your edits to " + info.conflicts.map { $0.label.lowercased() }.joined(separator: ", ") + ".")
+            explanation("Keeping your edits to " + info.conflicts.map { $0.label.lowercased() }.joined(separator: ", ") + ".")
         }
         caption("Publisher")
         Text(verbatim: info.publisher).textSelection(.enabled)

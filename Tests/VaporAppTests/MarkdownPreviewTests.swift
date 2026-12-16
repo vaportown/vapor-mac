@@ -1,37 +1,51 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import AppKit
 import SwiftUI
 import XCTest
 @testable import VaporUI
 
 @MainActor
 final class MarkdownPreviewTests: XCTestCase {
+    // spec[verify library.reader.chip] spec[verify markdown.link.target-shown]
+    func testSavedAddressKeepsTerminalPunctuationThatHasMeaningInItsPath() throws {
+        for value in ["example.invalid/a_(b)?id=4#read.", "example.invalid/path//v1!"] {
+            let url = "https://" + value
+            let span = try XCTUnwrap(MarkdownParagraph.Span.address(url))
+            XCTAssertEqual(span.link?.url.absoluteString, url)
+            XCTAssertEqual(span.run.text, value)
+            XCTAssertEqual(span.role(title: false), .ui)
+        }
+        for invalid in ["javascript:ignored", "https://user@example.invalid/", "https://example.invalid/trailing space"] {
+            XCTAssertNil(MarkdownParagraph.Span.address(invalid))
+        }
+    }
+
     // spec[verify markdown.rich.shared] spec[verify markdown.remote.no-fetch]
-    func testOneRowKeepsCodeListMarkersAndInertTargets() async throws {
+    func testOneRowKeepsCodeListMarkersAndLinkTargets() async throws {
         let raw = "## Summary\n\n- Run `swift test`\n- [Guide](https://example.invalid/docs)"
         let input = MarkdownPreview.Input(raw)
         let rendered = await MarkdownPreview.shared.render(input)
         let value = try XCTUnwrap(rendered?.cached(for: input))
-        XCTAssertEqual(String(value.characters), "Summary • Run swift test • Guide (https://example.invalid/docs)")
-        XCTAssertTrue(value.runs.first?.inlinePresentationIntent?.contains(.stronglyEmphasized) == true)
-        let code = try XCTUnwrap(value.range(of: "swift test"))
-        XCTAssertTrue(value[code].inlinePresentationIntent?.contains(.code) == true)
-        XCTAssertEqual(value[code].foregroundColor, VaporTheme.codeInk)
-        XCTAssertTrue(value.runs.allSatisfy { $0.link == nil })
+        XCTAssertEqual(value.map(\.run.text).joined(), "Summary • Run swift test • Guide")
+        XCTAssertTrue(value.first?.run.strong == true)
+        XCTAssertTrue(value.first?.label == true)
+        XCTAssertTrue(value.first { $0.run.text == "swift test" }?.run.code == true)
+        XCTAssertEqual(value.compactMap(\.link?.url.absoluteString), ["https://example.invalid/docs"])
         XCTAssertTrue(raw.utf8.elementsEqual(input.source.text.utf8))
     }
 
     // spec[verify markdown.rich.shared] spec[verify markdown.text.invisible-shown]
     func testPlainRowsAgreeWithTheSharedRenderer() async {
         let boundary = String(repeating: "x", count: 512)
-        for text in ["Question: Don't skip  step 2 (a/b)?", "See https://example.invalid/path", boundary] {
+        for text in ["Question: Don't skip  step 2 (a/b)?", boundary] {
             let input = MarkdownPreview.Input(text)
             XCTAssertEqual(input.plainText, text)
             let rendered = await MarkdownPreview.shared.render(input)
-            XCTAssertEqual(rendered?.cached(for: input), AttributedString(text))
+            XCTAssertEqual(rendered?.cached(for: input), [.text(text)])
         }
-        for text in ["1. List", "A **word**", "A &amp; B", "A [link](url)", "A\u{202e}B",
+        for text in ["See https://example.invalid/path", "1. List", "A **word**", "A &amp; B", "A [link](url)", "A\u{202e}B",
                      "A\nB", "A ", boundary + "x", boundary + boundary + "x"] {
             XCTAssertNil(MarkdownPreview.Input(text).plainText)
         }
@@ -49,9 +63,99 @@ final class MarkdownPreviewTests: XCTestCase {
         XCTAssertNil(result?.cached(for: replacement))
         let rendered = await MarkdownPreview.shared.render(replacement)
         let value = try XCTUnwrap(rendered?.cached(for: replacement))
-        XCTAssertTrue(String(value.characters).contains("⟦U+202E⟧"))
-        XCTAssertTrue(String(value.characters).contains("⟦U+001B⟧"))
-        XCTAssertFalse(String(value.characters).contains("Result"))
+        XCTAssertTrue(value.map(\.run.text).joined().contains("⟦U+202E⟧"))
+        XCTAssertTrue(value.map(\.run.text).joined().contains("⟦U+001B⟧"))
+        XCTAssertFalse(value.map(\.run.text).joined().contains("Result"))
+    }
+
+    // spec[verify forum.page.search] spec[verify markdown.link.target-shown]
+    func testSearchSnippetDoesNotGuessAnEndingOrAppendDotsToACompleteSentence() async {
+        let sentence = "Follow the **creek**."
+        let full = await MarkdownPreview.shared.render(.init(sentence, end: .unverified))
+        XCTAssertEqual(full?.spans.map(\.run.text).joined(), "Follow the creek.")
+        let url = "https://example.invalid/guide"
+        for end: VaporMarkdownPreview.SourceEnd in [.unverified, .truncated] {
+            let row = await MarkdownPreview.shared.render(.init("\(url) then \(url)/pa", end: end))
+            XCTAssertEqual(row?.spans.compactMap(\.link?.url.absoluteString), [url])
+            XCTAssertEqual(row?.spans.last?.run.text.hasSuffix("…"), end == .truncated)
+        }
+    }
+
+    // spec[verify markdown.link.target-shown] spec[verify markdown.budget.degrade]
+    func testAClippedAddressStaysReadableButCannotOpenAPartialDestination() async throws {
+        let good = "https://example.invalid/guide"
+        let partial = "https://example.invalid/" + String(repeating: "path/", count: 280)
+        let host = MarkdownPreview.Input("Read \(good) then https://example.invalid/pa", end: .truncated)
+        let abbreviated = await MarkdownPreview.shared.render(host)
+        XCTAssertEqual(abbreviated?.spans.compactMap(\.link?.url.absoluteString), [good])
+        for prefix in ["", "Read \(good) then "] {
+            let input = MarkdownPreview.Input(prefix + partial)
+            let row = await MarkdownPreview.shared.render(input)
+            let spans = try XCTUnwrap(row?.cached(for: input))
+            let shown = spans.map(\.run.text).joined()
+            XCTAssertTrue(shown.contains("example.invalid/path/"))
+            XCTAssertTrue(shown.hasSuffix("…"))
+            XCTAssertEqual(spans.compactMap(\.link?.url.absoluteString), prefix.isEmpty ? [] : [good])
+        }
+    }
+
+    // spec[verify markdown.rich.shared] spec[verify markdown.unformatted.not-parsed]
+    func testHeadingTableAndProseLinksDoNotActivateCodeSamples() async throws {
+        let url = "https://example.invalid/guide"
+        let input = MarkdownPreview.Input("""
+        # Read \(url)
+
+        | Place | URL |
+        | --- | --- |
+        | Docs | \(url) |
+
+        \u{60}\(url)\u{60}
+
+        ~~~sh
+        \(url)
+        ~~~
+        """)
+        let row = await MarkdownPreview.shared.render(input)
+        let spans = try XCTUnwrap(row?.cached(for: input))
+        XCTAssertEqual(spans.compactMap(\.link?.url.absoluteString), [url, url])
+        XCTAssertTrue(spans.filter(\.run.code).allSatisfy { $0.link == nil })
+        XCTAssertEqual(spans.filter { $0.run.code && $0.run.text.contains(url) }.count, 2)
+    }
+
+    // spec[verify ui.design.site-and-app] spec[verify markdown.rich.shared]
+    func testMixedContentKeepsItsRolesAcrossTitlesAndLinkedParagraphs() async throws {
+        let input = MarkdownPreview.Input("""
+        ## Release
+
+        **Review** this [change](https://github.com/team/app/pull/73) with `swift test`.
+        """)
+        let row = await MarkdownPreview.shared.render(input)
+        let spans = try XCTUnwrap(row?.cached(for: input))
+        let head = try XCTUnwrap(spans.first { $0.run.text == "Release" })
+        let emphasis = try XCTUnwrap(spans.first { $0.run.text == "Review" })
+        let link = try XCTUnwrap(spans.first { $0.link != nil })
+        let command = try XCTUnwrap(spans.first { $0.run.code })
+        for title in [false, true] {
+            let roles: [(MarkdownParagraph.Span, VaporTextRole)] = [
+                (head, .ui), (.text("Question · ", label: true), .ui), (emphasis, title ? .ui : .reading),
+                (link, .ui), (command, .code),
+            ]
+            var style = MarkdownTextStyle(size: 14, title: title)
+            // Distinct test faces let us catch a mix-up even when two defaults match.
+            style.ui = "Menlo-Regular"
+            style.reading = "Helvetica"
+            style.code = "Courier"
+            for (span, expected) in roles {
+                XCTAssertEqual(span.role(title: title), expected, span.run.text)
+                let font = try XCTUnwrap(style.attributes(for: span)[.font] as? NSFont)
+                let face: String? = switch expected {
+                case .ui: style.ui
+                case .reading: style.reading
+                case .code: style.code
+                }
+                XCTAssertEqual(font.fontName, face, span.run.text)
+            }
+        }
     }
 
     // spec[verify markdown.budget.degrade]
@@ -64,9 +168,9 @@ final class MarkdownPreviewTests: XCTestCase {
             XCTAssertLessThanOrEqual(input.source.text.utf8.count, 1_024)
             let rendered = await MarkdownPreview.shared.render(input)
             let row = try XCTUnwrap(rendered?.cached(for: input))
-            let shown = String(row.characters)
+            let shown = row.map(\.run.text).joined()
             XCTAssertLessThanOrEqual(shown.utf8.count, 1_540)
-            XCTAssertLessThanOrEqual(row.runs.count, 33)
+            XCTAssertLessThanOrEqual(row.count, 33)
             XCTAssertFalse(shown.contains("\u{fffd}"))
             XCTAssertFalse(shown.contains("\n"))
             XCTAssertTrue(shown.hasSuffix("…"))

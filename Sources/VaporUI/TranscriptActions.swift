@@ -45,6 +45,7 @@ public struct TranscriptActions: View {
                     if let range = Range(item.range, in: draft.body.text) {
                         let excerpt = draft.body.text[range].prefix(49)
                         Text(verbatim: excerpt.count > 48 ? String(excerpt.prefix(48)) + "…" : String(excerpt))
+                            .font(VaporFont.reading(12))
                             .lineLimit(1)
                             .foregroundStyle(VaporTheme.inkMuted)
                     }

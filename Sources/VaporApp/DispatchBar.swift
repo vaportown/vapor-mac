@@ -66,7 +66,7 @@ struct DispatchBar: View {
         VStack(alignment: .leading, spacing: 4) {
             surface
             if store.currentDraft.storageUnavailable {
-                Text("Draft recovery is unavailable. Copy your prompt before leaving.").foregroundStyle(VaporTheme.inkMuted)
+                Text("Draft recovery is unavailable. Copy your prompt before leaving.").font(VaporFont.reading(12)).foregroundStyle(VaporTheme.inkMuted)
             }
         }
             // A short panel shrinks the list below, never this. Squeezed, the attachments
@@ -141,7 +141,7 @@ struct DispatchBar: View {
             controlRow(speech: store.speech)
             if route.connected, let issue = store.relayDestinationProblem(for: route) {
                 Text(verbatim: issue)
-                    .font(VaporFont.regular(11.5))
+                    .font(VaporFont.reading(11.5))
                     .foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }

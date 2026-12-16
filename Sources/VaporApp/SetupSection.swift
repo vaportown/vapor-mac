@@ -78,7 +78,7 @@ struct SetupSection: View {
                     .foregroundStyle(done ? VaporTheme.inkMuted : VaporTheme.ink)
                 if !done {
                     Text(detail(step, checklist: checklist))
-                        .font(VaporFont.regular(11))
+                        .font(VaporFont.reading(11))
                         .foregroundStyle(VaporTheme.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
                     if isNext || step == .rex { actions(step, checklist: checklist) }

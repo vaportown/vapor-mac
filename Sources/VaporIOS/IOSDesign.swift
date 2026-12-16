@@ -9,10 +9,10 @@ import VaporUI
 //
 // One rule: the iPhone app draws its own chrome from Vapor tokens. It never uses system navigation bars,
 // toolbars, `.searchable`, bordered/glass button styles or system-font controls, because iOS 26 renders all
-// of those as Liquid Glass, which fights the flat OpenMonoNerd surface used everywhere else.
+// of those as Liquid Glass, which fights Vapor’s flat controls.
 //
 //  - Surface:  flat `panelBg`; groups sit on `fieldBg` with a 0.5pt `rule` stroke. No blur, shadow or glass.
-//  - Type:     OpenMonoNerd only. Title 20 bold, headline 15 bold, body 14, meta 12.5, micro 11.5 (the floor).
+//  - Type:     OpenMono for headings, controls, and metadata. Plex Sans for messages and explanations.
 //  - Layout:   16pt gutters, 44pt minimum touch targets, 8pt radius for controls, 10pt for groups.
 //  - Color:    ink for primary text, accent only for the one primary action and selection, err for destructive.
 //  - Buttons:  primary (accent tint), secondary (field fill + rule), ghost (text only), destructive.
@@ -39,12 +39,14 @@ enum IOSMetric {
 }
 
 enum IOSType {
-    static let title = VaporFont.bold(20)
-    static let headline = VaporFont.bold(15)
-    static let body = VaporFont.regular(14)
-    static let bodyBold = VaporFont.bold(14)
-    static let meta = VaporFont.regular(12.5)
-    static let micro = VaporFont.regular(11.5)
+    static var title: Font { VaporFont.bold(20) }
+    static var headline: Font { VaporFont.bold(15) }
+    static var body: Font { VaporFont.regular(14) }
+    static var reading: Font { VaporFont.reading(14) }
+    static var caption: Font { VaporFont.reading(12.5) }
+    static var bodyBold: Font { VaporFont.bold(14) }
+    static var meta: Font { VaporFont.regular(12.5) }
+    static var micro: Font { VaporFont.regular(11.5) }
 }
 
 // MARK: Buttons
@@ -342,7 +344,7 @@ struct IOSActionRow: View {
             HStack(spacing: 8) {
                 Text(title).font(IOSType.bodyBold).foregroundStyle(tint)
                 Spacer(minLength: 8)
-                if let detail { Text(detail).font(IOSType.meta).foregroundStyle(VaporTheme.inkMuted) }
+                if let detail { Text(detail).font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted) }
                 if chevron { VaporGlyphIcon(glyph: .chevronRight, size: 12).foregroundStyle(VaporTheme.inkSubtle) }
             }
             .padding(.horizontal, 14)

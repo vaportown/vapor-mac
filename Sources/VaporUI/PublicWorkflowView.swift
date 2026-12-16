@@ -90,7 +90,7 @@ private struct WorkflowContents: View {
                     if pair.count == 2 {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(pair[0]).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
-                            Text(pair[1]).font(VaporFont.reading(14)).textSelection(.enabled)
+                            VaporMarkdown(pair[1], size: 14).textSelection(.enabled)
                         }
                         .accessibilityElement(children: .combine)
                     }

@@ -99,13 +99,13 @@ struct ForumThreadReader: View {
                     } else if trail.count == 1 {
                         // An unanchored response without a cursor looks the same on older hosts.
                         Text("The host offered one page. Older hosts may omit replies.")
-                            .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
+                            .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.inkMuted)
                     }
                 } else if failed {
                     Text(trail.count > 1
                          ? "This page is unavailable. Older hosts and relays may return only the first page."
                          : "The host couldn’t load this page. Return to saved posts and check your connection.")
-                        .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.warn)
+                        .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn)
                 } else {
                     ProgressView().controlSize(.small)
                 }

@@ -63,7 +63,7 @@ struct IOSTabLauncher: View {
                 .accessibilityHint(task == nil ? "Manage pairing or open the tab shared on this Mac." : "Open the tab shared for this session.")
                 .disabled(!source.current)
             }
-            if failed { Text(IOSTabError.interrupted.recovery).font(IOSType.meta).foregroundStyle(VaporTheme.err) }
+            if failed { Text(IOSTabError.interrupted.recovery).font(IOSType.caption).foregroundStyle(VaporTheme.err) }
         }
         .task(id: store.accountVisit) { refresh() }
         .fullScreenCover(item: $presentation, onDismiss: refresh) { item in

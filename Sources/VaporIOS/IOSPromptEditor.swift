@@ -190,7 +190,7 @@ struct IOSPromptEditor: UIViewRepresentable {
                 button.accessibilityLabel = label
                 button.toolTip = label
                 button.tintColor = UIColor(VaporTheme.ink)
-                button.titleLabel?.font = UIFont(name: VaporFontRegistry.regularPostScriptName, size: 14) ?? .monospacedSystemFont(ofSize: 14, weight: .regular)
+                button.titleLabel?.font = UIFont(name: VaporAppearanceModel.shared.interfaceFontName, size: 14) ?? .monospacedSystemFont(ofSize: 14, weight: .regular)
                 button.addTarget(self, action: handler, for: button === voice ? .touchDown : .touchUpInside)
                 row.addArrangedSubview(button)
             }
@@ -246,7 +246,6 @@ struct IOSPromptEditor: UIViewRepresentable {
         editor.backgroundColor = UIColor(VaporTheme.fieldBg)
         editor.textColor = UIColor(VaporTheme.ink)
         editor.tintColor = UIColor(VaporTheme.accent)
-        editor.font = UIFont(name: VaporFontRegistry.regularPostScriptName, size: 14) ?? .monospacedSystemFont(ofSize: 14, weight: .regular)
         editor.accessibilityIdentifier = "vapor.compose.prompt"
         editor.accessibilityLabel = "Prompt"
         return editor
@@ -254,6 +253,11 @@ struct IOSPromptEditor: UIViewRepresentable {
 
     func updateUIView(_ editor: UITextView, context: Context) {
         context.coordinator.parent = self
+        if editor.markedTextRange == nil {
+            let font = UIFont(name: VaporAppearanceModel.shared.sourceFontName, size: 14)
+                ?? .monospacedSystemFont(ofSize: 14, weight: .regular)
+            if editor.font != font { editor.font = font }
+        }
         context.coordinator.dispatch.isEnabled = sendAction.isEnabled
         context.coordinator.dispatch.accessibilityHint = sendAction.hint
         context.coordinator.voice.isEnabled = voiceAvailable

@@ -21,17 +21,24 @@ import VaporMacCore
     }
 
     // spec[verify library.reader.summary]
-    func testQuotedSentencesStayDistinctFromGeneratedSummariesWhenExpanded() {
-        let quote = "Excerpt · " + String(repeating: "A passage near the end of the source. ", count: 8)
+    func testQuotedSentencesStayDistinctFromGeneratedSummariesWhenExpanded() async {
+        let run = "https://github.com/team/demo/actions/runs/12345678901"
+        // A cut at the old 220-character boundary would link to a different run.
+        let start = "Excerpt · " + String(repeating: "Read the report. ", count: 9)
+        let quote = start + String(repeating: "x", count: 224 - start.count - run.count) + " " + run
+        XCTAssertEqual(quote.count, 225)
         let compact = LinksPanel.summary(quote, expanded: false)
-        XCTAssertTrue(compact.display.hasPrefix("Excerpt · "))
-        XCTAssertTrue(compact.display.hasSuffix("…"))
+        XCTAssertEqual(compact.prose.prefix, "Excerpt · ")
+        XCTAssertEqual(compact.prose.prefix + compact.prose.source, quote)
         XCTAssertEqual(compact.toggle, "Full excerpt")
         let full = LinksPanel.summary(quote, expanded: true)
-        XCTAssertEqual(full.display, quote)
+        XCTAssertEqual(full.prose, compact.prose)
+        let row = await MarkdownPreview.shared.render(.init(compact.prose.source))
+        XCTAssertEqual(row?.spans.compactMap(\.link?.url.absoluteString), [run])
         XCTAssertEqual(full.toggle, "Collapse excerpt")
         let generated = LinksPanel.summary("The author reviews an excerpt.", expanded: false)
-        XCTAssertEqual(generated.display, "✦ The author reviews an excerpt.")
+        XCTAssertEqual(generated.prose.prefix, "✦ ")
+        XCTAssertEqual(generated.prose.source, "The author reviews an excerpt.")
         XCTAssertNil(generated.toggle)
     }
 
@@ -92,6 +99,28 @@ import VaporMacCore
         XCTAssertEqual(result.mode, "lexical")
         XCTAssertEqual(result.hits.first?.page, 2)
         XCTAssertEqual(result.hits.first?.headings, ["Planets"])
+    }
+
+    // spec[verify library.reader.markdown] spec[verify markdown.link.target-shown]
+    func testSearchNeverOffersAPartialPullRequestAtTheExcerptBoundary() async throws {
+        let row = item(id: kept, revision: 1, kept: true, markdown: "")
+        let guide = "https://example.invalid/guide"
+        let pull = "https://github.com/team/demo/pull/123"
+        let start = guide + " e\u{301} "
+        for length in [239, 240, 241] {
+            let address = length == 239 ? pull : String(pull.dropLast(2))
+            let count = length - start.unicodeScalars.count - address.unicodeScalars.count - 1
+            let text = start + String(repeating: "a", count: count) + " " + address
+            XCTAssertEqual(text.unicodeScalars.count, length)
+            XCTAssertLessThan(text.count, length)
+            let hit = PanelLibrary.Hit(item: row, headings: [], page: nil, excerpt: text)
+            for mode in ["semantic", "lexical"] {
+                let input = MarkdownPreview.Input(hit.excerpt, end: hit.excerptEnd(mode: mode))
+                let result = await MarkdownPreview.shared.render(input)
+                let expected = mode == "semantic" && length < 240 ? [guide, pull] : [guide]
+                XCTAssertEqual(result?.spans.compactMap(\.link?.url.absoluteString), expected, "\(mode) \(length)")
+            }
+        }
     }
 
     func testMustReviewTheExactOriginalAndReceiveTheProposedBytes() async throws {

@@ -51,7 +51,7 @@ struct SpeechControlButton: View {
             HStack(spacing: 8) {
                 if control.phase == .idle, let hint {
                     Text(hint)
-                        .font(VaporFont.regular(11))
+                        .font(VaporFont.reading(11))
                         .foregroundStyle(VaporTheme.inkMuted)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)

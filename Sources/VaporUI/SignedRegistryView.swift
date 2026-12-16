@@ -61,7 +61,7 @@ public struct SignedRegistryView: View {
         VStack(alignment: .leading, spacing: 9) {
             VaporSectionHeader(onDevice ? "Extensions on this device" : "Extensions on the selected Mac")
             if !onDevice && client.mode.isCloudRelay && hostId == nil {
-                Text("Select a Mac to review its extensions.")
+                Text("Select a Mac to review its extensions.").font(VaporFont.reading(12))
             } else {
                 if let preview {
                     RegistryApprovalCard(preview: preview, grants: grants, destination: hostName,
@@ -79,10 +79,10 @@ public struct SignedRegistryView: View {
                         }
                     }
                     if listing.packages?.isEmpty == true && listing.problem == nil {
-                        Text("The registry has no published packages.")
+                        Text("The registry has no published packages.").font(VaporFont.reading(12))
                     }
                     if let problem = listing.problem {
-                        Text(verbatim: problem).foregroundStyle(VaporTheme.warn)
+                        Text(verbatim: problem).font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn)
                         Button("Retry") { listing.browse() }
                             .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                     } else if !listing.opened {
@@ -94,7 +94,7 @@ public struct SignedRegistryView: View {
                 }
             }
             if busy { ProgressView().controlSize(.small) }
-            if let status { Text(status).foregroundStyle(VaporTheme.inkMuted) }
+            if let status { Text(status).font(VaporFont.reading(12)).foregroundStyle(VaporTheme.inkMuted) }
         }
         .disabled(busy || !enabled)
         .font(VaporFont.regular(12))
@@ -205,7 +205,7 @@ public struct RegistryApprovalCard: View {
             Text(preview.publisher).font(VaporFont.regular(10)).textSelection(.enabled)
             Text("Package SHA-256").foregroundStyle(VaporTheme.inkMuted)
             Text(preview.sha256).font(VaporFont.regular(10)).textSelection(.enabled)
-            if grants.isEmpty { Text("This package requests no additional access.") }
+            if grants.isEmpty { Text("This package requests no additional access.").font(VaporFont.reading(12)) }
             ForEach(grants) { grant in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(grant.label)

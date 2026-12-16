@@ -37,20 +37,35 @@ private struct ScrollCadence {
     }
 }
 
+/// Keep the first traversal. A late display callback can also mean the
+/// main thread was waiting, so record its CPU time over the same interval.
+private struct ScrollTimings {
+    private var previous: (time: CFTimeInterval, cpu: UInt64)?
+    private(set) var intervals = [Double]()
+    private(set) var mainThreadMs = [Double]()
+
+    mutating func sample(at time: CFTimeInterval, cpu: UInt64) {
+        if let previous {
+            intervals.append((time - previous.time) * 1_000)
+            mainThreadMs.append((Double(cpu) - Double(previous.cpu)) / 1_000_000)
+        }
+        previous = (time, cpu)
+    }
+}
+
 /// Advance after timing the previous move. Both downward passes visit the same
 /// positions, with an unmodified return trip between them.
 private struct ScrollRun {
     let cadence: ScrollCadence
-    private var last: CFTimeInterval?
-    private(set) var intervals: [Double] = []
+    private(set) var timings = ScrollTimings()
+    var intervals: [Double] { timings.intervals }
 
     init(cadence: ScrollCadence) { self.cadence = cadence }
 
-    mutating func advance(at time: CFTimeInterval) -> (y: CGFloat, update: Bool)? {
+    mutating func advance(at time: CFTimeInterval, cpu: UInt64 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) -> (y: CGFloat, update: Bool)? {
         guard intervals.count < cadence.total else { return nil }
-        if let last { intervals.append((time - last) * 1_000) }
+        timings.sample(at: time, cpu: cpu)
         guard intervals.count < cadence.total else { return nil }
-        last = time
         let n = cadence.framesPerPass
         let pass = intervals.count / n
         let step = intervals.count % n + 1
@@ -167,12 +182,13 @@ final class DisplayScrollTests: XCTestCase {
             var positions: [CGFloat] = []
             var updates: [Int] = []
             for index in 0..<(3 * n) {
-                let move = try XCTUnwrap(run.advance(at: Double(index)))
+                let move = try XCTUnwrap(run.advance(at: Double(index), cpu: UInt64(index) * 2_000_000))
                 XCTAssertEqual(run.intervals.count, index)
                 positions.append(move.y)
                 if move.update { updates.append(index) }
             }
-            XCTAssertNil(run.advance(at: Double(3 * n)))
+            XCTAssertNil(run.advance(at: Double(3 * n), cpu: UInt64(3 * n) * 2_000_000))
+            XCTAssertEqual(run.timings.mainThreadMs, Array(repeating: 2, count: 3 * n))
             XCTAssertNil(run.advance(at: Double(3 * n + 1)))
             XCTAssertEqual(run.intervals, Array(repeating: 1_000, count: 3 * n))
             XCTAssertEqual(positions.prefix(n), positions.suffix(n))
@@ -385,6 +401,8 @@ final class DisplayScrollTests: XCTestCase {
         receipt["maximumDisplayHz"] = display.maximumFramesPerSecond
         receipt["requestedHz"] = cadence.hz
         receipt["measuredIntervalsMs"] = samples
+        receipt["mainThreadMs"] = probe.mainThreadMs
+        XCTAssertEqual(probe.mainThreadMs.count, samples.count)
         receipt["intervalsOver12_5ms"] = samples.filter { $0 > 12.5 }.count
         receipt["lateThresholdMs"] = cadence.lateThresholdMs
         receipt["scrollPointsTraversed"] = probe.distance
@@ -494,47 +512,55 @@ final class DisplayScrollTests: XCTestCase {
         // The compact grid and menu have different documents and row lifetimes.
         // Send wheel deltas to the menu's native viewport on the same display.
         window.orderOut(nil)
-        let panel = FloatingPanel(contentRect: MenuScrollFixture.rect)
-        defer { panel.close() }
-        let menu = MenuScrollFixture.host()
-        panel.contentView = menu
-        panel.setFrameOrigin(NSPoint(x: display.visibleFrame.midX - panel.frame.width / 2,
-                                    y: display.visibleFrame.midY - panel.frame.height / 2))
-        panel.orderFrontRegardless()
-        let deadline = ContinuousClock.now + .seconds(3)
-        while !panel.isPresented(on: display), ContinuousClock.now < deadline {
-            deliverAppEvents()
-            try await Task.sleep(for: .milliseconds(25))
+        for (key, linked) in [("menu", false), ("linkedMenu", true)] {
+            let panel = FloatingPanel(contentRect: MenuScrollFixture.rect)
+            defer { panel.close() }
+            let menu = MenuScrollFixture.host(linked: linked)
+            panel.contentView = menu
+            panel.setFrameOrigin(NSPoint(x: display.visibleFrame.midX - panel.frame.width / 2,
+                                        y: display.visibleFrame.midY - panel.frame.height / 2))
+            panel.orderFrontRegardless()
+            let deadline = ContinuousClock.now + .seconds(3)
+            let expectedLinks = linked ? 10 + TaskPresentation.recentLimit : 0
+            while (!panel.isPresented(on: display) || MenuScrollFixture.linkCount(in: menu) != expectedLinks),
+                  ContinuousClock.now < deadline {
+                deliverAppEvents()
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            menu.layoutSubtreeIfNeeded()
+            guard panel.isPresented(on: display) else { return XCTFail("Expected the menu on the selected display") }
+            let list = try XCTUnwrap(scrollViews(in: menu).first {
+                ($0.documentView?.frame.height ?? 0) > $0.bounds.height + 200
+            })
+            XCTAssertEqual(MenuScrollFixture.linkCount(in: menu), expectedLinks)
+            let pass = try MenuWheelPass(scroll: list, hz: cadence.hz)
+            let driver = menu.displayLink(target: pass, selector: #selector(MenuWheelPass.tick))
+            driver.preferredFrameRateRange = CAFrameRateRange(minimum: hz, maximum: hz, preferred: hz)
+            driver.add(to: .main, forMode: .common)
+            defer { driver.invalidate() }
+            let end = ContinuousClock.now + .seconds(10)
+            while pass.intervals.count < 2 * cadence.hz, ContinuousClock.now < end {
+                deliverAppEvents()
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            var result = cadence.stats(pass.intervals)
+            result["positions"] = pass.positions
+            result["scrollPointsTraversed"] = zip(pass.positions, pass.positions.dropFirst()).reduce(CGFloat.zero) {
+                $0 + abs($1.1 - $1.0)
+            }
+            result["measuredIntervalsMs"] = pass.intervals
+            result["mainThreadMs"] = pass.timings.mainThreadMs
+            XCTAssertEqual(pass.timings.mainThreadMs.count, pass.intervals.count)
+            result["visibleThroughout"] = pass.visible
+            result["links"] = expectedLinks
+            receipt[key] = result
+            try JSONSerialization.data(withJSONObject: receipt, options: [.prettyPrinted, .sortedKeys]).write(to: output, options: .atomic)
+            XCTAssertEqual(pass.intervals.count, 2 * cadence.hz)
+            XCTAssertTrue(pass.visible)
+            let peak = try XCTUnwrap(pass.positions.max())
+            XCTAssertGreaterThan(peak, list.contentView.bounds.height / 2)
+            XCTAssertLessThan(try XCTUnwrap(pass.positions.last), peak / 2)
         }
-        menu.layoutSubtreeIfNeeded()
-        guard panel.isPresented(on: display) else { return XCTFail("Expected the menu on the selected display") }
-        let list = try XCTUnwrap(scrollViews(in: menu).first {
-            ($0.documentView?.frame.height ?? 0) > $0.bounds.height + 200
-        })
-        let pass = try MenuWheelPass(scroll: list, hz: cadence.hz)
-        let driver = menu.displayLink(target: pass, selector: #selector(MenuWheelPass.tick))
-        driver.preferredFrameRateRange = CAFrameRateRange(minimum: hz, maximum: hz, preferred: hz)
-        driver.add(to: .main, forMode: .common)
-        defer { driver.invalidate() }
-        let end = ContinuousClock.now + .seconds(10)
-        while pass.intervals.count < 2 * cadence.hz, ContinuousClock.now < end {
-            deliverAppEvents()
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        var result = cadence.stats(pass.intervals)
-        result["positions"] = pass.positions
-        result["scrollPointsTraversed"] = zip(pass.positions, pass.positions.dropFirst()).reduce(CGFloat.zero) {
-            $0 + abs($1.1 - $1.0)
-        }
-        result["measuredIntervalsMs"] = pass.intervals
-        result["visibleThroughout"] = pass.visible
-        receipt["menu"] = result
-        try JSONSerialization.data(withJSONObject: receipt, options: [.prettyPrinted, .sortedKeys]).write(to: output, options: .atomic)
-        XCTAssertEqual(pass.intervals.count, 2 * cadence.hz)
-        XCTAssertTrue(pass.visible)
-        let peak = try XCTUnwrap(pass.positions.max())
-        XCTAssertGreaterThan(peak, list.contentView.bounds.height / 2)
-        XCTAssertLessThan(try XCTUnwrap(pass.positions.last), peak / 2)
     }
 }
 
@@ -545,9 +571,9 @@ private final class MenuWheelPass: NSObject {
     let scroll: NSScrollView
     let hz: Int
     private let down: NSEvent, up: NSEvent
-    private var last: CFTimeInterval?
     private var warmup = 12
-    private(set) var intervals: [Double] = []
+    private(set) var timings = ScrollTimings()
+    var intervals: [Double] { timings.intervals }
     private(set) var positions: [CGFloat] = []
     private(set) var visible = true
 
@@ -567,9 +593,7 @@ private final class MenuWheelPass: NSObject {
 
     @objc func tick(_ link: CADisplayLink) {
         guard warmup == 0 else { warmup -= 1; return }
-        let time = CACurrentMediaTime()
-        if let last { intervals.append((time - last) * 1_000) }
-        last = time
+        timings.sample(at: CACurrentMediaTime(), cpu: clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID))
         visible = visible && scroll.window?.occlusionState.contains(.visible) == true
         positions.append(scroll.contentView.bounds.minY)
         guard intervals.count < 2 * hz else { link.invalidate(); return }
@@ -588,6 +612,7 @@ private final class ScrollDisplayProbe: NSObject {
     private var run: ScrollRun
     private var warmup = 12
     var intervals: [Double] { run.intervals }
+    var mainThreadMs: [Double] { run.timings.mainThreadMs }
     private(set) var distance: CGFloat = 0
     private(set) var visible = true
     private(set) var updatedRows: [String] = []
@@ -603,9 +628,10 @@ private final class ScrollDisplayProbe: NSObject {
     @objc func tick(_ link: CADisplayLink) {
         guard warmup == 0 else { warmup -= 1; return }
         visible = visible && scroll.window?.occlusionState.contains(.visible) == true
-        guard let move = run.advance(at: CACurrentMediaTime()) else { return }
+        let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        guard let move = run.advance(at: CACurrentMediaTime(), cpu: cpu) else { return }
 #if DEBUG
-        if let trace, !trace.sample(cpu: clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) {
+        if let trace, !trace.sample(cpu: cpu) {
             link.invalidate()
             return
         }
