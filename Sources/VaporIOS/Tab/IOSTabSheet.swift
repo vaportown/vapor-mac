@@ -69,7 +69,7 @@ struct IOSTabSheet: View {
 
     private func instruction(_ text: String) -> some View {
         Text(verbatim: text)
-            .font(IOSType.body)
+            .font(IOSType.reading)
             .fixedSize(horizontal: false, vertical: true)
             .foregroundStyle(VaporTheme.inkMuted)
     }
@@ -186,7 +186,7 @@ struct IOSTabSheet: View {
                 .padding(.horizontal, IOSMetric.gutter)
                 .padding(.vertical, compact ? 4 : IOSMetric.gutter)
             } else if let message = session.message {
-                Text(message).font(IOSType.meta).foregroundStyle(VaporTheme.inkMuted).padding(8)
+                Text(message).font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted).padding(8)
             }
             IOSTabCanvas(session: session, image: image)
         }

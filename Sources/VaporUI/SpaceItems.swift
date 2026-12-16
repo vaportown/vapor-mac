@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import SwiftUI
+import VaporCoreBindings
 import VaporMacCore
 
 extension SpacesView {
@@ -15,16 +16,16 @@ extension SpacesView {
             action("People") { model.show(.people) }
             action("View") { model.show(.design) }
         }
-        if space.archived { caption("This space is archived. Members can read it.") }
+        if space.archived { explanation("This space is archived. Members can read it.") }
         if let design { caption("Your view · \(design.name)") }
         if space.items.count > 5 || !model.search.isEmpty {
             field("Search", $model.search, "Find an item")
         }
         if space.items.isEmpty {
-            caption("No items yet.")
+            explanation("No items yet.")
         } else {
             let groups = model.groups(space, design: design)
-            if groups.isEmpty { caption("No matching items.") }
+            if groups.isEmpty { explanation("No matching items.") }
             ForEach(groups, id: \.key) { group in
                 if let field = design?.layout.group {
                     heading(group.key.isEmpty ? "No \(field.rawValue)" : group.key)
@@ -42,11 +43,11 @@ extension SpacesView {
         return HStack(alignment: .top, spacing: 8) {
             Button { model.show(.item(item.id)) } label: {
                 VStack(alignment: .leading, spacing: 6) {
-                    heading(item.values.title)
+                    VaporMarkdownPreview(item.values.title, size: 15, role: .heading)
                     ForEach(design?.fields ?? [.author, .note, .tag], id: \.self) { field in
                         if !item.value(field).isEmpty {
-                            Text(verbatim: item.value(field)).lineLimit(2)
-                                .font(VaporFont.regular(13)).foregroundStyle(VaporTheme.inkMuted)
+                            NativeAppFieldText(field: field, value: item.value(field), compact: true)
+                                .lineLimit(2).foregroundStyle(VaporTheme.inkMuted)
                         }
                     }
                 }
@@ -54,6 +55,7 @@ extension SpacesView {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .markdownRowActions()
             .multilineTextAlignment(.leading)
             .accessibilityIdentifier("vapor.spaces.item")
             Button { model.customize(favorite: item.id) } label: {
@@ -83,7 +85,7 @@ extension SpacesView {
             }
         }
         VaporHairline(subtle: true)
-        caption("Share this address with other members.")
+        explanation("Share this address with other members.")
         copyable(SpaceAddress(space: space.id, item: item.id).text, label: "Copy address")
     }
 
@@ -97,9 +99,9 @@ extension SpacesView {
         if item == nil, model.draft == NativeAppValues(), apps.snapshot?.apps.contains(where: { !$0.items.isEmpty }) == true {
             action("Copy from Apps") { model.show(.copy(nil)) }
         }
-        field("Title", $model.draft.title, "Up to 120 characters")
-        field("Note", $model.draft.note, "Optional, up to 1,500 characters", lines: 12)
-        field("Link", $model.draft.url, "https://")
+        field("Title", $model.draft.title, "Up to 120 characters", role: .code)
+        field("Note", $model.draft.note, "Optional, up to 1,500 characters", lines: 12, role: .code)
+        field("Link", $model.draft.url, "https://", role: .code)
         field("Date", $model.draft.date, "YYYY-MM-DD")
         field("Tag", $model.draft.tag, "Optional, up to 40 characters")
         let values = model.draft.trimmed
@@ -111,13 +113,24 @@ extension SpacesView {
         .accessibilityIdentifier("vapor.spaces.review")
     }
 
-    @ViewBuilder func values(_ fields: NativeAppValues) -> some View {
+    // spec[impl shared-space.post.preview]
+    // Review the source of every contribution, including link captions
+    // and destinations. Only the reader interprets the Markdown.
+    @ViewBuilder func values(_ fields: NativeAppValues, reviewing: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            heading(fields.title)
+            if reviewing {
+                Text(verbatim: markdownSource(source: fields.title)).font(VaporFont.code(14))
+            } else {
+                VaporMarkdown(fields.title, size: 15, isTitle: true)
+            }
             ForEach(NativeAppDesign.Field.allCases, id: \.self) { field in
                 if field != .author, !fields[field].isEmpty {
                     caption(field.label)
-                    Text(verbatim: fields[field]).fixedSize(horizontal: false, vertical: true)
+                    if reviewing {
+                        Text(verbatim: markdownSource(source: fields[field])).font(VaporFont.code(13))
+                    } else {
+                        NativeAppFieldText(field: field, value: fields[field]).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
         }
@@ -125,10 +138,13 @@ extension SpacesView {
     }
 
     @ViewBuilder func copyFromApps(_ id: String?) -> some View {
-        caption("Choose one item. Review every field before posting a copy.")
+        explanation("Choose one item. Review every field before posting a copy.")
         if let app = apps.snapshot?.app(id) {
             ForEach(app.items) { item in
-                row(item.values.title, "") { model.copy(item.values) }
+                row(subtitle: "", run: { model.copy(item.values) }) {
+                    VaporMarkdownPreview(item.values.title, size: 15, role: .heading)
+                }
+                .markdownRowActions()
             }
         } else {
             ForEach(apps.snapshot?.apps ?? []) { app in
@@ -140,7 +156,7 @@ extension SpacesView {
     @ViewBuilder func designs(_ space: SpaceDetail) -> some View {
         let designs = apps.snapshot?.apps ?? []
         heading("Your view")
-        caption("Your view and favorites stay on this device. Open any item to read all its fields.")
+        explanation("Your view and favorites stay on this device. Open any item to read all its fields.")
         let selected = apps.snapshot?.app(model.choices.designID)
         row("Built-in list", selected == nil ? "Selected" : "") {
             model.customize()
@@ -164,7 +180,7 @@ extension SpacesView {
         if !space.archived && !designs.isEmpty {
             VaporHairline(subtle: true)
             heading("Offer a design")
-            caption("Members can choose to install it. Your personal items stay here.")
+            explanation("Members can choose to install it. Your personal items stay here.")
             ForEach(designs) { app in
                 row(app.view.name, "Version \(app.view.version)") {
                     Task { await model.previewDesign(app, apps: apps) }

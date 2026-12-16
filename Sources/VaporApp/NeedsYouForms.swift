@@ -86,7 +86,7 @@ struct NeedsYouForms: View {
             if let selected {
                 NotificationFormView(access: access, notificationID: selected)
             } else if let listed {
-                if listed.items.isEmpty { Text("No open requests on this page.").vaporPageMargin(.compact) }
+                if listed.items.isEmpty { Text("No open requests on this page.").font(VaporFont.reading(12)).vaporPageMargin(.compact) }
                 VaporSmoothScrollView(controller: scroll) {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(listed.items) { item in
@@ -96,7 +96,7 @@ struct NeedsYouForms: View {
                                 clear()
                             } label: {
                                 VStack(alignment: .leading) {
-                                    Text(item.title)
+                                    VaporMarkdownPreview(item.title, size: 13, role: .title)
                                     if let mission = item.mission_id { Text("Mission " + mission).font(VaporFont.regular(11)) }
                                     else if let session = item.session_id { Text(session).font(VaporFont.regular(11)) }
                                 }
@@ -104,6 +104,7 @@ struct NeedsYouForms: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .markdownRowActions()
                             .disabled(unavailable)
                             .accessibilityIdentifier("notification-row-" + item.id)
                         }
@@ -114,7 +115,7 @@ struct NeedsYouForms: View {
             }
             if selected == nil, unavailable {
                 HStack {
-                    Text(listed == nil ? "Requests unavailable." : "Couldn’t update requests.")
+                    Text(listed == nil ? "Requests unavailable." : "Couldn’t update requests.").font(VaporFont.reading(12))
                     Button("Retry") { refresh = UUID() }
                         .accessibilityIdentifier("notification-forms-retry")
                 }.vaporPageMargin(.compact)

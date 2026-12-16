@@ -49,7 +49,7 @@ struct SessionCompletionBell: View {
                 Text("Session turn alerts").foregroundStyle(VaporTheme.ink)
                 Text(explanation).foregroundStyle(VaporTheme.inkMuted)
             }
-            .font(VaporFont.regular(11))
+            .font(VaporFont.reading(11))
             .padding(10)
             .frame(width: 246, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)

@@ -142,17 +142,17 @@ public struct VaporForumWorkspaceView: View {
                     ProgressView("Loading Forum").controlSize(.small)
                 case .chooseMac:
                     #if os(iOS)
-                    Text("Choose a Mac in Sessions to read its discussions.")
+                    Text("Choose a Mac in Sessions to read its discussions.").font(VaporFont.reading(13))
                     #else
-                    Text("Open Vapor in the menu bar and choose a Mac to read its discussions.")
+                    Text("Open Vapor in the menu bar and choose a Mac to read its discussions.").font(VaporFont.reading(13))
                     #endif
                 case .disconnected:
-                    Text("Reconnect to your Mac to load Forum.")
+                    Text("Reconnect to your Mac to load Forum.").font(VaporFont.reading(13))
                 case .restricted:
-                    Text("Check Cloud Relay access in Settings to read Forum.")
+                    Text("Check Cloud Relay access in Settings to read Forum.").font(VaporFont.reading(13))
                 case .failed(let reason):
                     Text("Couldn’t load Forum").font(VaporFont.bold(13))
-                    Text(verbatim: reason).foregroundStyle(VaporTheme.inkMuted)
+                    Text(verbatim: reason).font(VaporFont.reading(13)).foregroundStyle(VaporTheme.inkMuted)
                     if let onRetry {
                         Button("Retry") { Task { await onRetry() } }
                             .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
@@ -191,7 +191,7 @@ public struct VaporForumWorkspaceView: View {
             if updateFailed, let onRetry {
                 HStack {
                     Text("Couldn’t update Forum. Showing the last posts.")
-                        .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.warn)
+                        .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button("Retry") { Task { await onRetry() } }
                         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
@@ -436,7 +436,7 @@ public struct VaporForumWorkspaceView: View {
                 VaporMarkdown(answer)
                 if drafts.sending != target, !drafts[target].text.isEmpty {
                     Text("Your unsent draft").font(VaporFont.bold(11))
-                    Text(verbatim: drafts[target].text).font(VaporFont.reading(13)).textSelection(.enabled)
+                    VaporMarkdown(drafts[target].text, size: 13)
                 }
             } else if let onAnswerQuestion {
                 ForumComposer(target: target, drafts: drafts, current: !updateFailed) { body in
@@ -482,7 +482,7 @@ private struct ForumComposer: View {
             TextField(replying ? "Reply to thread" : "Your answer", text: draft.text, axis: .vertical)
                 .lineLimit(1...7)
                 .textFieldStyle(.plain)
-                .font(VaporFont.reading(13))
+                .font(VaporFont.code(13))
                 .foregroundStyle(VaporTheme.ink)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
@@ -493,7 +493,7 @@ private struct ForumComposer: View {
             if drafts.unconfirmed.contains(target) {
                 Text(replying ? "Check the thread before posting again. Vapor couldn’t confirm your reply."
                               : "Check the question before answering again. Vapor couldn’t confirm your answer.")
-                    .font(VaporFont.regular(12))
+                    .font(VaporFont.reading(12))
                     .foregroundStyle(VaporTheme.warn)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -545,7 +545,7 @@ struct ForumPostBody: View {
                 presentation = result.map { (source, $0) }
             }
         } else if preview {
-            VaporMarkdownPreview(source)
+            VaporMarkdownPreview(source, size: 13)
         } else {
             // Host previews can contain fragments. Only saved posts reach this view.
             // spec[impl markdown.core.one]
@@ -585,7 +585,7 @@ struct ForumPostBody: View {
     }
 
     private var panelSource: some View {
-        sourceText(font: VaporFont.code(12, inheriting: VaporFont.hostRegular(12)))
+        sourceText(font: VaporFont.code(12))
     }
 
     private func sourceText(font: Font) -> some View {

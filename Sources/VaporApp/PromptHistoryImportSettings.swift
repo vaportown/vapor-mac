@@ -72,7 +72,7 @@ private struct ImportForm: View {
                 previewButton
             }
         }
-        .font(VaporFont.regular(13))
+        .font(VaporFont.reading(13))
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 6)
     }

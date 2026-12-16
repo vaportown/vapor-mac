@@ -130,8 +130,9 @@ extension SnapshotRenderer {
             _ = try element(in: host, id: "vapor.composer.history.useDraft", text: "Use draft", inScroll: true)
             // Local search finishes asynchronously. Wait for results before capturing the preview.
             _ = try element(in: host, text: "From sessions available on this device", inScroll: true)
-            let preview = try element(in: host, id: "vapor.composer.history.draft", inScroll: true)
-            guard preview.accessibilityLabel?()?.contains(earlier) == true else { throw failure("Missing earlier draft") }
+            _ = try element(in: host, id: "vapor.composer.history.draft", inScroll: true, enabled: true)
+            // The selectable document and its links are siblings of the control.
+            _ = try element(in: host, text: earlier, inScroll: true)
             guard visibleTextField(in: host, placeholder: "Search prompts") != nil else {
                 throw failure("Missing visible prompt search field")
             }

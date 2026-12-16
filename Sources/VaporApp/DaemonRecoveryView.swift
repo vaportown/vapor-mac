@@ -38,7 +38,7 @@ struct DaemonRecoveryView: View {
                     Text(store.state.subscriptionRequired
                          ? "Upgrade to Vapor Pro, then check your subscription to reconnect your Macs."
                          : "Reconnect to vapor.town to see your Macs, sessions, and harnesses.")
-                        .font(VaporFont.regular(12.5))
+                        .font(VaporFont.reading(12.5))
                         .foregroundStyle(VaporTheme.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 8) {
@@ -61,9 +61,8 @@ struct DaemonRecoveryView: View {
                     }
                 } else if store.usesManagedHostEndpoint {
                     if store.localDaemonPath != nil {
-                        Text("Local vapord is installed but not responding at \(store.endpoint.rawString).")
-                            .font(VaporFont.regular(12.5))
-                            .foregroundStyle(VaporTheme.inkMuted)
+                        VaporMarkdown("Local vapord is installed but not responding at \(store.endpoint.rawString).",
+                                      size: 12.5, ink: VaporTheme.inkMuted)
                             .fixedSize(horizontal: false, vertical: true)
                         HStack(spacing: 8) {
                             Button("Start Daemon") {
@@ -79,11 +78,11 @@ struct DaemonRecoveryView: View {
                         }
                     } else {
                         Text("Install vapor & vapord locally to manage your harnesses.")
-                            .font(VaporFont.regular(12.5))
+                            .font(VaporFont.reading(12.5))
                             .foregroundStyle(VaporTheme.inkMuted)
                             .fixedSize(horizontal: false, vertical: true)
                         Text(Self.installCommand)
-                            .font(VaporFont.regular(11.5))
+                            .font(VaporFont.code(11.5))
                             .foregroundStyle(VaporTheme.inkMuted)
                             .padding(10)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -111,8 +110,8 @@ struct DaemonRecoveryView: View {
                         }
                     }
                 } else {
-                    Text("Daemon endpoint: \(store.connectionMode.displayURLString)")
-                        .font(VaporFont.regular(12))
+                    VaporMarkdownPreview(store.connectionMode.displayURLString, size: 12, ink: VaporTheme.inkMuted,
+                                         prefix: "Daemon endpoint: ", selectable: true)
                         .foregroundStyle(VaporTheme.inkMuted)
                     HStack(spacing: 8) {
                         Button("Reconnect") {

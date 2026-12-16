@@ -37,7 +37,8 @@ struct MarkdownWebLink: Equatable, Sendable {
         reference = forge.flatMap { Reference.parse(target, forge: $0) }
     }
 
-    static let limit = 16
+    // Keep the same upper bound as the reader for one dense paragraph.
+    static let limit = MarkdownReading.runLimit
 
     struct Caption: Sendable {
         let name: String
@@ -111,6 +112,40 @@ struct MarkdownWebLink: Equatable, Sendable {
     }
 }
 
+/// A complete URL field, including a saved or shared address. Use the same
+/// hit testing and preview as a paragraph without inferring sentence punctuation.
+// spec[impl library.reader.chip] spec[impl markdown.link.target-shown]
+public struct MarkdownAddress: View {
+    private let source: String
+    private let size: CGFloat
+    private let compact: Bool
+    @State private var selected: MarkdownWebLink?
+    @Environment(\.openURL) private var openURL
+
+    public init(source: String, size: CGFloat = 13, compact: Bool = false) {
+        self.source = source
+        self.size = size
+        self.compact = compact
+    }
+
+    public var body: some View {
+        if let span = MarkdownParagraph.Span.address(source) {
+            VStack(alignment: .leading, spacing: 4) {
+                MarkdownParagraph(spans: [span], size: size, title: false, open: openURL, compact: compact)
+                    .markdownRowLinks(compact ? [span] : [])
+                    .environment(\.openURL, MarkdownLinkActions.reveal($selected))
+                if let selected, selected == span.link {
+                    MarkdownLinkActions(link: selected, dismiss: { self.selected = nil })
+                }
+            }
+            .onChange(of: source) { _, _ in selected = nil }
+        } else {
+            Text(verbatim: compact ? MarkdownReading.literalPreview(source, limit: 1_200) : source)
+                .font(VaporFont.code(size - 1)).textSelection(.enabled)
+        }
+    }
+}
+
 // spec[impl markdown.link.target-shown] spec[impl markdown.link.person-opens]
 struct MarkdownLinkActions: View {
     let link: MarkdownWebLink
@@ -138,7 +173,7 @@ struct MarkdownLinkActions: View {
 
     private var address: some View {
         Text(verbatim: link.url.absoluteString)
-            .font(VaporFont.regular(12)).textSelection(.enabled)
+            .font(VaporFont.code(12)).textSelection(.enabled)
             .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
     }
 

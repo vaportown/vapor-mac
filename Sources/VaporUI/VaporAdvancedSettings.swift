@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import SwiftUI
+import VaporMacCore
 
 /// A device's troubleshooting and developer controls stay collapsed until requested.
 public struct VaporAdvancedSettings<Content: View>: View {
@@ -16,7 +17,7 @@ public struct VaporAdvancedSettings<Content: View>: View {
     }
 
     public var body: some View {
-        VaporDisclosure("Advanced", detail: detail, expanded: $expanded, stacked: true,
+        VaporDisclosure("Advanced", detail: detail, role: .description, expanded: $expanded, stacked: true,
                         identifier: "vapor.settings.advanced", content: content)
     }
 }
@@ -24,16 +25,20 @@ public struct VaporAdvancedSettings<Content: View>: View {
 /// A compact summary stays visible when its controls are collapsed.
 public struct VaporDisclosure<Content: View>: View {
     let title: String
+    public enum DetailRole { case label, description, identifier, excerpt }
     let detail: String?
+    let role: DetailRole
     @Binding var expanded: Bool
     let stacked: Bool
     let identifier: String?
     @ViewBuilder let content: () -> Content
 
-    public init(_ title: String, detail: String? = nil, expanded: Binding<Bool>, stacked: Bool = false,
-         identifier: String? = nil, @ViewBuilder content: @escaping () -> Content) {
+    public init(_ title: String, detail: String? = nil, role: DetailRole = .label,
+                expanded: Binding<Bool>, stacked: Bool = false,
+                identifier: String? = nil, @ViewBuilder content: @escaping () -> Content) {
         self.title = title
         self.detail = detail
+        self.role = role
         _expanded = expanded
         self.stacked = stacked
         self.identifier = identifier
@@ -58,8 +63,18 @@ public struct VaporDisclosure<Content: View>: View {
                 labels {
                     Text(verbatim: title).font(stacked ? VaporFont.regular(14) : VaporFont.bold(13)).foregroundStyle(VaporTheme.ink)
                     if let detail {
-                        Text(verbatim: detail).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.secondaryInk)
-                            .fixedSize(horizontal: false, vertical: true)
+                        Group {
+                            switch role {
+                            case .label: Text(verbatim: detail).font(VaporFont.regular(12))
+                            case .description: Text(verbatim: detail).font(VaporFont.reading(12))
+                            case .identifier: Text(verbatim: detail).font(VaporFont.code(12))
+                            case .excerpt:
+                                VaporMarkdownPreview(detail, size: 12, ink: VaporTheme.secondaryInk, prefix: SessionChapters.excerptPrefix)
+                                    .lineLimit(3).multilineTextAlignment(.leading)
+                            }
+                        }
+                        .foregroundStyle(VaporTheme.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 0)
@@ -74,6 +89,7 @@ public struct VaporDisclosure<Content: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .markdownRowActions()
         .accessibilityValue(expanded ? "Expanded" : "Collapsed")
     }
 }

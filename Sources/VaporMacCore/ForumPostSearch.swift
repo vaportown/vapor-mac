@@ -11,7 +11,9 @@ package struct ForumPostSearch: Decodable, Sendable {
     package struct Hit: Decodable, Sendable, Identifiable {
         package let id: String
         package let thread_id: String
+        static let titleLimit = 128
         package let title: String
+        package var titleMayBeClipped: Bool { title.unicodeScalars.count == Self.titleLimit }
         package let snippet: String
 
         package var cursor: ForumThreadPreview.Cursor { .init(post: id, offset: 0) }
@@ -36,7 +38,7 @@ package struct ForumPostSearch: Decodable, Sendable {
               page.mode == "lexical" || semantic && page.mode == "semantic",
               page.hits.count <= 20, Set(page.hits.map(\.id)).count == page.hits.count,
               page.hits.allSatisfy({ ForumPostReference.accepts($0.id) && ForumPostReference.accepts($0.thread_id)
-                  && $0.title.unicodeScalars.count <= 128 && $0.snippet.unicodeScalars.count <= 191 })
+                  && $0.title.unicodeScalars.count <= Hit.titleLimit && $0.snippet.unicodeScalars.count <= 191 })
         else { throw VaporClientError.invalidResponse }
         return page
     }

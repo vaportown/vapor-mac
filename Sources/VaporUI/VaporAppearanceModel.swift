@@ -67,10 +67,17 @@ public final class VaporAppearanceModel: Observable, @unchecked Sendable {
     // spec[impl ui.design.site-and-app]
     var readingFace: VaporTypeface {
         let face = typography.reading
-        #if os(macOS)
-        if face == .host { return .plexSans }
-        #endif
-        return face
+        return face == .host ? .plexSans : face
+    }
+
+    /// Native editors need the same registered face for measurement,
+    /// typing, restored drafts, and the placeholders drawn by the host.
+    public var interfaceFontName: String {
+        typography.ui.registeredPostScriptName ?? VaporFontRegistry.regularPostScriptName
+    }
+
+    public var sourceFontName: String {
+        typography.code.registeredPostScriptName ?? VaporFontRegistry.regularPostScriptName
     }
 
     func setTypeface(_ face: VaporTypeface, for role: VaporTextRole) {

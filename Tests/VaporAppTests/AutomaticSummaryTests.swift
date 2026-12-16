@@ -40,10 +40,12 @@ final class AutomaticSummaryTests: XCTestCase {
         XCTAssertFalse(model.includeOthers)
     }
 
-    func testMissionExcerptFoldsLongResultsAndNeverSplitsACharacter() {
-        XCTAssertNil(MissionResult.excerpt("Finished."))
-        XCTAssertEqual(MissionResult.excerpt("Two\nlines."), "Two lines.")
+    func testMissionExcerptFoldsLongResultsWithoutCuttingTheSource() {
+        XCTAssertFalse(MissionResult.folds("Finished."))
+        XCTAssertTrue(MissionResult.folds("Two\nlines."))
         let prefix = String(repeating: "👩🏽‍💻", count: 180)
-        XCTAssertEqual(MissionResult.excerpt(prefix + " More."), prefix + "…")
+        XCTAssertTrue(MissionResult.folds(prefix + " More."))
+        XCTAssertFalse(MissionResult.folds(String(repeating: "é", count: 180)))
+        XCTAssertTrue(MissionResult.folds(String(repeating: "é", count: 181)))
     }
 }

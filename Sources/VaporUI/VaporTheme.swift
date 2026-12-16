@@ -38,22 +38,21 @@ public enum VaporFontRegistry {
     }
 }
 
+// spec[impl ui.design.site-and-app] spec[impl ui.tokens.single-source]
+/// Interface labels and headings use regular and bold. Explanations use
+/// reading. Commands, paths, and original source use code. A weight or
+/// the space available to a view never changes its role.
 public enum VaporFont {
     public static func regular(_ size: CGFloat) -> Font {
         VaporAppearanceModel.shared.typography.ui.font(size: size, relativeTo: .body, inheriting: hostRegular(size))
     }
 
     public static func reading(_ size: CGFloat) -> Font {
-        VaporAppearanceModel.shared.readingFace.font(size: size, relativeTo: .body, inheriting: hostRegular(size))
+        VaporAppearanceModel.shared.readingFace.font(size: size, relativeTo: .body, inheriting: .system(size: size))
     }
 
-    static func prose(_ size: CGFloat) -> Font {
-        #if os(macOS)
-        return reading(size)
-        #else
-        let host = Font.system(size: size, weight: .light, design: .monospaced)
-        return VaporAppearanceModel.shared.readingFace.font(size: size, relativeTo: .body, inheriting: host)
-        #endif
+    public static func code(_ size: CGFloat) -> Font {
+        code(size, inheriting: hostRegular(size))
     }
 
     public static func code(_ size: CGFloat, inheriting host: Font) -> Font {
@@ -76,6 +75,16 @@ public enum VaporFont {
             return .custom(VaporFontRegistry.boldPostScriptName, size: size)
         }
         return .system(size: size, weight: .semibold, design: .monospaced)
+    }
+}
+
+extension VaporTextRole {
+    func font(_ size: CGFloat) -> Font {
+        switch self {
+        case .ui: VaporFont.regular(size)
+        case .reading: VaporFont.reading(size)
+        case .code: VaporFont.code(size)
+        }
     }
 }
 

@@ -25,6 +25,14 @@ Prove the smallest useful change from start to finish before extending it. Try a
 - **Hosted Browser admission**: The release workflow calls `scripts/release-bundle-app.sh`. It stages only the exact stable release in `Resources/Builtins/browser-release.json`, verifying the tag's source commit, asset ID, GitHub digest, release checksums, extracted app version and build, Developer ID team, stapled notarization, and Gatekeeper acceptance before the parent bundle can be replaced. Pin updates require independently admitted canonical release evidence; never use `/latest` or a local helper to satisfy hosted release admission. The staging regression tests and offline pin check are part of `scripts/verify-repo.sh`.
 - **Preserve admitted helper bytes**: The release wrapper passes `--preserve-browser-signature`. The bundler verifies and copies that Browser without re-signing its executable or nested frameworks; it also signs the parent, parent Sparkle framework, and other helpers inside out. `scripts/verify-embedded-browser.py` then compares every file, mode, and symbolic-link target against the admitted source. Qualification of the final parent artifact must repeat that comparison after download.
 
+### Typography and Markdown
+
+Follow the [Vapor typography roles](https://github.com/vaportown/vaportown/blob/main/docs/engineering/journeys.md#typography-across-vapor) in the menu, grid, detail, settings, and shared phone views. Give each run its own role.
+
+- Use `VaporFont.regular` and `bold` for headings, controls, metadata, and chip labels. Use `reading` for questions, instructions, summaries, and replies. Use `code` for commands, paths, editable source, and literal output. Keep search and filter fields in interface type. Respect each face selected in Appearance.
+- Render authored text with `VaporMarkdownPreview` in a row and `VaporMarkdown` in detail. Supply the intact source. Keep status prefixes and timestamps outside Markdown. Leave permission text, raw source, and terminal output literal.
+- Test the same link inside a compact row and a full paragraph. Check the icon against visible letters, the clickable area against the painted chip, and the ordinary row action beside it. Test a long path, a replacement mid-hover, and both narrow and wide panes.
+
 ## Writing and documentation standards (`WRITING.md` & `STYLE.md`)
 
 Use the [Vapor README guide](https://github.com/vaportown/.github/blob/main/README_GUIDELINES.md#keep-readmes-and-vaportown-aligned) for the opening and first example. Keep a copyable [Ask your agent](https://github.com/vaportown/.github/blob/main/DOCUMENTATION_GUIDELINES.md#offer-a-copyable-agent-prompt) request beside the manual setup steps. After a shared section changes, [update the website from the merged README](https://github.com/vaportown/vaportown/blob/main/docs/engineering/content-review.md#update-a-developer-guide).
@@ -143,7 +151,8 @@ python3 scripts/scenario-server.py --self-test
 ## README and site screenshots
 
 - `docs/images/*.png` are rendered by the app's own SwiftUI views with synthetic state (`Sources/VaporApp/MarketingRenderer.swift`, `Vapor --render-marketing <dir>`). No window opens and no daemon is contacted.
-- After a change to the menu's look or layout, regenerate them with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer bash scripts/render-marketing.sh`, inspect each image, and commit them with the change. `vapor.town` serves copies from `apps/web/public/product/app-*.webp` in `vaportown/vaportown`; update those too.
+- After a change to the menu's look or layout, regenerate them with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer bash scripts/render-marketing.sh`, inspect each image, and commit them with the change.
+- Refresh the checkout example in the `vaportown/vaportown` product tour. Set `VAPOR_TEST_IMAGES` to an empty directory and run `bash scripts/check-apple.sh debug VaporAppTests.MarketingTourTests`. Inspect the draft, started, usage, answer, and reply views. Save the ten images with `cwebp -lossless -exact` in `apps/web/public/product/tour`, preserving the names and pixel dimensions.
 - Keep the sample data plausible and free of personal names, provider logins, and paths. Keep README claims to what ships. Dispatching sessions requires Rex, and Antigravity sessions do not switch at a limit.
 - Trace Claude sign-in from the local harness menu to `openBrowserSignIn` in `PoolStore.swift`. Vapor Browser opens the usage page for that harness.
 - Verify **Check for reset** and **Claim reset** with `ClaimResetRequestTests` and the menu handlers. Both request redemption. Use synthetic replies and leave live offers untouched.

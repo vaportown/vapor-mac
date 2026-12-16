@@ -78,7 +78,7 @@ public struct VaporMissionWorkspace: View {
                             if let waitingView {
                                 waitingView
                             } else if offline {
-                                Text("Reconnect to this host to see its Missions and make changes.")
+                                Text("Reconnect to this host to see its Missions and make changes.").font(VaporFont.reading(13))
                             } else {
                                 Text("Choose the host that owns these Missions.").font(VaporFont.bold(15))
                                 ForEach(hosts, id: \.identityKey) { host in
@@ -277,14 +277,14 @@ struct MissionPageView: View {
         VaporSmoothScrollView(scrollToTopTrigger: model.navigationRevision) {
             VStack(alignment: .leading, spacing: 12) {
                 if let alert = model.alert {
-                    Text(verbatim: alert).foregroundStyle(VaporTheme.warn).textSelection(.enabled)
+                    Text(verbatim: alert).font(VaporFont.reading(13)).foregroundStyle(VaporTheme.warn).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                     if model.screen == .detail, model.canRefresh, let current = model.current {
                         action("Retry") { model.work { try await model.openFromGrid(current.id) } }
                     }
                 }
                 if let pending = model.pending, !model.busy, model.answerReview != nil {
-                    Text(verbatim: "Open Mission " + pending.missionId + " to retry its pending change before answering.")
+                    Text(verbatim: "Open Mission " + pending.missionId + " to retry its pending change before answering.").font(VaporFont.reading(13))
                         .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 } else if let pending = model.pending, !model.busy {
                     let visible = initialMission ?? model.current?.id
@@ -292,7 +292,7 @@ struct MissionPageView: View {
                     if !same || model.alert == nil {
                         let instruction = same ? "The host has not confirmed this change." :
                             "Open Mission " + pending.missionId + " to retry its change before editing this one."
-                        Text(verbatim: instruction).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        Text(verbatim: instruction).font(VaporFont.reading(13)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     }
                     if same {
                         action(pending.retryTitle) { model.retry() }
@@ -305,7 +305,7 @@ struct MissionPageView: View {
                 Group {
                     if interrupted.hasInput {
                         if interrupted.waiting {
-                            Text("Reconnect to the host to resume your edits.")
+                            Text("Reconnect to the host to resume your edits.").font(VaporFont.reading(13))
                             action("Check connection") { recover() }
                         }
                     } else {
@@ -380,12 +380,12 @@ struct MissionPageView: View {
                     HStack(spacing: 8) {
                         VaporEntityAvatar(.mission, id: mission.id, size: 18)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(mission.brief.title).font(VaporFont.bold(15))
+                            VaporMarkdownPreview(mission.brief.title, size: 15, role: .heading)
                             Text(mission.brief.project + " · " + MissionWorkspaceModel.state(mission)).foregroundStyle(VaporTheme.inkMuted)
                         }
                     }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
                         .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 6))
-                }.buttonStyle(.plain).accessibilityIdentifier("mission.row." + mission.id)
+                }.buttonStyle(.plain).markdownRowActions().accessibilityIdentifier("mission.row." + mission.id)
             }
             if let next = model.nextList {
                 action("Next Missions") { model.work { try await model.list(after: next) } }
@@ -409,8 +409,7 @@ struct MissionPageView: View {
         HStack(alignment: .top, spacing: 9) {
             VaporEntityAvatar(.mission, id: m.id, size: 20).padding(.top, 2)
             VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: m.brief.title)
-                    .font(VaporFont.bold(18))
+                VaporMarkdown(m.brief.title, size: 18, isTitle: true)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                     .textSelection(.enabled)
@@ -421,7 +420,7 @@ struct MissionPageView: View {
         if let question = model.linkedQuestion {
             reply(to: question)
         } else if model.answerReview != nil && !model.busy && model.alert == nil {
-            Text("This question has changed. Reopen the Mission to review it.").foregroundStyle(VaporTheme.warn)
+            Text("This question has changed. Reopen the Mission to review it.").font(VaporFont.reading(13)).foregroundStyle(VaporTheme.warn)
         }
         if model.answerReview == nil { management(m) }
     }
@@ -448,15 +447,15 @@ struct MissionPageView: View {
         if !m.goals.isEmpty {
             sectionTitle("Goals")
             ForEach(Array(m.goals.enumerated()), id: \.offset) { _, goal in
-                Text(verbatim: (goal.done ? "Complete · " : "Open · ") + goal.title
-                     + (goal.workClass.map { " · " + $0.rawValue } ?? ""))
+                VaporMarkdownPreview(goal.title, size: 13, prefix: goal.done ? "Complete · " : "Open · ",
+                                     suffix: goal.workClass.map { " · " + $0.rawValue } ?? "")
             }
         }
         VaporHairline()
         sectionTitle("Brief")
         VaporMarkdown(m.brief.instructions)
         PublicWorkflowLinks(text: m.brief.instructions)
-        Text(verbatim: m.brief.cwd).foregroundStyle(VaporTheme.inkMuted).textSelection(.enabled)
+        Text(verbatim: m.brief.cwd).font(VaporFont.code(13)).foregroundStyle(VaporTheme.inkMuted).textSelection(.enabled)
         if let seed = m.brief.sourceTaskId {
             Text(verbatim: "Source session  " + seed).textSelection(.enabled)
         }
@@ -482,18 +481,18 @@ struct MissionPageView: View {
             VaporMarkdown(answer)
             if !model.answer.isEmpty || model.keep {
                 if model.draftMatchesAnswer {
-                    Text("Your draft matches this answer.").foregroundStyle(VaporTheme.secondaryInk)
+                    Text("Your draft matches this answer.").font(VaporFont.reading(13)).foregroundStyle(VaporTheme.secondaryInk)
                 } else if !model.answer.isEmpty {
                     sectionTitle("Your draft")
-                    Text(verbatim: model.answer).textSelection(.enabled)
+                    VaporMarkdown(model.answer, size: 13)
                 }
                 if model.keep, question.keptDecisionId?.isEmpty != false {
-                    Text("The host didn’t confirm a project decision.").foregroundStyle(VaporTheme.warn)
+                    Text("The host didn’t confirm a project decision.").font(VaporFont.reading(13)).foregroundStyle(VaporTheme.warn)
                 }
                 action("Discard draft…") { departure = model.requestDeparture(.discardAnswer) }
             }
         } else if question.isUnansweredOwnerQuestion {
-            field("Answer", $model.answer, multiline: true)
+            field("Answer", $model.answer, multiline: true, role: .code)
                 .onChange(of: !model.busy, initial: true) { _, ready in
                     guard ready, !requestedAnswerFocus, model.answerReview != nil,
                           model.pending == nil, answerAuthorized?() == true else { return }
@@ -517,7 +516,7 @@ struct MissionPageView: View {
 
     @ViewBuilder private func controls(_ m: VaporMission) -> some View {
         if model.confirmingEnd {
-            Text("End this Mission permanently? Its brief and past passes will stay in history.")
+            Text("End this Mission permanently? Its brief and past passes will stay in history.").font(VaporFont.reading(13))
             VaporActionRow {
                 Button("End Mission") { model.issue(.init(.end)) }
                     .buttonStyle(VaporActionButtonStyle(variant: .destructive))
@@ -537,9 +536,9 @@ struct MissionPageView: View {
                 moreActions(m)
             }
             if let key = m.brief.wake.signalKey, model.showingSignal {
-                field("Occurrence ID for " + key, $model.eventId)
+                field("Occurrence ID for " + key, $model.eventId, role: .code)
                 if !model.eventId.isEmpty && !MissionWake.validEventPart(model.eventId) {
-                    Text(MissionWake.eventGuidance).foregroundStyle(VaporTheme.warn)
+                    Text(MissionWake.eventGuidance).font(VaporFont.reading(13)).foregroundStyle(VaporTheme.warn)
                 }
                 VaporActionRow {
                     action("Signal event", primary: true) {
@@ -639,11 +638,11 @@ struct MissionPageView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         if model.current?.brief.wake.waitsForReply == true {
-            Text("Saving this brief withdraws the pending request. Choose a new trigger before you save.")
+            Text("Saving this brief withdraws the pending request. Choose a new trigger before you save.").font(VaporFont.reading(13))
                 .foregroundStyle(VaporTheme.warn)
         }
-        field("Title", $model.draft.title)
-        field("Brief", $model.draft.instructions, multiline: true)
+        field("Title", $model.draft.title, role: .code)
+        field("Brief", $model.draft.instructions, multiline: true, role: .code)
         if model.current == nil && model.draft.sourceTaskId == nil && !projects.isEmpty {
             choose("Project", value: model.draft.project, items: projects.map { item in
                 VaporMenuItem(id: item.id, title: item.name, detail: item.path, isSelected: item.path == model.draft.cwd) {
@@ -654,8 +653,8 @@ struct MissionPageView: View {
         if model.current != nil || model.draft.sourceTaskId != nil {
             Text("Project  " + model.draft.project)
         } else { field("Project name", $model.draft.project) }
-        if model.draft.sourceTaskId != nil { Text(model.draft.cwd).textSelection(.enabled) }
-        else { field("Directory on host", $model.draft.cwd) }
+        if model.draft.sourceTaskId != nil { Text(model.draft.cwd).font(VaporFont.code(13)).textSelection(.enabled) }
+        else { field("Directory on host", $model.draft.cwd, role: .code) }
         choose("Work class", value: model.draft.workClass.rawValue, items: MissionWork.allCases.map { item in
             VaporMenuItem(id: item.rawValue, title: item.rawValue.capitalized, isSelected: model.draft.workClass == item) {
                 model.draft.workClass = item; model.preview = nil
@@ -689,7 +688,7 @@ struct MissionPageView: View {
         }
         if model.draft.wake == .interval { field("Interval in seconds", $model.draft.interval) }
         if model.draft.wake == .event { field("Event name", $model.draft.event) }
-        if model.draft.wake == .question { field("Forum question ID", $model.draft.question) }
+        if model.draft.wake == .question { field("Forum question ID", $model.draft.question, role: .code) }
         VaporActionRow {
             action(model.current == nil ? "Create Mission" : "Save changes", primary: true) {
                 do { model.issue(.init(model.current == nil ? .create : .edit, brief: try model.draft.brief())) }
@@ -714,16 +713,16 @@ struct MissionPageView: View {
             Text("Routine  " + prefs.routine.joined(separator: " → "))
         }
         if let preview = model.preview {
-            if preview.routes.isEmpty { Text(preview.reason ?? "Waiting for a supported model and harness.").foregroundStyle(VaporTheme.warn) }
+            if preview.routes.isEmpty { Text(preview.reason ?? "Waiting for a supported model and harness.").font(VaporFont.reading(13)).foregroundStyle(VaporTheme.warn) }
             ForEach(Array(preview.routes.enumerated()), id: \.offset) { _, r in
                 Text(r.model + " · " + r.effort + " · " + r.accountId).textSelection(.enabled)
             }
         }
-        field("What would you like to work out?", $model.notes, multiline: true)
+        field("What would you like to work out?", $model.notes, multiline: true, role: .code)
         VaporActionRow { setupActions(project: project, cwd: cwd) }
             .disabled(project.isEmpty || cwd.isEmpty)
         if let task = model.interview {
-            Text("Interview ready · " + task.title)
+            VaporMarkdownPreview(task.title, size: 13, role: .title, prefix: "Interview ready · ")
             action("Open interview on host") { openSession(task) }
         }
     }
@@ -739,10 +738,12 @@ struct MissionPageView: View {
         }
     }
 
-    private func field(_ title: String, _ value: Binding<String>, multiline: Bool = false) -> some View {
+    private func field(_ title: String, _ value: Binding<String>, multiline: Bool = false,
+                       role: VaporTextRole = .ui) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
             TextField("", text: value, axis: multiline ? .vertical : .horizontal)
+                .font(role.font(13))
                 .focused($focusedField, equals: title)
                 .accessibilityLabel(title).textFieldStyle(.plain).lineLimit(multiline ? 2...6 : 1...1)
                 .padding(7).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5))
@@ -763,7 +764,7 @@ struct MissionPassHistory: View {
 
     var body: some View {
         Text("Pass history").font(VaporFont.bold(15))
-        if model.passes.isEmpty { Text("No recorded passes on this page.").foregroundStyle(VaporTheme.inkMuted) }
+        if model.passes.isEmpty { Text("No recorded passes on this page.").font(VaporFont.reading(13)).foregroundStyle(VaporTheme.inkMuted) }
         ForEach(model.passes) { pass in
             let comparison = model.recentPassFuel.comparison(for: pass)
             HStack(alignment: .top, spacing: 8) {
@@ -821,26 +822,22 @@ struct MissionPassHistory: View {
     }
 }
 
-/// An excerpt is always identified as such. It is never labelled as an
-/// agent summary or interpreted as a partial Markdown document.
+/// Decide whether to fold without cutting the Markdown or a destination.
+/// The preview and the reader receive the same source.
+// spec[impl markdown.rich.shared] spec[impl markdown.link.target-shown]
 struct MissionResult: View {
     let title: String
     let text: String
     @State private var expanded = false
 
-    static func excerpt(_ text: String) -> String? {
-        let prefix = text.prefix(180)
-        guard prefix.endIndex < text.endIndex || prefix.contains(where: \.isNewline) else { return nil }
-        let paragraph = prefix.components(separatedBy: "\n\n").first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
-        let line = paragraph.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        guard prefix.endIndex < text.endIndex, paragraph.count == prefix.count else { return line }
-        let cut = line.lastIndex(of: " ").flatMap { line.distance(from: line.startIndex, to: $0) >= 120 ? $0 : nil }
-        return String(line[..<(cut ?? line.endIndex)]) + "…"
+    static func folds(_ text: String) -> Bool {
+        if text.utf8.count > 1_024 { return true }
+        return text.contains(where: \.isNewline) || text.prefix(180).endIndex < text.endIndex
     }
 
     var body: some View {
-        if let preview = Self.excerpt(text) {
-            VaporDisclosure(title, detail: expanded ? nil : "Excerpt · " + preview, expanded: $expanded,
+        if Self.folds(text) {
+            VaporDisclosure(title, detail: expanded ? nil : text, role: .excerpt, expanded: $expanded,
                             stacked: true, identifier: "vapor.mission.result") {
                 VaporMarkdown(text)
                 Button("Collapse result") { expanded = false }

@@ -95,7 +95,7 @@ struct AutomaticSummarySettings: View {
                     }
                     VaporHairline()
                 } else if model.failed {
-                    Text("Couldn’t check automatic summaries on this Mac.")
+                    Text("Couldn’t check automatic summaries on this Mac.").font(VaporFont.reading(12))
                     Button("Check again") { Task { await model.read { try await run($0, host: host) } } }
                 }
             }
@@ -108,7 +108,7 @@ struct AutomaticSummarySettings: View {
     }
 
     @ViewBuilder private func form(_ policy: AutomaticSummaries.Policy, host: String) -> some View {
-        Text("For new conversations on this Mac, Vapor sends scrubbed requests and replies, attachment labels, the turn number, and recent chapter summaries to Claude Sonnet. Files and older conversations stay out of this process.")
+        Text("For new conversations on this Mac, Vapor sends scrubbed requests and replies, attachment labels, the turn number, and recent chapter summaries to Claude Sonnet. Files and older conversations stay out of this process.").font(VaporFont.reading(12))
             .fixedSize(horizontal: false, vertical: true)
         if policy.enabled {
             Text(policy.source == "all" ? "Claude Code, Codex, and Antigravity" : "Claude Code only")
@@ -124,7 +124,7 @@ struct AutomaticSummarySettings: View {
                 limit("Fuel per turn", value: $model.perTurn)
             }
             if model.allowance == nil {
-                Text("Use whole numbers. Allow 1 to 100 fuel per turn, up to 10,000 a day. The daily limit must cover a turn.")
+                Text("Use whole numbers. Allow 1 to 100 fuel per turn, up to 10,000 a day. The daily limit must cover a turn.").font(VaporFont.reading(12))
             }
             Button(model.includeOthers ? "Send all three to Claude Sonnet" : "Send Claude Code to Claude Sonnet") {
                 Task { await model.update(enabled: true) { try await run($0, host: host) } }

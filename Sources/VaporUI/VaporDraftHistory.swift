@@ -21,7 +21,12 @@ public struct VaporDraftHistory: View {
                 let item = preview.body
                 let sent = kind == .submitted
                 let open = expanded == kind
-                VStack(alignment: .leading, spacing: 6) {
+                #if os(iOS)
+                let minimum: CGFloat = 44
+                #else
+                let minimum: CGFloat = open ? 22 : 44
+                #endif
+                VStack(alignment: .leading, spacing: 4) {
                     Button {
                         expanded = open ? nil : kind
                     } label: {
@@ -33,10 +38,9 @@ public struct VaporDraftHistory: View {
                             }
                             .foregroundStyle(VaporTheme.inkMuted)
                             .font(VaporFont.regular(12))
-                            if !item.text.isEmpty {
-                                Text(verbatim: item.text)
-                                    .lineLimit(open ? nil : 2)
-                                    .fixedSize(horizontal: false, vertical: true)
+                            if !open && !item.text.isEmpty {
+                                VaporMarkdownPreview(item.text, size: 14)
+                                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                             }
                             ForEach(item.attachments.indices, id: \.self) { index in
                                 Text(verbatim: item.attachments[index].displayName).lineLimit(1)
@@ -46,13 +50,15 @@ public struct VaporDraftHistory: View {
                         .multilineTextAlignment(.leading)
                         .font(VaporFont.regular(14))
                         .foregroundStyle(VaporTheme.ink)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: minimum, alignment: .leading)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .markdownRowActions()
                     .accessibilityIdentifier(sent ? "vapor.composer.history.submitted" : "vapor.composer.history.draft")
                     .accessibilityHint(open ? "Collapse preview" : "Read without changing your prompt")
                     if open {
+                        if !item.text.isEmpty { VaporMarkdown(item.text, size: 14) }
                         Button(sent ? "Use a copy" : "Use draft") {
                             guard canEdit(), draft.use(preview) else { return }
                             expanded = nil

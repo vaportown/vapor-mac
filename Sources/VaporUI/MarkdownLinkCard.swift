@@ -48,7 +48,7 @@ struct MarkdownLinkCard: View {
             } else {
                 let maxHeight = max(36, available.height - 160)
                 Text(verbatim: link.url.absoluteString)
-                    .font(VaporFont.regular(12)).lineLimit(nil)
+                    .font(VaporFont.code(12)).lineLimit(nil)
                     .foregroundStyle(VaporTheme.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { size in

@@ -23,7 +23,7 @@ public struct VaporAppearancePicker: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("System follows this device’s light or dark appearance.")
-                .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
+                .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.inkMuted)
             LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
                 ForEach(VaporPalette.allCases, id: \.self) { palette in
                     swatch(palette)
@@ -54,9 +54,18 @@ public struct VaporAppearancePicker: View {
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     let face = role == .reading ? model.readingFace : model.typography[keyPath: role.keyPath]
-                    Text(label)
-                        .font(face.font(size: 11.5, relativeTo: .body, inheriting: VaporFont.hostRegular(11.5)))
-                        .foregroundStyle(VaporTheme.inkMuted)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(label).font(VaporFont.regular(12))
+                        let sample = switch role {
+                        case .ui: "Headings, labels, and buttons"
+                        case .reading: "Read prompts, replies, and instructions."
+                        case .code: "swift test"
+                        }
+                        Text(verbatim: sample)
+                            .font(face.font(size: 12, relativeTo: .body, inheriting: VaporFont.hostRegular(12)))
+                            .foregroundStyle(VaporTheme.inkMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     VaporMiniSegmented(
                         selection: Binding(get: { model.typography[keyPath: role.keyPath] },
                                            set: { model.setTypeface($0, for: role) }),

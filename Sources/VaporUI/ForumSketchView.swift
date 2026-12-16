@@ -15,7 +15,7 @@ struct ForumSketchView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if showSource {
-                Text(verbatim: source).font(VaporFont.regular(12)).textSelection(.enabled)
+                Text(verbatim: source).font(VaporFont.code(12)).textSelection(.enabled)
             } else if expanded {
                 ScrollView([.horizontal, .vertical]) {
                     drawing.frame(width: min(3072, sketch.width), height: min(3072, sketch.height))
@@ -25,7 +25,7 @@ struct ForumSketchView: View {
                 drawing.aspectRatio(sketch.width / sketch.height, contentMode: .fit).frame(maxHeight: 360)
             }
             Text(verbatim: sketch.ariaLabel)
-                .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.secondaryInk)
+                .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 if !showSource {

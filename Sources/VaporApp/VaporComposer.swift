@@ -245,7 +245,7 @@ enum VaporComposerMetrics {
     static let lineFragmentPadding: CGFloat = 2
 
     static var font: NSFont {
-        NSFont(name: VaporFontRegistry.regularPostScriptName, size: fontSize)
+        NSFont(name: VaporAppearanceModel.shared.sourceFontName, size: fontSize)
             ?? .monospacedSystemFont(ofSize: fontSize, weight: .regular)
     }
 
@@ -1286,6 +1286,11 @@ struct VaporComposerTextArea: NSViewRepresentable {
         private func updateText(in scrollView: VaporComposerScrollView) {
             let textView = scrollView.composerTextView
             guard !textView.hasMarkedText() else { return }
+            let face = VaporComposerMetrics.font
+            if textView.font != face {
+                textView.font = face
+                textView.typingAttributes[.font] = face
+            }
             let before = PromptEditorUndo.Snapshot(textView.string, selection: textView.selectedRange())
             let draft = parent.speech.draft
             let text = draft?.body.text ?? parent.text

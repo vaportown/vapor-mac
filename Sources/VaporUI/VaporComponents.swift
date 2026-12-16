@@ -138,15 +138,16 @@ public struct VaporHostFilterBar: View {
 extension SessionDisplay {
     // spec[impl markdown.rich.shared]
     @MainActor @ViewBuilder
-    package func rowText(_ value: String, task: TaskRecord, labelQuestion: Bool = true) -> some View {
-        // Parse the authored blocks before flattening. A label before a heading changes its meaning.
-        if statusIsProse, task.needsYou, let question = task.attention,
-           question.kind == .question, value != question.kind.label {
-            VaporMarkdownPreview(question.message, prefix: labelQuestion ? question.kind.label + ": " : "")
-        } else if statusIsProse, !task.needsYou, let latestTurn {
-            VaporMarkdownPreview(latestTurn, prefix: SessionChapters.isGenerated(latestTurn) ? "✦ " : "")
+    package func rowText(_ value: String, task: TaskRecord, size: CGFloat = 11,
+                         ink: Color = VaporTheme.ink, labelQuestion: Bool = true,
+                         leading: @autoclosure () -> String = "", trailing: @autoclosure () -> String = "") -> some View {
+        if let prose {
+            VaporMarkdownPreview(prose.source, size: size, ink: ink,
+                                 prefix: leading() + (labelQuestion || !task.needsYou ? prose.prefix : ""), suffix: trailing())
+        } else if !task.needsYou, !reportsLanding, task.headline.isEmpty, value == task.prompt, !task.prompt.isEmpty {
+            VaporMarkdownPreview(task.prompt, size: size, ink: ink)
         } else {
-            Text(verbatim: value)
+            Text(verbatim: value).font(VaporFont.regular(size))
         }
     }
 }
@@ -230,8 +231,7 @@ public struct VaporTaskRowContent: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     VaporSessionSlot(.sessionRowTitle, task: task) {
-                        Text(verbatim: display.title)
-                            .font(compact ? VaporFont.regular(12) : VaporFont.bold(13.5))
+                        VaporMarkdownPreview(display.titleSource, size: compact ? 12 : 13.5, role: compact ? .title : .heading)
                             .foregroundStyle(VaporTheme.ink)
                             .lineLimit(1)
                             .truncationMode(.tail)
@@ -283,8 +283,14 @@ public struct VaporTaskRowContent: View {
                     }
 
                     if !callout.body.isEmpty && callout.body != callout.label {
-                        display.rowText(callout.body, task: task, labelQuestion: false)
-                            .font(VaporFont.regular(compact ? 11.5 : 12))
+                        Group {
+                            if task.state != .waiting, TaskPresentation.landingStatus(task) == callout.body {
+                                Text(verbatim: callout.body).font(VaporFont.regular(compact ? 11.5 : 12))
+                            } else {
+                                display.rowText(callout.body, task: task, size: compact ? 11.5 : 12,
+                                                ink: VaporTheme.ink.opacity(0.88), labelQuestion: false)
+                            }
+                        }
                             .foregroundStyle(VaporTheme.ink.opacity(0.88))
                             .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
@@ -358,7 +364,7 @@ public struct VaporUpgradeBanner: View {
                 .foregroundStyle(VaporTheme.accent)
 
             Text(message)
-                .font(VaporFont.regular(12))
+                .font(VaporFont.reading(12))
                 .foregroundStyle(VaporTheme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -423,7 +429,7 @@ public struct VaporStatusCard<Actions: View>: View {
             }
 
             Text(message)
-                .font(VaporFont.regular(12.5))
+                .font(VaporFont.reading(12.5))
                 .foregroundStyle(VaporTheme.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
 

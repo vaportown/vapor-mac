@@ -14,18 +14,26 @@ import XCTest
 enum MenuScrollFixture {
     static let rect = NSRect(x: 0, y: 0, width: VaporTheme.panelWidth, height: VaporTheme.panelHeight)
 
-    static func store() -> PoolStore {
+    static func store(linked: Bool = false) -> PoolStore {
         let now: UInt64 = 1_799_222_400
         let tasks = (0..<30).map { i in
-            TaskRecord(id: "fixture-\(i)", prompt: "Build", title: "Session \(i)", provider: .codex,
-                       cwd: "/work/app", project: "app", rexSession: "fixture", state: i < 10 ? .working : .exited,
-                       headline: "Reading files", createdAtSecs: now, updatedAtSecs: now - UInt64(i))
+            let text = linked ? "Read https://example.invalid/releases/\(i) for details." : "Reading files"
+            let question = linked && i < 10 ? TaskAttention(kind: .question, message: text, sinceSecs: now) : nil
+            return TaskRecord(id: "fixture-\(i)", prompt: "Build", title: "Session \(i)", provider: .codex,
+                              cwd: "/work/app", project: "app", rexSession: "fixture",
+                              state: i < 10 ? (linked ? .waiting : .working) : .exited,
+                              headline: text, createdAtSecs: now, updatedAtSecs: now - UInt64(i), attention: question)
         }
         return SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
     }
 
-    static func host() -> NSView {
-        let host = NSHostingView(rootView: SnapshotRenderer.makeRoot(store: store()))
+    static func linkCount(in view: NSView) -> Int {
+        if let text = view as? MarkdownLinkView { return text.chips.count }
+        return view.subviews.reduce(0) { $0 + linkCount(in: $1) }
+    }
+
+    static func host(linked: Bool = false) -> NSView {
+        let host = NSHostingView(rootView: SnapshotRenderer.makeRoot(store: store(linked: linked)))
         host.sizingOptions = []
         host.frame = rect
         return host

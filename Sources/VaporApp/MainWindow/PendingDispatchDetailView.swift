@@ -85,7 +85,7 @@ struct PendingDispatchDetailView: View {
             }
             LiveClock(store: store) { now in
                 Text(knownLine(nowSecs: now))
-                    .font(VaporFont.regular(12))
+                    .font(VaporFont.reading(12))
                     .foregroundStyle(VaporTheme.inkMuted)
                     .lineSpacing(2)
                     .textSelection(.enabled)
@@ -104,7 +104,7 @@ struct PendingDispatchDetailView: View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         return HStack(alignment: .top, spacing: 10) {
             Text(message)
-                .font(VaporFont.regular(12))
+                .font(VaporFont.reading(12))
                 .foregroundStyle(VaporTheme.ink.opacity(0.92))
                 .lineSpacing(2)
                 .textSelection(.enabled)
@@ -323,8 +323,7 @@ struct PendingDispatchHeaderView: View {
         HStack(spacing: 8) {
             AnimatedSessionMark(kind: QueuedDispatchRow.markKind(pending))
                 .frame(width: 14, height: 15)
-            Text(pending.title)
-                .font(VaporFont.regular(13))
+            VaporMarkdownPreview(pending.titleSource, size: 13, role: .title)
                 .foregroundStyle(VaporTheme.ink)
                 .lineLimit(1)
                 .truncationMode(.tail)
