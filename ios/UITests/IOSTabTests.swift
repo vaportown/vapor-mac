@@ -301,6 +301,157 @@ private final class IOSTabStub: URLProtocol {
         XCTAssertEqual(fixture.commands, [.poll, .poll, .stop])
     }
 
+    // spec[verify view.remote.stills-sealed] spec[verify view.remote.input-confined]
+    func testLocalStreamUsesTheDisplayedPatchAndRoutesAllActionsThroughTheRelay() async throws {
+        let fixture = try TabFixture(streaming: true)
+        fixture.patchNextUpdate = true
+        let model = IOSTabSession(fixture.actions())
+        model.scan()
+        model.scanned(try fixture.invitation())
+        await waitUntil { model.linked }
+        model.open(local: true)
+        await waitUntil { model.image?.revision == 2 && model.canInteract }
+        XCTAssertTrue(model.localUpdates)
+        XCTAssertEqual(fixture.commands.prefix(3), [.startLocal, .localUpdate, .localUpdate])
+        XCTAssertEqual(model.image?.pixels.width, 960)
+        XCTAssertEqual(model.image?.pixels.height, 720)
+        model.tap(CGPoint(x: 0.5, y: 0.5), revision: 1)
+        model.tap(CGPoint(x: 0.5, y: 0.5), revision: 2)
+        await waitUntil { model.image?.revision == 3 && model.canInteract }
+        XCTAssertEqual(fixture.selectedSlot, 0)
+        await waitUntil { fixture.commands.contains(.heartbeat) }
+        XCTAssertFalse(fixture.commands.contains(.updates))
+        XCTAssertTrue(fixture.localRequests.allSatisfy { $0 == .localUpdate })
+        XCTAssertFalse(fixture.localRequests.isEmpty)
+        XCTAssertEqual(fixture.commands.filter { if case .tap = $0 { return true }; return false }.count, 1)
+        model.scene(active: false, background: true)
+        XCTAssertNil(model.image)
+        XCTAssertFalse(model.localUpdates)
+        XCTAssertTrue(fixture.localClosed)
+        XCTAssertEqual(fixture.proofs, [true, false])
+    }
+
+    func testOlderHostAndUnavailableNetworkKeepTheRelayUsable() async throws {
+        for streaming in [false, true] {
+            let fixture = try TabFixture(streaming: streaming)
+            fixture.localAvailable = false
+            let model = IOSTabSession(fixture.actions())
+            model.scan()
+            model.scanned(try fixture.invitation())
+            await waitUntil { model.linked }
+            model.open(local: true)
+            await waitUntil { model.canInteract }
+            XCTAssertFalse(model.localUpdates)
+            XCTAssertEqual(fixture.commands.first, streaming ? .startLocal : .poll)
+            XCTAssertEqual(fixture.localClosed, streaming)
+            model.stop()
+            await waitUntil { model.phase == .setup }
+            XCTAssertEqual(fixture.commands.last, .stop)
+            XCTAssertEqual(fixture.proofs, [true, false])
+        }
+    }
+
+    func testLocalRefreshWithLostReplyDoesNotRetryOrDeliverQueuedInput() async throws {
+        let fixture = try TabFixture(streaming: true)
+        let model = IOSTabSession(fixture.actions())
+        model.scan()
+        model.scanned(try fixture.invitation())
+        await waitUntil { model.linked }
+        fixture.afterRequest = { [weak model, weak fixture] command in
+            if command == .localUpdate, fixture?.localRequests.count == 2 {
+                XCTAssertTrue(model?.canInteract == true)
+                model?.tap(CGPoint(x: 0.5, y: 0.5), revision: 1)
+                fixture?.loseNextResponse = true
+            }
+        }
+        model.open(local: true)
+        await waitUntil { model.phase == .setup }
+        XCTAssertEqual(fixture.commands, [.startLocal, .localUpdate, .localUpdate])
+        XCTAssertTrue(fixture.localClosed)
+        XCTAssertNil(model.image)
+        XCTAssertEqual(model.message, IOSTabError.interrupted.recovery)
+    }
+
+    func testNoPixelsDuringDiscoveryOrAfterBackgrounding() async throws {
+        let fixture = try TabFixture(streaming: true)
+        let model = IOSTabSession(fixture.actions())
+        model.scan()
+        model.scanned(try fixture.invitation())
+        await waitUntil { model.linked }
+        fixture.duringDiscovery = { [weak model] in
+            XCTAssertNil(model?.image)
+            model?.scene(active: false, background: true)
+        }
+        model.open(local: true)
+        await waitUntil { model.phase == .setup }
+        model.scene(active: true, background: false)
+        XCTAssertTrue(fixture.localClosed)
+        XCTAssertEqual(fixture.commands, [.startLocal])
+        XCTAssertNil(model.image)
+    }
+
+    func testAClosedLocalConnectionCanSwitchBetweenUpdatesWithoutRepeatingInput() async throws {
+        let fixture = try TabFixture(streaming: true)
+        let model = IOSTabSession(fixture.actions())
+        model.scan()
+        model.scanned(try fixture.invitation())
+        await waitUntil { model.linked }
+        fixture.afterRequest = { [weak fixture] command in
+            if case .tap = command { fixture?.localAvailable = false }
+        }
+        model.open(local: true)
+        await waitUntil { model.canInteract }
+        model.tap(CGPoint(x: 0.5, y: 0.5), revision: 1)
+        await waitUntil { model.image?.revision == 2 && model.canInteract }
+        XCTAssertEqual(fixture.selectedSlot, 0)
+        XCTAssertTrue(fixture.localClosed)
+        XCTAssertFalse(model.localUpdates)
+        XCTAssertEqual(fixture.commands.last, .updates)
+        XCTAssertEqual(fixture.commands.filter { if case .tap = $0 { return true }; return false }.count, 1)
+        model.stop()
+        await waitUntil { model.phase == .setup }
+    }
+
+    func testStopDuringARefreshWinsOverTheArrivingPatch() async throws {
+        let fixture = try TabFixture(streaming: true)
+        fixture.patchNextUpdate = true
+        let model = IOSTabSession(fixture.actions())
+        model.scan()
+        model.scanned(try fixture.invitation())
+        await waitUntil { model.linked }
+        fixture.afterRequest = { [weak model, weak fixture] command in
+            if command == .localUpdate, fixture?.localRequests.count == 2 {
+                model?.stop()
+                XCTAssertNil(model?.image)
+            }
+        }
+        model.open(local: true)
+        await waitUntil { model.phase == .setup }
+        XCTAssertEqual(fixture.commands, [.startLocal, .localUpdate, .localUpdate, .stop])
+        XCTAssertTrue(fixture.localClosed)
+        XCTAssertNil(model.image)
+        XCTAssertEqual(model.message, "Sharing stopped.")
+    }
+
+    func testLocalPacingBacksOffAndReservesTheRelayHeartbeat() {
+        var pacing = IOSTabPacing()
+        pacing.started(at: .zero)
+        pacing.send(at: .zero)
+        pacing.received(at: .milliseconds(50), same: false, incremental: true)
+        XCTAssertEqual(pacing.nextPoll, .milliseconds(210))
+        pacing.sendLocal(at: .milliseconds(50))
+        pacing.received(at: .milliseconds(65), same: false, incremental: true)
+        let (command, time) = pacing.next(at: .milliseconds(65), local: true, incremental: true)
+        XCTAssertEqual(command, .localUpdate)
+        XCTAssertEqual(time, .milliseconds(105))
+        pacing.sendLocal(at: time)
+        pacing.received(at: .milliseconds(120), same: true, incremental: true)
+        let idle = pacing.next(at: .milliseconds(120), local: true, incremental: true)
+        XCTAssertGreaterThan(idle.1, .milliseconds(200))
+        XCTAssertEqual(pacing.next(at: .seconds(1), local: true, incremental: true).0, .heartbeat)
+        XCTAssertEqual(pacing.next(at: .seconds(1), local: false, incremental: false).0, .poll)
+    }
+
     func testBackgroundBlanksTheViewAndDoesNotResume() async throws {
         let (fixture, model) = try await paired()
         model.open()
@@ -360,9 +511,17 @@ private final class IOSTabStub: URLProtocol {
         let open = app.buttons["ios.browser.open"]
         XCTAssertTrue(open.waitForExistence(timeout: 12))
         capture("Shared tab on Studio")
+        let local = app.switches["ios.browser.local"]
+        XCTAssertTrue(local.waitForExistence(timeout: 5))
+        XCTAssertEqual(local.value as? String, "0")
+        local.tap()
+        XCTAssertEqual(local.value as? String, "1")
+        capture("Shared tab local setup")
         open.tap()
         let stop = app.buttons["ios.browser.stop"]
         XCTAssertTrue(stop.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["ios.browser.delivery"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["ios.browser.delivery"].label, "Local screen updates")
         capture("Shared tab portrait")
         let review = app.buttons["ios.browser.reviewReturn"]
         let confirm = app.buttons["ios.browser.return"]

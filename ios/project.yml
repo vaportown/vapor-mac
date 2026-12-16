@@ -71,6 +71,8 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         BGTaskSchedulerPermittedIdentifiers: ["town.vapor.ios.dictation.*"]
         UIBackgroundModes: [processing, audio]
+        NSBonjourServices: ["_vapor-tab._tcp"]
+        NSLocalNetworkUsageDescription: "Receive encrypted screen updates from a shared Vapor Browser tab on your paired Mac."
         NSCameraUsageDescription: "Scan a pairing code in Vapor Browser or take a photo to attach to a prompt."
         NSFaceIDUsageDescription: "Confirm it’s you when pairing with Vapor Browser or opening a shared tab."
         NSLocationWhenInUseUsageDescription: "Preview your location for a prompt or set a Mission reminder for when you arrive or leave."

@@ -5,8 +5,20 @@ import Foundation
 import Observation
 import VaporTabLink
 
+@available(iOS 26, *)
+@MainActor protocol IOSTabLocalPath: AnyObject {
+    var connected: Bool { get }
+    func waitForConnection() async throws -> Bool
+    func update(_ request: Data) async throws -> Data
+    func close()
+}
+
+@available(iOS 26, *)
+extension TabLocalViewer: IOSTabLocalPath {}
+
 /// One presentation of the controls for one paired Mac. The authorization closure checks the
 /// originating account and screen again before dispatching a command and before using its reply.
+@available(iOS 26, *)
 @MainActor
 struct IOSTabActions {
     let hostID: String
@@ -18,6 +30,7 @@ struct IOSTabActions {
     let sign: @MainActor (IOSTabKey, Data, Bool) async throws -> Data
     var exchange: @MainActor (Data) async throws -> Data
     var expectedRequest: String? = nil
+    var localPath: @MainActor (TabStream) throws -> any IOSTabLocalPath = { try TabLocalViewer(stream: $0) }
     private static let origin = ContinuousClock.now
     var now: () -> Duration = { IOSTabActions.origin.duration(to: .now) }
     var sleep: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
@@ -29,6 +42,10 @@ struct IOSTabPacing {
     var earliest = Duration.zero
     var nextPoll = Duration.zero
     var lastReply: Duration?
+    private var relayDue = Duration.zero
+    private var nextLocal = Duration.zero
+    private var earliestLocal = Duration.zero
+    private var localInterval = Duration.milliseconds(55)
     var opened: Duration?
     var lastInput: Duration?
     private var interval = Duration.milliseconds(220)
@@ -39,14 +56,41 @@ struct IOSTabPacing {
         lastInput = now
     }
 
-    mutating func received(at now: Duration, same: Bool) {
+    mutating func received(at now: Duration, same: Bool, incremental: Bool = false) {
         interval = same ? min(interval * 2, .seconds(1)) : .milliseconds(220)
         lastReply = now
-        nextPoll = now + interval
+        // Count network and capture time toward the refresh interval.
+        nextPoll = incremental && !same ? earliest : now + interval
+        localInterval = same ? min(localInterval * 2, .milliseconds(300)) : .milliseconds(55)
+        nextLocal = max(earliestLocal, now + (same ? localInterval : .zero))
+    }
+
+    func next(at now: Duration, local: Bool, incremental: Bool) -> (TabCommand, Duration) {
+        if local {
+            // The paired relay checks access at least once a second on a
+            // healthy link. A local refresh cannot extend the host deadline.
+            if now >= relayDue { return (.heartbeat, earliest) }
+            if nextLocal < relayDue { return (.localUpdate, nextLocal) }
+            return (.heartbeat, max(relayDue, earliest))
+        }
+        return (incremental ? .updates : .poll, max(earliest, nextPoll))
+    }
+
+    mutating func acknowledged(at now: Duration, refresh: Bool) {
+        lastReply = now
+        if refresh {
+            nextLocal = earliestLocal
+            nextPoll = earliest
+        }
+    }
+
+    mutating func sendLocal(at now: Duration) {
+        earliestLocal = now + .milliseconds(55)
     }
 
     mutating func send(at now: Duration) {
         earliest = now + .milliseconds(210)
+        relayDue = now + .seconds(1)
     }
 
     func check(_ now: Duration) throws {
@@ -67,6 +111,10 @@ final class IOSTabSession {
     private(set) var message: String?
     private(set) var image: IOSTabImage?
     private(set) var waitingForReply = false
+    private(set) var localUpdates = false
+    private(set) var requestedLocal = false
+    @ObservationIgnored private var local: (any IOSTabLocalPath)?
+    @ObservationIgnored private var connecting = false
     private(set) var confirming: UInt64?
     private var queued: TabCommand?
     @ObservationIgnored private var task: Task<Void, Never>?
@@ -123,9 +171,10 @@ final class IOSTabSession {
         } catch { message = IOSTabError.storage.recovery }
     }
 
-    func open() {
+    func open(local: Bool = false) {
         guard phase == .setup, linked, foreground, actions.allowed() else { return }
         phase = .opening
+        requestedLocal = local
         message = nil
         run { [self] in
             guard let pin = try actions.load() else { throw IOSTabError.storage }
@@ -195,7 +244,7 @@ final class IOSTabSession {
         if active {
             resume?.resume()
             resume = nil
-        } else if background || (!verifyingPresence && phase != .scanning && phase != .setup && phase != .unavailable) {
+        } else if background || (!verifyingPresence && !connecting && phase != .scanning && phase != .setup && phase != .unavailable) {
             cancel()
         }
     }
@@ -211,6 +260,11 @@ final class IOSTabSession {
     }
 
     private func end(_ notice: String?) {
+        local?.close()
+        local = nil
+        localUpdates = false
+        requestedLocal = false
+        connecting = false
         let earliest = pacing.earliest
         pacing = IOSTabPacing()
         pacing.earliest = earliest
@@ -274,14 +328,20 @@ final class IOSTabSession {
         return reply
     }
 
-    private func nextCommand() async throws -> TabCommand {
+    private func nextCommand(incremental: Bool) async throws -> TabCommand {
         while true {
             try check()
-            let deadline = queued == nil ? max(pacing.earliest, pacing.nextPoll) : pacing.earliest
-            let remaining = deadline - actions.now()
+            if let local, !local.connected {
+                local.close()
+                self.local = nil
+                localUpdates = false
+            }
+            let now = actions.now()
+            let (poll, time) = pacing.next(at: now, local: local?.connected == true, incremental: incremental)
+            let remaining = (queued == nil ? time : pacing.earliest) - now
             if remaining <= .zero {
                 defer { queued = nil }
-                return queued ?? .poll
+                return queued ?? poll
             }
             let timer = Task<Void, Never> { [actions] in try? await actions.sleep(remaining) }
             pause = timer
@@ -291,29 +351,79 @@ final class IOSTabSession {
         }
     }
 
+    /// Discovery starts only after an explicit choice, a verified opening,
+    /// and the first authenticated reply. Request the first frame only
+    /// after iOS settles any permission prompt. Backgrounding always cancels.
+    private func connect(_ stream: TabStream) async throws {
+        connecting = true
+        defer { if !Task.isCancelled { connecting = false } }
+        guard let candidate = try? actions.localPath(stream) else { return }
+        local = candidate
+        let connected = try await candidate.waitForConnection()
+        try Task.checkCancellation()
+        if !foreground { await withCheckedContinuation { resume = $0 } }
+        try check()
+        if !connected { candidate.close(); local = nil }
+    }
+
+    private func request(_ input: TabCommand, viewer: TabViewer) async throws -> TabReply {
+        let request = try viewer.request(input, now: Date())
+        let response: Data
+        if input == .localUpdate {
+            guard let local else { throw IOSTabError.interrupted }
+            pacing.sendLocal(at: actions.now())
+            response = try await local.update(request)
+            try check()
+        } else {
+            response = try await send(request)
+        }
+        return try viewer.receive(response, now: Date())
+    }
+
     private func stream(_ viewer: TabViewer) async throws {
+        let incremental = viewer.stream != nil
+        var startLocal = requestedLocal && incremental
         while true {
-            let input = try await nextCommand()
-            waitingForReply = input != .poll
+            let input = try await nextCommand(incremental: incremental)
+            let command: TabCommand = startLocal && input == .updates ? .startLocal : input
+            startLocal = false
+            switch command {
+            case .poll, .updates, .startLocal, .heartbeat, .localUpdate: break
+            default: waitingForReply = true
+            }
             let reply: TabReply
             do {
-                let response = try await send(viewer.request(input, now: Date()))
-                reply = try viewer.receive(response, now: Date())
+                reply = try await request(command, viewer: viewer)
+                if command == .startLocal, let stream = viewer.stream { try await connect(stream) }
+                localUpdates = local?.connected == true
             } catch {
-                if case .returnToAgent = input { throw IOSTabError.returnUnconfirmed }
+                if case .returnToAgent = command { throw IOSTabError.returnUnconfirmed }
+                if command == .localUpdate { throw IOSTabError.interrupted }
                 throw error
             }
-            pacing.received(at: actions.now(), same: reply == .unchanged)
-            if waitingForReply { pacing.lastInput = actions.now() }
+            let now = actions.now()
+            switch command {
+            case .tap, .scroll: pacing.lastInput = now
+            default: break
+            }
             switch reply {
+            case .acknowledged:
+                // Never enable controls on a receipt. Wait until the viewer
+                // has checked the page again, even if it did not change.
+                pacing.acknowledged(at: now, refresh: command != .heartbeat)
+                continue
             case .ended:
-                if case .returnToAgent = input { end("The agent has the tab.") }
+                if case .returnToAgent = command { end("The agent has the tab.") }
                 else { end("Sharing stopped.") }
                 return
             case .unchanged:
+                pacing.received(at: now, same: true, incremental: incremental)
                 guard image != nil || phase == .stopping else { throw IOSTabError.invalid }
             case .frame(let frame):
-                let decoded = try await Task.detached(priority: .userInitiated) { try IOSTabImage(frame) }.value
+                pacing.received(at: now, same: false, incremental: incremental)
+                let previous = image
+                if phase == .stopping { continue }
+                let decoded = try await Task.detached(priority: .userInitiated) { try IOSTabImage(frame, over: previous) }.value
                 try check()
                 guard phase != .stopping else { continue }
                 if queued != nil || confirming != nil { message = "The page changed. Review it before trying again." }

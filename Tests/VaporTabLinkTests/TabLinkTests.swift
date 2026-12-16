@@ -20,7 +20,10 @@ import XCTest
     var host: TabHost
     var viewer: TabViewer
 
-    init() throws {
+    let streaming: Bool
+
+    init(streaming: Bool = false) throws {
+        self.streaming = streaming
         context = try TabContext(ownerID: "owner", hostID: "desk", hostDeviceID: "mac", deviceID: "phone")
         let signingKey = mac
         host = try TabHost(hostPublicKey: signingKey.publicKey.x963Representation, peer: nil) {
@@ -52,7 +55,7 @@ import XCTest
         XCTAssertNil(host.activeHandoff)
         let saved = try JSONDecoder().decode(TabPeer.self, from: JSONEncoder().encode(peer))
         XCTAssertEqual(peer, saved)
-        host = try TabHost(hostPublicKey: ack, peer: saved) { [mac] in
+        host = try TabHost(hostPublicKey: ack, peer: saved, streaming: streaming) { [mac] in
             try mac.signature(for: $0).derRepresentation
         }
         viewer = try TabViewer(hostID: context.hostID, hostPublicKey: ack,
@@ -82,7 +85,7 @@ import XCTest
 
     @discardableResult func exchange(_ command: TabCommand, _ reply: TabReply) throws -> Data {
         let request = try viewer.request(command, now: now)
-        let action = try host.receive(request, context: context, offered: target, now: now)
+        let action = try host.receive(request, context: context, offered: target, now: now, local: command == .localUpdate)
         XCTAssertEqual(action, .command(target, command))
         let response = try host.respond(reply, now: now)
         if case let .frame(frame) = reply {
@@ -93,16 +96,20 @@ import XCTest
         return request
     }
 
-    func sample(revision: UInt64 = 1, origin: String = "https://example.org") throws -> TabFrame {
-        let bitmap = try XCTUnwrap(CGContext(data: nil, width: 8, height: 16, bitsPerComponent: 8, bytesPerRow: 32,
+    func sample(revision: UInt64 = 1, origin: String = "https://example.org",
+                region: TabRegion? = nil) throws -> TabFrame {
+        let width = region?.width ?? 8, height = region?.height ?? 16
+        let bitmap = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 4 * width,
                                              space: CGColorSpaceCreateDeviceRGB(),
                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        bitmap.setFillColor(gray: region == nil ? 0 : 1, alpha: 1)
+        bitmap.fill(CGRect(x: 0, y: 0, width: width, height: height))
         let pixels = try XCTUnwrap(bitmap.makeImage())
         let encoded = NSMutableData()
         let writer = try XCTUnwrap(CGImageDestinationCreateWithData(encoded, "public.jpeg" as CFString, 1, nil))
         CGImageDestinationAddImage(writer, pixels, nil)
         guard CGImageDestinationFinalize(writer) else { throw TabLinkError.invalid }
-        return try TabFrame(jpeg: encoded as Data, width: 8, height: 16, origin: origin, revision: revision)
+        return try TabFrame(jpeg: encoded as Data, width: 8, height: 16, origin: origin, revision: revision, region: region)
     }
 }
 
@@ -455,6 +462,235 @@ private func requireXWing() throws {
         d.now.addTimeInterval(60)
         XCTAssertThrowsError(try d.reply(to: open))
         XCTAssertNil(d.host.activeHandoff)
+    }
+
+    // spec[verify view.remote.stills-sealed]
+    func testAnUpdateNeedsTheExactPreviousFrameAndAnOptedInViewer() throws {
+        let d = try Devices(streaming: true)
+        try d.connect()
+        XCTAssertNotNil(d.viewer.stream)
+        let old = try d.sample()
+        let rect = try TabRegion(x: 2, y: 4, width: 3, height: 7, base: old.revision)
+        let next = try d.sample(revision: 2, region: rect)
+        try d.exchange(.poll, .frame(old))
+        try d.exchange(.updates, .frame(next))
+        try d.exchange(.tap(x: 0.25, y: 0.5, revision: 2), .unchanged)
+        _ = try d.host.receive(d.viewer.request(.updates, now: d.now),
+                               context: d.context, offered: d.target, now: d.now)
+        XCTAssertThrowsError(try d.host.respond(.frame(d.sample(revision: 3, region: rect)), now: d.now))
+        XCTAssertNil(d.host.activeHandoff)
+
+        let oldPhone = try Devices(streaming: true)
+        try oldPhone.connect()
+        try oldPhone.exchange(.poll, .frame(old))
+        _ = try oldPhone.host.receive(oldPhone.viewer.request(.poll, now: oldPhone.now),
+                                      context: oldPhone.context, offered: oldPhone.target, now: oldPhone.now)
+        XCTAssertThrowsError(try oldPhone.host.respond(.frame(next), now: oldPhone.now))
+        let oldHost = try Devices()
+        try oldHost.connect()
+        XCTAssertNil(oldHost.viewer.stream)
+        XCTAssertThrowsError(try oldHost.viewer.request(.updates, now: oldHost.now))
+    }
+
+    func testRegionBoundsAndImageComposition() throws {
+        let d = try Devices()
+        let original = try TabImage(d.sample(), over: nil)
+        let rect = try TabRegion(x: 2, y: 1, width: 3, height: 4, base: 1)
+        let patch = try d.sample(revision: 2, region: rect)
+        XCTAssertThrowsError(try TabImage(patch, over: nil))
+        let next = try TabImage(patch, over: original)
+        XCTAssertEqual(next.revision, 2)
+        XCTAssertThrowsError(try TabImage(patch, over: next))
+        XCTAssertThrowsError(try TabImage(d.sample(revision: 2, origin: "https://other.example", region: rect), over: original))
+        let bytes = try XCTUnwrap(next.pixels.dataProvider?.data)
+        let ptr = try XCTUnwrap(CFDataGetBytePtr(bytes))
+        for y in 0..<16 {
+            for x in 0..<8 {
+                let offset = y * next.pixels.bytesPerRow + x * 4
+                let lit = (2..<5).contains(x) && (1..<5).contains(y)
+                XCTAssertEqual(ptr[offset] > 128, lit, "pixel at \\(x), \\(y)")
+            }
+        }
+        for value in [-1, Int.min, 4097, Int.max] {
+            XCTAssertThrowsError(try TabRegion(x: value, y: 0, width: 2, height: 2, base: 1))
+            XCTAssertThrowsError(try TabRegion(x: 0, y: 0, width: value, height: 2, base: 1))
+        }
+        XCTAssertThrowsError(try TabRegion(x: 0, y: 0, width: 1, height: 0, base: 1))
+        XCTAssertThrowsError(try TabRegion(x: 0, y: 0, width: 1, height: 1, base: 0))
+        XCTAssertThrowsError(try d.sample(revision: 1, region: rect))
+        XCTAssertThrowsError(try d.sample(revision: 2, region: TabRegion(x: 6, y: 0, width: 3, height: 4, base: 1)))
+        XCTAssertThrowsError(try TabFrame(jpeg: d.sample().jpeg, width: 8, height: 16,
+                                           origin: "https://example.org", revision: 2, region: rect))
+    }
+
+    // spec[verify view.remote.stills-sealed]
+    func testLocalPathCarriesOnlySealedRefreshesForOneOpening() async throws {
+        let d = try Devices(streaming: true)
+        try d.pair()
+        XCTAssertNil(d.host.stream)
+        let opened = try d.reply(to: d.openRequest())
+        XCTAssertNil(d.viewer.stream)
+        try d.viewer.accept(opened, now: d.now)
+        try d.exchange(.startLocal, .acknowledged)
+        var first = true
+        let server = try TabLocalHost(stream: XCTUnwrap(d.host.stream), loopback: true) { request in
+            let event = try d.host.receive(request, context: d.context, offered: d.target, now: d.now, local: true)
+            XCTAssertEqual(event, .command(d.target, .localUpdate))
+            let reply: TabReply = first ? .frame(try d.sample()) : .unchanged
+            first = false
+            return try d.host.respond(reply, now: d.now)
+        }
+        defer { server.close() }
+        let deadline = ContinuousClock.now + .seconds(4)
+        while server.port == nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        let viewer = try TabLocalViewer(stream: XCTUnwrap(d.viewer.stream), loopback: XCTUnwrap(server.port))
+        defer { viewer.close() }
+        while !viewer.connected && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(viewer.connected)
+        for index in 0..<12 {
+            d.now.addTimeInterval(0.06)
+            let request = try d.viewer.request(.localUpdate, now: d.now)
+            let reply = try await viewer.update(request)
+            let expected: TabReply = index == 0 ? .frame(try d.sample()) : .unchanged
+            XCTAssertEqual(try d.viewer.receive(reply, now: d.now), expected)
+        }
+        try d.exchange(.heartbeat, .acknowledged)
+        try d.exchange(.tap(x: 0.1, y: 0.2, revision: 1), .acknowledged)
+        d.now.addTimeInterval(0.06)
+        try d.exchange(.localUpdate, .unchanged)
+        let wrong = try d.viewer.request(.tap(x: 0.1, y: 0.2, revision: 1), now: d.now)
+        XCTAssertThrowsError(try d.host.receive(wrong, context: d.context, offered: d.target, now: d.now, local: true))
+        XCTAssertNil(d.host.activeHandoff)
+        server.close()
+        viewer.close()
+        XCTAssertFalse(viewer.connected)
+    }
+
+    func testLocalInputNeedsARefreshAndFallbackRetiresLocalAccess() throws {
+        for command: TabCommand in [.tap(x: 0.1, y: 0.1, revision: 1), .scroll(fraction: 1, revision: 1),
+                                    .returnToAgent(revision: 1)] {
+            let d = try Devices(streaming: true)
+            try d.connect()
+            try d.exchange(.startLocal, .acknowledged)
+            try d.exchange(.localUpdate, .frame(d.sample()))
+            try d.exchange(.scroll(fraction: 1, revision: 1), .acknowledged)
+            try d.exchange(.heartbeat, .acknowledged)
+            XCTAssertThrowsError(try d.viewer.request(command, now: d.now))
+        }
+        let d = try Devices(streaming: true)
+        try d.connect()
+        try d.exchange(.startLocal, .acknowledged)
+        try d.exchange(.updates, .frame(d.sample()))
+        XCTAssertNil(d.host.stream)
+        XCTAssertThrowsError(try d.viewer.request(.localUpdate, now: d.now))
+
+        let old = try Devices()
+        try old.connect()
+        XCTAssertThrowsError(try old.viewer.request(.heartbeat, now: old.now))
+    }
+
+    func testRelayCannotCarryPixelsAfterLocalOptIn() throws {
+        let d = try Devices(streaming: true)
+        try d.connect()
+        XCTAssertNil(d.host.stream)
+        let start = try d.viewer.request(.startLocal, now: d.now)
+        _ = try d.host.receive(start, context: d.context, offered: d.target, now: d.now)
+        XCTAssertThrowsError(try d.host.respond(.frame(d.sample()), now: d.now))
+        XCTAssertNil(d.host.stream)
+    }
+
+    func testLocalRefreshDoesNotExtendTheRelayHeartbeatOrAdmitReplay() throws {
+        let d = try Devices(streaming: true)
+        try d.connect()
+        try d.exchange(.startLocal, .acknowledged)
+        try d.exchange(.localUpdate, .frame(d.sample()))
+        d.now.addTimeInterval(7.9)
+        let packet = try d.viewer.request(.localUpdate, now: d.now)
+        _ = try d.host.receive(packet, context: d.context, offered: d.target, now: d.now, local: true)
+        _ = try d.viewer.receive(d.host.respond(.unchanged, now: d.now), now: d.now)
+        d.now.addTimeInterval(0.2)
+        XCTAssertTrue(d.host.expire(now: d.now))
+        XCTAssertNil(d.host.stream)
+        XCTAssertThrowsError(try d.viewer.request(.localUpdate, now: d.now))
+
+        let b = try Devices(streaming: true)
+        try b.connect()
+        try b.exchange(.startLocal, .acknowledged)
+        let request = try b.viewer.request(.localUpdate, now: b.now)
+        _ = try b.host.receive(request, context: b.context, offered: b.target, now: b.now, local: true)
+        _ = try b.host.respond(.frame(b.sample()), now: b.now)
+        XCTAssertThrowsError(try b.host.receive(request, context: b.context, offered: b.target, now: b.now, local: true))
+        XCTAssertNil(b.host.stream)
+    }
+
+    func testASecondOpeningHasDifferentDiscoveryAndCannotJoinALiveConnection() async throws {
+        let a = try Devices(streaming: true)
+        try a.connect()
+        let b = try Devices(streaming: true)
+        try b.connect()
+        try a.exchange(.startLocal, .acknowledged)
+        try b.exchange(.startLocal, .acknowledged)
+        let first = try XCTUnwrap(a.host.stream)
+        XCTAssertEqual(a.viewer.stream?.name, first.name)
+        XCTAssertNotEqual(b.viewer.stream?.name, first.name)
+        var calls = 0
+        let server = try TabLocalHost(stream: first, loopback: true) { _ in
+            calls += 1
+            return Data([1])
+        }
+        defer { server.close() }
+        let deadline = ContinuousClock.now + .seconds(4)
+        while server.port == nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        let wrong = try TabLocalViewer(stream: XCTUnwrap(b.viewer.stream), loopback: XCTUnwrap(server.port))
+        defer { wrong.close() }
+        let ready = try await wrong.waitForConnection()
+        XCTAssertFalse(ready)
+        XCTAssertTrue(wrong.closed)
+        XCTAssertEqual(calls, 0)
+    }
+
+    func testARefreshAlwaysNeedsAnOptInAndItsOwnRateBudget() throws {
+        let relay = try Devices(streaming: true)
+        try relay.connect()
+        try relay.exchange(.updates, .frame(relay.sample()))
+        XCTAssertThrowsError(try relay.viewer.request(.localUpdate, now: relay.now))
+
+        let d = try Devices(streaming: true)
+        try d.connect()
+        try d.exchange(.startLocal, .acknowledged)
+        try d.exchange(.localUpdate, .frame(d.sample()))
+        try d.exchange(.localUpdate, .unchanged)
+        XCTAssertThrowsError(try d.viewer.request(.localUpdate, now: d.now))
+
+        let c = try Devices(streaming: true)
+        try c.connect()
+        try c.exchange(.startLocal, .acknowledged)
+        let packet = try c.viewer.request(.localUpdate, now: c.now)
+        XCTAssertThrowsError(try c.host.receive(packet, context: c.context, offered: c.target, now: c.now))
+        XCTAssertNil(c.host.stream)
+    }
+
+    func testEachTruncatedPatchAndMalformedRectangleIsRejected() throws {
+        let d = try Devices()
+        let rect = try TabRegion(x: 2, y: 1, width: 3, height: 4, base: 1)
+        let reply = TabReply.frame(try d.sample(revision: 2, region: rect))
+        let data = reply.body
+        XCTAssertEqual(try TabReply(body: data), reply)
+        for size in 0..<data.count {
+            XCTAssertThrowsError(try TabReply(body: data.prefix(size)))
+        }
+        for index in [0, 9, 11, 13] {
+            var changed = data
+            changed[index] = 255
+            XCTAssertThrowsError(try TabReply(body: changed))
+        }
+        let offset = 15 + "https://example.org".utf8.count
+        for index in [0, 8, 10, 12, 14] {
+            var changed = data
+            changed[offset + index] = 255
+            XCTAssertThrowsError(try TabReply(body: changed))
+        }
+        XCTAssertThrowsError(try TabReply(body: data + Data(repeating: 0, count: TabFrame.maxBytes)))
     }
 
     /// Independent Node crypto fixture for the v1 transcript, HKDF, and both GCM

@@ -37,6 +37,10 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_vapor-tab._tcp</string>
+	</array>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Vapor checks calendar blocks on this device so you can preview your busy time before adding it to a prompt.</string>
 	<key>NSCameraUsageDescription</key>
@@ -45,6 +49,8 @@
 	<string>Confirm it’s you when pairing with Vapor Browser or opening a shared tab.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 XTE Industries LLC. All rights reserved.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Receive encrypted screen updates from a shared Vapor Browser tab on your paired Mac.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Preview your location for a prompt or set a Mission reminder for when you arrive or leave.</string>
 	<key>NSMicrophoneUsageDescription</key>

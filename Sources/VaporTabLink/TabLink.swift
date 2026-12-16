@@ -78,6 +78,12 @@ public struct TabPeer: Codable, Equatable, Sendable {
 /// All coordinates refer to the displayed revision. A positive fraction moves down.
 public enum TabCommand: Equatable, Sendable {
     case poll
+    case updates
+    /// Establish a receive-only path after opening the tab. Relay polls
+    /// permanently switch this view back to relay delivery.
+    case startLocal
+    case heartbeat
+    case localUpdate
     case tap(x: Double, y: Double, revision: UInt64)
     case scroll(fraction: Double, revision: UInt64)
     case stop
@@ -87,6 +93,9 @@ public enum TabCommand: Equatable, Sendable {
 public enum TabReply: Equatable, Sendable {
     case frame(TabFrame)
     case unchanged
+    /// No screen data crosses the relay while local updates are active.
+    /// After a tap or scroll, wait for a refresh before taking another input.
+    case acknowledged
     case ended
 }
 
@@ -97,7 +106,9 @@ public enum TabHostEvent: Equatable, Sendable {
 }
 
 public struct TabFrame: Equatable, Sendable {
+    /// The JPEG covers the replacement region or the full tab on a keyframe.
     public let jpeg: Data
+    public let region: TabRegion?
     public let width: Int
     public let height: Int
     public let origin: String
@@ -105,7 +116,12 @@ public struct TabFrame: Equatable, Sendable {
 
     static let maxBytes = 480 * 1024
 
-    public init(jpeg: Data, width: Int, height: Int, origin: String, revision: UInt64) throws {
+    public init(jpeg: Data, width: Int, height: Int, origin: String, revision: UInt64,
+                region: TabRegion? = nil) throws {
+        if let region {
+            guard region.x + region.width <= width, region.y + region.height <= height,
+                  region.base < revision else { throw TabLinkError.invalid }
+        }
         // Inspect the encoded dimensions before either side allocates a decoded image.
         guard revision > 0, (1...4096).contains(width), (1...4096).contains(height),
               width * height <= 8_388_608, Self.validOrigin(origin),
@@ -115,10 +131,11 @@ public struct TabFrame: Equatable, Sendable {
               CGImageSourceGetType(source) == "public.jpeg" as CFString,
               CGImageSourceGetCount(source) == 1, CGImageSourceGetStatus(source) == .statusComplete,
               let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              info[kCGImagePropertyPixelWidth] as? Int == width,
-              info[kCGImagePropertyPixelHeight] as? Int == height,
+              info[kCGImagePropertyPixelWidth] as? Int == (region?.width ?? width),
+              info[kCGImagePropertyPixelHeight] as? Int == (region?.height ?? height),
               (info[kCGImagePropertyOrientation] as? Int ?? 1) == 1
         else { throw TabLinkError.invalid }
+        self.region = region
         self.jpeg = jpeg
         self.width = width
         self.height = height

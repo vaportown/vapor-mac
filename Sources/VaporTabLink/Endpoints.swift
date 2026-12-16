@@ -19,12 +19,15 @@ import Foundation
 
     private var state: State = .idle
     private let hostPublicKey: Data
+    private let streaming: Bool
     private let sign: @MainActor (Data) throws -> Data
     public private(set) var peer: TabPeer?
 
-    public init(hostPublicKey: Data, peer: TabPeer?, sign: @escaping @MainActor (Data) throws -> Data) throws {
+    public init(hostPublicKey: Data, peer: TabPeer?, streaming: Bool = false,
+                sign: @escaping @MainActor (Data) throws -> Data) throws {
         _ = try Pins.key(hostPublicKey)
         if let peer, peer.hostPublicKey != hostPublicKey { throw TabLinkError.unauthorized }
+        self.streaming = streaming
         self.hostPublicKey = hostPublicKey
         self.peer = peer
         self.sign = sign
@@ -33,6 +36,11 @@ import Foundation
     public var activeHandoff: UUID? {
         if case let .active(exchange) = state { return exchange.target }
         return nil
+    }
+
+    public var stream: TabStream? {
+        guard case let .active(exchange) = state else { return nil }
+        return exchange.localStream
     }
 
     public func beginPairing(now: Date) throws -> String {
@@ -44,12 +52,16 @@ import Foundation
 
     /// Each attempt consumes its pending challenge before signature verification.
     /// A signer that runs the main event loop must never undo a local stop.
-    public func receive(_ request: Data, context: TabContext, offered: UUID?, now: Date) throws -> TabHostEvent {
+    public func receive(_ request: Data, context: TabContext, offered: UUID?, now: Date,
+                        local: Bool = false) throws -> TabHostEvent {
         let previous = state
         state = .signing
         defer { if case .signing = state { stop() } }
         var reader = Reader(request)
         let packet = try reader.header(limit: 8192)
+        if local {
+            guard case .active = previous, packet == .request else { throw TabLinkError.invalid }
+        }
         if case let .pairing(invitation) = previous {
             guard packet == .pair, offered == nil, peer == nil else { throw TabLinkError.unavailable }
             try invitation.check(now)
@@ -66,7 +78,8 @@ import Foundation
         switch (previous, packet) {
         case (.idle, .challenge):
             let pins = try Pins(hostID: context.hostID, host: hostPublicKey, viewer: peer.viewerPublicKey)
-            let (challenge, answer) = try Challenge.answer(&reader, target: offered, pins: pins, now: now, sign: sign)
+            let (challenge, answer) = try Challenge.answer(&reader, target: offered, pins: pins, now: now,
+                                                            streaming: streaming, sign: sign)
             guard case .signing = state else { throw TabLinkError.unavailable }
             state = .opening(challenge)
             return .reply(answer)
@@ -77,6 +90,9 @@ import Foundation
             return .reply(answer)
         case (.active(var exchange), .request) where exchange.target == offered:
             let command = try exchange.command(&reader, request: request, now: now)
+            // The local connection never admits a control command. The
+            // paired relay remains the only path for presence and input.
+            guard local == (command == .localUpdate) else { throw TabLinkError.invalid }
             state = .active(exchange)
             return .command(offered, command)
         default: throw TabLinkError.unavailable
@@ -132,6 +148,11 @@ import Foundation
 
     public init(hostID: String, hostPublicKey: Data, viewerPublicKey: Data) throws {
         pins = try Pins(hostID: hostID, host: hostPublicKey, viewer: viewerPublicKey)
+    }
+
+    public var stream: TabStream? {
+        guard case let .active(exchange) = state else { return nil }
+        return exchange.stream
     }
 
     public func challenge() throws -> Data {
