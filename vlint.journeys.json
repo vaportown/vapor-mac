@@ -726,6 +726,35 @@
         "Tests/VaporAppTests/CompactJourneyTests.swift"
       ]
     },
+    "read-sketch": {
+      "title": "Read an illustrated Forum post",
+      "start": "A synthetic page opens in the shared Markdown reader on Mac.",
+      "steps": [
+        {
+          "action": "Read the drawing in Meeting notes.",
+          "expect": "An arrow leads from the draft stack to Notes. The review step and its description are visible.",
+          "image": "sketch-drawing.png"
+        },
+        {
+          "action": "Choose Source.",
+          "expect": "The original sketch JSON appears with the Drawing control.",
+          "image": "sketch-source.png"
+        },
+        {
+          "action": "Return to Drawing.",
+          "expect": "The same drawing reopens with its description and Enlarge control.",
+          "image": "sketch-recovered.png"
+        }
+      ],
+      "run": ["bash", "scripts/replay-home.sh"],
+      "sources": [
+        "Sources/VaporMacCore/ForumSketch.swift",
+        "Sources/VaporUI/ForumSketchView.swift",
+        "Sources/VaporUI/VaporMarkdown.swift",
+        "Sources/VaporApp/SnapshotRenderer+Sketch.swift",
+        "Tests/VaporAppTests/MarkdownSketchTests.swift"
+      ]
+    },
     "panel-library": {
       "title": "Review a PDF suggestion and open a local Music project",
       "start": "A synthetic Mission has one PDF suggestion and one Music take. The app renders offscreen. No website, audio device, or file dialog opens.",

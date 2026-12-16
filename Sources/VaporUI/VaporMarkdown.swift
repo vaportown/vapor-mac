@@ -70,6 +70,7 @@ final class MarkdownQueue {
 final class MarkdownReading: ObservableObject {
     struct Entry: Identifiable, Sendable {
         let block: MarkdownBlock
+        var sketch: ForumSketch? = nil
         var rows: [MarkdownBlock] = []
         let page: Int
         var captions: [Int: MarkdownWebLink.Caption] = [:]
@@ -210,6 +211,21 @@ final class MarkdownReading: ObservableObject {
         page += 1
     }
 
+    // A code block ending at the document edge can be an incomplete stream.
+    // Require a complete, top-level, explicitly named pair of fences.
+    nonisolated private static func sketch(_ block: MarkdownBlock, in text: String) -> ForumSketch? {
+        guard block.kind == .code, block.info == "vapor-sketch", block.quoteDepth == 0,
+              block.end > block.start, block.end <= text.utf8.count,
+              block.end - block.start <= 33_000 else { return nil }
+        let bytes = text.utf8
+        let start = bytes.index(bytes.startIndex, offsetBy: Int(block.start))
+        let end = bytes.index(start, offsetBy: Int(block.end - block.start))
+        let raw = String(decoding: bytes[start..<end], as: UTF8.self)
+            .replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard raw.hasPrefix("```vapor-sketch\n"), raw.hasSuffix("\n```") else { return nil }
+        return ForumSketch.read(block.runs.map(\.text).joined())
+    }
+
     nonisolated static func project(_ text: String) -> [Entry] {
         var entries: [Entry] = []
         let blocks = markdownDocument(source: text)
@@ -238,7 +254,8 @@ final class MarkdownReading: ObservableObject {
                     next.count(block)
                 }
             }
-            var entry = Entry(block: block, page: page, captions: MarkdownWebLink.captions(block, source: text))
+            var entry = Entry(block: block, sketch: sketch(block, in: text), page: page,
+                              captions: MarkdownWebLink.captions(block, source: text))
             if hasRows {
                 entry.rows.append(blocks[index])
                 index += 1
@@ -505,15 +522,19 @@ private struct MarkdownEntry: View {
             text(block.runs, heading: size + extra)
                 .accessibilityAddTraits(.isHeader)
         case .code:
-            VStack(alignment: .leading, spacing: 5) {
-                if !block.info.isEmpty {
-                    Text(verbatim: block.info).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.secondaryInk)
+            if let sketch = entry.sketch {
+                ForumSketchView(sketch: sketch, source: codeText).id(codeText)
+            } else {
+                VStack(alignment: .leading, spacing: 5) {
+                    if !block.info.isEmpty {
+                        Text(verbatim: block.info).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.secondaryInk)
+                    }
+                    Text(verbatim: codeText).font(codeFont).lineSpacing(2)
                 }
-                Text(verbatim: codeText).font(codeFont).lineSpacing(2)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 6))
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 6))
         case .rule:
             VaporHairline()
         case .tableHeader, .tableRow:
