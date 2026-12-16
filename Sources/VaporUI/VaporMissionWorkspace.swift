@@ -118,6 +118,7 @@ public struct VaporMissionWorkspace: View {
 
 struct MissionPageView: View {
     @State var model: MissionWorkspaceModel
+    @State private var scroll = VaporScrollController()
     private let interrupted: MissionWorkspaceModel.Interruption
     let projects: [ProjectInfo]
     let seed: TaskRecord?
@@ -264,17 +265,16 @@ struct MissionPageView: View {
             bar.back = { departure = model.requestDeparture(.list) }
             bar.backDisabled = model.busy
         }
-        #if os(iOS)
         if model.screen == .list && model.loaded {
             bar.refresh = { model.work { try await model.list() } }
             bar.refreshDisabled = !model.canRefresh
         }
-        #endif
         return bar.back == nil && bar.host == nil && bar.refresh == nil ? nil : bar
     }
 
     private var workspace: some View {
-        VaporSmoothScrollView(scrollToTopTrigger: model.navigationRevision) {
+        let revision = model.navigationRevision
+        return VaporSmoothScrollView(scrollToTopTrigger: revision, controller: scroll) {
             VStack(alignment: .leading, spacing: 12) {
                 if let alert = model.alert {
                     Text(verbatim: alert).foregroundStyle(VaporTheme.warn).textSelection(.enabled)
@@ -332,6 +332,16 @@ struct MissionPageView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
             .vaporPageMargin().padding(.vertical, 12)
+            .coordinateSpace(name: "missionWorkspace")
+            .onPreferenceChange(SelectedSessionFrameKey.self) { frame in
+                guard !frame.isEmpty else { return }
+                Task { @MainActor in
+                    guard model.screen == .list, model.navigationRevision == revision,
+                          model.returningMissionID != nil else { return }
+                    model.returningMissionID = nil
+                    scroll.reveal(top: frame.minY, bottom: frame.maxY)
+                }
+            }
         }
         .disabled(model.busy)
         .environment(menus)
@@ -384,6 +394,14 @@ struct MissionPageView: View {
                     }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
                         .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 6))
                 }.buttonStyle(.plain).accessibilityIdentifier("mission.row." + mission.id)
+                .background {
+                    if model.returningMissionID == mission.id {
+                        GeometryReader { proxy in
+                            Color.clear.preference(key: SelectedSessionFrameKey.self,
+                                                   value: proxy.frame(in: .named("missionWorkspace")))
+                        }
+                    }
+                }
             }
             if let next = model.nextList {
                 VaporNextPage("More Missions", id: next, failure: "Couldn’t read more Missions.") {

@@ -80,8 +80,16 @@ final class MissionWorkspaceModel {
             }
         }
     }
-    var host: String?
+    var host: String? {
+        didSet {
+            if !SessionIdentity.same(host, oldValue) {
+                interaction &+= 1
+                invalidatePages()
+            }
+        }
+    }
     var rows: [VaporMission] = []
+    var returningMissionID: String?
     var current: VaporMission?
     var passes: [MissionPass] = []
     var recentPassFuel = RecentPassFuel()
@@ -190,10 +198,8 @@ final class MissionWorkspaceModel {
                 page.editorOrigin = nil
                 page.draft = MissionDraft()
                 page.current = nil
-                page.rows = []
-                page.passes = []
+                page.invalidatePages()
                 page.fieldDrafts = []
-                page.loaded = false
                 page.screen = .list
             }
             guard field || editing || !page.answer.isEmpty || !page.notes.isEmpty
@@ -324,7 +330,21 @@ final class MissionWorkspaceModel {
             guard linkedQuestion?.answer != nil else { return }
             clearAnswer()
         case (.detail, .list):
-            work { try await self.list() }
+            // Keep the loaded rows and cursor, updating only the open Mission.
+            // A new Mission or a detail opened directly needs a first page.
+            if let current, SessionIdentity.same(current.host, host), loaded,
+               let index = rows.firstIndex(where: { $0.id == current.id && SessionIdentity.same($0.host, host) }) {
+                rows[index] = current
+                returningMissionID = current.id
+            } else {
+                invalidatePages()
+            }
+            clearInteraction()
+            clearPassHistory()
+            current = nil
+            if pending == nil { alert = nil }
+            screen = .list
+            if !loaded { work { try await self.list() } }
         case (.detail, .edit):
             guard let current, pending == nil, SessionIdentity.same(current.host, host) else { return }
             edit(current, seed: nil, project: nil)
@@ -508,6 +528,7 @@ final class MissionWorkspaceModel {
                 try Task.checkCancellation()
                 try await operation()
             }
+            catch is CancellationError {}
             catch where Task.isCancelled {}
             catch VaporClientError.httpError(404, _) {
                 self.alert = self.screen == .list ? "Missions need Vapor 0.7.0 or later on the selected host. Check its version and reconnect." : "This record is unavailable on the selected host."
@@ -516,32 +537,75 @@ final class MissionWorkspaceModel {
         }
     }
 
+    private func clearPassHistory() {
+        passes = []
+        recentPassFuel = RecentPassFuel()
+        historicQuestion = nil
+        passCursor = nil
+        nextPass = nil
+    }
+
+    private func invalidatePages() {
+        rows = []
+        nextList = nil
+        loaded = false
+        returningMissionID = nil
+        clearPassHistory()
+    }
+
+    // Ignore a late reply, including a denial, after navigation or an action.
+    // A dropped connection can retry the same cursor. A rejected read must
+    // withdraw the previous pages without changing a draft or pending command.
+    private func readPage<Value>(while eligible: () -> Bool = { true },
+                                 _ read: @MainActor () async throws -> Value) async throws -> Value? {
+        let owner = host, revision = navigationRevision, ticket = interaction
+        func accepts() -> Bool {
+            !Task.isCancelled && interaction == ticket && navigationRevision == revision
+                && SessionIdentity.same(host, owner) && eligible()
+        }
+        do {
+            let result = try await read()
+            return accepts() ? result : nil
+        } catch {
+            guard accepts() else { return nil }
+            if !VaporClientError.canRetryRead(error) {
+                invalidatePages()
+                readAlert = error.localizedDescription
+            }
+            throw error
+        }
+    }
+
     func list() async throws {
-        let page = try await client.missions(host: host)
+        let result = try await readPage {
+            let page = try await client.missions(host: host)
+            try Task.checkCancellation()
+            return (page, try await journal.pending(client.mode, host: page.host))
+        }
         try Task.checkCancellation()
+        guard let (page, command) = result else { throw CancellationError() }
+        if loaded && screen == .list { navigationRevision &+= 1 }
         host = page.host
-        pending = try await journal.pending(client.mode, host: page.host)
-        try Task.checkCancellation()
+        pending = command
         if current != nil {
             clearInteraction()
             current = nil
         }
+        readAlert = nil
+        returningMissionID = nil
         rows = page.missions
         nextList = page.nextCursor
         loaded = true
         screen = .list
     }
 
-    // Paging is a read, independent of the command journal. An action,
-    // navigation or host change owns the UI if the read finishes later.
+    // Paging is a read, independent of the command journal.
     func moreMissions(after cursor: String) async throws {
         guard screen == .list, !busy, pending == nil, let host, nextList == cursor else { return }
-        let ticket = interaction
-        let revision = navigationRevision
-        let page = try await client.missions(host: host, after: cursor)
-        try Task.checkCancellation()
-        guard navigationRevision == revision, interaction == ticket, SessionIdentity.same(self.host, host),
-              nextList == cursor else { return }
+        let page = try await readPage(while: { nextList == cursor }) {
+            try await client.missions(host: host, after: cursor)
+        }
+        guard let page else { return }
         rows.append(contentsOf: page.missions)
         nextList = page.nextCursor
     }
@@ -549,9 +613,8 @@ final class MissionWorkspaceModel {
     func open(_ id: String) async throws {
         guard let host else { return }
         if answerReview != nil { question = nil }
-        let mission = try await client.mission(host: host, id: id)
-        try Task.checkCancellation()
-        guard SessionIdentity.same(self.host, host) else { return }
+        let result = try await readPage { try await client.mission(host: host, id: id) }
+        guard let mission = result else { return }
         if let answerReview, !answerReview.matches(mission, mode: client.mode) {
             alert = "The Mission has changed. Reopen it to review its questions."
             return
@@ -573,10 +636,7 @@ final class MissionWorkspaceModel {
         let host = mission.host
         if screen == .editor { clearInteraction() }
         adopt(mission)
-        passes = []
-        recentPassFuel = RecentPassFuel()
-        passCursor = nil
-        nextPass = nil
+        clearPassHistory()
         screen = .detail
         let other = try await readDetail(mission)
         guard SessionIdentity.same(self.host, host), current == mission else { return }
@@ -586,6 +646,7 @@ final class MissionWorkspaceModel {
     private struct Detail {
         var question: ForumQuestion?
         var history: MissionPassPage?
+        var historyRejected = false
         var failures: [String] = []
     }
 
@@ -608,6 +669,7 @@ final class MissionWorkspaceModel {
         do { detail.history = try await client.missionPasses(host: mission.host, mission: mission.id) }
         catch {
             if strict { throw error }
+            detail.historyRejected = !VaporClientError.canRetryRead(error)
             detail.failures.append("Pass history: " + error.localizedDescription)
         }
         try Task.checkCancellation()
@@ -617,6 +679,7 @@ final class MissionWorkspaceModel {
     private func apply(_ detail: Detail) {
         if let old = question, let fresh = detail.question, !fresh.matchesOwnerQuestion(old) { clearAnswer() }
         if answerReview != nil || question != detail.question { question = detail.question }
+        if detail.historyRejected { invalidatePages() }
         if let page = detail.history { apply(page) }
         readAlert = detail.failures.isEmpty ? nil : detail.failures.joined(separator: "\n")
     }
@@ -629,9 +692,8 @@ final class MissionWorkspaceModel {
             SessionIdentity.same(self.host, host) && current == prior && navigationRevision == position
                 && interaction == ticket && (!whileReading || reading)
         }
-        let updated = try await client.mission(host: host, id: id)
-        try Task.checkCancellation()
-        guard acceptsUpdate() else { return }
+        let result = try await readPage(while: acceptsUpdate) { try await client.mission(host: host, id: id) }
+        guard let updated = result else { return }
         if let answerReview, !answerReview.matches(updated, mode: client.mode) {
             question = nil
             return
@@ -646,16 +708,16 @@ final class MissionWorkspaceModel {
     func history(after: String?) async throws {
         guard screen == .detail, let host, let current,
               after == nil || (!busy && pending == nil && nextPass == after) else { return }
-        let ticket = interaction
-        let revision = navigationRevision
-        let page = try await client.missionPasses(host: host, mission: current.id, after: after)
-        try Task.checkCancellation()
-        guard navigationRevision == revision, interaction == ticket,
-              SessionIdentity.same(self.host, host), self.current == current else { return }
+        let page = try await readPage(while: { self.current == current && (after == nil || nextPass == after) }) {
+            let page = try await client.missionPasses(host: host, mission: current.id, after: after)
+            if after != nil {
+                let seen = Set(passes.map(\.id))
+                guard page.passes.allSatisfy({ !seen.contains($0.id) }) else { throw VaporClientError.invalidResponse }
+            }
+            return page
+        }
+        guard let page else { return }
         if let after {
-            guard nextPass == after else { return }
-            let seen = Set(passes.map(\.id))
-            guard page.passes.allSatisfy({ !seen.contains($0.id) }) else { throw VaporClientError.invalidResponse }
             passes.append(contentsOf: page.passes)
             nextPass = page.nextCursor
             passCursor = after
