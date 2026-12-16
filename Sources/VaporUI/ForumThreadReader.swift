@@ -16,6 +16,7 @@ struct ForumThreadReader: View {
     let postActions: (@MainActor (ForumPost) -> AnyView)?
     let lastReply: ForumReplyReceipt?
     var anchor: ForumThreadPreview.Cursor? = nil
+    var onInvalidRead: (() -> Void)? = nil
 
     @State private var visiblePages = 1
     @State private var readingHost = false
@@ -88,7 +89,7 @@ struct ForumThreadReader: View {
                             .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
                     }
                 } else if failed {
-                    Text("The host couldn’t load this page. Check your connection.")
+                    Text("This page is unavailable. Try loading it again.")
                         .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.warn)
                     Button("Retry") { failed = false; attempt &+= 1 }
                         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
@@ -97,35 +98,40 @@ struct ForumThreadReader: View {
                 }
             }
             .task(id: attempt) {
-                guard previews.isEmpty else { return }
-                do {
-                    try await append(client, from: anchor)
-                } catch {
-                    if !Task.isCancelled { failed = true }
-                }
+                guard previews.isEmpty, !failed else { return }
+                // Only a continuation can pass an error to the inline retry button.
+                try? await append(client, from: anchor)
             }
             confirmation(visible: previews.flatMap { $0.posts.map(\.id) })
         }
     }
 
     private func append(_ client: VaporClient, from start: ForumThreadPreview.Cursor?) async throws {
-        let count = previews.count
-        let page: ForumThreadPreview
-        do {
-            page = try await client.readForumThread(thread, hostId: hostId, start: start)
-        } catch {
-            if !Task.isCancelled, case VaporClientError.unauthorized = error {
-                previews = []
-                visited = []
-                failed = true
-            }
-            throw error
+        let token = attempt
+        func current() -> Bool {
+            !Task.isCancelled && token == attempt && !failed && (readingHost || anchor != nil)
+                && (previews.isEmpty ? anchor : previews.last?.next) == start
         }
-        try Task.checkCancellation()
-        guard previews.count == count, readingHost || anchor != nil else { return }
-        if let next = page.next, next == start || visited.contains(next) { throw VaporClientError.invalidResponse }
-        if let start { visited.insert(start) }
-        previews.append(page)
+        guard current() else { return }
+        do {
+            let first = anchor == nil && previews.count == 1 ? previews.first : nil
+            let page = try await client.readForumThread(thread, hostId: hostId, start: start, firstPage: first)
+            guard current() else { return }
+            if let next = page.next, next == start || visited.contains(next) { throw VaporClientError.invalidResponse }
+            if let start { visited.insert(start) }
+            previews.append(page)
+        } catch {
+            guard current() else { return }
+            if VaporClientError.canRetryRead(error) || error is ForumThreadPreview.RepeatedFirstPage {
+                if !previews.isEmpty { throw error }
+            } else {
+                scroll.scrollToTop(animated: false)
+                onInvalidRead?()
+            }
+            previews = []
+            visited = []
+            failed = true
+        }
     }
 
     @ViewBuilder private func confirmation(visible: [String]) -> some View {
@@ -138,6 +144,7 @@ struct ForumThreadReader: View {
     }
 
     private func useHost(_ value: Bool) {
+        attempt &+= 1
         previews = []
         visited = []
         failed = false

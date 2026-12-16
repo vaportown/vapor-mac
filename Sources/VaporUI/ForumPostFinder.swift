@@ -7,6 +7,7 @@ import VaporMacCore
 
 /// Searching goes to this conversation's Mac only on submit. Keep the host's
 /// read-only thread preview, with its page validation, for distant matches.
+// spec[impl forum.page.search]
 package struct ForumPostFinder: View {
     let scope: FieldSubject
     let client: VaporClient?
@@ -17,7 +18,7 @@ package struct ForumPostFinder: View {
     @State private var attempt = 0
     @State private var results: ForumPostSearch?
     @State private var selected: ForumPostSearch.Hit?
-    @State private var failed = false
+    @State private var failure: String?
     @State private var pending = false
     @State private var scroll = VaporScrollController()
 
@@ -40,8 +41,12 @@ package struct ForumPostFinder: View {
                 VaporSmoothScrollView(controller: scroll) {
                     ForumThreadReader(thread: results.thread(selected), snapshot: snapshot, client: client,
                                       hostId: scope.host, scroll: scroll, postActions: nil, lastReply: nil,
-                                      anchor: selected.cursor)
-                        .id(selected.id)
+                                      anchor: selected.cursor) {
+                        guard self.selected?.id == selected.id else { return }
+                        reset()
+                        failure = "This post is unavailable. Search again for current matches."
+                    }
+                    .id(selected.id)
                 }
             } else {
                 HStack(spacing: 6) {
@@ -68,9 +73,8 @@ package struct ForumPostFinder: View {
                             Text("Use up to 512 bytes.")
                         } else if pending {
                             Text("Searching posts…")
-                        } else if failed {
-                            Text("Couldn’t search posts on this Mac. Return to Forum to filter loaded discussions.")
-                                .foregroundStyle(VaporTheme.warn)
+                        } else if let failure {
+                            Text(failure).foregroundStyle(VaporTheme.warn)
                         } else if let results {
                             if results.hits.isEmpty { Text("No matching posts.") }
                             ForEach(results.hits) { hit in
@@ -108,7 +112,7 @@ package struct ForumPostFinder: View {
                 results = value
             } catch {
                 guard !Task.isCancelled, token == attempt else { return }
-                failed = true
+                failure = "Couldn’t search posts on this Mac. Return to Forum to filter loaded discussions."
             }
             pending = false
         }
@@ -118,7 +122,7 @@ package struct ForumPostFinder: View {
 
     private func reset() {
         pending = false
-        failed = false
+        failure = nil
         attempt += 1
         results = nil
         selected = nil
