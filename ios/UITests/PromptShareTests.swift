@@ -30,8 +30,8 @@ final class PromptShareTests: XCTestCase {
     }
 
     // The system can expose a stationary shareCell before it accepts taps.
-    // Require a unique visible target that accepts a tap, then send one tap
-    // through the window so the remote cell need not supply an activation point.
+    // Count only consecutive observations of a unique, hittable target.
+    // Tap through the window so the remote cell need not supply an activation point.
     private func activityPoint(_ elements: XCUIElementQuery, in container: XCUIElement,
                                window: XCUIElement, timeout: TimeInterval) -> XCUICoordinate? {
         let deadline = ProcessInfo.processInfo.systemUptime + timeout
@@ -44,14 +44,19 @@ final class PromptShareTests: XCTestCase {
                 guard !frame.isEmpty, visible.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return nil }
                 return (element, frame)
             }
-            if candidates.count == 1, let (element, frame) = candidates.first, let previous,
-               abs(frame.midX - previous.midX) < 1, abs(frame.midY - previous.midY) < 1,
-               element.isHittable {
+            let ready: CGRect?
+            if candidates.count == 1, let (element, frame) = candidates.first, element.isHittable {
+                ready = frame
+            } else {
+                ready = nil
+            }
+            if let frame = ready, let previous,
+               abs(frame.midX - previous.midX) < 1, abs(frame.midY - previous.midY) < 1 {
                 let offset = CGVector(dx: (frame.midX - screen.minX) / screen.width,
                                       dy: (frame.midY - screen.minY) / screen.height)
                 return window.coordinate(withNormalizedOffset: offset)
             }
-            previous = candidates.count == 1 ? candidates.first?.1 : nil
+            previous = ready
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
         } while ProcessInfo.processInfo.systemUptime < deadline
         return nil
@@ -65,13 +70,13 @@ final class PromptShareTests: XCTestCase {
         let vapor = choices.cells.matching(NSPredicate(format: "label == %@", "Vapor"))
         let route: String
         if let point = activityPoint(vapor, in: choices, window: window, timeout: 6) {
-            route = "the activity row"
+            route = "the activity row at \(point.screenPoint)"
             point.tap()
         } else {
             let more = choices.cells.matching(NSPredicate(format: "label == %@", "More"))
             _ = more.firstMatch.waitForExistence(timeout: 10)
             if let late = activityPoint(vapor, in: choices, window: window, timeout: 1) {
-                route = "the activity row after More appeared"
+                route = "the activity row at \(late.screenPoint) after More appeared"
                 late.tap()
             } else {
                 let expand = activityPoint(more, in: choices, window: window, timeout: 5)
