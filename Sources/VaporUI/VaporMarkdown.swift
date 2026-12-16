@@ -444,9 +444,10 @@ public struct VaporMarkdown: View {
                     MarkdownEntry(entry: entry, size: size, isTitle: isTitle)
                 }
                 if visible.count < entries.count {
-                    Button("Show more") { reading.showMore(projection) }
-                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                        .accessibilityHint("Shows the next part of this document")
+                    let page = reading.page
+                    VaporPageFooter("More text", id: page) {
+                        if reading.page == page { reading.showMore(projection) }
+                    }
                 }
             } else {
                 Text(verbatim: reading.preview)

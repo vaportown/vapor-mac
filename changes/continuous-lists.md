@@ -1,0 +1,2 @@
+- Scroll to older sessions, prompts, Forum replies, and Mission passes on Mac and iPhone. When a read is interrupted, retry it without losing the rows you were reading.
+- Use the arrow keys to move past the first group of closed or archived sessions in the Mac app.

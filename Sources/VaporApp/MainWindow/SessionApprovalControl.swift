@@ -166,6 +166,7 @@ struct SessionApprovalControl: View {
     @Environment(\.scenePhase) private var phase
     @State private var model: SessionApprovalModel
     @State private var showDecisions = false
+    @State private var shownDecisions = 5
     @State private var changeTask: Task<Void, Never>?
     @State private var refresh = 0
     @State private var exhausted = false
@@ -210,13 +211,14 @@ struct SessionApprovalControl: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if !decisions.isEmpty {
                     Button(showDecisions ? "Hide recent decisions" : "Show recent decisions") {
+                        shownDecisions = 5
                         showDecisions.toggle()
                     }
                     .buttonStyle(VaporActionButtonStyle(compact: true))
                     .accessibilityIdentifier("vapor.session.approve.decisions")
                     .accessibilityValue(showDecisions ? "Expanded" : "Collapsed")
                     if showDecisions {
-                        ForEach(Array(decisions.prefix(5)), id: \.approvalId) { decision in
+                        ForEach(Array(decisions.prefix(shownDecisions)), id: \.approvalId) { decision in
                             let outcome = ApprovalPresentation.outcome(decision, nowSecs: nowSecs)
                             let summary = ApprovalPresentation.summaryLine(decision)
                             let event = ApprovalPresentation.closingEvent(decision)
@@ -240,6 +242,9 @@ struct SessionApprovalControl: View {
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel([outcome, summary, event, reason].compactMap { $0 }.joined(separator: ". "))
                             .accessibilityIdentifier("vapor.session.approve.decision." + decision.approvalId)
+                        }
+                        if decisions.count > shownDecisions {
+                            VaporPageFooter("More decisions", limit: $shownDecisions, step: 5)
                         }
                     }
                 }

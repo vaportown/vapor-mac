@@ -439,7 +439,7 @@
       "review": "Compare the sign-in reason and the two notice actions in PoolStore with the offscreen fixture. Confirm both use the shared message. Inspect the warning in the recovery replay without connecting to a host, signing in, or retrying a claim."
     },
     "session.archive": {
-      "statement": "Archive offers Stop for a working session. The Mac records the archive after its host confirms closure. Unarchive returns the entry to the grid on this Mac. Archived sessions appear newest first, up to 24 at a time. The archive menu offers only Unarchive. Show older reads filtered previews beyond the tracked sessions. These previews have no session actions.",
+      "statement": "Archive offers Stop for a working session. The Mac records the archive after its host confirms closure. Unarchive returns the entry to the grid on this Mac. Archived sessions appear newest first. Scrolling reveals groups of 24, then filtered previews beyond the tracked sessions. Show older continues a search after an empty group. Retry repeats an interrupted read. The archive menu offers only Unarchive. These previews have no session actions.",
       "sources": [
         {"path": "Sources/VaporMacCore/KeyChord.swift", "line": "public static let showArchived = KeyChord([.command, .shift], \"A\")"},
         {"path": "Sources/VaporMacCore/KeyChord.swift", "line": "public static let archive = KeyChord(.command, \"⌫\", spoken: \"Delete\")"},
@@ -460,7 +460,10 @@
         {"path": "Sources/VaporMacCore/SessionGrid.swift", "range": {"start": "let shown = (open + ended).filter { lookup.mark(for: $0)?.archivedAtMs != nil }", "end": "return a != b ? a > b : $0.hostIdentity < $1.hostIdentity"}},
         {"path": "Sources/VaporApp/MainWindow/MainWindowModel.swift", "line": "var archiveShown = SessionGrid.recentPage"},
         {"path": "Sources/VaporApp/MainWindow/SessionGridView.swift", "range": {"start": "if sections.showsMissions {", "end": "section(.pinned, tasks: layout.pinned, total: layout.pinned.count, pending: [])"}},
-        {"path": "Sources/VaporApp/MainWindow/SessionGridView.swift", "line": "Button(\"Show more\") { model.archiveShown += SessionGrid.recentPage }"},
+        {"path": "Sources/VaporApp/MainWindow/SessionGridView.swift", "line": "VaporPageFooter(\"More archived sessions\", id: count) {"},
+        {"path": "Sources/VaporApp/MainWindow/SessionGridView.swift", "line": "if count == model.archiveShown { model.archiveShown += SessionGrid.recentPage }"},
+        {"path": "Sources/VaporUI/VaporPageBoundary.swift", "range": {"start": "func vaporLoadMore(id: AnyHashable?, action: @escaping @MainActor () -> Void) -> some View {", "end": ".vaporLoadMore(id: error == nil ? id : nil, action: action)"}},
+        {"path": "Sources/VaporMacCore/SessionHistory.swift", "range": {"start": "public mutating func requestOlder() {", "end": "private mutating func clearResults() {"}},
         {"path": "Sources/VaporApp/MainWindow/MainSidebarView.swift", "range": {"start": "let tab = Binding(get: { model.workspaceTab }, set: { model.selectTab($0, store: store) })", "end": ".init(id: .forum, label: \"Forum\" + badge, accessibilityId: \"vapor.main.forum\")"}},
         {"path": "Sources/VaporApp/MainWindow/MainWindowModel.swift", "range": {"start": "func selectTab(_ tab: WorkspaceTab, store: PoolStore) {", "end": "private var canComposeBesideRecord: Bool {"}},
         {"path": "Sources/VaporApp/SnapshotRenderer+Grid.swift", "range": {"start": "(\"76-grid-archive.png\", wide, {", "end": "(\"78-grid-compact-cells.png\", wide, {"}},
@@ -481,16 +484,17 @@
       ],
       "terms": ["Unarchive", "Stop this session", "archived sessions"],
       "maxAgeDays": 180,
-      "review": "Run the working, host confirmation, and menu cases in SessionGridAppTests. Check the shortcuts with selection and typing. Follow Stop and Archive through the selected host, including a connection change, an older host, and a pane that is already closed. Check the pinned daemon’s state/archive.rs for pane closure. Unarchive should change the grid without launching a process. Check the timestamp sort, initial count, and Show more operation separately from the two sessions in the replay. Compare the archive and its menu with the captured results. Run OlderSessionTests and follow the filter, host, and cursor through the preview. Check the controls on a marked preview."
+      "review": "Run the working, host confirmation, and menu cases in SessionGridAppTests. Check the shortcuts with selection and typing. Follow Stop and Archive through the selected host, including a connection change, an older host, and a pane that is already closed. Check the pinned daemon’s state/archive.rs for pane closure. Unarchive should change the grid without launching a process. Check the timestamp sort, initial count, automatic loading, and More archived sessions separately from the two sessions in the replay. Compare the archive and its menu with the captured results. Run OlderSessionTests and follow the filter, host, and cursor through the preview. Check Show older after an empty group, Retry after an interruption, and the controls on a marked preview."
     },
     "session.prompts": {
-      "statement": "The session filter searches earlier prompts. Recent prompts can reopen an unsent draft or a copy of the last prompt for editing. Sending needs a separate action. The compact composer keeps the history control. The history view shows prompt excerpts, projects, dates, and filters.",
+      "statement": "The session filter searches earlier prompts. Recent prompts can reopen an unsent draft or a copy of the last prompt for editing. Sending needs a separate action. The compact composer keeps the history control. Recent groups sessions by day and reveals the next 24 as you scroll. The history view shows prompt excerpts, projects, dates, and filters.",
       "sources": [
         {"path": "Sources/VaporMacCore/KeyChord.swift", "range": {"start": "public static let newSession = KeyChord(.command, \"N\")", "end": "public static let filter = KeyChord(.command, \"K\")"}},
         {"path": "Sources/VaporMacCore/KeyChord.swift", "line": "public static let pin = KeyChord(.command, \"P\")"},
         {"path": "Sources/VaporApp/MainWindow/MainWindowModel.swift", "range": {"start": "func showNewSession(store: PoolStore) {", "end": "store.promptFocusRequest &+= 1"}},
         {"path": "Sources/VaporMacCore/SessionBrowser.swift", "range": {"start": "let words = query", "end": "return words.allSatisfy { haystack.contains($0) }"}},
         {"path": "Sources/VaporMacCore/SessionGrid.swift", "line": "public static let recentPage = 24"},
+        {"path": "Sources/VaporApp/MainWindow/SessionGridView.swift", "range": {"start": "if tasks.count > model.recentShown {", "end": "}.accessibilityIdentifier(\"vapor.grid.recent.more\")"}},
         {"path": "Sources/VaporMacCore/SessionGrid.swift", "range": {"start": "public static func filter(", "end": "return words.allSatisfy { title.contains($0) }"}},
         {"path": "Sources/VaporApp/DispatchBar.swift", "range": {"start": "let title = expanded ? \"Collapse prompt\" : \"Expand prompt\"", "end": ".vaporActionHint(attachmentDisabledReason ?? \"Attach files or folders\", id: \"vapor.prompt.hint.attach\", in: overlayCoordinator)"}},
         {"path": "Sources/VaporApp/ComposerHistoryHostView.swift", "range": {"start": "Text(\"Recent prompts\").font(VaporFont.regular(14))", "end": "VaporDraftHistory(draft: draft, canEdit: { store.currentDraft === draft && DispatchBar.canRecoverDraft(store) })"}},
@@ -518,6 +522,7 @@
         {"path": "README.md", "quote": "Review the project, attachments", "context": "line"},
         {"path": "README.md", "quote": "`⌘P` pins a session", "context": "line"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/compose-prompt-history/steps/0/expect", "quote": "Available prompts show"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/session-grid/steps/3/expect", "quote": "Recent groups the first 24"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/session-grid/steps/12/expect", "quote": "Antigravity fits"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/send-from-menu/steps/0/expect", "quote": "Recent prompts"}
       ],

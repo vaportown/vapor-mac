@@ -157,7 +157,7 @@ struct IOSCapture: View {
 
 struct CapturePreview: View {
     let capture: ReviewedCapture
-    @State private var page = 0
+    @State private var readingPDF = false
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             switch capture.kind {
@@ -168,22 +168,81 @@ struct CapturePreview: View {
                 }
                 Text("Vapor saves a smaller JPEG copy without the original metadata in this draft.")
             case .text:
-                Text(verbatim: String(decoding: capture.data.prefix(1024), as: UTF8.self)).lineLimit(8)
-                Text("Preview of the start of the text file. The draft includes the full file.")
+                IOSPlainTextPreview(text: String(decoding: capture.data, as: UTF8.self), lines: 8)
+                Text("The draft includes the full text file.")
             case .pdf:
-                if let pdf = PDFDocument(data: capture.data), let sheet = pdf.page(at: page) {
+                if let pdf = PDFDocument(data: capture.data), let sheet = pdf.page(at: 0) {
                     Image(uiImage: sheet.thumbnail(of: CGSize(width: 600, height: 600), for: .mediaBox))
                         .resizable().scaledToFit().frame(maxHeight: 200).accessibilityLabel("PDF preview")
-                    HStack {
-                        Button("Previous") { page -= 1 }.disabled(page == 0)
-                        Text("\(page + 1) / \(pdf.pageCount)")
-                        Button("Next") { page += 1 }.disabled(page + 1 >= pdf.pageCount)
-                    }
+                    Button(pdf.pageCount == 1 ? "Read PDF" : "Read all \(pdf.pageCount) pages") { readingPDF = true }
+                        .buttonStyle(.ios(.secondary))
+                        .sheet(isPresented: $readingPDF) {
+                            VStack(spacing: 0) {
+                                IOSSheetHeader(title: "PDF preview", cancelTitle: "Done", onCancel: { readingPDF = false }) { EmptyView() }
+                                // Render only the visible thumbnails. Attachments
+                                // stay inert, including form controls and links.
+                                ScrollView {
+                                    LazyVStack(spacing: 12) {
+                                        ForEach(0..<pdf.pageCount, id: \.self) { index in
+                                            PDFPreviewPage(document: pdf, index: index)
+                                        }
+                                    }.padding(IOSMetric.gutter)
+                                }
+                            }.background(VaporTheme.panelBg).privacySensitive()
+                        }
                 }
                 Text("The draft includes the full PDF and its metadata.")
             }
             Text(ByteCountFormatter.string(fromByteCount: Int64(capture.data.count), countStyle: .file))
         }
         .font(IOSType.meta)
+    }
+}
+
+private struct PDFPreviewPage: View {
+    let document: PDFDocument
+    let index: Int
+
+    var body: some View {
+        VStack(spacing: 6) {
+            if let page = document.page(at: index) {
+                Image(uiImage: page.thumbnail(of: CGSize(width: 1_024, height: 1_024), for: .mediaBox))
+                    .resizable().scaledToFit().accessibilityHidden(true)
+            } else {
+                Text("Page unavailable").font(IOSType.meta)
+            }
+            Text("Page \(index + 1) of \(document.pageCount)").font(IOSType.meta)
+        }
+    }
+}
+
+/// Let people check the entire text without changing the draft or adding it.
+struct IOSPlainTextPreview: View {
+    let text: String
+    let lines: Int
+    @State private var reading = false
+    @State private var limit = 8_192
+
+    var body: some View {
+        if text.count <= 80 && !text.contains(where: \.isNewline) {
+            Text(verbatim: text)
+        } else {
+            Text(verbatim: String(text.prefix(1_200))).lineLimit(lines)
+            Button("Read full text") { limit = 8_192; reading = true }
+                .buttonStyle(.ios(.secondary))
+                .sheet(isPresented: $reading) {
+                    VStack(spacing: 0) {
+                        IOSSheetHeader(title: "Text preview", cancelTitle: "Done", onCancel: { reading = false }) { EmptyView() }
+                        VaporSmoothScrollView {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text(verbatim: String(text.prefix(limit))).font(IOSType.body).textSelection(.enabled)
+                                if text.count > limit {
+                                    VaporPageFooter("More text", limit: $limit, step: 8_192)
+                                }
+                            }.frame(maxWidth: .infinity, alignment: .leading).padding(IOSMetric.gutter)
+                        }
+                    }.background(VaporTheme.panelBg).privacySensitive()
+                }
+        }
     }
 }

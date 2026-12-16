@@ -915,6 +915,45 @@ final class MissionRecoveryTests: XCTestCase {
         XCTAssertEqual(MissionTestProtocol.host.evidence().1, 1)
     }
 
+    // spec[verify ui.surfaces.shared]
+    func testMoreMissionsAndPassesAppendWithoutNavigatingOrEditingAnAnswer() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MissionTestProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let client = VaporClient(mode: .local(.defaultLocal), session: session)
+        let server = MissionTestProtocol.host
+        server.reset()
+        defer { server.reset() }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = MissionWorkspaceModel(client: client, host: "studio", journal: MissionCommandJournal(root: root))
+
+        server.paging(maximum: 5, explicit: true)
+        try await model.list()
+        let listPosition = model.navigationRevision
+        let next = try XCTUnwrap(model.nextList)
+        try await model.moreMissions(after: next)
+        try await model.moreMissions(after: next)
+        XCTAssertEqual(model.rows.map(\.id), ["m1", "m2"])
+        XCTAssertEqual(model.navigationRevision, listPosition)
+        XCTAssertNil(model.nextList)
+
+        server.reset()
+        try await model.open("welcome")
+        server.paging(maximum: 1, explicit: false)
+        try await model.history(after: nil)
+        let reading = model.navigationRevision
+        model.answer = "An unanswered draft"
+        try await model.history(after: XCTUnwrap(model.nextPass))
+        try await model.history(after: XCTUnwrap(model.nextPass))
+        XCTAssertEqual(model.passes.map(\.id), ["m1", "m2"])
+        XCTAssertNil(model.nextPass)
+        XCTAssertEqual(model.navigationRevision, reading)
+        XCTAssertEqual(model.answer, "An unanswered draft")
+        XCTAssertFalse(model.busy)
+    }
+
     func testShortModernAndLegacyPagesRetryAtTheSameCursor() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MissionTestProtocol.self]

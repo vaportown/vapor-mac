@@ -17,113 +17,115 @@ struct ForumThreadReader: View {
     let lastReply: ForumReplyReceipt?
     var anchor: ForumThreadPreview.Cursor? = nil
 
-    @State private var index = 0
-    @State private var trail: [ForumThreadPreview.Cursor?] = []
-    @State private var preview: ForumThreadPreview?
+    @State private var visiblePages = 1
+    @State private var readingHost = false
+    @State private var previews: [ForumThreadPreview] = []
+    @State private var visited: Set<ForumThreadPreview.Cursor> = []
+    @State private var attempt = 0
     @State private var failed = false
 
     var body: some View {
-        if trail.isEmpty, let anchor {
-            ProgressView().controlSize(.small).onAppear { move(to: [anchor]) }
-        } else if trail.isEmpty {
+        if !readingHost && anchor == nil {
             let pages = snapshot.postPages(for: thread)
-            let page = min(index, max(0, pages.count - 1))
+            let visible = pages.prefix(visiblePages)
             // The snapshot covers at most 100 threads and 200 posts. A project panel
             // can also discard rows for threads outside its window.
             if let client, client.canReadForumThread(thread, hostId: hostId),
                pages.isEmpty || snapshot.posts.count >= 200 || snapshot.threads.count >= 100
                 || thread.updatedAt > (pages.last?.last?.createdAt ?? 0) {
-                FieldPageButton("Read host pages") { move(to: [nil]) }
+                FieldPageButton("Read host pages") { useHost(true) }
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                     .accessibilityIdentifier("vapor.forum.hostPages")
             }
-            if pages.count > 1 {
-                HStack(spacing: 8) {
-                    if page > 0 {
-                        previous { move(to: page - 1) }
-                    }
-                    Text("Page \(page + 1) of \(pages.count)")
-                        .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
-                    if page + 1 < pages.count {
-                        next { move(to: page + 1) }
-                    }
+            ForEach(visible.flatMap { $0 }) { post in
+                card(author: post.authorLabel) {
+                    ForumPostBody(source: post.bodyMd)
+                    PublicWorkflowLinks(text: post.bodyMd)
+                    if let postActions { postActions(post) }
                 }
             }
-            if !pages.isEmpty {
-                ForEach(pages[page]) { post in
-                    card(author: post.authorLabel) {
-                        ForumPostBody(source: post.bodyMd)
-                        PublicWorkflowLinks(text: post.bodyMd)
-                        if let postActions { postActions(post) }
-                    }
-                }
+            if visiblePages < pages.count {
+                VaporPageFooter("More posts", limit: $visiblePages, step: 1)
+                    .accessibilityIdentifier("vapor.forum.nextBelow")
             }
-            if page + 1 < pages.count {
-                next(footer: true) { move(to: page + 1) }
-            }
-            confirmation(visible: pages.isEmpty ? [] : pages[page].map(\.id))
+            confirmation(visible: visible.flatMap { $0.map(\.id) })
         } else if let client {
             VStack(alignment: .leading, spacing: 10) {
                 if anchor == nil {
-                    Button("Saved posts") { move(to: []) }
+                    Button("Saved posts") { useHost(false) }
                         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                         .accessibilityIdentifier("vapor.forum.savedPosts")
                 }
-                HStack(spacing: 8) {
-                    if trail.count > 1 {
-                        previous { move(to: Array(trail.dropLast())) }
-                    }
-                    if let cursor = preview?.next {
-                        next { move(to: trail + [cursor]) }
-                    }
-                }
-                if let preview {
-                    Text("Read-only preview · Page \(trail.count)")
+                if let last = previews.last {
+                    Text("Read-only preview")
                         .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
-                    ForEach(preview.posts) { segment in
-                        card(author: segment.author) {
-                            // spec[impl markdown.rich.shared]
-                            if segment.rendersMarkdown {
-                                VaporMarkdown(segment.body, size: 13)
-                            } else {
-                                Text(verbatim: segment.body)
-                                    .font(VaporFont.reading(13)).lineSpacing(3)
-                                    .textSelection(.enabled)
-                                    .foregroundStyle(VaporTheme.ink)
-                                    .fixedSize(horizontal: false, vertical: true)
+                    // A long post may continue in another page. Its two
+                    // read-only segments have the same post identifier.
+                    ForEach(Array(previews.enumerated()), id: \.offset) { _, preview in
+                        ForEach(preview.posts) { segment in
+                            card(author: segment.author) {
+                                // spec[impl markdown.rich.shared]
+                                if segment.rendersMarkdown {
+                                    VaporMarkdown(segment.body, size: 13)
+                                } else {
+                                    Text(verbatim: segment.body)
+                                        .font(VaporFont.reading(13)).lineSpacing(3)
+                                        .textSelection(.enabled)
+                                        .foregroundStyle(VaporTheme.ink)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
                             }
                         }
                     }
-                    if let cursor = preview.next {
-                        next(footer: true) { move(to: trail + [cursor]) }
-                    } else if trail.count == 1 {
-                        // An unanchored response without a cursor looks the same on older hosts.
+                    if let next = last.next {
+                        VaporNextPage("More replies", id: next,
+                                      failure: "This page is unavailable. Older hosts and relays may return only the first page.") {
+                            try await append(client, from: next)
+                        }
+                        .accessibilityIdentifier("vapor.forum.nextBelow")
+                    } else if previews.count == 1 {
                         Text("The host offered one page. Older hosts may omit replies.")
                             .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
                     }
                 } else if failed {
-                    Text(trail.count > 1
-                         ? "This page is unavailable. Older hosts and relays may return only the first page."
-                         : "The host couldn’t load this page. Return to saved posts and check your connection.")
+                    Text("The host couldn’t load this page. Check your connection.")
                         .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.warn)
+                    Button("Retry") { failed = false; attempt &+= 1 }
+                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 } else {
                     ProgressView().controlSize(.small)
                 }
             }
-            .task(id: trail) {
-                let request = trail
+            .task(id: attempt) {
+                guard previews.isEmpty else { return }
                 do {
-                    let page = try await client.readForumThread(thread, hostId: hostId, start: request.last ?? nil)
-                    try Task.checkCancellation()
-                    guard request == trail else { return }
-                    if let next = page.next, request.contains(next) { throw VaporClientError.invalidResponse }
-                    preview = page
+                    try await append(client, from: anchor)
                 } catch {
-                    if !Task.isCancelled && request == trail { failed = true }
+                    if !Task.isCancelled { failed = true }
                 }
             }
-            confirmation(visible: preview?.posts.map(\.id) ?? [])
+            confirmation(visible: previews.flatMap { $0.posts.map(\.id) })
         }
+    }
+
+    private func append(_ client: VaporClient, from start: ForumThreadPreview.Cursor?) async throws {
+        let count = previews.count
+        let page: ForumThreadPreview
+        do {
+            page = try await client.readForumThread(thread, hostId: hostId, start: start)
+        } catch {
+            if !Task.isCancelled, case VaporClientError.unauthorized = error {
+                previews = []
+                visited = []
+                failed = true
+            }
+            throw error
+        }
+        try Task.checkCancellation()
+        guard previews.count == count, readingHost || anchor != nil else { return }
+        if let next = page.next, next == start || visited.contains(next) { throw VaporClientError.invalidResponse }
+        if let start { visited.insert(start) }
+        previews.append(page)
     }
 
     @ViewBuilder private func confirmation(visible: [String]) -> some View {
@@ -135,28 +137,12 @@ struct ForumThreadReader: View {
         }
     }
 
-    private func move(to page: Int) {
-        index = page
-        scroll.scrollToTop(animated: false)
-    }
-
-    private func move(to path: [ForumThreadPreview.Cursor?]) {
-        preview = nil
+    private func useHost(_ value: Bool) {
+        previews = []
+        visited = []
         failed = false
-        trail = path
+        readingHost = value
         scroll.scrollToTop(animated: false)
-    }
-
-    private func previous(_ action: @escaping () -> Void) -> some View {
-        FieldPageButton("Previous", action: action)
-            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-            .accessibilityIdentifier("vapor.forum.previous")
-    }
-
-    private func next(footer: Bool = false, _ action: @escaping () -> Void) -> some View {
-        FieldPageButton("Next", action: action)
-            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-            .accessibilityIdentifier(footer ? "vapor.forum.nextBelow" : "vapor.forum.next")
     }
 
     private func card<Body: View>(author: String, @ViewBuilder body: () -> Body) -> some View {

@@ -68,6 +68,20 @@ import VaporMacCore
         XCTAssertFalse(PanelLibrary.Item.validAddress("https://private@example.org"))
     }
 
+    // spec[verify library.reader.search]
+    func testOffsetOverlapKeepsDistinctPassagesOnTheSamePageAndInTheSameLink() {
+        let row = item(id: kept, revision: 7, kept: true, markdown: "")
+        func hit(_ page: Int, _ text: String) -> PanelLibrary.Hit {
+            .init(item: row, headings: ["Planets"], page: page, excerpt: text)
+        }
+        let first = PanelLibrary.Result(hits: [hit(2, "Rings")], mode: "lexical")
+        let next = PanelLibrary.Result(hits: [hit(2, "Rings"), hit(2, "Moons"), hit(3, "Rings")], mode: "lexical")
+        let combined = first.appending(next)
+        XCTAssertEqual(combined.hits.map(\.excerpt), ["Rings", "Moons", "Rings"])
+        XCTAssertEqual(combined.hits.map(\.page), [2, 2, 3])
+        XCTAssertEqual(combined.appending(next).hits.count, 3)
+    }
+
     // spec[verify library.reader.search] spec[verify library.reader.markdown]
     func testFilteredSearchIsLocalAndSurfacesFallbackAndExactPDFPage() async throws {
         let row = try JSONEncoder().encode(item(id: kept, revision: 7, kept: true, markdown: ""))

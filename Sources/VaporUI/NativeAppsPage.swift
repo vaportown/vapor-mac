@@ -91,7 +91,7 @@ public struct NativeAppsPage: View {
             scroll &+= 1
             focus = page == .create ? .name : page == .item && model.editingID == nil ? .title : nil
         }
-        .onChange(of: model.search) { visible = 60 }
+        .onChange(of: model.search) { visible = 60; scroll &+= 1 }
         .onChange(of: model.conflict) { _, _ in
             focus = nil
             scroll &+= 1
@@ -298,7 +298,7 @@ public struct NativeAppsPage: View {
                 }
             }
             if total > visible {
-                Button("Show more") { visible += 60 }.buttonStyle(VaporActionButtonStyle())
+                VaporPageFooter("More items", limit: $visible, step: 60)
             }
         }
     }

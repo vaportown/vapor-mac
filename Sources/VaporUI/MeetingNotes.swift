@@ -226,7 +226,7 @@ public struct MeetingNotesPanel: View {
                         Text(verbatim: String(visible)).font(VaporFont.reading(14)).textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
                         if visible.endIndex < transcript.endIndex {
-                            Button("Read more") { textLimit += 8192 }
+                            VaporPageFooter("More transcript", limit: $textLimit, step: 8192)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -242,7 +242,7 @@ public struct MeetingNotesPanel: View {
                             Button { selection = row.id; showIndex = false; reload() } label: { heading(row) }
                                 .buttonStyle(.plain)
                         }
-                        if matches.count > limit { Button("Show more") { limit += 32 } }
+                        if matches.count > limit { VaporPageFooter("More meetings", limit: $limit, step: 32) }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else {

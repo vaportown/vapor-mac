@@ -15,7 +15,6 @@ package struct FilesPanel: View {
     @State private var file: PanelFile?
     @State private var preview: PanelFile.Preview?
     @State private var page: PanelFile.Page?
-    @State private var cursors: [String] = []
     @State private var attempt = 0
     @State private var length = 8_192
     @State private var media = false
@@ -62,19 +61,24 @@ package struct FilesPanel: View {
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("vapor.files.item." + item.id)
                         }
-                        VaporActionRow {
-                            if !cursors.isEmpty {
-                                Button("Previous") { cursors.removeLast(); reload() }
-                            }
-                            if let cursor = page.next_cursor {
-                                Button("Next") { cursors.append(cursor); reload() }
+                        if let cursor = page.next_cursor {
+                            let revision = attempt
+                            VaporNextPage("More files", id: cursor, failure: "Couldn’t load more files.") {
+                                do {
+                                    let result = try await PanelFile.list(source, subject, after: cursor)
+                                    guard !Task.isCancelled, revision == attempt,
+                                          self.page?.next_cursor == cursor else { return }
+                                    self.page = .init(files: page.files + result.files, next_cursor: result.next_cursor)
+                                } catch {
+                                    guard !Task.isCancelled, revision == attempt else { return }
+                                    if VaporClientError.canRetryRead(error) { throw error }
+                                    self.page = nil
+                                    failed = true
+                                }
                             }
                         }
                     } else {
                         Text(current == nil ? "Listing files…" : "Checking file…").foregroundStyle(VaporTheme.inkMuted)
-                    }
-                    if failed && current == nil && !cursors.isEmpty {
-                        Button("First page") { cursors = []; reload() }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -98,7 +102,7 @@ package struct FilesPanel: View {
                     file = item
                     preview = result
                 } else {
-                    let result = try await PanelFile.list(source, subject, after: cursors.last)
+                    let result = try await PanelFile.list(source, subject, after: nil)
                     guard !Task.isCancelled, request == attempt else { return }
                     page = result
                 }
@@ -146,7 +150,7 @@ package struct FilesPanel: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Text preview")
             if text.count > length {
-                Button("Show more") { length += 8_192 }
+                VaporPageFooter("More text", limit: $length, step: 8_192)
             }
         case .image(let image):
             if file.mime == "application/pdf" { Text("First page").foregroundStyle(VaporTheme.inkMuted) }

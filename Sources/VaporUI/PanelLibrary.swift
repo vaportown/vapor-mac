@@ -104,11 +104,26 @@ package struct PanelLibrary: Sendable {
         let headings: [String]
         let page: Int?
         let excerpt: String
+
+        struct Key: Hashable {
+            let itemID: String
+            let page: Int?
+            let headings: [String]
+            let excerpt: String
+        }
+        var key: Key { Key(itemID: item.id, page: page, headings: headings, excerpt: excerpt) }
     }
 
     struct Result: Decodable, Sendable {
         let hits: [Hit]
         let mode: String
+
+        // An insertion between offset reads can repeat a hit. Keep other
+        // passages in that link, including distinct hits on the same page.
+        func appending(_ page: Result) -> Self {
+            var seen = Set(hits.map(\.key))
+            return Self(hits: hits + page.hits.filter { seen.insert($0.key).inserted }, mode: mode)
+        }
     }
 
     func policy(_ scope: FieldSubject, change: Bool? = nil) async throws -> Bool {

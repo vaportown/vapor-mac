@@ -16,7 +16,8 @@ package struct LinksPanel: View {
     @State private var query = ""
     @State private var filter = PanelLibrary.Filter()
     @State private var meaning = false
-    @State private var offset = 0
+    @State private var nextOffset: Int?
+    @State private var visiblePages = 1
     @State private var page = 0
     @State private var showingOriginal = false
     @State private var fullSummary = false
@@ -86,9 +87,8 @@ package struct LinksPanel: View {
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
         .font(VaporFont.regular(12)).padding(10).privacySensitive()
         .disabled(pending != nil)
-        .onChange(of: filter.format) { _, _ in filter.offset = 0 }
-        .onChange(of: filter.kept) { _, _ in filter.offset = 0 }
-        .onChange(of: meaning) { _, _ in filter.offset = 0 }
+        .onChange(of: page) { visiblePages = 1 }
+        .onChange(of: showingOriginal) { visiblePages = 1 }
         .task(id: request) { await load(request) }
         .task(id: pending) { if let pending { await apply(pending) } }
     }
@@ -144,9 +144,27 @@ package struct LinksPanel: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("vapor.links.item." + hit.item.id)
         }
-        HStack {
-            if filter.offset > 0 { Button("Previous") { filter.offset -= filter.limit } }
-            if results.hits.count == filter.limit { Button("Next") { filter.offset += filter.limit } }
+        if let nextOffset {
+            let key = request
+            VaporNextPage("More links", id: nextOffset, failure: "Couldn’t load more links.") {
+                do {
+                    var next = key.filter
+                    next.offset = nextOffset
+                    let page = try await source.find(subject, filter: next, semantic: key.meaning)
+                    guard !Task.isCancelled, request == key, self.nextOffset == nextOffset else { return }
+                    guard page.mode == results.mode else { throw VaporClientError.invalidResponse }
+                    let combined = results.appending(page)
+                    self.results = combined
+                    self.nextOffset = page.hits.count == next.limit && combined.hits.count > results.hits.count
+                        ? nextOffset + next.limit : nil
+                } catch {
+                    guard !Task.isCancelled, request == key else { return }
+                    if VaporClientError.canRetryRead(error) { throw error }
+                    self.results = nil
+                    self.nextOffset = nil
+                    warning = "Couldn’t verify the saved links. Refresh to check this host."
+                }
+            }
         }
     }
 
@@ -212,21 +230,38 @@ package struct LinksPanel: View {
                 Button(raw ? "Read" : "Markdown") { raw.toggle() }
             }
         }
-        if pages[index].isEmpty {
-            Text(item.markdown.isEmpty ? "Only the address is saved. Ask an agent to add the article or a summary." : "No text on this page.")
-        } else if raw {
-            Text(verbatim: String(pages[index].prefix(8192 + offset)))
+        ForEach(index..<min(pages.count, index + visiblePages), id: \.self) { position in
+            if position > index {
+                VaporHairline(subtle: true)
+                Text("Page \(position + 1) of \(pages.count)").foregroundStyle(VaporTheme.inkMuted)
+            }
+            if pages[position].isEmpty {
+                Text(item.markdown.isEmpty ? "Only the address is saved. Ask an agent to add the article or a summary." : "No text on this page.")
+            } else if raw {
+                RawLinkPage(text: pages[position]).id(item.id)
+            } else {
+                VaporMarkdown(pages[position])
+            }
+        }
+        if index + visiblePages < pages.count {
+            VaporPageFooter("More pages", limit: $visiblePages, step: 1)
+        }
+    }
+
+    private struct RawLinkPage: View {
+        let text: String
+        @State private var limit = 8_192
+
+        var body: some View {
+            Text(verbatim: String(text.prefix(limit)))
                 .font(VaporFont.reading(13)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-            if pages[index].count > offset + 8192 { Button("Show more") { offset += 8192 } }
-        } else {
-            VaporMarkdown(pages[index])
+            if text.count > limit { VaporPageFooter("More text", limit: $limit, step: 8_192) }
         }
     }
 
     private func search() {
         guard validQuery else { return }
         filter.q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        filter.offset = 0
         reload += 1
     }
 
@@ -245,7 +280,8 @@ package struct LinksPanel: View {
         showingOriginal = false
         confirm = nil
         warning = nil
-        offset = 0
+        nextOffset = nil
+        visiblePages = 1
         fullSummary = false
         do {
             if let id = key.id {
@@ -260,7 +296,10 @@ package struct LinksPanel: View {
                 entry = value
             } else {
                 let rows = try await source.find(subject, filter: key.filter, semantic: key.meaning)
-                if !Task.isCancelled, request == key { results = rows }
+                if !Task.isCancelled, request == key {
+                    results = rows
+                    nextOffset = rows.hits.count == key.filter.limit ? key.filter.limit : nil
+                }
             }
         } catch {
             if !Task.isCancelled, request == key { warning = "Couldn’t open the saved links. Check this host or refresh." }

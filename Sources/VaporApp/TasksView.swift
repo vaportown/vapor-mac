@@ -12,7 +12,8 @@ struct TasksView: View {
     let overlayCoordinator: VaporOverlayCoordinator
     let rows: [SessionListSection]
 
-    @State private var showsAllRecent = false
+    @State private var shownRecent = TaskPresentation.recentLimit
+    @State private var foldedRecent = false
     @State private var renderWindow = SessionRenderWindow()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Rows moving between Needs you, Working and Ready fly to their new place.
@@ -79,19 +80,19 @@ struct TasksView: View {
         // Every arrival, departure, reorder and state change animates on one spring,
         // whether it came from ⌘↩, the daemon's reply, an event or a refresh.
         .animation(reduceMotion ? nil : SessionListMotion.spring, value: rows.flatMap { $0.items.map(\.motionSignature) })
-        .animation(reduceMotion ? nil : SessionListMotion.spring, value: showsAllRecent)
     }
 
     @ViewBuilder
     private func sectionView(_ row: SessionListSection) -> some View {
         let items = row.items
         let folds = row.section == .done && items.count > TaskPresentation.recentLimit
-        let shown = folds && !showsAllRecent ? Array(items.prefix(TaskPresentation.recentLimit)) : items
+        let shown = folds ? Array(items.prefix(shownRecent)) : items
 
         VaporSectionHeader(row.title, dotColor: row.section == .needsYou ? VaporTheme.warn : nil) {
             if folds {
-                Button(showsAllRecent ? "Show fewer" : "Show all") {
-                    showsAllRecent.toggle()
+                Button(shownRecent > TaskPresentation.recentLimit ? "Show fewer" : "Show all") {
+                    foldedRecent = shownRecent > TaskPresentation.recentLimit
+                    shownRecent = foldedRecent ? TaskPresentation.recentLimit : items.count
                 }
                 .buttonStyle(.plain)
                 .font(VaporFont.regular(10.5))
@@ -125,6 +126,9 @@ struct TasksView: View {
                 // content crossfades in place while the row itself stays put.
                 .transition(.opacity)
                 .transition(SessionListMotion.row)
+            }
+            if folds, !foldedRecent, shownRecent < items.count {
+                VaporPageFooter("More closed sessions", limit: $shownRecent, step: 12)
             }
         }
         .padding(.horizontal, 6)

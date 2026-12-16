@@ -99,7 +99,7 @@ extension OlderSessionSource {
     }
 }
 
-/// A bounded, read-only section inside the Archived scroll document.
+/// Read older sessions only while the matching archive is visible.
 struct OlderSessionSection: View {
     let source: OlderSessionSource
     let store: PoolStore
@@ -107,8 +107,7 @@ struct OlderSessionSection: View {
     let columns: Int
     let size: CGSize
 
-    @State private var browser = SessionHistoryBrowser(hostID: nil)
-    @State private var loading = false
+    @State private var browser = SessionHistoryBrowser(hostID: nil, autoStart: false)
 
     private var current: Bool {
         OlderSessionSource.targets(store, model: model).contains { $0.id == source.id }
@@ -122,64 +121,48 @@ struct OlderSessionSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            VaporSectionHeader(source.name.map { "Older sessions · " + $0 } ?? "Older sessions") {
-                if !browser.cursors.isEmpty {
-                    Button("Previous") {
-                        browser.cursors.removeLast()
-                        request()
-                    }
-                    .disabled(loading)
-                }
-                if browser.page == nil || browser.page?.nextCursor != nil {
-                    Button(browser.error == nil ? "Show older" : "Retry") {
-                        if let cursor = browser.page?.nextCursor { browser.cursors.append(cursor) }
-                        request()
-                    }
-                    .disabled(loading || source.query.utf8.count > 256)
-                    .accessibilityIdentifier("vapor.grid.archive.older")
-                    .accessibilityHint("Read older sessions from this Mac using the current filter.")
-                }
-            }
-            .buttonStyle(.plain)
-            .lineLimit(2)
-            .font(VaporFont.regular(11))
-            .foregroundStyle(VaporTheme.inkMuted)
+            VaporSectionHeader(source.name.map { "Older sessions · " + $0 } ?? "Older sessions")
+                .lineLimit(2)
+                .font(VaporFont.regular(11))
+                .foregroundStyle(VaporTheme.inkMuted)
             if source.query.utf8.count > 256 {
                 note("Shorten the filter to search older sessions.")
-            } else if loading {
-                note("Reading older sessions…")
-            } else if browser.error != nil {
-                note("Could not read older sessions from this Mac.")
-            } else if let page = browser.page {
-                let rows = source.visible(page, excluding: excluded)
-                if rows.isEmpty {
-                    note(page.nextCursor == nil ? "No older sessions match." : "Choose Show older to keep searching.")
-                } else {
-                    cards(rows, page: page)
+            } else {
+                if let page = browser.page {
+                    let rows = source.visible(page, excluding: excluded)
+                    if rows.isEmpty {
+                        note(page.nextCursor == nil ? "No older sessions match." : "No matches yet. Continue searching older sessions.")
+                    } else {
+                        cards(rows, page: page)
+                    }
+                }
+                if browser.page == nil || browser.page?.nextCursor != nil {
+                    VaporPageFooter("Show older", id: browser.madeProgress ? browser.revision : nil,
+                                    loading: browser.loading, error: browser.error.map { _ in "Could not read older sessions from this Mac." }) {
+                        guard current else { return }
+                        browser.requestOlder()
+                    }
+                    .accessibilityIdentifier("vapor.grid.archive.older")
                 }
             }
         }
         .task(id: browser.revision) {
-            guard loading else { return }
+            guard browser.loading, current else { return }
             let revision = browser.revision
             let client = store.client
             do {
+                if browser.page == nil, !source.query.isEmpty { try await Task.sleep(for: .milliseconds(180)) }
                 let page = try await source.page(before: browser.cursors.last, current: { current }, excluding: { excluded }) {
                     try await client.fetchSessionHistory(hostId: $0, query: $1, before: $2)
                 }
-                browser.complete(.success(page), revision: revision)
+                let visible = SessionHistoryPage(tasks: source.visible(page, excluding: excluded),
+                                                 nextCursor: page.nextCursor, previewIds: page.previewIds)
+                browser.complete(.success(visible), revision: revision)
             } catch {
                 guard !Task.isCancelled, current else { return }
                 browser.complete(.failure(error), revision: revision)
             }
-            if revision == browser.revision { loading = false }
         }
-    }
-
-    private func request() {
-        guard current, !loading else { return }
-        loading = true
-        browser.reload()
     }
 
     private func note(_ text: String) -> some View {

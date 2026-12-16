@@ -140,7 +140,7 @@ final class ForumPagingTests: XCTestCase {
     }
 
     // spec[verify forum.view.documents]
-    func testLongOfflineThreadMovesForwardAndBackWithoutMountingEveryPost() throws {
+    func testLongOfflineThreadAppendsWithoutMountingEveryPostAtOpen() throws {
         let posts: [[String: Any]] = (0..<30).map { row in
             ["id": "p\(row)", "thread_id": "t", "project": "demo", "author": "Agent \(row)",
              "created_at_secs": row, "body": String(repeating: "Project update ", count: 65)]
@@ -150,12 +150,14 @@ final class ForumPagingTests: XCTestCase {
         let view = try XCTUnwrap(window.contentView)
         _ = try waitFor("Agent 0", in: view)
         XCTAssertNil(find("Agent 29", in: view))
-        XCTAssertTrue(try waitFor("vapor.forum.next", in: view).accessibilityPerformPress?() == true)
-        _ = try waitFor("vapor.forum.previous", in: view)
-        XCTAssertNil(find("Agent 0", in: view))
-        XCTAssertTrue(try waitFor("vapor.forum.previous", in: view).accessibilityPerformPress?() == true)
+        XCTAssertTrue(try waitFor("vapor.forum.nextBelow", in: view).accessibilityPerformPress?() == true)
+        _ = try waitFor("Agent 12", in: view)
         _ = try waitFor("Agent 0", in: view)
-        XCTAssertNil(find("vapor.forum.previous", in: view))
+        XCTAssertNil(find("Agent 29", in: view))
+        XCTAssertTrue(try waitFor("vapor.forum.nextBelow", in: view).accessibilityPerformPress?() == true)
+        _ = try waitFor("Agent 29", in: view)
+        _ = try waitFor("Agent 0", in: view)
+        XCTAssertNil(find("vapor.forum.nextBelow", in: view))
     }
 
     // spec[verify forum.view.documents] spec[verify markdown.rich.shared]
@@ -180,14 +182,12 @@ final class ForumPagingTests: XCTestCase {
         XCTAssertNil(find("Quote saved post", in: view))
         XCTAssertNil(find("vapor.forum.markdown", in: view))
         _ = try waitFor("```vapor-view-v1\n{}\n```", in: view)
-        try press("vapor.forum.nextBelow")
         _ = try waitFor("Later", in: view)
         _ = try waitFor("More replies", in: view)
         XCTAssertNil(find("**More replies**", in: view))
         XCTAssertNil(find("vapor.forum.next", in: view))
         XCTAssertNil(find("Quote saved post", in: view))
         XCTAssertNil(find("vapor.forum.markdown", in: view))
-        try press("vapor.forum.previous")
         _ = try waitFor("Preview", in: view)
         try press("vapor.forum.savedPosts")
         _ = try waitFor("Quote saved post", in: view)
@@ -211,9 +211,10 @@ final class ForumPagingTests: XCTestCase {
                 _ = try waitFor("Old host", in: view)
                 _ = try waitFor("The host offered one page. Older hosts may omit replies.", in: view)
             } else {
-                XCTAssertTrue(try waitFor("vapor.forum.next", in: view).accessibilityPerformPress?() == true)
                 _ = try waitFor("This page is unavailable. Older hosts and relays may return only the first page.", in: view)
-                XCTAssertNil(find("Preview", in: view))
+                _ = try waitFor("Preview", in: view)
+                _ = try waitFor("Retry", in: view)
+                XCTAssertNil(find("Later", in: view))
             }
             XCTAssertNil(find("vapor.forum.next", in: view))
             _ = try waitFor("vapor.forum.savedPosts", in: view)

@@ -15,6 +15,8 @@ private final class ControlledSessionsReader: ScopedSessionsReading, @unchecked 
     private var current = #"{"kind":"loading"}"#
     private var ended = false
     private var targets: [(String, String)] = []
+    private var offsets: [UInt16] = []
+    var requests: [UInt16] { lock.withLock { offsets } }
     var waiting: Bool { lock.withLock { pending != nil } }
     var stopped: Bool { lock.withLock { ended } }
     var lastTarget: (String, String)? { lock.withLock { targets.last } }
@@ -30,7 +32,7 @@ private final class ControlledSessionsReader: ScopedSessionsReading, @unchecked 
     }
     func currentMessage() -> String { lock.withLock { current } }
     func page(offset: UInt16) -> Bool {
-        lock.withLock { current = #"{"kind":"loading"}"#; return !ended }
+        lock.withLock { offsets.append(offset); current = #"{"kind":"loading"}"#; return !ended }
     }
     func locate(id: String, revision: String) -> Bool {
         lock.withLock {
@@ -265,6 +267,62 @@ extension ScopedSessionsReaderTests {
         }
         host.layoutSubtreeIfNeeded()
         return visit(host)
+    }
+
+    // spec[verify ui.surfaces.shared]
+    func testScrollingARestrictedTableKeepsTheClipAndReauthorizesRowsInBothDirections() async throws {
+        let reader = ControlledSessionsReader()
+        let view = ScopedSessionsView(scopeID: UUID()) { _ in reader }.environment(\.accessibilityEnabled, true)
+        let host = NSHostingView(rootView: view)
+        host.sizingOptions = []
+        let frame = CGRect(x: 0, y: 0, width: 550, height: 580)
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        host.frame = frame
+        defer { window.contentView = nil; reader.stop() }
+
+        func emit(_ start: Int) throws {
+            reader.emit(try snapshot((start..<(start + 50)).map { ($0, "Row \($0)", $0 + 1) },
+                                     offset: start, total: 100))
+        }
+        func findRow(_ index: Int) -> NSObject? {
+            nativeNode("row-r-" + String(format: "%032x", index), in: host)
+        }
+        func viewport(_ view: NSView) -> NSScrollView? {
+            if let scroll = view as? VaporOverlayScrollView { return scroll }
+            for child in view.subviews {
+                if let scroll = viewport(child) { return scroll }
+            }
+            return nil
+        }
+        try await eventually { reader.waiting }
+        try emit(0)
+        try await eventually { findRow(0) != nil && reader.waiting }
+        let scroll = try XCTUnwrap(viewport(host))
+        let clip = scroll.contentView
+        let document = try XCTUnwrap(scroll.documentView)
+        try await eventually { document.bounds.height > 2_000 }
+        let first = document.bounds.height
+        let y = first - clip.bounds.height - 55
+        clip.scroll(to: NSPoint(x: 0, y: y))
+        scroll.reflectScrolledClipView(clip)
+        try await eventually { reader.requests.count == 1 && findRow(0) == nil && findRow(49) == nil }
+        let next = try XCTUnwrap(reader.requests.first)
+        XCTAssertTrue((1...25).contains(Int(next)))
+        XCTAssertEqual(clip.bounds.minY, y, accuracy: 1)
+        try emit(Int(next))
+        try await eventually { findRow(50) != nil && findRow(49) != nil && document.bounds.height > first }
+        XCTAssertNil(findRow(0))
+        XCTAssertTrue(viewport(host) === scroll)
+        XCTAssertEqual(clip.bounds.minY, y, accuracy: 1)
+        clip.scroll(to: .zero)
+        scroll.reflectScrolledClipView(clip)
+        try await eventually { reader.requests == [next, 0] && findRow(50) == nil }
+        try emit(0)
+        try await eventually { findRow(0) != nil && findRow(50) == nil }
+        reader.emit(#"{"kind":"unavailable"}"#)
+        try await eventually { self.nativeNode("state", in: host) != nil && findRow(0) == nil }
+        XCTAssertEqual(reader.requests, [next, 0])
     }
 
     private func withFixture(_ mode: String, perform: @MainActor (URL, URL) async throws -> Void) async throws {

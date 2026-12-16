@@ -266,7 +266,7 @@ struct MissionPageView: View {
         }
         #if os(iOS)
         if model.screen == .list && model.loaded {
-            bar.refresh = { model.work { try await model.list(after: model.listCursor) } }
+            bar.refresh = { model.work { try await model.list() } }
             bar.refreshDisabled = !model.canRefresh
         }
         #endif
@@ -355,9 +355,7 @@ struct MissionPageView: View {
         #endif
         if model.loaded {
             if model.rows.isEmpty {
-                Text(model.listCursor == nil
-                     ? "A Mission gives one or more sessions a goal. Start with a prompt, then set a trigger if you want the work to continue."
-                     : "No Missions on this page.")
+                Text("A Mission gives one or more sessions a goal. Start with a prompt, then set a trigger if you want the work to continue.")
                     .font(VaporFont.reading(14)).foregroundStyle(VaporTheme.secondaryInk)
             }
             if let prompt, let brief = model.briefFromPrompt(prompt, projects: projects) {
@@ -388,9 +386,10 @@ struct MissionPageView: View {
                 }.buttonStyle(.plain).accessibilityIdentifier("mission.row." + mission.id)
             }
             if let next = model.nextList {
-                action("Next Missions") { model.work { try await model.list(after: next) } }
+                VaporNextPage("More Missions", id: next, failure: "Couldn’t read more Missions.") {
+                    try await model.moreMissions(after: next)
+                }
             }
-            if model.listCursor != nil { action("First page") { model.work { try await model.list() } } }
         } else if !model.busy {
             action("Reconnect") { model.work { try await model.list() } }
         }
@@ -763,7 +762,7 @@ struct MissionPassHistory: View {
 
     var body: some View {
         Text("Pass history").font(VaporFont.bold(15))
-        if model.passes.isEmpty { Text("No recorded passes on this page.").foregroundStyle(VaporTheme.inkMuted) }
+        if model.passes.isEmpty { Text("No recorded passes.").foregroundStyle(VaporTheme.inkMuted) }
         ForEach(model.passes) { pass in
             let comparison = model.recentPassFuel.comparison(for: pass)
             HStack(alignment: .top, spacing: 8) {
@@ -800,7 +799,9 @@ struct MissionPassHistory: View {
             }.padding(.vertical, 4)
         }
         if let next = model.nextPass {
-            action("Older passes") { model.work { try await model.history(after: next) } }
+            VaporNextPage("Older passes", id: next, failure: "Couldn’t read older passes.") {
+                try await model.history(after: next)
+            }
         }
         if model.passCursor != nil { action("Latest passes") { model.work { try await model.history(after: nil) } } }
     }

@@ -1,6 +1,64 @@
 {
   "version": 1,
   "journeys": {
+    "continuous-session-history": {
+      "title": "Scroll through session history and retry an interrupted read",
+      "start": "Open session history on a connected Mac. The synthetic host offers 40 sessions and loses the first request for older rows.",
+      "steps": [
+        {
+          "action": "Open the narrow view.",
+          "expect": "The first session and search field are visible. The host received one request.",
+          "image": "history-start-360.png"
+        },
+        {
+          "action": "Scroll to the end of the first 20 sessions.",
+          "expect": "The last rows remain readable. The interruption offers Retry and does not repeat the request.",
+          "image": "history-retry-360.png"
+        },
+        {
+          "action": "Retry the interrupted read and scroll past session 20.",
+          "expect": "Sessions from both reads share one list. Session 21 appears after session 20.",
+          "image": "history-continued-360.png"
+        },
+        {
+          "action": "Open session 21, then go back to results.",
+          "expect": "The same rows stay in view. Scroll to the last session and return to the top without another read.",
+          "image": "history-return-360.png"
+        },
+        {
+          "action": "Open the wide view.",
+          "expect": "The first session and search field are visible. The host received one request.",
+          "image": "history-start-760.png"
+        },
+        {
+          "action": "Scroll to the end of the first 20 sessions.",
+          "expect": "The last rows remain readable. The interruption offers Retry and does not repeat the request.",
+          "image": "history-retry-760.png"
+        },
+        {
+          "action": "Retry the interrupted read and scroll past session 20.",
+          "expect": "Sessions from both reads share one list. Session 21 appears after session 20.",
+          "image": "history-continued-760.png"
+        },
+        {
+          "action": "Open session 21, then go back to results.",
+          "expect": "The same rows stay in view. Scroll to the last session and return to the top without another read.",
+          "image": "history-return-760.png"
+        }
+      ],
+      "run": [
+        "bash",
+        "scripts/check-apple.sh",
+        "debug",
+        "VaporAppTests.ContinuousListTests"
+      ],
+      "sources": [
+        "Sources/VaporMacCore/SessionHistory.swift",
+        "Sources/VaporUI/VaporSessionHistoryView.swift",
+        "Sources/VaporUI/VaporPageBoundary.swift",
+        "Tests/VaporAppTests/ContinuousListTests.swift"
+      ]
+    },
     "public-workflow-reference": {
       "title": "Read the Summarize step of a published workflow",
       "start": "The offscreen Mac renderer opens the published software handoff package at its pinned revision.",
@@ -939,7 +997,7 @@
         },
         {
           "action": "Open the window with two hundred sessions.",
-          "expect": "The grid shows as many columns as fit and scrolls; Recent shows 24 ended sessions under day headings with Show more below.",
+          "expect": "The grid fits its columns to the window. Recent groups the first 24 ended sessions by day. Scroll down to see the next group or choose More recent sessions.",
           "image": "73-grid-two-hundred.png"
         },
         {
@@ -954,7 +1012,7 @@
         },
         {
           "action": "Choose Archived in the footer.",
-          "expect": "The grid lists archived sessions, newest first, 24 at a time. Sessions returns to the live list. Command-Delete restores the selection.",
+          "expect": "The grid lists archived sessions, newest first. Scroll down to see the next 24 sessions or choose More archived sessions. Sessions returns to the live list. Command-Delete restores the selection.",
           "image": "76-grid-archive.png"
         },
         {

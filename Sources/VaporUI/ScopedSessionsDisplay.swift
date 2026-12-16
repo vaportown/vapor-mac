@@ -34,6 +34,25 @@ final class ScopedSessionsDisplay {
         let total: UInt16?
     }
 
+    /// The SDK authorizes only one 50-row window at a time. Keep numeric
+    /// positions during a scroll, never row values from a previous grant.
+    struct Window: Equatable, Hashable {
+        let first: Int
+        let range: Range<Int>
+        let extent: Int
+        let total: Int
+
+        func stride(viewportHeight: CGFloat) -> Int? {
+            // The marker starts a read half a viewport before either edge.
+            // Retain a full viewport on each side plus two rows of tolerance
+            // so the opposing marker cannot immediately request a reversal.
+            let minimumRowHeight: CGFloat = 44
+            let step = 50 - Int(ceil(2 * viewportHeight / minimumRowHeight)) - 2
+            return viewportHeight > 0 && step > 0 ? min(step, 25) : nil
+        }
+    }
+
+    private(set) var window: Window?
     private(set) var state = State.loading
     private(set) var rows: [ScopedSessionRow] = []
     private(set) var offset: UInt16 = 0
@@ -100,6 +119,7 @@ final class ScopedSessionsDisplay {
         selected = nil
         state = next
         if next != .loading {
+            window = nil
             reference = nil
             locating = nil
             statusMessage = nil
@@ -121,13 +141,15 @@ final class ScopedSessionsDisplay {
         guard state == .page, let ref = reference, ref.scope == scope,
               reader?.locate(id: ref.rowID, revision: ref.revision) == true else { return }
         locating = ref
+        window = nil
         navigation += 1
         statusMessage = nil
         clear(.loading)
     }
 
-    func page(_ destination: UInt16) {
-        guard state == .page, reader?.page(offset: destination) == true else { return }
+    func page(_ destination: UInt16, scrolling: Bool = false) {
+        guard state == .page, destination < total, reader?.page(offset: destination) == true else { return }
+        if !scrolling { window = nil }
         navigation += 1
         locating = nil
         statusMessage = nil
@@ -169,6 +191,9 @@ final class ScopedSessionsDisplay {
                     statusMessage = withdrawn ? "Saved row unavailable." : "Saved row changed."
                 }
             }
+            let range = Int(start)..<(Int(start) + items.count)
+            window = Window(first: min(window?.first ?? range.lowerBound, range.lowerBound), range: range,
+                            extent: min(Int(count), max(window?.extent ?? 0, range.upperBound)), total: Int(count))
             rows = items
             offset = start
             total = count

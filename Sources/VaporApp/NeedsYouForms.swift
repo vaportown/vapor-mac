@@ -65,10 +65,30 @@ struct NeedsYouForms: View {
     let access: NotificationFormAccess
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scene
-    @State private var listed: NotificationFormList?
+    private struct Listing {
+        var items: [NotificationFormList.Item] = []
+        var next: String?
+        var cursors: Set<String> = []
+        var madeProgress = false
+
+        mutating func append(_ page: NotificationFormList) throws {
+            if let next { cursors.insert(next) }
+            guard page.next_before.map({ NotificationFormRecord.validID($0) && !cursors.contains($0) }) ?? true,
+                  page.items.allSatisfy({ NotificationFormRecord.validID($0.id) }) else {
+                throw VaporClientError.invalidResponse
+            }
+            var seen = Set(items.map(\.id))
+            let additions = page.items.filter { seen.insert($0.id).inserted }
+            madeProgress = !additions.isEmpty
+            items += additions
+            next = page.next_before
+        }
+    }
+    @State private var listed: Listing?
     @State private var unavailable = false
     @State private var selected: String?
-    @State private var before: String?
+    @State private var extending = false
+    @State private var failedCursor: String?
     @State private var refresh = UUID()
     @State private var scroll = VaporScrollController()
 
@@ -86,7 +106,9 @@ struct NeedsYouForms: View {
             if let selected {
                 NotificationFormView(access: access, notificationID: selected)
             } else if let listed {
-                if listed.items.isEmpty { Text("No open requests on this page.").vaporPageMargin(.compact) }
+                if listed.items.isEmpty {
+                    Text(listed.next == nil ? "No open requests." : "No open requests on this page.").vaporPageMargin(.compact)
+                }
                 VaporSmoothScrollView(controller: scroll) {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(listed.items) { item in
@@ -107,6 +129,16 @@ struct NeedsYouForms: View {
                             .disabled(unavailable)
                             .accessibilityIdentifier("notification-row-" + item.id)
                         }
+                        if let next = listed.next, !unavailable {
+                            VaporPageFooter("Older requests", id: listed.madeProgress ? next : nil, loading: extending,
+                                            error: failedCursor == next ? "Couldn’t read older requests." : nil) {
+                                guard !extending, self.listed?.next == next else { return }
+                                extending = true
+                                failedCursor = nil
+                                refresh = UUID()
+                            }
+                            .accessibilityIdentifier("notification-forms-older")
+                        }
                     }.frame(maxWidth: .infinity, alignment: .leading).vaporPageMargin(.compact)
                 }
             } else if !unavailable {
@@ -119,15 +151,6 @@ struct NeedsYouForms: View {
                         .accessibilityIdentifier("notification-forms-retry")
                 }.vaporPageMargin(.compact)
             }
-            if selected == nil, before != nil || listed?.next_before != nil {
-                HStack {
-                    if before != nil { Button("Newest requests") { before = nil; clear() } }
-                    if !unavailable, let next = listed?.next_before, NotificationFormRecord.validID(next) {
-                        Button("Older requests") { before = next; clear() }
-                            .accessibilityIdentifier("notification-forms-older")
-                    }
-                }.vaporPageMargin(.compact)
-            }
         }.padding(.vertical, VaporPageMargin.compact.rawValue).frame(minWidth: 280, idealWidth: 440, minHeight: 220, idealHeight: 430)
         .background(VaporTheme.panelBg).foregroundStyle(VaporTheme.ink)
         .font(VaporFont.regular(13))
@@ -135,25 +158,48 @@ struct NeedsYouForms: View {
         .task(id: refresh) {
             guard scene != .background, selected == nil, let list = access.list else { return }
             let key = refresh
+            // One reader owns both periodic refresh and extension. An
+            // extension reads only its next cursor. A subsequent refresh
+            // rechecks all loaded requests before replacing the list.
             while !Task.isCancelled {
+                let cursor = extending ? listed?.next : nil
                 do {
-                    let current = try await list(before)
-                    guard key == refresh, !Task.isCancelled else { return }
-                    listed = current
+                    let target = listed?.cursors.count ?? 0
+                    var result = cursor == nil ? Listing() : listed ?? Listing()
+                    repeat {
+                        let page = try await list(result.next)
+                        guard key == refresh, !Task.isCancelled else { return }
+                        try result.append(page)
+                    } while cursor == nil && result.next != nil && result.cursors.count < target
+                    listed = result
                     unavailable = false
+                    if result.next != failedCursor { failedCursor = nil }
                 } catch {
                     guard key == refresh, !Task.isCancelled else { return }
-                    if !VaporClientError.canRetryDraftRead(error) { listed = nil }
-                    unavailable = true
+                    if VaporClientError.canRetryRead(error), let cursor {
+                        failedCursor = cursor
+                    } else {
+                        if !VaporClientError.canRetryRead(error) { listed = nil }
+                        unavailable = true
+                    }
                 }
+                extending = false
                 do { try await Task.sleep(for: .seconds(5)) } catch { return }
             }
         }
-        .onChange(of: scene) { _, phase in if phase == .active || phase == .background { refresh = UUID() } }
+        .onChange(of: scene) { _, phase in
+            if phase == .active || phase == .background { extending = false; refresh = UUID() }
+        }
         .onDisappear { clear() }
     }
 
-    private func clear() { listed = nil; unavailable = false; refresh = UUID() }
+    private func clear() {
+        listed = nil
+        unavailable = false
+        extending = false
+        failedCursor = nil
+        refresh = UUID()
+    }
 }
 
 @MainActor

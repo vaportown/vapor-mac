@@ -981,6 +981,31 @@ final class SessionGridAppTests: XCTestCase {
         }
     }
 
+    // spec[verify session.archive.list]
+    func testArrowKeysRevealTheNextBatchOfClosedAndArchivedSessionsBeforeLayout() throws {
+        let now: UInt64 = 1_765_000_000
+        let records = (0..<(2 * SessionGrid.recentPage)).map { index in
+            TaskRecord(id: "done-\(index)", prompt: "Archive test", title: "Example", provider: .codex,
+                       cwd: "/fixture", project: "demo", rexSession: "", state: .exited, headline: "",
+                       createdAtSecs: now - 100, updatedAtSecs: now - UInt64(index))
+        }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: records)
+        for archived in [false, true] {
+            if archived { for record in records { store.marks.archive(record) } }
+            let model = MainWindowModel(defaults: nil)
+            model.showsArchive = archived
+            model.panelWait = {}
+            let initial = model.walkOrder(store)
+            XCTAssertEqual(initial.count, SessionGrid.recentPage)
+            model.select(try XCTUnwrap(initial.last), store: store)
+            model.moveSelection(by: 1, store: store, across: true)
+            let revealed = model.walkOrder(store)
+            XCTAssertEqual(revealed.count, records.count)
+            XCTAssertEqual(model.selection, revealed.dropFirst(initial.count).first)
+            XCTAssertTrue(model.revealsSelection)
+        }
+    }
+
     func testArrowKeysWalkQueuedAndFailedPromptsWhereTheyAreDrawn() throws {
         let s = store()
         let model = MainWindowModel(defaults: nil)

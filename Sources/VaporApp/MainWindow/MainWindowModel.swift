@@ -183,7 +183,7 @@ final class MainWindowModel {
 
     /// The grid shows archived sessions instead of the live ones.
     var showsArchive = false
-    /// How many finished sessions Recent draws; "Show more" adds a page.
+    /// Number of finished sessions revealed by scrolling or keyboard navigation.
     var recentShown = SessionGrid.recentPage
     /// How many archived sessions the archive draws.
     var archiveShown = SessionGrid.recentPage
@@ -538,7 +538,20 @@ final class MainWindowModel {
     func moveSelection(by delta: Int, store: PoolStore, across: Bool = false) {
         let step = across ? delta : delta * max(1, gridColumns)
         let current = pendingSelection ?? selection
-        guard let next = SessionBrowser.move(selection: current, by: step, among: walkOrder(store)), next != current else { return }
+        var order = walkOrder(store)
+        // Holding an arrow can outrun a layout pass. Grow the same section
+        // synchronously before clamping the selection to the last drawn cell.
+        if step > 0, let current, let index = order.firstIndex(of: current), step >= order.count - index {
+            let layout = layout(store)
+            if showsArchive && archiveShown < layout.archived.count {
+                archiveShown += SessionGrid.recentPage
+                order = walkOrder(store)
+            } else if !showsArchive && recentShown < layout.recent.count {
+                recentShown += SessionGrid.recentPage
+                order = walkOrder(store)
+            }
+        }
+        guard let next = SessionBrowser.move(selection: current, by: step, among: order), next != current else { return }
         if !fieldDrafts.isEmpty {
             if let pending = store.visiblePendingDispatches.first(where: { $0.id == next }) {
                 request(.row(.pending(pending), fromMenu: false, reveal: true), store: store)

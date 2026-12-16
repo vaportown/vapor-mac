@@ -68,6 +68,7 @@ private struct ScopedSessionsContent: View {
     private let disclosure: ScopedFuelDisclosure?
     private let field: ScopedFuelField?
     @State private var scroll = VaporScrollController()
+    @State private var rowHeights: [Int: CGFloat] = [:]
     @FocusState private var focused: String?
     let open: ScopedSessionsOpener
 
@@ -115,6 +116,9 @@ private struct ScopedSessionsContent: View {
         .task(id: request) {
             if request != nil { await display.read(using: open) }
         }
+        .onChange(of: display.window == nil) { _, cleared in
+            if cleared { rowHeights = [:] }
+        }
         .onDisappear { display.stop() }
     }
 
@@ -122,6 +126,9 @@ private struct ScopedSessionsContent: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(presentation.layout?.title ?? "Sessions").font(VaporFont.bold(22)).accessibilityAddTraits(.isHeader)
+                if display.state == .loading, display.window != nil {
+                    Text("Loading…").font(VaporFont.regular(12)).foregroundStyle(VaporTheme.secondaryInk)
+                }
                 Spacer()
                 if presentation.layout != nil, display.state == .offline || display.state == .unavailable {
                     Button("Retry") { request = UUID() }
@@ -131,21 +138,20 @@ private struct ScopedSessionsContent: View {
             }.vaporPageMargin()
             if let layout = presentation.layout {
                 switch display.state {
-                case .loading: message("Loading sessions…")
                 case .offline: message("Disconnected")
                 case .unavailable: message("Sessions view unavailable")
-                case .page:
-                    if display.rows.isEmpty {
-                        message("No sessions in this view")
-                    } else {
-                        rows(layout)
+                case .loading, .page:
+                    if let window = display.window, !window.range.isEmpty {
+                        rows(layout, window: window)
                         ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 10) { referenceActions; Spacer(); pageActions }
-                            VStack(alignment: .leading, spacing: 8) { referenceActions; pageActions }
-                        }.vaporPageMargin()
+                            HStack(spacing: 10) { referenceActions; Spacer(); pageActions(window) }
+                            VStack(alignment: .leading, spacing: 8) { referenceActions; pageActions(window) }
+                        }.vaporPageMargin().disabled(display.state == .loading)
                         if let status = display.statusMessage {
                             Text(status).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.secondaryInk).vaporPageMargin()
                         }
+                    } else {
+                        message(display.state == .loading ? "Loading sessions…" : "No sessions in this view")
                     }
                 }
             }
@@ -228,7 +234,7 @@ private struct ScopedSessionsContent: View {
             .accessibilityIdentifier("scoped-sessions-state").vaporPageMargin()
     }
 
-    private func rows(_ layout: ScopedSessionsLayout) -> some View {
+    private func rows(_ layout: ScopedSessionsLayout, window: ScopedSessionsDisplay.Window) -> some View {
         GeometryReader { proxy in
             let compact = proxy.size.width - 2 * VaporPageMargin.regular.rawValue < CGFloat(layout.columns.count) * 124
             VStack(alignment: .leading, spacing: 6) {
@@ -242,7 +248,7 @@ private struct ScopedSessionsContent: View {
                     }
                     .padding(.horizontal, 10).vaporPageMargin()
                 }
-                tableBody(layout, compact: compact)
+                tableBody(layout, compact: compact, window: window, step: window.stride(viewportHeight: proxy.size.height))
             }
         }
     }
@@ -255,10 +261,35 @@ private struct ScopedSessionsContent: View {
         }
     }
 
-    private func tableBody(_ layout: ScopedSessionsLayout, compact: Bool) -> some View {
-        VaporSmoothScrollView(controller: scroll) {
+    private struct Heights: PreferenceKey {
+        static let defaultValue: [Int: CGFloat] = [:]
+        static func reduce(value: inout [Int: CGFloat], nextValue: () -> [Int: CGFloat]) {
+            value.merge(nextValue()) { _, latest in latest }
+        }
+    }
+
+    // A placeholder reserves the old geometry until the SDK authorizes the
+    // new rows. It holds no session names, identifiers, actions, or references.
+    private func space(_ range: Range<Int>) -> some View {
+        let height = range.reduce(CGFloat(0)) { $0 + (rowHeights[$1] ?? 44) + 3 }
+        return Color.clear.frame(height: max(1, height - 3)).accessibilityHidden(true)
+    }
+
+    private func tableBody(_ layout: ScopedSessionsLayout, compact: Bool,
+                           window: ScopedSessionsDisplay.Window, step: Int?) -> some View {
+        let start = window.range.lowerBound
+        let end = window.range.upperBound
+        let cursor = step != nil && display.selected == nil && display.state == .page ? window : nil
+        return VaporSmoothScrollView(controller: scroll) {
             VStack(spacing: 3) {
-                ForEach(display.rows) { row in
+                if start > window.first {
+                    space(window.first..<start).vaporLoadMore(id: cursor) {
+                        guard let step, window == display.window else { return }
+                        display.page(UInt16(max(window.first, start - step)), scrolling: true)
+                    }
+                }
+                if display.state == .loading { space(window.range) }
+                ForEach(Array(display.rows.enumerated()), id: \.element.id) { index, row in
                     Button {
                         display.select(row.id)
                         focused = row.id
@@ -291,17 +322,27 @@ private struct ScopedSessionsContent: View {
                     .accessibilityAddTraits(display.selected == row.id ? [.isSelected] : [])
                     .accessibilityIdentifier("scoped-sessions-row-" + row.id)
                     .background {
-                        if display.selected == row.id {
-                            GeometryReader { proxy in
+                        GeometryReader { proxy in
+                            Color.clear.preference(key: Heights.self, value: [start + index: proxy.size.height])
+                            if display.selected == row.id {
                                 Color.clear.preference(key: SelectedSessionFrameKey.self,
                                                        value: proxy.frame(in: .named("scopedSessionsRows")))
                             }
                         }
                     }
                 }
+                if end < window.total {
+                    space(end..<window.extent).vaporLoadMore(id: cursor) {
+                        guard let step, window == display.window else { return }
+                        display.page(UInt16(start + step), scrolling: true)
+                    }
+                }
             }
             .vaporPageMargin()
             .coordinateSpace(name: "scopedSessionsRows")
+            .onPreferenceChange(Heights.self) { heights in
+                if !heights.isEmpty { rowHeights.merge(heights) { _, latest in latest } }
+            }
             .onPreferenceChange(SelectedSessionFrameKey.self) { frame in
                 if frame != .zero { scroll.reveal(top: frame.minY, bottom: frame.maxY) }
             }
@@ -324,12 +365,12 @@ private struct ScopedSessionsContent: View {
         .buttonStyle(VaporActionButtonStyle(compact: true))
     }
 
-    @ViewBuilder private var pageActions: some View {
-        if display.total > 50 {
+    @ViewBuilder private func pageActions(_ window: ScopedSessionsDisplay.Window) -> some View {
+        if window.total > 50 {
             HStack(spacing: 8) {
                 Button("Previous") { display.page(display.offset >= 50 ? display.offset - 50 : 0) }
                     .disabled(display.offset == 0).accessibilityIdentifier("scoped-sessions-previous")
-                Text("\(Int(display.offset) + 1)–\(Int(display.offset) + display.rows.count) of \(display.total)")
+                Text("\(window.range.lowerBound + 1)–\(window.range.upperBound) of \(window.total)")
                     .font(VaporFont.regular(12))
                 Button("Next") { display.page(display.offset + 50) }.disabled(display.offset + 50 >= display.total)
                     .accessibilityIdentifier("scoped-sessions-next")

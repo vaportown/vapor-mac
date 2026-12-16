@@ -50,6 +50,38 @@ import VaporMacCore
         } catch { XCTAssertEqual((error as? CocoaError)?.code, .fileReadCorruptFile) }
     }
 
+    // spec[verify files.preview.panel]
+    func testShortFilesListRetriesOneCursorAndNeverOpensAFileOnScroll() throws {
+        @MainActor final class Reads { var cursors: [String?] = [] }
+        let reads = Reads()
+        let first = row()
+        let last = PanelFile(id: "f_" + String(repeating: "2", count: 26), name: "Older.md",
+                             mime: first.mime, bytes: first.bytes, sha256: first.sha256)
+        let source = PanelLibrary(links: false) { [self] subject, action, cursor, _ in
+            XCTAssertEqual(subject, scope)
+            XCTAssertEqual(action, .files)
+            reads.cursors.append(cursor)
+            if reads.cursors.count == 2 { throw URLError(.networkConnectionLost) }
+            let result = PanelFile.Page(files: [cursor == nil ? first : last], next_cursor: cursor == nil ? first.id : nil)
+            return try JSONEncoder().encode(result)
+        }
+        let host = NSHostingView(rootView: FilesPanel(source: source, subject: scope, target: nil)
+            .environment(\.accessibilityEnabled, true))
+        let rect = NSRect(x: 0, y: 0, width: 360, height: 360)
+        let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        host.frame = rect
+        defer { window.contentView = nil }
+        let retry = try SnapshotRenderer.element(in: host, text: "Retry", inScroll: true, enabled: true)
+        _ = try SnapshotRenderer.element(in: host, id: "vapor.files.item." + first.id, inScroll: true)
+        XCTAssertEqual(reads.cursors, [nil, first.id])
+        XCTAssertTrue(retry.accessibilityPerformPress?() == true)
+        for item in [first, last] {
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.files.item." + item.id, inScroll: true)
+        }
+        XCTAssertEqual(reads.cursors, [nil, first.id, first.id])
+    }
+
     func testChipsOnlyAcceptCompleteOpaqueFileIDsAndReuseTheSameTab() throws {
         XCTAssertEqual(PanelFileChips.ids(in: "Open [\(id)], \u{60}\(id)\u{60} or \(id)."), [id])
         XCTAssertEqual(PanelFileChips.ids(in: "https://example.org/\(id) /\(id) ../\(id) \(id)1 x\(id)"), [])

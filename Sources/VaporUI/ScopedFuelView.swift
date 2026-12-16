@@ -151,7 +151,7 @@ private struct ScopedFuelContent: View {
         Text(series.interval + " UTC").font(VaporFont.regular(12)).foregroundStyle(VaporTheme.secondaryInk)
         Text(series.quantity).font(VaporFont.bold(15)).accessibilityIdentifier("scoped-fuel-total")
         Button(asText ? "Show chart" : "Show text") { asText.toggle() }
-        ForEach(series.marks.dropFirst(min(files.offset, (series.marks.count - 1) / 8 * 8)).prefix(8)) { mark in
+        ForEach(series.marks.prefix(files.shown)) { mark in
             Button {
                 display.select(mark)
             } label: {
@@ -177,11 +177,8 @@ private struct ScopedFuelContent: View {
                 .accessibilityAddTraits(display.selection?.id == mark.id ? [.isSelected] : [])
                 .accessibilityIdentifier("scoped-fuel-" + mark.id)
         }
-        if series.marks.count > 8 {
-            HStack {
-                Button("Previous bins") { files.offset = max(0, files.offset - 8) }.disabled(files.offset == 0)
-                Button("Next bins") { files.offset += 8 }.disabled(files.offset + 8 >= series.marks.count)
-            }
+        if series.marks.count > files.shown {
+            VaporPageFooter("More intervals", limit: $files.shown, step: 8)
         }
     }
 

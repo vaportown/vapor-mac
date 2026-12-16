@@ -17,7 +17,7 @@ final class ScopedFuelFileState {
     private(set) var display = ScopedFuelDisplay()
     private(set) var sourceError = false
     var refresh = UUID()
-    var offset = 0
+    var shown = 8
     var project = ""
     var comment = ""
     @ObservationIgnored var work: Task<Void, Never>?
@@ -48,7 +48,7 @@ final class ScopedFuelFileState {
             guard next.phase == .ready, display.canChangeFile else { sourceError = true; return }
             stop()
             project = ""
-            offset = 0
+            shown = 8
             reader = candidate
             display = next
             refresh = UUID()

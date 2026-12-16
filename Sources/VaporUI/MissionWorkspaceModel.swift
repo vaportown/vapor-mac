@@ -324,7 +324,7 @@ final class MissionWorkspaceModel {
             guard linkedQuestion?.answer != nil else { return }
             clearAnswer()
         case (.detail, .list):
-            work { try await self.list(after: self.listCursor) }
+            work { try await self.list() }
         case (.detail, .edit):
             guard let current, pending == nil, SessionIdentity.same(current.host, host) else { return }
             edit(current, seed: nil, project: nil)
@@ -339,7 +339,6 @@ final class MissionWorkspaceModel {
         default: break
         }
     }
-    private(set) var listCursor: String?
     private(set) var passCursor: String?
     private(set) var nextList: String?
     private(set) var nextPass: String?
@@ -517,22 +516,34 @@ final class MissionWorkspaceModel {
         }
     }
 
-    func list(after: String? = nil) async throws {
-        let page = try await client.missions(host: host, after: after)
+    func list() async throws {
+        let page = try await client.missions(host: host)
         try Task.checkCancellation()
         host = page.host
         pending = try await journal.pending(client.mode, host: page.host)
         try Task.checkCancellation()
-        if screen == .list && listCursor != after { navigationRevision &+= 1 }
         if current != nil {
             clearInteraction()
             current = nil
         }
         rows = page.missions
-        listCursor = after
         nextList = page.nextCursor
         loaded = true
         screen = .list
+    }
+
+    // Paging is a read, independent of the command journal. An action,
+    // navigation or host change owns the UI if the read finishes later.
+    func moreMissions(after cursor: String) async throws {
+        guard screen == .list, !busy, pending == nil, let host, nextList == cursor else { return }
+        let ticket = interaction
+        let revision = navigationRevision
+        let page = try await client.missions(host: host, after: cursor)
+        try Task.checkCancellation()
+        guard navigationRevision == revision, interaction == ticket, SessionIdentity.same(self.host, host),
+              nextList == cursor else { return }
+        rows.append(contentsOf: page.missions)
+        nextList = page.nextCursor
     }
 
     func open(_ id: String) async throws {
@@ -606,7 +617,7 @@ final class MissionWorkspaceModel {
     private func apply(_ detail: Detail) {
         if let old = question, let fresh = detail.question, !fresh.matchesOwnerQuestion(old) { clearAnswer() }
         if answerReview != nil || question != detail.question { question = detail.question }
-        if let page = detail.history { apply(page, after: nil) }
+        if let page = detail.history { apply(page) }
         readAlert = detail.failures.isEmpty ? nil : detail.failures.joined(separator: "\n")
     }
 
@@ -633,18 +644,31 @@ final class MissionWorkspaceModel {
     }
 
     func history(after: String?) async throws {
-        guard let host, let current else { return }
+        guard screen == .detail, let host, let current,
+              after == nil || (!busy && pending == nil && nextPass == after) else { return }
+        let ticket = interaction
+        let revision = navigationRevision
         let page = try await client.missionPasses(host: host, mission: current.id, after: after)
         try Task.checkCancellation()
-        guard SessionIdentity.same(self.host, host), self.current?.id == current.id else { return }
-        apply(page, after: after)
+        guard navigationRevision == revision, interaction == ticket,
+              SessionIdentity.same(self.host, host), self.current == current else { return }
+        if let after {
+            guard nextPass == after else { return }
+            let seen = Set(passes.map(\.id))
+            guard page.passes.allSatisfy({ !seen.contains($0.id) }) else { throw VaporClientError.invalidResponse }
+            passes.append(contentsOf: page.passes)
+            nextPass = page.nextCursor
+            passCursor = after
+        } else {
+            apply(page)
+        }
     }
 
-    private func apply(_ page: MissionPassPage, after: String?) {
-        if after == nil { recentPassFuel = RecentPassFuel(page.passes) }
+    private func apply(_ page: MissionPassPage) {
+        recentPassFuel = RecentPassFuel(page.passes)
         passes = page.passes
         nextPass = page.nextCursor
-        passCursor = after
+        passCursor = nil
     }
 
     // spec[impl list.create-target]

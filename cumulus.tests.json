@@ -2501,6 +2501,20 @@
       "expect": ["session.archive"],
       "expectBroken": ["session.archive"]
     },
+    "archive.scroll": {
+      "path": "Sources/VaporUI/VaporPageBoundary.swift",
+      "before": "id: error == nil ? id : nil",
+      "after": "id: id",
+      "expect": ["session.archive"],
+      "expectBroken": ["session.archive"]
+    },
+    "archive.older.retry": {
+      "path": "README.md",
+      "before": "If the connection drops, choose **Retry**.",
+      "after": "If the connection drops, start a new search.",
+      "kind": "document",
+      "expect": ["session.archive"]
+    },
     "archive.older.scope": {
       "path": "Sources/VaporApp/MainWindow/OlderSessions.swift",
       "before": "guard archived, current, state.hasCurrentHosts",

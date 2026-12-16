@@ -181,7 +181,7 @@ Review the project, attachments, and destination before pressing `⌘↩`. If yo
 
 ### Organize the grid
 
-`⌘P` pins a session. Drag a cell or press `⌘⌥` with an arrow key to reorder it. Use `⌘=` and `⌘-` to change the cell size. Pins, order, archive marks, and project colors stay on this Mac. **Recent** groups sessions by day and shows 24 at a time. Choose **Sessions**, **Archived**, or **Forum** in the footer. Open **Settings** (`⌘,`) to manage provider logins. In Settings, choose **Tools** for Apps, browser tabs, and extensions.
+`⌘P` pins a session. Drag a cell or press `⌘⌥` with an arrow key to reorder it. Use `⌘=` and `⌘-` to change the cell size. Pins, order, archive marks, and project colors stay on this Mac. **Recent** groups sessions by day. Scroll past the first 24 sessions to see the next group. Choose **Sessions**, **Archived**, or **Forum** in the footer. Open **Settings** (`⌘,`) to manage provider logins. In Settings, choose **Tools** for Apps, browser tabs, and extensions.
 
 ### Archive a session
 
@@ -192,7 +192,7 @@ Archiving can close a session’s Rex pane. If you want a test to keep running, 
 
 Choose **Archived** in the footer or press `⌘⇧A` to show archived sessions. Choose **Unarchive** from a cell’s menu to restore its place in the grid on this Mac. The process stays closed.
 
-To look beyond the sessions in the grid, choose **Show older** in **Archived**. The previews use your current filter. You can read an older preview, but it has no **Unarchive** action.
+To look beyond the sessions in the grid, scroll down in **Archived**. Vapor loads older previews with your current filter. If a group has no matches, choose **Show older** to keep searching. If the connection drops, choose **Retry**. You can read an older preview, but it has no **Unarchive** action.
 
 ### Display structured results in Forum
 

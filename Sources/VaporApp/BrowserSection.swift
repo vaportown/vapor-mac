@@ -11,6 +11,7 @@ struct BrowserSection: View {
     @Bindable var store: PoolStore
     var excluding: Set<String> = []
     @State private var copiedBrowserInstall = false
+    @State private var shownTabs = 5
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -91,7 +92,7 @@ struct BrowserSection: View {
 
                 if !tabs.isEmpty {
                     VStack(spacing: 2) {
-                        ForEach(tabs.prefix(5)) { tab in
+                        ForEach(tabs.prefix(shownTabs)) { tab in
                             BrowserTabRowView(tab: tab, isBusy: store.isBusy, onShow: {
                                 Task { await store.openVaporBrowser(tabId: tab.tabId) }
                             }) {
@@ -99,10 +100,8 @@ struct BrowserSection: View {
                             }
                         }
 
-                        if tabs.count > 5 {
-                            Text("+\(tabs.count - 5) more")
-                                .font(VaporFont.regular(12))
-                                .foregroundStyle(VaporTheme.inkMuted)
+                        if tabs.count > shownTabs {
+                            VaporPageFooter("More tabs", limit: $shownTabs, step: 10)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 8)
                                 .padding(.top, 2)

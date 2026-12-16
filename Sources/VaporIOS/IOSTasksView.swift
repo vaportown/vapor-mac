@@ -58,6 +58,9 @@ struct IOSTasksView: View {
     }
 
     @State private var query = ""
+    @State private var visibleSessions = SessionGrid.recentPage
+    @State private var visibleArchives = SessionGrid.recentPage
+    @State private var listRevision = 0
     @FocusState private var searching: Bool
     @State private var keyboardSelection: String?
     @State private var scrollController = VaporScrollController()
@@ -113,7 +116,7 @@ struct IOSTasksView: View {
                 VaporSmoothScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         sessionCells(columns: columns) {
-                            ForEach(entries) { entry in
+                            ForEach(entries.prefix(visibleArchives)) { entry in
                                 Button { restoreMenu = entry } label: {
                                     if let row = records[entry.id] {
                                         VaporTaskRowContent(task: row, clock: { [store] in store.nowSecs },
@@ -133,6 +136,9 @@ struct IOSTasksView: View {
                                 .accessibilityIdentifier("vapor.sessions.archived." + entry.id)
                             }
                         }
+                        if entries.count > visibleArchives {
+                            VaporPageFooter("More archived sessions", limit: $visibleArchives, step: SessionGrid.recentPage)
+                        }
                     }.padding(.horizontal, IOSMetric.gutter).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -141,7 +147,7 @@ struct IOSTasksView: View {
         .environment(\.vaporProjectLabels, VaporAppCoreBridge.shared.labels(for: Array(records.values), width: Float(width)))
     }
 
-    var body: some View {
+    private var pages: some View {
         GeometryReader { geometry in
             let width = geometry.size.width
             let regular = VaporAppCoreBridge.shared.viewportClass(widthPoints: Double(width)) == .regular
@@ -171,7 +177,15 @@ struct IOSTasksView: View {
             .frame(width: width, height: geometry.size.height, alignment: .topLeading)
             .background(VaporTheme.panelBg)
         }
-        .environment(\.vaporBlobSource, store.isPreview ? nil : VaporBlobSource(client: store.client, hostId: store.state.selectedHostId))
+        .onChange(of: Data(query.utf8)) { resetList() }
+        .onChange(of: ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId)) {
+            resetList()
+            visibleArchives = SessionGrid.recentPage
+        }
+    }
+
+    var body: some View {
+        pages.environment(\.vaporBlobSource, store.isPreview ? nil : VaporBlobSource(client: store.client, hostId: store.state.selectedHostId))
         .environment(\.meetingNotes, deviceNotes)
         .overlay { VaporMenuOverlayHost(coordinator: menus) }
         .sheet(item: $rowMenu, onDismiss: performArchiveAfterMenu) { target in
@@ -529,6 +543,29 @@ struct IOSTasksView: View {
         if (try? inbox.next(for: scope)) != nil { pendingShareScope = scope }
     }
 
+    private func resetList() {
+        visibleSessions = SessionGrid.recentPage
+        keyboardSelection = nil
+        revealKeyboardSelection = false
+        listRevision &+= 1
+    }
+
+    // spec[impl session.grid.layout]
+    @ViewBuilder private func sessionSections(_ sections: [CompanionSessionActivity.Section], columns: Int) -> some View {
+        ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
+            let remaining = visibleSessions - sections.prefix(index).reduce(0) { $0 + $1.rows.count }
+            if remaining > 0 {
+                VaporSectionHeader(section.title)
+                sessionCells(columns: columns) {
+                    ForEach(section.rows.prefix(remaining), id: \.hostIdentity) { task in taskRow(task, card: columns > 1) }
+                }
+            }
+        }
+        if sections.reduce(0, { $0 + $1.rows.count }) > visibleSessions {
+            VaporPageFooter("More sessions", limit: $visibleSessions, step: SessionGrid.recentPage)
+        }
+    }
+
     private func sessionList(width: CGFloat) -> some View {
         let tasks = visibleTasks
         let hasArchive = !filteredArchive.isEmpty
@@ -585,14 +622,9 @@ struct IOSTasksView: View {
                     let groups = VaporAppCoreBridge.shared.sessionGroups(tasks, query: query, width: Float(width))
                     let sections = store.sessionActivity.sections(groups)
                     let columns = Self.gridColumns(width: width)
-                    VaporSmoothScrollView(controller: scrollController) {
+                    VaporSmoothScrollView(scrollToTopTrigger: listRevision, controller: scrollController) {
                         VStack(alignment: .leading, spacing: 8) {
-                            ForEach(sections) { section in
-                                VaporSectionHeader(section.title)
-                                sessionCells(columns: columns) {
-                                    ForEach(section.rows, id: \.hostIdentity) { task in taskRow(task, card: columns > 1) }
-                                }
-                            }
+                            sessionSections(sections, columns: columns)
                             if sections.isEmpty {
                                 Text("No matching sessions. Try a project name or a few words from a prompt.")
                                     .font(IOSType.meta).foregroundStyle(VaporTheme.inkMuted)
@@ -642,6 +674,9 @@ struct IOSTasksView: View {
         switch intent {
         case .moveSelection(let delta):
             let next = SessionBrowser.move(selection: keyboardSelection, by: delta, in: rows)
+            if let next, let index = rows.firstIndex(where: { $0.hostIdentity == next }), index >= visibleSessions {
+                visibleSessions = index + SessionGrid.recentPage
+            }
             revealKeyboardSelection = next != keyboardSelection
             keyboardSelection = next
         case .openSelected: if let selected { open(selected) }

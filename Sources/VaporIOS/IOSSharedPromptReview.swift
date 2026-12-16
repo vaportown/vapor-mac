@@ -26,7 +26,7 @@ struct IOSSharedPromptReview: View {
                             CapturePreview(capture: capture).id(item.id).privacySensitive()
                             if occupied { Text("Remove the draft attachment to add this file.").font(IOSType.meta) }
                         } else {
-                            Text(verbatim: String(item.body.prefix(1200))).lineLimit(5)
+                            IOSPlainTextPreview(text: item.body, lines: 5).id(item.id).privacySensitive()
                         }
                         if let email = store.accountEmail {
                             Text("Add to your draft for \(email).").font(IOSType.meta)

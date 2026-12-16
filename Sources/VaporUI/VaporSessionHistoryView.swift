@@ -53,80 +53,36 @@ public struct VaporSessionHistoryView: View {
                 Spacer()
                 Text("Session history").font(VaporFont.bold(15))
             }.vaporPageMargin()
-            if let displayed = browser.displayed {
-                VaporSmoothScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        let title = displayed.displayTitle
-                        Text(verbatim: title).font(VaporFont.bold(16)).textSelection(.enabled)
-                        if let state = displayed.state { Text(state.displayLabel).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted) }
-                        let abbreviated = browser.page?.previewIds.contains(where: { SessionIdentity.same($0, displayed.id) }) == true
-                        if abbreviated { Text("Large record · abbreviated preview").font(VaporFont.regular(11)) }
-                        if !displayed.prompt.isEmpty, !displayed.prompt.utf8.elementsEqual(title.utf8) {
-                            if abbreviated {
-                                Text(verbatim: displayed.prompt).font(VaporFont.reading(14)).textSelection(.enabled)
-                            } else {
-                                VaporMarkdown(displayed.prompt)
-                            }
-                        }
-                        if let headline = displayed.headline, !headline.isEmpty {
-                            if abbreviated { Text(verbatim: headline).font(VaporFont.regular(12)) }
-                            else { VaporMarkdown(headline, size: 12) }
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading).vaporPageMargin()
-                }
-            } else {
-                if requiresHost && hosts.count > 1 {
-                    VaporMenuTrigger(id: menu.id, coordinator: menu.coordinator, accessibilityId: "vapor.history.host", items: {
-                        hosts.map { host in
-                            VaporMenuItem(id: host.identityKey, title: host.name, detail: host.online ? nil : "Offline",
-                                          isSelected: SessionIdentity.same(host.hostId, browser.hostID)) { browser.selectHost(host.hostId) }
-                        }
-                    }) { _, _ in
-                        HStack {
-                            Text(hosts.first { SessionIdentity.same($0.hostId, browser.hostID) }?.name ?? "Choose a Mac")
-                                .lineLimit(1)
-                            VaporGlyphIcon(glyph: .chevronDown, size: 12)
-                        }
-                        .padding(8).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5))
-                    }.vaporPageMargin()
-                }
-                HStack {
-                    TextField("Search session history", text: $browser.query).textFieldStyle(.plain).onSubmit { browser.search() }
-                    Button("Search") { browser.search() }.buttonStyle(VaporActionButtonStyle(variant: .secondary))
-                        .help("Search this host. Large records match their stored excerpts.")
-                        .disabled(browser.query.utf8.count > 256)
-                }.padding(8).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5)).vaporPageMargin()
-                if requiresHost && browser.hostID == nil {
-                    Text("Choose a Mac to browse its session history.").vaporPageMargin()
-                } else if let error = browser.error {
-                    Text(error).foregroundStyle(VaporTheme.warn).vaporPageMargin()
-                    Button("Retry") { browser.reload() }.buttonStyle(VaporActionButtonStyle(variant: .secondary)).vaporPageMargin()
-                } else if let page = browser.page {
-                    if page.fromDevice {
-                        Text("Showing history saved on this iPhone.").font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted).vaporPageMargin()
-                    }
-                    if page.tasks.isEmpty {
-                        Text(page.nextCursor == nil ? "No sessions matched." : "No matches on this page. Continue to search older sessions.").vaporPageMargin()
-                    }
+            ZStack(alignment: .topLeading) {
+                // Keep the native clip and its first visible row when a person reads
+                // a result and returns. The covered list cannot request another page.
+                results
+                    .opacity(browser.displayed == nil ? 1 : 0)
+                    .disabled(browser.displayed != nil)
+                    .allowsHitTesting(browser.displayed == nil)
+                    .accessibilityHidden(browser.displayed != nil)
+                if let displayed = browser.displayed {
                     VaporSmoothScrollView {
-                        VStack(alignment: .leading, spacing: 4) {
-                            ForEach(page.tasks, id: \.identityKey) { row in
-                                Button { browser.displayed = row } label: {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(verbatim: row.displayTitle).lineLimit(2).font(VaporFont.bold(13))
-                                        Text([row.project, row.state?.displayLabel].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")).lineLimit(1).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
-                                    }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6).contentShape(Rectangle())
-                                }.buttonStyle(.plain)
-                                VaporHairline(subtle: true)
+                        VStack(alignment: .leading, spacing: 10) {
+                            let title = displayed.displayTitle
+                            Text(verbatim: title).font(VaporFont.bold(16)).textSelection(.enabled)
+                            if let state = displayed.state { Text(state.displayLabel).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted) }
+                            let abbreviated = browser.page?.previewIds.contains(where: { SessionIdentity.same($0, displayed.id) }) == true
+                            if abbreviated { Text("Large record · abbreviated preview").font(VaporFont.regular(11)) }
+                            if !displayed.prompt.isEmpty, !displayed.prompt.utf8.elementsEqual(title.utf8) {
+                                if abbreviated {
+                                    Text(verbatim: displayed.prompt).font(VaporFont.reading(14)).textSelection(.enabled)
+                                } else {
+                                    VaporMarkdown(displayed.prompt)
+                                }
+                            }
+                            if let headline = displayed.headline, !headline.isEmpty {
+                                if abbreviated { Text(verbatim: headline).font(VaporFont.regular(12)) }
+                                else { VaporMarkdown(headline, size: 12) }
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading).vaporPageMargin()
                     }
-                    HStack {
-                        if !browser.cursors.isEmpty { Button("Previous page") { browser.cursors.removeLast(); browser.reload() }.buttonStyle(VaporActionButtonStyle(variant: .secondary)) }
-                        Spacer()
-                        if let next = page.nextCursor { Button("Older sessions") { browser.cursors.append(next); browser.reload() }.buttonStyle(VaporActionButtonStyle(variant: .secondary)) }
-                    }.vaporPageMargin()
-                } else { ProgressView("Loading sessions…").vaporPageMargin() }
+                }
             }
             Spacer(minLength: 0)
         }
@@ -137,7 +93,7 @@ public struct VaporSessionHistoryView: View {
         .coordinateSpace(name: "vaporPanel")
         .task(id: browser.revision) {
             let revision = browser.revision
-            guard !requiresHost || browser.hostID != nil else { return }
+            guard browser.loading, !requiresHost || browser.hostID != nil else { return }
             do {
                 var before = browser.cursors.last
                 let hostID = browser.hostID
@@ -156,4 +112,65 @@ public struct VaporSessionHistoryView: View {
         }
     }
 
+    private var results: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if requiresHost && hosts.count > 1 {
+                VaporMenuTrigger(id: menu.id, coordinator: menu.coordinator, accessibilityId: "vapor.history.host", items: {
+                    hosts.map { host in
+                        VaporMenuItem(id: host.identityKey, title: host.name, detail: host.online ? nil : "Offline",
+                                      isSelected: SessionIdentity.same(host.hostId, browser.hostID)) { browser.selectHost(host.hostId) }
+                    }
+                }) { _, _ in
+                    HStack {
+                        Text(hosts.first { SessionIdentity.same($0.hostId, browser.hostID) }?.name ?? "Choose a Mac")
+                            .lineLimit(1)
+                        VaporGlyphIcon(glyph: .chevronDown, size: 12)
+                    }
+                    .padding(8).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5))
+                }.vaporPageMargin()
+            }
+            HStack {
+                TextField("Search session history", text: $browser.query).textFieldStyle(.plain).onSubmit { browser.search() }
+                Button("Search") { browser.search() }.buttonStyle(VaporActionButtonStyle(variant: .secondary))
+                    .help("Search this host. Large records match their stored excerpts.")
+                    .disabled(browser.query.utf8.count > 256)
+            }.padding(8).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5)).vaporPageMargin()
+            if requiresHost && browser.hostID == nil {
+                Text("Choose a Mac to browse its session history.").vaporPageMargin()
+            } else if let page = browser.page {
+                if page.fromDevice {
+                    Text("Showing history saved on this iPhone.").font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted).vaporPageMargin()
+                }
+                VaporSmoothScrollView {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if page.tasks.isEmpty {
+                            Text(page.nextCursor == nil ? "No sessions matched." : "No matches yet. Continue searching older sessions.")
+                        }
+                        ForEach(page.tasks, id: \.identityKey) { row in
+                            let detail = [row.project, row.state?.displayLabel].compactMap { $0 }
+                                .filter { !$0.isEmpty }.joined(separator: " · ")
+                            Button { browser.displayed = row } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(verbatim: row.displayTitle).lineLimit(2).font(VaporFont.bold(13))
+                                    Text(verbatim: detail)
+                                        .lineLimit(1).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                                }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(Text(verbatim: row.displayTitle))
+                            .accessibilityValue(Text(verbatim: detail))
+                            VaporHairline(subtle: true)
+                        }
+                        if page.nextCursor != nil {
+                            VaporPageFooter("Older sessions", id: browser.madeProgress ? browser.revision : nil,
+                                            loading: browser.loading, error: browser.error) { browser.requestOlder() }
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading).vaporPageMargin()
+                }
+            } else if let error = browser.error {
+                Text(error).foregroundStyle(VaporTheme.warn).vaporPageMargin()
+                Button("Retry") { browser.reload() }.buttonStyle(VaporActionButtonStyle(variant: .secondary)).vaporPageMargin()
+            } else { ProgressView("Loading sessions…").vaporPageMargin() }
+        }
+    }
 }
