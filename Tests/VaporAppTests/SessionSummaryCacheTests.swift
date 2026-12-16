@@ -386,6 +386,16 @@ final class SessionSummaryCacheTests: XCTestCase {
 
     // spec[verify summary.final.fallback]
     func testAnUnchangedPreviousTurnAlsoGetsTheEarlyCompletionCheck() async throws {
+        try await checkPreviousTurn(pending: false)
+    }
+
+    // spec[verify summary.final.fallback]
+    func testPendingMetadataCanArriveBeforeTheReply() async throws {
+        try await checkPreviousTurn(pending: true)
+    }
+
+    // spec[verify summary.final.fallback]
+    func testDifferentExchangeAtTheSameTurnNeedsNoExtraRead() async throws {
         let host = DaemonFeatures(version: nil, features: ["history-session-summaries-v2", "history-reply-excerpt-v1"], host: "studio")
         let active = task("work", session: "pane")
         let idle = task("work", session: "pane", headline: "Ready", state: .idle)
@@ -393,13 +403,36 @@ final class SessionSummaryCacheTests: XCTestCase {
         var reads = 0
         let cache = SessionSummaryCache(read: { request in
             reads += 1
-            return try self.data(request, latest: reads < 3 ? 3 : 4)
+            return try self.data(request, exchange: reads == 1 ? "previous" : "replacement")
         }, wait: { _ in }, now: { clock })
         cache.setVisible([active.id], in: UUID())
         for row in [active, idle] {
             cache.update(local: true, features: host, tasks: [row])
             await cache.refresh?.value
         }
+        XCTAssertEqual(cache.summary(idle)?.latest.exchangeID, "replacement")
+        clock = clock.advanced(by: .seconds(2))
+        cache.recheckIfDue { true }
+        await cache.refresh?.value
+        XCTAssertEqual(reads, 2)
+    }
+
+    private func checkPreviousTurn(pending: Bool) async throws {
+        let host = DaemonFeatures(version: nil, features: ["history-session-summaries-v2", "history-reply-excerpt-v1"], host: "studio")
+        let active = task("work", session: "pane")
+        let idle = task("work", session: "pane", headline: "Ready", state: .idle)
+        var clock = ContinuousClock.now
+        var reads = 0
+        let cache = SessionSummaryCache(read: { request in
+            reads += 1
+            return try self.data(request, pending: pending && reads == 2, latest: reads < 3 ? 3 : 4)
+        }, wait: { _ in }, now: { clock })
+        cache.setVisible([active.id], in: UUID())
+        for row in [active, idle] {
+            cache.update(local: true, features: host, tasks: [row])
+            await cache.refresh?.value
+        }
+        XCTAssertEqual(cache.summary(idle)?.pendingFrom, pending ? 4 : nil)
         XCTAssertEqual(cache.summary(idle)?.latest.turn, 3)
         clock = clock.advanced(by: .seconds(2))
         cache.recheckIfDue { true }

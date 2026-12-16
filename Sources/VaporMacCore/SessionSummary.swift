@@ -194,6 +194,19 @@ public struct SessionSummary: Sendable, Equatable {
     public var pendingFrom: Int? { row.pendingFrom }
     public var replyExcerpt: String? { row.replyExcerpt?.summary }
 
+    // spec[impl summary.final.fallback]
+    /// Chapter metadata can change before the next reply reaches the index.
+    /// This comparison is only for scheduling. Corrections replace the row.
+    public func showsSameTurn(as other: Self) -> Bool {
+        func identity(_ summary: Self) -> (number: Int, exchange: String) {
+            if let pending = summary.pendingTurn { return (pending.turn, pending.exchangeID) }
+            let turn = summary.row.replyExcerpt ?? summary.latest
+            return (turn.turn, turn.exchangeID)
+        }
+        let a = identity(self), b = identity(other)
+        return selection == other.selection && a.number == b.number && SessionIdentity.same(a.exchange, b.exchange)
+    }
+
     /// A confirmed title and latest turn can outlive a short-lived preview.
     public func withoutPreview() -> Self {
         var result = self

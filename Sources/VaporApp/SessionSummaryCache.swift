@@ -336,8 +336,9 @@ final class SessionSummaryCache {
                         if attempt == 0, !completed.isEmpty, request.tasks.contains(where: { selection in
                             guard completed.contains(selection.taskID) else { return false }
                             // A read of the previous turn can also beat indexing.
-                            let received = loaded.first { $0.taskID == selection.taskID }
-                            return received == nil || received == self?.rows[selection.taskID]
+                            guard let received = loaded.first(where: { $0.taskID == selection.taskID }) else { return true }
+                            guard let shown = self?.rows[selection.taskID] else { return false }
+                            return received.showsSameTurn(as: shown)
                         }) {
                             interval = .seconds(2)
                         }
