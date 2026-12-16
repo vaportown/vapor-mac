@@ -38,6 +38,24 @@ extension PDFPage {
     static func read(handle: FileHandle, size: Size, executable: PDFRenderer?,
                      footprintLimit: UInt64 = 192 * 1024 * 1024, timeout: Duration = .seconds(4),
                      didLaunch: (@Sendable (pid_t) -> Void)? = nil) -> CGImage? {
+        withExtendedLifetime(handle) {
+            render(source: .file(handle.fileDescriptor), size: size, executable: executable,
+                   footprintLimit: footprintLimit, timeout: timeout, didLaunch: didLaunch)
+        }
+    }
+
+    // spec[impl session.timeline.not-stored]
+    static func read(data: Data, size: Size, executable: PDFRenderer?) -> CGImage? {
+        guard data.count <= byteLimit, data.starts(with: "%PDF-".utf8) else { return nil }
+        return render(source: .memory(data), size: size, executable: executable,
+                      footprintLimit: 192 * 1024 * 1024, timeout: .seconds(4), didLaunch: nil)
+    }
+
+    private enum DocumentSource { case file(Int32), memory(Data) }
+
+    private static func render(source: DocumentSource, size: Size, executable: PDFRenderer?,
+                               footprintLimit: UInt64, timeout: Duration,
+                               didLaunch: (@Sendable (pid_t) -> Void)?) -> CGImage? {
         let clock = ContinuousClock()
         let deadline = clock.now + timeout
         while slots.wait(timeout: .now() + .milliseconds(25)) != .success {
@@ -74,7 +92,7 @@ extension PDFPage {
         var data = Data()
         var chunk = [UInt8](repeating: 0, count: 64 * 1024)
         var authorized = false
-        var stream = DocumentStream(source: handle.fileDescriptor, destination: writer)
+        var stream = DocumentStream(source: source, destination: writer)
         var nextSample = clock.now
         while !Task.isCancelled && clock.now < deadline {
             if clock.now >= nextSample {
@@ -110,7 +128,7 @@ extension PDFPage {
     // the deadline, cancellation, and footprint checks. The worker never gets
     // the selected descriptor or its path.
     private struct DocumentStream {
-        let source: Int32
+        let source: DocumentSource
         let destination: FileHandle
         var finished = false
         var total = 0
@@ -119,7 +137,27 @@ extension PDFPage {
 
         mutating func advance(_ buffer: inout [UInt8]) -> Bool {
             let reading = sent == length
-            let fd = reading ? source : destination.fileDescriptor
+            let fd: Int32
+            switch source {
+            case .file(let input):
+                fd = reading ? input : destination.fileDescriptor
+            case .memory(let data):
+                if reading {
+                    let size = min(buffer.count, data.count - total)
+                    if size == 0 {
+                        do { try destination.close() } catch { return false }
+                        finished = true
+                        return true
+                    }
+                    let start = data.startIndex + total
+                    data.copyBytes(to: &buffer, from: start..<(start + size))
+                    total += size
+                    length = size
+                    sent = 0
+                    return true
+                }
+                fd = destination.fileDescriptor
+            }
             var descriptor = pollfd(fd: fd, events: Int16(reading ? POLLIN : POLLOUT), revents: 0)
             let result = poll(&descriptor, 1, 20)
             if result <= 0 { return result == 0 || errno == EINTR }

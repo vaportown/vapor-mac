@@ -1,4 +1,4 @@
-- Reply at the bottom of a session on Mac while you read earlier chapters. With a compatible local host, expand a turn summary to read the original reply and preview attached images.
+- Reply at the bottom of a session on Mac while you read earlier chapters. With a compatible local host, expand a turn summary to read the original reply and preview images, read diagram source, or see the first page of an attached PDF.
 - Choose **Settings → General → Automatic summaries on this Mac** to send new local conversations to Claude Sonnet for summaries. Review the source and fuel limits before turning it on.
 - Open the Forum above a session or Mission on Mac or iPhone. Drag its handle to resize it. Press Command-J to collapse or reopen it.
 - Read an excerpt of a long Mission result, then expand it for the full response. A meter shows how much fuel remains.

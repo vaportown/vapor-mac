@@ -5,6 +5,7 @@ import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 import VaporMacCore
+import VaporPDFWire
 import VaporUI
 
 extension EnvironmentValues {
@@ -116,7 +117,16 @@ private struct ReplyAttachment: View {
     let request: OriginalTurnRequest
     let reply: OriginalTurnRequest.Reply
     let attachment: OriginalTurnRequest.Attachment
-    @State private var image: CGImage?
+    private enum Preview: Sendable { case raster(CGImage), source(String) }
+    @State private var preview: Preview?
+    private var kind: String? {
+        switch attachment.kind {
+        case "image": "image"
+        case "diagram": "diagram source"
+        case "document": "first page"
+        default: nil
+        }
+    }
     @State private var showing = false
     @State private var failed = false
 
@@ -124,27 +134,31 @@ private struct ReplyAttachment: View {
         VStack(alignment: .leading, spacing: 5) {
             Text(verbatim: attachment.label.isEmpty ? attachment.kind : attachment.label)
                 .fixedSize(horizontal: false, vertical: true)
-            if ["image", "diagram"].contains(attachment.kind) {
-                Button(showing ? "Hide image" : "Show image") {
+            if let kind {
+                Button((showing ? "Hide " : "Show ") + kind) {
                     showing.toggle()
-                    image = nil
+                    preview = nil
                     failed = false
                 }
                 if showing {
                     Group {
-                        if let image {
+                        switch preview {
+                        case .raster(let image):
                             Image(decorative: image, scale: 1).resizable().scaledToFit().frame(maxHeight: 480)
-                        } else if failed {
-                            Text("Image preview unavailable.")
-                        } else {
-                            Text("Loading image…")
+                        case .source(let text):
+                            // Preserve source without treating SVG, Mermaid,
+                            // or diagram JSON as executable markup.
+                            Text(verbatim: text).font(VaporFont.regular(12)).textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        case nil:
+                            Text(failed ? "Preview unavailable." : "Loading preview…")
                         }
                     }
                     .task {
                         do {
                             let value = try await Self.fetch(request, reply: reply, attachment: attachment)
                             try Task.checkCancellation()
-                            image = value
+                            preview = value
                         } catch {
                             if !Task.isCancelled { failed = true }
                         }
@@ -157,19 +171,29 @@ private struct ReplyAttachment: View {
     }
 
     @concurrent private static func fetch(_ request: OriginalTurnRequest, reply: OriginalTurnRequest.Reply,
-                                          attachment: OriginalTurnRequest.Attachment) async throws -> CGImage {
+                                          attachment: OriginalTurnRequest.Attachment) async throws -> Preview {
         let bytes = try await CloudHostLinker.runInstalledCLI(arguments: ["history", "attachment", "--query-stdin"],
             input: try request.input(for: attachment, in: reply), endpoint: .defaultLocal)
         try Task.checkCancellation()
-        let data = try request.image(bytes, for: attachment, in: reply)
+        let data: Data
+        switch try request.content(bytes, for: attachment, in: reply) {
+        case .diagramSource(let text): return .source(text)
+        case .pdf(let bytes):
+            guard let first = SelectedPDFPreview.read(data: bytes, size: .regular, executable: nil) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            return .raster(first)
+        case .image(let bytes): data = bytes
+        }
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let type = CGImageSourceGetType(source) as String?,
-              [UTType.png, .jpeg, .webP, .gif, .heic].contains(where: { $0.identifier == type }),
+              [UTType.png.identifier, UTType.jpeg.identifier, UTType.webP.identifier,
+               UTType.gif.identifier, "public.avif", "public.avif-sequence"].contains(type),
               let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true,
                   kCGImageSourceCreateThumbnailWithTransform: true,
                   kCGImageSourceThumbnailMaxPixelSize: 1600
               ] as CFDictionary) else { throw CocoaError(.fileReadCorruptFile) }
-        return thumbnail
+        return .raster(thumbnail)
     }
 }

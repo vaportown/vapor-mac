@@ -81,7 +81,13 @@ package struct OriginalTurnRequest: Codable, Sendable {
         return try JSONEncoder().encode(Query(base: self, attachmentID: attachment.id, revision: reply.source_revision))
     }
 
-    package func image(_ bytes: Data, for attachment: Attachment, in reply: Reply) throws -> Data {
+    package enum Content: Equatable, Sendable {
+        case image(Data)
+        case diagramSource(String)
+        case pdf(Data)
+    }
+
+    package func content(_ bytes: Data, for attachment: Attachment, in reply: Reply) throws -> Content {
         struct Payload: Decodable {
             let state: String
             let source_revision: String
@@ -91,12 +97,25 @@ package struct OriginalTurnRequest: Codable, Sendable {
             let base64: Data
         }
         try verify(bytes)
-        let image = try JSONDecoder().decode(Payload.self, from: bytes)
-        guard image.state == "ready", SessionIdentity.same(image.source_revision, reply.source_revision),
-              SessionIdentity.same(image.id, attachment.id), image.kind == attachment.kind,
-              ["image", "diagram"].contains(image.kind),
-              ["image/png", "image/jpeg", "image/webp", "image/gif", "image/heic"].contains(image.media_type),
-              !image.base64.isEmpty, image.base64.count <= 12 * 1024 * 1024 else { throw CocoaError(.fileReadCorruptFile) }
-        return image.base64
+        let payload = try JSONDecoder().decode(Payload.self, from: bytes)
+        let data = payload.base64
+        guard payload.state == "ready", SessionIdentity.same(payload.source_revision, reply.source_revision),
+              SessionIdentity.same(payload.id, attachment.id), payload.kind == attachment.kind,
+              !data.isEmpty, data.count <= 12 * 1024 * 1024 else { throw CocoaError(.fileReadCorruptFile) }
+        switch (payload.kind, payload.media_type) {
+        case ("image", "image/png"), ("image", "image/jpeg"), ("image", "image/webp"),
+             ("image", "image/gif"), ("image", "image/avif"):
+            return .image(data)
+        case ("document", "application/pdf") where data.starts(with: "%PDF-".utf8):
+            return .pdf(data)
+        case ("diagram", "text/vnd.mermaid"), ("diagram", "application/vnd.vapor.diagram+json"),
+             ("diagram", "image/svg+xml"):
+            guard data.count <= 65536, let text = String(data: data, encoding: .utf8),
+                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            return .diagramSource(text)
+        default: throw CocoaError(.fileReadCorruptFile)
+        }
     }
 }

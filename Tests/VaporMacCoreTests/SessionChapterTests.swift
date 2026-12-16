@@ -221,9 +221,25 @@ final class SessionChapterTests: XCTestCase {
         XCTAssertEqual(image["attachment_id"] as? String, imageID)
         output["kind"] = item.kind
         output["id"] = item.id
-        output["media_type"] = "image/png"
-        output["base64"] = "YQ=="
-        XCTAssertEqual(try query.image(data(output), for: item, in: reply), Data("a".utf8))
+        output["media_type"] = "text/vnd.mermaid"
+        let graph = "graph LR\n A-->B"
+        output["base64"] = Data(graph.utf8).base64EncodedString()
+        XCTAssertEqual(try query.content(data(output), for: item, in: reply), .diagramSource(graph))
+        for (kind, mediaType, content) in [
+            ("image", "image/avif", OriginalTurnRequest.Content.image(Data("item".utf8))),
+            ("document", "application/pdf", .pdf(Data("%PDF-item".utf8))),
+        ] {
+            var record = output
+            record["attachments"] = [["id": imageID, "kind": kind, "label": "Preview"]]
+            let original = try query.read(data(record))
+            let attachment = try XCTUnwrap(original.attachments.first)
+            record["kind"] = kind
+            record["media_type"] = mediaType
+            record["base64"] = Data((kind == "image" ? "item" : "%PDF-item").utf8).base64EncodedString()
+            XCTAssertEqual(try query.content(data(record), for: attachment, in: original), content)
+            record["media_type"] = "text/html"
+            XCTAssertThrowsError(try query.content(data(record), for: attachment, in: original))
+        }
         for key in ["host_id", "task_id", "session_id", "trail_session_id", "turn", "exchange_id", "state",
                     "source_revision", "id", "kind", "media_type"] {
             var stale = output
@@ -231,7 +247,7 @@ final class SessionChapterTests: XCTestCase {
             if !["source_revision", "id", "kind", "media_type"].contains(key) {
                 XCTAssertThrowsError(try query.read(data(stale)), key)
             }
-            XCTAssertThrowsError(try query.image(data(stale), for: item, in: reply), key)
+            XCTAssertThrowsError(try query.content(data(stale), for: item, in: reply), key)
         }
     }
 }

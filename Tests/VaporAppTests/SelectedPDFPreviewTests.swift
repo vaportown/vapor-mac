@@ -51,6 +51,18 @@ final class SelectedPDFPreviewTests: XCTestCase {
         return root
     }
 
+    // spec[verify session.timeline.not-stored]
+    func testReplyPDFUsesTheSameRendererFromMemoryAndRejectsOversizedInput() throws {
+        let renderer = try executable()
+        var document = try pdf()
+        document.append(Data(repeating: 32, count: 128 * 1024))
+        let page = try XCTUnwrap(SelectedPDFPreview.read(data: document, size: .compact, executable: renderer))
+        XCTAssertEqual(page.width, 2 * page.height)
+        XCTAssertNil(SelectedPDFPreview.read(data: try pdf(password: true), size: .compact, executable: renderer))
+        document.append(Data(repeating: 0, count: 8 * 1024 * 1024))
+        XCTAssertNil(SelectedPDFPreview.read(data: document, size: .compact, executable: renderer))
+    }
+
     func testSelectedFirstPageAtBothSizesFillsItsBoundsAndTheSecondPageStaysClosed() throws {
         let root = try folder(), bytes = try pdf(), file = try selection(bytes, in: root), tool = try executable()
         for size in [SelectedPDFPreview.Size.compact, .regular] {
