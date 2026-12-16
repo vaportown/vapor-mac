@@ -26,7 +26,7 @@ struct SessionInputControl: View {
     private struct Read: Equatable {
         let state: TaskState?
         let refresh: Int
-        let interruption: Int
+        let request: Int
     }
 
     private struct Follow: Equatable {
@@ -58,7 +58,7 @@ struct SessionInputControl: View {
         .buttonStyle(VaporActionButtonStyle(compact: true))
         .privacySensitive()
         .task(id: Read(state: active ? state : nil, refresh: refresh,
-                       interruption: active ? editor.interruptedRead : 0)) {
+                       request: active ? editor.readRequest : 0)) {
             guard active else { return }
             await editor.read(in: state, while: current)
             if !Task.isCancelled && current() { checked = true }

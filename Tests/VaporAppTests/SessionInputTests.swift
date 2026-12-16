@@ -178,6 +178,66 @@ final class SessionInputTests: XCTestCase {
         XCTAssertTrue(cli.outgoing.allSatisfy { ($0["request_id"] as? String) == lost.id })
     }
 
+    func testDisconnectStopsAutomaticChecksForAnUncertainReply() async throws {
+        let cli = CLI()
+        let editor = SessionInput(subject: subject, run: cli.run)
+        await editor.read { true }
+        editor.draft = "Check the log"
+        cli.loseReply = true
+        await editor.send(try XCTUnwrap(editor.intent)) { true }
+        let turn = try XCTUnwrap(editor.followUp(in: .idle))
+        await editor.follow(turn, while: { true }) { delay in
+            if delay == .seconds(3) { editor.invalidate() }
+        }
+        cli.loseReply = false
+        await editor.read { true }
+        let lost = try XCTUnwrap(editor.items.first)
+        XCTAssertEqual(lost.phase, .unknown)
+        XCTAssertFalse(editor.checksStatus(of: lost))
+        XCTAssertNil(editor.followUp(in: .idle))
+        await editor.follow(turn, while: { true }) { _ in XCTFail("Stale timer after reconnect") }
+        XCTAssertEqual(cli.calls, ["read", "send", "status", "status", "read"])
+        cli.phase = "submitted"
+        await editor.check(lost) { true }
+        XCTAssertEqual(editor.items.first?.phase, .submitted)
+        XCTAssertEqual(cli.calls.last, "status")
+    }
+
+    func testRecoveringAnEarlierQueueKeepsTheLaterReceiptsRemainingCheck() async throws {
+        let cli = CLI()
+        let editor = SessionInput(subject: subject, run: cli.run)
+        for text in ["Earlier reply", "Later reply"] {
+            await editor.read { true }
+            editor.draft = text
+            cli.loseReply = true
+            await editor.send(try XCTUnwrap(editor.intent)) { true }
+            let turn = try XCTUnwrap(editor.followUp(in: .working))
+            var visible = true
+            await editor.follow(turn, while: { visible }) { delay in
+                if text == "Later reply" && delay == .seconds(3) { visible = false }
+            }
+        }
+        let earlier = try XCTUnwrap(editor.items.first)
+        let later = try XCTUnwrap(editor.items.last)
+        XCTAssertEqual(editor.followUp(in: .working)?.id, later.id)
+        cli.loseReply = false
+        cli.phase = "queued"
+        await editor.check(earlier) { true }
+        let first = try XCTUnwrap(editor.followUp(in: .working))
+        XCTAssertEqual(first.id, earlier.id)
+        cli.phase = "submitted"
+        await editor.follow(first, while: { true }) { _ in }
+        let second = try XCTUnwrap(editor.followUp(in: .working))
+        XCTAssertEqual(second.id, later.id)
+        cli.loseReply = true
+        var delays = [Duration]()
+        await editor.follow(second, while: { true }) { delays.append($0) }
+        XCTAssertEqual(delays, [.seconds(3)])
+        XCTAssertNil(editor.followUp(in: .working))
+        XCTAssertEqual(editor.items.map(\.phase), [.submitted, .unknown])
+        XCTAssertEqual(cli.calls.filter { $0 == "send" }.count, 2)
+    }
+
     func testLostReceiptChecksTheOriginalRequestWithoutSendingItAgain() async throws {
         for settles in [true, false] {
             let cli = CLI()
@@ -410,11 +470,11 @@ final class SessionInputTests: XCTestCase {
         }) { true }
         XCTAssertEqual(editor.timing, .queue)
         cli.idle = false
-        let before = editor.interruptedRead
+        let before = editor.readRequest
         await Task {
             await editor.read(in: .idle, wait: { _ in withUnsafeCurrentTask { $0?.cancel() } }) { true }
         }.value
-        XCTAssertEqual(editor.interruptedRead, before + 1)
+        XCTAssertEqual(editor.readRequest, before + 1)
         XCTAssertEqual(editor.timing, .queue)
         XCTAssertEqual(cli.calls.count, 6)
         XCTAssertTrue(cli.outgoing.isEmpty)
@@ -426,22 +486,22 @@ final class SessionInputTests: XCTestCase {
         editor.draft = "Use the next prompt"
         await editor.read { true }
         let stale = try XCTUnwrap(editor.intent)
-        let first = editor.interruptedRead
+        let first = editor.readRequest
         var menu = true
         cli.hold = { menu = false }
         await editor.read { menu }
         XCTAssertNil(editor.intent)
         XCTAssertFalse(editor.loading)
-        XCTAssertNotEqual(editor.interruptedRead, first)
+        XCTAssertNotEqual(editor.readRequest, first)
 
         cli.hold = nil
         cli.revision = 8
-        if editor.interruptedRead != first { await editor.read { true } }
+        if editor.readRequest != first { await editor.read { true } }
         XCTAssertEqual(editor.intent?.promptRevision, 8)
         await editor.send(stale) { true }
         XCTAssertTrue(cli.outgoing.isEmpty)
 
-        let recovered = editor.interruptedRead
+        let recovered = editor.readRequest
         menu = true
         cli.hold = {
             cli.hold = nil
@@ -453,16 +513,16 @@ final class SessionInputTests: XCTestCase {
         cli.wrongSubject = true
         await editor.read { true }
         XCTAssertNil(editor.intent)
-        XCTAssertEqual(editor.interruptedRead, recovered, "Superseded and invalid responses cannot start a retry")
+        XCTAssertEqual(editor.readRequest, recovered, "Superseded and invalid responses cannot start a retry")
 
         cli.wrongSubject = false
         cli.hold = { withUnsafeCurrentTask { $0?.cancel() } }
         await Task { await editor.read { true } }.value
         XCTAssertNil(editor.intent)
-        XCTAssertEqual(editor.interruptedRead, recovered + 1)
+        XCTAssertEqual(editor.readRequest, recovered + 1)
         cli.hold = { editor.invalidate() }
         await editor.read { true }
-        XCTAssertEqual(editor.interruptedRead, recovered + 1, "Invalidation retires an in-flight read")
+        XCTAssertEqual(editor.readRequest, recovered + 1, "Invalidation retires an in-flight read")
         XCTAssertEqual(editor.draft, "Use the next prompt")
     }
 
@@ -666,7 +726,9 @@ final class SessionInputTests: XCTestCase {
                 await editor.read { true }
             }
             cli.phase = "submitted"
+            let before = editor.readRequest
             await editor.check(try XCTUnwrap(editor.items.first)) { true }
+            XCTAssertEqual(editor.readRequest, refreshed ? before : before + 1)
             XCTAssertEqual(editor.intent?.promptRevision, refreshed ? 8 : nil)
             XCTAssertEqual(editor.draft, "Second turn")
         }

@@ -649,7 +649,8 @@ final class SessionApprovalControlTests: XCTestCase {
             if args[2] == "read" {
                 let token = String(repeating: "a", count: 32)
                 return try JSONSerialization.data(withJSONObject: [
-                    "idle": true, "prompt_revision": 7, "target": ["subject": data, "generation": token, "instance": token]
+                    "idle": !calls.contains("send"), "prompt_revision": calls.contains("send") ? 8 : 7,
+                    "target": ["subject": data, "generation": token, "instance": token]
                 ])
             }
             XCTAssertEqual(args[2], "send")
@@ -711,6 +712,10 @@ final class SessionApprovalControlTests: XCTestCase {
         XCTAssertEqual(editor.items.first?.phase, .submitted)
         XCTAssertEqual(calls.filter { $0 == "send" }.count, 1)
         XCTAssertTrue(editor.draft.isEmpty)
+        _ = try await element("vapor.session.input.send", in: wide, text: "Queue")
+        XCTAssertEqual(editor.timing, .queue)
+        XCTAssertEqual(Array(calls.suffix(2)), ["send", "read"])
+        XCTAssertNil(findElement("vapor.session.input.retry", in: wide))
         XCTAssertNil(store.lastDispatch)
     }
 
