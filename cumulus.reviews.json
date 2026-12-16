@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "At 8a37e9b with the Files reader, vlint 0.9.3 listed 36 journeys. The offscreen read-sketch, panel-library, and panel-files walks verified 14 checkpoints including page-two PDF review, a missing WAV, a disappearing File and recovery. Probing the second Files action reopened only journeys.replay with no broken list.",
-    "fingerprint": "a097867b29e830580434808a5dd7c98d173dd0c08964bac5e5655cd8d3189b5d"
+    "evidence": "The pinned vlint v0.9.3 walk meeting-notes used scripts/replay-home.sh and wrote nine distinct offscreen checkpoints to its assigned directory. Reviewed the 364-point session reader and 312-point recovery with no live sessions, transcript reopening, and removal on refresh. The iPhone runner and remaining routes are unchanged.",
+    "fingerprint": "edc151ed1af5b26e30857ced6e2466f61a7d72e25cdc95b37f8bd49d0985dcff"
   },
   "mac.minimum": {
     "assessment": "supported",
