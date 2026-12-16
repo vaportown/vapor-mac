@@ -122,20 +122,20 @@
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "Compared Mac f689efb5 with Vapor 0.7.40 at 687bd542. SessionArchive, PoolStore, and state/archive.rs check the host, pane, and closure before recording a local archive mark. The working path requires Stop. SessionGrid pages through the newest marks first in groups of 24 and Unarchive removes the mark. OlderSessions and workspace_http apply the filter and cursor and omit tracked sessions. SessionGridAppTests and OlderSessionTests passed.",
-    "fingerprint": "af9856b2bb4a3de06036f59085a87d7cc853daa9355c24ad6af72a04d56314bc"
+    "evidence": "On 0363c41a, traced the archive shortcuts through SessionArchive and PoolStore to Vapor 0.7.40 at 687bd542. Working sessions require Stop. An older host, changed connection, or unconfirmed pane cannot create a mark. Unarchive removes the local mark. The session-grid captures show the newest marks first and only Unarchive in the menu. SessionGridAppTests, MainWindowKeysTests, OlderSessionTests, and ContinuousHistoryTests passed. The grid reveals 24 more rows by scrolling or keyboard. The filtered reader skips tracked sessions, preserves rows on retry, and offers Show older after an empty group.",
+    "fingerprint": "6bd9325c5d0460e5a5ceba0f3021fbfb7b3a763970d93a3558dfb5c8b3d4abdd"
   },
   "session.prompts": {
     "assessment": "supported",
-    "date": "2026-12-15",
-    "evidence": "On 24530d0 with the workspace changes, traced the filter and keys through MainWindowModel, SessionBrowser, and SessionGrid. CurrentPromptDraftTests, ComposerHistoryTests, ComposerHistoryLookupTests, and ModelPickerTests passed for unfinished text, changed filters, missing destinations, and rejected sends. The compact and expanded captures show the history control, project and date filters, previews, and separate edit and send actions.",
-    "fingerprint": "c05e9615202c11c8aa08a26dc2fa2a4e96b4d273fbbfd784e181ebc3fdd807f2"
+    "date": "2026-12-16",
+    "evidence": "On 0363c41a, followed the keys and filter through MainWindowModel, SessionBrowser, and SessionGrid. The compact composer retains Recent prompts. The history captures show dated project excerpts and search filters. CurrentPromptDraftTests, ComposerHistoryTests, ComposerHistoryLookupTests, and SessionGridTests passed for unfinished text, changed filters, a missing destination, draft previews, and ordering. Use draft and Use a copy edit without sending. ContinuousListTests kept the original rows while retrying a cursor. Recent reveals groups of 24 as the list scrolls.",
+    "fingerprint": "f57d496104dad7d5eb12266fc2f3d2670d35c32e1ab7fefb51c5ff53dbf85230"
   },
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "On 7758c5b5, 35 Mac draft and share inbox tests passed, including interruptions before and after the write, retry, and a different pairing. The iPhone test requires two hittable observations before its single tap. Twelve simulated sequences passed. Traced the inbox review above the editor through Add to draft. Inspected the three iOS 26.5 captures from 49903327768 in runner and journey order. They show Save to Vapor, review above the original writing, and one copy of the link after relaunch. The dedicated simulator job replays the updated test.",
-    "fingerprint": "bd2cfc416b57879878ea8f0cf253498f9742e73cba640a94f0f687702fc5d589"
+    "evidence": "At 0363c41a, the shared text preview opens above the editor. Only Add to draft calls PromptShareTransfer.append. All 35 draft and inbox tests passed, including interruption before and after the write, a failed save, retry, and another pairing. The Debug iPhone build passed. Compared the runner and journey map with all three iOS 26.5 captures from base PR 435, run 49915373616. They show Save to Vapor, review above the original writing, and one link after relaunch. The system share sheet runs on a dedicated simulator.",
+    "fingerprint": "b620a01e1b55cbe8b53f0477d390476b720b76335eb50fae20ed17a2750e9966"
   },
   "shortcut.notation": {
     "assessment": "supported",
