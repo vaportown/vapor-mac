@@ -1,0 +1,1 @@
+- Review React component names and a source location in the reply editor when you include them with a selection in Vapor Browser.

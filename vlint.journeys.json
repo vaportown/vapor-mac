@@ -1131,17 +1131,17 @@
       "steps": [
         {"action": "Open a tab in a narrow session.", "expect": "The site and Open tab fit beside each other.", "image": "session-browser-tab-320.png"},
         {"action": "Point to Export report and confirm.", "expect": "The control appears in the draft. The text stays unsent.", "image": "session-browser-attached-320.png"},
-        {"action": "Review the selection.", "expect": "The site, button, and reference fit the narrow editor.", "image": "session-browser-review-320.png"},
+        {"action": "Review the selection.", "expect": "The site, button, React components, and reference fit the narrow editor.", "image": "session-browser-review-320.png"},
         {"action": "Remove the attachment.", "expect": "The draft keeps its text and offers the selected button again.", "image": "session-browser-selection-320.png"},
         {"action": "Open the wide session.", "expect": "The session shows its own tab.", "image": "session-browser-tab-688.png"},
         {"action": "Confirm Export report from the wide session.", "expect": "The attachment sits above the reply.", "image": "session-browser-attached-688.png"},
-        {"action": "Open Review.", "expect": "The editor shows which page and element will reach the agent.", "image": "session-browser-review-688.png"},
+        {"action": "Open Review.", "expect": "The editor shows the page, element, React components, and source filename.", "image": "session-browser-review-688.png"},
         {"action": "Remove the button from the draft.", "expect": "The tab and button remain available separately.", "image": "session-browser-selection-688.png"},
         {"action": "Follow a handoff from Needs you.", "expect": "Take control opens the requested tab even when another tab comes first.", "image": "session-browser-handoff.png"},
         {"action": "Follow a request to point to an element.", "expect": "Pick element opens the requested page for selection.", "image": "session-browser-pick.png"}
       ],
       "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.SessionBrowserPanelTests"],
-      "sources": ["Sources/VaporApp/MainWindow/SessionBrowserPanel.swift", "Sources/VaporApp/MainWindow/SessionInputControl.swift", "Sources/VaporApp/MainWindow/SessionBrowserAttachment.swift", "Tests/VaporAppTests/SessionBrowserPanelTests.swift"]
+      "sources": ["Sources/VaporMacCore/BrowserReactContext.swift", "Sources/VaporMacCore/SessionBrowserTab.swift", "Sources/VaporApp/MainWindow/SessionBrowserPanel.swift", "Sources/VaporApp/MainWindow/SessionInputControl.swift", "Sources/VaporApp/MainWindow/SessionBrowserAttachment.swift", "Tests/VaporAppTests/SessionBrowserPanelTests.swift"]
     },
     "ios-session-browser": {
       "title": "Find where to answer a Browser request on iPhone",

@@ -152,7 +152,13 @@ struct SessionBrowserPanel: View {
                             .font(VaporFont.regular(12))
                             .foregroundStyle(VaporTheme.ink)
                             .lineLimit(2)
-                        if selection.element.label != nil {
+                        if let react = selection.element.react, let nearest = react.components.first {
+                            Text(verbatim: "React · " + nearest)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .help(react.description)
+                                .accessibilityLabel(react.description)
+                        } else if selection.element.label != nil {
                             Text(verbatim: selection.element.selectionKind)
                         }
                     }
