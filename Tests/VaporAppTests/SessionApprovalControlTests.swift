@@ -547,6 +547,47 @@ final class SessionApprovalControlTests: XCTestCase {
         }
     }
 
+    func testMissingReceiptShowsOneWayToCheckDeliveryAndKeepsANewDraft() async throws {
+        var calls = [String]()
+        let editor = SessionInput(subject: subject) { args, data, _ in
+            calls.append(args[2])
+            guard args[2] == "read" else { throw CocoaError(.fileReadUnknown) }
+            let token = String(repeating: "a", count: 32)
+            return try JSONSerialization.data(withJSONObject: [
+                "idle": true, "prompt_revision": 7,
+                "target": ["subject": try JSONSerialization.jsonObject(with: data),
+                           "instance": token, "generation": token]
+            ])
+        }
+        let control = SessionInputControl(editor: editor, accepting: true, visible: true,
+                                          state: .idle, current: { true })
+        let host = NSHostingView(rootView: control.environment(\.accessibilityEnabled, true))
+        host.sizingOptions = []
+        let frame = NSRect(x: 0, y: 0, width: 290, height: 175)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        defer { window.contentView = nil }
+        host.frame = frame
+        _ = try await element("vapor.session.input.send", in: host)
+        editor.draft = "Read the build log"
+        await editor.send(try XCTUnwrap(editor.intent)) { true }
+
+        _ = try await element("vapor.session.input.status", in: host, text: "Checking delivery…")
+        XCTAssertNil(findElement("vapor.session.input.check", in: host))
+        XCTAssertNil(findElement("vapor.session.input.retry", in: host))
+        let turn = try XCTUnwrap(editor.followUp(in: .idle))
+        await editor.follow(turn, while: { true }) { _ in }
+        _ = try await element("vapor.session.input.check", in: host)
+        _ = try await element("vapor.session.input.status", in: host, text: "Unconfirmed")
+        XCTAssertNil(findElement("vapor.session.input.retry", in: host))
+        XCTAssertEqual(calls, ["read", "send", "status", "status", "status"])
+
+        editor.draft = "Keep this edit"
+        _ = try await element("vapor.session.input.retry", in: host)
+        XCTAssertEqual(editor.draft, "Keep this edit")
+        XCTAssertEqual(calls.filter { $0 == "send" }.count, 1)
+    }
+
     func testOpeningAWorkingSessionRecoversQueueWithoutPressingCheckSession() async throws {
         try await checkOpeningEditor(width: 430, idle: false, failures: 1)
     }
@@ -760,6 +801,7 @@ final class SessionApprovalControlTests: XCTestCase {
         XCTAssertEqual(button.accessibilityLabel?(), "Queue")
         XCTAssertTrue(button.accessibilityPerformPress?() == true)
         _ = try await element("vapor.session.input.cancel", in: view)
+        XCTAssertNil(findElement("vapor.session.input.check", in: view))
         XCTAssertEqual(sent.count, 1)
         let waiting = session(state: .waiting, attention: .init(kind: .question, message: "Which example?", sinceSecs: 10))
         store.state.tasks = [waiting]
@@ -878,7 +920,7 @@ final class SessionApprovalControlTests: XCTestCase {
         return object?.perform(getter)?.takeUnretainedValue()
     }
 
-    private func element(_ id: String, in host: NSView, text: String? = nil) async throws -> AnyObject {
+    private func findElement(_ id: String, in host: NSView, text: String? = nil) -> AnyObject? {
         func find(_ element: AnyObject) -> AnyObject? {
             if element.accessibilityIdentifier?() == id {
                 if text == nil || text == attribute("accessibilityValue", of: element) as? String
@@ -891,13 +933,17 @@ final class SessionApprovalControlTests: XCTestCase {
             }
             return nil
         }
+        return find(host)
+    }
+
+    private func element(_ id: String, in host: NSView, text: String? = nil) async throws -> AnyObject {
         let clock = ContinuousClock()
         let timeout = clock.now + .seconds(3)
         while clock.now < timeout {
             host.layoutSubtreeIfNeeded()
-            if let found = find(host) { return found }
+            if let found = findElement(id, in: host, text: text) { return found }
             try await Task.sleep(for: .milliseconds(20))
         }
-        return try XCTUnwrap(find(host), id)
+        return try XCTUnwrap(findElement(id, in: host, text: text), id)
     }
 }

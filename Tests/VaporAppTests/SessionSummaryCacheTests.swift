@@ -506,6 +506,38 @@ final class SessionSummaryCacheTests: XCTestCase {
         }
     }
 
+    func testMenuStatusKeepsTheMacFirstAndShortensOnlyTheIdleHint() {
+        let task = TaskRecord(id: "work", prompt: "Check the build", title: "Verify packages",
+                              provider: .codex, cwd: "/work/demo", project: "Demo", rexSession: "panel",
+                              state: .idle, headline: "Ready", createdAtSecs: 1, updatedAtSecs: 2)
+        let parts = TaskPresentation.metaSegments(task: task, modelLabel: "Standard")
+        XCTAssertEqual(parts.menuStatus(parts.status, hostName: nil), "Ready · Standard · Demo")
+        XCTAssertEqual(parts.menuStatus("Tests passed", hostName: "Studio"), "Studio · Tests passed · Standard · Demo")
+        XCTAssertEqual(parts.line, "Demo · Standard · Waiting for your next message")
+    }
+
+    // spec[verify session.menu-bar.last-turn]
+    func testAShortStatusChangeReachesThePixelsOfANarrowMenuRow() throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        func frame(_ headline: String, width: CGFloat) throws -> Data {
+            let task = TaskRecord(id: "work", prompt: "Check the build", title: "Verify packages",
+                                  provider: .codex, cwd: "/work/demo", project: "build-and-release-documentation",
+                                  rexSession: "panel", state: .idle, headline: headline, createdAtSecs: 1, updatedAtSecs: 2)
+            let store = SnapshotRenderer.makeStore(nowSecs: 60, tasks: [task])
+            let row = TaskRowView(task: task, store: store, showHostBadge: false, overlayCoordinator: VaporOverlayCoordinator())
+            let url = temporarySnapshotURL()
+            defer { try? FileManager.default.removeItem(at: url) }
+            try SnapshotRenderer.renderPNG(view: row, to: url, size: CGSize(width: width, height: 68))
+            return try Data(contentsOf: url)
+        }
+        for width: CGFloat in [300, 540] {
+            let ready = try frame("Ready", width: width)
+            XCTAssertEqual(ready, try frame("Ready", width: width))
+            XCTAssertNotEqual(ready, try frame("Tests passed", width: width))
+        }
+    }
+
     // spec[verify session.grid.activity] spec[verify ui.grid.assistive]
     func testGridAndMenuAnnounceAStateOnceWhenTheHostHasNoAdditionalDetail() throws {
         _ = NSApplication.shared

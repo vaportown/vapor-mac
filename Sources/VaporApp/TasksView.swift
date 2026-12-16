@@ -167,12 +167,19 @@ private struct MenuSessionRow: View {
 
     private func row(mount: SessionApprovalMount?) -> some View {
         let handleSlotAction = SessionActions.slotHandler(for: task, store: store)
-        let segments = metaSegments(hostName: hostName, modelLabel: modelLabel, status: display.status)
+        let local = TaskPresentation.metaSegments(task: task, modelLabel: modelLabel)
+        let segments = metaSegments(local, status: display.status)
         let expanded = mount != nil && store.sessionInputs.expanded == mount
         let request = expanded && task.needsYou
         let useStatus = task.needsYou || display.latestTurn != nil || display.replyExcerpt != nil || display.showingPreview
         let detail = useStatus ? (display.status ?? segments.line) : segments.line
-        let meta = permission ? "Permission · " + display.title : detail
+        let meta = if permission {
+            "Permission · " + display.title
+        } else if useStatus || display.reportsLanding || segments.status.isEmpty {
+            detail
+        } else {
+            local.menuStatus(segments.status, hostName: hostName)
+        }
         let since = (task.needsYou ? task.attention?.sinceSecs : nil) ?? task.updatedAtSecs
 
         let message = permission ? task.attention?.message.trimmingCharacters(in: .whitespacesAndNewlines) : nil
@@ -423,8 +430,8 @@ private struct MenuSessionRow: View {
         .padding(.trailing, 6)
     }
 
-    private func metaSegments(hostName: String?, modelLabel: String?, status: String?) -> TaskPresentation.MetaSegments {
-        var segments = TaskPresentation.metaSegments(task: task, modelLabel: modelLabel)
+    private func metaSegments(_ local: TaskPresentation.MetaSegments, status: String?) -> TaskPresentation.MetaSegments {
+        var segments = local
         segments.status = status ?? ""
         segments.place = [hostName, segments.place]
             .compactMap { $0 }
@@ -500,6 +507,16 @@ private struct MenuSessionRow: View {
         let progress = display.showingPreview && display.activity == nil ? "Summarizing" : nil
         let parts = [display.title, display.status == state ? nil : state, progress, meta, display.supplement?.text]
         return parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ") + ". Opens in Vapor"
+    }
+}
+
+extension TaskPresentation.MetaSegments {
+    // spec[impl session.menu-bar.last-turn]
+    // Until a turn arrives, let the project truncate before the status.
+    // Keep the Mac first when the menu includes sessions from several hosts.
+    func menuStatus(_ value: String, hostName: String?) -> String {
+        let label = value == TaskPresentation.idleStatus ? "Ready" : value
+        return [hostName ?? "", label, model, place].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 

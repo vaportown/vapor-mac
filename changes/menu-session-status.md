@@ -1,0 +1,1 @@
+- See the session status beside long project names in the Mac menu bar. If a reply loses its receipt, Vapor checks delivery up to three times without sending your text again.

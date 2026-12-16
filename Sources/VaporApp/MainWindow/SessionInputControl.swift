@@ -68,7 +68,15 @@ struct SessionInputControl: View {
         }
     }
 
-    private var composer: some View {
+    @ViewBuilder private var composer: some View {
+        // A missing receipt already offers a delivery check. Keep the prompt
+        // if the person has started another draft or the host has an offer.
+        if editor.timing != nil || !editor.draft.isEmpty || !editor.items.contains(where: { $0.phase == .unknown }) {
+            prompt
+        }
+    }
+
+    private var prompt: some View {
         let checking = !checked || editor.loading
         let request = editor.intent
         let queue = editor.timing == .queue
@@ -143,15 +151,20 @@ struct SessionInputControl: View {
     private func receipt(_ item: SessionInput.Item) -> some View {
         let sending = editor.sending == item.id
         let operation = editor.operation(item)
+        let automatic = editor.checksStatus(of: item)
+        let confirming = automatic && item.phase == .unknown
+        let label = confirming ? "Checking delivery…" : item.phase.label
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Text(sending ? "Sending…" : item.phase.label)
+                Text(sending ? "Sending…" : label)
                     .foregroundStyle(VaporTheme.ink)
                     .accessibilityIdentifier("vapor.session.input.status")
                 if item.unsettled {
-                    Button("Check status") { Task { await editor.check(item, while: current) } }
-                        .disabled(operation != nil)
-                        .accessibilityIdentifier("vapor.session.input.check")
+                    if !automatic && !sending {
+                        Button("Check status") { Task { await editor.check(item, while: current) } }
+                            .disabled(operation != nil)
+                            .accessibilityIdentifier("vapor.session.input.check")
+                    }
                     if item.phase == .queued {
                         Button("Cancel") { Task { await editor.check(item, cancel: true, while: current) } }
                             .disabled(operation == .cancel)
@@ -168,7 +181,7 @@ struct SessionInputControl: View {
             } else if !item.text.isEmpty && item.phase != .submitted {
                 Text(verbatim: item.text).lineLimit(2).textSelection(.enabled)
             }
-            if !sending && !item.text.isEmpty && item.phase == .unknown {
+            if !sending && !confirming && !item.text.isEmpty && item.phase == .unknown {
                 Text("Check the terminal before sending this again.")
                     .fixedSize(horizontal: false, vertical: true)
             }
