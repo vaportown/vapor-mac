@@ -2,6 +2,11 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.53
+
+- Vapor for Mac includes Vapor Browser 0.9.9 and offers to install Vapor 0.7.39 for the local service. If you cancel an identity check on your iPhone, Vapor shows you how to try again.
+- Tap and scroll in a Vapor Browser tab shared by your Mac, then return it to your agent. Pair your iPhone in Settings → Connected Macs. Sharing requires Vapor Pro, iOS 26 or later, and a Mac running macOS 26 or later with compatible versions of Vapor Browser and the Vapor service.
+
 ## 0.14.52
 
 - Fixed a crash when you opened a session notification on iPhone.
