@@ -105,9 +105,11 @@ struct IOSForumPage: View {
             if canStartThread, showingNewThread {
                 VStack(alignment: .leading, spacing: 10) {
                     TextField("", text: $title, prompt: Text("Thread title").foregroundStyle(VaporTheme.inkSubtle))
+                        .font(VaporFont.code(14))
                         .padding(12).background(threadFieldBackground).disabled(creating)
                     TextField("", text: $bodyText, prompt: Text("Opening post").foregroundStyle(VaporTheme.inkSubtle), axis: .vertical)
                         .lineLimit(3...8)
+                        .font(VaporFont.code(14))
                         .padding(12).background(threadFieldBackground).disabled(creating)
                     HStack(spacing: 10) {
                         Button("Cancel") { showingNewThread = false }

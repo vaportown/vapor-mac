@@ -11,6 +11,15 @@ struct MarkdownParagraph: View {
         let link: MarkdownWebLink?
         var label = false
 
+        // spec[impl ui.design.site-and-app]
+        // Resolve the face once for both AppKit paragraphs and SwiftUI text.
+        // Bold and italic change weight and shape without changing the role.
+        func role(title: Bool) -> VaporTextRole {
+            if run.code { return .code }
+            if link != nil || title || label { return .ui }
+            return .reading
+        }
+
         static func text(_ text: String, label: Bool = false) -> Self {
             Span(run: MarkdownRun(text: text, strong: false, emphasis: false, strike: false,
                                   code: false, destination: false), link: nil, label: label)
@@ -94,11 +103,16 @@ struct MarkdownParagraph: View {
 
     private var formatted: AttributedString {
         var value = AttributedString()
-        let prose = title ? VaporFont.bold(size) : VaporFont.reading(size)
+        let prose = VaporFont.reading(size)
+        let interface = title ? VaporFont.bold(size) : VaporFont.regular(size)
         let code = VaporFont.code(max(10, size - 1))
         for span in spans {
             let part = span.run
-            var face = part.code ? code : span.label ? VaporFont.regular(size) : prose
+            var face: Font = switch span.role(title: title) {
+            case .reading: prose
+            case .ui: interface
+            case .code: code
+            }
             if part.strong { face = face.bold() }
             if part.emphasis { face = face.italic() }
             var run = AttributedString(part.text)

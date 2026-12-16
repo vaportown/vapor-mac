@@ -103,9 +103,9 @@ extension SpacesView {
         if item == nil, model.draft == NativeAppValues(), apps.snapshot?.apps.contains(where: { !$0.items.isEmpty }) == true {
             action("Copy from Apps") { model.show(.copy(nil)) }
         }
-        field("Title", $model.draft.title, "Up to 120 characters")
-        field("Note", $model.draft.note, "Optional, up to 1,500 characters", lines: 12)
-        field("Link", $model.draft.url, "https://")
+        field("Title", $model.draft.title, "Up to 120 characters", role: .code)
+        field("Note", $model.draft.note, "Optional, up to 1,500 characters", lines: 12, role: .code)
+        field("Link", $model.draft.url, "https://", role: .code)
         field("Date", $model.draft.date, "YYYY-MM-DD")
         field("Tag", $model.draft.tag, "Optional, up to 40 characters")
         let values = model.draft.trimmed

@@ -33,7 +33,7 @@ struct IOSMissionAutomationSettings: View {
                     .padding(14)
                     IOSRowDivider()
                 }
-                if let error { Text(error).font(IOSType.meta).foregroundStyle(VaporTheme.err).padding(14) }
+                if let error { Text(error).font(IOSType.caption).foregroundStyle(VaporTheme.err).padding(14) }
                 IOSActionRow(title: expanded ? "Cancel" : "Allow an action…") { expanded.toggle() }
                 if expanded {
                     MissionPermissionForm(client: store.client, hosts: store.state.hosts) { expanded = false }
@@ -41,7 +41,7 @@ struct IOSMissionAutomationSettings: View {
                         .padding(14)
                 } else if !grants.isEmpty {
                     Text("In Shortcuts, choose Request a Mission action. Your device must authenticate. Revocation stops future requests, including automations on this phone. Check Missions for commands already sent.")
-                        .font(IOSType.meta).foregroundStyle(VaporTheme.inkMuted).padding(14)
+                        .font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted).padding(14)
                 }
             }
         }
@@ -68,10 +68,14 @@ private struct MissionPermissionForm: View {
                         .buttonStyle(.ios(.ghost))
                 } else {
                     let choices = page.missions.filter { $0.status != .ended }
-                    if choices.isEmpty { Text("No active or paused Missions on this page.") }
+                    if choices.isEmpty { Text("No active or paused Missions on this page.").font(VaporFont.reading(14)) }
                     ForEach(choices) { mission in
-                        Button("\(mission.brief.title) · \(mission.brief.project)") { selected = mission }
-                            .buttonStyle(.ios(.secondary, fill: true))
+                        Button { selected = mission } label: {
+                            VaporMarkdownPreview(mission.brief.title, size: 14, role: .title,
+                                                 suffix: " · " + mission.brief.project)
+                        }
+                        .buttonStyle(.ios(.secondary, fill: true))
+                        .markdownRowActions()
                     }
                     if let cursor = page.nextCursor {
                         Button("Next page") { load(host: page.host, after: cursor) }.buttonStyle(.ios(.secondary))
@@ -79,15 +83,15 @@ private struct MissionPermissionForm: View {
                     Button("Choose another host") { self.page = nil; message = nil }.buttonStyle(.ios(.ghost))
                 }
             } else {
-                Text("Choose a connected host. For a briefing, choose a Mission whose brief asks for one.")
-                if hosts.isEmpty { Text("Connect a host in Settings to load its Missions.") }
+                Text("Choose a connected host. For a briefing, choose a Mission whose brief asks for one.").font(VaporFont.reading(14))
+                if hosts.isEmpty { Text("Connect a host in Settings to load its Missions.").font(VaporFont.reading(14)) }
                 ForEach(hosts) { host in
                     Button(host.name) { load(host: host.hostId, after: nil) }
                         .buttonStyle(.ios(.secondary, fill: true)).disabled(!host.online)
                 }
             }
             if loading { ProgressView() }
-            if let message { Text(message).foregroundStyle(VaporTheme.err) }
+            if let message { Text(message).font(VaporFont.reading(14)).foregroundStyle(VaporTheme.err) }
         }
         .font(IOSType.body)
         .disabled(loading)
@@ -95,13 +99,14 @@ private struct MissionPermissionForm: View {
 
     @ViewBuilder private func review(_ mission: VaporMission) -> some View {
         let brief = mission.brief
-        VaporMarkdownPreview(brief.title, size: 15, role: .heading)
+        // Keep the reviewed permission input literal, including link destinations.
+        Text(verbatim: brief.title).font(IOSType.bodyBold)
         Text("\(brief.project) · \(mission.id)").font(IOSType.meta)
-        Text(brief.cwd).font(IOSType.meta)
-        Text(brief.instructions)
+        Text(verbatim: brief.cwd).font(VaporFont.code(12.5))
+        Text(verbatim: brief.instructions).font(VaporFont.code(14))
         Text("Daily fuel · \(MissionFuel.format(brief.dailyMicrofuel))")
-        Text("For 30 days, Shortcuts and phone triggers can request this action up to once a minute. Resume applies once to this pause.")
-        Text("Vapor sends the command to the host. The Mission can use its fuel and send its work to the AI providers configured there. Trigger details stay on this phone.")
+        Text("For 30 days, Shortcuts and phone triggers can request this action up to once a minute. Resume applies once to this pause.").font(VaporFont.reading(14))
+        Text("Vapor sends the command to the host. The Mission can use its fuel and send its work to the AI providers configured there. Trigger details stay on this phone.").font(VaporFont.reading(14))
         TextField("Label shared with Shortcuts", text: $label)
             .autocorrectionDisabled().padding(10).background(VaporTheme.calloutBg, in: RoundedRectangle(cornerRadius: 8))
         if mission.status == .paused {

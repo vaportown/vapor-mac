@@ -1,0 +1,2 @@
+- Choose **Transcribe a meeting** in the menu bar, Mac window, or iPhone prompt. Stop and resume in a separate draft. The prompt stays unchanged.
+- Save a recording to Notes on a compatible local Mac, then read it in a session tab. On iPhone the encrypted copy stays on the phone until you delete it or sign out. Saving sends no prompt.

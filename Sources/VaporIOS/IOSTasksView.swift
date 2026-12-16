@@ -173,6 +173,7 @@ struct IOSTasksView: View {
             .background(VaporTheme.panelBg)
         }
         .environment(\.vaporBlobSource, store.isPreview ? nil : VaporBlobSource(client: store.client, hostId: store.state.selectedHostId))
+        .environment(\.meetingNotes, deviceNotes)
         .overlay { VaporMenuOverlayHost(coordinator: menus) }
         .sheet(item: $rowMenu, onDismiss: performArchiveAfterMenu) { target in
             rowActionSheet(target)
@@ -458,6 +459,49 @@ struct IOSTasksView: View {
         showNewTaskSheet = false
         store.sessionSelection.open(task)
         store.inspectedTaskIdentity = task.hostIdentity
+    }
+
+    private var deviceNotes: MeetingNoteSource? {
+        guard store.isSignedIn, !store.isPreview, !store.state.subscriptionRequired else { return nil }
+        let visit = store.accountVisit
+        let mode = store.client.mode
+        let owner = store.currentDraft
+        let sessions: @MainActor @Sendable () -> [MeetingNoteSource.Destination] = {
+            guard visit == store.accountVisit, store.isSignedIn, !store.state.subscriptionRequired,
+                  mode == store.client.mode, store.currentDraft === owner else { return [] }
+            let requested = owner.body.destination?.host ?? store.state.selectedHostId
+                ?? (store.state.hosts.count == 1 ? store.state.hosts[0].hostId : nil)
+            return visibleTasks.compactMap { task in
+                let scope = FieldSubject(task, mode: mode, hosts: store.state.hosts)
+                guard store.macChoices.permitsMissionSession(task.hostId),
+                      store.sessionActivity.isCurrent(task), scope.permits(mode, projects: store.state.projects),
+                      !showNewTaskSheet || SessionIdentity.same(scope.host, requested) else { return nil }
+                return MeetingNoteSource.Destination(task, scope: scope)
+            }
+        }
+        let storage = DeviceMeetingNotes.shared
+        return MeetingNoteSource(device: .ios, sessions: sessions, save: { note, selected in
+            guard showNewTaskSheet, note.subject == selected.subject, sessions().contains(where: { $0.matches(selected) })
+            else { throw CancellationError() }
+            try await storage.save(note, mode: mode)
+            guard showNewTaskSheet, sessions().contains(where: { $0.matches(selected) }) else {
+                throw MeetingNoteSource.Failure.savedWithoutTab
+            }
+            open(selected.task)
+        }, list: { subject in
+            guard sessions().contains(where: { $0.subject == subject }) else { throw CancellationError() }
+            let value = try await storage.list(subject, mode: mode)
+            guard sessions().contains(where: { $0.subject == subject }) else { throw CancellationError() }
+            return value
+        }, read: { subject, id in
+            guard sessions().contains(where: { $0.subject == subject }) else { throw CancellationError() }
+            let value = try await storage.read(subject, id: id, mode: mode)
+            guard sessions().contains(where: { $0.subject == subject }) else { throw CancellationError() }
+            return value
+        }, forget: { subject, id in
+            guard sessions().contains(where: { $0.subject == subject }) else { throw CancellationError() }
+            try await storage.forget(subject, id: id, mode: mode)
+        })
     }
 
     private var newSessionSheet: some View {
@@ -788,6 +832,7 @@ private struct IOSNewTaskSheet: View {
     @State private var expanded = false
     @State private var selection = IOSPromptEditor.Selection()
     @State private var recordingDraft: CurrentPromptDraft?
+    @State private var meetingCapture: MeetingRecording?
     @State private var speechStatus = ""
     @State private var installingSpeech = false
     @State private var recording = MobileRecording()
@@ -1057,7 +1102,15 @@ private struct IOSNewTaskSheet: View {
                     }
                 }
             voiceControls
-            TranscriptActions(draft: store.currentDraft, recording: recording.id ?? finishingTake)
+            if !store.isPreview && modelAvailable {
+                MeetingControls(meeting: store.currentDraft.meeting, busy: voiceBusy,
+                                recording: meetingCapture != nil,
+                                start: { startMicrophone(.handsFree, meeting: store.currentDraft.meeting) },
+                                stop: { stopMicrophone() })
+            }
+            if !store.currentDraft.meeting.hasWords && meetingCapture == nil {
+                TranscriptActions(draft: store.currentDraft, recording: recording.id ?? finishingTake)
+            }
             attachmentOptions
         }
     }
@@ -1494,6 +1547,7 @@ private struct IOSNewTaskSheet: View {
                         }
                     }
                         .buttonStyle(.ios(.secondary))
+                        // spec[impl app.notes.transcribe]
                         .accessibilityHint("Keeps recording when you lock the screen or switch apps. Tap Stop to finish.")
                         .accessibilityIdentifier("vapor.prompt.record")
                         .disabled(finishingTake != nil)
@@ -1538,7 +1592,7 @@ private struct IOSNewTaskSheet: View {
         else if recording.mode == .hold { stopMicrophone() }
     }
 
-    private func startMicrophone(_ mode: MobileRecording.Mode) {
+    private func startMicrophone(_ mode: MobileRecording.Mode, meeting: MeetingRecording? = nil) {
         guard !store.isPreview, sheetActive, !voiceBusy, !sending, !menus.isMenuOpen,
               let request = recording.request(mode, foreground: scenePhase == .active) else { return }
         speechStatus = ""
@@ -1562,7 +1616,8 @@ private struct IOSNewTaskSheet: View {
             var progress = ConfirmedSpeechDraft(id: request)
             dictation = RealtimeDictationEngine(backend: NativeSpeechBackend.current())
             dictation.onTranscriptUpdate = { committed, _ in
-                owner.appendSpeech(progress.takeNewWords(from: committed), id: request)
+                if let meeting { meeting.receive(committed) }
+                else { owner.appendSpeech(progress.takeNewWords(from: committed), id: request) }
             }
             dictation.onCaptureLost = {
                 guard recording.id == request else { return }
@@ -1570,10 +1625,13 @@ private struct IOSNewTaskSheet: View {
             }
             do {
                 try dictation.startMicrophoneCapture()
+                let began = Date()
                 recordingDraft = owner
-                owner.beginSpeech(request, at: selection.range)
+                meetingCapture = meeting
+                if let meeting { meeting.begin(began) }
+                else { owner.beginSpeech(request, at: selection.range) }
                 VaporHaptics.isRecording = true
-                recording.started(at: Date())
+                recording.started(at: began)
             } catch {
                 dictation.onCaptureLost = nil
                 dictation.onTranscriptUpdate = nil
@@ -1586,6 +1644,11 @@ private struct IOSNewTaskSheet: View {
 
     private func stopMicrophone(interrupted: Bool = false) {
         guard let id = recording.id else { return }
+        let ended = Date()
+        let meeting = meetingCapture
+        if meeting == nil, let start = recording.startedAt {
+            recordingDraft?.recordTiming(MeetingNote.Timing(start: start, end: ended), for: id)
+        }
         recording.end()
         guard dictation.isRecording else { return }
         let finishing = dictation
@@ -1597,6 +1660,10 @@ private struct IOSNewTaskSheet: View {
         finishingTake = id
         Task {
             await IOSSpeechFinalization.run(finishing) {
+                if let meeting {
+                    meeting.receive(finishing.committedText)
+                    return meeting.finish(ended)
+                }
                 guard let owner else { return false }
                 let delivery = finishing.pendingDeliveryID
                 return owner.endSpeech(id) { [weak pool = store] in
@@ -1606,6 +1673,8 @@ private struct IOSNewTaskSheet: View {
                 }
             }
             finishing.onTranscriptUpdate = nil
+            if let meeting, meeting.active { meeting.finish(ended) }
+            meetingCapture = nil
             finishingTake = nil
             guard owner === store.currentDraft else { return }
             let recovery = IOSSpeechRecovery(id: id, engine: finishing)

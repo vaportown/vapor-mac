@@ -283,7 +283,7 @@ struct FieldQuotePicker: View {
                     .frame(height: 115).background(VaporTheme.panelBg)
                     .disabled(pending != nil)
                 TextField("Comment (optional)", text: $draft.comment, axis: .vertical)
-                    .textFieldStyle(.plain).font(VaporFont.regular(12)).lineLimit(1...4)
+                    .textFieldStyle(.plain).font(VaporFont.reading(12)).lineLimit(1...4)
                     .accessibilityLabel("Passage comment")
                     .disabled(pending != nil)
                 HStack {

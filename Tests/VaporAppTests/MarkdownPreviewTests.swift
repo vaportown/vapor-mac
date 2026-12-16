@@ -1,6 +1,7 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import AppKit
 import SwiftUI
 import XCTest
 @testable import VaporUI
@@ -92,6 +93,42 @@ final class MarkdownPreviewTests: XCTestCase {
         XCTAssertEqual(spans.compactMap(\.link?.url.absoluteString), [url, url])
         XCTAssertTrue(spans.filter(\.run.code).allSatisfy { $0.link == nil })
         XCTAssertEqual(spans.filter { $0.run.code && $0.run.text.contains(url) }.count, 2)
+    }
+
+    // spec[verify ui.design.site-and-app] spec[verify markdown.rich.shared]
+    func testMixedContentKeepsItsRolesAcrossTitlesAndLinkedParagraphs() async throws {
+        let input = MarkdownPreview.Input("""
+        ## Release
+
+        **Review** this [change](https://github.com/team/app/pull/73) with `swift test`.
+        """)
+        let row = await MarkdownPreview.shared.render(input)
+        let spans = try XCTUnwrap(row?.cached(for: input))
+        let head = try XCTUnwrap(spans.first { $0.run.text == "Release" })
+        let emphasis = try XCTUnwrap(spans.first { $0.run.text == "Review" })
+        let link = try XCTUnwrap(spans.first { $0.link != nil })
+        let command = try XCTUnwrap(spans.first { $0.run.code })
+        for title in [false, true] {
+            let roles: [(MarkdownParagraph.Span, VaporTextRole)] = [
+                (head, .ui), (.text("Question · ", label: true), .ui), (emphasis, title ? .ui : .reading),
+                (link, .ui), (command, .code),
+            ]
+            var style = MarkdownTextStyle(size: 14, title: title)
+            // Distinct test faces let us catch a mix-up even when two defaults match.
+            style.ui = "Menlo-Regular"
+            style.reading = "Helvetica"
+            style.code = "Courier"
+            for (span, expected) in roles {
+                XCTAssertEqual(span.role(title: title), expected, span.run.text)
+                let font = try XCTUnwrap(style.attributes(for: span)[.font] as? NSFont)
+                let face: String? = switch expected {
+                case .ui: style.ui
+                case .reading: style.reading
+                case .code: style.code
+                }
+                XCTAssertEqual(font.fontName, face, span.run.text)
+            }
+        }
     }
 
     // spec[verify markdown.budget.degrade]

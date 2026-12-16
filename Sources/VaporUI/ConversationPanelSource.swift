@@ -30,6 +30,7 @@ extension ConversationPanel.App {
         case .music: .play
         case .links: .external
         case .files: .folder
+        case .notes: .file
         case .custom: .apps
         }
     }
@@ -78,13 +79,14 @@ struct ConversationTabs: View {
 // spec[impl app.panel.discovery]
 struct PanelAppChoices: View {
     let browser: Bool
+    var notes = false
     let add: (ConversationPanel.App) -> Void
 
     var body: some View {
         VaporSmoothScrollView {
             VStack(alignment: .leading, spacing: 6) {
-                ForEach([ConversationPanel.App.forum, .browser, .music, .links, .files], id: \.rawValue) { app in
-                    let available = app == .forum || (browser && app == .browser)
+                ForEach([ConversationPanel.App.forum, .browser, .music, .links, .files] + (notes ? [.notes] : []), id: \.rawValue) { app in
+                    let available = app == .forum || (app == .notes && notes) || (browser && app == .browser)
                     Button { add(app) } label: {
                         HStack(spacing: 8) {
                             VaporGlyphIcon(glyph: app.icon, size: 15)

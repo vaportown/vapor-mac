@@ -64,7 +64,7 @@ final class ComposerHistoryTests: XCTestCase {
         let search = app.textFields["vapor.composer.history.search"]
         XCTAssertFalse(search.exists)
         openHistory(in: app)
-        reveal(search, in: app)
+        assertVisible(search, in: app)
         search.tap()
         search.typeText("realy")
         let match = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Review relay changes")).firstMatch

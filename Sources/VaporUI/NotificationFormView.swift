@@ -176,7 +176,7 @@ private struct NotificationAnswerControls: View {
                     }
                 }
                 if actions.contains(where: { $0.id == "reply" }) {
-                    TextField("Your reply", text: $reply, axis: .vertical).lineLimit(1...5)
+                    TextField("Your reply", text: $reply, axis: .vertical).lineLimit(1...5).font(VaporFont.code(14))
                         .accessibilityIdentifier("notification-form-text")
                 }
                 VaporActionRow {

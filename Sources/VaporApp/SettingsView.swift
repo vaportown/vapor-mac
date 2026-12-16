@@ -264,7 +264,7 @@ struct SettingsView: View {
                 .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.inkMuted)
             TextField("http://127.0.0.1:7845", text: $urlDraft)
                 .textFieldStyle(.plain)
-                .font(VaporFont.regular(13))
+                .font(VaporFont.code(13))
                 .foregroundStyle(VaporTheme.ink)
                 .focused($isURLFocused)
                 .padding(.horizontal, 11)

@@ -80,6 +80,7 @@ struct SessionListSection: Identifiable {
         ledger: PendingDispatchLedger
     ) -> [Self] {
         var visible: [Self] = []
+        let idle = ledger.isIdle
         for section in sections {
             var items: [SessionListItem] = []
             if section == .working {
@@ -87,8 +88,9 @@ struct SessionListSection: Identifiable {
                 if !review.isEmpty { visible.append(Self(section: nil, items: review)) }
                 items = pending.filter { !$0.isFailed }.map(SessionListItem.queued)
             }
-            for task in groups.tasks(in: section) where !ledger.hides(task) {
-                items.append(.task(task, key: ledger.rowKey(for: task)))
+            for task in groups.tasks(in: section) where idle || !ledger.hides(task) {
+                let key = idle ? task.hostIdentity : ledger.rowKey(for: task)
+                items.append(.task(task, key: key))
             }
             if !items.isEmpty { visible.append(Self(section: section, items: items)) }
         }

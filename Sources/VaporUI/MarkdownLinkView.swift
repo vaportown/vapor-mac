@@ -308,4 +308,22 @@ final class MarkdownLinkView: NSTextView, @MainActor NSLayoutManagerDelegate {
         needsDisplay = true
     }
 }
+
+/// A SwiftUI button enclosing a native text view observes the same press.
+/// Claim chip presses before it commits a second action on mouse-up.
+/// The text view continues to handle selection, drag, and link activation.
+final class MarkdownChipPress: NSGestureRecognizer {
+    override func mouseDown(with event: NSEvent) {
+        guard let text = view as? MarkdownLinkView,
+              text.hit(text.convert(event.locationInWindow, from: nil)) != nil else {
+            state = .failed
+            return
+        }
+        state = .began
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if state == .began { state = .ended }
+    }
+}
 #endif

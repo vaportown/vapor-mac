@@ -482,7 +482,7 @@ private struct ForumComposer: View {
             TextField(replying ? "Reply to thread" : "Your answer", text: draft.text, axis: .vertical)
                 .lineLimit(1...7)
                 .textFieldStyle(.plain)
-                .font(VaporFont.reading(13))
+                .font(VaporFont.code(13))
                 .foregroundStyle(VaporTheme.ink)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)

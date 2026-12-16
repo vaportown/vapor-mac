@@ -132,7 +132,13 @@ public struct VaporMarkdownPreview: View {
     public enum Role: Sendable {
         case prose, title, heading
 
-        func font(_ size: CGFloat) -> Font {
+        func literal(_ text: String, size: CGFloat, prefix: String, suffix: String) -> Text {
+            let body = Text(verbatim: text).font(font(size))
+            if prefix.isEmpty && suffix.isEmpty { return body }
+            return Text("\(prefix)\(body)\(suffix)").font(VaporFont.regular(size))
+        }
+
+        private func font(_ size: CGFloat) -> Font {
             switch self {
             case .prose: VaporFont.reading(size)
             case .title: VaporFont.regular(size)
@@ -162,12 +168,7 @@ public struct VaporMarkdownPreview: View {
 
     public var body: some View {
         if let text = input.plainText {
-            if prefix.isEmpty && suffix.isEmpty {
-                Text(verbatim: text).font(role.font(size))
-            } else {
-                let body = Text(verbatim: text).font(role.font(size))
-                Text("\(prefix)\(body)\(suffix)").font(VaporFont.regular(size))
-            }
+            role.literal(text, size: size, prefix: prefix, suffix: suffix)
         } else {
             Formatted(input: input, size: size, role: role, ink: ink, prefix: prefix, suffix: suffix, selectable: selectable)
         }
@@ -212,7 +213,7 @@ public struct VaporMarkdownPreview: View {
                         }
                     }
                 } else {
-                    Text(verbatim: prefix + input.fallback + suffix).font(role.font(size))
+                    role.literal(input.fallback, size: size, prefix: prefix, suffix: suffix)
                         .task(id: input) {
                             guard let ready = await MarkdownPreview.shared.render(input), !Task.isCancelled else { return }
                             row = ready

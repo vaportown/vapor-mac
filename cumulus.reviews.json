@@ -14,14 +14,14 @@
   "apps.spaces": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "On the Mac changes over b036863b, checked SpacesView, SpaceItems, and SpaceReview with the 0.7.35 SDK. The compact review names the space and audience before sending the selected copy. SpacesFlowTests and SpaceServiceTests passed for exact request fields, invitation and membership changes, private view selection, signed design review, and late replies after sign-out.",
-    "fingerprint": "5169bc208ba268a047d1bd5162b06c736eceae010c789a057448d57702658afc"
+    "evidence": "On the Mac changes over f7872bff, checked SpacesView, SpaceItems, and SpaceReview with the 0.7.35 SDK. The compact review names the space and audience before sending the selected copy. The title and note fields use the source face, and the search field uses interface type. SpacesFlowTests and SpaceServiceTests passed for exact request fields, invitation and membership changes, private view selection, signed design review, and late replies after sign-out.",
+    "fingerprint": "cb1b89c1f492beadc0f3923102bfa93a44d819b28908fc462e5484440228a7d4"
   },
   "browser.bundle": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "Verified the immutable Browser 0.10.3 build 33 package at 43a0fe7c against the new manifest, digest, signature, notarization, Gatekeeper, and Sparkle feed. LocalBrowserDiscovery agrees with the manifest. The staging and helper tests passed. release-bundle-app.sh supplies the admitted helper and bundle-app.sh preserves its signature in Contents/Helpers and compares files, links, and executable bits. This review covers the helper and the bundler before publication of the parent.",
-    "fingerprint": "060f9736a8d799107424cbd537354ce1ca9fa3f5dccb8fd8dceb0bf7ee0125f4"
+    "evidence": "Admitted Browser 0.10.5 build 35 from immutable release cdd6a6f7, asset 892109844. The archive matched its pinned SHA-256 and Sparkle signature. Developer ID, notarization and Gatekeeper passed. LocalBrowserDiscovery matches the manifest. All 15 staging and four helper tests passed. The staged app matched the verified release file for file. The release wrapper passes --preserve-browser-signature and the bundler compares the embedded app after signing.",
+    "fingerprint": "c3ea22d314ee75e33b4b2298aa7391c1cf444e6fa71679c1c561f7a67a7313fc"
   },
   "browser.shortcut": {
     "assessment": "supported",
@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "With vlint 0.9.3, map and map --summary found 32 journeys and 206 steps. The 22 Home journeys produced 125 distinct files in VLINT_WALK_DIR. The compact history replay found the draft and its separate button. Compared the writing and share checkpoint names in the iOS tests, runner, and map. On disposable copies, version 2 and a missing action failed. A note preserved the counts. An extra step added one. Simulator replays use the dedicated runner.",
-    "fingerprint": "9e4f03fe3f7babe693048995d87f39a2f59605d8d13940bb2441f0f17e955f10"
+    "evidence": "On the changes over f7872bff, vlint 0.9.3 map and map --summary found 33 journeys and 212 steps. Replayed all 23 Home journeys with 131 distinct images in VLINT_WALK_DIR, including six meeting notes checkpoints. The compact history opened without sending. Traced the phone writing and share filenames to the runner and replayed history and access on isolated simulators. On disposable copies, version 2 and a missing action failed. A note kept the counts and an extra step raised the total to 213.",
+    "fingerprint": "27c8691a7efaf57dad89c4f2629d76e84f92daf0fdbb9a1b987d8dad0c847198"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -80,8 +80,8 @@
   "panel.controls": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "The Home replay on b036863b with the panel changes kept the prompt controls and Open App visible in the active, waiting, and offline captures. DaemonRecoveryView offered Start Daemon and Retry for an installed local service and separate installation steps for a missing executable. The compact and wide window captures, PanelShortcutTests, and MainWindowKeysTests passed.",
-    "fingerprint": "ec380ab155d8aa898e63a5afa73bbe70b162bc66b98fc4c405235b828c289385"
+    "evidence": "The Home replay on f7872bff with the panel changes kept the prompt controls and Open App visible in the active, waiting, and offline captures. DaemonRecoveryView offered Start Daemon and Retry for an installed local service and separate installation steps for a missing executable. The compact and wide window captures, PanelShortcutTests, and MainWindowKeysTests passed.",
+    "fingerprint": "b3a625b7b8cbaa6473ada829f3670feaba6f49280ffea62be5548ba5fd3ab87a"
   },
   "reset.recovery": {
     "assessment": "supported",
@@ -128,8 +128,8 @@
   "session.prompts": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "On the changes over b036863b, followed SessionGrid.filter, CurrentPromptDraft, and both history views. The compact and wide captures show the project, date, and filter controls. Opening the preview kept the live editor, selection, and unsent text. Use draft and Use a copy restore the original input separately from Send. CompactJourneyTests, HomeComposerTests, CurrentPromptDraftTests and the local history tests passed. Recent sessions use 24 rows per page.",
-    "fingerprint": "0fb98d6d92d6de0abf7ccd96b5bcec4120a1ece461b62c3759b41b5f1309d6d1"
+    "evidence": "On the changes over f7872bff, followed SessionGrid.filter, CurrentPromptDraft, and both history views. The compact and wide captures show the project, date, and filter controls. Opening the preview kept the live editor, selection, and unsent text. Use draft and Use a copy restore the original input separately from Send. CompactJourneyTests, HomeComposerTests, CurrentPromptDraftTests and the local history tests passed. Recent sessions use 24 rows per page. The iPhone 16 replay found the entire search field on opening, kept the new draft through search and expansion, and restored both drafts across relaunch.",
+    "fingerprint": "c97cf2bc1e59c78f3f74a2583c491c57df2dac70fa335fc2180dfa5113ba89d9"
   },
   "share.draft": {
     "assessment": "supported",
@@ -146,7 +146,7 @@
   "spec.pin": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "Cumulus 0.16.0 displayed field.panel.above-title verbatim from vapor-spec 6fcc69665fa0 at behaviour/launch.md:136. Both pinned checks passed and rejected a disposable index with the rule and its digest changed together. Probing the text affected only spec.pin. Probing the date affected no claims.",
-    "fingerprint": "6ea1fc485c0a7b692a3dff2269cdaa76a06e75fdc6ec527e4362029ff7d5070d"
+    "evidence": "Cumulus 0.16.0 showed the same field.panel.above-title wording and four platforms as vapor-spec dc685c7f4b17 at behaviour/launch.md line 136. Both pinned checks passed. Both rejected a temporary index with changed text and a matching local digest. The text probe touched only spec.pin and the date probe touched no claims.",
+    "fingerprint": "cd9af775434075f488ed6406cb98cf00132e8a9a7d2c131c5f42e5782473de91"
   }
 }

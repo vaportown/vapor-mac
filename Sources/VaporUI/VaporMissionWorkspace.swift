@@ -492,7 +492,7 @@ struct MissionPageView: View {
                 action("Discard draft…") { departure = model.requestDeparture(.discardAnswer) }
             }
         } else if question.isUnansweredOwnerQuestion {
-            field("Answer", $model.answer, multiline: true)
+            field("Answer", $model.answer, multiline: true, role: .code)
                 .onChange(of: !model.busy, initial: true) { _, ready in
                     guard ready, !requestedAnswerFocus, model.answerReview != nil,
                           model.pending == nil, answerAuthorized?() == true else { return }
@@ -536,7 +536,7 @@ struct MissionPageView: View {
                 moreActions(m)
             }
             if let key = m.brief.wake.signalKey, model.showingSignal {
-                field("Occurrence ID for " + key, $model.eventId)
+                field("Occurrence ID for " + key, $model.eventId, role: .code)
                 if !model.eventId.isEmpty && !MissionWake.validEventPart(model.eventId) {
                     Text(MissionWake.eventGuidance).font(VaporFont.reading(13)).foregroundStyle(VaporTheme.warn)
                 }
@@ -641,8 +641,8 @@ struct MissionPageView: View {
             Text("Saving this brief withdraws the pending request. Choose a new trigger before you save.").font(VaporFont.reading(13))
                 .foregroundStyle(VaporTheme.warn)
         }
-        field("Title", $model.draft.title)
-        field("Brief", $model.draft.instructions, multiline: true)
+        field("Title", $model.draft.title, role: .code)
+        field("Brief", $model.draft.instructions, multiline: true, role: .code)
         if model.current == nil && model.draft.sourceTaskId == nil && !projects.isEmpty {
             choose("Project", value: model.draft.project, items: projects.map { item in
                 VaporMenuItem(id: item.id, title: item.name, detail: item.path, isSelected: item.path == model.draft.cwd) {
@@ -654,7 +654,7 @@ struct MissionPageView: View {
             Text("Project  " + model.draft.project)
         } else { field("Project name", $model.draft.project) }
         if model.draft.sourceTaskId != nil { Text(model.draft.cwd).font(VaporFont.code(13)).textSelection(.enabled) }
-        else { field("Directory on host", $model.draft.cwd) }
+        else { field("Directory on host", $model.draft.cwd, role: .code) }
         choose("Work class", value: model.draft.workClass.rawValue, items: MissionWork.allCases.map { item in
             VaporMenuItem(id: item.rawValue, title: item.rawValue.capitalized, isSelected: model.draft.workClass == item) {
                 model.draft.workClass = item; model.preview = nil
@@ -688,7 +688,7 @@ struct MissionPageView: View {
         }
         if model.draft.wake == .interval { field("Interval in seconds", $model.draft.interval) }
         if model.draft.wake == .event { field("Event name", $model.draft.event) }
-        if model.draft.wake == .question { field("Forum question ID", $model.draft.question) }
+        if model.draft.wake == .question { field("Forum question ID", $model.draft.question, role: .code) }
         VaporActionRow {
             action(model.current == nil ? "Create Mission" : "Save changes", primary: true) {
                 do { model.issue(.init(model.current == nil ? .create : .edit, brief: try model.draft.brief())) }
@@ -718,7 +718,7 @@ struct MissionPageView: View {
                 Text(r.model + " · " + r.effort + " · " + r.accountId).textSelection(.enabled)
             }
         }
-        field("What would you like to work out?", $model.notes, multiline: true)
+        field("What would you like to work out?", $model.notes, multiline: true, role: .code)
         VaporActionRow { setupActions(project: project, cwd: cwd) }
             .disabled(project.isEmpty || cwd.isEmpty)
         if let task = model.interview {
@@ -738,10 +738,12 @@ struct MissionPageView: View {
         }
     }
 
-    private func field(_ title: String, _ value: Binding<String>, multiline: Bool = false) -> some View {
+    private func field(_ title: String, _ value: Binding<String>, multiline: Bool = false,
+                       role: VaporTextRole = .ui) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
             TextField("", text: value, axis: multiline ? .vertical : .horizontal)
+                .font(role.font(13))
                 .focused($focusedField, equals: title)
                 .accessibilityLabel(title).textFieldStyle(.plain).lineLimit(multiline ? 2...6 : 1...1)
                 .padding(7).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5))

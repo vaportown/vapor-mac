@@ -14,11 +14,11 @@ extension NativeAppsPage {
                 .buttonStyle(VaporActionButtonStyle(variant: .inverted))
         }
         caption("Your draft")
-        Text(verbatim: conflict.draft).textSelection(.enabled)
+        Text(verbatim: conflict.draft).font(VaporFont.code(14)).textSelection(.enabled)
         if let saved = conflict.saved {
             VaporHairline(subtle: true)
             caption("Saved version")
-            Text(verbatim: saved).textSelection(.enabled)
+            Text(verbatim: saved).font(VaporFont.code(14)).textSelection(.enabled)
         }
         Button("Discard my draft") { model.finishComparison(keepDraft: false) }
             .buttonStyle(VaporActionButtonStyle(variant: .destructive))
@@ -26,7 +26,7 @@ extension NativeAppsPage {
 
     @ViewBuilder func itemEditor(_ app: NativeApp) -> some View {
         labeled(app.view.itemLabel) {
-            TextField("Title", text: $model.values.title)
+            TextField("Title", text: $model.values.title).font(VaporFont.code(14))
                 .focused($focus, equals: .title)
                 .onSubmit { saveItem(app) }
                 .accessibilityIdentifier("vapor.apps.item.title")
@@ -35,9 +35,10 @@ extension NativeAppsPage {
             labeled(field.label) {
                 let binding = Binding(get: { model.values[field] }, set: { model.values[field] = $0 })
                 if field == .note {
-                    TextField("Optional", text: binding, axis: .vertical).lineLimit(2...14)
+                    TextField("Optional", text: binding, axis: .vertical).lineLimit(2...14).font(VaporFont.code(14))
                 } else {
                     TextField(field == .date ? "YYYY-MM-DD" : field == .url ? "https://" : "Optional", text: binding)
+                        .font(field == .url ? VaporFont.code(14) : VaporFont.regular(14))
                         .autocorrectionDisabled()
                         #if os(iOS)
                         .textInputAutocapitalization(.never)
@@ -112,7 +113,7 @@ extension NativeAppsPage {
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
                 #endif
-                .font(VaporFont.regular(12.5))
+                .font(VaporFont.code(12.5))
         }
     }
 

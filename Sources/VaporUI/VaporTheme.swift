@@ -78,6 +78,16 @@ public enum VaporFont {
     }
 }
 
+extension VaporTextRole {
+    func font(_ size: CGFloat) -> Font {
+        switch self {
+        case .ui: VaporFont.regular(size)
+        case .reading: VaporFont.reading(size)
+        case .code: VaporFont.code(size)
+        }
+    }
+}
+
 // MARK: - Verified OpenMono Nerd Font Glyphs (Mirrors vapor.town @vaportown/ui NERD_GLYPHS)
 
 /// The icon set, drawn from the bundled OpenMono Nerd font so every icon shares one weight

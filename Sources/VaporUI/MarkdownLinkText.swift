@@ -23,6 +23,7 @@ struct MarkdownLinkText: NSViewRepresentable {
 
     func makeNSView(context: Context) -> MarkdownLinkView {
         let view = MarkdownLinkView(usingTextLayoutManager: false)
+        view.addGestureRecognizer(MarkdownChipPress())
         view.drawsBackground = false
         view.isEditable = false
         view.isVerticallyResizable = false
@@ -80,7 +81,11 @@ struct MarkdownTextStyle: Equatable {
         let run = span.run
         let link = span.link != nil
         let bold = !link && (run.strong || (title && !run.code))
-        let name = link ? ui : run.code ? code : title || span.label ? ui : reading
+        let name: String? = switch span.role(title: title) {
+        case .ui: ui
+        case .reading: reading
+        case .code: code
+        }
         let points = link || run.code ? max(10, size - 1) : size
         let face = name.flatMap { NSFont(name: $0, size: points) } ?? mono(points, bold: bold)
         var attributes: [NSAttributedString.Key: Any] = [

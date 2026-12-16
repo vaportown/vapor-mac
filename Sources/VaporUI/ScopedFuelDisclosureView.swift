@@ -82,7 +82,7 @@ private struct ScopedFuelReviewView: View {
             } else {
                 TextField("Project for this point", text: $project)
                     .accessibilityIdentifier("scoped-fuel-model-project")
-                TextField("Session ID", text: $recipient)
+                TextField("Session ID", text: $recipient).font(VaporFont.code(14))
                     .accessibilityIdentifier("scoped-fuel-model-recipient")
                 Button("Preview exact line and recipient") { prepare() }
                     .disabled(pending || requestForInput == nil).accessibilityIdentifier("scoped-fuel-model-prepare")

@@ -168,8 +168,8 @@ struct CapturePreview: View {
                 }
                 Text("Vapor saves a smaller JPEG copy without the original metadata in this draft.").font(VaporFont.reading(13))
             case .text:
-                Text(verbatim: String(decoding: capture.data.prefix(1024), as: UTF8.self)).lineLimit(8)
-                Text("Preview of the start of the text file. The draft includes the full file.")
+                Text(verbatim: String(decoding: capture.data.prefix(1024), as: UTF8.self)).font(VaporFont.code(12.5)).lineLimit(8)
+                Text("Preview of the start of the text file. The draft includes the full file.").font(IOSType.caption)
             case .pdf:
                 if let pdf = PDFDocument(data: capture.data), let sheet = pdf.page(at: page) {
                     Image(uiImage: sheet.thumbnail(of: CGSize(width: 600, height: 600), for: .mediaBox))
@@ -180,7 +180,7 @@ struct CapturePreview: View {
                         Button("Next") { page += 1 }.disabled(page + 1 >= pdf.pageCount)
                     }
                 }
-                Text("The draft includes the full PDF and its metadata.")
+                Text("The draft includes the full PDF and its metadata.").font(IOSType.caption)
             }
             Text(ByteCountFormatter.string(fromByteCount: Int64(capture.data.count), countStyle: .file))
         }

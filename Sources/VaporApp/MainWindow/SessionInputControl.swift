@@ -110,7 +110,7 @@ struct SessionInputControl: View {
                 if editor.timing != nil || !editor.draft.isEmpty || writing {
                     TextField(prompt, text: $editor.draft)
                         .textFieldStyle(.plain)
-                        .font(VaporFont.regular(12))
+                        .font(VaporFont.code(12))
                         .foregroundStyle(VaporTheme.ink)
                         .padding(.horizontal, 8)
                         .frame(minWidth: 68, minHeight: 28)

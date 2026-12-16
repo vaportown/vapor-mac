@@ -206,6 +206,7 @@ public struct VaporFieldDetail<Detail: View>: View {
     @Environment(\.scenePhase) private var scene
     @State private var reading: FieldForumReading?
     @State private var drafts = Set<UUID>()
+    @Environment(\.meetingNotes) private var notes
     #if os(macOS)
     @Environment(\.conversationPanelSource) private var panelSource
     @Environment(\.vaporQuoteRecovery) private var recovery
@@ -328,6 +329,17 @@ public struct VaporFieldDetail<Detail: View>: View {
                 }
                 do { try await Task.sleep(for: .seconds(10)) } catch { return }
             }
+        }
+        #else
+        .task(id: notes != nil && scene != .background ? subject : nil) {
+            guard let notes, let subject, let client, scene != .background,
+                  subject.permits(client.mode, projects: projects),
+                  let key = try? MeetingNote.Subject(subject),
+                  let latest = try? await notes.list(key).first, !Task.isCancelled,
+                  latest.valid(for: key, hasText: false), drafts.isEmpty else { return }
+            let page = FieldForumReading(subject, mode: client.mode)
+            page.apply(.phoneNotes(for: key, latest: latest.id))
+            reading = page
         }
         #endif
         .onPreferenceChange(VaporFieldDrafts.self) { drafts = $0 }
@@ -487,10 +499,10 @@ public struct VaporFieldDetail<Detail: View>: View {
     @ViewBuilder private func panel(_ allowed: Bool, expand: (() -> Void)? = nil) -> some View {
         if allowed, let reading {
             VStack(alignment: .leading, spacing: 0) {
-                #if os(macOS)
                 if let tabs = reading.tabs {
                     HStack(spacing: 4) {
                         ConversationTabs(tabs: tabs.tabs, selected: reading.tab?.id) { reading.select($0) }
+                        #if os(macOS)
                         if let current = reading.tab, !reading.choosingApp {
                             FieldPageButton {
                                 save(tabs.removing(current), page: reading)
@@ -506,15 +518,15 @@ public struct VaporFieldDetail<Detail: View>: View {
                         }
                         .disabled(tabs.tabs.isEmpty || (tabs.tabs.count >= 32 && !reading.choosingApp))
                         .accessibilityLabel(reading.choosingApp ? "Return to tab" : "New tab")
+                        #endif
                     }
                     .disabled(reading.saving)
                     .buttonStyle(.plain)
                     VaporHairline(subtle: true)
                     if reading.changeFailed { Text("Couldn’t confirm the change. Check the tabs and try again.").font(VaporFont.reading(12)).padding(6) }
                 }
-                #endif
                 if let tabs = reading.tabs, reading.choosingApp || tabs.tabs.isEmpty {
-                    PanelAppChoices(browser: browser != nil) { app in
+                    PanelAppChoices(browser: browser != nil, notes: notes != nil && reading.subject.kind == .session) { app in
                         #if os(macOS)
                         save(tabs.adding(app), page: reading)
                         #endif
@@ -522,6 +534,9 @@ public struct VaporFieldDetail<Detail: View>: View {
                 } else if let tab = reading.tab, tab.app != .forum {
                     if tab.app == .browser, let browser {
                         browser(tab.target).id([tab.id, tab.target ?? ""])
+                    } else if tab.app == .notes, let notes, let key = try? MeetingNote.Subject(reading.subject) {
+                        MeetingNotesPanel(source: notes, subject: key, target: tab.target)
+                            .id([key.host_id, key.id, tab.id, tab.target ?? ""])
                     } else if tab.app == .custom, let target = tab.target {
                         PinnedNativeApp(target: target).id([tab.id, target])
                     } else {

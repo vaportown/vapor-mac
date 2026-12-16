@@ -213,7 +213,7 @@ Replay the SwiftUI Home and main window views offscreen with synthetic data. In 
 bunx --package "$vlint_package" vlint walk home-harnesses-and-sessions onboarding-first-run home-daemon-recovery cloud-host-and-auth-recovery
 bunx --package "$vlint_package" vlint walk browser-open-and-recovery needs-you-badge compose-a-prompt dispatch-failure-recovery
 bunx --package "$vlint_package" vlint walk main-window-sessions inspect-local-health landing-pull-requests
-bunx --package "$vlint_package" vlint walk review-mission-answer compose-above-sessions
+bunx --package "$vlint_package" vlint walk review-mission-answer compose-above-sessions meeting-notes
 ```
 
 The Home replay renders all of its views in one pass. Inspect the same directory for `read-session-chapters`, `session-grid`, `compose-prompt-history`, `selected-attachment-preview`, `recovery-actionable-errors`, `menu-bar-opens-app`, and `public-workflow-reference`. Check the chapter before the latest turn, the original text during an update, and Send at the narrowest width. Verify that hiding setup leaves both Find on this Mac and Add login available.

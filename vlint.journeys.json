@@ -726,6 +726,50 @@
         "Tests/VaporAppTests/CompactJourneyTests.swift"
       ]
     },
+    "meeting-notes": {
+      "title": "Save a recording and open it in a session",
+      "start": "The compact Mac prompt has two synthetic recordings separated by private instructions. The microphone stays off.",
+      "steps": [
+        {
+          "action": "Choose Transcribe a meeting in the compact prompt.",
+          "expect": "A separate confirmation explains microphone use in other apps and asks for consent before capture starts.",
+          "image": "notes-confirmation.png"
+        },
+        {
+          "action": "Use the synthetic microphone for two updates and stop the meeting.",
+          "expect": "The separate transcript contains the words once, with Resume, Save to Notes, and Discard. The prompt stays untouched.",
+          "image": "notes-captured.png"
+        },
+        {
+          "action": "Choose Save to Notes for the second recording, then choose the debrief session.",
+          "expect": "The review shows the meeting title and the chosen session. Saving sends no prompt or audio.",
+          "image": "notes-review.png"
+        },
+        {
+          "action": "Save while the host cannot confirm opening the tab.",
+          "expect": "The transcript stays available. The message confirms the save and offers a retry for opening it.",
+          "image": "notes-retry.png"
+        },
+        {
+          "action": "Retry the same save.",
+          "expect": "The selector returns to the second recording and the saved copy keeps its original identity.",
+          "image": "notes-retry-complete.png"
+        },
+        {
+          "action": "Open Notes in the debrief session.",
+          "expect": "The session note shows the selected recording with its title and duration. The surrounding draft and first recording stay out.",
+          "image": "notes-open.png"
+        }
+      ],
+      "run": ["bash", "scripts/replay-home.sh"],
+      "sources": [
+        "Sources/VaporUI/TranscriptActions.swift",
+        "Sources/VaporUI/MeetingNotes.swift",
+        "Sources/VaporApp/SnapshotRenderer+MeetingNotes.swift",
+        "Sources/VaporApp/PoolStore+MeetingNotes.swift",
+        "Tests/VaporMacCoreTests/MeetingNoteTests.swift"
+      ]
+    },
     "compose-above-sessions": {
       "title": "Expand a prompt and review an earlier draft",
       "start": "The Mac window opens at its minimum size with twelve synthetic sessions and an earlier draft.",

@@ -76,6 +76,7 @@ final class PoolStore {
 
     // Keep the last layout with its sessions, including while the window is hidden.
     @ObservationIgnored var sessionArrangement: MainWindowModel.GridArrangement?
+    @ObservationIgnored var menuSections: TasksView.CachedSections?
 
     private func refreshSessionArrangement() {
         guard let arrangement = sessionArrangement else { return }
@@ -199,6 +200,7 @@ final class PoolStore {
 
     var state = PoolState() {
         didSet {
+            if menuSections?.matches(state) == false { menuSections = nil }
             if state.tasks.isEmpty || state.subscriptionRequired { VaporAppCoreBridge.shared.discardSessionProjections() }
             if state.subscriptionRequired, wakeHosts != nil { invalidateConnection() }
             invalidateForumIfNeeded()
@@ -236,6 +238,8 @@ final class PoolStore {
     @ObservationIgnored private var sessionApprovalHost: String?
     private(set) var sessionApprovalRevision: UInt64 = 0
     private(set) var supportsSessionInput = false
+    // Observed by the composer. Session headlines must not invalidate it.
+    private(set) var confirmedNotesHost: String?
 
     /// Only the named, online Mac on the default connection can confirm a local policy.
     var confirmedApprovalHost: String? {
@@ -248,6 +252,9 @@ final class PoolStore {
     }
 
     private func refreshSessionApprovalHost() {
+        let notesHost = !state.subscriptionRequired && daemonFeatures?.features.contains("notes-v1") == true
+            && daemonFeatures?.features.contains("conversation-panel-v1") == true ? confirmedApprovalHost : nil
+        if !SessionIdentity.same(confirmedNotesHost, notesHost) { confirmedNotesHost = notesHost }
         let supported = daemonFeatures?.features.contains(SessionApprovalMount.feature) == true
         let host = supported ? confirmedApprovalHost : nil
         let input = host != nil && !state.subscriptionRequired
@@ -276,7 +283,11 @@ final class PoolStore {
     }
     /// Prompts sent but not yet answered, listed as "Queued" the moment they are sent.
     var pendingDispatches = PendingDispatchLedger() {
-        didSet { keepUnsettledDispatches() }
+        didSet {
+            // A settled prompt can leave a new row key even with an empty queue.
+            menuSections = nil
+            keepUnsettledDispatches()
+        }
     }
     /// Keeps prompts with no session yet across a relaunch.
     @ObservationIgnored private let dispatchFile: PendingDispatchStore
@@ -672,6 +683,17 @@ final class PoolStore {
     @ObservationIgnored private var speechCaptureOwner: CurrentPromptDraft?
     @ObservationIgnored private var speechCaptureTarget: SpeechDestination?
     @ObservationIgnored private var heldSpeech = ConfirmedSpeechDraft()
+    @ObservationIgnored private var captureBegan: Date?
+    @ObservationIgnored private var capturedTime: MeetingNote.Timing?
+    private(set) var meetingCapture: MeetingRecording?
+
+    func recordMeeting(from composer: UUID) {
+        guard meetingCapture == nil, !speech.isRecordingOpen, speechInsertion == nil,
+              !currentDraft.hasUnfinishedSpeech, !currentDraft.meeting.draft.storageUnavailable,
+              speechComposers[composer] != nil else { return }
+        meetingCapture = currentDraft.meeting
+        toggleSpeech(from: composer)
+    }
     @ObservationIgnored private var recordingActivity: (any NSObjectProtocol)?
     var activeTranscript: UUID? {
         speech.isHold && (speech.isMicrophoneOpen || speech.phase == .processing) ? heldSpeech.id : nil
@@ -1027,6 +1049,7 @@ final class PoolStore {
         invalidateForumIfNeeded(checkMode: true)
         let mode = connectionMode
         guard currentDraftMode != mode else { return }
+        if meetingCapture != nil { closeMicrophone(.ownerGone) }
         currentDraftMode = mode
         draftScopeRevision &+= 1
         guard let currentDraftURL else { return }
@@ -4471,6 +4494,8 @@ final class PoolStore {
     /// The control, Command-Shift-C, or the Dictate menu item in `composer`.
     /// spec[impl settings.local-models.dictation-kept]
     func toggleSpeech(from composer: UUID? = nil) {
+        // The mic button and keyboard shortcut both finish the same meeting.
+        if meetingCapture != nil, speech.isRecordingOpen { finishSpeech(); return }
         if let composer, composer != speechComposerID, speech.isRecordingOpen {
             switch speech.phase {
             case .paused:
@@ -4516,6 +4541,7 @@ final class PoolStore {
     /// Returns true when the prompt may be sent now. While listening or finishing it is sent
     /// once the spoken text is in, so no send leaves words behind.
     func speechSend() -> Bool {
+        guard meetingCapture == nil else { return false }
         guard speech.isRecordingOpen else { return true }
         var sendsNow = true
         updateSpeech { control in
@@ -4631,6 +4657,7 @@ final class PoolStore {
             )
         }
         run(effect)
+        if !speech.isRecordingOpen && meetingCapture?.active == false { meetingCapture = nil }
         // Only after the effect: a relaunch let go here finds the words in the draft.
         reportDictationHold()
     }
@@ -4697,6 +4724,7 @@ final class PoolStore {
             return
         }
         let request = SpeechInsertionRequest(composer: speechComposerID, text: text, movesCaret: movesCaret)
+        currentDraft.recordTiming(capturedTime, for: request.id)
         if let composer = request.composer, speechComposers[composer] != nil {
             speechInsertion = request
         } else {
@@ -4963,14 +4991,18 @@ final class PoolStore {
         let id = UUID()
         speechCapture = capture
         speechCaptureID = id
-        let draftOwner = currentDraft
+        let meeting = meetingCapture
+        let draftOwner = meeting?.draft ?? currentDraft
         speechCaptureOwner = draftOwner
         speechCaptureTarget = speechDestination
         heldSpeech = ConfirmedSpeechDraft()
         dictationPreviewText = ""
         capture.onTranscript = { [weak self] committed, preview in
             guard let self, self.speechCaptureID == id else { return }
-            if self.speech.isHold {
+            if let meeting {
+                meeting.receive(committed)
+                self.dictationPreviewText = preview
+            } else if self.speech.isHold {
                 if !committed.isEmpty {
                     draftOwner.appendSpeech(self.heldSpeech.takeNewWords(from: committed), id: self.heldSpeech.id)
                 }
@@ -4989,8 +5021,13 @@ final class PoolStore {
         }
         do {
             try capture.start()
+            let now = Date()
+            captureBegan = now
+            capturedTime = nil
+            meeting?.begin(now)
             updateSpeech { control in
-                control.started(at: Date())
+                control.started(at: now)
+                if meeting != nil { control.setBackgroundRecording(true) }
                 return .none
             }
             recorder.record(level: .info, event: "dictation_started")
@@ -5016,6 +5053,11 @@ final class PoolStore {
         speechCaptureID = nil
         // Synchronous: the input is closed before this returns, whatever follows.
         capture.stop()
+        let endedAt = Date()
+        let meeting = meetingCapture
+        capturedTime = captureBegan.flatMap { MeetingNote.Timing(start: $0, end: endedAt) }
+        captureBegan = nil
+        if speech.isHold { speechCaptureOwner?.recordTiming(capturedTime, for: heldSpeech.id) }
         refreshMicrophoneMark()
         let target = speechCaptureTarget
         let draftOwner = speechCaptureOwner
@@ -5043,6 +5085,19 @@ final class PoolStore {
                     message: "The host changed while you spoke. The text is in the prompt, and the recording is kept on this Mac."))
             }
             recorder.record(level: .info, event: "dictation_finished", detail: "chars=\(result.text.count) capture=\(id.uuidString.prefix(8))")
+            if let meeting {
+                meeting.receive(result.text)
+                if meeting.finish(endedAt), sameTarget, target == speechDestination { capture.afterDraftSave?() }
+                speechResumeIn = nil
+                meetingCapture = nil
+                updateSpeech { control in
+                    control.sendHandled()
+                    _ = control.transcribed("", error: error)
+                    _ = control.finish(at: Date())
+                    return .none
+                }
+                return
+            }
             if let draftOwner, draftOwner !== currentDraft {
                 let words = speech.isHold ? heldSpeech.takeNewWords(from: result.text) : result.text
                 draftOwner.appendSpeech(words, id: heldSpeech.id)

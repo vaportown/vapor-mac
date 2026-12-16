@@ -194,7 +194,7 @@ private struct ScopedFuelContent: View {
                 if display.selectedPoint != nil {
                     TextField("Field project", text: $files.project)
                         .accessibilityIdentifier("scoped-fuel-project")
-                    TextField("Comment (optional)", text: $files.comment, axis: .vertical)
+                    TextField("Comment (optional)", text: $files.comment, axis: .vertical).font(VaporFont.reading(14))
                         .lineLimit(1...3).accessibilityIdentifier("scoped-fuel-comment")
                     Button("Review save to Field") {
                         guard let reader else { return }

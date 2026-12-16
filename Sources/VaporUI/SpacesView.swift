@@ -200,7 +200,7 @@ struct SpacesView: View {
                 action("Decline") { model.prepare(.decline(invite)) }
             }
         case .address:
-            field("Item address", $model.address, "vapor://spaces/…")
+            field("Item address", $model.address, "vapor://spaces/…", role: .code)
             explanation("Only members can open an item. An address cannot join a space for you.")
             action("Open", .inverted) {
                 guard let address = SpaceAddress(trimmed(model.address)) else { return }
@@ -234,7 +234,7 @@ struct SpacesView: View {
     @ViewBuilder private func people(_ space: SpaceDetail) -> some View {
         heading(space.name)
         if space.owner && !space.archived {
-            field("Invite someone", $model.recipient, "Paste their invite code")
+            field("Invite someone", $model.recipient, "Paste their invite code", role: .code)
             action("Review invitation", .inverted) { model.prepare(.invite(trimmed(model.recipient))) }
                 .disabled(!SpaceAddress.isCode(trimmed(model.recipient)) || trimmed(model.recipient) == model.index?.code)
             ForEach(space.invites) { invite in
@@ -328,10 +328,12 @@ struct SpacesView: View {
         .multilineTextAlignment(.leading)
     }
 
-    func field(_ label: String, _ value: Binding<String>, _ example: String, lines: Int = 1) -> some View {
+    func field(_ label: String, _ value: Binding<String>, _ example: String,
+               lines: Int = 1, role: VaporTextRole = .ui) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             caption(label)
             TextField(example, text: value, axis: lines == 1 ? .horizontal : .vertical)
+                .font(role.font(14))
                 .lineLimit(1...lines)
                 .textFieldStyle(.plain)
                 .autocorrectionDisabled()
