@@ -62,7 +62,7 @@
   "host.update": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "At 2840b2af, AccountOnboarding and DaemonFeatures tests passed. Onboarding displayed Update daemon for the older host and hid it for a newer prerelease. Traced the endpoint and reported version check through PoolStore to the Terminal installer. All 17 host installer tests passed, covering loaded services, running processes, occupied ports, and preservation of matching or newer pairs.",
+    "evidence": "At 2840b2af, the onboarding and daemon feature tests passed. Onboarding displayed Update daemon for the older host and hid it for a newer prerelease. Traced the endpoint and reported version check through PoolStore to the Terminal installer. All 17 host installer tests passed, covering loaded services, running processes, occupied ports, and preservation of matching or newer pairs.",
     "fingerprint": "783b8221822919ce5c733b6436522af919f93fc8a9c158db0ca5f8248a2ad86a"
   },
   "journeys.replay": {
