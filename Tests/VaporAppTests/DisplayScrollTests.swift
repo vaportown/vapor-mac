@@ -408,13 +408,12 @@ final class DisplayScrollTests: XCTestCase {
         // Leave the baseline and its assertions intact. Compare two fresh
         // downward passes inside the same time budget. Both replay the same
         // edits to the same rows, shifted by one callback.
-        guard samples.count == cadence.total, cadence.framesPerPass >= 3 * ScrollCadence.headlineUpdates,
-              SessionGridMeasurement.active == nil else { return }
         var passes: [[String: Any]] = []
         // Cross the Mission/session boundary with the same 100 session rows.
         // Each extra manager appears only on its Mission card.
         for (shift, missionCount) in [(0, 0), (1, 0), (0, 16)] {
-            guard ContinuousClock.now - start < .seconds(30) else { break }
+            guard samples.count == cadence.total, cadence.framesPerPass >= 3 * ScrollCadence.headlineUpdates,
+                  SessionGridMeasurement.active == nil, ContinuousClock.now - start < .seconds(30) else { break }
             let managers = (0..<missionCount).map { task(tasks.count + $0, headline: initial) }
             store.state.tasks = tasks + managers
             let keyboard = app.isFullKeyboardAccessEnabled
@@ -491,6 +490,90 @@ final class DisplayScrollTests: XCTestCase {
             }
         }
 #endif
+
+        // The compact grid and menu have different documents and row lifetimes.
+        // Send wheel deltas to the menu's native viewport on the same display.
+        window.orderOut(nil)
+        let panel = FloatingPanel(contentRect: MenuScrollFixture.rect)
+        defer { panel.close() }
+        let menu = MenuScrollFixture.host()
+        panel.contentView = menu
+        panel.setFrameOrigin(NSPoint(x: display.visibleFrame.midX - panel.frame.width / 2,
+                                    y: display.visibleFrame.midY - panel.frame.height / 2))
+        panel.orderFrontRegardless()
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !panel.isPresented(on: display), ContinuousClock.now < deadline {
+            deliverAppEvents()
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        menu.layoutSubtreeIfNeeded()
+        guard panel.isPresented(on: display) else { return XCTFail("Expected the menu on the selected display") }
+        let list = try XCTUnwrap(scrollViews(in: menu).first {
+            ($0.documentView?.frame.height ?? 0) > $0.bounds.height + 200
+        })
+        let pass = try MenuWheelPass(scroll: list, hz: cadence.hz)
+        let driver = menu.displayLink(target: pass, selector: #selector(MenuWheelPass.tick))
+        driver.preferredFrameRateRange = CAFrameRateRange(minimum: hz, maximum: hz, preferred: hz)
+        driver.add(to: .main, forMode: .common)
+        defer { driver.invalidate() }
+        let end = ContinuousClock.now + .seconds(10)
+        while pass.intervals.count < 2 * cadence.hz, ContinuousClock.now < end {
+            deliverAppEvents()
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        var result = cadence.stats(pass.intervals)
+        result["positions"] = pass.positions
+        result["scrollPointsTraversed"] = zip(pass.positions, pass.positions.dropFirst()).reduce(CGFloat.zero) {
+            $0 + abs($1.1 - $1.0)
+        }
+        result["measuredIntervalsMs"] = pass.intervals
+        result["visibleThroughout"] = pass.visible
+        receipt["menu"] = result
+        try JSONSerialization.data(withJSONObject: receipt, options: [.prettyPrinted, .sortedKeys]).write(to: output, options: .atomic)
+        XCTAssertEqual(pass.intervals.count, 2 * cadence.hz)
+        XCTAssertTrue(pass.visible)
+        let peak = try XCTUnwrap(pass.positions.max())
+        XCTAssertGreaterThan(peak, list.contentView.bounds.height / 2)
+        XCTAssertLessThan(try XCTUnwrap(pass.positions.last), peak / 2)
+    }
+}
+
+/// One second down and one back. AppKit can combine wheel deltas. Record the
+/// position at the next display callback, including when it did not change.
+@MainActor
+private final class MenuWheelPass: NSObject {
+    let scroll: NSScrollView
+    let hz: Int
+    private let down: NSEvent, up: NSEvent
+    private var last: CFTimeInterval?
+    private var warmup = 12
+    private(set) var intervals: [Double] = []
+    private(set) var positions: [CGFloat] = []
+    private(set) var visible = true
+
+    init(scroll: NSScrollView, hz: Int) throws {
+        self.scroll = scroll
+        self.hz = hz
+        let height = try XCTUnwrap(scroll.documentView).bounds.height - scroll.contentView.bounds.height
+        let step = max(1, Int32((height - 12) / CGFloat(hz)))
+        func event(_ y: Int32) throws -> NSEvent {
+            let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
+                                             wheelCount: 2, wheel1: y, wheel2: 0, wheel3: 0))
+            return try XCTUnwrap(NSEvent(cgEvent: wheel))
+        }
+        down = try event(-step)
+        up = try event(step)
+    }
+
+    @objc func tick(_ link: CADisplayLink) {
+        guard warmup == 0 else { warmup -= 1; return }
+        let time = CACurrentMediaTime()
+        if let last { intervals.append((time - last) * 1_000) }
+        last = time
+        visible = visible && scroll.window?.occlusionState.contains(.visible) == true
+        positions.append(scroll.contentView.bounds.minY)
+        guard intervals.count < 2 * hz else { link.invalidate(); return }
+        scroll.contentView.scrollWheel(with: intervals.count < hz ? down : up)
     }
 }
 

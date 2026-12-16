@@ -1,0 +1,1 @@
+- Scroll through sessions in the menu bar with fewer pauses as rows pass under the pointer and the list moves past your logins.

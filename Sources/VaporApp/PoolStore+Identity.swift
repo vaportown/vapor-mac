@@ -9,6 +9,10 @@ extension PoolStore {
     private static let rememberedEmailsKey = "vapor.accounts.rememberedEmails"
 
     func accountTitle(_ account: AccountRecord) -> String {
+        accountTitle(account, at: nowSecs)
+    }
+
+    func accountTitle(_ account: AccountRecord, at nowSecs: UInt64) -> String {
         let local = connectionMode.isLocalLoopback
         if local, let managed = trailRunways.managedLabel(for: account, at: nowSecs) {
             return AccountDisplayFormatter.cleanLabel(managed)

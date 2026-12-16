@@ -460,6 +460,7 @@ public struct VaporSlotRenderer<DefaultContent: View>: View {
                 VaporIsolatedPluginWebView(document: VaporPluginDocument(id: pluginId, html: html),
                     theme: VaporPluginPanelTheme(palette: VaporAppearanceModel.shared.preference.palette,
                                                  dark: scheme == .dark, increasedContrast: contrast == .increased))
+                    .preference(key: VaporNestedScrollKey.self, value: true)
                     .frame(height: CGFloat(heightPt))
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .overlay(

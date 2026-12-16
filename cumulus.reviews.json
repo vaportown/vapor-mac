@@ -79,9 +79,9 @@
   },
   "panel.controls": {
     "assessment": "supported",
-    "date": "2026-12-15",
-    "evidence": "On aaa512a with the optional shortcut, 17-home-needs-you showed Set shortcut, Needs you, Working, Ready, Provider logins, and Open App. Typing hid Set shortcut. 07-home-offline offered Start Daemon and Retry. 10-onboarding-no-daemon offered Install in Terminal. 30-main-needs-you showed six sessions. PromptToolbarTests exercised widths from 300 to 620 points. All 30 PanelShortcutTests and 12 MainWindowKeysTests passed.",
-    "fingerprint": "bc2d6ba3299760384a81c28768b7d6a69a57833292e6267ed32a923115813aaa"
+    "date": "2026-12-16",
+    "evidence": "Compared PoolView and the session list with the offscreen Home replays on a9cede4 plus the menu edits. 17-home-needs-you shows the prompt, Set shortcut, Needs you, Working, Ready, Provider logins, and Open App in order. 08-home-busy-multiline keeps Send beside the prompt tools. 07-home-offline keeps Start Daemon, Retry, and Open App available. 10-onboarding-no-daemon offers Install in Terminal. 94 and 95 preserve session order at both widths. PanelShortcutTests, MainWindowKeysTests, PromptToolbarTests, and SessionGridWheelTests passed.",
+    "fingerprint": "1800ba3050e94d40cd7e20ddb1c96e9e6b13a439fc6636924afd14f9b5f5c616"
   },
   "reset.recovery": {
     "assessment": "supported",
