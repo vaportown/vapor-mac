@@ -2,6 +2,17 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.57
+
+- Reply at the bottom of a session on Mac while you read earlier chapters. With a compatible local host, expand a turn summary to read the original reply and preview images, read diagram source, or see the first page of an attached PDF.
+- Choose **Settings → General → Automatic summaries on this Mac** to send new local conversations to Claude Sonnet for summaries. Review the source and fuel limits before turning it on.
+- Open the Forum above a session or Mission on Mac or iPhone. Drag its handle to resize it. Press Command-J to collapse or reopen it.
+- Read an excerpt of a long Mission result, then expand it for the full response. A meter shows how much fuel remains.
+- Choose **New tab** to pin a Forum page or open a session’s browser controls with a compatible host. Close a tab to remove its pin.
+- Ask about a Mission or request a change in a separate setup chat on Mac. Opening the chat leaves the Mission asleep.
+- Turn on **Local screen updates** before opening a shared tab on iPhone to receive changes from a paired Mac on the same network. Taps, scrolling, and Return to agent use Cloud Relay.
+- A compatible Vapor Browser sends the part of the tab that changed. If the local connection cannot open, the iPhone keeps receiving updates through Cloud Relay.
+
 ## 0.14.56
 
 - Rest the pointer on a link in Markdown to see its full address. Click to open it, or use a secondary click to copy it. Links to pull requests and workflow runs show the title and status when the forge responds.

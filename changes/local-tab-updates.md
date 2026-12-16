@@ -1,2 +1,0 @@
-- Turn on **Local screen updates** before opening a shared tab on iPhone to receive changes from a paired Mac on the same network. Taps, scrolling, and Return to agent use Cloud Relay.
-- A compatible Vapor Browser sends the part of the tab that changed. If the local connection cannot open, the iPhone keeps receiving updates through Cloud Relay.
