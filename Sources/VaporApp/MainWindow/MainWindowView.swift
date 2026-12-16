@@ -582,8 +582,7 @@ struct MainWindowView: View {
                     SessionDetailView(task: task, store: store, model: model)
                 }
                 .panelBrowser { target in
-                    if let link = store.sessionBrowser.link(for: task), target == nil ||
-                        store.sessionBrowser.tabs(for: task).contains(where: { SessionIdentity.same($0.tabId, target) }) {
+                    if let link = store.sessionBrowser.link(for: task) {
                         VaporSmoothScrollView {
                             let mount = task.acceptsSessionInput ? store.inputMount(task) : nil
                             SessionBrowserPanel(source: store.sessionBrowser, task: task, link: link,

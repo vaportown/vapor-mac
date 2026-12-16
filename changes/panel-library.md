@@ -3,3 +3,4 @@
 - Find Forum posts by text or meaning from a local project and jump to a matching post.
 - Read a Vapor sketch in Markdown, enlarge it, or inspect the source alongside its description.
 - Choose whether to save eligible links from sent session replies on this Mac. Pick individual links from longer lists.
+- A pinned Browser tab stays on the requested page when other tabs need attention. Check again if the tab disappears.
