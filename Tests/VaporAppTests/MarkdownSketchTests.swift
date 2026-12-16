@@ -13,6 +13,7 @@ final class MarkdownSketchTests: XCTestCase {
     {"kind":"pill","x":340,"y":30,"width":170,"height":78,"color":"purple","text":"Note"}]}
     """#
 
+    // spec[verify forum.page.diagrams]
     func testCompleteDrawingInsideProsePreservesTheSourceAndDescription() throws {
         let page = "Équipe → Notes\n\n```vapor-sketch\n" + drawing + "\n```\n\nKeep this note."
         let entries = MarkdownReading.project(page)
@@ -32,6 +33,18 @@ final class MarkdownSketchTests: XCTestCase {
             XCTAssertFalse(entries.isEmpty)
             XCTAssertTrue(entries.allSatisfy { $0.sketch == nil })
         }
+    }
+
+    func testFramesNeverStackAndLabelsUseOnlyTheAnchorPoint() throws {
+        let frame = drawing.replacingOccurrences(of: #""kind":"box""#, with: #""kind":"frame""#)
+            .replacingOccurrences(of: #","text":"Draft""#, with: "")
+        XCTAssertNil(ForumSketch.read(frame))
+        XCTAssertNotNil(ForumSketch.read(frame.replacingOccurrences(of: #""copies":2"#, with: #""copies":1"#)))
+        let labeled = drawing.replacingOccurrences(of: #""kind":"box""#, with: #""kind":"label""#)
+            .replacingOccurrences(of: #""width":155"#, with: #""width":1e290"#)
+        let item = try XCTUnwrap(ForumSketch.read(labeled)?.items.first)
+        XCTAssertEqual(item.drawnWidth, 0)
+        XCTAssertEqual(item.drawnHeight, 0)
     }
 
     func testDrawingBudgetsAndPointArity() {

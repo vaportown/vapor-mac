@@ -46,11 +46,12 @@ struct SavedLinkAction: View {
             .task(id: destination.subject) {
                 match = nil
                 let url = url.absoluteString
-                guard url.utf8.count <= 512 else { return }
-                let rows = try? await source.find(destination.subject, filter: .init(q: url, kept: true), semantic: false)
+                // Chips contain ASCII web addresses. A prefix covers long URLs
+                // within the search cap. Only an exact address can open.
+                let rows = try? await source.find(destination.subject, filter: .init(q: String(url.prefix(512))), semantic: false)
                 guard !Task.isCancelled else { return }
-                let saved = rows?.hits.filter { $0.item.url.utf8.elementsEqual(url.utf8) }
-                if saved?.count == 1 { match = saved?.first?.item }
+                let saved = rows?.hits.map(\.item).filter { $0.url.utf8.elementsEqual(url.utf8) && $0.proposal_for == nil } ?? []
+                match = saved.first(where: \.kept) ?? (saved.count == 1 ? saved.first : nil)
             }
         }
     }

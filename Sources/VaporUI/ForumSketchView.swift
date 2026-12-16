@@ -69,7 +69,7 @@ struct ForumSketchView: View {
             arrow(item, ink: ink, in: &context)
             return
         }
-        let rect = CGRect(x: item.x ?? 0, y: item.y ?? 0, width: item.width ?? 0, height: item.height ?? 0)
+        let rect = CGRect(x: item.x ?? 0, y: item.y ?? 0, width: item.drawnWidth, height: item.drawnHeight)
         if item.kind != .label {
             for index in (0..<(item.copies ?? 1)).reversed() {
                 let layer = rect.offsetBy(dx: CGFloat(-19 * index), dy: CGFloat(16 * index))

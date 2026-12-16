@@ -64,6 +64,7 @@ extension SnapshotRenderer {
                 guard control.accessibilityPerformPress?() == true else { throw CocoaError(.fileReadCorruptFile) }
             }
             _ = try element(in: host, id: "vapor.links.item." + article, enabled: true)
+            _ = try element(in: host, text: "Off")
             try writePNG(host, to: paths[0], size: compact)
             try press("item." + article)
             _ = try element(in: host, id: "vapor.links.review", enabled: true)
@@ -71,9 +72,11 @@ extension SnapshotRenderer {
             _ = try element(in: host, text: "Page 2 of 2")
             try press("review")
             _ = try element(in: host, id: "vapor.links.cancel", enabled: true)
+            _ = try element(in: host, text: "Page 2 of 2")
             try writePNG(host, to: paths[1], size: compact)
             try press("cancel")
             try press("back")
+            _ = try element(in: host, text: "Off")
             _ = try element(in: host, id: "vapor.links.item." + article, enabled: true)
             guard activity.attempts == 0 else { throw CocoaError(.fileReadCorruptFile) }
         }

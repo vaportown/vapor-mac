@@ -5,6 +5,7 @@ import Foundation
 
 /// The fixed-canvas sketch profile in vapor-diagrams. No markup, URLs or
 /// commands are evaluated. A rejected sketch stays readable as a code block.
+// spec[impl forum.page.diagrams]
 public struct ForumSketch: Sendable, Decodable {
     public enum Kind: String, Decodable, Sendable { case frame, box, pill, label, arrow }
     public enum Pen: String, Decodable, Sendable { case ink, blue, orange, purple }
@@ -24,6 +25,9 @@ public struct ForumSketch: Sendable, Decodable {
         public let color: Pen?
         public let font: Face?
 
+        package var drawnWidth: Double { kind == .label ? 0 : width ?? 0 }
+        package var drawnHeight: Double { kind == .label ? 0 : height ?? 0 }
+
         fileprivate func fits(width w: Double, height h: Double) -> Bool {
             if kind == .arrow {
                 guard let points, (2...4).contains(points.count), text == nil else { return false }
@@ -38,7 +42,7 @@ public struct ForumSketch: Sendable, Decodable {
                 let extra = Double((copies ?? 1) - 1)
                 guard x >= extra * 19, y + height + extra * 16 <= h else { return false }
             }
-            if kind == .frame { return text == nil }
+            if kind == .frame { return text == nil && (copies ?? 1) == 1 }
             return (4...256).contains(size ?? 36) && ForumSketch.readable(text, limit: 512)
         }
     }

@@ -771,7 +771,7 @@
         },
         {
           "action": "Choose Review.",
-          "expect": "The second page opens first. Review offers a way to read the Markdown before saving or cancelling.",
+          "expect": "Review keeps page two visible and shows the Markdown before saving or cancelling.",
           "image": "links-review.png"
         },
         {

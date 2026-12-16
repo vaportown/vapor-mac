@@ -1,3 +1,5 @@
 - Search a conversation’s Links by text or meaning, jump to a PDF page, and compare an agent’s suggested changes with the saved Markdown.
 - Open a pinned Vapor Music take on this Mac. Load audio when you want to listen, or save a project copy for Vapor Music.
 - Find Forum posts by text or meaning from a local project and jump to a matching post.
+- Read a Vapor sketch in Markdown, enlarge it, or inspect the source alongside its description.
+- Choose whether to save eligible links from sent session replies on this Mac. Pick individual links from longer lists.

@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "Ran vlint 0.9.3 map and map --summary. A version 2 copy was refused. Compared all twenty documented commands with their runners and traced VLINT_WALK_DIR to the Mac snapshot, status button, and iOS screenshot outputs. All three compact composer and both iOS lists match the source checkpoints. Cumulus passed the extra step, missing action, and ignored note mutations. The microphone, visible UI, and Simulator stayed idle.",
-    "fingerprint": "ed9de7c06c2cefacf27ec63f14514fa2a70639c582182879fb65973047f74809"
+    "evidence": "On 75d530eb, pinned vlint 0.9.3 listed 35 journeys. The offscreen read-sketch and panel-library walks produced ten checkpoints with a drawing, source, PDF page, review, unavailable audio, and partial Forum results. The writing action probe reopened only journeys.replay with no broken list.",
+    "fingerprint": "33cbed89f66d1668773025d66a136c84b18ebebfc8e9c96f8dc1ec1cd85e0382"
   },
   "mac.minimum": {
     "assessment": "supported",

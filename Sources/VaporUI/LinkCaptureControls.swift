@@ -13,7 +13,7 @@ struct LinkCaptureControls: View {
     @State private var enabled: Bool?
     @State private var expanded = false
     @State private var choices: [String] = []
-    @State private var operation: Operation?
+    @State private var operation: Operation? = .check
     @State private var notice: String?
     @State private var limit = 8
 
@@ -61,7 +61,6 @@ struct LinkCaptureControls: View {
             }
         }
         .disabled(operation != nil)
-        .task { operation = .check }
         .task(id: operation) {
             guard let action = operation else { return }
             defer { operation = nil }

@@ -19,6 +19,7 @@ package struct LinksPanel: View {
     @State private var offset = 0
     @State private var page = 0
     @State private var showingOriginal = false
+    @State private var fullSummary = false
     @State private var raw = false
     @State private var reload = 0
     @State private var confirm: Change?
@@ -56,7 +57,7 @@ package struct LinksPanel: View {
                 }
                 if let entry, confirm == nil {
                     if !entry.kept {
-                        Button("Review…") { raw = true; showingOriginal = false; confirm = .keep; page = 0 }
+                        Button("Review…") { raw = true; showingOriginal = false; confirm = .keep }
                             .disabled(entry.proposal_for != nil && original.map(entry.replaces) != true)
                             .accessibilityIdentifier("vapor.links.review")
                     }
@@ -158,7 +159,7 @@ package struct LinksPanel: View {
             Text("Review the source and Markdown below before saving this suggestion.")
         }
         HStack {
-            Button("Cancel") { confirm = nil; showingOriginal = false; page = 0 }
+            Button("Cancel") { confirm = nil; showingOriginal = false }
                 .accessibilityIdentifier("vapor.links.cancel")
             Button(change == .forget ? "Forget link" : entry.proposal_for == nil ? "Save link" : "Apply changes") {
                 pending = change
@@ -170,13 +171,13 @@ package struct LinksPanel: View {
 
     @ViewBuilder private func reader(_ proposal: PanelLibrary.Item) -> some View {
         let item = showingOriginal ? original ?? proposal : proposal
-        let pages = item.markdown.components(separatedBy: "\u{c}")
+        let pages = item.format == "pdf" ? item.markdown.components(separatedBy: "\u{c}") : [item.markdown]
         let index = min(page, pages.count - 1)
         if proposal.proposal_for != nil {
             if let original {
                 VaporMiniSegmented(selection: $showingOriginal, options: [
                     .init(id: false, label: "Proposed edit"), .init(id: true, label: "Saved version")
-                ]).onChange(of: showingOriginal) { _, _ in page = 0 }
+                ]).onChange(of: showingOriginal) { _, _ in fullSummary = false }
                 if !proposal.replaces(original) { Text("The saved version changed. Ask for a new edit.").foregroundStyle(VaporTheme.warn) }
             } else {
                 Text("The saved version isn’t available to compare.").foregroundStyle(VaporTheme.warn)
@@ -184,7 +185,15 @@ package struct LinksPanel: View {
         }
         Text(verbatim: item.title).font(VaporFont.bold(15))
         Text(verbatim: item.url).foregroundStyle(VaporTheme.inkMuted).textSelection(.enabled)
-        if !item.summary.isEmpty { Text(verbatim: "✦ " + item.summary).textSelection(.enabled) }
+        if !item.summary.isEmpty {
+            let compact = item.summary.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            let expandable = compact.count > 220 || item.summary.contains("\n")
+            let preview = String(compact.prefix(220)) + (compact.count > 220 ? "…" : "")
+            Text(verbatim: "✦ " + (fullSummary ? item.summary : preview)).textSelection(.enabled)
+            if expandable {
+                Button(fullSummary ? "Collapse summary" : "Full summary") { fullSummary.toggle() }
+            }
+        }
         VaporActionRow {
             if item.format == "pdf" {
                 Button("Previous page") { page = max(0, index - 1) }.disabled(index == 0)
@@ -229,6 +238,7 @@ package struct LinksPanel: View {
         confirm = nil
         warning = nil
         offset = 0
+        fullSummary = false
         do {
             if let id = key.id {
                 let value = try await source.read(subject, id: id)
