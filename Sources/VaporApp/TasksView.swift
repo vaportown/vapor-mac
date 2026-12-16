@@ -45,7 +45,11 @@ struct TasksView: View {
         let pending = ledger.isEmpty ? [] : store.visiblePendingDispatches
         if pending.isEmpty, let cached = store.menuSections, cached.marksRevision == marksRevision,
            cached.matches(state) { return cached.rows }
-        let tasks = state.filteredTasks.filter { !store.marks.isArchived($0) || $0.needsYou }
+        var tasks = state.filteredTasks
+        if !store.marks.marks.sessions.isEmpty {
+            let lookup = store.marks.lookup
+            tasks.removeAll { lookup.isArchived($0) && !$0.needsYou }
+        }
         // Both sides of the login list use the same session order and dispatch ledger.
         let groups = VaporAppCoreBridge.shared.sessionGroups(tasks, query: "", width: 360)
         let rows = SessionListSection.visible([.needsYou, .working, .ready, .done], groups: groups,
