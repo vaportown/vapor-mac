@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.60
+
+- Choose **All notes** in the menu bar or Mac prompt to find saved meetings on this Mac, including transcripts from removed sessions.
+
 ## 0.14.59
 
 - Open links in a custom app or its pinned tab. When you post a copy to a Space, review the full Markdown and link addresses before sending.
