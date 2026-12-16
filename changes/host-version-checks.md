@@ -1,0 +1,1 @@
+- Vapor spends less time checking for host updates when it refreshes your list of harness logins.

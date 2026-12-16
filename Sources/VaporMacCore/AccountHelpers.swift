@@ -326,17 +326,25 @@ public enum LocalDaemonDiscovery {
     public static var legacyUpdateCommand: String { installCommand }
 
     private struct HostVersion: Sendable {
+        // The login list asks for update advice on each refresh. Compile the
+        // grammar once. The \z anchor rejects even a trailing newline.
+        private static let pattern = try? NSRegularExpression(
+            pattern: #"\A(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*))?(?:\+[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)?\z"#
+        )
         let number: (Int, Int, Int)
         let isPrerelease: Bool
 
         init?(_ value: String?) {
-            guard let value, value.utf8.count <= 128,
-                  let match = value.wholeMatch(of: #/(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*))?(?:\+[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)?/#),
-                  let major = Int(match.1), let minor = Int(match.2), let patch = Int(match.3),
+            guard let value, value.utf8.count <= 128 else { return nil }
+            let text = value as NSString
+            guard let match = Self.pattern?.firstMatch(in: value, range: NSRange(location: 0, length: text.length)),
+                  let major = Int(text.substring(with: match.range(at: 1))),
+                  let minor = Int(text.substring(with: match.range(at: 2))),
+                  let patch = Int(text.substring(with: match.range(at: 3))),
                   // Cloud Relay compares version components as JavaScript safe integers.
                   max(major, minor, patch) <= 9_007_199_254_740_991 else { return nil }
             number = (major, minor, patch)
-            isPrerelease = match.4 != nil
+            isPrerelease = match.range(at: 4).location != NSNotFound
         }
 
         func meets(_ minimum: (Int, Int, Int)) -> Bool {
@@ -349,14 +357,18 @@ public enum LocalDaemonDiscovery {
     private static let installerVersion = HostVersion(String(pinnedRelease.dropFirst()))
 
     public static func needsAccountDiscoveryUpdate(_ version: String?) -> Bool {
-        guard let current = HostVersion(version), let installerVersion else { return false }
+        needsUpdate(HostVersion(version))
+    }
+
+    private static func needsUpdate(_ current: HostVersion?) -> Bool {
+        guard let current, let installerVersion else { return false }
         return !current.meets(installerVersion.number)
     }
 
     public static func updateMessage(for version: String?) -> String? {
         guard let version else { return nil }
         let current = HostVersion(version)
-        if needsAccountDiscoveryUpdate(version) {
+        if needsUpdate(current) {
             return "Update vapord from \(version) to \(pinnedRelease). Finish active sessions and jobs, then stop your local host before updating."
         }
         if current?.supportsPairedFuel == true { return nil }
