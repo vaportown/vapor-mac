@@ -49,14 +49,38 @@ struct SessionBrowserPanel: View {
         current() && source.link(for: task) == link
     }
 
-    var body: some View {
+    /// An explicit pin never inherits a manual choice or an unrelated request.
+    static func selection(in tabs: [SessionBrowserTab], link: BrowserSessionLink,
+                          pinned: String?, selected: String?, requested: SessionBrowserTab?) -> SessionBrowserTab? {
+        let local = tabs.filter { $0.link.belongs(to: link) }
+        if let pinned {
+            let matches = local.filter { SessionIdentity.same($0.tabId, pinned) }
+            return matches.count == 1 ? matches.first : nil
+        }
+        return local.first { SessionIdentity.same($0.tabId, selected) }
+            ?? local.first { $0 == requested } ?? local.first { $0.requestId != nil } ?? local.first
+    }
+
+    private func canUse(_ tab: SessionBrowserTab) -> Bool {
         let tabs = source.tabs(for: task)
+        guard tab.link.belongs(to: link), tabs.contains(tab) else { return false }
+        return pinnedTab == nil || Self.selection(in: tabs, link: link, pinned: pinnedTab, selected: nil,
+                                                  requested: nil) == tab
+    }
+
+    var body: some View {
+        let tabs = source.tabs(for: task).filter { $0.link.belongs(to: link) }
         let request = task.browserNeed
         let target = request.flatMap { need in tabs.first { need.matches($0) } }
-        let selected = tabs.first(where: { $0.tabId == (selectedID ?? pinnedTab) })
-            ?? target ?? tabs.first(where: { $0.requestId != nil }) ?? tabs.first
+        let selected = Self.selection(in: tabs, link: link, pinned: pinnedTab, selected: selectedID, requested: target)
         VStack(alignment: .leading, spacing: 8) {
-            if request != nil, target == nil {
+            if pinnedTab != nil, selected == nil {
+                Text("This pinned tab is unavailable for this session.")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("vapor.session.browser.missing")
+                Button("Check again") { start(.refresh) }
+                    .accessibilityIdentifier("vapor.session.browser.refresh")
+            } else if pinnedTab == nil, request != nil, target == nil {
                 SessionBrowserWait(task: task, focus: { start(.focusRequest) }, refresh: { start(.refresh) })
             } else if let selected {
                 tabRow(selected, tabs: tabs)
@@ -85,6 +109,13 @@ struct SessionBrowserPanel: View {
         }
         .onChange(of: selected?.documentId) { _, _ in expandedPreview = false }
         .onChange(of: selected?.canPreview) { _, _ in expandedPreview = false }
+        .onChange(of: pinnedTab) { _, _ in
+            point = nil
+            action = nil
+            notice = nil
+            expandedPreview = false
+            if menus?.isOpen(id: menuID) == true { menus?.dismiss() }
+        }
         .onChange(of: request?.requestId) { _, _ in selectedID = nil }
         .onChange(of: Selection(point: point, tab: selected, edit: editor?.browserIntent)) { _, update in
             // Browser has already asked the person to use this element. Only
@@ -113,7 +144,7 @@ struct SessionBrowserPanel: View {
                 if tab.canPreview, !waiting, phase == .active {
                     SessionTabPreview(tab: tab, source: source, task: task, compact: compactPreview,
                                       expanded: $expandedPreview)
-                        .id(tab.documentId)
+                        .id([tab.tabId, tab.documentId])
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
@@ -186,7 +217,7 @@ struct SessionBrowserPanel: View {
             .lineLimit(1)
             .truncationMode(.middle)
             .help(tab.origin)
-        if tabs.count > 1, let menus {
+        if pinnedTab == nil, tabs.count > 1, let menus {
             VaporMenuTrigger(id: menuID, coordinator: menus, minWidth: 200, maxWidth: 330,
                              accessibilityId: "vapor.session.browser.tabs", items: {
                 tabs.map { item in
@@ -214,7 +245,7 @@ struct SessionBrowserPanel: View {
     }
 
     private func attach(_ tab: SessionBrowserTab, element: Bool) {
-        guard active, action == nil, let editor, editor.timing != nil,
+        guard active, action == nil, canUse(tab), let editor, editor.timing != nil,
               let context = SessionBrowserAttachment(source: source, task: task, tab: tab, useElement: element)
         else { return }
         editor.attach(context)
@@ -227,25 +258,25 @@ struct SessionBrowserPanel: View {
     }
 
     private func run(_ request: Action) async {
-        defer { action = nil }
+        defer { if action == request { action = nil } }
         guard active, !Task.isCancelled else { return }
         do {
             switch request {
             case .refresh:
                 guard await source.refresh() else { throw CancellationError() }
             case .focusRequest:
-                guard task.browserNeed != nil else { return }
+                guard pinnedTab == nil, task.browserNeed != nil else { return }
                 try await source.focusRequest(for: task)
             case .open:
-                guard task.browserNeed == nil, source.tabs(for: task).isEmpty else { return }
+                guard pinnedTab == nil, task.browserNeed == nil, source.tabs(for: task).isEmpty else { return }
                 let opened = try await source.open(link)
                 guard !Task.isCancelled, active, opened.link.belongs(to: link) else { return }
                 selectedID = opened.tabId
             case .focus(let tab):
-                guard source.tabs(for: task).contains(tab) else { return }
+                guard canUse(tab) else { return }
                 _ = try await source.perform("focus", on: tab)
             case .point(let tab, let edit):
-                guard source.tabs(for: task).contains(tab), editor?.browserIntent == edit else { return }
+                guard canUse(tab), editor?.browserIntent == edit else { return }
                 let reply = try await source.perform("point", on: tab)
                 guard !Task.isCancelled, active, reply.tab.documentId == tab.documentId,
                       reply.tab.tabId == tab.tabId, let id = reply.selectionId else { return }

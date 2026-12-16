@@ -114,4 +114,31 @@ final class ForumThreadPageTests: XCTestCase {
         }
         XCTAssertThrowsError(try decode(tail.replacingOccurrences(of: #""id":"q""#, with: #""id":"p""#), from: cursor))
     }
+
+    // spec[verify forum.page.search]
+    func testForumSearchScopesTheWordsAndOpensTheExactMatchingPost() throws {
+        let host = VaporClient(mode: .local(.defaultLocal))
+        let scope = FieldSubject(kind: .session, id: "a", host: "east", project: thread.project)
+        let request = try host.buildPostSearch(scope, text: "  C++ & Rust  ", semantic: true)
+        let url = try XCTUnwrap(request.url)
+        XCTAssertEqual(url.path, "/v1/forum/search/posts")
+        let query = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: query.map { ($0.name, $0.value) }),
+                       ["project": thread.project, "host_id": "east", "q": "C++ & Rust", "semantic": "true", "limit": "20"])
+        XCTAssertThrowsError(try host.buildPostSearch(scope, text: "x\ny", semantic: true))
+        XCTAssertThrowsError(try host.buildPostSearch(scope, text: String(repeating: "x", count: 513), semantic: false))
+        let wire = #"{"host_id":"east","project":"c++&rust","mode":"lexical","partial":true,"hits":[{"id":"p","thread_id":"t","title":"A","snippet":"B"}]}"#
+        let results = try ForumPostSearch.decode(Data(wire.utf8), scope: scope, semantic: true)
+        XCTAssertTrue(results.partial)
+        XCTAssertEqual(results.mode, "lexical")
+        let hit = try XCTUnwrap(results.hits.first)
+        let page = try host.buildForumThreadRequest(results.thread(hit), hostId: scope.host, start: hit.cursor)
+        XCTAssertTrue(try XCTUnwrap(page.url).absoluteString.contains("post=p&offset=0"))
+        for invalid in [wire.replacingOccurrences(of: "east", with: "west"),
+                        wire.replacingOccurrences(of: "lexical", with: "semantic"),
+                        wire.replacingOccurrences(of: "c++&rust", with: "*"),
+                        wire.replacingOccurrences(of: #""p""#, with: #""../p""#)] {
+            XCTAssertThrowsError(try ForumPostSearch.decode(Data(invalid.utf8), scope: scope, semantic: false))
+        }
+    }
 }

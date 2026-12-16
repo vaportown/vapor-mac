@@ -27,12 +27,45 @@ package struct ConversationPanel: Codable, Equatable, Sendable {
     package private(set) var focus: String?
 
     package func adding(_ app: App) -> Self? {
-        guard tabs.count < 32, app == .forum || app == .browser || (app == .notes && kind == "session") else { return nil }
+        guard tabs.count < 32, app == .forum || app == .browser || app == .links || app == .music
+            || app == .files || (app == .notes && kind == "session") else { return nil }
         var result = self
         let id = UUID().uuidString.lowercased()
         result.tabs.append(Tab(id: id, title: app.rawValue.capitalized, app: app, target: nil, pinned: true))
         result.focus = id
         return result
+    }
+
+    package func pinningLink(_ target: String) -> Self? {
+        guard Self.validLinkID(target) else { return nil }
+        return pinning(.links, target: target)
+    }
+
+    package static func validFileID(_ value: String) -> Bool {
+        value.utf8.count == 28 && value.hasPrefix("f_")
+            && value.utf8.dropFirst(2).allSatisfy { "0123456789abcdefghjkmnpqrstvwxyz".utf8.contains($0) }
+    }
+
+    package func pinningFile(_ target: String) -> Self? {
+        guard Self.validFileID(target) else { return nil }
+        return pinning(.files, target: target)
+    }
+
+    private func pinning(_ app: App, target: String) -> Self? {
+        var result = self
+        if let tab = tabs.first(where: { $0.app == app && $0.target == target }) {
+            result.focus = tab.id
+        } else {
+            guard tabs.count < 32 else { return nil }
+            let key = UUID().uuidString.lowercased()
+            result.tabs.append(Tab(id: key, title: app.rawValue.capitalized, app: app, target: target, pinned: true))
+            result.focus = key
+        }
+        return result
+    }
+
+    package static func validLinkID(_ target: String) -> Bool {
+        target.utf8.count == 32 && target.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 
     package func pinningNote(_ note: MeetingNote) -> Self? {

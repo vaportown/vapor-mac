@@ -209,6 +209,7 @@ public struct VaporFieldDetail<Detail: View>: View {
     @Environment(\.meetingNotes) private var notes
     #if os(macOS)
     @Environment(\.conversationPanelSource) private var panelSource
+    @Environment(\.panelLibrary) private var library
     @Environment(\.vaporQuoteRecovery) private var recovery
     @Environment(\.vaporFieldRecord) private var record
     @Environment(\.vaporFieldQuoteAccess) private var access
@@ -284,6 +285,7 @@ public struct VaporFieldDetail<Detail: View>: View {
         }
         .environment(\.fieldDrafts, drafts)
         #if os(macOS)
+        .environment(\.linkDestination, linkDestination)
         .transformPreference(VaporFieldDrafts.self) { markers in
             if open, let recovery { markers.formUnion(recovery.markers) }
         }
@@ -390,6 +392,26 @@ public struct VaporFieldDetail<Detail: View>: View {
     #endif
 
     #if os(macOS)
+    private var linkDestination: LinkDestination? {
+        guard let key = panelRequest, let reading, let tabs = reading.tabs, !reading.saving,
+              reading.subject == key.subject, reading.record == key.record, library != nil else { return nil }
+        @MainActor func present(_ next: ConversationPanel?) {
+            guard self.reading === reading, key == self.panelRequest, reading.tabs == tabs, !reading.saving else { return }
+            reading.folded = false
+            guard let next else { reading.changeFailed = true; return }
+            if let existing = tabs.tabs.first(where: { $0.id == next.focus }) {
+                reading.select(existing)
+            } else {
+                save(next, page: reading)
+            }
+        }
+        return LinkDestination(subject: key.subject, open: { target in
+            if library?.links == true { present(tabs.pinningLink(target)) }
+        }, openFile: { target in
+            present(tabs.pinningFile(target))
+        })
+    }
+
     private func save(_ tabs: ConversationPanel?, page: FieldForumReading) {
         guard let tabs, let key = panelRequest, let panelSource, !page.saving else { return }
         page.saving = true
@@ -537,6 +559,23 @@ public struct VaporFieldDetail<Detail: View>: View {
                     } else if tab.app == .notes, let notes, let key = try? MeetingNote.Subject(reading.subject) {
                         MeetingNotesPanel(source: notes, subject: key, target: tab.target)
                             .id([key.host_id, key.id, tab.id, tab.target ?? ""])
+                    } else if tab.app == .links || tab.app == .music || tab.app == .files {
+                        #if os(macOS)
+                        if let library, tab.app == .links && library.links {
+                            LinksPanel(source: library, subject: reading.subject, target: tab.target)
+                                .id([ObjectIdentifier(reading).debugDescription, tab.id, tab.target ?? ""])
+                        } else if let library, tab.app == .files {
+                            FilesPanel(source: library, subject: reading.subject, target: tab.target)
+                                .id([ObjectIdentifier(reading).debugDescription, tab.id, tab.target ?? ""])
+                        } else if let library, tab.app == .music {
+                            MusicPanel(source: library, subject: reading.subject, tab: tab)
+                                .id([ObjectIdentifier(reading).debugDescription, tab.id, tab.target ?? ""])
+                        } else {
+                            Text("Reconnect to the host with this app.").padding()
+                        }
+                        #else
+                        Text("Open this tab on the connected Mac.").padding()
+                        #endif
                     } else if tab.app == .custom, let target = tab.target {
                         PinnedNativeApp(target: target).id([tab.id, target])
                     } else {
@@ -563,6 +602,7 @@ private struct ProjectForumPanel: View {
     #if os(macOS)
     @Environment(\.vaporFieldQuoteAccess) private var quoteAccess
     @State private var showPassages = false
+    @State private var finding = false
     @State private var opened: SavedForumQuote?
     #endif
 
@@ -577,7 +617,15 @@ private struct ProjectForumPanel: View {
                         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 }
                 #if os(macOS)
-                if let quoteAccess, quoteAccess.matches(reading.subject), reading.snapshot != nil {
+                if client?.mode.isLocalLoopback == true, reading.snapshot != nil {
+                    FieldPageButton(finding ? "Return to Forum" : "Find posts") {
+                        finding.toggle()
+                        showPassages = false
+                        opened = nil
+                    }
+                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                }
+                if !finding, let quoteAccess, quoteAccess.matches(reading.subject), reading.snapshot != nil {
                     FieldPageButton(showPassages ? "Read Forum" : "Saved passages") { opened = nil; showPassages.toggle() }
                         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 }
@@ -590,7 +638,12 @@ private struct ProjectForumPanel: View {
             VaporHairline(subtle: true)
             if let snapshot = reading.snapshot {
                 #if os(macOS)
-                if let quoteAccess, quoteAccess.matches(reading.subject) {
+                if finding, let client, client.mode.isLocalLoopback {
+                    let scope = reading.subject
+                    ForumPostFinder(scope: scope, client: client, snapshot: snapshot) { text, meaning in
+                        try await client.searchPosts(scope, text: text, semantic: meaning)
+                    }
+                } else if let quoteAccess, quoteAccess.matches(reading.subject) {
                     if showPassages, let opened, let post = snapshot.posts.first(where: { $0.id == opened.selection.postId && $0.threadId == opened.selection.threadId }) {
                         FieldPassageContext(subject: reading.subject, post: post, quote: opened, access: quoteAccess,
                                             fromThisSession: reading.passagesFromSession,
@@ -622,6 +675,9 @@ private struct ProjectForumPanel: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        #if os(macOS)
+        .onChange(of: reading.tab) { _, _ in finding = false }
+        #endif
     }
     private func reader(_ snapshot: ForumSnapshot) -> some View {
         VaporForumWorkspaceView(snapshot: snapshot, selectedThreadId: $reading.thread, filter: $reading.filter,

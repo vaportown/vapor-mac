@@ -139,18 +139,30 @@ for pair in \
     rm -f "$CHECKPOINT"
     SIMCTL_CHILD_VAPOR_IOS_PREVIEW_SCENARIO="$scenario" \
         xcrun simctl launch "$TASK_DEVICE" "$BUNDLE_ID"
-    python3 -IB - "$CHECKPOINT" "$OUT_DIR/$checkpoint_name.json" "$scenario" <<'PY'
+    python3 -IB - "$CHECKPOINT" "$OUT_DIR/$checkpoint_name.json" "$scenario" "$TASK_DEVICE" "$BUNDLE_ID" <<'PY'
 from pathlib import Path
-import json, sys, time
+import json, os, subprocess, sys, time
 source, dest = map(Path, sys.argv[1:3])
 scenario = sys.argv[3]
-# The app writes atomically. Give a busy simulator time to launch without
-# restarting it or paying for a shell process on each poll.
+# On a busy runner the stateless Apps preview can still be running without
+# a checkpoint after a minute. Allow one fresh launch of that fixture.
+# A crash, an assertion, or a missing stateful checkpoint always fails.
+device, bundle = sys.argv[4:6]
 start = time.monotonic()
-while not source.is_file():
-    if time.monotonic() - start >= 60:
-        sys.exit(f"No iOS app checkpoint for {scenario} after 60 seconds")
-    time.sleep(0.2)
+for attempt in range(2):
+    deadline = time.monotonic() + 60
+    while not source.is_file() and time.monotonic() < deadline:
+        time.sleep(0.2)
+    if source.is_file():
+        break
+    if attempt or scenario not in {"apps-empty", "apps-items", "apps-design", "apps-share"}:
+        sys.exit(f"No iOS app checkpoint for {scenario} after {attempt + 1} launch(es)")
+    print(f"::warning::No checkpoint for {scenario} after 60 seconds. Relaunching the fixture once.")
+    subprocess.run(["xcrun", "simctl", "terminate", device, bundle], check=True, timeout=30)
+    if source.is_file():
+        sys.exit(f"Checkpoint for {scenario} arrived during termination")
+    subprocess.run(["xcrun", "simctl", "launch", device, bundle], check=True, timeout=30,
+                   env=dict(os.environ, SIMCTL_CHILD_VAPOR_IOS_PREVIEW_SCENARIO=scenario))
 data = source.read_bytes()
 dest.write_bytes(data)
 d = json.loads(data)

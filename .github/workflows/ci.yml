@@ -16,7 +16,10 @@ jobs:
   core-linux:
     name: VaporMacCore tests (Linux)
     runs-on: ubuntu-latest
-    container: swift:6.0-jammy
+    # Docker Hub can rate-limit hosted runners before checkout. Use the
+    # public mirror first and the identical Swift 6.0.3 image on Hub for reruns.
+    container: &swift-linux
+      image: ${{ github.run_attempt == '1' && 'mirror.gcr.io' || 'docker.io' }}/library/swift:6.0-jammy@sha256:4da2faaaedf5e1d0146d4c5330b43442b22cd54e842c2737049c2e461616c2c8
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -48,7 +51,7 @@ jobs:
   capture-long-run:
     name: Capture long run (Linux)
     runs-on: ubuntu-latest
-    container: swift:6.0-jammy
+    container: *swift-linux
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
