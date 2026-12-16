@@ -386,6 +386,16 @@ final class SessionSummaryCacheTests: XCTestCase {
 
     // spec[verify summary.final.fallback]
     func testAnUnchangedPreviousTurnAlsoGetsTheEarlyCompletionCheck() async throws {
+        try await checkPreviousTurn(pending: false)
+    }
+
+    // spec[verify summary.final.fallback]
+    func testPendingMetadataCanArriveBeforeTheReply() async throws {
+        try await checkPreviousTurn(pending: true)
+    }
+
+    // spec[verify summary.final.fallback]
+    func testDifferentExchangeAtTheSameTurnNeedsNoExtraRead() async throws {
         let host = DaemonFeatures(version: nil, features: ["history-session-summaries-v2", "history-reply-excerpt-v1"], host: "studio")
         let active = task("work", session: "pane")
         let idle = task("work", session: "pane", headline: "Ready", state: .idle)
@@ -393,13 +403,36 @@ final class SessionSummaryCacheTests: XCTestCase {
         var reads = 0
         let cache = SessionSummaryCache(read: { request in
             reads += 1
-            return try self.data(request, latest: reads < 3 ? 3 : 4)
+            return try self.data(request, exchange: reads == 1 ? "previous" : "replacement")
         }, wait: { _ in }, now: { clock })
         cache.setVisible([active.id], in: UUID())
         for row in [active, idle] {
             cache.update(local: true, features: host, tasks: [row])
             await cache.refresh?.value
         }
+        XCTAssertEqual(cache.summary(idle)?.latest.exchangeID, "replacement")
+        clock = clock.advanced(by: .seconds(2))
+        cache.recheckIfDue { true }
+        await cache.refresh?.value
+        XCTAssertEqual(reads, 2)
+    }
+
+    private func checkPreviousTurn(pending: Bool) async throws {
+        let host = DaemonFeatures(version: nil, features: ["history-session-summaries-v2", "history-reply-excerpt-v1"], host: "studio")
+        let active = task("work", session: "pane")
+        let idle = task("work", session: "pane", headline: "Ready", state: .idle)
+        var clock = ContinuousClock.now
+        var reads = 0
+        let cache = SessionSummaryCache(read: { request in
+            reads += 1
+            return try self.data(request, pending: pending && reads == 2, latest: reads < 3 ? 3 : 4)
+        }, wait: { _ in }, now: { clock })
+        cache.setVisible([active.id], in: UUID())
+        for row in [active, idle] {
+            cache.update(local: true, features: host, tasks: [row])
+            await cache.refresh?.value
+        }
+        XCTAssertEqual(cache.summary(idle)?.pendingFrom, pending ? 4 : nil)
         XCTAssertEqual(cache.summary(idle)?.latest.turn, 3)
         clock = clock.advanced(by: .seconds(2))
         cache.recheckIfDue { true }
@@ -503,6 +536,38 @@ final class SessionSummaryCacheTests: XCTestCase {
                 TaskRowView(task: task, store: store, showHostBadge: false, overlayCoordinator: overlay)
                 SessionDetailView(task: task, store: store, model: model)
             }.padding(8)
+        }
+    }
+
+    func testMenuStatusKeepsTheMacFirstAndShortensOnlyTheIdleHint() {
+        let task = TaskRecord(id: "work", prompt: "Check the build", title: "Verify packages",
+                              provider: .codex, cwd: "/work/demo", project: "Demo", rexSession: "panel",
+                              state: .idle, headline: "Ready", createdAtSecs: 1, updatedAtSecs: 2)
+        let parts = TaskPresentation.metaSegments(task: task, modelLabel: "Standard")
+        XCTAssertEqual(parts.menuStatus(parts.status, hostName: nil), "Ready · Standard · Demo")
+        XCTAssertEqual(parts.menuStatus("Tests passed", hostName: "Studio"), "Studio · Tests passed · Standard · Demo")
+        XCTAssertEqual(parts.line, "Demo · Standard · Waiting for your next message")
+    }
+
+    // spec[verify session.menu-bar.last-turn]
+    func testAShortStatusChangeReachesThePixelsOfANarrowMenuRow() throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        func frame(_ headline: String, width: CGFloat) throws -> Data {
+            let task = TaskRecord(id: "work", prompt: "Check the build", title: "Verify packages",
+                                  provider: .codex, cwd: "/work/demo", project: "build-and-release-documentation",
+                                  rexSession: "panel", state: .idle, headline: headline, createdAtSecs: 1, updatedAtSecs: 2)
+            let store = SnapshotRenderer.makeStore(nowSecs: 60, tasks: [task])
+            let row = TaskRowView(task: task, store: store, showHostBadge: false, overlayCoordinator: VaporOverlayCoordinator())
+            let url = temporarySnapshotURL()
+            defer { try? FileManager.default.removeItem(at: url) }
+            try SnapshotRenderer.renderPNG(view: row, to: url, size: CGSize(width: width, height: 68))
+            return try Data(contentsOf: url)
+        }
+        for width: CGFloat in [300, 540] {
+            let ready = try frame("Ready", width: width)
+            XCTAssertEqual(ready, try frame("Ready", width: width))
+            XCTAssertNotEqual(ready, try frame("Tests passed", width: width))
         }
     }
 

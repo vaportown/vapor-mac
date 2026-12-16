@@ -61,7 +61,7 @@ final class SessionInput {
     private var offerID = UUID()
     private var edit = UUID()
     private var reading: UUID?
-    private(set) var interruptedRead = 0
+    private(set) var readRequest = 0
     private(set) var items: [Item] = []
     enum Operation: String { case send, status, cancel }
     private struct Request: Equatable {
@@ -74,7 +74,14 @@ final class SessionInput {
         let id: String
         let state: TaskState
     }
-    @ObservationIgnored private var schedule: (turn: FollowUp, next: Int, blocked: Bool)?
+    // A manual check can put an older reply back at the front of the queue.
+    // Keep the reads already spent with each pending request.
+    private struct Schedule {
+        var state: TaskState?
+        var next = 0
+        var blocked = false
+    }
+    private var schedules: [String: Schedule] = [:]
     private(set) var resumeChecks = 0
     private(set) var sending: String?
     var draft = "" {
@@ -207,7 +214,7 @@ final class SessionInput {
         reading = nil
         offer = nil
         busy.removeAll()
-        schedule = nil
+        schedules.removeAll()
         sending = nil
     }
 
@@ -257,7 +264,7 @@ final class SessionInput {
         // The other surface lost its offer when this read began. Only an
         // interrupted latest read can ask it to check the prompt again.
         guard current(), !Task.isCancelled else {
-            interruptedRead &+= 1
+            readRequest &+= 1
             return
         }
         guard let reply, reply.target.subject == subject,
@@ -273,7 +280,7 @@ final class SessionInput {
         func unchanged() -> Bool {
             guard offerID == id, edit == original, offer != nil else { return false }
             guard current(), !Task.isCancelled else {
-                interruptedRead &+= 1
+                readRequest &+= 1
                 return false
             }
             return true
@@ -331,10 +338,16 @@ final class SessionInput {
 
     private static let delays = [1, 2, 3]
 
-    // The host reports outcome_unknown between claiming and acknowledging
-    // a turn. Finish its scheduled checks before advancing to the next turn.
+    // A fresh send may lose its receipt before the first status read.
+    // An in-flight send or a key restored from disk must wait for its own result or a person.
     private var nextCheck: Item? {
-        items.first { $0.phase == .queued || ($0.phase == .unknown && $0.id == schedule?.turn.id) }
+        items.first { $0.phase == .queued || ($0.phase == .unknown && schedules[$0.id] != nil) }
+    }
+
+    func checksStatus(of item: Item) -> Bool {
+        guard let head = nextCheck, head.id == item.id || item.phase == .queued else { return false }
+        guard let schedule = schedules[head.id] else { return true }
+        return schedule.next < Self.delays.count || operation(head) == .status
     }
 
     func followUp(in state: TaskState) -> FollowUp? {
@@ -347,21 +360,25 @@ final class SessionInput {
     func follow(_ turn: FollowUp, while current: () -> Bool,
                 wait: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) async {
         guard current(), !Task.isCancelled, let head = nextCheck, head.id == turn.id else { return }
-        if schedule?.turn != turn {
-            schedule = (turn, head.phase == .queued ? 0 : schedule?.next ?? 0, false)
+        let id = turn.id
+        if schedules[id]?.state != turn.state {
+            // The host can report outcome_unknown between claiming a turn
+            // and acknowledging it. A state change cannot restart those reads.
+            let next = head.phase == .queued ? 0 : schedules[id]?.next ?? 0
+            schedules[id] = Schedule(state: turn.state, next: next)
         }
         for (index, seconds) in Self.delays.enumerated() {
-            guard current(), !Task.isCancelled, schedule?.turn == turn else { return }
-            guard schedule?.next == index else { continue }
+            guard current(), !Task.isCancelled, schedules[id]?.state == turn.state else { return }
+            guard schedules[id]?.next == index else { continue }
             do { try await wait(.seconds(seconds)) } catch { return }
-            guard current(), !Task.isCancelled, schedule?.turn == turn,
+            guard current(), !Task.isCancelled, schedules[id]?.state == turn.state,
                   let item = nextCheck, item.id == turn.id else { return }
-            guard schedule?.next == index else { continue }
+            guard schedules[id]?.next == index else { continue }
             guard busy[item.id] == nil else {
-                schedule?.blocked = true
+                schedules[id]?.blocked = true
                 return
             }
-            schedule?.next = index + 1
+            schedules[id]?.next = index + 1
             await lookup(item.id)
         }
     }
@@ -376,8 +393,8 @@ final class SessionInput {
         // Wake a waiting surface only if a check is due for this same turn.
         // A manual check or a cancellation may have owned the request.
         defer {
-            if schedule?.turn.id == id, schedule?.blocked == true {
-                schedule?.blocked = false
+            if schedules[id]?.blocked == true {
+                schedules[id]?.blocked = false
                 resumeChecks &+= 1
             }
         }
@@ -385,19 +402,22 @@ final class SessionInput {
         // A missing status is not a claim. Keep Cancel and the remaining
         // checks until a matching receipt says the wrapper took the turn.
         let phase = reply.flatMap { $0.request_id == id ? $0.phase : nil }
-        if operation == .status && phase == nil {
-            if items[index].phase == .queued || schedule?.next != Self.delays.count { return }
-        }
+        let exhausted = schedules[id]?.next == Self.delays.count
+        if operation == .status && phase == nil && (items[index].phase == .queued || !exhausted) { return }
         items[index].phase = phase ?? .unknown
+        if operation == .send && items[index].phase == .unknown {
+            schedules[id] = Schedule()
+        } else if !items[index].unsettled || (items[index].phase == .unknown && exhausted) {
+            schedules[id] = nil
+        }
         // An idle prompt may advance without a task state change. Request a
         // fresh read in place, without discarding a later read by the other view.
         let consumedPrompt = offer?.idle == true && (phase == .submitted || phase == .refused || phase == .expired)
-        if items[index].offerID == offerID, phase != .queued, operation == .send || consumedPrompt {
-            offer = nil
+        if items[index].offerID == offerID {
+            if phase != .queued, operation == .send || consumedPrompt { offer = nil }
+            if phase == .submitted, offer == nil, reading == nil { readRequest &+= 1 }
         }
         if !items[index].unsettled { forget(id) }
-        if phase == .queued || (phase == .unknown && schedule?.next != Self.delays.count) { return }
-        if schedule?.turn.id == id { schedule = nil }
     }
 
     private func forget(_ id: String) {
@@ -407,6 +427,7 @@ final class SessionInput {
 
     func dismiss(_ item: Item) {
         guard item.phase != .queued, busy[item.id] == nil, items.contains(item) else { return }
+        schedules[item.id] = nil
         if item.unsettled { forget(item.id) }
         items.removeAll { $0 == item }
     }
