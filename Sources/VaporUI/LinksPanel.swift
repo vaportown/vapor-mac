@@ -173,6 +173,17 @@ package struct LinksPanel: View {
         }
     }
 
+    /// Preserve the entire Markdown source. Limit preview lines after parsing,
+    /// so the compact and expanded reader always use the same destinations.
+    static func summary(_ text: String, expanded: Bool) -> (prose: SessionDisplay.Prose, toggle: String?) {
+        let prose = SessionDisplay.Prose.turn(text)
+        guard text.utf8.count > 220 || text.contains("\n") else { return (prose, nil) }
+        if SessionChapters.isExcerpt(text) {
+            return (prose, expanded ? "Collapse excerpt" : "Full excerpt")
+        }
+        return (prose, expanded ? "Collapse summary" : "Full summary")
+    }
+
     @ViewBuilder private func reader(_ proposal: PanelLibrary.Item) -> some View {
         let item = showingOriginal ? original ?? proposal : proposal
         let pages = item.format == "pdf" ? item.markdown.components(separatedBy: "\u{c}") : [item.markdown]
@@ -199,21 +210,18 @@ package struct LinksPanel: View {
             MarkdownAddress(source: item.url)
             if !item.summary.isEmpty {
                 // spec[impl library.reader.summary]
-                let prose = SessionDisplay.Prose.turn(item.summary)
-                let excerpt = SessionChapters.isExcerpt(item.summary)
-                let expandable = item.summary.utf8.count > 220 || item.summary.contains("\n")
+                let (prose, toggle) = Self.summary(item.summary, expanded: fullSummary)
                 if fullSummary {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(excerpt ? "Excerpt" : "✦ Summary").foregroundStyle(VaporTheme.inkMuted)
+                        Text(SessionChapters.isExcerpt(item.summary) ? "Excerpt" : "✦ Summary")
+                            .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
                         VaporMarkdown(prose.source, size: 13)
                     }
                 } else {
                     VaporMarkdownPreview(prose.source, size: 13, prefix: prose.prefix, selectable: true)
-                        .lineLimit(expandable ? 4 : nil).textSelection(.enabled)
+                        .lineLimit(toggle == nil ? nil : 4).textSelection(.enabled)
                 }
-                if expandable {
-                    let label = excerpt ? (fullSummary ? "Collapse excerpt" : "Full excerpt")
-                                        : (fullSummary ? "Collapse summary" : "Full summary")
+                if let label = toggle {
                     Button(label) { fullSummary.toggle() }
                         .accessibilityIdentifier("vapor.links.expand")
                 }

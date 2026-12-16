@@ -149,9 +149,20 @@ final class PromptShareTests: XCTestCase {
         let reviewHeight = disclosure.frame.height
         XCTAssertEqual(prompt.value as? String, "original writing")
         capture("ios-share-review")
+        // The period belongs to the address. Review the destination before adding it.
+        let address = "https://example.test/" + id + "."
+        let chip = app.links[address]
+        XCTAssertTrue(chip.waitForExistence(timeout: 5), app.debugDescription)
+        chip.tap()
+        let dismiss = app.buttons["vapor.markdown.dismiss"]
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.staticTexts[address].exists, app.debugDescription)
+        XCTAssertEqual(prompt.value as? String, "original writing")
+        dismiss.tap()
+        XCTAssertTrue(dismiss.waitForNonExistence(timeout: 5))
         add.tap()
         XCTAssertTrue(add.waitForNonExistence(timeout: 8))
-        let combined = "original writing\n\nhttps://example.test/" + id
+        let combined = "original writing\n\n" + address
         XCTAssertEqual(prompt.value as? String, combined)
         app.terminate()
         app.launch()

@@ -1,1 +1,0 @@
-- The bundled Vapor Browser 0.10.5 shows matching pages as you type. Agents waiting for text or controls can continue sooner when the page changes.

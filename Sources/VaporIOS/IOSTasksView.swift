@@ -1049,7 +1049,7 @@ private struct IOSNewTaskSheet: View {
     @ViewBuilder private var sharedContent: some View {
         #if DEBUG && targetEnvironment(simulator)
         if store.isPreview, !store.currentDraft.hadSavedState, let id = IOSPreviewScenario.shareTestID {
-            ShareLink("Share sample link", item: URL(string: "https://example.test/" + id.uuidString)!)
+            ShareLink("Share sample link", item: URL(string: "https://example.test/" + id.uuidString + ".")!)
                 .accessibilityIdentifier("vapor.fixture.share-link")
             ShareLink("Share sample text", item: "A note from the share sheet.")
                 .accessibilityIdentifier("vapor.fixture.share-text")

@@ -148,6 +148,18 @@ final class RecordingManifestTests: XCTestCase {
     private let t0: Int64 = 1_796_763_851_000  // 2026-12-08T21:04:11Z
     private let identity = ManifestIdentity("rec_01JEXAMPLE")
 
+    func testChecksumContinuesAcrossSlicesAtEverySplit() {
+        // The standard CRC-32 check value for "123456789", behind an unrelated header.
+        let bytes = Array("CAF123456789!".utf8)
+        let samples = bytes[3..<12]
+        XCTAssertEqual(CRC32.checksum(samples), 0xcbf4_3926)
+        for split in samples.startIndex...samples.endIndex {
+            let prefix = CRC32.update(CRC32.start, samples[..<split])
+            let complete = CRC32.update(prefix, samples[split...])
+            XCTAssertEqual(CRC32.finish(complete), 0xcbf4_3926)
+        }
+    }
+
     /// A meeting: 30 s forced, a pause for a call, a part, 20.15 s cut in a pause, then the
     /// app went away. Each checksum here was computed by zlib's CRC-32 over the recording's
     /// id, a newline, and the line's bytes, not by this code.

@@ -26,15 +26,23 @@ final class CloudHostLinkerTests: XCTestCase {
     @MainActor func testTerminalNoteAndLargestTranscriptRoundTrip() async throws {
         let scope = FieldSubject(kind: .session, id: "session-a", host: "east", project: "paper")
         let value = MeetingNote(subject: try .init(scope), id: UUID(), title: "TUI note",
-            transcript: String(repeating: "a", count: 1_048_576), source: .terminal, timing: nil)
+            transcript: String(repeating: "\"\n", count: 524_288), source: .terminal, timing: nil)
         let body = try value.saveBody()
-        XCTAssertGreaterThan(body.count, 1_048_576)
+        XCTAssertGreaterThan(body.count, 2 * 1_048_576)
+        XCTAssertLessThanOrEqual(body.count, MeetingNote.envelopeLimit)
         let result = try await CloudHostLinker.run(executable: "/bin/cat", arguments: [], input: body,
                                                    endpoint: .defaultLocal, timeout: .seconds(10))
         XCTAssertEqual(result, body)
         let decoded = try JSONDecoder().decode(MeetingNote.self, from: result)
         XCTAssertEqual(decoded.transcript?.utf8.count, 1_048_576)
         XCTAssertEqual(decoded.source, .terminal)
+        var saved = decoded
+        saved.created_at = 4_500
+        let response = try JSONEncoder().encode(saved)
+        let receipt = try MeetingNote.receipt(response, for: value.subject, id: value.id)
+        XCTAssertTrue(receipt.confirms(value))
+        XCTAssertThrowsError(try MeetingNote.receipt(Data(repeating: 32, count: MeetingNote.envelopeLimit + 1),
+                                                     for: value.subject, id: value.id))
     }
 
     @MainActor

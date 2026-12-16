@@ -20,6 +20,28 @@ import VaporMacCore
               proposal_for: kept ? nil : self.kept, proposal_revision: kept ? nil : 7)
     }
 
+    // spec[verify library.reader.summary]
+    func testQuotedSentencesStayDistinctFromGeneratedSummariesWhenExpanded() async {
+        let run = "https://github.com/team/demo/actions/runs/12345678901"
+        // A cut at the old 220-character boundary would link to a different run.
+        let start = "Excerpt · " + String(repeating: "Read the report. ", count: 9)
+        let quote = start + String(repeating: "x", count: 224 - start.count - run.count) + " " + run
+        XCTAssertEqual(quote.count, 225)
+        let compact = LinksPanel.summary(quote, expanded: false)
+        XCTAssertEqual(compact.prose.prefix, "Excerpt · ")
+        XCTAssertEqual(compact.prose.prefix + compact.prose.source, quote)
+        XCTAssertEqual(compact.toggle, "Full excerpt")
+        let full = LinksPanel.summary(quote, expanded: true)
+        XCTAssertEqual(full.prose, compact.prose)
+        let row = await MarkdownPreview.shared.render(.init(compact.prose.source))
+        XCTAssertEqual(row?.spans.compactMap(\.link?.url.absoluteString), [run])
+        XCTAssertEqual(full.toggle, "Collapse excerpt")
+        let generated = LinksPanel.summary("The author reviews an excerpt.", expanded: false)
+        XCTAssertEqual(generated.prose.prefix, "✦ ")
+        XCTAssertEqual(generated.prose.source, "The author reviews an excerpt.")
+        XCTAssertNil(generated.toggle)
+    }
+
     // spec[verify library.capture.prompt-links+2] spec[ref library.capture.per-writing-limit]
     func testStatusDoesNotEnableSavingAndSelectedAddressStaysOnStdin() async throws {
         let scope = FieldSubject(kind: .session, id: "draft", host: "east", project: "paper")

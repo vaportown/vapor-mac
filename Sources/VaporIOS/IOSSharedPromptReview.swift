@@ -26,7 +26,7 @@ struct IOSSharedPromptReview: View {
                             CapturePreview(capture: capture).id(item.id).privacySensitive()
                             if occupied { Text("Remove the draft attachment to add this file.").font(IOSType.caption) }
                         } else if item.kind == .link {
-                            VaporMarkdownPreview(item.body, size: 14).lineLimit(5)
+                            MarkdownAddress(source: item.body, size: 14, compact: true).lineLimit(5)
                         } else {
                             // Review exactly what will be inserted in the editor.
                             Text(verbatim: String(item.body.prefix(1200))).font(VaporFont.code(13)).lineLimit(5)

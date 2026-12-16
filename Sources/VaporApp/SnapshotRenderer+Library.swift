@@ -33,7 +33,7 @@ extension SnapshotRenderer {
                 let text = action == .read ? "## Day one\\n\\nUse the old trail.\\f## Day two\\n\\nFollow the creek." : ""
                 let row = """
                 {"id":"\(article)","revision":1,"url":"https://example.org/route.pdf","title":"Trail notes",
-                "summary":"Two walks by the river.","format":"pdf","markdown":"\(text)","kept":false}
+                "summary":"Excerpt · Two walks by the river.","format":"pdf","markdown":"\(text)","kept":false}
                 """
                 if action == .read { return Data(row.utf8) }
                 return Data("""

@@ -112,19 +112,26 @@ struct MarkdownWebLink: Equatable, Sendable {
     }
 }
 
-/// The address of a saved item or a candidate for saving. Use the same
-/// destination, hit testing, and preview as a link in a paragraph.
+/// A complete URL field, including a saved or shared address. Use the same
+/// hit testing and preview as a paragraph without inferring sentence punctuation.
 // spec[impl library.reader.chip] spec[impl markdown.link.target-shown]
-struct MarkdownAddress: View {
-    let source: String
-    var compact = false
+public struct MarkdownAddress: View {
+    private let source: String
+    private let size: CGFloat
+    private let compact: Bool
     @State private var selected: MarkdownWebLink?
     @Environment(\.openURL) private var openURL
 
-    var body: some View {
+    public init(source: String, size: CGFloat = 13, compact: Bool = false) {
+        self.source = source
+        self.size = size
+        self.compact = compact
+    }
+
+    public var body: some View {
         if let span = MarkdownParagraph.Span.address(source) {
             VStack(alignment: .leading, spacing: 4) {
-                MarkdownParagraph(spans: [span], size: 13, title: false, open: openURL, compact: compact)
+                MarkdownParagraph(spans: [span], size: size, title: false, open: openURL, compact: compact)
                     .markdownRowLinks(compact ? [span] : [])
                     .environment(\.openURL, MarkdownLinkActions.reveal($selected))
                 if let selected, selected == span.link {
@@ -133,7 +140,8 @@ struct MarkdownAddress: View {
             }
             .onChange(of: source) { _, _ in selected = nil }
         } else {
-            Text(verbatim: source).font(VaporFont.code(12)).textSelection(.enabled)
+            Text(verbatim: compact ? MarkdownReading.literalPreview(source, limit: 1_200) : source)
+                .font(VaporFont.code(size - 1)).textSelection(.enabled)
         }
     }
 }
