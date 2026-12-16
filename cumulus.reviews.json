@@ -134,8 +134,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "With the handoff tests on bafdeb75, iPhone 16 simulators on iOS 26.5 and 27.2 passed both Share cases through the activity row and through More. All 12 captures show the sequence in the runner and journey map. Save left the original text editable. Add to draft appeared above it and relaunch preserved one copy of the link. Cancelling a link retained the saved note. The 38 Mac tests for the inbox, draft, and reviewed capture passed, including interruption before and after writing, retry on failure, and isolation by pairing. The Share flow and the test sources match on 279d4eb6.",
-    "fingerprint": "813251c9f64e3e803c29c1730475a496171b3c6e683a38267c7734c57b18acf5"
+    "evidence": "On 7758c5b5, 35 Mac draft and share inbox tests passed, including interruptions before and after the write, retry, and a different pairing. The iPhone test requires two hittable observations before its single tap. Twelve simulated sequences passed. Traced the inbox review above the editor through Add to draft. Inspected the three iOS 26.5 captures from 49903327768 in runner and journey order. They show Save to Vapor, review above the original writing, and one copy of the link after relaunch. The dedicated simulator job replays the updated test.",
+    "fingerprint": "bd2cfc416b57879878ea8f0cf253498f9742e73cba640a94f0f687702fc5d589"
   },
   "shortcut.notation": {
     "assessment": "supported",
