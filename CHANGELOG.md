@@ -2,6 +2,23 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.58
+
+- The bundled Vapor Browser 0.10.5 shows matching pages as you type. Agents waiting for text or controls can continue sooner when the page changes.
+- Vapor spends less time checking for host updates when it refreshes your list of harness logins.
+- Choose **Transcribe a meeting** in the menu bar, Mac window, or iPhone prompt. Stop and resume in a separate draft. The prompt stays unchanged.
+- Save a recording to Notes on a compatible local Mac, then read it in a session tab. On iPhone the encrypted copy stays on the phone until you delete it or sign out. Saving sends no prompt.
+- The menu bar reuses the session list when a quota or status update leaves your sessions unchanged.
+- Search a conversation’s Links by text or meaning, jump to a PDF page, and compare an agent’s suggested changes with the saved Markdown.
+- Open a pinned Vapor Music take on this Mac. Load audio when you want to listen, or save a project copy for Vapor Music.
+- Find Forum posts by text or meaning from a local project and jump to a matching post.
+- Read a Vapor sketch in Markdown, enlarge it, or inspect the source alongside its description.
+- Choose whether to save eligible links from sent session replies on this Mac. Pick individual links from longer lists.
+- A pinned Browser tab stays on the requested page when other tabs need attention. Check again if the tab disappears.
+- Browse approved Vapor Files on this Mac. Preview text, images, a PDF’s first page, or supported media in the panel.
+- Inspect a Vapor File ID in a session or Mission reply to check its name and type before opening it.
+- Load a supported audio or video attachment beside a turn summary and play it when ready.
+
 ## 0.14.57
 
 - Reply at the bottom of a session on Mac while you read earlier chapters. With a compatible local host, expand a turn summary to read the original reply and preview images, read diagram source, or see the first page of an attached PDF.
