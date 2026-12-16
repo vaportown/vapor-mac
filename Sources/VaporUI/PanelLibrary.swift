@@ -11,14 +11,30 @@ import VaporMacCore
 package struct PanelLibrary: Sendable {
     package enum Action: String, Sendable { case files, list, search, read, keep, forget, meta, cat, status, on, off, choices, save }
     package let links: Bool
+    private let host: Data?
+    private let generation: UInt64
     let pdf: (@Sendable (Data) -> CGImage?)?
     package let run: @MainActor @Sendable (FieldSubject, Action, String?, Data) async throws -> Data
 
-    package init(links: Bool, pdf: (@Sendable (Data) -> CGImage?)? = nil,
+    package init(links: Bool, host: String? = nil, generation: UInt64 = 0, pdf: (@Sendable (Data) -> CGImage?)? = nil,
                  run: @escaping @MainActor @Sendable (FieldSubject, Action, String?, Data) async throws -> Data) {
         self.pdf = pdf
         self.links = links
+        self.host = host.map { Data($0.utf8) }
+        self.generation = generation
         self.run = run
+    }
+
+    /// A reconnect can replace access to the same subject without changing its tab.
+    private struct Scope: Hashable {
+        let subject: FieldSubject
+        let target: String?
+        let host: Data?
+        let generation: UInt64
+    }
+
+    func scope(_ subject: FieldSubject, target: String?) -> some Hashable {
+        Scope(subject: subject, target: target, host: host, generation: generation)
     }
 
     private struct Request: Encodable {
@@ -212,5 +228,27 @@ package struct PanelLibrary: Sendable {
 
 package extension EnvironmentValues {
     @Entry var panelLibrary: PanelLibrary?
+}
+
+/// Keep the list's native clip behind the reader. Disabling the covered
+/// document also suspends automatic paging until the reader returns.
+struct LibraryViewport<Rows: View, Detail: View>: View {
+    let reading: Bool
+    let hasRows: Bool
+    @ViewBuilder let rows: () -> Rows
+    @ViewBuilder let detail: () -> Detail
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if !reading || hasRows {
+                rows()
+                    .opacity(reading ? 0 : 1)
+                    .disabled(reading)
+                    .allowsHitTesting(!reading)
+                    .accessibilityHidden(reading)
+            }
+            if reading { detail() }
+        }
+    }
 }
 #endif

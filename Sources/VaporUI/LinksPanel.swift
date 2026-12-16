@@ -9,14 +9,36 @@ import VaporMacCore
 package struct LinksPanel: View {
     let source: PanelLibrary
     let subject: FieldSubject
-    @State private var current: String?
-    @State private var entry: PanelLibrary.Item?
-    @State private var original: PanelLibrary.Item?
-    @State private var results: PanelLibrary.Result?
+    let target: String?
     @State private var query = ""
     @State private var filter = PanelLibrary.Filter()
     @State private var meaning = false
-    @State private var nextOffset: Int?
+
+    package init(source: PanelLibrary, subject: FieldSubject, target: String?) {
+        self.source = source
+        self.subject = subject
+        self.target = target
+    }
+
+    package var body: some View {
+        // Keep the search draft through a reconnect. Recheck any saved
+        // content and discard pending actions when the scope changes.
+        LinkReader(source: source, subject: subject, target: target, query: $query,
+                   filter: $filter, meaning: $meaning)
+            .id(source.scope(subject, target: target))
+    }
+}
+
+private struct LinkReader: View {
+    let source: PanelLibrary
+    let subject: FieldSubject
+    @State private var current: String?
+    @State private var entry: PanelLibrary.Item?
+    @State private var original: PanelLibrary.Item?
+    @Binding private var query: String
+    @Binding private var filter: PanelLibrary.Filter
+    @Binding private var meaning: Bool
+    @State private var loaded: Listing?
     @State private var visiblePages = 1
     @State private var page = 0
     @State private var showingOriginal = false
@@ -35,15 +57,27 @@ package struct LinksPanel: View {
         let meaning: Bool
     }
 
-    package init(source: PanelLibrary, subject: FieldSubject, target: String?) {
+    private struct Listing {
+        let key: Load
+        let results: PanelLibrary.Result
+        let nextOffset: Int?
+    }
+
+    init(source: PanelLibrary, subject: FieldSubject, target: String?, query: Binding<String>,
+         filter: Binding<PanelLibrary.Filter>, meaning: Binding<Bool>) {
         self.source = source
         self.subject = subject
         _current = State(initialValue: target)
+        _query = query
+        _filter = filter
+        _meaning = meaning
     }
 
     private var request: Load { Load(id: current, revision: reload, filter: filter, meaning: meaning) }
+    private var listing: Load { Load(id: nil, revision: reload, filter: filter, meaning: meaning) }
+    private var results: PanelLibrary.Result? { loaded?.key == listing ? loaded?.results : nil }
 
-    package var body: some View {
+    var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             VaporActionRow(spacing: 6) {
                 if current != nil {
@@ -62,27 +96,42 @@ package struct LinksPanel: View {
                             .disabled(entry.proposal_for != nil && original.map(entry.replaces) != true)
                             .accessibilityIdentifier("vapor.links.review")
                     }
-                    Button("Forget…") { confirm = .forget }
+                    Button("Forget…") { confirm = .forget }.accessibilityIdentifier("vapor.links.forget")
                 }
-                Button("Refresh") { reload += 1 }
+                Button("Refresh") { reload += 1 }.accessibilityIdentifier("vapor.links.refresh")
             }
-            VaporSmoothScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    if current == nil { controls }
-                    if let warning { Text(verbatim: warning).foregroundStyle(VaporTheme.warn) }
-                    if let entry {
-                        if let confirm { confirmation(entry, change: confirm) }
-                        reader(entry)
-                    } else if let results, current == nil {
-                        list(results)
-                    } else if warning == nil {
-                        Text(current == nil ? "Finding saved links…" : "Opening link…")
+            LibraryViewport(reading: current != nil, hasRows: results != nil) {
+                VaporSmoothScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        controls
+                        if let results {
+                            list(results)
+                        } else if let warning {
+                            Text(verbatim: warning).foregroundStyle(VaporTheme.warn)
+                        } else {
+                            Text("Finding saved links…")
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.trailing, 6)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.trailing, 6)
+                .id(listing)
+            } detail: {
+                VaporSmoothScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let warning { Text(verbatim: warning).foregroundStyle(VaporTheme.warn) }
+                        if let entry {
+                            if let confirm { confirmation(entry, change: confirm) }
+                            reader(entry)
+                        } else if warning == nil {
+                            Text("Opening link…")
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.trailing, 6)
+                }
+                .id(request)
             }
-            .id(request)
         }
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
         .font(VaporFont.regular(12)).padding(10).privacySensitive()
@@ -99,7 +148,10 @@ package struct LinksPanel: View {
 
     private var controls: some View {
         VStack(alignment: .leading, spacing: 6) {
-            LinkCaptureControls(source: source, scope: subject) { open($0) }
+            LinkCaptureControls(source: source, scope: subject) { id in
+                reload += 1
+                open(id)
+            }
             if !validQuery { Text("Use up to 16 words and 512 bytes.").foregroundStyle(VaporTheme.warn) }
             VaporActionRow {
                 VaporMiniSegmented(selection: $filter.format, options: [
@@ -144,25 +196,23 @@ package struct LinksPanel: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("vapor.links.item." + hit.item.id)
         }
-        if let nextOffset {
-            let key = request
+        if let nextOffset = loaded?.nextOffset {
+            let key = listing
             VaporNextPage("More links", id: nextOffset, failure: "Couldn’t load more links.") {
                 do {
                     var next = key.filter
                     next.offset = nextOffset
                     let page = try await source.find(subject, filter: next, semantic: key.meaning)
-                    guard !Task.isCancelled, request == key, self.nextOffset == nextOffset else { return }
+                    guard !Task.isCancelled, listing == key, loaded?.nextOffset == nextOffset else { return }
                     guard page.mode == results.mode else { throw VaporClientError.invalidResponse }
                     let combined = results.appending(page)
-                    self.results = combined
-                    self.nextOffset = page.hits.count == next.limit && combined.hits.count > results.hits.count
-                        ? nextOffset + next.limit : nil
+                    let more = page.hits.count == next.limit && combined.hits.count > results.hits.count
+                    loaded = Listing(key: key, results: combined, nextOffset: more ? nextOffset + next.limit : nil)
                 } catch {
-                    guard !Task.isCancelled, request == key else { return }
+                    guard !Task.isCancelled, listing == key else { return }
                     if VaporClientError.canRetryRead(error) { throw error }
-                    self.results = nil
-                    self.nextOffset = nil
-                    warning = "Couldn’t verify the saved links. Refresh to check this host."
+                    loaded = nil
+                    if current == nil { warning = "Couldn’t verify the saved links. Refresh to check this host." }
                 }
             }
         }
@@ -187,18 +237,6 @@ package struct LinksPanel: View {
         }
     }
 
-    /// Host extracts quote source sentences. Only a generated summary gets a star.
-    static func summary(_ text: String, expanded: Bool) -> (display: String, toggle: String?) {
-        let compact = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        let expandable = compact.count > 220 || text.contains("\n")
-        let preview = String(compact.prefix(220)) + (compact.count > 220 ? "…" : "")
-        let excerpt = SessionChapters.isExcerpt(text)
-        let display = (excerpt ? "" : "✦ ") + (expanded ? text : preview)
-        guard expandable else { return (display, nil) }
-        if excerpt { return (display, expanded ? "Collapse excerpt" : "Full excerpt") }
-        return (display, expanded ? "Collapse summary" : "Full summary")
-    }
-
     @ViewBuilder private func reader(_ proposal: PanelLibrary.Item) -> some View {
         let item = showingOriginal ? original ?? proposal : proposal
         let pages = item.format == "pdf" ? item.markdown.components(separatedBy: "\u{c}") : [item.markdown]
@@ -216,7 +254,7 @@ package struct LinksPanel: View {
         Text(verbatim: item.title).font(VaporFont.bold(15))
         Text(verbatim: item.url).foregroundStyle(VaporTheme.inkMuted).textSelection(.enabled)
         if !item.summary.isEmpty {
-            let summary = Self.summary(item.summary, expanded: fullSummary)
+            let summary = LinksPanel.summary(item.summary, expanded: fullSummary)
             Text(verbatim: summary.display).textSelection(.enabled)
             if let label = summary.toggle { Button(label) { fullSummary.toggle() } }
         }
@@ -268,6 +306,7 @@ package struct LinksPanel: View {
     private func open(_ id: String?, page: Int = 0) {
         entry = nil
         original = nil
+        warning = nil
         confirm = nil
         current = id
         self.page = page
@@ -276,11 +315,10 @@ package struct LinksPanel: View {
     private func load(_ key: Load) async {
         entry = nil
         original = nil
-        results = nil
+        if loaded?.key != listing { loaded = nil }
         showingOriginal = false
         confirm = nil
         warning = nil
-        nextOffset = nil
         visiblePages = 1
         fullSummary = false
         do {
@@ -294,15 +332,17 @@ package struct LinksPanel: View {
                 raw = !value.kept
                 original = saved
                 entry = value
-            } else {
+            } else if loaded == nil {
                 let rows = try await source.find(subject, filter: key.filter, semantic: key.meaning)
                 if !Task.isCancelled, request == key {
-                    results = rows
-                    nextOffset = rows.hits.count == key.filter.limit ? key.filter.limit : nil
+                    loaded = Listing(key: key, results: rows,
+                                     nextOffset: rows.hits.count == key.filter.limit ? key.filter.limit : nil)
                 }
             }
         } catch {
-            if !Task.isCancelled, request == key { warning = "Couldn’t open the saved links. Check this host or refresh." }
+            guard !Task.isCancelled, request == key else { return }
+            if !VaporClientError.canRetryRead(error) { loaded = nil }
+            warning = "Couldn’t open the saved links. Check this host or refresh."
         }
     }
 
@@ -316,9 +356,24 @@ package struct LinksPanel: View {
             reload += 1
         } catch {
             guard !Task.isCancelled else { return }
+            loaded = nil
             open(current)
             warning = "Couldn’t confirm the change. Refresh and review the latest version before retrying."
         }
+    }
+}
+
+extension LinksPanel {
+    /// Host extracts quote source sentences. Only a generated summary gets a star.
+    static func summary(_ text: String, expanded: Bool) -> (display: String, toggle: String?) {
+        let compact = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let expandable = compact.count > 220 || text.contains("\n")
+        let preview = String(compact.prefix(220)) + (compact.count > 220 ? "…" : "")
+        let excerpt = SessionChapters.isExcerpt(text)
+        let display = (excerpt ? "" : "✦ ") + (expanded ? text : preview)
+        guard expandable else { return (display, nil) }
+        if excerpt { return (display, expanded ? "Collapse excerpt" : "Full excerpt") }
+        return (display, expanded ? "Collapse summary" : "Full summary")
     }
 }
 #endif

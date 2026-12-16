@@ -647,7 +647,7 @@ struct MainWindowView: View {
               store.daemonFeatures?.features.contains("conversation-panel-v1") == true else { return nil }
         let generation = store.connectionGeneration
         let links = store.daemonFeatures?.features.contains("links-v1") == true
-        return PanelLibrary(links: links, pdf: {
+        return PanelLibrary(links: links, host: host, generation: generation, pdf: {
             SelectedPDFPreview.read(data: $0, size: .regular, executable: nil)
         }) { subject, action, file, data in
             @MainActor func allowed() -> Bool {

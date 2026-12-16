@@ -10,23 +10,41 @@ import VaporMacCore
 package struct FilesPanel: View {
     let source: PanelLibrary
     let subject: FieldSubject
+    let target: String?
+
+    package init(source: PanelLibrary, subject: FieldSubject, target: String?) {
+        self.source = source
+        self.subject = subject
+        self.target = target
+    }
+
+    package var body: some View {
+        FileReader(source: source, subject: subject, target: target)
+            .id(source.scope(subject, target: target))
+    }
+}
+
+private struct FileReader: View {
+    let source: PanelLibrary
+    let subject: FieldSubject
     @State private var current: String?
     @State private var selected: PanelFile?
     @State private var file: PanelFile?
     @State private var preview: PanelFile.Preview?
     @State private var page: PanelFile.Page?
     @State private var attempt = 0
+    @State private var listing = 0
     @State private var length = 8_192
     @State private var media = false
     @State private var failed = false
 
-    package init(source: PanelLibrary, subject: FieldSubject, target: String?) {
+    init(source: PanelLibrary, subject: FieldSubject, target: String?) {
         self.source = source
         self.subject = subject
         _current = State(initialValue: target)
     }
 
-    package var body: some View {
+    var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             VaporActionRow {
                 if current != nil {
@@ -34,57 +52,41 @@ package struct FilesPanel: View {
                 } else {
                     Text("Files on this Mac").font(VaporFont.bold(13))
                 }
-                Button("Refresh") { reload() }.accessibilityIdentifier("vapor.files.refresh")
+                Button("Refresh") { reload(refresh: true) }.accessibilityIdentifier("vapor.files.refresh")
             }
             .padding(.horizontal, 10).padding(.top, 8)
-            VaporSmoothScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    if failed {
-                        Text("Couldn’t verify this file or listing. Refresh or choose another file.")
-                            .foregroundStyle(VaporTheme.warn)
-                            .accessibilityIdentifier("vapor.files.failed")
-                    } else if let file, let preview {
-                        heading(file)
-                        if file.playable {
-                            Button(media ? "Close media" : "Load media") { reload(play: !media) }
-                                .accessibilityIdentifier("vapor.files.media")
+            LibraryViewport(reading: current != nil, hasRows: page != nil) {
+                VaporSmoothScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if let page {
+                            rows(page)
+                        } else if failed {
+                            failure
+                        } else {
+                            Text("Listing files…").foregroundStyle(VaporTheme.inkMuted)
                         }
-                        display(preview, file: file)
-                    } else if let page {
-                        if page.files.isEmpty { Text("No files available on this Mac.") }
-                        ForEach(page.files) { item in
-                            Button { choose(item) } label: {
-                                heading(item).padding(8)
-                                    .background(RoundedRectangle(cornerRadius: 8).fill(VaporTheme.fieldBg))
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("vapor.files.item." + item.id)
-                        }
-                        if let cursor = page.next_cursor {
-                            let revision = attempt
-                            VaporNextPage("More files", id: cursor, failure: "Couldn’t load more files.") {
-                                do {
-                                    let result = try await PanelFile.list(source, subject, after: cursor)
-                                    guard !Task.isCancelled, revision == attempt,
-                                          self.page?.next_cursor == cursor else { return }
-                                    self.page = .init(files: page.files + result.files, next_cursor: result.next_cursor)
-                                } catch {
-                                    guard !Task.isCancelled, revision == attempt else { return }
-                                    if VaporClientError.canRetryRead(error) { throw error }
-                                    self.page = nil
-                                    failed = true
-                                }
-                            }
-                        }
-                    } else {
-                        Text(current == nil ? "Listing files…" : "Checking file…").foregroundStyle(VaporTheme.inkMuted)
-                    }
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(10)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(10)
+                .id(listing)
+            } detail: {
+                VaporSmoothScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if failed {
+                            failure
+                        } else if let file, let preview {
+                            heading(file)
+                            if file.playable {
+                                Button(media ? "Close media" : "Load media") { reload(play: !media) }
+                                    .accessibilityIdentifier("vapor.files.media")
+                            }
+                            display(preview, file: file)
+                        } else {
+                            Text("Checking file…").foregroundStyle(VaporTheme.inkMuted)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                }
+                .id(attempt)
             }
-            .id(attempt)
         }
         .font(VaporFont.regular(12))
         .foregroundStyle(VaporTheme.ink)
@@ -101,13 +103,49 @@ package struct FilesPanel: View {
                     selected = item
                     file = item
                     preview = result
-                } else {
+                } else if page == nil {
                     let result = try await PanelFile.list(source, subject, after: nil)
                     guard !Task.isCancelled, request == attempt else { return }
                     page = result
                 }
             } catch {
-                if !Task.isCancelled, request == attempt { failed = true }
+                guard !Task.isCancelled, request == attempt else { return }
+                if !VaporClientError.canRetryRead(error) { page = nil }
+                failed = true
+            }
+        }
+    }
+
+    private var failure: some View {
+        Text("Couldn’t verify this file or listing. Refresh or choose another file.")
+            .foregroundStyle(VaporTheme.warn)
+            .accessibilityIdentifier("vapor.files.failed")
+    }
+
+    @ViewBuilder private func rows(_ page: PanelFile.Page) -> some View {
+        if page.files.isEmpty { Text("No files available on this Mac.") }
+        ForEach(page.files) { item in
+            Button { choose(item) } label: {
+                heading(item).padding(8)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(VaporTheme.fieldBg))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("vapor.files.item." + item.id)
+        }
+        if let cursor = page.next_cursor {
+            let revision = listing
+            VaporNextPage("More files", id: cursor, failure: "Couldn’t load more files.") {
+                do {
+                    let result = try await PanelFile.list(source, subject, after: cursor)
+                    guard !Task.isCancelled, revision == listing, self.page?.next_cursor == cursor else { return }
+                    self.page = .init(files: page.files + result.files, next_cursor: result.next_cursor)
+                } catch {
+                    guard !Task.isCancelled, revision == listing else { return }
+                    if VaporClientError.canRetryRead(error) { throw error }
+                    self.page = nil
+                    if current == nil { failed = true }
+                }
             }
         }
     }
@@ -118,13 +156,16 @@ package struct FilesPanel: View {
         reload()
     }
 
-    private func reload(play: Bool = false) {
+    private func reload(play: Bool = false, refresh: Bool = false) {
         attempt += 1
         media = play
         length = 8_192
         file = nil
         preview = nil
-        page = nil
+        if refresh {
+            page = nil
+            listing += 1
+        }
         failed = false
     }
 
