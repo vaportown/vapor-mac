@@ -134,8 +134,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-16",
-    "evidence": "The iPhone simulator replay showed Save to Vapor, a link above the untouched prompt, and the restored draft, in journey order. A shared URL ending in a period kept that period in its accessibility target, review, and inserted source. Reviewing and dismissing the link left the draft unchanged. Only Add to draft appended it, once. Cancellation and a second launch passed. On Mac, 35 PromptShareInboxTests and CurrentPromptDraftTests passed, including interruption on both sides of the write, failed save recovery, and a changed pairing.",
-    "fingerprint": "6cb486a0019f490af0c157ed26f5acbd88a78b6b4972b8d162ff7ff68e4118df"
+    "evidence": "On the iPhone simulator, the share test waited for two consecutive tappable positions. Its three captures showed Save to Vapor, a link above the untouched prompt, and the restored draft, in journey order. A shared URL ending in a period kept that period in its accessibility target, review, and inserted source. Reviewing and dismissing the link left the draft unchanged. Only Add to draft appended it, once. Cancellation and a second launch passed. On Mac, 35 PromptShareInboxTests and CurrentPromptDraftTests passed, including interruption on both sides of the write, failed save recovery, and a changed pairing.",
+    "fingerprint": "bcd3391acc8d20fd87f9ce09f7f7dc389cdf261a4f7957c9f7cda16b20a100a6"
   },
   "shortcut.notation": {
     "assessment": "supported",
