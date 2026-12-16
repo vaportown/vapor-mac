@@ -2,6 +2,14 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.56
+
+- Rest the pointer on a link in Markdown to see its full address. Click to open it, or use a secondary click to copy it. Links to pull requests and workflow runs show the title and status when the forge responds.
+- Read Markdown in IBM Plex Sans by default on Mac. Headings, labels, and code keep their own typefaces.
+- See the session status beside long project names in the Mac menu bar. If a reply loses its receipt, Vapor checks delivery up to three times without sending your text again.
+- When a session becomes Ready before the next reply appears, the Mac window and menu bar share one early check for the new turn.
+- Review React component names and a source location in the reply editor when you include them with a selection in Vapor Browser.
+
 ## 0.14.55
 
 - Vapor for Mac includes Vapor Browser 0.10.3. Install Vapor 0.7.40 from the app to see Browser requests in Needs you.
