@@ -45,6 +45,7 @@ struct IOSTabPacing {
     private var relayDue = Duration.zero
     private var nextLocal = Duration.zero
     private var earliestLocal = Duration.zero
+    private static let idleInterval = Duration.milliseconds(300)
     private var localInterval = Duration.milliseconds(55)
     var opened: Duration?
     var lastInput: Duration?
@@ -61,7 +62,7 @@ struct IOSTabPacing {
         lastReply = now
         // Count network and capture time toward the refresh interval.
         nextPoll = incremental && !same ? earliest : now + interval
-        localInterval = same ? min(localInterval * 2, .milliseconds(300)) : .milliseconds(55)
+        localInterval = same ? min(localInterval * 2, Self.idleInterval) : .milliseconds(55)
         nextLocal = max(earliestLocal, now + (same ? localInterval : .zero))
     }
 
@@ -81,6 +82,11 @@ struct IOSTabPacing {
         if refresh {
             nextLocal = earliestLocal
             nextPoll = earliest
+        } else {
+            // Slow heartbeats can consume the entire one-second period.
+            // Leave a refresh interval after the reply. Only another
+            // relay request can extend the host's eight-second deadline.
+            relayDue = max(relayDue, now + Self.idleInterval)
         }
     }
 

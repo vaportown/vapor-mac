@@ -433,6 +433,29 @@ private final class IOSTabStub: URLProtocol {
         XCTAssertEqual(model.message, "Sharing stopped.")
     }
 
+    func testALateHeartbeatLeavesTimeForLocalImagesWithoutPostponingAccessChecks() throws {
+        for delay in [Duration.milliseconds(50), .milliseconds(1_100), .seconds(5)] {
+            var pacing = IOSTabPacing()
+            pacing.started(at: .zero)
+            var sent = Duration.zero
+            for _ in 0..<3 {
+                pacing.send(at: sent)
+                let received = sent + delay
+                try pacing.check(received)
+                pacing.acknowledged(at: received, refresh: false)
+                let first = pacing.next(at: received, local: true, incremental: true)
+                XCTAssertEqual(first.0, .localUpdate)
+                XCTAssertLessThanOrEqual(first.1, received)
+                pacing.sendLocal(at: received)
+                pacing.received(at: received + .milliseconds(10), same: false, incremental: true)
+                let second = pacing.next(at: received + .milliseconds(55), local: true, incremental: true)
+                XCTAssertEqual(second.0, .localUpdate)
+                sent = max(sent + .seconds(1), received + .milliseconds(300))
+                XCTAssertEqual(pacing.next(at: sent, local: true, incremental: true).0, .heartbeat)
+            }
+        }
+    }
+
     func testLocalPacingBacksOffAndReservesTheRelayHeartbeat() {
         var pacing = IOSTabPacing()
         pacing.started(at: .zero)
