@@ -1,0 +1,167 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import Foundation
+import XCTest
+@testable import VaporMacCore
+
+final class MeetingNoteTests: XCTestCase {
+    private let scope = FieldSubject(kind: .session, id: "session-a", host: "east", project: "paper")
+
+    private func note(_ text: String, title: String = "Design review", id: UUID = UUID()) throws -> MeetingNote {
+        MeetingNote(subject: try .init(scope), id: id, title: title, transcript: text, source: .ios,
+                    timing: .init(start: Date(timeIntervalSince1970: 100), end: Date(timeIntervalSince1970: 4176)))
+    }
+
+    @MainActor func testOnlyReviewedRecordingEntersThePayload() async throws {
+        let draft = CurrentPromptDraft()
+        draft.edit(text: "Private instructions")
+        let take = UUID()
+        draft.appendSpeech("Meeting minutes", id: take)
+        draft.appendSpeech("Second recording", id: UUID())
+        let item = try XCTUnwrap(draft.transcripts.first(where: { $0.id == take }))
+        let value = try note(XCTUnwrap(item.text(in: draft.body.text)), id: item.id)
+        let encoded = try value.saveBody()
+        XCTAssertEqual(value.transcript, "Meeting minutes")
+        XCTAssertEqual(value.duration_secs, 4076)
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertEqual(Set(body.keys), ["subject", "id", "title", "transcript", "source", "started_at", "duration_secs"])
+        XCTAssertFalse(String(decoding: encoded, as: UTF8.self).contains("Private instructions"))
+        XCTAssertTrue(draft.body.text.contains("Second recording"))
+        XCTAssertFalse(value.confirms(value))
+        var receipt = value
+        receipt.created_at = 4200
+        XCTAssertTrue(receipt.confirms(value))
+        receipt.transcript = "Other"
+        XCTAssertFalse(receipt.confirms(value))
+    }
+
+    // spec[verify app.notes.transcribe]
+    func testLongHandsFreeCaptureRequiresExplicitStartAndStopsOnCommand() throws {
+        let start = Date(timeIntervalSince1970: 100)
+        let end = start.addingTimeInterval(7245)
+        var desktop = SpeechControl()
+        _ = desktop.press(at: start)
+        desktop.started(at: start)
+        desktop.setBackgroundRecording(true)
+        XCTAssertEqual(desktop.teardown(.focusLost, awaitingPermission: false, at: end), .none)
+        XCTAssertEqual(desktop.elapsed(at: end), 7245)
+        XCTAssertEqual(desktop.finish(at: end), .stopEngine)
+        XCTAssertFalse(desktop.isMicrophoneOpen)
+
+        var phone = MobileRecording()
+        XCTAssertNil(phone.request(.handsFree, foreground: false))
+        let take = try XCTUnwrap(phone.request(.handsFree, foreground: true))
+        XCTAssertTrue(phone.canOpen(take, foreground: true))
+        phone.started(at: start)
+        XCTAssertTrue(phone.mayContinueInBackground)
+        let timing = MeetingNote.Timing(start: try XCTUnwrap(phone.startedAt), end: end)
+        let value = MeetingNote(subject: try .init(scope), id: take, title: "Debrief", transcript: "The plan",
+                                source: .ios, timing: timing)
+        XCTAssertEqual(value.duration_secs, 7245)
+        phone.end()
+        XCTAssertFalse(phone.mayContinueInBackground)
+    }
+
+    // spec[verify app.notes.transcribe] spec[verify app.notes.save]
+    @MainActor func testSeparateMeetingResumesAcrossInterruptionAndReopen() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("prompt")
+        let owner = CurrentPromptDraft(file: file)
+        owner.edit(text: "Leave this prompt alone")
+        let meeting = owner.meeting
+        meeting.begin(Date(timeIntervalSince1970: 500))
+        meeting.receive("First")
+        meeting.receive("First plan")
+        meeting.receive("First plan")
+        XCTAssertTrue(meeting.finish(Date(timeIntervalSince1970: 3500)))
+        meeting.receive("Stale callback")
+        let key = try XCTUnwrap(meeting.draft.transcripts.first?.id)
+        XCTAssertEqual(meeting.draft.transcripts.count, 1)
+        XCTAssertTrue(owner.flush())
+        XCTAssertEqual(owner.body.text, "Leave this prompt alone")
+        let reopened = CurrentPromptDraft(file: file)
+        XCTAssertEqual(reopened.body.text, owner.body.text)
+        XCTAssertFalse(reopened.meeting.active)
+        XCTAssertEqual(reopened.meeting.draft.body.text, "First plan")
+        reopened.meeting.begin(Date(timeIntervalSince1970: 3600))
+        reopened.meeting.receive("Next plan")
+        XCTAssertTrue(reopened.meeting.finish(Date(timeIntervalSince1970: 4800)))
+        let joined = reopened.meeting.draft
+        XCTAssertEqual(joined.transcripts.map { $0.id }, [key])
+        XCTAssertEqual(joined.body.text, "First plan Next plan")
+        XCTAssertEqual(joined.timing(for: key)?.seconds, 4200)
+        XCTAssertEqual(joined.timing(for: key)?.started, 500)
+        reopened.meeting.discard()
+        let final = CurrentPromptDraft(file: file)
+        XCTAssertEqual(final.body.text, owner.body.text)
+        XCTAssertFalse(final.meeting.hasWords)
+    }
+
+    func testInvalidInputsNeverSave() throws {
+        XCTAssertThrowsError(try MeetingNote.Subject(.init(kind: .mission, id: "s", host: "east", project: "app")))
+        XCTAssertThrowsError(try MeetingNote.Subject(.init(kind: .session, id: "s", host: nil, project: "app")))
+        XCTAssertThrowsError(try note(" \t   \n").saveBody())
+        XCTAssertThrowsError(try note("words", title: "one\ntwo").saveBody())
+        XCTAssertThrowsError(try note("words", title: String(repeating: "a", count: 129)).saveBody())
+        XCTAssertThrowsError(try note(String(repeating: "a", count: 1_048_577)).saveBody())
+        XCTAssertNil(MeetingNote.Timing(start: Date(timeIntervalSince1970: 4), end: Date(timeIntervalSince1970: 1)))
+        XCTAssertNil(MeetingNote.Timing(start: Date(timeIntervalSince1970: 1), end: Date(timeIntervalSince1970: 604802)))
+    }
+
+    func testPanelWriteOnlyPinsOneOpaqueNoteAndBindsTheHost() throws {
+        let value = try note("Call customer")
+        let data = Data(#"{"host_id":"east","kind":"session","id":"session-a","revision":6,"tabs":[{"id":"forum","app":"forum","title":"Forum","pinned":true}]}"#.utf8)
+        let current = try ConversationPanel.read(data, for: scope)
+        let next = try XCTUnwrap(current.pinningNote(value))
+        XCTAssertEqual(next.tabs.count, 2)
+        XCTAssertEqual(next.tabs.last?.target, value.id)
+        XCTAssertEqual(next.focus, next.tabs.last?.id)
+        XCTAssertEqual(next.revision, 6)
+        XCTAssertEqual(next.pinningNote(value), next)
+        let output = String(decoding: try JSONEncoder().encode(next), as: UTF8.self)
+        XCTAssertFalse(output.contains("Call customer"))
+        XCTAssertFalse(output.contains("Design review"))
+        let wrong = FieldSubject(kind: .session, id: scope.id, host: "other", project: scope.project)
+        let other = ConversationPanel.phoneNotes(for: try .init(wrong), latest: value.id)
+        XCTAssertNil(other.pinningNote(value))
+    }
+
+    #if canImport(CryptoKit)
+    @MainActor func testPhoneSealsOnlyPerPairingAndRejectsConflictingRetries() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let storage = DeviceMeetingNotes(root: folder)
+        let mode = RelayConnectionMode.cloudRelay(baseURL: URL(string: "https://relay.example")!, token: "fixture")
+        let other = RelayConnectionMode.cloudRelay(baseURL: URL(string: "https://relay.example")!, token: "elsewhere")
+        let value = try note("Call customer")
+        try await storage.save(value, mode: mode)
+        try await storage.save(value, mode: mode)
+        var conflict = value
+        conflict.transcript = "Changed"
+        do {
+            try await storage.save(conflict, mode: mode)
+            XCTFail("Conflicting save must be refused.")
+        } catch {}
+        let rows = try await storage.list(value.subject, mode: mode)
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertNil(rows.first?.transcript)
+        let loaded = try await storage.read(value.subject, id: value.id, mode: mode)
+        XCTAssertTrue(loaded.confirms(value))
+        let denied = try await storage.list(value.subject, mode: other)
+        XCTAssertTrue(denied.isEmpty)
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil))
+        var inspected = 0
+        for case let file as URL in files.allObjects where !file.hasDirectoryPath {
+            let data = try Data(contentsOf: file)
+            XCTAssertNil(data.range(of: Data("Call customer".utf8)))
+            inspected += 1
+        }
+        XCTAssertEqual(inspected, 1)
+        try await storage.forget(value.subject, id: value.id, mode: mode)
+        let after = try await storage.list(value.subject, mode: mode)
+        XCTAssertTrue(after.isEmpty)
+    }
+    #endif
+}

@@ -89,6 +89,7 @@ struct DispatchBar: View {
         let route = route ?? store.promptRoute
         guard route.connected else { return "Connect to a Mac to send this prompt." }
         if store.isBusy { return "Wait for the current request to finish." }
+        if store.meetingCapture != nil { return "Stop the meeting before sending a prompt." }
         if store.speechInsertion != nil || store.currentDraft.hasUnfinishedSpeech { return "Finish dictation to send this prompt." }
         if store.currentDraft.hasMarkedText { return "Finish editing the current word." }
         if let problem = store.destinationProblem(for: route) { return problem }
@@ -108,7 +109,8 @@ struct DispatchBar: View {
         let box = VStack(alignment: .leading, spacing: 8) {
             promptRow
                 .simultaneousGesture(TapGesture().onEnded { onCompose?() })
-            if store.speech.phase == .listening, !store.speech.isHold,
+            // spec[impl app.notes.transcribe]
+            if store.speech.phase == .listening, !store.speech.isHold, store.meetingCapture == nil,
                store.speechComposerID == composerID || store.speech.continuesInBackground {
                 let keepsRecording = store.speech.continuesInBackground
                 HStack(spacing: 6) {
@@ -124,7 +126,18 @@ struct DispatchBar: View {
                     }
                 }
             }
-            TranscriptActions(draft: store.currentDraft, recording: store.activeTranscript)
+            let notes = store.meetingNotes(style == .flush ? .menu : .mac)
+            if notes != nil || store.currentDraft.meeting.hasWords || store.meetingCapture != nil {
+                MeetingControls(meeting: store.currentDraft.meeting, busy: store.speech.isRecordingOpen,
+                                recording: store.meetingCapture != nil,
+                                start: { store.recordMeeting(from: composerID) },
+                                stop: { store.finishSpeech() })
+                    .environment(\.meetingNotes, notes)
+            }
+            if !store.currentDraft.meeting.hasWords && store.meetingCapture == nil {
+                TranscriptActions(draft: store.currentDraft, recording: store.activeTranscript)
+                    .environment(\.meetingNotes, store.speech.isMicrophoneOpen ? nil : notes)
+            }
             controlRow(speech: store.speech)
             if route.connected, let issue = store.relayDestinationProblem(for: route) {
                 Text(verbatim: issue)

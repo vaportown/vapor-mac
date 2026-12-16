@@ -7,7 +7,7 @@ import Foundation
 /// to visit or a command to run.
 package struct ConversationPanel: Codable, Equatable, Sendable {
     package enum App: String, Codable, Sendable {
-        case forum, browser, music, links, files, custom
+        case forum, browser, music, links, files, notes, custom
     }
 
     package struct Tab: Codable, Equatable, Sendable, Identifiable {
@@ -27,12 +27,37 @@ package struct ConversationPanel: Codable, Equatable, Sendable {
     package private(set) var focus: String?
 
     package func adding(_ app: App) -> Self? {
-        guard tabs.count < 32, app == .forum || app == .browser else { return nil }
+        guard tabs.count < 32, app == .forum || app == .browser || (app == .notes && kind == "session") else { return nil }
         var result = self
         let id = UUID().uuidString.lowercased()
-        result.tabs.append(Tab(id: id, title: app == .forum ? "Forum" : "Browser", app: app, target: nil, pinned: true))
+        result.tabs.append(Tab(id: id, title: app.rawValue.capitalized, app: app, target: nil, pinned: true))
         result.focus = id
         return result
+    }
+
+    package func pinningNote(_ note: MeetingNote) -> Self? {
+        guard kind == "session", id == note.subject.id, host_id == note.subject.host_id,
+              MeetingNote.validID(note.id) else { return nil }
+        var result = self
+        if let index = tabs.firstIndex(where: { $0.app == .notes && $0.target == note.id }) {
+            let tab = tabs[index]
+            result.tabs[index] = Tab(id: tab.id, title: tab.title, app: .notes, target: note.id, pinned: true)
+            result.focus = tab.id
+        } else {
+            guard tabs.count < 32 else { return nil }
+            let key = UUID().uuidString.lowercased()
+            // The shared tab may be visible to agents. Keep the private title and text local.
+            result.tabs.append(Tab(id: key, title: "Notes", app: .notes, target: note.id, pinned: true))
+            result.focus = key
+        }
+        return result
+    }
+
+    package static func phoneNotes(for subject: MeetingNote.Subject, latest: String) -> Self {
+        Self(host_id: subject.host_id, kind: subject.kind, id: subject.id, revision: 1, tabs: [
+            Tab(id: "forum", title: "Forum", app: .forum, target: nil, pinned: true),
+            Tab(id: "notes", title: "Notes", app: .notes, target: latest, pinned: true)
+        ], focus: "notes")
     }
 
     package func removing(_ tab: Tab) -> Self {

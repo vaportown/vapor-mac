@@ -8,6 +8,35 @@ import XCTest
 import VaporMacCore
 
 final class CloudHostLinkerTests: XCTestCase {
+    @MainActor func testOverlengthCaptureIsKeptForExplicitCopy() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("prompt")
+        let draft = CurrentPromptDraft(file: file)
+        let text = String(repeating: "a", count: 1_048_577)
+        draft.meeting.begin(Date())
+        draft.meeting.receive(text)
+        XCTAssertTrue(draft.meeting.finish(Date()))
+        let reopened = CurrentPromptDraft(file: file)
+        XCTAssertTrue(reopened.meeting.exceedsNoteLimit)
+        XCTAssertTrue(reopened.meeting.draft.body.text.utf8.elementsEqual(text.utf8))
+        XCTAssertTrue(reopened.body.text.isEmpty)
+    }
+
+    @MainActor func testTerminalNoteAndLargestTranscriptRoundTrip() async throws {
+        let scope = FieldSubject(kind: .session, id: "session-a", host: "east", project: "paper")
+        let value = MeetingNote(subject: try .init(scope), id: UUID(), title: "TUI note",
+            transcript: String(repeating: "a", count: 1_048_576), source: .terminal, timing: nil)
+        let body = try value.saveBody()
+        XCTAssertGreaterThan(body.count, 1_048_576)
+        let result = try await CloudHostLinker.run(executable: "/bin/cat", arguments: [], input: body,
+                                                   endpoint: .defaultLocal, timeout: .seconds(10))
+        XCTAssertEqual(result, body)
+        let decoded = try JSONDecoder().decode(MeetingNote.self, from: result)
+        XCTAssertEqual(decoded.transcript?.utf8.count, 1_048_576)
+        XCTAssertEqual(decoded.source, .terminal)
+    }
+
     @MainActor
     func testTokenTravelsOnStdinAndEOFClosesTheCommand() async throws {
         let payload = Data(#"{"token":"fixture-only"}"#.utf8)

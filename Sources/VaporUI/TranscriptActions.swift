@@ -12,6 +12,8 @@ public struct TranscriptActions: View {
     public static let lowInputHint = "Low recording level. Try moving closer to the microphone."
     let draft: CurrentPromptDraft
     let recording: UUID?
+    @Environment(\.meetingNotes) private var notes
+    @State private var review: UUID?
     @State private var selected: UUID?
     #if os(iOS)
     private let side: CGFloat = 44
@@ -49,11 +51,16 @@ public struct TranscriptActions: View {
                 }
                 .font(VaporFont.regular(12))
                 .foregroundStyle(VaporTheme.ink)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) { actions(item) }.fixedSize()
-                    VStack(alignment: .leading, spacing: 4) { actions(item) }
+                if let notes, review == item.id, item.action != .summarize, recording == nil {
+                    SaveMeetingNote(source: notes, draft: draft, item: item, cancel: { review = nil })
+                        .id(item.id)
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) { actions(item) }.fixedSize()
+                        VStack(alignment: .leading, spacing: 4) { actions(item) }
+                    }
+                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: side < 44))
                 }
-                .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: side < 44))
             }
             .onChange(of: recordings.last?.id) { _, newest in selected = newest }
         }
@@ -92,6 +99,11 @@ public struct TranscriptActions: View {
             }
             if item.action != .summarize {
                 command("Summarize", item, .summarize)
+            }
+            if notes != nil, item.action != .summarize, recording == nil {
+                Button("Save to Notes…") { review = item.id }
+                    .accessibilityIdentifier("vapor.notes.review")
+                    .disabled(draft.hasMarkedText || draft.hasUnfinishedSpeech)
             }
             if item.action != nil {
                 Button("Restore original") { draft.restoreTranscript(item.id) }

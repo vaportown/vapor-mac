@@ -83,6 +83,35 @@ final class SpeechStoreTests: XCTestCase {
         XCTAssertTrue(capture?.isCapturing == true)
     }
 
+    // spec[verify app.notes.transcribe]
+    func testMeetingSegmentsSurviveCaptureLossWithoutEnteringThePrompt() async throws {
+        store.dispatchPrompt = "Keep this draft"
+        store.recordMeeting(from: first)
+        XCTAssertTrue(store.speech.continuesInBackground)
+        let microphone = try XCTUnwrap(capture)
+        microphone.say("First")
+        microphone.say("decision")
+        XCTAssertFalse(store.speechSend())
+        XCTAssertEqual(store.dispatchPrompt, "Keep this draft")
+        microphone.loseInput()
+        await settle()
+        XCTAssertNil(store.meetingCapture)
+        XCTAssertNil(store.speechInsertion)
+        XCTAssertFalse(store.speech.isMicrophoneOpen)
+        let meeting = store.currentDraft.meeting
+        XCTAssertEqual(meeting.draft.body.text, "First decision")
+        XCTAssertEqual(microphone.deliveries, 1)
+        store.recordMeeting(from: first)
+        let resumed = try XCTUnwrap(capture)
+        resumed.say("Second decision")
+        store.finishSpeech()
+        await settle()
+        XCTAssertEqual(meeting.draft.body.text, "First decision Second decision")
+        XCTAssertEqual(meeting.draft.transcripts.count, 1)
+        XCTAssertEqual(store.dispatchPrompt, "Keep this draft")
+        XCTAssertNil(store.speechInsertion)
+    }
+
     // spec[verify ui.action.primary] spec[verify ui.button.effect]
     func testNarrowPromptToolsStayTogetherAndLeaveRoomForRecordingAndSend() async throws {
         store.selectedProvider = .antigravity

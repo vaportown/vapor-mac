@@ -42,6 +42,7 @@ public struct PromptDraftBody: Codable, Equatable, Sendable {
 
 private struct DraftEntries: Codable, Sendable {
     var body = PromptDraftBody()
+    var meetingTime: MeetingNote.Timing?
     var cleared: [PromptDraftBody] = []
     // The original writing displaced when the person started browsing older drafts.
     var recoveryStart: Int?
@@ -65,7 +66,7 @@ private struct DraftEntries: Codable, Sendable {
         }
         func snapshot() -> Self {
             let order = kept.sorted()
-            return Self(body: body, cleared: order.map { cleared[$0] },
+            return Self(body: body, meetingTime: meetingTime, cleared: order.map { cleared[$0] },
                         recoveryStart: anchor.flatMap { order.firstIndex(of: $0) }, beforeDeletion: beforeDeletion,
                         appliedShareID: appliedShareID, launchUnconfirmed: launchUnconfirmed)
         }
@@ -94,7 +95,7 @@ private struct DraftEntries: Codable, Sendable {
 private enum DraftLocation: Sendable {
     case local(URL)
     #if canImport(CryptoKit)
-    case paired(PairedDeviceCache)
+    case paired(PairedDeviceCache, name: String = "active")
     #endif
 
     func read() throws -> DraftEntries? {
@@ -103,7 +104,7 @@ private enum DraftLocation: Sendable {
         case let .local(url):
             data = try DraftArchive.read(url, legacyLimit: DraftEntries.byteLimit)
         #if canImport(CryptoKit)
-        case let .paired(cache): data = try cache.readDraft(name: "active")
+        case let .paired(cache, name): data = try cache.readDraft(name: name)
         #endif
         }
         return try data.map { try JSONDecoder().decode(DraftEntries.self, from: $0) }
@@ -115,7 +116,7 @@ private enum DraftLocation: Sendable {
         case let .local(url):
             try SessionMarksFile.writePrivately(DraftArchive.encode(fitting.data, legacyLimit: DraftEntries.byteLimit), to: url)
         #if canImport(CryptoKit)
-        case let .paired(cache): try cache.writeDraft(fitting.data, name: "active")
+        case let .paired(cache, name): try cache.writeDraft(fitting.data, name: name)
         #endif
         }
         return fitting.pruned ? fitting.entries : nil
@@ -184,6 +185,44 @@ public final class CurrentPromptDraft {
     public private(set) var transcriptChange: TranscriptChange?
     public private(set) var unchangedTranscript: UUID?
     public var transcripts: [TranscriptSegment] { body.segments ?? [] }
+    /// Only label an observed capture. A loaded draft or a split take can lack timing.
+    private var recordingTimes: [UUID: MeetingNote.Timing] = [:]
+    package func timing(for take: UUID) -> MeetingNote.Timing? { recordingTimes[take] ?? entries.meetingTime }
+
+    /// A meeting uses its own file and never acquires the current prompt’s editor or send intent.
+    @ObservationIgnored public private(set) lazy var meeting: MeetingRecording = {
+        let copy = CurrentPromptDraft()
+        switch writer?.location {
+        case .local(let file):
+            copy.open(.local(file.appendingPathExtension("meeting")))
+        #if canImport(CryptoKit)
+        case .paired(let cache, _):
+            copy.open(.paired(cache, name: "meeting"))
+        #endif
+        case nil:
+            copy.storageUnavailable = storageUnavailable
+        }
+        return MeetingRecording(draft: copy)
+    }()
+
+    fileprivate func finishMeeting(_ time: MeetingNote.Timing?) {
+        if let time { entries.meetingTime = entries.meetingTime?.adding(time) ?? time }
+        save()
+    }
+
+    fileprivate func forgetMeeting() {
+        beginNewDocument()
+        entries = DraftEntries()
+        lastDictation = nil
+        submitted = nil
+        persist()
+        flush()
+    }
+    public func recordTiming(_ timing: MeetingNote.Timing?, for take: UUID) {
+        let active = Set(transcripts.map(\.id))
+        recordingTimes = recordingTimes.filter { active.contains($0.key) }
+        recordingTimes[take] = timing
+    }
     @ObservationIgnored private var documentID = UUID()
     /// Splitting an older take assigns new identifiers to the words on either
     /// side. Keep their delivery revision so a lagging editor can distinguish
@@ -937,5 +976,45 @@ extension CurrentPromptDraft {
         entries.beforeDeletion = nil
         edit(next)
         return true
+    }
+}
+
+/// One unsent meeting survives pauses and interruptions. Every microphone start gets a
+/// fresh cumulative recognizer but contributes to the same note and idempotency key.
+@Observable @MainActor
+public final class MeetingRecording {
+    public let draft: CurrentPromptDraft
+    private var progress = ConfirmedSpeechDraft()
+    private var start: Date?
+    public private(set) var active = false
+    public var hasWords: Bool { !draft.body.text.isEmpty }
+    public var exceedsNoteLimit: Bool { draft.body.text.utf8.count > 1_048_576 }
+
+    fileprivate init(draft: CurrentPromptDraft) { self.draft = draft }
+
+    public func begin(_ now: Date) {
+        guard !active else { return }
+        progress = ConfirmedSpeechDraft(id: draft.transcripts.first?.id ?? UUID())
+        active = true
+        start = now
+    }
+
+    public func receive(_ committed: String) {
+        guard active else { return }
+        let words = progress.takeNewWords(from: committed)
+        if !words.isEmpty { draft.appendSpeech(words, id: progress.id) }
+    }
+
+    @discardableResult public func finish(_ end: Date) -> Bool {
+        guard active else { return false }
+        active = false
+        if hasWords { draft.finishMeeting(start.flatMap { MeetingNote.Timing(start: $0, end: end) }) }
+        start = nil
+        return hasWords && draft.flush()
+    }
+
+    public func discard() {
+        guard !active else { return }
+        draft.forgetMeeting()
     }
 }
