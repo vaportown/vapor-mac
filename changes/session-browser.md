@@ -1,2 +1,0 @@
-- Open a Vapor Browser tab from a session on your Mac. Add the page to your draft or point to one element and review it before sending.
-- When an agent needs your help in Browser, open the request from Needs you. On a paired iPhone, you can take over a tab you shared from your Mac.
