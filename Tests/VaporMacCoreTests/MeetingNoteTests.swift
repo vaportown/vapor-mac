@@ -5,7 +5,9 @@ import Foundation
 import XCTest
 @testable import VaporMacCore
 
-final class MeetingNoteTests: XCTestCase {
+// Swift 6.0 discovers the async main-actor tests from a nonisolated Linux shim.
+// The fixture stores only an immutable, Sendable subject. Drafts stay on the main actor.
+final class MeetingNoteTests: XCTestCase, @unchecked Sendable {
     private let scope = FieldSubject(kind: .session, id: "session-a", host: "east", project: "paper")
 
     private func note(_ text: String, title: String = "Design review", id: UUID = UUID()) throws -> MeetingNote {
