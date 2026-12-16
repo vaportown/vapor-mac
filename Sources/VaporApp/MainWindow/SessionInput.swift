@@ -196,6 +196,9 @@ final class SessionInput {
                 return try await call("read", subject)
             } catch is CancellationError {
                 return nil
+            } catch let error as URLError where error.code == .timedOut || error.code == .cancelled {
+                // The CLI already waited for the host, or the caller closed the read.
+                return nil
             } catch {
                 guard stillOpening() else { return nil }
                 await wait(.seconds(1))

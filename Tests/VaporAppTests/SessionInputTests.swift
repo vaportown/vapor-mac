@@ -19,7 +19,7 @@ final class SessionInputTests: XCTestCase {
         var wrongID = false
         var loseReply = false
         var unavailableReads = 0
-        var cancelRead = false
+        var readError: any Error = URLError(.cannotConnectToHost)
         var calls: [String] = []
         var outgoing: [[String: Any]] = []
         var hold: (() async -> Void)?
@@ -32,10 +32,9 @@ final class SessionInputTests: XCTestCase {
             let body = try XCTUnwrap(JSONSerialization.jsonObject(with: input) as? [String: Any])
             if op == "read" {
                 if let hold { await hold() }
-                if cancelRead { throw CancellationError() }
                 if unavailableReads > 0 {
                     unavailableReads -= 1
-                    throw URLError(.cannotConnectToHost)
+                    throw readError
                 }
                 var target = body
                 if wrongSubject { target["session_id"] = "other" }
@@ -265,14 +264,16 @@ final class SessionInputTests: XCTestCase {
     }
 
     func testRecoveryDoesNotLoopOrAdoptAnInvalidOfferOrAnEditedDraft() async {
-        for mode in ["offline", "different", "invalid", "draft", "cancelled", "interrupted"] {
+        for mode in ["offline", "different", "invalid", "draft", "cancelled", "interrupted", "timeout", "closed"] {
             let cli = CLI()
             cli.unavailableReads = 2
             let editor = SessionInput(subject: subject, run: cli.run)
             if mode == "different" { cli.unavailableReads = 0; cli.wrongSubject = true }
             if mode == "invalid" { cli.unavailableReads = 0; cli.revision = nil }
             if mode == "draft" { editor.draft = "Keep this draft" }
-            if mode == "interrupted" { cli.cancelRead = true }
+            if mode == "interrupted" { cli.readError = CancellationError() }
+            if mode == "timeout" { cli.readError = URLError(.timedOut) }
+            if mode == "closed" { cli.readError = URLError(.cancelled) }
             if mode == "cancelled" { cli.hold = { withUnsafeCurrentTask { $0?.cancel() } } }
             var waits = 0
             await Task { @MainActor in
