@@ -122,6 +122,7 @@ private final class TabPipe {
 @available(macOS 26, iOS 26, *)
 @MainActor public final class TabLocalViewer {
     private let pipe: TabPipe
+    private var header: Task<Data, Error>?
     private var pending = false
     public var connected: Bool { pipe.ready }
     public var closed: Bool { pipe.closed }
@@ -137,9 +138,28 @@ private final class TabPipe {
             .service(name: stream.name, type: TabStream.service, domain: "local.", interface: nil)
         }
         pipe = try TabPipe(NWConnection(to: endpoint, using: stream.parameters(loopback: loopback != nil)))
+        startHeaderRead()
     }
 
+    isolated deinit { pipe.close() }
+
     public func close() { pipe.close() }
+
+    /// A peer can close its send side while the connection state stays ready.
+    /// Keep one header read outstanding so the next refresh can use the relay
+    /// before committing a request. A failure mid-request ends the view.
+    private func startHeaderRead() {
+        header = Task { [weak self, pipe] in
+            do {
+                let bytes = try await pipe.read(4)
+                guard self?.pending == true else { throw TabLinkError.invalid }
+                return bytes
+            } catch {
+                pipe.close()
+                throw error
+            }
+        }
+    }
 
     /// The connection deadline also covers a service that cannot be resolved.
     public func waitForConnection() async throws -> Bool {
@@ -150,15 +170,17 @@ private final class TabPipe {
     }
 
     public func update(_ request: Data) async throws -> Data {
-        guard connected, !pending, request.count == TabStream.requestBytes else { throw TabLinkError.invalid }
+        guard connected, !pending, let header, request.count == TabStream.requestBytes
+        else { throw TabLinkError.invalid }
         pending = true
         defer { pending = false }
         pipe.deadline(.seconds(3))
         do {
             try await pipe.send(request)
-            var size = Reader(try await pipe.read(4))
+            var size = Reader(try await header.value)
             let data = try await pipe.read(Int(size.number(UInt32.self)))
             pipe.deadline(.seconds(8))
+            startHeaderRead()
             return data
         } catch {
             close()

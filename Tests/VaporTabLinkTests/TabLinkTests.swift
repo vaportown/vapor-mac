@@ -561,8 +561,12 @@ private func requireXWing() throws {
         let wrong = try d.viewer.request(.tap(x: 0.1, y: 0.2, revision: 1), now: d.now)
         XCTAssertThrowsError(try d.host.receive(wrong, context: d.context, offered: d.target, now: d.now, local: true))
         XCTAssertNil(d.host.activeHandoff)
+        // A remote close between requests must be observable before the
+        // next command consumes a sequence number. Do not send another poll.
         server.close()
-        viewer.close()
+        let cutoff = ContinuousClock.now + .seconds(2)
+        while !viewer.closed && ContinuousClock.now < cutoff { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(viewer.closed)
         XCTAssertFalse(viewer.connected)
     }
 
