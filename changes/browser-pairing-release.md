@@ -1,1 +1,0 @@
-- Vapor for Mac includes Vapor Browser 0.9.9 and offers to install Vapor 0.7.39 for the local service. If you cancel an identity check on your iPhone, Vapor shows you how to try again.

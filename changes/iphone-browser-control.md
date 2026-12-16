@@ -1,1 +1,0 @@
-- Tap and scroll in a Vapor Browser tab shared by your Mac, then return it to your agent. Pair your iPhone in Settings → Connected Macs. Sharing requires Vapor Pro, iOS 26 or later, and a Mac running macOS 26 or later with compatible versions of Vapor Browser and the Vapor service.
