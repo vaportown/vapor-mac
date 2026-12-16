@@ -4,6 +4,7 @@
 import Darwin
 import Foundation
 import VaporMacCore
+import VaporUI
 
 @MainActor
 enum CloudHostLinker {
@@ -150,10 +151,13 @@ private final class CloudHostCommand {
             }
             do {
                 try process.run()
-                // One requested attachment may carry 12 MiB as base64 plus
-                // its receipt. Keep the smaller bound on all other commands.
-                let attachment = process.arguments == ["history", "attachment", "--query-stdin"]
-                let drain = CLIOutputDrain(handle: stdout.fileHandleForReading, limit: (attachment ? 17 : 4) * 1024 * 1024)
+                // Only a verified Files request can return a four-minute WAV.
+                // History attachments carry 12 MiB as base64 plus a receipt.
+                let args = process.arguments ?? []
+                let audio = args.count == 3 && args.starts(with: ["files", "cat"]) && MusicTake.fileID(args[2])
+                let attachment = args == ["history", "attachment", "--query-stdin"]
+                let limit = audio ? MusicTake.audioLimit : (attachment ? 17 : 4) * 1024 * 1024
+                let drain = CLIOutputDrain(handle: stdout.fileHandleForReading, limit: limit)
                 self.drain = drain
                 drain.start { [weak self] result in
                     Task { @MainActor in self?.received(result) }

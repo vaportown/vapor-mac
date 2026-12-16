@@ -193,6 +193,7 @@ struct MainWindowView: View {
         .environment(overlayCoordinator)
         .environment(\.markdownLinkPreviews, store.allowConnections ? MarkdownPreviewLoader.shared : nil)
         .environment(\.conversationPanelSource, panelSource)
+        .environment(\.panelLibrary, panelLibrary)
         .environment(\.meetingNotes, store.meetingNotes(.mac))
         .environment(\.missionConversation, missionConversation)
         .environment(\.vaporFieldQuoteAccess, fieldQuoteAccess)
@@ -639,6 +640,42 @@ struct MainWindowView: View {
             guard matches.count == 1, let row = matches.first else { return false }
             model.request(.row(.session(row), fromMenu: false, reveal: true), store: store)
             return true
+        }
+    }
+
+    private var panelLibrary: PanelLibrary? {
+        guard store.isMainWindowOpen, !store.state.subscriptionRequired, let host = store.confirmedApprovalHost,
+              store.daemonFeatures?.features.contains("conversation-panel-v1") == true else { return nil }
+        let generation = store.connectionGeneration
+        let links = store.daemonFeatures?.features.contains("links-v1") == true
+        return PanelLibrary(links: links) { subject, action, file, data in
+            @MainActor func allowed() -> Bool {
+                store.isMainWindowOpen && !store.state.subscriptionRequired && store.connectionGeneration == generation
+                    && SessionIdentity.same(store.confirmedApprovalHost, host) && SessionIdentity.same(subject.host, host)
+                    && subject.permits(.local(.defaultLocal), projects: store.state.projects)
+                    && store.daemonFeatures?.features.contains("conversation-panel-v1") == true
+                    && (file != nil || store.daemonFeatures?.features.contains("links-v1") == true)
+            }
+            try Task.checkCancellation()
+            guard allowed() else { throw CancellationError() }
+            try CloudHostLinker.requirePerson()
+            let args: [String]
+            switch action {
+            case .cat, .meta:
+                guard let file, MusicTake.fileID(file), data.isEmpty else { throw CancellationError() }
+                args = ["files", action.rawValue, file]
+            case .status, .on, .off:
+                guard file == nil, data.isEmpty, links else { throw CancellationError() }
+                args = ["links", action.rawValue]
+            case .read, .search, .list, .forget, .keep, .choices, .save:
+                guard file == nil, links else { throw CancellationError() }
+                args = ["links", action.rawValue, "--json-stdin"]
+            }
+            let output = try await CloudHostLinker.runInstalledCLI(arguments: args, input: data,
+                endpoint: .defaultLocal, timeout: action == .search ? .seconds(75) : .seconds(30))
+            try Task.checkCancellation()
+            guard allowed() else { throw CancellationError() }
+            return output
         }
     }
 

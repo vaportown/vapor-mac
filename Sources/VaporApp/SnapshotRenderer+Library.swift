@@ -1,0 +1,117 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+#if os(macOS)
+#if DEBUG
+import AppKit
+import CryptoKit
+import SwiftUI
+import VaporMacCore
+import VaporUI
+
+extension SnapshotRenderer {
+    // spec[verify library.reader.markdown] spec[verify library.reader.open] spec[verify app.music.project]
+    static func renderLibrary(in folder: URL) throws -> [String] {
+        let subject = FieldSubject(kind: .mission, id: "research", host: "demo", project: "paper")
+        let article = String(repeating: "d", count: 32)
+        let projectID = "f_" + String(repeating: "1", count: 26)
+        let audioID = "f_" + String(repeating: "2", count: 26)
+        let project = Data(#"{"version":1,"score":"v19.Night-Bus/A=bass:1--1","credits":[]}"#.utf8)
+        let hash = SHA256.hash(data: project).map { String(format: "%02x", $0) }.joined()
+        let tabs = Data("""
+        {"host_id":"demo","kind":"mission","id":"research","revision":2,"tabs":[
+          {"app":"music","title":"Draft","id":"take-\(hash)","target":"\(projectID):\(audioID)"}]}
+        """.utf8)
+        guard let tab = try ConversationPanel.read(tabs, for: subject).tabs.first else { throw CocoaError(.fileReadCorruptFile) }
+        @MainActor final class Activity { var attempts = 0 }
+        let activity = Activity()
+        let library = PanelLibrary(links: true) { scope, action, file, _ in
+            guard scope == subject else { throw CancellationError() }
+            switch action {
+            case .status: return Data(#"{"enabled":false}"#.utf8)
+            case .read, .list:
+                let text = action == .read ? "## Day one\\n\\nUse the old trail.\\f## Day two\\n\\nFollow the creek." : ""
+                let row = """
+                {"id":"\(article)","revision":1,"url":"https://example.org/route.pdf","title":"Trail notes",
+                "summary":"Two walks by the river.","format":"pdf","markdown":"\(text)","kept":false}
+                """
+                if action == .read { return Data(row.utf8) }
+                return Data("""
+                {"mode":"lexical","hits":[{"item":\(row),"page":2,"headings":["Day two"],"excerpt":"Follow the creek."}]}
+                """.utf8)
+            case .meta where file == projectID:
+                return Data("""
+                {"id":"\(projectID)","bytes":\(project.count),"sha256":"\(hash)","name":"Night.vmusic",
+                 "mime":"application/vnd.vapor.music+json"}
+                """.utf8)
+            case .cat where file == projectID: return project
+            default:
+                activity.attempts += 1
+                throw CancellationError()
+            }
+        }
+
+        let paths = ["links-library", "links-review", "links-return", "music-project", "music-unavailable", "forum-post-search"].map {
+            folder.appendingPathComponent($0 + ".png")
+        }
+        let compact = NSSize(width: 334, height: 324)
+        let links = LinksPanel(source: library, subject: subject, target: nil)
+            .frame(width: compact.width, height: compact.height).background(VaporTheme.panelBg)
+            .preferredColorScheme(.dark).environment(\.accessibilityEnabled, true)
+        try renderPNG(view: links, to: paths[2], size: compact) { host in
+            @MainActor func press(_ id: String) throws {
+                let control = try element(in: host, id: "vapor.links." + id, enabled: true)
+                guard control.accessibilityPerformPress?() == true else { throw CocoaError(.fileReadCorruptFile) }
+            }
+            _ = try element(in: host, id: "vapor.links.item." + article, enabled: true)
+            try writePNG(host, to: paths[0], size: compact)
+            try press("item." + article)
+            _ = try element(in: host, id: "vapor.links.review", enabled: true)
+            try writePNG(host, to: folder.appendingPathComponent("links-page.png"), size: compact)
+            _ = try element(in: host, text: "Page 2 of 2")
+            try press("review")
+            _ = try element(in: host, id: "vapor.links.cancel", enabled: true)
+            try writePNG(host, to: paths[1], size: compact)
+            try press("cancel")
+            try press("back")
+            _ = try element(in: host, id: "vapor.links.item." + article, enabled: true)
+            guard activity.attempts == 0 else { throw CocoaError(.fileReadCorruptFile) }
+        }
+
+        let wide = NSSize(width: 552, height: 184)
+        let music = MusicPanel(source: library, subject: subject, tab: tab)
+            .frame(width: wide.width, height: wide.height).background(VaporTheme.panelBg)
+            .preferredColorScheme(.dark).environment(\.accessibilityEnabled, true)
+        try renderPNG(view: music, to: paths[4], size: wide) { host in
+            let load = try element(in: host, id: "vapor.take.load", enabled: true)
+            guard activity.attempts == 0 else { throw CocoaError(.fileReadCorruptFile) }
+            try writePNG(host, to: paths[3], size: wide)
+            guard load.accessibilityPerformPress?() == true else { throw CocoaError(.fileReadCorruptFile) }
+            _ = try element(in: host, text: "Couldn’t verify the WAV. You can save the project or try loading the audio again.")
+            _ = try element(in: host, id: "vapor.take.save", enabled: true)
+            guard activity.attempts == 1 else { throw CocoaError(.fileReadCorruptFile) }
+        }
+        let finder = ForumPostFinder(scope: subject, client: nil, snapshot: .init(), phrase: "creek") { text, meaning in
+            guard text == "creek", meaning else { throw CocoaError(.fileReadCorruptFile) }
+            let body = Data("""
+            {"host_id":"demo","project":"paper","mode":"lexical","partial":true,
+             "hits":[{"id":"p","thread_id":"t","title":"Route notes","snippet":"Follow the creek."}]}
+            """.utf8)
+            return try ForumPostSearch.decode(body, scope: subject, semantic: meaning)
+        }
+        .frame(width: compact.width, height: compact.height).background(VaporTheme.panelBg)
+        .preferredColorScheme(.dark).environment(\.accessibilityEnabled, true)
+        try renderPNG(view: finder, to: paths[5], size: compact) { host in
+            let meaning = try element(in: host, id: "vapor.forum.meaning", enabled: true)
+            guard meaning.accessibilityPerformPress?() == true else { throw CocoaError(.fileReadCorruptFile) }
+            let search = try element(in: host, id: "vapor.forum.find", enabled: true)
+            guard search.accessibilityPerformPress?() == true else { throw CocoaError(.fileReadCorruptFile) }
+            _ = try element(in: host, text: "Text matches only")
+            _ = try element(in: host, text: "Partial results")
+            _ = try element(in: host, id: "vapor.forum.match.p", enabled: true)
+        }
+        return paths.map(\.path)
+    }
+}
+#endif
+#endif

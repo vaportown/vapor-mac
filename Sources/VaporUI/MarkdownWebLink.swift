@@ -154,6 +154,10 @@ struct MarkdownLinkActions: View {
             } else {
                 address
             }
+            #if os(macOS)
+            SavedLinkAction(url: link.url, dismiss: dismiss)
+                .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+            #endif
             VaporActionRow {
                 Button(link.reference?.open ?? "Open link") {
                     openURL(link.url)

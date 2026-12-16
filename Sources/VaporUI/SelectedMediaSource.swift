@@ -97,6 +97,26 @@ package final class SelectedMediaSource: NSObject, AVAssetResourceLoaderDelegate
                                    revision: revision, type: type, ext: ext)
     }
 
+    #if os(macOS)
+    /// tmpfile creates an anonymous regular file. The loader owns a duplicate
+    /// descriptor until the person closes the preview, without a path to reopen.
+    static func openVerifiedAudio(_ data: Data) -> SelectedMediaSource? {
+        guard !Task.isCancelled, let file = tmpfile() else { return nil }
+        defer { fclose(file) }
+        let fd = fileno(file)
+        guard fcntl(fd, F_SETFD, FD_CLOEXEC) == 0 else { return nil }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
+        var info = stat()
+        do {
+            try handle.write(contentsOf: data)
+            try handle.seek(toOffset: 0)
+            guard !Task.isCancelled, fstat(fd, &info) == 0, info.st_size == data.count,
+                  let revision = ComposerAttachment.FileRevision.read(info) else { return nil }
+            return open(handle: handle, path: nil, revision: revision, type: .wav, ext: "wav")
+        } catch { return nil }
+    }
+    #endif
+
     private static func isSupportedContainer(_ header: Data, ext: String) -> Bool {
         switch ext {
         case "mp4", "m4v", "mov", "m4a": return header[4..<8].elementsEqual("ftyp".utf8)

@@ -726,6 +726,54 @@
         "Tests/VaporAppTests/CompactJourneyTests.swift"
       ]
     },
+    "panel-library": {
+      "title": "Review a PDF suggestion and open a local Music project",
+      "start": "A synthetic Mission has one PDF suggestion and one Music take. The app renders offscreen. No website, audio device, or file dialog opens.",
+      "steps": [
+        {
+          "action": "Open Links in a narrow panel.",
+          "expect": "The row shows a suggestion, its source, the matching heading and excerpt, and the second page of the PDF.",
+          "image": "links-library.png"
+        },
+        {
+          "action": "Open the matching result.",
+          "expect": "The page control shows page two, and the source includes Follow the creek.",
+          "image": "links-page.png"
+        },
+        {
+          "action": "Choose Review.",
+          "expect": "The second page opens first. Review offers a way to read the Markdown before saving or cancelling.",
+          "image": "links-review.png"
+        },
+        {
+          "action": "Cancel the review and return to All links.",
+          "expect": "The suggestion remains in the list. No write was sent.",
+          "image": "links-return.png"
+        },
+        {
+          "action": "Open Music in a wider panel.",
+          "expect": "Night Bus shows the title, credits, and actions to load audio or save the project. Audio has not been requested.",
+          "image": "music-project.png"
+        },
+        {
+          "action": "Load audio after the WAV becomes unavailable.",
+          "expect": "Audio verification fails. Save project and Load audio remain available.",
+          "image": "music-unavailable.png"
+        },
+        {
+          "action": "Find Forum posts by meaning while the host can return only some text matches.",
+          "expect": "The reader labels the fallback, reports partial results, and shows the matching post.",
+          "image": "forum-post-search.png"
+        }
+      ],
+      "run": ["bash", "scripts/replay-home.sh"],
+      "sources": [
+        "Sources/VaporApp/SnapshotRenderer+Library.swift",
+        "Sources/VaporUI/LinksPanel.swift",
+        "Sources/VaporUI/MusicPanel.swift",
+        "Tests/VaporAppTests/PanelLibraryTests.swift"
+      ]
+    },
     "meeting-notes": {
       "title": "Save a recording and open it in a session",
       "start": "The compact Mac prompt has two synthetic recordings separated by private instructions. The microphone stays off.",
