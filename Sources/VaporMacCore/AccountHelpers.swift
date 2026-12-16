@@ -326,25 +326,33 @@ public enum LocalDaemonDiscovery {
     public static var legacyUpdateCommand: String { installCommand }
 
     private struct HostVersion: Sendable {
-        // The login list asks for update advice on each refresh. Compile the
-        // grammar once. The \z anchor rejects even a trailing newline.
-        private static let pattern = try? NSRegularExpression(
-            pattern: #"\A(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*))?(?:\+[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)?\z"#
-        )
         let number: (Int, Int, Int)
         let isPrerelease: Bool
 
         init?(_ value: String?) {
-            guard let value, value.utf8.count <= 128 else { return nil }
-            let text = value as NSString
-            guard let match = Self.pattern?.firstMatch(in: value, range: NSRange(location: 0, length: text.length)),
-                  let major = Int(text.substring(with: match.range(at: 1))),
-                  let minor = Int(text.substring(with: match.range(at: 2))),
-                  let patch = Int(text.substring(with: match.range(at: 3))),
-                  // Cloud Relay compares version components as JavaScript safe integers.
-                  max(major, minor, patch) <= 9_007_199_254_740_991 else { return nil }
+            guard let value, !value.isEmpty, value.utf8.count <= 128 else { return nil }
+            // Keep empty fields so leading or trailing separators fail validation.
+            let build = value.split(separator: "+", maxSplits: 1, omittingEmptySubsequences: false)
+            let release = build[0].split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
+            let parts = release[0].split(separator: ".", omittingEmptySubsequences: false)
+            guard parts.count == 3, let major = Self.component(parts[0]), let minor = Self.component(parts[1]),
+                  let patch = Self.component(parts[2]), build.dropFirst().allSatisfy(Self.validIdentifiers),
+                  release.dropFirst().allSatisfy(Self.validIdentifiers) else { return nil }
             number = (major, minor, patch)
-            isPrerelease = match.range(at: 4).location != NSNotFound
+            isPrerelease = release.count == 2
+        }
+
+        private static func component(_ text: Substring) -> Int? {
+            // Cloud Relay compares version components as JavaScript safe integers.
+            guard !text.isEmpty, text.first != "0" || text == "0", text.allSatisfy({ $0.isASCII && $0.isNumber }),
+                  let number = Int(text), number <= 9_007_199_254_740_991 else { return nil }
+            return number
+        }
+
+        private static func validIdentifiers(_ text: Substring) -> Bool {
+            text.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { part in
+                !part.isEmpty && part.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+            }
         }
 
         func meets(_ minimum: (Int, Int, Int)) -> Bool {

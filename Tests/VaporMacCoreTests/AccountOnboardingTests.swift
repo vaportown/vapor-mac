@@ -97,8 +97,9 @@ final class AccountOnboardingTests: XCTestCase {
         XCTAssertEqual(longest.utf8.count, 128)
         XCTAssertEqual(LocalDaemonDiscovery.supportsAccountDiscovery(longest), true)
         XCTAssertEqual(LocalDaemonDiscovery.supportsAccountDiscovery("9007199254740991.0.0"), true)
-        for invalid in [longest + "a", "9007199254740992.0.0", "1.02.3", "1.2", "v1.2.3", " 1.2.3", "1.2.3\n",
-                        "0.6.5\r\n", "1.2.3\u{0}", "１.2.3", "1.2.3-β", "1.2.3-rc..1", "1.2.3+", "1.2.3+a+b"] {
+        for invalid in ["", "+", "-", longest + "a", "9007199254740992.0.0", "1.02.3", "1.2", "v1.2.3", " 1.2.3",
+                        "1.2.3\n", "0.6.5\r\n", "1.2.3\u{0}", "１.2.3", "1.2.3-β", "1.2.3-rc..1", "1.2.3-",
+                        "1.2.3+", "1.2.3+a+b", "1.2.3-rc.+a", "1.2.3+x.", "1.2.3+.x", "1..3"] {
             XCTAssertNil(LocalDaemonDiscovery.supportsAccountDiscovery(invalid), invalid)
             XCTAssertFalse(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(invalid), invalid)
         }
