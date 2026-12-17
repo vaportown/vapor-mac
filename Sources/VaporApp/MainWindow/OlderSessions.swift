@@ -87,7 +87,7 @@ extension OlderSessionSource {
     @MainActor static func targets(_ store: PoolStore, model: MainWindowModel) -> [Self] {
         guard model.showsArchive, store.allowConnections, !store.selectionNeedsSessionList,
               model.canPageSessionGrid(store) else { return [] }
-        return targets(client: store.client, state: store.state, generation: store.connectionGeneration,
+        return targets(client: store.client, state: store.accountPresentation, generation: store.connectionGeneration,
                        archived: model.showsArchive, current: store.sessionsCurrent, filter: model.filter)
     }
 }
@@ -108,7 +108,7 @@ struct OlderSessionSection: View {
 
     private var excluded: Set<String> {
         let grid = model.missionGrid
-        return source.excluded(tasks: store.state.tasks,
+        return source.excluded(tasks: store.gridPresentation.tasks,
                                missions: grid.scope == MissionGridScope(store) ? grid.rows : [])
     }
 

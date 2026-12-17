@@ -100,7 +100,7 @@ final class PoolStore {
             return
         }
         guard inputs.revision != state.sessionListRevision else { return }
-        guard !inputs.archived, inputs.marksRevision == marks.revision else {
+        guard inputs.marksRevision == marks.revision, !inputs.archived || inputs.titleRevision == nil else {
             sessionArrangement = nil
             return
         }
@@ -112,7 +112,7 @@ final class PoolStore {
             return
         }
         let current = MainWindowModel.GridInputs(revision: state.sessionListRevision, order: inputs.order, host: inputs.host,
-                                                marksRevision: inputs.marksRevision, archived: false,
+                                                marksRevision: inputs.marksRevision, archived: inputs.archived,
                                                 query: inputs.query, titleRevision: inputs.titleRevision)
         arrangement.refresh(inputs: current, layout: refreshed)
     }
@@ -221,8 +221,8 @@ final class PoolStore {
 
     private func updateGridInputs(previous: MainWindowModel.GridArrangement?) {
         // spec[impl session.grid.scale]
-        // A retained arrangement already verified the order of Pinned,
-        // Sessions, and Recent. Only their changed cells need a redraw.
+        // A retained arrangement already verified the order of each section.
+        // Only the changed cells need a redraw.
         // Advance the hidden rows even when a prior change already
         // invalidated the document and the view hasn't read it again.
         if let previous, previous === sessionArrangement,

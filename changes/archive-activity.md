@@ -1,0 +1,1 @@
+- Scroll through Archived without rebuilding the grid each time an open session posts an update.
