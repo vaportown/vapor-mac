@@ -12,7 +12,7 @@ import VaporUI
 struct QuestionSharing {
     let item: NotificationFormList.Item
     let access: NotificationFormAccess
-    let phones: (_ decision: Bool) async throws -> [QuestionPhone]
+    let phones: (_ decision: Bool, _ selected: String?) async throws -> [QuestionPhone]
     let run: (String, Data) async throws -> Data
 
     struct Review {
@@ -41,11 +41,11 @@ struct QuestionSharing {
                   SessionIdentity.same(store.notificationForms?.host, access.host) else { return false }
             return true
         }
-        return Self(item: item, access: access, phones: { [weak store] decision in
+        return Self(item: item, access: access, phones: { [weak store] decision, selected in
             guard current(), live(), let store, let token = store.cloudToken, !token.isEmpty else { return [] }
             if decision, store.daemonFeatures?.features.contains("paired-session-decisions-v1") != true { return [] }
             try CloudHostLinker.requirePerson()
-            let phones = try await store.client.questionPhones(token: token, host: access.host, decision: decision)
+            let phones = try await store.client.questionPhones(token: token, host: access.host, decision: decision, selected: selected)
             guard current() else { throw Problem.stale }
             return phones
         }, run: { op, body in
@@ -85,7 +85,7 @@ struct QuestionSharing {
     func candidates() async throws -> [QuestionPhone] {
         let local = try await access.show(item.id)
         _ = try actions(local)
-        return try await phones(local.isPairedDecision)
+        return try await phones(local.isPairedDecision, nil)
     }
 
     func discover() async throws -> (grants: [Grant], phones: [QuestionPhone]) {
@@ -103,7 +103,7 @@ struct QuestionSharing {
         }
         let local = try await access.show(item.id)
         let ids = try actions(local)
-        if local.isPairedDecision, try await !phones(true).contains(phone) { throw Problem.stale }
+        if local.isPairedDecision, try await !phones(true, phone.id).contains(phone) { throw Problem.stale }
         let body = Prepare(host_id: access.host, device_id: phone.id, notification_id: item.id,
                            seen_updated: item.updated, actions: ids)
         let bytes = try await run("prepare", JSONEncoder().encode(body))
@@ -132,7 +132,7 @@ struct QuestionSharing {
         let locator = review.locator
         guard SessionIdentity.same(locator.host_id, access.host), locator.notification_id == item.id,
               locator.device_id == review.phone.id, locator.seen_updated == item.updated,
-              try await phones(review.form.isPairedDecision).contains(review.phone) else { throw Problem.stale }
+              try await phones(review.form.isPairedDecision, review.phone.id).contains(review.phone) else { throw Problem.stale }
         let local = try await access.show(item.id)
         guard sameDecision(review.form, local), try actions(review.form) == actions(local),
               !Task.isCancelled else { throw Problem.stale }
@@ -140,7 +140,9 @@ struct QuestionSharing {
         let code = try PairedQuestionLocator.code(for: data)
         let raw = try await run("approve", data)
         guard try JSONDecoder().decode(Applied.self, from: raw).applied else { throw Problem.unknown }
-        guard try actions(review.form) == actions(await access.show(item.id)), !Task.isCancelled else { throw Problem.stale }
+        let latest = try await access.show(item.id)
+        guard sameDecision(review.form, latest), try actions(review.form) == actions(latest),
+              !Task.isCancelled else { throw Problem.stale }
         return code
     }
 

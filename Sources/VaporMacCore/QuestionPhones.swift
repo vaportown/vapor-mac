@@ -39,11 +39,12 @@ public struct QuestionPhone: Identifiable, Equatable, Sendable {
 
 #if os(macOS) || os(iOS)
 extension VaporClient {
-    public func questionPhones(token: String, host: String, decision: Bool = false) async throws -> [QuestionPhone] {
+    public func questionPhones(token: String, host: String, decision: Bool = false, selected: String? = nil) async throws -> [QuestionPhone] {
         guard !token.isEmpty, cloudBaseURL == RelayConnectionMode.defaultCloudBaseURL else { return [] }
         let request = try buildCloudRequest(method: "GET", path: "/api/devices", bearerToken: token)
         let phones = try QuestionPhone.candidates(await executeRaw(request, responseLimit: 256 * 1024), host: host)
-        guard let first = phones.first else { return [] }
+        let candidates = phones.filter { selected == nil || $0.id == selected }
+        guard let first = candidates.first else { return [] }
         // This is a read-only availability check. An older or disabled
         // service must leave the ordinary local answer sheet unchanged.
         var check = try buildCloudRequest(method: "GET", path: "/api/relay/v2/paired-notifications/recipient",
@@ -57,7 +58,7 @@ extension VaporClient {
         guard pair?["host_id"]?.utf8.elementsEqual(host.utf8) == true, pair?["device_id"] == first.id,
               pair?["issuer"] == "https://vapor.town", pair?["audience"] == "vapor.notifications.answer.paired.v1"
         else { return [] }
-        return phones
+        return candidates
     }
 }
 #endif

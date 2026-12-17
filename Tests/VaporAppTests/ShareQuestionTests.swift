@@ -14,6 +14,7 @@ final class ShareQuestionTests: XCTestCase {
 
     private func service(
         permission: Data? = nil,
+        update: @escaping @Sendable (Data) -> Data = { $0 },
         live: @escaping @Sendable () -> Bool = { true },
         onPhones: @escaping () async throws -> Void = {},
         run: @escaping (String, Data) async throws -> Data
@@ -24,10 +25,11 @@ final class ShareQuestionTests: XCTestCase {
         let access = NotificationFormAccess(host: "studio", mountID: "local", surface: "mac", receiptKey: { _ in "" },
             show: { _ in
                 guard live() else { throw CancellationError() }
-                return try JSONDecoder().decode(NotificationFormRecord.self, from: local)
+                return try JSONDecoder().decode(NotificationFormRecord.self, from: update(local))
             },
             answer: { _, _ in throw CocoaError(.userCancelled) })
-        return QuestionSharing(item: item, access: access, phones: { decision in
+        return QuestionSharing(item: item, access: access, phones: { decision, selected in
+            if let selected { XCTAssertEqual(selected, "phone") }
             XCTAssertEqual(decision, permission != nil)
             try await onPhones()
             return try QuestionPhone.candidates(Data(Self.devices.utf8), host: "studio")
@@ -51,14 +53,23 @@ final class ShareQuestionTests: XCTestCase {
           {"id":"reject_once","label":"Reject once","surfaces":["ios"]}]}}
         """#
         let prepared = try XCTUnwrap(JSONSerialization.jsonObject(with: prepared()) as? [String: Any])
-        for changed in [false, true] {
+        for changed in ["unchanged", "prepare", "approve"] {
+            let received = OSAllocatedUnfairLock(initialState: false)
             var calls: [String] = []
-            let sharing = try service(permission: Data(form.utf8)) { op, data in
+            let sharing = try service(permission: Data(form.utf8), update: { bytes in
+                if changed == "approve", received.withLock({ $0 }) {
+                    return Data(form.replacingOccurrences(of: "build log", with: "entire directory").utf8)
+                }
+                return bytes
+            }) { op, data in
                 calls.append(op)
-                if op == "approve" { return Data(#"{"applied":true}"#.utf8) }
+                if op == "approve" {
+                    received.withLock { $0 = true }
+                    return Data(#"{"applied":true}"#.utf8)
+                }
                 let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
                 XCTAssertEqual(body["actions"] as? [String], ["allow_once", "reject_once"])
-                let sent = changed ? form.replacingOccurrences(of: "build log", with: "entire directory") : form
+                let sent = changed == "prepare" ? form.replacingOccurrences(of: "build log", with: "entire directory") : form
                 return try JSONSerialization.data(withJSONObject: [
                     "locator": try XCTUnwrap(prepared["locator"]),
                     "form": try JSONSerialization.jsonObject(with: Data(sent.utf8)),
@@ -66,12 +77,17 @@ final class ShareQuestionTests: XCTestCase {
             }
             let phones = try await sharing.candidates()
             let phone = try XCTUnwrap(phones.first)
-            if changed {
+            if changed == "prepare" {
                 do { _ = try await sharing.prepare(phone); XCTFail("Changed permission") } catch {}
                 XCTAssertEqual(calls, ["prepare"])
             } else {
                 let review = try await sharing.prepare(phone)
                 XCTAssertEqual(calls, ["prepare"])
+                if changed == "approve" {
+                    do { _ = try await sharing.approve(review); XCTFail("Stale permission code") } catch {}
+                    XCTAssertEqual(calls, ["prepare", "approve"])
+                    continue
+                }
                 let code = try await sharing.approve(review)
                 XCTAssertFalse(code.contains("build log"))
                 XCTAssertEqual(calls, ["prepare", "approve"])
