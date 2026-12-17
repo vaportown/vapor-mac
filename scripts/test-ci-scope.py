@@ -382,7 +382,7 @@ class CIScopeTests(unittest.TestCase):
         script = ROOT / "scripts/replay-ios-share.py"
         text = script.read_text()
         plan = compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
-        for case in ("ready", "combined", "wrong-device", "stale", "late", "crash", "wrong-screen", "signed-in",
+        for case in ("ready", "cold", "slow-setup", "exhausted", "combined", "wrong-device", "stale", "late", "crash", "wrong-screen", "signed-in",
                      "network", "keychain", "push", "failed", "removal-error", "removal-timeout"):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
                 output = Path(folder)
@@ -397,12 +397,25 @@ class CIScopeTests(unittest.TestCase):
                 if case in ("stale", "combined"):
                     checkpoint.write_text("{}")
                 actions = []
+                elapsed = 0
+                # Simulate a cold install or container lookup without spending wall time.
+                durations = {"cold": (32, 78, 2), "slow-setup": (108, 108, 23),
+                             "exhausted": (119, 119, 3), "late": (0, 0, 121)}
+                install, lookup, launch_time = durations.get(case, (0, 0, 2))
 
                 def run(args, **options):
+                    nonlocal elapsed
                     self.assertEqual(args[:2], ["xcrun", "simctl"])
                     self.assertEqual(args[3], "phone")
                     self.assertTrue(options["check"])
-                    self.assertLessEqual(options["timeout"], 120 if args[2] == "uninstall" else 60)
+                    self.assertGreater(options["timeout"], 0)
+                    self.assertLessEqual(options["timeout"], 120)
+                    if args[2] != "uninstall":
+                        self.assertLessEqual(options["timeout"], 240 - elapsed)
+                    if args[2] in ("install", "get_app_container"):
+                        duration = install if args[2] == "install" else lookup
+                        self.assertGreaterEqual(options["timeout"], duration)
+                        elapsed += duration
                     actions.append(args[2])
                     if args[2] == "uninstall":
                         self.assertEqual(args[4:], ["town.vapor.ios"])
@@ -411,6 +424,7 @@ class CIScopeTests(unittest.TestCase):
                         if case == "removal-timeout":
                             raise subprocess.TimeoutExpired(args, options["timeout"])
                     if args[2] == "launch":
+                        elapsed += launch_time
                         self.assertEqual(options["env"]["SIMCTL_CHILD_VAPOR_IOS_PREVIEW_SCENARIO"], "onboarding")
                         if case == "crash":
                             raise subprocess.CalledProcessError(1, args)
@@ -424,16 +438,16 @@ class CIScopeTests(unittest.TestCase):
                     return subprocess.CompletedProcess(args, 0, stdout=folder)
 
                 with patch("subprocess.run", run), patch("builtins.print"), \
-                        patch("time.monotonic", side_effect=[0, 121 if case == "late" else 2]):
+                        patch("time.monotonic", side_effect=lambda: elapsed):
                     launch = scope["confirm_first_launch"]
                     if case == "combined":
                         launch("phone", output, "Vapor.app", "ci")
                         self.assertEqual(actions, [])
                         self.assertTrue(checkpoint.exists())
-                    elif case == "ready":
+                    elif case in ("ready", "cold", "slow-setup"):
                         launch("phone", output, "Vapor.app", "host-access")
                         self.assertEqual(actions, ["install", "get_app_container", "launch", "uninstall"])
-                        self.assertEqual(json.loads(runner.read_text())["firstLaunchSeconds"], 2)
+                        self.assertEqual(json.loads(runner.read_text())["firstLaunchSeconds"], launch_time)
                     elif case in ("removal-error", "removal-timeout"):
                         failure = subprocess.TimeoutExpired if case == "removal-timeout" else subprocess.CalledProcessError
                         with self.assertRaises(failure):

@@ -25,10 +25,21 @@ def confirm_first_launch(device, output, app, journey):
     if record.get("ownedSimulator") != device or record.get("previewBuild") != "Debug":
         sys.exit("First launch needs the owned Debug simulator.")
     bundle = "town.vapor.ios"
+    # A cold install or data lookup can take longer than a minute even
+    # after bootstatus succeeds. Share the original 60 + 60 + 120 seconds
+    # across setup and readiness. Keep a separate cleanup allowance.
+    deadline = time.monotonic() + 240
 
     def control(action, *args, **options):
-        return subprocess.run(["xcrun", "simctl", action, device, *args],
-                              check=True, timeout=120 if action == "uninstall" else 60, **options)
+        before = time.monotonic()
+        remaining = 120 if action == "uninstall" else min(120, deadline - before)
+        if remaining <= 0:
+            sys.exit(f"First launch ran out of time before {action}. XCTest has not started.")
+        print(f"First launch: {action} (up to {remaining:.1f}s)", flush=True)
+        result = subprocess.run(["xcrun", "simctl", action, device, *args],
+                                check=True, timeout=remaining, **options)
+        print(f"Finished {action} in {time.monotonic() - before:.1f}s.", flush=True)
+        return result
 
     control("install", str(app))
     home = control("get_app_container", bundle, "data", capture_output=True, text=True).stdout.strip()
@@ -36,11 +47,15 @@ def confirm_first_launch(device, output, app, journey):
     if not Path(home).is_absolute() or checkpoint.exists():
         sys.exit("Expected a fresh app container before the first launch.")
     start = time.monotonic()
+    deadline = min(deadline, start + 120)
     control("launch", bundle, env=dict(os.environ, SIMCTL_CHILD_VAPOR_IOS_PREVIEW_SCENARIO="onboarding"))
-    while not checkpoint.is_file():
-        if time.monotonic() - start >= 120:
-            sys.exit("No signed-out checkpoint after 120 seconds. XCTest has not started.")
-        time.sleep(0.25)
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            sys.exit("No signed-out checkpoint within the first launch deadline. XCTest has not started.")
+        if checkpoint.is_file():
+            break
+        time.sleep(min(0.25, remaining))
     result = json.loads(checkpoint.read_bytes())
     if not (result.get("scenario") == "onboarding" and result.get("passed") is True
             and result.get("signedIn") is False and result.get("networkAttempts") == 0
