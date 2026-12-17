@@ -67,6 +67,20 @@ final class SessionSummaryTests: XCTestCase {
         XCTAssertEqual(display("Another name").titleSource, "Another name")
     }
 
+    // spec[verify session.title.automatic] spec[verify markdown.link.target-shown]
+    func testPromptTitlesStopAtEveryNewlineAndKeepTheIntactSource() {
+        let prefix = String(repeating: "e\u{301}", count: 79) + "👩🏽‍💻"
+        let line = prefix + " [Guide](https://example.invalid/private)"
+        for newline in ["\n", "\r\n", "\r", "\u{B}", "\u{C}", "\u{85}", "\u{2028}", "\u{2029}"] {
+            let blank = "\t\u{A0}" + newline
+            let prompt = blank + " " + line + "\t" + newline + String(repeating: "Unrelated text", count: 1_200)
+            let result = TaskPresentation.sessionTitle(" ", prompt: prompt, project: "example")
+            XCTAssertEqual(result.display, prefix)
+            XCTAssertEqual(Array(result.source.utf8), Array(line.utf8))
+            XCTAssertEqual(TaskPresentation.sessionTitle("", prompt: blank, project: "example").display, "example")
+        }
+    }
+
     private let row: [String: Any] = [
         "task_id": "build", "session_id": "wrapper", "source": "supplied_digests",
         "trail_session_id": "codex:22635b11502532f4bbc60355",

@@ -127,7 +127,6 @@ final class SessionRenderTests: XCTestCase {
         let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [])
         let model = MainWindowModel(defaults: nil)
         let overlay = VaporOverlayCoordinator()
-        let renderWindow = SessionRenderWindow()
         let measurement = SessionGridMeasurement()
         let previous = SessionGridMeasurement.active
         SessionGridMeasurement.active = measurement
@@ -137,7 +136,7 @@ final class SessionRenderTests: XCTestCase {
                        rexSession: "fixture", state: state, headline: "", createdAtSecs: now, updatedAtSecs: now)
         }
         func row(_ id: String, _ state: TaskState, slots: VaporSessionSlotProjection = .init()) -> some View {
-            RecycledCell(store: store, model: model, overlay: overlay, renderWindow: renderWindow, input: .init(task: task(id, state)))
+            RecycledCell(store: store, model: model, overlay: overlay, input: .init(task: task(id, state)))
                 .environment(\.vaporSessionSlotProjection, slots)
         }
         let host = NSHostingView(rootView: row("café", .working))
@@ -195,13 +194,12 @@ final class SessionRenderTests: XCTestCase {
         let store: PoolStore
         let model: MainWindowModel
         let overlay: VaporOverlayCoordinator
-        let renderWindow: SessionRenderWindow
         // Use the grid's byte-exact input before SwiftUI compares the parent and can skip its body.
         let input: SessionCell.Input
         var body: some View {
             SessionCell(input: input, identity: input.task.hostIdentity, store: store, model: model,
                         overlayCoordinator: overlay, section: .sessions, edges: nil, density: .list,
-                        renderWindow: renderWindow, cellSpace: space, accounts: [], leases: [], relay: false, hostName: nil, pooled: true)
+                        cellSpace: space, accounts: [], leases: [], relay: false, hostName: nil, pooled: true)
         }
     }
 #endif
@@ -1070,6 +1068,35 @@ final class SessionRenderTests: XCTestCase {
         XCTAssertEqual(height(), 58)
     }
 
+    // spec[verify session.grid.layout]
+    func testFixedGridCardsStayMountedBesideALongRecycledSection() {
+        let window = SessionRenderWindow(keyboardNavigation: { false })
+        let page = SessionGrid.recentPage
+        XCTAssertEqual(SessionGridView.fixedPrefix(count: page, lastPrompt: nil, columns: 2), page)
+        XCTAssertEqual(SessionGridView.fixedPrefix(count: page + 1, lastPrompt: nil, columns: 2), 0)
+        let ids = (0..<(3 * page)).map { "active-\($0)" }
+        let band = SessionGridBand()
+        let grid = SessionGridBand.Document(ids: ids, columns: 2, size: CGSize(width: 290, height: 120), gap: 10, keep: [])
+        window.attach(band, document: grid)
+        var frames = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, grid.rect($0, origin: .zero)) })
+        let fixed = (0..<page).map { "recent-\($0)" }
+        for (index, id) in fixed.enumerated() {
+            frames[id] = grid.rect(index + ids.count, origin: .zero)
+        }
+        let top = CGRect(x: 0, y: 0, width: 600, height: 560)
+        let bottom = top.offsetBy(dx: 0, dy: CGFloat((ids.count + page) / 2 * 130) - top.height)
+        for clip in [top, bottom, top] {
+            window.updateGrid(frames: frames, clip: clip)
+            XCTAssertLessThan(band.positions.count, ids.count)
+            XCTAssertTrue(fixed.allSatisfy { window.placeholder($0) == nil })
+            if clip == top { XCTAssertTrue(band.positions.contains { $0.key == ids[0] }) }
+        }
+        // Variable-height menu rows still use their measured placeholders.
+        let menu = SessionRenderWindow(keyboardNavigation: { false })
+        menu.update(frames: frames, clip: top, changed: true)
+        XCTAssertEqual(menu.placeholder(fixed[page - 1]), 120)
+    }
+
     // spec[verify ui.grid.assistive]
     func testKeyboardNavigationKeepsAllTabTargetsEvenWhenTheViewportDidNotMove() {
         final class Setting { var enabled = false }
@@ -1107,15 +1134,15 @@ final class SessionRenderTests: XCTestCase {
         let clip = CGRect(x: 0, y: 3_600, width: 200, height: 200)
         let frames = [ids[0]: grid.rect(0, origin: .zero)]
         setting.enabled = false
-        window.update(frames: frames, clip: clip, changed: true)
+        window.updateGrid(frames: frames, clip: clip)
         XCTAssertFalse(band.keyboard)
         XCTAssertTrue(band.positions.contains { $0.key == ids[72] })
         for incomplete in [CGRect.zero, clip] {
             setting.enabled = true
-            window.update(frames: [:], clip: incomplete, changed: false)
+            window.updateGrid(frames: [:], clip: incomplete)
             XCTAssertTrue(band.keyboard)
             setting.enabled = false
-            window.update(frames: [:], clip: incomplete, changed: false)
+            window.updateGrid(frames: [:], clip: incomplete)
             XCTAssertFalse(band.keyboard)
             XCTAssertTrue(band.positions.contains { $0.key == ids[72] })
         }

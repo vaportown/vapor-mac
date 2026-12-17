@@ -399,7 +399,7 @@ private struct SessionGridDocument: View {
             guard let task = rows[key] else { return nil }
             return SessionCell(input: .init(task: task), identity: key, store: store, model: model,
                                overlayCoordinator: overlayCoordinator, section: section, edges: edges, density: density,
-                               renderWindow: renderWindow, cellSpace: cellSpace, accounts: accounts, leases: leases, relay: relay,
+                               cellSpace: cellSpace, accounts: accounts, leases: leases, relay: relay,
                                hostName: snapshot.showsSessionHost ? snapshot.hostName(for: task.hostId) : nil, pooled: pooled)
         }
         let lastPrompt = items.lastIndex { item in
@@ -664,7 +664,6 @@ struct SessionCell: View {
     let section: GridSection
     let edges: GridMenu.Edges?
     let density: GridDensity
-    let renderWindow: SessionRenderWindow
     let cellSpace: Namespace.ID
     let accounts: [AccountRecord]
     let leases: [Lease]
@@ -725,8 +724,7 @@ struct SessionCell: View {
         let _ = SessionGridMeasurement.active?.recordBody(identity)
 #endif
         let display = store.display(task)
-        let keep = pooled || isSelected || isHovering || overlayCoordinator.keyboardContextMenuID == "main.session." + identity
-        SessionRenderSlot(window: renderWindow, id: identity, keep: keep) {
+        Group {
             let view = cell(display).matchedGeometryEffect(id: identity, in: cellSpace, properties: .position)
             if pooled {
                 view

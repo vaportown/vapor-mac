@@ -185,9 +185,20 @@ public enum TaskPresentation {
         -> (display: String, source: String) {
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !title.isEmpty { return (title, title) }
-        for line in prompt.lazy.split(whereSeparator: \.isNewline) {
-            let first = String(line).trimmingCharacters(in: .whitespaces)
+        // A recycled card may have a whole pasted document but needs only
+        // its first nonblank line. Stop scanning there. The Unicode newline
+        // scalars match Character.isNewline. CRLF leaves one more empty line.
+        var rest = prompt.unicodeScalars[...]
+        while !rest.isEmpty {
+            let end = rest.firstIndex { scalar in
+                switch scalar {
+                case "\n", "\r", "\u{B}", "\u{C}", "\u{85}", "\u{2028}", "\u{2029}": true
+                default: false
+                }
+            } ?? rest.endIndex
+            let first = String(rest[..<end]).trimmingCharacters(in: .whitespaces)
             if !first.isEmpty { return (String(first.prefix(80)), first) }
+            rest = rest[end...].dropFirst()
         }
         let project = project.trimmingCharacters(in: .whitespacesAndNewlines)
         if !project.isEmpty { return (project, project) }
