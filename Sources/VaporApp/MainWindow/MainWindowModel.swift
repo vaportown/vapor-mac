@@ -452,9 +452,10 @@ final class MainWindowModel {
     }
 
     func readMissionGrid(_ request: MissionGridRead, allowed: Bool, read: @escaping MissionGrid.Read) async {
+        guard !Task.isCancelled else { return }
         reconcileMission(on: request.scope)
         guard allowed, !request.workspaceOpen else { return }
-        await missionGrid.load(request.scope, read: read)
+        await missionGrid.reload(request.scope, read: read)
     }
 
     func gridHasMissions(_ store: PoolStore) -> Bool {
