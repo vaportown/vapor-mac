@@ -2,6 +2,15 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.65
+
+- Open a local Mission’s ✦ summary to read the full result. When the summary is unavailable, long replies stay folded under an Excerpt label.
+- Oversized session turns now explain the size limit without offering an unavailable original.
+- Use Left and Right to browse pinned tabs, or Up and Down to browse available apps. Press Return or Space to open your choice. On iPhone, tap the larger Forum and Notes tabs.
+- Choose All notes in the iPhone prompt to revisit a meeting for the selected Mac after its session closes. The transcript stays on the phone until you delete it or sign out.
+- On Mac, open Media in a session reply to read a Vapor sketch as a drawing, enlarge it or inspect its source.
+- Ask about a Mission from your iPhone. Chat opens a separate conversation on the selected Mac without waking the Mission. If delivery is uncertain, the draft stays available while you check Sessions.
+
 ## 0.14.64
 
 - Keep scrolling through filtered sessions as their status changes. A session enters or leaves the results as soon as it starts or stops matching.
