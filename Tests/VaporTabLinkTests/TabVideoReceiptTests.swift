@@ -5,11 +5,60 @@
 import CryptoKit
 import Foundation
 import XCTest
+import os
 @testable import VaporTabLink
 
 // spec[ref view.remote.biometric-presence+2]
 // spec[ref view.browser.embedded]
 extension TabVideoTests {
+    func testWatchHostPulsesCannotKeepAStalePictureVisible() async throws {
+        let source = try TabWatchFixture()
+        let watch = try await source.opened()
+        try source.queue(key, revision: 1)
+        let display = try await watch.receive()
+        source.state.withLock { $0.now += .milliseconds(2_999) }
+        try await source.pulse(watch)
+        let live = await watch.pixels(for: display)
+        XCTAssertNotNil(live)
+        source.state.withLock { $0.now += .milliseconds(1) }
+        let withdrawn = await watch.pixels(for: display)
+        XCTAssertNil(withdrawn)
+        XCTAssertNil(source.current())
+        await watch.close()
+    }
+
+    func testWatchRejectsAStaleQueuedPictureBeforeDecode() async throws {
+        let source = try TabWatchFixture()
+        let watch = try await source.opened()
+        try source.queue(key, revision: 1)
+        source.state.withLock { $0.now += .seconds(3) }
+        try await refused { _ = try await watch.receive() }
+        XCTAssertNil(source.current())
+    }
+
+    func testWatchPulseOverlappingDecodeKeepsTheSameConnection() async throws {
+        let source = try TabWatchFixture()
+        let watch = try await source.opened()
+        let nonce = try await watch.requestPulse()
+        let signature = try source.signer.signature(for: source.media().pulse(nonce)).derRepresentation
+        let update = OSAllocatedUnfairLock<Task<Void, Error>?>(initialState: nil)
+        try source.queue(key, revision: 1)
+        source.state.withLock { state in
+            state.onTake = {
+                update.withLock { $0 = Task { try await watch.acceptPulse(signature) } }
+            }
+        }
+        let display = try await watch.receive()
+        let task = try XCTUnwrap(update.withLock { $0 })
+        try await task.value
+        let pixels = await watch.pixels(for: display)
+        XCTAssertLessThan(try intensity(XCTUnwrap(pixels)), 30)
+        source.state.withLock { $0.pulse = nonce }
+        try source.queue(delta, revision: 2)
+        _ = try await watch.receive()
+        await watch.close()
+    }
+
     func testWatchPulseRefusesAnOverlapWrongKeyReplayOrLostSelection() async throws {
         for change in 0..<6 {
             let source = try TabWatchFixture()
@@ -81,7 +130,8 @@ extension TabVideoTests {
             case 6: metadata = Data(count: 81)
             default: try await source.pulse(watch)
             }
-            let changed = TabWatchPicture(connection: original.connection, timestamp: change == 0 ? 20 : 19,
+            let changed = TabWatchPicture(connection: original.connection, arrivedAt: original.arrivedAt,
+                                          timestamp: change == 0 ? 20 : 19,
                                           metadata: metadata, annexB: change == 1 ? key : delta)
             source.state.withLock { $0.queued = changed }
             try await refused { _ = try await watch.receive() }
@@ -108,7 +158,8 @@ extension TabVideoTests {
             try source.queue(key, revision: 1, on: old)
             // Keep the observed connection, tick, revision, and bytes identical.
             let oldPicture = try XCTUnwrap(source.state.withLock { $0.queued })
-            let mixed = TabWatchPicture(connection: live, timestamp: oldPicture.timestamp,
+            let mixed = TabWatchPicture(connection: live, arrivedAt: oldPicture.arrivedAt,
+                                        timestamp: oldPicture.timestamp,
                                         metadata: oldPicture.metadata, annexB: oldPicture.annexB)
             source.state.withLock { $0.queued = mixed }
             try await refused { _ = try await watch.receive() }

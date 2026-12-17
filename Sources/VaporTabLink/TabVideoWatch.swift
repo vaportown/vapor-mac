@@ -15,6 +15,8 @@ struct TabWatchConnection: Equatable, Sendable {
 
 struct TabWatchPicture: Sendable {
     let connection: TabWatchConnection
+    /// Earliest local observation of this SRTP picture, before queueing it.
+    let arrivedAt: ContinuousClock.Instant
     let timestamp: UInt32
     let metadata, annexB: Data
 }
@@ -52,7 +54,7 @@ actor TabVideoWatch {
         let origin: String
     }
 
-    private var latest: (Display, CGImage)?
+    private var latest: (display: Display, pixels: CGImage, expires: Instant)?
     private let visit: TabWatchVisit
     private var target: TabWatchTarget { visit.target }
     private let offer: TabWatchOffer
@@ -136,8 +138,8 @@ actor TabVideoWatch {
     /// Resolve at presentation, including after a queued UI update. A display
     /// from a closed visit or superseded picture can never resolve again.
     func pixels(for display: Display) async -> CGImage? {
-        guard await revalidate(), latest?.0 == display else { return nil }
-        return latest?.1
+        guard await revalidate(), latest?.display == display else { return nil }
+        return latest?.pixels
     }
 
     private func check() throws {
@@ -145,6 +147,7 @@ actor TabVideoWatch {
         let observation = media == nil ? nil : source.current()
         let instant = now()
         guard instant >= checkedAt, instant < deadline else { throw TabLinkError.expired }
+        if let latest, instant >= latest.expires { throw TabLinkError.expired }
         checkedAt = instant
         guard source.selected == target, visit.current() == visit.original else { throw TabLinkError.unauthorized }
         if let media {
@@ -217,6 +220,10 @@ actor TabVideoWatch {
             try check()
             guard let media, let pulse else { throw TabLinkError.unauthorized }
             let picture = try source.take()
+            try check()
+            guard picture.arrivedAt >= offer.requestedAt, picture.arrivedAt <= checkedAt,
+                  checkedAt - picture.arrivedAt < .seconds(3) else { throw TabLinkError.expired }
+            let expires = picture.arrivedAt + .seconds(3)
             let accepted = try media.verify(picture, pulse: pulse)
             guard accepted > revision else { throw TabLinkError.invalid }
             try check()
@@ -224,9 +231,11 @@ actor TabVideoWatch {
             let image = try await decoder.receive(picture.annexB, revision: revision)
             try Task.checkCancellation()
             try check()
-            guard self.pulse == pulse else { throw TabLinkError.unauthorized }
+            // A renewed pulse on this same connection can overlap decoding.
+            // The next picture must use it. Neither pulse can extend this image.
+            guard checkedAt < expires else { throw TabLinkError.expired }
             let display = Display(visit: target.visit, origin: target.origin)
-            latest = (display, image.pixels)
+            latest = (display, image.pixels, expires)
             return display
         } catch {
             await close()

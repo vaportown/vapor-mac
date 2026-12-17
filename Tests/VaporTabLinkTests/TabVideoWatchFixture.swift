@@ -18,6 +18,7 @@ final class TabWatchFixture: TabWatchSource {
         var offer: TabWatchOffer?
         var connection: TabWatchConnection?
         var queued: TabWatchPicture?
+        var onTake: (@Sendable () -> Void)?
         var withdrawOnTake = false
         var deselectOnTake = false
         var reads = 0
@@ -74,6 +75,8 @@ final class TabWatchFixture: TabWatchSource {
             $0.reads += 1
             guard let picture = $0.queued else { throw TabLinkError.unavailable }
             $0.queued = nil
+            $0.onTake?()
+            $0.onTake = nil
             if $0.withdrawOnTake { $0.selected = nil }
             if $0.deselectOnTake { $0.live = nil }
             return picture
@@ -83,6 +86,7 @@ final class TabWatchFixture: TabWatchSource {
     func end() {
         state.withLock {
             $0.closes += 1
+            $0.onTake = nil
             $0.selected = nil
             $0.queued = nil
             $0.connection = nil
@@ -148,7 +152,8 @@ final class TabWatchFixture: TabWatchSource {
         let metadata = try bytes(revision) + signer.signature(for: statement).derRepresentation
         try state.withLock {
             guard $0.connection != nil, $0.queued == nil else { throw TabLinkError.expired }
-            $0.queued = TabWatchPicture(connection: media.connection, timestamp: timestamp, metadata: metadata, annexB: annexB)
+            $0.queued = TabWatchPicture(connection: media.connection, arrivedAt: $0.now,
+                                         timestamp: timestamp, metadata: metadata, annexB: annexB)
         }
     }
 }
