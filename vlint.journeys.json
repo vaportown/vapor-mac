@@ -1688,6 +1688,21 @@
           "action": "Read the brief for the weekly build log.",
           "expect": "The last result opens as an excerpt. The Mission names the trigger and offers Wake, Pause, and Edit brief above the Markdown instructions.",
           "image": "57-mission-brief.png"
+        },
+        {
+          "action": "Open the local Mission’s latest summary at 320 points.",
+          "expect": "The summary marker and the release question appear together with the original folded.",
+          "image": "mission-summary.png"
+        },
+        {
+          "action": "Expand Last result.",
+          "expect": "The original contains the full Release check and a Collapse result control.",
+          "image": "mission-original.png"
+        },
+        {
+          "action": "Withdraw the summary and collapse the same original.",
+          "expect": "An excerpt replaces the summary. The summary marker and old wording disappear.",
+          "image": "mission-withdrawn.png"
         }
       ],
       "run": [
@@ -1696,6 +1711,8 @@
       ],
       "sources": [
         "Sources/VaporUI/VaporMissionWorkspace.swift",
+        "Sources/VaporApp/SnapshotRenderer+MissionSummary.swift",
+        "Sources/VaporUI/VaporAdvancedSettings.swift",
         "Sources/VaporUI/MissionWorkspaceModel.swift",
         "Sources/VaporUI/MissionJourneyView.swift",
         "Sources/VaporMacCore/Missions.swift",

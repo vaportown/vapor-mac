@@ -444,7 +444,7 @@ struct MissionPageView: View {
 
     @ViewBuilder private func management(_ m: VaporMission) -> some View {
         if let last = m.lastResult, !last.isEmpty {
-            MissionResult(title: "Last result", text: last).id(last)
+            MissionResult(title: "Last result", text: last, summary: m.lastSummary).id(last)
         }
         if m.status != .ended { controls(m) }
         VStack(alignment: .leading, spacing: 5) {
@@ -842,22 +842,31 @@ struct MissionPassHistory: View {
     }
 }
 
-/// Decide whether to fold without cutting the Markdown or a destination.
-/// The preview and the reader receive the same source.
+/// Only the original supplies links and attachments. A summary can disappear
+/// during a refresh without closing the original someone is reading.
 // spec[impl markdown.rich.shared] spec[impl markdown.link.target-shown]
-struct MissionResult: View {
+// spec[impl summary.mission.replies]
+package struct MissionResult: View {
     let title: String
     let text: String
+    let summary: String?
     @State private var expanded = false
+
+    package init(title: String, text: String, summary: String? = nil) {
+        self.title = title
+        self.text = text
+        self.summary = summary
+    }
 
     static func folds(_ text: String) -> Bool {
         if text.utf8.count > 1_024 { return true }
         return text.contains(where: \.isNewline) || text.prefix(180).endIndex < text.endIndex
     }
 
-    var body: some View {
-        if Self.folds(text) {
-            VaporDisclosure(title, detail: expanded ? nil : text, role: .excerpt, expanded: $expanded,
+    package var body: some View {
+        if summary != nil || Self.folds(text) {
+            VaporDisclosure(title, detail: expanded ? nil : (summary ?? text),
+                            role: summary == nil ? .excerpt : .summary, expanded: $expanded,
                             stacked: true, identifier: "vapor.mission.result") {
                 VaporMarkdown(text)
                 Button("Collapse result") { expanded = false }
