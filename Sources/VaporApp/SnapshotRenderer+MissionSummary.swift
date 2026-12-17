@@ -7,21 +7,22 @@ import SwiftUI
 import VaporUI
 
 extension SnapshotRenderer {
+    @MainActor @Observable private final class MissionResultFixture {
+        let original = """
+        The migration finished on both test Macs. The build opens normally and the saved draft is intact.
+
+        ## Release check
+
+        We still need the production sign-off. May I publish the signed update?
+        """
+        var summary: String? = "Both Macs passed. May I publish the signed update?"
+    }
+
     // spec[verify summary.mission.replies] spec[verify summary.reader.disclosure]
     static func renderMissionSummary(in folder: URL) throws -> [String] {
-        @MainActor @Observable final class Result {
-            let original = """
-            The migration finished on both test Macs. The build opens normally and the saved draft is intact.
-
-            ## Release check
-
-            We still need the production sign-off. May I publish the signed update?
-            """
-            var summary: String? = "Both Macs passed. May I publish the signed update?"
-        }
-        let result = Result()
+        let result = MissionResultFixture()
         struct Reader: View {
-            let result: Result
+            let result: MissionResultFixture
             var body: some View {
                 MissionResult(title: "Last result", text: result.original, summary: result.summary)
                     .id(result.original).font(VaporFont.reading(13))
