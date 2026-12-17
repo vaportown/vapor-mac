@@ -810,8 +810,8 @@
     },
     "browser.wrong-image": {
       "path": "vlint.journeys.json",
-      "before": "13-browser-empty.png",
-      "after": "13-browser-stopped.png",
+      "pointer": "/journeys/browser-open-and-recovery/steps/1/image",
+      "value": "13-browser-stopped.png",
       "expect": ["browser.shortcut"],
       "expectBroken": ["browser.shortcut"]
     },
@@ -837,15 +837,15 @@
     },
     "replay.home-runner": {
       "path": "vlint.journeys.json",
-      "before": "\"run\": [\"bash\", \"scripts/replay-home.sh\"],\n      \"sources\": [\n        \"Sources/VaporUI/PublicWorkflowView.swift\"",
-      "after": "\"run\": [\"bash\", \"scripts/replay-menu-bar.sh\"],\n      \"sources\": [\n        \"Sources/VaporUI/PublicWorkflowView.swift\"",
+      "pointer": "/journeys/public-workflow-reference/run/1",
+      "value": "scripts/replay-menu-bar.sh",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
     "replay.health-runner": {
       "path": "vlint.journeys.json",
-      "before": "\"run\": [\"bash\", \"scripts/replay-home.sh\"],\n      \"sources\": [\n        \"Sources/VaporApp/LocalHealthContext.swift\"",
-      "after": "\"run\": [\"bash\", \"scripts/replay-menu-bar.sh\"],\n      \"sources\": [\n        \"Sources/VaporApp/LocalHealthContext.swift\"",
+      "pointer": "/journeys/inspect-local-health/run/1",
+      "value": "scripts/replay-menu-bar.sh",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
@@ -858,15 +858,15 @@
     },
     "replay.answer-runner": {
       "path": "vlint.journeys.json",
-      "before": "\"run\": [\"bash\", \"scripts/replay-home.sh\"],\n      \"sources\": [\n        \"Sources/VaporApp/NeedsYouForms.swift\"",
-      "after": "\"run\": [\"bash\", \"scripts/replay-menu-bar.sh\"],\n      \"sources\": [\n        \"Sources/VaporApp/NeedsYouForms.swift\"",
+      "pointer": "/journeys/review-mission-answer/run/1",
+      "value": "scripts/replay-menu-bar.sh",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
     "replay.writing-runner": {
       "path": "vlint.journeys.json",
-      "before": "\"run\": [\"bash\", \"scripts/replay-home.sh\"],\n      \"sources\": [\n        \"Sources/VaporApp/MainWindow/MainSidebarView.swift\"",
-      "after": "\"run\": [\"bash\", \"scripts/replay-menu-bar.sh\"],\n      \"sources\": [\n        \"Sources/VaporApp/MainWindow/MainSidebarView.swift\"",
+      "pointer": "/journeys/compose-above-sessions/run/1",
+      "value": "scripts/replay-menu-bar.sh",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
@@ -886,43 +886,43 @@
     },
     "replay.compact-answer-review-image": {
       "path": "vlint.journeys.json",
-      "before": "compact-answer-review.png",
-      "after": "compact-answer-review-wrong.png",
+      "pointer": "/journeys/review-mission-answer/steps/1/image",
+      "value": "compact-answer-review-wrong.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
     "replay.compact-prompt-sessions-image": {
       "path": "vlint.journeys.json",
-      "before": "compact-prompt-sessions.png",
-      "after": "compact-prompt-sessions-wrong.png",
+      "pointer": "/journeys/compose-above-sessions/steps/0/image",
+      "value": "compact-prompt-sessions-wrong.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
     "replay.compact-prompt-expanded-image": {
       "path": "vlint.journeys.json",
-      "before": "compact-prompt-expanded.png",
-      "after": "compact-prompt-expanded-wrong.png",
+      "pointer": "/journeys/compose-above-sessions/steps/1/image",
+      "value": "compact-prompt-expanded-wrong.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
     "replay.compact-prompt-history-image": {
       "path": "vlint.journeys.json",
-      "before": "compact-prompt-history.png",
-      "after": "compact-prompt-history-wrong.png",
+      "pointer": "/journeys/compose-above-sessions/steps/2/image",
+      "value": "compact-prompt-history-wrong.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
     "replay.ios-harness-settings-image": {
       "path": "vlint.journeys.json",
-      "before": "ios-harness-settings.png",
-      "after": "ios-harness-settings-wrong.png",
+      "pointer": "/journeys/ios-access-and-hosts/steps/2/image",
+      "value": "ios-harness-settings-wrong.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
     "replay.ios-recent-preview-image": {
       "path": "vlint.journeys.json",
-      "before": "ios-recent-preview.png",
-      "after": "ios-recent-preview-wrong.png",
+      "pointer": "/journeys/ios-prompt-history/steps/1/image",
+      "value": "ios-recent-preview-wrong.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
@@ -1433,8 +1433,8 @@
     },
     "host.wrong-button": {
       "path": "vlint.journeys.json",
-      "before": "52-onboarding-update-daemon.png",
-      "after": "54-onboarding-prerelease-host.png",
+      "pointer": "/journeys/onboarding-first-run/steps/1/image",
+      "value": "54-onboarding-prerelease-host.png",
       "expect": ["host.update"],
       "expectBroken": ["host.update"]
     },
@@ -1586,8 +1586,8 @@
     },
     "fuel.ios-order": {
       "path": "vlint.journeys.json",
-      "before": "14-ios-mission-pool-update.png",
-      "after": "14-ios-mission-detail.png",
+      "pointer": "/journeys/ios-cloud-state-recovery/steps/19/image",
+      "value": "14-ios-mission-detail.png",
       "expect": ["fuel.paired"],
       "expectBroken": ["fuel.paired"]
     },
@@ -1655,8 +1655,8 @@
     },
     "fuel.mac-order": {
       "path": "vlint.journeys.json",
-      "before": "53-mission-pool-update.png",
-      "after": "53-mission-pool-detail.png",
+      "pointer": "/journeys/missions/steps/2/image",
+      "value": "53-mission-pool-detail.png",
       "expect": ["fuel.paired"],
       "expectBroken": ["fuel.paired"]
     },
