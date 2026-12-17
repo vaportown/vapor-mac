@@ -2,6 +2,12 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.68
+
+- Scroll between active and recent sessions more smoothly, including in a narrow grid beside a Mission.
+- Browse sessions with long prompts more quickly while they wait for a title.
+- Get faster local history suggestions and annotated screenshots in the bundled Vapor Browser 0.12.8.
+
 ## 0.14.67
 
 - Open Automatic summaries on this Mac from a session without a summary. Check the host version, included agents and fuel before choosing whether to turn summaries on.
