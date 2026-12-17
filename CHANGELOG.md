@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.75
+
+- Find related open sessions by their matching avatar colors. Map shows when it uses EmbeddingGemma 2 on your Mac, including in Low Power Mode. Pinch or use Command-Minus and Command-Plus to change the grid size. Command-0 fits the grid to the window.
+
 ## 0.14.74
 
 - Vapor now bundles Vapor Browser 0.12.16. Go back to a long History search faster and keep the latest passkey request when a site changes sign-in steps.

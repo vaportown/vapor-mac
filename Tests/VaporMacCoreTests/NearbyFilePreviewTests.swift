@@ -114,8 +114,9 @@ final class NearbyFilePreviewTests: XCTestCase, @unchecked Sendable {
     @MainActor func testMultipleBlocksNeverPublishAPartialPreviewOrTurnIntoAnotherRead() async throws {
         let host = NearbyFilePreview.Publisher()
         let phone = NearbyFilePreview.Reader()
-        let data = Data(repeating: 65, count: NearbyFilePreview.blockSize + 9)
-        // Independent SHA-256 of 262,153 ASCII A bytes. The reader still hashes every byte.
+        // Check the reader against an independent SHA-256 of 262,153 ASCII A bytes.
+        let data = Data(repeating: 65, count: 262_153)
+        XCTAssertEqual(data.count, NearbyFilePreview.blockSize + 9)
         let hash = "6f17b9a0f5a4888dcb4435c6867957ef292eefa17e5657664ad11cb846802263"
         let record = try XCTUnwrap(NearbyFilePreview.Selection(file: file, mime: "text/plain", bytes: data.count, sha256: hash))
         host.attach(visit, subject: subject) { _, index in

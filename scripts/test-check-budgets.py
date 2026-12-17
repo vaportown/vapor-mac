@@ -244,10 +244,10 @@ printf "PERF_METRIC reducer_event_us_p99=3.0\\nPERF_METRIC grid_arrange_ms_p99=0
 
 
 class MainTests(unittest.TestCase):
-    def main(self, *args, executed=2):
+    def main(self, *args, executed=2, script=FAKE_BINARY):
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp) / "VaporMacPackageTests.xctest"
-            binary.write_text(FAKE_BINARY.replace("EXECUTED", str(executed)))
+            binary.write_text(script.replace("EXECUTED", str(executed)))
             binary.chmod(binary.stat().st_mode | stat.S_IXUSR)
             out, err = io.StringIO(), io.StringIO()
             env = os.environ.pop("GITHUB_STEP_SUMMARY", None)
@@ -264,6 +264,26 @@ class MainTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("Class sum (each class's fastest run): 30 ms", out)
         self.assertEqual(out.count("::group::VaporMacCoreTests run"), 3)
+        self.assertNotIn("Slowest core tests", out)
+
+    def test_slow_cases_are_reported_above_goal_without_replacing_the_class_gate(self):
+        for class_ms, expected in [(BUDGETS["budgets"]["core_test_ms"]["goal"] + 1, 0), (CLASS_SUM_MAX + 1, 1)]:
+            with self.subTest(class_ms=class_ms):
+                script = FAKE_BINARY.replace("0.020", f"{(class_ms - 10) / 1000:.3f}")
+                script += """printf "Test Case 'ATests.testA' passed (0.010 seconds)\\n"
+printf "Test Case 'BTests.testB' passed (0.070 seconds)\\n"
+"""
+                code, out = self.main(script=script)
+                self.assertEqual(code, expected, out)
+                self.assertIn(f"Individual test minima total 80 ms. The budget uses the {class_ms} ms class sum.", out)
+                self.assertLess(out.index("| BTests.testB |"), out.index("| ATests.testA |"))
+
+    def test_partial_case_times_do_not_produce_a_misleading_total(self):
+        script = FAKE_BINARY.replace("0.020", f"{CLASS_SUM_MAX / 1000:.3f}")
+        script += """printf "Test Case 'ATests.testA' passed (0.010 seconds)\\n"\n"""
+        code, out = self.main(script=script)
+        self.assertEqual(code, 1, out)
+        self.assertNotIn("Slowest core tests", out)
 
     def test_a_run_of_fewer_tests_than_listed_fails(self):
         code, out = self.main(executed=1)

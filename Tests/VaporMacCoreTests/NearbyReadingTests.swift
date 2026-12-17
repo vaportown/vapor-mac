@@ -26,7 +26,12 @@ final class NearbyReadingTests: XCTestCase, @unchecked Sendable {
     @MainActor func testOnlyAReviewedOfferCanDeliverTextAndEveryFrameIsBound() async throws {
         let publisher = NearbyReading.Publisher()
         let reader = NearbyReading.Reader()
-        let text = String(repeating: "🍎", count: 262_142) + "\u{c}end"
+        // Fill in 4 KiB blocks. Keep the page break and final word in the fourth frame.
+        let block = String(repeating: "🍎", count: 1024)
+        var text = String(repeating: block, count: 256)
+        text.removeLast(2)
+        text += "\u{c}end"
+        XCTAssertEqual(text.utf8.count, 1_048_572)
         publisher.attach(visit, subject: subject)
         XCTAssertNil(publisher.offer)
         let offered = try publisher.share(visit: visit, subject: subject, title: "Rainfall", site: "example.org",
@@ -136,10 +141,11 @@ final class NearbyReadingTests: XCTestCase, @unchecked Sendable {
         let reader = NearbyReading.Reader()
         publisher.attach(visit, subject: subject)
         let other = FieldSubject(kind: .session, id: "session", host: "other", project: "project")
+        let oversized = String(decoding: Data(repeating: 0x61, count: 1_048_577), as: UTF8.self)
         for (visit, target, site, text) in [
             (UUID(), subject, "example.org", "Text"), (visit, other, "example.org", "Text"),
             (visit, subject, "example.org/private", "Text"), (visit, subject, "example.org", "One\u{c}Two"),
-            (visit, subject, "example.org", String(decoding: Data(repeating: 97, count: 1_048_577), as: UTF8.self))
+            (visit, subject, "example.org", oversized)
         ] {
             XCTAssertThrowsError(try publisher.share(visit: visit, subject: target, title: "Title", site: site,
                                                      pdf: false, summary: "", markdown: text))
