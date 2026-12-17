@@ -253,7 +253,8 @@ class CIScopeTests(unittest.TestCase):
                         return subprocess.CompletedProcess(command, 0)
                     checks.append(timeout)
                     self.assertEqual(options["stdin"].read(), b"same capture")
-                    if len(checks) == 1 or retry is None:
+                    # A loaded runner failed to start the decoder in both 10s and 30s.
+                    if timeout < 45 or retry is None:
                         raise subprocess.TimeoutExpired(command, timeout)
                     return subprocess.CompletedProcess(command, retry)
 
@@ -266,7 +267,10 @@ class CIScopeTests(unittest.TestCase):
                         exec(replay, {})
                         self.assertEqual(dest.with_suffix(".png").read_bytes(), b"same capture")
                 self.assertEqual(len(captures), 1)
-                self.assertEqual(checks, [10, 30])
+                self.assertEqual(checks, [10, 90])
+                if retry is None:
+                    self.assertFalse(dest.with_suffix(".png").exists())
+                    self.assertEqual(Path(folder, "failed-capture.png").read_bytes(), b"same capture")
 
     def test_access_shards_cover_the_full_journey_once_on_each_runtime(self):
         from unittest.mock import patch
@@ -311,7 +315,7 @@ class CIScopeTests(unittest.TestCase):
             path = Path(folder, "checked.png")
             path.write_bytes(b"attachment")
             for results, error in [([0], None), ([1], "Blank"), ([None, 0], None),
-                                   ([None, 1], "Blank"), ([None, None], "timed out")]:
+                                   ([None, 1], "Blank"), ([None, 75], "Blank"), ([None, None], "timed out")]:
                 calls = []
 
                 def run(command, stdin, timeout):
@@ -319,7 +323,7 @@ class CIScopeTests(unittest.TestCase):
                     self.assertEqual(stdin.read(), b"attachment")
                     calls.append(timeout)
                     code = results[len(calls) - 1]
-                    if code is None:
+                    if code is None or (len(calls) == 2 and timeout < 45):
                         raise subprocess.TimeoutExpired(command, timeout)
                     return subprocess.CompletedProcess(command, code)
 
@@ -329,7 +333,7 @@ class CIScopeTests(unittest.TestCase):
                             scope["validate_attachment"](path, "checked")
                     else:
                         scope["validate_attachment"](path, "checked")
-                    self.assertEqual(calls, [10, 30][:len(results)])
+                    self.assertEqual(calls, [10, 90][:len(results)])
 
     def test_failed_replay_exports_only_diagnostic_images_and_still_fails(self):
         import io

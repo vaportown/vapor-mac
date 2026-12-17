@@ -124,12 +124,12 @@ checkpoints = [name for _, names in selected for name in names]
 def validate_attachment(path, name):
     # XCTest already performed the user action. On decoder timeout only,
     # reopen the same saved screenshot at byte zero for one bounded retry.
-    for seconds in (10, 30):
+    for seconds in (10, 90):
         try:
             with path.open("rb") as png:
                 check = subprocess.run([os.environ["VAPOR_IOS_FRAME_CHECK"]], stdin=png, timeout=seconds)
         except subprocess.TimeoutExpired:
-            if seconds == 30:
+            if seconds == 90:
                 sys.exit(f"Frame validation timed out for {name} after a second attempt")
             print(f"::warning::Frame validation stalled for {name}. Checking the same attachment again.", flush=True)
         else:

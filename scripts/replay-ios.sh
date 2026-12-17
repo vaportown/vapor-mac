@@ -188,7 +188,7 @@ assert d['networkAttempts'] == 0 and not d['keychainLoaded'] and not d['pushRegi
 elapsed = time.monotonic() - start
 if elapsed > 5:
     print(f"Waited {elapsed:.1f}s for {scenario}")
-print('Verified iOS projection:', d['scenario'])
+print('Verified iOS projection:', d['scenario'], flush=True)
 if scenario == "offline-forum-prepare":
     sys.exit(0)  # Database setup only. Capture the actual edit and reopen below.
 
@@ -219,13 +219,17 @@ with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
         # A busy runner can stall the local decoder after capture succeeded.
         # Reopen that exact file at byte zero. Never relaunch or recapture on
         # a validator timeout, and never retry an invalid image.
-        for deadline in (10, 30):
+        # On the first frame, starting ImageIO has outlasted both 10s and
+        # 30s. Give one retry the same budget as a stalled simctl capture.
+        for deadline in (10, retry_timeout):
             try:
                 with candidate.open("rb") as png:
                     code = subprocess.run([os.environ["VAPOR_IOS_FRAME_CHECK"]], stdin=png, timeout=deadline).returncode
                 break
             except subprocess.TimeoutExpired:
                 if retried_validation:
+                    # Preserve the bytes for diagnosis, never as a passing checkpoint.
+                    candidate.replace(image.with_name("failed-" + image.name))
                     sys.exit(f"Frame validation timed out for {scenario} on capture {frame + 1} after {deadline}s")
                 retried_validation = True
                 print(f"::warning::Frame validation stalled for {scenario}. Checking the same capture again.", flush=True)

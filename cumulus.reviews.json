@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Checked the 320 point review, recipient, literal decision labels and interrupted grant lookup in the offscreen reader. Both native session widths passed through one decision. All 41 summary cache tests passed with the four added image sizes. Compared the split iPhone history, session permission and question replays with their selected cases and captured names. Physical pairing remains unverified.",
-    "fingerprint": "d4d77cb7c7dfbd45ca6046e8b874e898beeb4ec5ef0713d8e7cb4894ace5001b"
+    "evidence": "Mapped 54 journeys and 345 steps with vlint 0.9.3. Inspected the iPhone checkpoint selection and the stalled onboarding trace from run 50088124066. Both 10 and 30 second validation attempts timed out. The new regression failed before the fix. All 13 scope tests passed with one bounded retry of the same PNG, including blank and invalid rejection and separate diagnostics after timeout. The 320 and 560 point session decision replay passed offscreen. Phone replay runs on the dedicated runner.",
+    "fingerprint": "1bea3c08f34402ee9c97f804c13cbe29734f7f4b4d31481e8003db3c6958b4dc"
   },
   "mac.minimum": {
     "assessment": "supported",
