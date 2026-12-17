@@ -21,9 +21,7 @@ import VaporUI
 enum IOSMetric {
     static let gutter: CGFloat = 16
     static let touch: CGFloat = 44
-    // A compact sheet can scale 393 layout points to 377 screen points.
-    // Give its controls room to stay above 44 points after presentation.
-    static let sheetTouch: CGFloat = 48
+    static let sheetTouch = VaporTheme.sheetTouch
     static let controlRadius: CGFloat = 8
     static let groupRadius: CGFloat = 10
     static let headerHeight: CGFloat = 52

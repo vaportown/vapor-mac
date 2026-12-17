@@ -233,6 +233,10 @@ public enum VaporTheme {
               green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
     }
 
+    /// Compact iPhone sheets can scale 393 layout points to 377 screen points.
+    /// Allow for scaling and pixel rounding so each target retains 44 points.
+    public static let sheetTouch: CGFloat = 48
+
     // MARK: - Surface Palette
     // The person's vapor.town palette (`VaporAppearanceModel`), named after the site's tokens.
     // Each color resolves to the palette's light or dark value when drawn.

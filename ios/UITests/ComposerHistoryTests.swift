@@ -46,29 +46,6 @@ final class ComposerHistoryTests: XCTestCase {
         history.tap()
     }
 
-    // A sheet can already be hittable while its controls are moving.
-    // Measure the screen target at rest, including the compact sheet's scale.
-    private func assertSheetTarget(_ button: XCUIElement, _ name: String,
-                                   file: StaticString = #filePath, line: UInt = #line) {
-        let until = ProcessInfo.processInfo.systemUptime + 5
-        var last: CGRect?
-        repeat {
-            if button.exists && button.isHittable {
-                let frame = button.frame
-                if let last, !frame.isEmpty, abs(last.midX - frame.midX) < 0.5, abs(last.midY - frame.midY) < 0.5,
-                   abs(last.height - frame.height) < 0.5, abs(last.width - frame.width) < 0.5 {
-                    assertTapTarget(button, file: file, line: line)
-                    return
-                }
-                last = frame
-            } else {
-                last = nil
-            }
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
-        } while ProcessInfo.processInfo.systemUptime < until
-        XCTFail("\(name) did not settle as a hittable sheet control. Last frame \(String(describing: last)).", file: file, line: line)
-    }
-
     // spec[verify ui.focus.navigation] spec[verify ui.focus.touch]
     func testSessionSearchAndVisibleActionsKeepTheFilter() {
         continueAfterFailure = false

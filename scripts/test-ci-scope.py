@@ -176,7 +176,7 @@ class CIScopeTests(unittest.TestCase):
                 return subprocess.CompletedProcess(args, 65)
             if "summary" in args:
                 return subprocess.CompletedProcess(args, 0, stdout='{"testFailures":[]}')
-            self.assertIn("--only-failures", args)
+            self.assertNotIn("--only-failures", args)
             images = Path(args[args.index("--output-path") + 1])
             images.mkdir()
             for name in ("failure.jpg", "screen.png", "recording.mov", "data.txt"):

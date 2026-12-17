@@ -258,8 +258,7 @@ final class CompanionRecoveryTests: XCTestCase {
         func modelButton(_ id: String) -> XCUIElement {
             XCTAssertEqual(app.state, .runningForeground, "Vapor left the foreground before showing \(id).")
             let control = button("vapor.model." + id)
-            XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 5), "Cannot reach \(id) in the model picker.")
-            assertTapTarget(control)
+            assertSheetTarget(control, "Model picker \(id)")
             return control
         }
         model.tap()

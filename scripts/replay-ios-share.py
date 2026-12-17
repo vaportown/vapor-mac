@@ -90,11 +90,12 @@ with tempfile.TemporaryDirectory() as temp:
             if summary.returncode == 0:
                 for failure in json.loads(summary.stdout).get("testFailures", []):
                     print(failure.get("testName"), failure.get("failureText"), file=sys.stderr)
-            # Keep screenshots from failed synthetic cases separate from passing
-            # checkpoints. Preserve the original test status if export is unavailable.
+            # XCTest does not classify explicit checkpoints as failure attachments.
+            # Retain the synthetic run's images with a separate prefix so the last
+            # reachable step is visible even when a later assertion fails.
             try:
                 exported = subprocess.run(["xcrun", "xcresulttool", "export", "attachments",
-                                           "--only-failures", "--path", result, "--output-path", images],
+                                           "--path", result, "--output-path", images],
                                           timeout=45)
                 if exported.returncode == 0:
                     for image in images.iterdir():

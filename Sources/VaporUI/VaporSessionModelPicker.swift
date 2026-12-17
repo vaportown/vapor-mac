@@ -87,7 +87,7 @@ struct VaporSessionModelPanel: View {
     #if os(macOS)
     private let rowHeight: CGFloat = 30
     #else
-    private let rowHeight: CGFloat = 44
+    private let rowHeight = VaporTheme.sheetTouch
     @State private var scroll = VaporScrollController()
     #endif
 
