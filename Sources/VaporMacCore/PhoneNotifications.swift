@@ -123,6 +123,12 @@ public struct PhoneNotifications: Sendable {
         return .register(id, token: token)
     }
 
+    /// A newer billing check can retire a push request while the same device
+    /// is still waiting for confirmation. A replacement registration owns its own result.
+    public mutating func unconfirmed(_ relay: UUID) {
+        finish(.relay(relay), error: "Couldn’t confirm device registration. Try again.")
+    }
+
     @discardableResult
     public mutating func finish(_ attempt: Registration, error: String? = nil) -> Bool {
         guard registration == attempt else { return false }

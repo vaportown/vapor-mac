@@ -82,6 +82,31 @@ final class PhoneNotificationTests: XCTestCase {
         XCTAssertFalse(state.busy)
     }
 
+    // spec[verify ui.settings.confirm]
+    func testBillingRefreshDuringRegistrationOffersRetryAndKeepsTheReplacement() throws {
+        var state = PhoneNotifications()
+        var billing = CompanionAccessCheck()
+        let read = try XCTUnwrap(state.begin(.inspect))
+        XCTAssertNil(state.checked(read, access: allowed))
+        guard case .register(let relay, _) = state.receivedToken("token") else { return XCTFail() }
+        let registration = billing.beginPushRegistration()
+        let refresh = try XCTUnwrap(billing.begin())
+        let pro = CloudBillingStatus(plan: "pro", active: true)
+        XCTAssertEqual(billing.finish(refresh, status: pro, blocked: false), .keepConnection)
+        let connect = try XCTUnwrap(state.begin(.connect))
+        XCTAssertNil(state.checked(connect, access: allowed))
+        XCTAssertFalse(billing.finishPushRegistration(registration))
+        state.unconfirmed(relay)
+        XCTAssertNotNil(state.issue)
+        XCTAssertFalse(state.busy)
+        let retry = try XCTUnwrap(state.begin(.retry))
+        guard case .requestToken = state.checked(retry, access: allowed),
+              case .register(let next, _) = state.receivedToken("new") else { return XCTFail() }
+        state.unconfirmed(relay)
+        XCTAssertNil(state.issue)
+        XCTAssertTrue(state.finish(.relay(next)))
+    }
+
     func testAccountReplacementDropsAnOutstandingPromptAndRegistration() throws {
         var state = PhoneNotifications()
         let initial = try XCTUnwrap(state.begin(.inspect))

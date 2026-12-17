@@ -802,6 +802,7 @@ final class IOSPoolStore {
         guard canCheckNotifications, notifications.registration == .relay(id), !Task.isCancelled else { return }
         guard let token = cloudToken, !token.isEmpty,
               let apnsTokenHex, !apnsTokenHex.isEmpty else {
+            notifications.unconfirmed(id)
             return
         }
         let pairing = authGeneration
@@ -810,7 +811,7 @@ final class IOSPoolStore {
             guard notifications.registration == .relay(id) else { return false }
             guard accessCheck.finishPushRegistration(request), !Task.isCancelled, authGeneration == pairing,
                   SessionIdentity.same(cloudToken, token), SessionIdentity.same(self.apnsTokenHex, apnsTokenHex) else {
-                notifications.finish(.relay(id))
+                notifications.unconfirmed(id)
                 return false
             }
             return true
