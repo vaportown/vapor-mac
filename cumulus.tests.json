@@ -1220,6 +1220,13 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.ios-activity-ready": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-session-activity/steps/3/image",
+      "value": "ios-activity-resumed.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.ios-return-to-place": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-session-return/steps/3/expect",

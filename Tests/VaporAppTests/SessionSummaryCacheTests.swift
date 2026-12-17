@@ -47,7 +47,7 @@ final class SessionSummaryCacheTests: XCTestCase {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: folder) }
         let paths = try SnapshotRenderer.renderChapterChanges(to: folder)
-        XCTAssertEqual(paths, ["pending", "complete", "withdrawn", "rebound"].map {
+        XCTAssertEqual(paths, ["pending", "complete", "withdrawn", "rebound", "waiting", "delayed"].map {
             folder.appendingPathComponent("session-chapters-" + $0 + ".png").path
         } + ["expanded", "folded"].map { folder.appendingPathComponent("session-original-" + $0 + ".png").path })
         var screens = Set<Data>()
@@ -56,7 +56,8 @@ final class SessionSummaryCacheTests: XCTestCase {
             XCTAssertTrue(screens.insert(bytes).inserted, "The reader did not change at " + path)
             let image = try XCTUnwrap(NSBitmapImageRep(data: bytes))
             XCTAssertEqual(image.pixelsWide, 640)
-            XCTAssertEqual(image.pixelsHigh, 800)
+            let chapter = URL(fileURLWithPath: path).lastPathComponent.hasPrefix("session-chapters-")
+            XCTAssertEqual(image.pixelsHigh, chapter ? 1280 : 800)
         }
     }
 

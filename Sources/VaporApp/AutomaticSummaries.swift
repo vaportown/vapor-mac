@@ -32,6 +32,16 @@ final class AutomaticSummaries {
         // The host reserves a whole turn before it starts. A positive
         // balance can be too small for another reservation.
         var hasRoomForTurn: Bool { enabled && daily >= perTurn && used <= daily - perTurn }
+
+        /// Policy explains eligibility, not the state of a particular model call.
+        func guidance(for provider: ProviderKind) -> String {
+            guard enabled else { return "Off on this Mac. Start a new conversation after turning summaries on." }
+            if source == "claude" && provider != .claude {
+                return "Claude Code only. To include \(provider.displayName), turn summaries off and review the new scope."
+            }
+            guard hasRoomForTurn else { return "Waiting for fuel. The remaining daily allowance won’t cover a turn." }
+            return "On for new conversations. Earlier conversations keep their original activity."
+        }
         var fraction: Double { daily > 0 ? min(1, Double(used) / Double(daily)) : 0 }
 
         enum CodingKeys: String, CodingKey {
@@ -143,6 +153,7 @@ final class AutomaticSummaries {
 
 struct AutomaticSummarySettings: View {
     let store: PoolStore
+    var sessionProvider: ProviderKind?
 
     /// Remount the form on every host change, including a reconnect to
     /// the same name. A reply can arrive after the old view disappears.
@@ -160,19 +171,28 @@ struct AutomaticSummarySettings: View {
 
     var body: some View {
         if let connection = localConnection {
-            if supported {
+            if let sessionProvider {
+                SessionSummarySetup(provider: sessionProvider, supported: supported, capabilities: store.daemonCapabilities) { arguments in
+                    try await call(arguments, on: connection)
+                }
+                .id(connection)
+            } else if supported {
                 AutomaticSummaryForm { arguments in
-                    guard connection == localConnection, supported else { throw CancellationError() }
-                    let data = try await CloudHostLinker.runInstalledCLI(arguments: arguments, input: Data(), endpoint: .defaultLocal)
-                    guard connection == localConnection, supported else { throw CancellationError() }
-                    return data
+                    try await call(arguments, on: connection)
                 }
                 .id(connection)
             } else {
                 SummaryHostNotice(capabilities: store.daemonCapabilities)
             }
-            VaporHairline()
+            if sessionProvider == nil { VaporHairline() }
         }
+    }
+
+    private func call(_ arguments: [String], on connection: Connection) async throws -> Data {
+        guard connection == localConnection, supported else { throw CancellationError() }
+        let data = try await CloudHostLinker.runInstalledCLI(arguments: arguments, input: Data(), endpoint: .defaultLocal)
+        guard connection == localConnection, supported else { throw CancellationError() }
+        return data
     }
 
     private var supported: Bool {
@@ -180,8 +200,37 @@ struct AutomaticSummarySettings: View {
     }
 }
 
+/// Opening a session does not start a policy read. Expand this row to check
+/// the host and use the same consent controls as General settings.
+struct SessionSummarySetup: View {
+    let provider: ProviderKind
+    let supported: Bool
+    let capabilities: DaemonCapabilitySet
+    let run: AutomaticSummaries.Run
+    @State private var expanded = false
+
+    static func offered(provider: ProviderKind, host: String?, localHost: String?, summary: SessionSummary?) -> Bool {
+        guard let host, let localHost, !localHost.isEmpty, SessionIdentity.same(host, localHost),
+              summary?.hasDigest != true, summary?.pendingTurn == nil else { return false }
+        if case .unknown = provider { return false }
+        return true
+    }
+
+    var body: some View {
+        VaporDisclosure("Automatic summaries on this Mac", expanded: $expanded,
+                        identifier: "vapor.session.summaries.setup") {
+            if supported {
+                AutomaticSummaryForm(sessionProvider: provider, run: run)
+            } else {
+                SummaryHostNotice(capabilities: capabilities, showTitle: false)
+            }
+        }
+    }
+}
+
 struct SummaryHostNotice: View {
     let capabilities: DaemonCapabilitySet
+    var showTitle = true
     @State private var copied = false
 
     var message: String {
@@ -196,7 +245,9 @@ struct SummaryHostNotice: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Automatic summaries on this Mac").font(VaporFont.regular(14)).foregroundStyle(VaporTheme.ink)
+            if showTitle {
+                Text("Automatic summaries on this Mac").font(VaporFont.regular(14)).foregroundStyle(VaporTheme.ink)
+            }
             Text(message).font(VaporFont.reading(12)).foregroundStyle(VaporTheme.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
             if capabilities.needsUpdate {
@@ -213,6 +264,7 @@ struct SummaryHostNotice: View {
 }
 
 struct AutomaticSummaryForm: View {
+    var sessionProvider: ProviderKind?
     let run: AutomaticSummaries.Run
     @State private var model = AutomaticSummaries()
     @State private var expanded = false
@@ -222,9 +274,16 @@ struct AutomaticSummaryForm: View {
             if let policy = model.policy {
                 let state = policy.enabled ? (policy.hasRoomForTurn ? "On" : "On · Waiting for fuel") : "Off"
                 let detail = model.saving ? "Saving…" : (model.busy ? "Checking…" : state)
-                VaporDisclosure("Automatic summaries on this Mac", detail: detail,
-                                expanded: $expanded, stacked: true, identifier: "vapor.settings.summaries") {
+                if let sessionProvider {
+                    Text(model.busy ? detail : policy.guidance(for: sessionProvider))
+                        .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
                     form(policy)
+                } else {
+                    VaporDisclosure("Automatic summaries on this Mac", detail: detail,
+                                    expanded: $expanded, stacked: true, identifier: "vapor.settings.summaries") {
+                        form(policy)
+                    }
                 }
                 if model.changedElsewhere {
                     Text("The host returned different settings. Review them before trying again.")
@@ -259,8 +318,9 @@ struct AutomaticSummaryForm: View {
             }
             .disabled(model.busy)
         } else {
-            Toggle("Include Codex and Antigravity alongside Claude Code", isOn: $model.includeOthers)
+            Toggle("Include Codex and Antigravity", isOn: $model.includeOthers)
                 .toggleStyle(VaporToggleStyle())
+                .accessibilityHint("Adds these two agents to Claude Code for new conversations on this Mac.")
             VStack(alignment: .leading, spacing: 6) {
                 limit("Fuel per day (UTC)", value: $model.daily)
                 limit("Fuel per turn", value: $model.perTurn)
