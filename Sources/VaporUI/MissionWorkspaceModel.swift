@@ -731,8 +731,16 @@ final class MissionWorkspaceModel {
     }
 
     private func apply(_ page: MissionPassPage) {
-        recentPassFuel = RecentPassFuel(page.passes)
-        passes = page.passes
+        // A checkpoint, route, or fuel settlement can change under the same pass ID.
+        // Keep the recent comparison group in sync when returning from older pages.
+        if passCursor != nil || !passes.elementsEqual(page.passes, by: { old, new in
+            old == new && SessionIdentity.same(old.project, new.project)
+                && SessionIdentity.same(old.checkpoint?.nextWake.questionId, new.checkpoint?.nextWake.questionId)
+                && SessionIdentity.same(old.checkpoint?.result, new.checkpoint?.result)
+        }) {
+            recentPassFuel = RecentPassFuel(page.passes)
+            passes = page.passes
+        }
         nextPass = page.nextCursor
         passCursor = nil
     }

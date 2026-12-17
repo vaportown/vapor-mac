@@ -1,0 +1,148 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import AppKit
+import Observation
+import os
+import SwiftUI
+import XCTest
+import VaporMacCore
+@testable import VaporUI
+
+@MainActor
+final class MissionReaderUpdateTests: XCTestCase {
+    private func withReader(_ run: (MissionWorkspaceModel, MissionTestProtocol.Host) async throws -> Void) async throws {
+        let host = MissionTestProtocol.host
+        host.reset()
+        defer { host.reset() }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MissionTestProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let client = VaporClient(mode: .local(.defaultLocal), session: session, useNativeTransport: false)
+        let model = MissionWorkspaceModel(client: client, host: "studio")
+        try await run(model, host)
+        XCTAssertTrue(host.evidence().0.isEmpty)
+        XCTAssertNil(model.alert)
+    }
+
+    // spec[verify mission.reader.latest]
+    func testAQuietReadKeepsTheHistoryUntilAPassChanges() async throws {
+        try await withReader { model, host in
+            func history(_ result: String, amount: Int = 40, observed: String = "first", cursor: Bool = true) throws {
+                let route = ["provider": "codex", "requested_model": "test", "requested_effort": "low", "observed_model": observed]
+                let passes: [[String: Any]] = (0..<6).map { index in
+                    ["id": "run-\(index)", "mission_id": "welcome", "started_at_secs": 30 - index, "reserved_microfuel": 50,
+                     "launch_claimed": true, "estimated_settlement": false, "price_basis": "fixture", "routes": [route],
+                     "actual_microfuel": index == 1 ? amount : 30 - index,
+                     "checkpoint": ["next_wake": ["kind": "manual"], "result": result]]
+                }
+                var page: [String: Any] = ["host": "studio", "passes": passes, "next_cursor": NSNull()]
+                if cursor { page["next_cursor"] = "run-5" }
+                host.history(try JSONSerialization.data(withJSONObject: page))
+            }
+            try history("Checked")
+            try await model.open("welcome")
+            let first = try XCTUnwrap(model.passes.first)
+            let position = model.navigationRevision
+            XCTAssertEqual(model.recentPassFuel.comparison(for: first).percentile, 0.8)
+            nonisolated(unsafe) var changed = false
+            withObservationTracking {
+                _ = model.passes
+                _ = model.recentPassFuel
+            } onChange: { changed = true }
+            host.revise()
+            await model.refreshWhileReading()
+            XCTAssertEqual(model.current?.revision, 3)
+            XCTAssertEqual(model.nextPass, "run-5")
+            XCTAssertFalse(changed)
+            try history("Checked", cursor: false)
+            await model.refreshWhileReading()
+            XCTAssertNil(model.nextPass)
+            XCTAssertFalse(changed)
+            try history("Corrected")
+            await model.refreshWhileReading()
+            XCTAssertTrue(changed)
+            XCTAssertEqual(model.passes.first?.checkpoint?.result, "Corrected")
+            try history("Corrected", amount: 1)
+            await model.refreshWhileReading()
+            XCTAssertEqual(model.recentPassFuel.comparison(for: first).percentile, 1)
+            try history("Corrected", amount: 1, observed: "updated")
+            model.chatDraft = "Keep my question"
+            await model.refreshWhileReading()
+            XCTAssertEqual(model.passes.first?.routes.first?.observedModel, "first")
+            XCTAssertEqual(model.chatDraft, "Keep my question")
+            model.chatDraft = ""
+            await model.refreshWhileReading()
+            XCTAssertEqual(model.passes.first?.routes.first?.observedModel, "updated")
+            XCTAssertEqual(host.passReadCount(), 6)
+            // The checkpoint can carry a literal link. Preserve the spelling the host sent.
+            for result in ["café", "cafe\u{301}"] {
+                try history(result)
+                await model.refreshWhileReading()
+                let received = try XCTUnwrap(model.passes.first?.checkpoint?.result)
+                XCTAssertEqual(Array(received.utf8), Array(result.utf8))
+            }
+            XCTAssertEqual(model.navigationRevision, position)
+        }
+    }
+
+    #if DEBUG
+    // spec[verify mission.reader.composer] spec[verify mission.reader.latest]
+    func testChatTypingProtectsDraftsWithoutRebuildingThePage() async throws {
+        try await withReader { model, server in
+            try await model.open("welcome")
+            let input = OSAllocatedUnfairLock(initialState: false)
+            // The page checks phone access when building the footer. Decline it
+            // here and count visits without adding a measurement to the view.
+            let visits = OSAllocatedUnfairLock(initialState: 0)
+            let view = MissionPageView(journey: model, fromGrid: true)
+                .environment(\.phoneMissionAccess, PhoneMissionAccess { _ in
+                    visits.withLock { $0 += 1 }
+                    return false
+                })
+                .onPreferenceChange(VaporMissionHasInput.self) { value in input.withLock { $0 = value } }
+            let frame = NSRect(x: 0, y: 0, width: 480, height: 560)
+            let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            let host = NSHostingView(rootView: view)
+            host.sizingOptions = []
+            window.contentView = host
+            host.frame = frame
+            @MainActor func settle() async {
+                for _ in 0..<8 {
+                    host.layoutSubtreeIfNeeded()
+                    await Task.yield()
+                }
+            }
+            await settle()
+            XCTAssertGreaterThan(visits.withLock { $0 }, 0)
+            model.chatDraft = "A"
+            await settle()
+            XCTAssertTrue(input.withLock { $0 })
+            let count = visits.withLock { $0 }
+            for text in ["AB", "ABC", "A"] {
+                model.chatDraft = text
+                await settle()
+                XCTAssertEqual(visits.withLock { $0 }, count)
+                XCTAssertFalse(model.canRefresh)
+            }
+            model.chatUnconfirmed = true
+            model.chatDraft = ""
+            await settle()
+            XCTAssertTrue(input.withLock { $0 })
+            model.chatUnconfirmed = false
+            await settle()
+            XCTAssertFalse(input.withLock { $0 })
+            let before = visits.withLock { $0 }
+            server.revise()
+            await model.refreshWhileReading()
+            await settle()
+            XCTAssertGreaterThan(visits.withLock { $0 }, before)
+            XCTAssertEqual(model.current?.revision, 3)
+            XCTAssertFalse(window.isVisible)
+        }
+    }
+    #endif
+}

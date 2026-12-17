@@ -200,12 +200,12 @@ public struct MissionCommand: Codable, Equatable, Sendable {
     }
 }
 
-public struct MissionPass: Decodable, Identifiable, Sendable {
-    public struct Checkpoint: Decodable, Sendable {
+public struct MissionPass: Decodable, Identifiable, Equatable, Sendable {
+    public struct Checkpoint: Decodable, Equatable, Sendable {
         public let result: String
         public let nextWake: MissionWake
     }
-    public struct Route: Decodable, Sendable {
+    public struct Route: Decodable, Equatable, Sendable {
         public let provider: String
         public let requestedModel: String
         public let requestedEffort: String

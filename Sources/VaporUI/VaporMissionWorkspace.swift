@@ -116,6 +116,18 @@ public struct VaporMissionWorkspace: View {
     }
 }
 
+// spec[impl mission.reader.composer]
+/// Observe the draft here so typing in the chat footer doesn't rebuild the
+/// scroll document. Navigation still receives each change to the unsent flag.
+private struct MissionInputPreference: ViewModifier {
+    let model: MissionWorkspaceModel
+    let interrupted: MissionWorkspaceModel.Interruption
+
+    func body(content: Content) -> some View {
+        content.preference(key: VaporMissionHasInput.self, value: model.hasUnsentInput || interrupted.hasInput)
+    }
+}
+
 struct MissionPageView: View {
     @State var model: MissionWorkspaceModel
     @State private var scroll = VaporScrollController()
@@ -203,7 +215,7 @@ struct MissionPageView: View {
             #if os(macOS)
             .environment(\.vaporFieldRecord, subject == nil ? nil : model.current.map { .mission($0.revision) })
             #endif
-            .preference(key: VaporMissionHasInput.self, value: model.hasUnsentInput || interrupted.hasInput)
+            .modifier(MissionInputPreference(model: model, interrupted: interrupted))
             .onPreferenceChange(VaporFieldDrafts.self) {
                 if model.fieldDrafts != $0 { departure = nil; model.fieldDrafts = $0 }
             }
@@ -784,45 +796,19 @@ struct MissionPageView: View {
 
 struct MissionPassHistory: View {
     let model: MissionWorkspaceModel
-    let mission: VaporMission
+    private let project: String
+
+    init(model: MissionWorkspaceModel, mission: VaporMission) {
+        self.model = model
+        self.project = mission.brief.project
+    }
 
     var body: some View {
         Text("Pass history").font(VaporFont.bold(15))
         if model.passes.isEmpty { Text("No recorded passes.").font(VaporFont.reading(13)).foregroundStyle(VaporTheme.inkMuted) }
         ForEach(model.passes) { pass in
-            let comparison = model.recentPassFuel.comparison(for: pass)
-            HStack(alignment: .top, spacing: 8) {
-                VaporFuelGauge(percentile: comparison.percentile, description: fuelDescription(pass, comparison))
-                    .accessibilityIdentifier("vapor.mission.pass-fuel." + pass.id)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(Date(timeIntervalSince1970: TimeInterval(pass.startedAtSecs)).formatted()).font(VaporFont.bold(13))
-                    Text(pass.state?.replacingOccurrences(of: "_", with: " ").capitalized ?? (pass.launchClaimed ? "Launch claimed" : "Reserved for launch"))
-                    if let time = pass.retryAtSecs, time > 0, pass.actualMicrofuel == nil {
-                        Text("Next check  " + Date(timeIntervalSince1970: TimeInterval(time)).formatted())
-                    }
-                    if let result = pass.checkpoint?.result, !result.isEmpty {
-                        MissionResult(title: "Pass result", text: result).id(result)
-                    }
-                    if let eligible = pass.workClass { Text("Work class  " + eligible.rawValue) }
-                    if let checkpoint = pass.checkpoint {
-                        Text("Next return  " + missionWakeLabel(checkpoint.nextWake))
-                        if let id = checkpoint.nextWake.questionId, checkpoint.nextWake.kind == .question {
-                            action("Read Forum question") { model.openPastQuestion(id, project: pass.project ?? mission.brief.project) }
-                            if let q = model.historicQuestion, q.id == id, q.project == (pass.project ?? mission.brief.project) {
-                                VaporMarkdown(q.question)
-                                if let answer = q.answer { VaporMarkdown(answer) }
-                                else { Text("Waiting for an answer").foregroundStyle(VaporTheme.inkMuted) }
-                            }
-                        }
-                    }
-                    if let actual = pass.measuredMicrofuel { Text("Measured fuel  " + MissionFuel.format(actual)) }
-                    else { Text((pass.estimatedSettlement ? "Estimated fuel  " : "Reserved fuel  ") + MissionFuel.format(pass.reservedMicrofuel)) }
-                    ForEach(Array(pass.routes.enumerated()), id: \.offset) { _, route in
-                        Text("Requested " + route.requestedModel + " · " + route.requestedEffort)
-                        Text(route.observedModel.map { "Observed " + $0 } ?? "Model observation pending").foregroundStyle(VaporTheme.inkMuted)
-                    }
-                }
-            }.padding(.vertical, 4)
+            MissionPassRow(pass: pass, project: pass.project ?? project, model: model,
+                           comparison: model.recentPassFuel.comparison(for: pass))
         }
         if let next = model.nextPass {
             VaporNextPage("Older passes", id: next, failure: "Couldn’t read older passes.") {
@@ -830,6 +816,51 @@ struct MissionPassHistory: View {
             }
         }
         if model.passCursor != nil { action("Latest passes") { model.work { try await model.history(after: nil) } } }
+    }
+}
+
+// spec[impl mission.reader.latest]
+// A correction can change this pass and the fuel ranking of its peers.
+// Pass the current comparison into each row, and keep question reads local.
+private struct MissionPassRow: View {
+    let pass: MissionPass
+    let project: String
+    let model: MissionWorkspaceModel
+    let comparison: (percentile: Double?, count: Int)
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            VaporFuelGauge(percentile: comparison.percentile, description: fuelDescription(pass, comparison))
+                .accessibilityIdentifier("vapor.mission.pass-fuel." + pass.id)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(Date(timeIntervalSince1970: TimeInterval(pass.startedAtSecs)).formatted()).font(VaporFont.bold(13))
+                Text(pass.state?.replacingOccurrences(of: "_", with: " ").capitalized ?? (pass.launchClaimed ? "Launch claimed" : "Reserved for launch"))
+                if let time = pass.retryAtSecs, time > 0, pass.actualMicrofuel == nil {
+                    Text("Next check  " + Date(timeIntervalSince1970: TimeInterval(time)).formatted())
+                }
+                if let result = pass.checkpoint?.result, !result.isEmpty {
+                    MissionResult(title: "Pass result", text: result).id(result)
+                }
+                if let eligible = pass.workClass { Text("Work class  " + eligible.rawValue) }
+                if let checkpoint = pass.checkpoint {
+                    Text("Next return  " + missionWakeLabel(checkpoint.nextWake))
+                    if let id = checkpoint.nextWake.questionId, checkpoint.nextWake.kind == .question {
+                        action("Read Forum question") { model.openPastQuestion(id, project: project) }
+                        if let q = model.historicQuestion, q.id == id, q.project == project {
+                            VaporMarkdown(q.question)
+                            if let answer = q.answer { VaporMarkdown(answer) }
+                            else { Text("Waiting for an answer").foregroundStyle(VaporTheme.inkMuted) }
+                        }
+                    }
+                }
+                if let actual = pass.measuredMicrofuel { Text("Measured fuel  " + MissionFuel.format(actual)) }
+                else { Text((pass.estimatedSettlement ? "Estimated fuel  " : "Reserved fuel  ") + MissionFuel.format(pass.reservedMicrofuel)) }
+                ForEach(Array(pass.routes.enumerated()), id: \.offset) { _, route in
+                    Text("Requested " + route.requestedModel + " · " + route.requestedEffort)
+                    Text(route.observedModel.map { "Observed " + $0 } ?? "Model observation pending").foregroundStyle(VaporTheme.inkMuted)
+                }
+            }
+        }.padding(.vertical, 4)
     }
 
     private func fuelDescription(_ pass: MissionPass, _ comparison: (percentile: Double?, count: Int)) -> String {
