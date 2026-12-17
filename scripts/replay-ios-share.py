@@ -89,6 +89,10 @@ if journey in ("ci", "access", "session-details"):
         ("ios-activity-paused", "ios-activity-resumed", "ios-activity-waiting", "ios-activity-ready"),
     ))
     selected.append((
+        "SessionRowActionTests/testReviewOnePermissionAndRemoveTheControlsOnWithdrawal",
+        ("ios-permission-review", "ios-permission-received", "ios-permission-withdrawn"),
+    ))
+    selected.append((
         "SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse",
         ("ios-question-review", "ios-question-check", "ios-question-received"),
     ))
