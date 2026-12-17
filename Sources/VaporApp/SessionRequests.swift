@@ -120,7 +120,12 @@ struct SessionRequests: View {
                     }) {
                         VStack(alignment: .trailing, spacing: 8) {
                             Button("Done") { selected = nil }.buttonStyle(VaporActionButtonStyle(compact: true))
-                            NotificationFormView(access: scoped, notificationID: item.id)
+                            if let sharing = QuestionSharing.local(store, item: item, access: scoped) {
+                                ShareQuestion(sharing: sharing)
+                                    .id([Data(item.id.utf8), Data(item.updated.utf8), Data(String(epoch).utf8)])
+                            } else {
+                                NotificationFormView(access: scoped, notificationID: item.id)
+                            }
                         }
                         .padding(VaporPageMargin.compact.rawValue)
                         .frame(minWidth: 280, idealWidth: 440, minHeight: 220, idealHeight: 430)

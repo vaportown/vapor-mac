@@ -220,6 +220,7 @@ bunx --package "$vlint_package" vlint walk main-window-sessions inspect-local-he
 bunx --package "$vlint_package" vlint walk keyboard-sessions system-settings-recovery
 bunx --package "$vlint_package" vlint walk session-grid session-work-windows
 bunx --package "$vlint_package" vlint walk review-mission-answer compose-above-sessions meeting-notes panel-library panel-files read-sketch
+bunx --package "$vlint_package" vlint walk share-session-question
 ```
 
 The keyboard replay sends synthetic events to the main window handler with activation prohibited. Keep marked text, menus, editors, and lists in that order when routing keys. Escape leaves one layer per press. Check arrows against displayed rows after filtering and resizing. Verify a visible touch action on a dedicated iOS runner with `ios-prompt-history`. Check menu handoff with `bash scripts/check-apple.sh debug VaporAppTests.MenuKeyboardTests`.

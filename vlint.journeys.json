@@ -839,6 +839,28 @@
         "Tests/VaporAppTests/LocalHealthViewTests.swift"
       ]
     },
+    "share-session-question": {
+      "title": "Send one session question to a selected iPhone",
+      "start": "An offscreen Mac session has a synthetic question, two choices and one registered iPhone. No real grant is created.",
+      "steps": [
+        {
+          "action": "Open Answer on iPhone and choose Test phone.",
+          "expect": "The review shows this phone, the whole question, both choices and Allow this iPhone. No approval has run.",
+          "image": "question-phone-review.png"
+        },
+        {
+          "action": "Choose Allow this iPhone, lose its response and choose Check sharing.",
+          "expect": "The Mac finds the active grant and offers Stop sharing without approving twice.",
+          "image": "question-phone-recovery.png"
+        }
+      ],
+      "run": ["bash", "scripts/replay-home.sh"],
+      "sources": [
+        "Sources/VaporApp/SessionRequests.swift", "Sources/VaporApp/ShareQuestion.swift",
+        "Sources/VaporMacCore/QuestionPhones.swift", "Sources/VaporMacCore/PairedQuestionLocator.swift",
+        "Sources/VaporApp/SnapshotRenderer+Question.swift", "Tests/VaporAppTests/ShareQuestionTests.swift"
+      ]
+    },
     "review-mission-answer": {
       "title": "Review an answer to a Mission",
       "start": "A compact Mac window lists a synthetic Mission request. The replay stops before sending an answer.",
