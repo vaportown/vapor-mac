@@ -136,6 +136,8 @@ FAMILIES = {
     "environment": (
         ["getenv", "setenv", "unsetenv", "environ$", "_NSGetEnviron"],
         {DELEGATE, "Sources/VaporApp/CloudHostLinker.swift", "Sources/VaporApp/HarnessLoginRunner.swift", MARKS, "Sources/VaporApp/MenuBarJourney.swift", "Sources/VaporApp/SpeechServiceJourney.swift", DISPATCH, APPS,
+         # Only after picking a folder and choosing Share folder. Preserve the local actor.
+         "Sources/VaporApp/FolderVisitCommand.swift",
          "Sources/VaporApp/PoolStore.swift", "Sources/VaporApp/SnapshotRenderer.swift",
          "Sources/VaporIOS/IOSMissionAutomations.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/VaporIOSApp.swift", "ios/UITests/VaporDriver.swift", "Sources/VaporML/LocalLLMRouter.swift",
          "ios/UITests/ReviewedSessionsTests.swift",  # Explicitly staged Files journey on the disposable simulator.
@@ -394,6 +396,8 @@ DEFAULTS_KEYS = {
 
 # Every environment name the readers above name.
 ENVIRONMENT_NAMES = {
+    # Folder visits pin the chosen host and directory for the life of the reader.
+    "VAPOR_DIRECTORY_HOST_ID", "VAPOR_DIRECTORY_ROOT_ID",
     # CloudHostLinker refuses inherited session markers for personal prompts and
     # for keeping, prompting or checking a session. It never reads their values.
     "VAPOR_ACCOUNT_ID", "VAPOR_SESSION_ID", "VAPOR_SESSION_TOKEN", "VAPOR_TASK_ID",

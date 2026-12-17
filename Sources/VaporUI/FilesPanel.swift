@@ -3,6 +3,7 @@
 
 #if os(macOS)
 import SwiftUI
+import UniformTypeIdentifiers
 import VaporMacCore
 
 /// A pin selects a File, never a path. The list always belongs to the
@@ -58,6 +59,10 @@ private struct FileReader: View {
             LibraryViewport(reading: current != nil, hasRows: page != nil) {
                 VaporSmoothScrollView {
                     VStack(alignment: .leading, spacing: 10) {
+                        if current == nil, let publisher = source.preview, let visit = publisher.canShareFolder(for: subject) {
+                            ShareFolder(source: source, subject: subject, publisher: publisher, visit: visit)
+                                .id(visit)
+                        }
                         if let page {
                             rows(page)
                         } else if failed {
@@ -224,6 +229,92 @@ private extension PanelFile {
             NearbyFilePreview.Selection(file: id, mime: mime, bytes: bytes, sha256: sha256)
         default: nil
         }
+    }
+}
+
+private struct ShareFolder: View {
+    let source: PanelLibrary
+    let subject: FieldSubject
+    let publisher: NearbyFilePreview.Publisher
+    let visit: UUID
+    @State private var picking = false
+    @State private var picked: URL?
+    @State private var review: NearbyFolder.Root?
+    @State private var sending = false
+    @State private var sent: NearbyFolder.Offer?
+    @State private var message: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let sent, publisher.folder == sent {
+                Text("The iPhone reading this session can browse the shared folder.")
+                Button("Stop sharing folder") { stop() }
+                    .accessibilityIdentifier("vapor.files.folder.stop")
+            } else if let review {
+                Text(verbatim: review.url.lastPathComponent).font(VaporFont.bold(13)).lineLimit(2)
+                Text("Share names and previews in this folder and its subfolders with the iPhone reading this session?")
+                Text("Includes readable text, Markdown, JSON and PNG files up to 4 MiB. Leaving this list ends sharing.")
+                    .foregroundStyle(VaporTheme.inkMuted)
+                VaporActionRow {
+                    Button("Cancel") { stop() }.keyboardShortcut(.cancelAction)
+                    Button("Share folder") { sending = true }
+                        .accessibilityIdentifier("vapor.files.folder.send")
+                }.disabled(sending)
+            } else {
+                if let message { Text(verbatim: message) }
+                Button("Share a folder with iPhone…") { picking = true }
+                    .disabled(source.reading?.offer != nil || publisher.sharing || picked != nil)
+                    .accessibilityIdentifier("vapor.files.folder.choose")
+            }
+        }
+        .font(VaporFont.reading(12))
+        .fixedSize(horizontal: false, vertical: true)
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
+            if case .success(let url) = result { picked = url }
+        }
+        .task(id: picked) {
+            guard let picked else { return }
+            let choice = try? await NearbyFolder.Root.selected(picked)
+            guard !Task.isCancelled, publisher.canShareFolder(for: subject) == visit else { return }
+            review = choice
+            if choice == nil {
+                self.picked = nil
+                message = "Choose an accessible folder on this Mac."
+            }
+        }
+        .task(id: sending) {
+            guard sending, let review else { return }
+            defer { self.review = nil; picked = nil; sending = false }
+            do {
+                guard source.reading?.offer == nil, !publisher.sharing else { throw CancellationError() }
+                let offer = try await publisher.approveFolder(review, subject: subject, visit: visit)
+                guard !Task.isCancelled, source.reading?.offer == nil else {
+                    publisher.withdraw(offer)
+                    return
+                }
+                sent = offer
+                message = nil
+            } catch {
+                message = "Couldn’t share this folder. Check access and reconnect your iPhone."
+            }
+        }
+        .onChange(of: publisher.folder) { _, current in
+            if let sent, current != sent {
+                self.sent = nil
+                message = "Folder sharing ended."
+            }
+        }
+        .onDisappear { stop() }
+    }
+
+    private func stop() {
+        if let sent { publisher.withdraw(sent) }
+        sent = nil
+        review = nil
+        picked = nil
+        message = nil
+        sending = false
+        picking = false
     }
 }
 

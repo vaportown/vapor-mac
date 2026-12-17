@@ -164,7 +164,7 @@ struct IOSChapterHistory: View {
                 if expand != first { continue }
                 let next = try SharedChapterHistory.read(data, expand: first)
                 reading.update(next.reading)
-                files.update(next.preview)
+                files.update(next.preview, folder: next.folder)
                 if page != next { page = next }
                 if input?.match != next.input {
                     input = nil
@@ -181,7 +181,7 @@ struct IOSChapterHistory: View {
                 }
                 // Fold rapid activity into one read per second. A generated
                 // summary can arrive without a corresponding activity event.
-                let idle = !next.pending && reading.offer == nil && files.offer == nil
+                let idle = !next.pending && reading.offer == nil && !files.available
                 let deadline = ContinuousClock.now + .seconds(idle ? 5 : 2)
                 while files.request == nil && reading.request == nil && expand == first && live() && ContinuousClock.now < deadline {
                     if sent != revision && ContinuousClock.now >= issued + .seconds(1) { break }

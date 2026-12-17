@@ -426,6 +426,7 @@ enum IOSPreview {
             }
             if mode == "reading" { ReadingPreview(reader: reading) }
             if mode == "files" { FilePreviewFixture(reader: files) }
+            if mode == "folder" { FolderPreviewFixture(reader: files) }
             if mode == "turn-image", let scope = SharedChapterScope(task) {
                 IOSTurnImage(store: store, task: task, scope: scope, visit: store.accountVisit)
             }
@@ -464,6 +465,27 @@ enum IOSPreview {
             for (i, value) in [30, 50, 38, 65, 59, 82].enumerated() {
                 context.fill(CGRect(x: 13 + i * 37, y: 92 - value, width: 26, height: value))
             }
+        }
+    }
+
+    private struct FolderPreviewFixture: View {
+        let reader: NearbyFilePreview.Reader
+        @State private var publisher = NearbyFilePreview.Publisher()
+        @State private var visit = UUID()
+
+        var body: some View {
+            Text("Reading summaries").font(IOSType.caption)
+                .task {
+                    let subject = FieldSubject(kind: .session, id: "studio-build", host: "studio", project: "demo")
+                    let grant = try? await NearbyFolder.example(publisher, visit: visit, subject: subject)
+                    guard !Task.isCancelled else { return }
+                    reader.update(nil, folder: grant)
+                }
+                .task(id: reader.request) {
+                    guard let request = reader.request else { return }
+                    try? reader.receive(await publisher.frame(request, visit: visit), for: request)
+                }
+                .onDisappear { publisher.detach(visit); reader.update(nil) }
         }
     }
 
@@ -589,7 +611,7 @@ enum IOSPreview {
         let mode = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? ""
         let limit: UInt64 = mode == "1" ? 7 : 5
         if store.isPreview, IOSPreviewScenario.current == .sessionRowActions,
-           ["1", "scrolled", "browser", "history", "live-history", "handoff", "reading", "files", "turn-image"].contains(mode),
+           ["1", "scrolled", "browser", "history", "live-history", "handoff", "reading", "files", "folder", "turn-image"].contains(mode),
            task.hostId == "studio", task.id == "studio-build", (now..<(now + limit)).contains(store.nowSecs) {
             let tick = store.nowSecs
             Button("Next") {

@@ -208,6 +208,66 @@ final class SessionRowActionTests: XCTestCase {
     }
 
     // spec[verify session.live.revocation] spec[verify files.preview.from-paired-host]
+    func testNearbyFolderReturnsToTheSameListAndClosesOnDisconnect() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "folder"
+        app.launch()
+        openBuildSession(in: app)
+        func control(_ id: String, named: String? = nil) -> XCUIElement {
+            let button = app.buttons["ios." + id]
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8), id)
+            if let named {
+                let match = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", named), object: button)
+                XCTAssertEqual(XCTWaiter.wait(for: [match], timeout: 5), .completed, id)
+            }
+            return button
+        }
+        func tap(_ id: String, named: String? = nil) {
+            let button = control(id, named: named)
+            assertTapTarget(button)
+            button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        func capture(_ id: String) {
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = id
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        let text = app.staticTexts["ios.files.text"]
+        let tab = control("files.open", named: "Shared folder")
+        XCTAssertFalse(tab.label.contains("Drafts"))
+        XCTAssertFalse(app.buttons["ios.folder.child"].exists)
+        tap("files.open")
+        _ = control("folder.child", named: "Drafts")
+        XCTAssertFalse(app.buttons["ios.folder.up"].exists)
+        capture("ios-folder-list")
+        tap("folder.child")
+        tap("folder.file", named: "Review.txt")
+        XCTAssertTrue(text.wait(for: \.label, toEqual: "Ready for the second review.", timeout: 8))
+        capture("ios-folder-text")
+        tap("folder.back")
+        XCTAssertTrue(text.waitForNonExistence(timeout: 5))
+        _ = control("folder.file", named: "Review.txt")
+        tap("folder.up")
+        tap("folder.next")
+        tap("folder.child", named: "Archives")
+        XCTAssertTrue(app.staticTexts["ios.folder.empty"].waitForExistence(timeout: 6))
+        XCTAssertFalse(text.exists)
+        capture("ios-folder-empty")
+        tap("folder.up")
+        tap("folder.child", named: "Drafts")
+        tap("folder.file", named: "Review.txt")
+        XCTAssertTrue(text.wait(for: \.label, toEqual: "Ready for the second review.", timeout: 8))
+        for _ in 0..<3 { tap("preview.next") }
+        XCTAssertTrue(text.waitForNonExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["ios.folder.back"].exists)
+        XCTAssertFalse(app.buttons["ios.folder.child"].exists)
+        XCTAssertFalse(tab.exists)
+        capture("ios-folder-withdrawn")
+    }
+
     func testNearbyFilePreviewReplacesTextWithPNGAndDisconnects() {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -335,6 +335,10 @@ On a dedicated iPhone runner, replay `ios-session-activity` with the pinned vlin
 
 ## Nearby file previews
 
+On the dedicated simulator runner, use `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-nearby-folder`. Open Drafts, read Review.txt, go back to the parent, and find the empty Archives folder on the next page. Disconnect while reading the file again. The tab and its contents must disappear.
+
+For folder sharing, use a disposable folder on a Mac advertising `files-directory-person-v1`. Share summaries for the same session, open Files, choose Share a folder with iPhone, select the folder and review the name before choosing Share folder. Cancel first and confirm no folder appears. On a second visit, approve the folder. Stop sharing or leave the file list during a read. No subsequent page or block from that visit can open. Check the projection with `bash scripts/check-apple.sh debug VaporMacCoreTests.NearbyFolderTests` and the live pipe deadlines with `bash scripts/check-apple.sh debug VaporAppTests.FolderVisitCommandTests`.
+
 Use a dedicated simulator runner for `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-nearby-file`. Preview the text, dismiss a damaged PNG, and open its replacement through Files. Disconnect and check that the preview clears. Run `bash scripts/check-apple.sh debug VaporAppTests.NearbyFileDisplayTests` for the image decoder and `bash scripts/check-apple.sh debug VaporAppTests.PanelFileTests` for Mac consent. A compatible host advertises `files-preview-person-v1`.
 
 On dedicated devices, connect the same session for summaries. In Files on the Mac, open a permitted PNG or text file, choose Share preview with iPhone and confirm. Verify that the phone shows only the file type and size until tapped. Close the Mac preview while the phone is reading it. Check that a pending block cannot reopen the preview. Repeat after revoking access to the file.

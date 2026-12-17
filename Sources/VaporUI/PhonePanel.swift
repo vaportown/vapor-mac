@@ -12,8 +12,7 @@ public struct PhonePanelSelection: PreferenceKey {
     }
 }
 
-/// The phone can receive one explicitly shared item. There is no remote
-/// listing, fallback path lookup or automatic browser connection here.
+/// Only the active Mac invitation can open a file, folder or article.
 struct PhonePanelGuide: View {
     let app: ConversationPanel.App
     let session: Bool
@@ -31,14 +30,14 @@ struct PhonePanelGuide: View {
                             .font(VaporFont.bold(15)).privacySensitive()
                             .accessibilityIdentifier("vapor.panel.offer")
                         Text(verbatim: offer.detail).font(VaporFont.regular(13)).privacySensitive()
-                        FieldPageButton(app == .links ? "Read shared link" : "Preview shared file", action: open)
+                        FieldPageButton(offer.action, action: open)
                             .buttonStyle(VaporActionButtonStyle())
                             .accessibilityIdentifier("vapor.panel.open." + app.rawValue)
                     } else if session {
                         Text("Choose Read summaries in this session and connect to your nearby Mac.")
                         Text(app == .links
                              ? "On the Mac, open a saved article or PDF and share it with this iPhone."
-                             : "On the Mac, open a text file or PNG and share it with this iPhone.")
+                             : "On the Mac, open Files and share a document, PNG or folder with this iPhone.")
                     } else {
                         Text("Open a session in this Mission to view an item shared by your Mac.")
                     }

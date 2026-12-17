@@ -15,9 +15,9 @@ public enum NearbyFileDisplay: Sendable {
     case unavailable
 
     @MainActor public static func load(_ reader: NearbyFilePreview.Reader, for selection: PhonePanelOffer) async -> Self? {
-        guard selection.matches(reader), let data = reader.content, let offer = reader.offer else { return nil }
+        guard selection.matches(reader), let data = reader.content, let offer = reader.viewing else { return nil }
         let next = await decode(data, format: offer.format)
-        guard !Task.isCancelled, selection.matches(reader) else { return nil }
+        guard !Task.isCancelled, selection.matches(reader), reader.viewing == offer else { return nil }
         return next
     }
 

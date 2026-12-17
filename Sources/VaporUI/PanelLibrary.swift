@@ -265,10 +265,10 @@ package struct PanelLibrary: Sendable {
     /// A reload, a pending edit or a different host must not silently change
     /// what the person agreed to share.
     @MainActor func share(_ scope: FieldSubject, reviewed: Item, visit: UUID) async throws -> NearbyReading.Offer {
-        guard reviewed.kept, reviewed.valid, let reading, reading.connection(for: scope) == visit, preview?.offer == nil,
+        guard reviewed.kept, reviewed.valid, let reading, reading.connection(for: scope) == visit, preview?.sharing != true,
               let site = URLComponents(string: reviewed.url)?.host else { throw CancellationError() }
         let fresh = try await read(scope, id: reviewed.id)
-        guard !Task.isCancelled, preview?.offer == nil, fresh.kept, fresh.revision == reviewed.revision,
+        guard !Task.isCancelled, preview?.sharing != true, fresh.kept, fresh.revision == reviewed.revision,
               fresh.format == reviewed.format, fresh.title.utf8.elementsEqual(reviewed.title.utf8),
               fresh.url.utf8.elementsEqual(reviewed.url.utf8), fresh.summary.utf8.elementsEqual(reviewed.summary.utf8),
               fresh.markdown.utf8.elementsEqual(reviewed.markdown.utf8) else { throw CancellationError() }
