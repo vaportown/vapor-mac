@@ -6,10 +6,37 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+
+
+def run_prebuilt(cmd, result, device):
+    # A fresh simulator can finish booting before Xcode lists any phones.
+    # Never repeat an assertion, switch devices or change the chosen tests.
+    first = subprocess.run(cmd, cwd=root, stderr=subprocess.PIPE, text=True, errors="replace")
+    if first.stderr:
+        sys.stderr.write(first.stderr)
+    missing = (r"^xcodebuild: error: Unable to find a device matching the provided destination specifier:\s*"
+               r"\{\s*(?:platform:iOS Simulator,\s*)?id:" + re.escape(device) + r"\s*\}")
+    if first.returncode != 70 or not re.search(missing, first.stderr, re.MULTILINE):
+        return first
+    try:
+        inventory = subprocess.run(["xcrun", "simctl", "list", "devices", "booted", "-j"],
+                                   capture_output=True, text=True, timeout=15, check=True)
+        available = any(row["udid"] == device and row["state"] == "Booted" and row["isAvailable"]
+                        for group in json.loads(inventory.stdout)["devices"].values() for row in group)
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError):
+        return first
+    if not available:
+        return first
+    if result.exists():
+        result.rename(result.with_suffix(".undiscovered.xcresult"))
+    print("::warning::Xcode did not see the booted simulator. Checking the same destination once more.", flush=True)
+    return subprocess.run(cmd, cwd=root)
+
 
 root = Path(__file__).resolve().parent.parent
 phone, output = sys.argv[1], Path(sys.argv[2])
@@ -104,8 +131,9 @@ with tempfile.TemporaryDirectory() as temp:
             sys.exit(f"Expected one prebuilt .xctestrun in dist/ios-Debug/Build/Products, found {len(xctestruns)}")
         # XCTest prints the failing source location only in the regular log.
         cmd = ["xcodebuild", "-xctestrun", str(xctestruns[0]),
-               "-destination", "id=" + phone, "-resultBundlePath", str(result),
+               "-destination", "platform=iOS Simulator,id=" + phone, "-resultBundlePath", str(result),
                "-parallel-testing-enabled", "NO", *suites, "test-without-building"]
+        attempt = run_prebuilt(cmd, result, phone)
     else:
         cmd = ["xcodebuild", "-quiet", "-onlyUsePackageVersionsFromResolvedFile",
                "-project", "ios/VaporIOS.xcodeproj", "-scheme", "VaporIOS",
@@ -113,7 +141,7 @@ with tempfile.TemporaryDirectory() as temp:
                "-resultBundlePath", str(result), "-parallel-testing-enabled", "NO",
                *suites, "ARCHS=arm64",
                "CODE_SIGN_IDENTITY=-", "CODE_SIGNING_REQUIRED=NO", "test"]
-    attempt = subprocess.run(cmd, cwd=root)
+        attempt = subprocess.run(cmd, cwd=root)
     if attempt.returncode:
         if result.exists():
             summary = subprocess.run(["xcrun", "xcresulttool", "get", "test-results", "summary",

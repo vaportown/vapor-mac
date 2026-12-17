@@ -321,6 +321,53 @@ class CIScopeTests(unittest.TestCase):
             self.assertEqual({p.name for p in Path(folder).iterdir()},
                              {"failed-failure.jpg", "failed-screen.png", "failed-writing.xcresult"})
 
+    def test_prebuilt_destination_retries_only_a_missing_booted_phone_once(self):
+        from unittest.mock import patch
+        import json
+        script = ROOT / "scripts/replay-ios-share.py"
+        text = script.read_text()
+        plan = compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
+        phone = "B9F9D65E-B852-47C9-9C0D-14DCFA35C848"
+        error = f"xcodebuild: error: Unable to find a device matching the provided destination specifier:\n\t{{ id:{phone} }}\n"
+        for code, diagnostic, booted, second in [
+            (70, error, phone, 0),
+            (70, error.replace("id:", "platform:iOS Simulator, id:"), phone, 0),
+            (70, error, phone, 70),
+            (70, error, phone, 65),
+            (70, error, "different-device", None),
+            (70, error.replace(phone, "other") + "Available destinations:\n{ id:" + phone + " }", phone, None),
+            (70, "missing toolchain", phone, None),
+            (65, error, phone, None),
+            (0, "", phone, None),
+        ]:
+            with self.subTest(code=code, diagnostic=diagnostic, booted=booted, second=second), \
+                    tempfile.TemporaryDirectory() as folder:
+                scope = {"__file__": str(script)}
+                with patch("sys.argv", [str(script), phone, folder, "share"]):
+                    exec(plan, scope)
+                result = Path(folder) / "share.xcresult"
+                cmd = ["xcodebuild", "-destination", "platform=iOS Simulator,id=" + phone,
+                       "-resultBundlePath", str(result), "-only-testing:VaporIOSUITests/PromptShareTests",
+                       "test-without-building"]
+                calls = []
+
+                def run(args, **options):
+                    if args[0] == "xcrun":
+                        self.assertEqual(args[1:], ["simctl", "list", "devices", "booted", "-j"])
+                        self.assertLessEqual(options["timeout"], 15)
+                        data = {"devices": {"ios": [{"udid": booted, "state": "Booted", "isAvailable": True}]}}
+                        return subprocess.CompletedProcess(args, 0, stdout=json.dumps(data))
+                    calls.append(args)
+                    self.assertEqual(args, cmd)
+                    result.mkdir()
+                    return subprocess.CompletedProcess(args, code if len(calls) == 1 else second, stderr=diagnostic)
+
+                with patch("subprocess.run", side_effect=run), patch("sys.stderr"), patch("sys.stdout"):
+                    status = scope["run_prebuilt"](cmd, result, phone)
+                self.assertEqual(status.returncode, code if second is None else second)
+                self.assertEqual(len(calls), 1 if second is None else 2)
+                self.assertTrue(result.is_dir())
+
     def test_workflow_jobs_wire_run_mac_and_run_ios_independently(self):
         detect_lines = {line.strip() for line in self.jobs["detect-mac-changes"].splitlines()}
         self.assertIn("run_mac: ${{ steps.check.outputs.run_mac }}", detect_lines)

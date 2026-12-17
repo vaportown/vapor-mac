@@ -54,9 +54,13 @@ enum IOSPreviewScenario: String, CaseIterable {
         ProcessInfo.processInfo.environment["VAPOR_IOS_DRAFT_TEST_ID"].flatMap(UUID.init(uuidString:))
     }
 
-    static var shareTestID: UUID? {
-        ProcessInfo.processInfo.environment["VAPOR_IOS_SAMPLE_SHARE"] == "1" ? draftTestID : nil
+    // The same isolated inbox survives a relaunch. Even an empty draft can
+    // have saved state after cancellation, so it cannot identify the sender.
+    enum SharePhase: String { case source = "1", review }
+    static var sharePhase: SharePhase? {
+        ProcessInfo.processInfo.environment["VAPOR_IOS_SAMPLE_SHARE"].flatMap(SharePhase.init(rawValue:))
     }
+    static var shareTestID: UUID? { sharePhase == nil ? nil : draftTestID }
 
     static var current: IOSPreviewScenario? {
         ProcessInfo.processInfo.environment["VAPOR_IOS_PREVIEW_SCENARIO"].flatMap(Self.init(rawValue:))
