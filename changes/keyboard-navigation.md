@@ -1,3 +1,0 @@
-- Press Escape to leave the prompt with your draft intact. Use the arrow keys to browse sessions, Return to open one, and Command-N to resume writing.
-- Navigate the menu bar list, dropdowns, and segmented controls with the keyboard. On iPhone, open session actions without a long press.
-- Settings checks microphone access again when you return. Open Vapor at login shows when macOS is saving a change and how to resolve an unconfirmed request.
