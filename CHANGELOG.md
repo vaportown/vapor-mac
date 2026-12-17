@@ -2,6 +2,14 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.77
+
+- After you start a chat from a Mission, the prompt stays available. Choose Open last chat to continue or New chat to start another conversation.
+- On iPhone, the chapter you’re reading stays open when a new chapter starts. Changes in the active session prompt a faster summary refresh.
+- On a supported Mac and service, share one permission request with one iPhone. Both choices stay visible until you review a decision. An unfinished review can be discarded offline.
+- Session approval receipts now say “Allowed once” or “Rejected once” in the window and menu bar.
+- Opening the session grid or a Mission uses less graphics memory to draw the same avatars.
+
 ## 0.14.76
 
 - Scroll through Archived without rebuilding the grid each time an open session posts an update.
