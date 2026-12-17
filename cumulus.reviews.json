@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "vlint 0.9.3 listed 39 journeys and 252 steps, rejected version 2 and replayed 10 window checkpoints plus seven Home journeys offscreen at ea918af6. Traced VLINT_WALK_DIR into the renderer and inspected the waiting reader, returning draft and keyboard grid. The 28 one-line results include their action and image. Ordered lists, missing actions, added steps, changed text and unrelated notes passed 498 Cumulus cases with zero coverage gaps.",
-    "fingerprint": "4d47e95b974e27a6556b92e11edb486bd2c46ea14e6fec37206c320a84be44c7"
+    "evidence": "vlint 0.9.3 listed 40 journeys and 258 steps and rejected version 2. Replayed 10 session checkpoints, 6 model checkpoints and 7 related Home journeys offscreen. At 111c35e0 the isolated model reproduced all 18 measurements. Checked both VLINT_WALK_DIR output paths, reader, keyboard grid, and 28 single-line outcomes with their actions and images. All 500 Cumulus cases passed with no coverage gaps.",
+    "fingerprint": "447b3174050424fcbfffd0f8a3803fa31c1a544b7f73d73d48bb66bdb54833af"
   },
   "mac.minimum": {
     "assessment": "supported",

@@ -960,6 +960,23 @@
       "after": "Check a recent session",
       "expect": []
     },
+    "replay.model-checkpoints": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/session-window-model/steps/1/image",
+      "value": "12-1180-model.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.model-run": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/session-window-model/run",
+      "value": [
+        "bash",
+        "scripts/replay-session-windows.sh"
+      ],
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.writing-action": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/compose-above-sessions/steps/2/action",
