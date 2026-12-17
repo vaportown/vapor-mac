@@ -1013,6 +1013,20 @@
       "expect": ["journeys.replay"],
       "expectBroken": []
     },
+    "replay.ios-notifications-off": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-access-and-hosts/steps/11/image",
+      "value": "ios-notifications-restored.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-notifications-restored": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-access-and-hosts/steps/12/image",
+      "value": "ios-notifications-off.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.ios-writing-action": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-prompt-history/steps/2/action",
