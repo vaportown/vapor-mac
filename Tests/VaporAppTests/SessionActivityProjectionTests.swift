@@ -427,6 +427,99 @@ final class SessionActivityProjectionTests: XCTestCase {
         XCTAssertEqual(model.layout(store), fresh(model, store))
     }
 
+    // spec[verify session.grid.scale] spec[verify session.grid.stable-order]
+    func testVisibleActivityWithArchivedOrOtherHostRowsUpdatesJustTheCell() {
+        for selectedHost in [false, true] {
+            let first = row("visible", host: "desk")
+            let outside = row("other", host: selectedHost ? "away" : "desk")
+            let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [outside, first])
+            if selectedHost {
+                store.state.selectedHostId = "desk"
+            } else {
+                store.marks.archive(outside)
+            }
+            let model = MainWindowModel(defaults: nil)
+            let rows = model.gridDocument(store)
+            XCTAssertEqual(rows.layout.sessions, [first])
+            nonisolated(unsafe) var documents = 0
+            nonisolated(unsafe) var cells = 0
+            withObservationTracking { _ = store.gridPresentation } onChange: { documents += 1 }
+            withObservationTracking { _ = rows[first.hostIdentity] } onChange: { cells += 1 }
+            let edit = row("visible", host: "desk", updated: 250, headline: "Reading files")
+            store.state.tasks = [edit, outside]
+            XCTAssertTrue(rows === model.gridDocument(store))
+            XCTAssertEqual(rows[first.hostIdentity], edit)
+            XCTAssertEqual(documents, 0)
+            XCTAssertEqual(cells, 1)
+            store.state.tasks[1] = row("other", host: outside.hostId, headline: "Confirm")
+            XCTAssertEqual(documents, 0)
+            XCTAssertTrue(rows === model.gridDocument(store))
+            store.state.tasks[1] = row("other", host: outside.hostId, project: "another")
+            XCTAssertEqual(documents, 1)
+            XCTAssertEqual(rows.layout, fresh(model, store))
+        }
+    }
+
+    // spec[verify mission.grid.section] spec[verify session.grid.scale]
+    func testOtherMacActivityCanReorderButLocalMissionOwnersRemainObservable() {
+        let visible = row("visible", host: "desk")
+        let remote = row("active", host: "away")
+        let second = row("next", host: "away")
+        let local = row("active")
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [visible, remote, second, local])
+        store.state.selectedHostId = "desk"
+        let model = MainWindowModel(defaults: nil)
+        let rows = model.gridDocument(store)
+        XCTAssertEqual(rows.layout.sessions, [visible])
+        nonisolated(unsafe) var documents = 0
+        func observe() {
+            withObservationTracking { _ = store.gridPresentation } onChange: { documents += 1 }
+        }
+        observe()
+        store.state.tasks = [row("next", host: "away", updated: 275), visible, remote, local]
+        XCTAssertEqual(documents, 0)
+        store.state.tasks[3] = row("active", headline: "Confirm the next step")
+        XCTAssertEqual(documents, 1)
+        observe()
+        store.state.tasks = [visible, remote, remote]
+        XCTAssertEqual(documents, 2)
+        observe()
+        store.state.tasks = [visible]
+        XCTAssertEqual(documents, 3)
+        XCTAssertEqual(rows.layout, fresh(model, store))
+    }
+
+    // spec[verify mission.grid.section]
+    func testHiddenHostChangesResetTheBaselineEvenBetweenReads() {
+        let first = row("shared", host: "desk")
+        let other = row("shared", host: "away", wrapper: "café")
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [first, other])
+        store.state.selectedHostId = "desk"
+        let model = MainWindowModel(defaults: nil)
+        let rows = model.gridDocument(store)
+        nonisolated(unsafe) var documents = 0
+        func observe() {
+            withObservationTracking { _ = store.gridPresentation } onChange: { documents += 1 }
+        }
+        observe()
+        store.state.tasks[1] = row("shared", host: "away", wrapper: "cafe\u{301}")
+        XCTAssertEqual(documents, 1)
+        store.state.tasks[1] = other
+        observe()
+        store.state.tasks[0] = row("shared", host: "desk", updated: 210)
+        XCTAssertTrue(rows === model.gridDocument(store))
+        XCTAssertEqual(documents, 1)
+        store.state.tasks.removeLast()
+        XCTAssertEqual(documents, 2)
+        observe()
+        store.state.tasks.append(other)
+        XCTAssertEqual(documents, 3)
+        observe()
+        store.state.selectedHostId = "away"
+        XCTAssertEqual(documents, 4)
+        XCTAssertEqual(model.gridDocument(store).layout.sessions, [other])
+    }
+
     func testFilteringKeepsHiddenMissionChangesAndStructuralEditsObservable() {
         let visible = row("visible", headline: "View")
         let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [visible, row("hidden")])

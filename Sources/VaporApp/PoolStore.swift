@@ -221,12 +221,10 @@ final class PoolStore {
         // spec[impl session.grid.scale]
         // A retained arrangement already verified the order of Pinned,
         // Sessions, and Recent. Only their changed cells need a redraw.
-        if let inputs = gridInputs, let previous, previous === sessionArrangement {
-            let layout = previous.layout
-            let displayed = layout.pinned.count + layout.sessions.count + layout.recent.count
-            if (displayed == state.tasks.count || previous.stableSearchCount == state.tasks.count),
-               inputs.matches(state) { return }
-        }
+        // Advance the hidden rows even when a prior change already
+        // invalidated the document and the view hasn't read it again.
+        if let previous, previous === sessionArrangement,
+           previous.updateHiddenRows(state.tasks), gridInputs?.matches(state) == true { return }
         withMutation(keyPath: \.gridPresentation) { gridInputs = nil }
     }
 
