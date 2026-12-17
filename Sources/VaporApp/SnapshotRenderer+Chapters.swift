@@ -37,11 +37,17 @@ extension SnapshotRenderer {
         let outcome = "Completed. Recorded 1 usage record and 2 tool actions."
         let rebound = try ChapterSample(replacement, turn: 1, chapter: activity, latest: outcome, activity: true)
         store.summaries.installFixture(pending.rows, store: store)
-        let size = CGSize(width: 320, height: 460)
+        let size = CGSize(width: 320, height: 640)
+        // Simulate a chapter read that lags one batch behind the live row.
+        final class History { var current = false }
+        let history = History()
         let view = ChapterReader(store: store, features: features) { scope, summary in
             // After withdrawal, the history read deliberately returns the old page.
-            if scope != original { return rebound.page }
-            return summary?.pendingTurn != nil ? pending.page : complete.page
+            var base = scope
+            base.expand = nil
+            if base != original { return rebound.page }
+            let sample = history.current ? complete : pending
+            return scope.expand == 1 ? sample.openPage : sample.page
         }
         .padding(18).frame(width: size.width, height: size.height, alignment: .topLeading)
         .background(VaporTheme.fieldBg).preferredColorScheme(.dark)
@@ -49,6 +55,7 @@ extension SnapshotRenderer {
         let paths = ["pending", "complete", "withdrawn", "rebound"].map {
             folder.appendingPathComponent("session-chapters-" + $0 + ".png")
         }
+        let delayed = folder.appendingPathComponent("session-chapters-delayed.png")
         let waiting = folder.appendingPathComponent("session-chapters-waiting.png")
         try renderPNG(view: view, to: paths[3], size: size) { host in
             let originals = ["Check the signature too.", "The signature matches the release key."]
@@ -80,11 +87,16 @@ extension SnapshotRenderer {
             try rejectChapterText(["Reading files"], in: host)
             try checkPending()
             try writePNG(host, to: paths[0], size: size)
+            let earlier = try element(in: host, id: "vapor.chapter.1", enabled: true)
+            guard earlier.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
+            let first = "Compared both builds."
+            _ = try element(in: host, text: first)
 
             store.state.tasks = [conversation(native, state: .waiting, headline: "Thinking")]
             try checkOrder(["Waiting for client status", "Chapter summaries"])
             try rejectChapterText(["Thinking", "Reading files"], in: host)
             try checkPending()
+            _ = try element(in: host, text: first)
             try writePNG(host, to: waiting, size: size)
 
             store.state.tasks = [conversation(native, headline: "Searching")]
@@ -93,15 +105,23 @@ extension SnapshotRenderer {
             try checkOrder(["Chapter summaries", "Verified the download and its signing key.",
                             "Latest turn 4", "Confirmed the release signature."])
             try rejectChapterText(preview + ["checksum"], in: host)
+            let retry = try element(in: host, text: "Retry chapter history", enabled: true)
+            try rejectChapterText([first, "Previous chapters"], in: host)
+            try writePNG(host, to: delayed, size: size)
+            history.current = true
+            guard retry.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
+            try checkOrder(["Searching", "Latest turn 4", "Previous chapters", first])
+            try rejectChapterText(preview + ["checksum", "Retry chapter history"], in: host)
             try writePNG(host, to: paths[1], size: size)
 
             store.summaries.installFixture([], store: store)
             _ = try element(in: host, text: "Chapter history is unavailable for this session.")
             _ = try element(in: host, text: "Retry chapter history", enabled: true)
-            let prior = preview + ["Verified", "Confirmed", "checksum", "Latest turn"]
+            let prior = preview + [first, "Verified", "Confirmed", "checksum", "Latest turn"]
             try rejectChapterText(prior, in: host)
             try writePNG(host, to: paths[2], size: size)
 
+            history.current = false
             store.summaries.installFixture(pending.rows, store: store)
             try checkPending()
             // Leave the old row in the cache while the same wrapper changes conversations.
@@ -112,7 +132,7 @@ extension SnapshotRenderer {
             try checkOrder(["Recorded activity", "Latest activity 1", outcome])
             try rejectChapterText(prior + [activity, "Current chapter"], in: host)
         }
-        return paths.map(\.path) + [waiting.path] + (try renderOriginal(in: folder, row: task, sample: complete))
+        return paths.map(\.path) + [waiting.path, delayed.path] + (try renderOriginal(in: folder, row: task, sample: complete))
     }
 
     // spec[verify session.timeline.composer] spec[verify summary.reader.disclosure]
@@ -237,10 +257,11 @@ private struct ChapterReader: View {
 private struct ChapterSample {
     let rows: [SessionSummary]
     let page: Data
+    let openPage: Data
 
     init(_ request: SessionSummaryRequest, turn: Int, chapter: String, latest: String, preview: Bool = false,
          activity: Bool = false) throws {
-        let current: [String: Any] = ["first_turn": 1, "last_turn": turn, "summary": chapter]
+        let current: [String: Any] = ["first_turn": activity ? 1 : 2, "last_turn": turn, "summary": chapter]
         var row: [String: Any] = [
             "task_id": "release", "session_id": "wrapper", "source": activity ? "indexed_activity" : "supplied_digests",
             "latest_turn": ["turn": turn, "exchange_id": "e\(turn)", "summary": latest], "chapter": current
@@ -255,8 +276,13 @@ private struct ChapterSample {
         row["chapter"] = nil
         row["state"] = "ready"
         row["host_id"] = "demo"
-        row["chapters"] = [current]
+        var previous: [String: Any] = ["first_turn": 1, "last_turn": 1, "title": "Baseline",
+                                       "summary": "The builds agree."]
+        row["chapters"] = activity ? [current] : [previous, current]
         page = try JSONSerialization.data(withJSONObject: row)
+        previous["turns"] = [["turn": 1, "exchange_id": "e1", "summary": "Compared both builds."]]
+        row["chapters"] = [previous, current]
+        openPage = try JSONSerialization.data(withJSONObject: row)
     }
 }
 #endif

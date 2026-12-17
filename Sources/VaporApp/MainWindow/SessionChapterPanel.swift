@@ -210,6 +210,7 @@ struct SessionChapterList: View {
                 .buttonStyle(.plain)
                 .markdownRowActions()
                 .help(open ? "Hide turn summaries" : "Show turn summaries")
+                .accessibilityIdentifier("vapor.chapter.\(chapter.first)")
                 .accessibilityValue(open ? "Expanded" : "Collapsed")
             } else {
                 VaporMarkdownPreview(chapterLabel(chapter, current: current), size: 11, role: .title, ink: VaporTheme.inkMuted)
