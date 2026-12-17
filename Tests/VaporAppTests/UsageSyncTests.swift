@@ -112,6 +112,37 @@ final class UsageSyncTests: XCTestCase {
     }
 
     @MainActor
+    func testDelayedGoogleSignInCheckOnlyReadsTheSnapshotAndNeverReimports() async throws {
+        let (store, session) = makeStore(mode: .local(.defaultLocal), allowConnections: true)
+        defer { session.invalidateAndCancel() }
+        let login = AccountRecord(id: "antigravity:local", label: "Local", provider: .antigravity, readiness: .ready)
+        store.state.accounts = [login]
+        let meters = TrailRunways.meters(in: [login])
+        let empty = Data(#"{"accounts":[]}"#.utf8)
+        UsageSyncProtocol.fixture.reset(body: empty)
+        let checking = Task { await store.refreshTrailRunways(for: meters, settlingDelay: .milliseconds(180)) }
+        try await waitForRequests(2)
+        XCTAssertTrue(store.checkingAntigravity)
+        XCTAssertFalse(store.canImportLogins)
+        XCTAssertEqual(store.findLoginsLabel, "Looking…")
+        XCTAssertTrue(store.canFindLogins)
+        let payload = """
+            {"accounts":[{"id":"antigravity:local","provider":"antigravity","label":"Local","readiness":"ready","active_sessions":0,
+            "active_frontier_sessions":0,"supports_images":true,"facets":{"vapor-native-login":{"email":"test@example.test","observed_at_secs":\(store.nowSecs)}}}]}
+            """
+        UsageSyncProtocol.fixture.reply(with: Data(payload.utf8))
+        await checking.value
+        let requests = UsageSyncProtocol.fixture.recorded()
+        XCTAssertEqual(requests.count, 3)
+        XCTAssertTrue(requests.allSatisfy { $0.httpMethod == "GET" && $0.url?.path == "/v1/snapshot" })
+        XCTAssertFalse(store.checkingAntigravity)
+        XCTAssertTrue(store.canImportLogins)
+        XCTAssertNotNil(store.trailRunways.nativeLogin(for: login, at: store.nowSecs))
+        store.trailRunways.invalidateAntigravityLogin()
+        XCTAssertNil(store.trailRunways.nativeLogin(for: login, at: store.nowSecs))
+    }
+
+    @MainActor
     func testCloudSyncTargetsExplicitHostWithoutReplacingAggregatedAccounts() async throws {
         let localReply = PoolSnapshot(generatedAtSecs: 1, accounts: [account("reply", host: nil)])
         UsageSyncProtocol.fixture.reset(body: try JSONEncoder().encode(localReply))

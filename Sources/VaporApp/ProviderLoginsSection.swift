@@ -152,7 +152,8 @@ enum HarnessMenu {
               !account.isPreviousLogin else { return [] }
         let available = target.canUseHost(in: store.state)
         var items: [VaporMenuItem] = []
-        if available, AccountAvailability.isReady(account, now: store.nowSecs), DispatchBar.providers.contains(account.provider) {
+        let canRun = !target.isLocal || store.setupIssue(for: account, at: store.nowSecs) == nil
+        if available, canRun, AccountAvailability.isReady(account, now: store.nowSecs), DispatchBar.providers.contains(account.provider) {
             items.append(VaporMenuItem(
                 id: "compose.\(account.hostIdentity)", title: "Use any \(account.provider.displayName) login",
                 glyph: .edit, action: { perform(.compose) }
@@ -266,6 +267,9 @@ private struct ProviderLoginRows: View {
     @ViewBuilder
     private var harnesses: some View {
         let accounts = AccountReading.grouped(store.accountPresentation.filteredAccounts)
+        let firstLogins = accounts.reduce(into: [ProviderKind: String]()) { first, account in
+            if !account.isPreviousLogin && first[account.provider] == nil { first[account.provider] = account.hostIdentity }
+        }
         let read: RunwayRead? = if (detailed || accounts.contains(where: { $0.provider == .antigravity || $0.provider == .codex })), case .local(let endpoint) = store.connectionMode, endpoint.isLocalLoopback {
             RunwayRead(endpoint: endpoint, meters: TrailRunways.meters(in: accounts), discovery: store.accountDiscoveryRevision)
         } else { nil }
@@ -284,7 +288,17 @@ private struct ProviderLoginRows: View {
                 discoveryStatus
                     .padding(.horizontal, VaporTheme.horizontalMargin)
             }
-            if accounts.isEmpty {
+            if detailed && accounts.isEmpty && store.managesProviderClients && !store.isInlineAddExpanded
+                && !store.clientSetup.states.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Choose a provider to start. Add more logins at any time.")
+                        .font(VaporFont.reading(12))
+                        .foregroundStyle(VaporTheme.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ProviderSetupView(store: store, showsReceipt: false)
+                }
+                .padding(.horizontal, VaporTheme.horizontalMargin)
+            } else if accounts.isEmpty {
                 emptyPoolView
                     .padding(.horizontal, VaporTheme.horizontalMargin)
             } else {
@@ -294,7 +308,8 @@ private struct ProviderLoginRows: View {
                         // flips it if it would not fit.
                         VaporHairline()
                         LiveClock(store: store) { now in
-                            accountRow(account, now: now, detailAbove: index >= 3 && index >= accounts.count - 3)
+                            accountRow(account, now: now, detailAbove: index >= 3 && index >= accounts.count - 3,
+                                       firstLogin: firstLogins[account.provider] == account.hostIdentity)
                         }
                     }
                     if !setupOffersFirstHarness {
@@ -305,6 +320,7 @@ private struct ProviderLoginRows: View {
                 .padding(.horizontal, VaporTheme.horizontalMargin)
             }
         }
+        .onAppear { if detailed { store.clientSetup.refresh() } }
         .task(id: accounts.map(\.hostIdentity)) { await store.loadClaudeEmails() }
         .task(id: hoveredAccount) {
             guard let hoveredAccount else { return shownDetail = nil }
@@ -344,13 +360,14 @@ private struct ProviderLoginRows: View {
         }
     }
 
-    private func accountRow(_ account: AccountRecord, now: UInt64, detailAbove: Bool) -> some View {
+    private func accountRow(_ account: AccountRecord, now: UInt64, detailAbove: Bool, firstLogin: Bool) -> some View {
         let state = store.accountPresentation
         let target = AccountActionTarget(row: account, origin: store.connectionMode, hosts: state.hosts)
         let host = target.isLocal ? "This Mac" : state.uniqueHost(target.hostID)?.name ?? "Remote Mac"
         let unavailable = target.unavailableReason(in: state)
         let available = unavailable == nil && !account.isPreviousLogin
-        let reading = AccountReading(account, now: now, unavailable: unavailable)
+        let issue = target.isLocal ? store.setupIssue(for: account, at: now) : nil
+        let reading = AccountReading(account, now: now, unavailable: unavailable ?? issue)
         let title = store.accountTitle(account, at: now)
         let displayTitle = title != account.provider.displayName && !title.isEmpty ? title : nil
         let login = target.isLocal ? store.trailRunways.nativeLogin(for: account, at: now) : nil
@@ -384,24 +401,32 @@ private struct ProviderLoginRows: View {
                 }
             }
 
+            let repair = detailed && firstLogin && target.isLocal && !store.isInlineAddExpanded
+                && (store.clientState(account.provider)?.needsInstall == true
+                    || (store.clientState(account.provider) == .installed && store.needsLoginCheck(account, at: now)))
+            if repair, let client = ProviderClient(account.provider) {
+                ProviderSetupRow(store: store, client: client, standalone: true, besideLogin: true)
+            }
             let groups = account.isPreviousLogin ? 0 : account.usage?.groups.count ?? 0
             let groupLabel = detailed && groups > 0 ? "\(groups) quota group\(groups == 1 ? "" : "s")" : nil
             let origin = [login?.plan, groupLabel, target.isLocal ? nil : host,
                           detailed || !reading.fresh ? reading.age : nil].compactMap { $0 }.joined(separator: " · ")
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 6) {
-                    Text(reading.status).foregroundStyle(VaporTheme.ink).fixedSize()
-                    Spacer(minLength: 0)
-                    Text(origin).fixedSize()
+            if !repair {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        Text(reading.status).foregroundStyle(VaporTheme.ink).fixedSize()
+                        Spacer(minLength: 0)
+                        Text(origin).fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(reading.status).foregroundStyle(VaporTheme.ink)
+                        if !origin.isEmpty { Text(origin) }
+                    }
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(reading.status).foregroundStyle(VaporTheme.ink)
-                    if !origin.isEmpty { Text(origin) }
-                }
+                .font(VaporFont.regular(11.5))
+                .fixedSize(horizontal: false, vertical: true)
+                .help("Usage comes from \(account.provider.displayName) on \(host). Reset times use your Mac’s time zone.")
             }
-            .font(VaporFont.regular(11.5))
-            .fixedSize(horizontal: false, vertical: true)
-            .help("Usage comes from \(account.provider.displayName) on \(host). Reset times use your Mac’s time zone.")
 
             AccountMeters(reading, detailed: detailed)
                 .equatable()
@@ -420,7 +445,8 @@ private struct ProviderLoginRows: View {
                     LiveClock(store: store) { tick in
                         if let row = target.current(in: store.state, mode: store.connectionMode) {
                             AccountHoverCard(account: row, title: store.accountTitle(row, at: tick), plan: login?.plan, now: tick,
-                                             unavailable: target.unavailableReason(in: store.state))
+                                             unavailable: target.unavailableReason(in: store.state)
+                                                 ?? (target.isLocal ? store.setupIssue(for: row, at: tick) : nil))
                         }
                     }
                 }
@@ -573,7 +599,7 @@ private struct ProviderLoginRows: View {
                             Task { await store.importLocalAccounts() }
                         }
                         .buttonStyle(VaporActionButtonStyle(variant: .inverted))
-                        .disabled(!store.canFindLogins)
+                        .disabled(!store.canImportLogins)
                         .accessibilityIdentifier("vapor.accounts.syncLocal")
                     }
 

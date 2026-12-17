@@ -90,6 +90,10 @@ public struct TrailRunways: Decodable, Sendable {
         public let email: String
         public let plan: String?
         let observedAt: UInt64
+        var validity: ClosedRange<UInt64>? {
+            guard !email.isEmpty else { return nil }
+            return observedAt...(min(observedAt, UInt64.max - 900) + 900)
+        }
         enum CodingKeys: String, CodingKey {
             case email, plan
             case observedAt = "observed_at_secs"
@@ -134,9 +138,19 @@ public struct TrailRunways: Decodable, Sendable {
         return value.label
     }
 
+    /// Import starts a fresh host probe. Its receipt does not identify the
+    /// currently signed-in Google account, which may have changed.
+    public mutating func invalidateAntigravityLogin() {
+        logins = logins.filter { $0.key.provider != .antigravity }
+    }
+
+    /// The sidebar can observe expiry in the clock-driven label alone.
+    public func nativeLoginValidity(for account: AccountRecord) -> ClosedRange<UInt64>? {
+        logins[Enrollment(account)]?.validity
+    }
+
     public func nativeLogin(for account: AccountRecord, at now: UInt64) -> NativeLogin? {
-        guard let login = logins[Enrollment(account)], !login.email.isEmpty,
-              login.observedAt <= now, now - login.observedAt <= 900 else { return nil }
+        guard let login = logins[Enrollment(account)], login.validity?.contains(now) == true else { return nil }
         return login
     }
 

@@ -472,6 +472,7 @@ final class PoolStore {
     }
     var shouldFocusPrompt = false
     var isInlineAddExpanded = false
+    var inlineAddProvider: ProviderKind = .claude
     var harnessLogin: HarnessLoginState = .idle
     @ObservationIgnored var harnessLoginConfiguration: HarnessLoginRunner.Configuration = .live
     @ObservationIgnored private var harnessLoginRunner: HarnessLoginRunner?
@@ -550,6 +551,9 @@ final class PoolStore {
     /// Counts the requests to open a session in Rex. Only the latest one's answer acts.
     @ObservationIgnored private var focusRequests = 0
     var rexInstallPhase: RexInstallPhase = .idle
+    let clientSetup = ClientSetup()
+    let setupService = SetupService()
+    var featureDownloads = FeatureDownloads()
     var isSetupHidden: Bool {
         didSet { if allowConnections { UserDefaults.standard.set(isSetupHidden, forKey: Self.setupHiddenKey) } }
     }
@@ -668,7 +672,6 @@ final class PoolStore {
         }
     }
     @ObservationIgnored private var dictationPending: DictationPermission?
-    private var installingSpeech = false
     /// The speech control's state, shared by every composer over the one draft.
     private(set) var speech = SpeechControl()
     /// Spoken text waiting for the composer that started the recording to insert it.
@@ -908,6 +911,20 @@ final class PoolStore {
     /// Claude account id to the email its local profile is signed in as.
     var claudeEmails: [String: String] = [:]
     private var trailRead: UUID?
+    var checkingAntigravity: Bool { trailRead != nil && unconfirmedAntigravity != nil }
+
+    private var unconfirmedAntigravity: AccountRecord? {
+        state.filteredAccounts.first {
+            $0.provider == .antigravity && $0.id == "antigravity:local" && $0.readiness.isReady
+                && trailRunways.nativeLogin(for: $0, at: nowSecs) == nil
+        }
+    }
+
+    func recheckAntigravity() async {
+        guard managesProviderClients, state.hasInitialSnapshot, !checkingAntigravity else { return }
+        if case .failed(.antigravity, _) = harnessLogin { harnessLogin = .idle }
+        await refreshTrailRunways(for: TrailRunways.meters(in: state.filteredAccounts))
+    }
     private var usageSyncOperation: UUID?
     private var browserRefreshGeneration: UInt64 = 0
     private var taskMutationGeneration: UInt64 = 0
@@ -1380,6 +1397,7 @@ final class PoolStore {
     }
 
     private func reconnect(preservingNotice: Bool, keepingWorkspace: Bool) {
+        if previousPoolMode != connectionMode { clearHarnessLogin() }
         focusRequests &+= 1
         if keepingWorkspace {
             connectionGeneration &+= 1
@@ -1860,6 +1878,7 @@ final class PoolStore {
         }
         switch frame.change {
         case .connected:
+            setupService.startIssue = nil
             if let shown = errorMessage, shown == connectionErrorMessage { errorMessage = nil }
             connectionErrorMessage = nil
             recorder.record(level: .info, event: "ws_connected")
@@ -2004,6 +2023,7 @@ final class PoolStore {
         TelemetryController.shared.record(.featureUsed(.dispatch))
         // Without Rex there is nowhere to open the pane: explain that instead of queueing.
         if explainMissingRexIfNeeded() { return }
+        if explainMissingProviderIfNeeded() { return }
         let revision = currentDraft.revision
         guard submittingDraftRevisions.insert(revision).inserted else { return }
         defer { submittingDraftRevisions.remove(revision) }
@@ -2725,11 +2745,13 @@ final class PoolStore {
     }
 
     /// A burst of meter updates shares one cached snapshot read. Forecasting finishes
-    /// asynchronously on the daemon, so an incomplete read gets one delayed retry.
+    /// asynchronously on the daemon. The Google sign-in probe can take eight
+    /// seconds after an import. Read again without restarting the probe.
     func refreshTrailRunways(for meters: Set<TrailRunways.Meter>, settlingDelay: Duration? = nil) async {
         guard allowConnections, connectionMode.isLocalLoopback, !meters.isEmpty else { return }
         let operation = UUID()
         trailRead = operation
+        defer { if trailRead == operation { trailRead = nil } }
         let activeClient = client
         func current() -> Bool {
             !Task.isCancelled && trailRead == operation && connectionMode == activeClient.mode
@@ -2737,7 +2759,9 @@ final class PoolStore {
         }
         // The daemon evaluates up to two forecasts at a time, with a three-second timeout each.
         let settle = settlingDelay ?? .seconds(min(30, 1 + 3 * ((meters.count + 1) / 2)))
-        for delay in [Duration.milliseconds(150), settle] {
+        let probeDelay: Duration = settlingDelay ?? .seconds(6)
+        for (index, delay) in [Duration.milliseconds(150), settle, probeDelay].enumerated() {
+            if index == 2 && (unconfirmedAntigravity == nil || settle >= .seconds(10)) { return }
             do { try await Task.sleep(for: delay) } catch { return }
             guard current() else { return }
             let result = try? await activeClient.fetchLocalTrailRunways()
@@ -2745,7 +2769,7 @@ final class PoolStore {
             trailRunways = result ?? TrailRunways()
             rememberEmails()
             let now = UInt64(Date().timeIntervalSince1970)
-            if meters.allSatisfy({ trailRunways.hasEstimate(for: $0, at: now) }) { return }
+            if unconfirmedAntigravity == nil, meters.allSatisfy({ trailRunways.hasEstimate(for: $0, at: now) }) { return }
         }
     }
 
@@ -3201,6 +3225,10 @@ final class PoolStore {
             let response = try await targetClient.importLocalAccounts()
             guard accountSyncOperation == operation, connectionMode == targetClient.mode else { return nil }
             accountInventory = response
+            if response.includesAntigravityProfile {
+                trailRead = nil
+                trailRunways.invalidateAntigravityLogin()
+            }
             accountDiscoveryRevision &+= 1
             if !hasDaemonURLEnvOverride { UserDefaults.standard.set(true, forKey: discoveryDefaultsKey) }
             activeConnection?.refresh()
@@ -3278,8 +3306,13 @@ final class PoolStore {
         label: String,
         homeDirectory: String? = nil
     ) {
-        guard connectionMode.isLocalLoopback else {
-            harnessLogin = .failed(provider: provider, message: "Sign in to harnesses on the Mac that owns them.")
+        guard canFindLogins, provider != .antigravity || !checkingAntigravity else { return }
+        guard managesProviderClients, state.hasInitialSnapshot, !hasDaemonURLEnvOverride else {
+            harnessLogin = .failed(provider: provider, message: "Connect to the Mac that runs your sessions to add a login.")
+            return
+        }
+        guard let client = ProviderClient(provider), clientSetup.canSignIn(client) else {
+            harnessLogin = .failed(provider: provider, message: "Install the command on this Mac before signing in.")
             return
         }
         cancelHarnessSignIn()
@@ -3308,13 +3341,13 @@ final class PoolStore {
             provider: provider,
             plan: plan,
             onAuthURL: { [weak self] url in
-                guard let self, self.harnessLoginOperation == operation, self.connectionMode.isLocalLoopback else { return }
+                guard let self, self.harnessLoginOperation == operation, self.managesProviderClients else { return }
                 self.harnessLogin = .awaitingBrowser(provider: provider, plan: plan, authURL: url)
             },
             onComplete: { [weak self] result in
                 guard let self, self.harnessLoginOperation == operation else { return }
                 self.harnessLoginRunner = nil
-                guard self.connectionMode.isLocalLoopback else {
+                guard self.managesProviderClients else {
                     self.harnessLoginOperation = nil
                     self.harnessLogin = .idle
                     return
@@ -3334,7 +3367,7 @@ final class PoolStore {
                                 self.isInlineAddExpanded = false
                                 self.showNotice(VaporNotice(tone: .success, message: "Added \(finalLabel) to Logins."))
                             } else {
-                                let msg = self.errorMessage ?? "Could not register harness with vapord."
+                                let msg = self.errorMessage ?? "Vapor couldn’t confirm the login. Choose Find on this Mac to try again."
                                 self.harnessLogin = .failed(provider: provider, message: msg)
                             }
                         } else {
@@ -3342,12 +3375,11 @@ final class PoolStore {
                             guard !Task.isCancelled, self.harnessLoginOperation == operation, self.connectionMode.isLocalLoopback else { return }
                             self.harnessLoginOperation = nil
                             self.harnessLoginFinalizeTask = nil
-                            if receipt != nil {
+                            if let receipt, receipt.includesAntigravityProfile {
                                 self.harnessLogin = .idle
                                 self.isInlineAddExpanded = false
-                                self.showNotice(VaporNotice(tone: .success, message: "Added \(provider.displayName) to Logins."))
                             } else {
-                                let msg = self.errorMessage ?? "Could not sync \(provider.displayName) with vapord."
+                                let msg = self.errorMessage ?? "Vapor couldn’t find your Antigravity profile. Choose Find on this Mac to check again."
                                 self.harnessLogin = .failed(provider: provider, message: msg)
                             }
                         }
@@ -3601,6 +3633,9 @@ final class PoolStore {
         guard usesManagedHostEndpoint else { return }
         if let expectedVersion {
             guard daemonVersion == expectedVersion, daemonCapabilities.needsUpdate else { return }
+        } else {
+            guard SetupService.isLocalTarget(self), SetupService.canInstallHost(), !isConnected,
+                  SetupServiceInstaller.isFresh(home: NSHomeDirectory()) else { return }
         }
         do {
             try launchScript(
@@ -3619,7 +3654,7 @@ final class PoolStore {
                     primaryAction: VaporNoticeAction(label: "Copy Command") { [weak self] in
                         guard self?.usesManagedHostEndpoint == true else { return }
                         NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(expectedVersion == nil ? LocalDaemonDiscovery.installCommand : LocalDaemonDiscovery.updateCommand, forType: .string)
+                        NSPasteboard.general.setString(expectedVersion == nil ? LocalDaemonDiscovery.firstInstallCommand : LocalDaemonDiscovery.updateCommand, forType: .string)
                     }
                 )
             )
@@ -3627,15 +3662,18 @@ final class PoolStore {
     }
 
     func startLocalDaemon() async {
-        guard usesManagedHostEndpoint else { return }
+        guard usesManagedHostEndpoint, setupService.phase != .installing else { return }
+        let wasConnected = isConnected
+        setupService.startIssue = nil
         refreshLocalDaemonPath()
         guard let vapordPath = localDaemonPath else {
+            setupService.refresh(self, rechecking: true)
             showNotice(
                 VaporNotice(
                     tone: .warning,
-                    message: "Local vapord binary not found.",
-                    primaryAction: VaporNoticeAction(label: "Install in Terminal") { [weak self] in
-                        self?.installLocalDaemon()
+                    message: "Vapor couldn’t find the service on this Mac. Review setup to reconnect.",
+                    primaryAction: VaporNoticeAction(label: "Review setup") { [weak self] in
+                        self?.onShowOnboarding?()
                     }
                 )
             )
@@ -3650,30 +3688,30 @@ final class PoolStore {
             .appendingPathComponent("vapor")
             .path
 
-        let result: (ok: Bool, detail: String) = await Task.detached(priority: .userInitiated) {
+        let result = await Task.detached(priority: .userInitiated) { () -> (issue: SetupService.StartIssue?, detail: String) in
             let fm = FileManager.default
             if fm.isExecutableFile(atPath: vaporCLI) {
                 let startRes = Self.runProcess(executable: vaporCLI, arguments: ["daemon", "start"])
                 if startRes.status == 0 {
-                    return (true, "daemon start ok")
+                    return (nil, "daemon start ok")
                 }
-                let installRes = Self.runProcess(executable: vaporCLI, arguments: ["daemon", "install"])
-                if installRes.status == 0 {
-                    return (true, "daemon install ok")
-                }
-                let detail = !installRes.stderr.isEmpty ? installRes.stderr : startRes.stderr
-                return (false, detail)
+                // A failed start does not mean the service is absent. Installing
+                // over it could replace a customized service or interrupt work.
+                return (.couldNotStart, startRes.stderr)
             }
-            return (false, "vapor CLI not found alongside vapord")
+            return (.missingCommand, "vapor CLI not found alongside vapord")
         }.value
 
+        let ok = result.issue == nil
         recorder.record(
-            level: result.ok ? .info : .error,
+            level: ok ? .info : .error,
             event: "start_local_daemon",
-            detail: result.detail.isEmpty ? (result.ok ? "ok" : "failed") : result.detail
+            detail: result.detail.isEmpty ? (ok ? "ok" : "failed") : result.detail
         )
 
-        if !result.ok {
+        guard usesManagedHostEndpoint, wasConnected || !isConnected, localDaemonPath == vapordPath else { return }
+        if let issue = result.issue {
+            if !isConnected { setupService.startIssue = issue }
             let summary = result.detail.isEmpty
                 ? "Could not start local vapord."
                 : "Could not start vapord: \(result.detail)"
@@ -3682,7 +3720,7 @@ final class PoolStore {
                     tone: .error,
                     message: summary,
                     primaryAction: VaporNoticeAction(label: "Open in Terminal") { [weak self] in
-                        let script = "#!/bin/zsh -l\ntrap 'rm -f \"$0\"' EXIT\nvapor daemon start || vapor daemon install\n"
+                        let script = "#!/bin/zsh -l\ntrap 'rm -f \"$0\"' EXIT\nvapor daemon start\n"
                         try? TerminalLauncher.launchScript(script, prefix: "vapor-daemon-start")
                         self?.dismissNotice()
                     },
@@ -4950,9 +4988,52 @@ final class PoolStore {
         }
     }
 
+    /// A microphone press and General share one transfer, including cancellation.
+    /// Returning from a download never turns the microphone on.
+    private func showSpeechDownload() {
+        guard featureDownloads.started else {
+            showNotice(VaporNotice(tone: .warning, message: "Reopen Vapor from Applications to download speech recognition."))
+            return
+        }
+        let id = UUID().uuidString
+        let downloads = featureDownloads
+        Task { @MainActor [weak self] in
+            await downloads.inspection?.value
+            guard let self else { return }
+            downloads.download(.dictation)
+            guard let transfer = downloads.jobs[.dictation] else {
+                if self.speechServices.modelAvailable() {
+                    self.showNotice(VaporNotice(tone: .success, message: SpeechControlWords.ready))
+                } else {
+                    self.showNotice(VaporNotice(tone: .warning, message: "Check Optional downloads in Settings → General to set up dictation."))
+                }
+                return
+            }
+            self.showNotice(VaporNotice(tone: .info, message: SpeechControlWords.downloading,
+                primaryAction: VaporNoticeAction(id: id, label: "Cancel") { downloads.cancel(.dictation) },
+                secondaryAction: VaporNoticeAction(label: "View progress") { [weak self] in self?.onNavigate?(.settings(.general)) }))
+            await transfer.value
+            guard self.notice?.primaryAction?.id == id else { return }
+            if self.speechServices.modelAvailable() {
+                self.showNotice(VaporNotice(tone: .success, message: SpeechControlWords.ready))
+            } else if transfer.isCancelled {
+                self.dismissNotice()
+            } else {
+                let message: String
+                if case .failed(let reason) = downloads.items.first(where: { $0.id == .dictation })?.phase {
+                    message = reason
+                } else {
+                    message = "Check Optional downloads in Settings → General to set up dictation."
+                }
+                self.showNotice(VaporNotice(tone: .warning, message: message,
+                    primaryAction: VaporNoticeAction(label: "Retry") { [weak self] in self?.showSpeechDownload() }))
+            }
+        }
+    }
+
     /// Checks the model and the permission, then opens the microphone.
     private func startSpeech() {
-        guard !installingSpeech, speechCapture == nil else {
+        guard speechCapture == nil else {
             startFailed(SpeechControlWords.microphoneUnavailable)
             return
         }
@@ -4961,19 +5042,14 @@ final class PoolStore {
         guard speechServiceLink.route == .service || speechServices.modelAvailable() else {
             startFailed(SpeechControlWords.downloadNotice)
             if speech.phase == .failed { dismissSpeechFailure() }
-            showNotice(VaporNotice(tone: .info, message: SpeechControlWords.downloadNotice,
-                primaryAction: VaporNoticeAction(label: SpeechControlWords.downloadAction) { [weak self] in
-                    guard let self, !self.installingSpeech else { return }
-                    self.installingSpeech = true
-                    self.showNotice(VaporNotice(tone: .info, message: SpeechControlWords.downloading))
-                    Task {
-                        defer { self.installingSpeech = false }
-                        do {
-                            try await ModelArtifactStore.shared.installDictationModel()
-                            self.showNotice(VaporNotice(tone: .success, message: SpeechControlWords.ready))
-                        } catch { self.showNotice(VaporNotice(tone: .warning, message: error.localizedDescription)) }
-                    }
-                }))
+            if featureDownloads.jobs[.dictation] != nil {
+                showSpeechDownload()
+            } else {
+                showNotice(VaporNotice(tone: .info, message: SpeechControlWords.downloadNotice,
+                    primaryAction: VaporNoticeAction(label: SpeechControlWords.downloadAction) { [weak self] in
+                        self?.showSpeechDownload()
+                    }))
+            }
             return
         }
         let request = UUID()

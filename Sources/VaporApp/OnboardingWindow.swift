@@ -21,7 +21,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
 
     var isVisible: Bool { window?.isVisible == true }
 
-    func show(page: OnboardingPage = .welcome) {
+    func show(page: OnboardingPage = .logins) {
         model.page = page
         let window = self.window ?? makeWindow()
         self.window = window
@@ -41,9 +41,9 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     }
 
     private func makeWindow() -> NSWindow {
-        let size = NSSize(width: 640, height: 520)
+        let size = NSSize(width: 660, height: 580)
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
-                              styleMask: [.titled, .closable, .fullSizeContentView],
+                              styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.title = "Welcome to Vapor"
         window.titleVisibility = .hidden
@@ -60,7 +60,9 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
                                   })
         let hosting = NSHostingView(rootView: root)
         hosting.wantsLayer = true
+        hosting.layerContentsRedrawPolicy = .onSetNeedsDisplay
         window.contentView = hosting
+        window.contentMinSize = NSSize(width: 440, height: 420)
         window.setContentSize(size)
         window.center()
         return window
@@ -70,7 +72,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
 @MainActor
 @Observable
 final class OnboardingModel {
-    var page: OnboardingPage = .welcome
+    var page: OnboardingPage = .logins
 }
 
 struct OnboardingView: View {
@@ -80,51 +82,87 @@ struct OnboardingView: View {
     let onFinish: () -> Void
     var shortcutController: PanelShortcutController = .shared
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private struct LoginCheck: Equatable {
+        let meters: Set<TrailRunways.Meter>
+        let discovery: Int
+    }
+
+    private var loginCheck: LoginCheck? {
+        guard store.managesProviderClients, store.state.hasInitialSnapshot,
+              store.state.filteredAccounts.contains(where: { $0.provider == .antigravity && $0.id == "antigravity:local" })
+        else { return nil }
+        return LoginCheck(meters: TrailRunways.meters(in: store.state.filteredAccounts), discovery: store.accountDiscoveryRevision)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            stepper
-                .padding(.top, 34)
-                .padding(.bottom, 18)
-            Group {
-                switch model.page {
-                case .welcome: welcome
-                case .install: install
-                case .permissions: permissionsPage
-                case .ready: ready
+            stepper.vaporPageMargin().padding(.top, 34).padding(.bottom, 16)
+            VaporSmoothScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    switch model.page {
+                    case .logins: logins
+                    case .routing: routing
+                    case .permissions: permissionsPage
+                    case .ready: ready
+                    }
                 }
+                .padding(.bottom, 16)
+                .vaporPageMargin()
+                .frame(maxWidth: 700)
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .padding(.horizontal, 44)
-            .transition(.opacity)
             .id(model.page)
             footer
         }
-        .frame(width: 640, height: 520)
         .background(VaporTheme.panelBg)
-        .animation(.easeOut(duration: 0.18), value: model.page)
+        .task(id: loginCheck) {
+            if let loginCheck { await store.refreshTrailRunways(for: loginCheck.meters) }
+        }
+        .animation(VaporMotion.animation(VaporMotion.micro, reduceMotion: reduceMotion), value: model.page)
     }
 
     // MARK: - Chrome
 
     private var stepper: some View {
-        HStack(spacing: 10) {
-            ForEach(OnboardingPage.allCases, id: \.self) { page in
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(page.rawValue <= model.page.rawValue ? VaporTheme.accent : VaporTheme.rule)
-                        .frame(width: 6, height: 6)
-                    Text(page.title.uppercased())
-                        .font(VaporFont.regular(10))
-                        .tracking(0.8)
-                        .foregroundStyle(page == model.page ? VaporTheme.ink : VaporTheme.inkSubtle)
-                }
-                if page.next != nil {
-                    Rectangle().fill(VaporTheme.rule).frame(width: 22, height: 0.5)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                ForEach(OnboardingPage.allCases, id: \.self) { page in
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(page.rawValue <= model.page.rawValue ? VaporTheme.accent : VaporTheme.rule)
+                            .frame(width: 6, height: 6)
+                        Text(page.title.uppercased())
+                            .font(VaporFont.regular(10))
+                            .tracking(0.8)
+                            .foregroundStyle(page == model.page ? VaporTheme.ink : VaporTheme.inkSubtle)
+                    }
+                    if page.next != nil {
+                        Rectangle().fill(VaporTheme.rule).frame(width: 18, height: 0.5)
+                    }
                 }
             }
+            .fixedSize()
+            Text("\(model.page.rawValue + 1) of \(OnboardingPage.allCases.count) · \(model.page.title)")
+                .font(VaporFont.regular(11))
+                .foregroundStyle(VaporTheme.inkMuted)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Step \(model.page.rawValue + 1) of \(OnboardingPage.allCases.count): \(model.page.title)")
+        .accessibilityLabel("Step \(model.page.rawValue + 1) of \(OnboardingPage.allCases.count), \(model.page.title)")
+    }
+
+    private var skipping: Bool {
+        switch model.page {
+        case .logins: store.setupChecklist?.isDone(.harness) == false
+        case .routing: store.setupChecklist?.rexInstalled == false
+        default: false
+        }
+    }
+
+    private var nextLabel: String {
+        if model.page == .ready { return "Open Vapor" }
+        return skipping ? "Skip for now" : "Continue"
     }
 
     private var footer: some View {
@@ -135,21 +173,15 @@ struct OnboardingView: View {
                     Button("Back") { model.page = previous }
                         .buttonStyle(VaporActionButtonStyle(variant: .secondary))
                         .keyboardShortcut(.leftArrow, modifiers: [.command])
+                        .accessibilityIdentifier("vapor.onboarding.back")
                 }
                 Spacer()
-                if model.page == .install || model.page == .permissions {
-                    Button("Skip for now") { advance() }
-                        .buttonStyle(.plain)
-                        .font(VaporFont.regular(11))
-                        .foregroundStyle(VaporTheme.inkMuted)
-                        .padding(.trailing, 6)
-                }
-                Button(model.page == .ready ? "Open Vapor" : "Continue") { advance() }
-                    .buttonStyle(VaporActionButtonStyle(variant: .inverted))
+                Button(nextLabel) { advance() }
+                    .buttonStyle(VaporActionButtonStyle(variant: skipping ? .secondary : .inverted))
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("vapor.onboarding.continue")
             }
-            .padding(.horizontal, 24)
+            .vaporPageMargin()
             .frame(height: 56)
             .background(VaporTheme.footerBg)
         }
@@ -163,6 +195,7 @@ struct OnboardingView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
                 .font(VaporFont.bold(20))
+                .accessibilityAddTraits(.isHeader)
                 .foregroundStyle(VaporTheme.ink)
             Text(subtitle)
                 .font(VaporFont.reading(12))
@@ -174,31 +207,74 @@ struct OnboardingView: View {
 
     // MARK: - Pages
 
-    private var welcome: some View {
-        let shortcut = shortcutController.state.openingChord
-        let open = shortcut.map { "Press \($0.symbols)" } ?? "Click Vapor in the menu bar"
+    // spec[impl onboarding.harness.first] spec[impl onboarding.harness.several]
+    @ViewBuilder private var logins: some View {
+        if let checklist = store.setupChecklist {
+            let hasLogin = checklist.isDone(.harness)
+            if !checklist.serviceReady {
+                heading("Welcome to Vapor", "Start the service on this Mac, then choose one provider for your first coding session.")
+            } else if hasLogin {
+                heading("Ready to continue", "One login is enough. Add another here or later in Settings → Logins.")
+            } else {
+                heading("Choose a provider", "Vapor runs coding sessions with your own logins. Pick one provider to start.")
+            }
+            if !checklist.serviceReady {
+                card(done: false, title: store.setupService.title(hasDaemon: store.localDaemonPath != nil),
+                     detail: "The service runs your sessions and starts when you log in to this Mac.") {
+                    SetupServiceActions(store: store)
+                }
+                .padding(.bottom, 10)
+            }
+            if !store.managesProviderClients {
+                heading(checklist.harnesses.title, checklist.harnessDetail)
+            } else if store.clientSetup.states.isEmpty {
+                Text("Open Vapor from Applications to install providers and sign in on this Mac.")
+                    .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.inkMuted)
+            } else {
+                ProviderSetupView(store: store)
+            }
+            if checklist.harnesses.needsReview && !store.harnessLogin.isActive && !store.checkingAntigravity
+                && !store.state.accounts.allSatisfy({ $0.isPreviousLogin || store.needsLoginCheck($0, at: store.nowSecs) }) {
+                HStack(spacing: 10) {
+                    Text(checklist.harnessDetail)
+                        .font(VaporFont.reading(11.5)).foregroundStyle(VaporTheme.warn)
+                    Button("Open Logins") { store.openMainWindow(pane: .pool) }
+                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                        .accessibilityIdentifier("vapor.setup.reviewHarnesses")
+                }.padding(.top, 10)
+            }
+        } else {
+            heading("Set up your host", "Manage the Vapor service, Rex, and harnesses on the computer running your agents.")
+            if store.connectionMode.isLocalLoopback, !store.isConnected {
+                SetupServiceActions(store: store)
+            }
+        }
+    }
+
+    // spec[impl routing.config.visible]
+    private var routing: some View {
+        let selection = store.selectedProvider?.displayName ?? store.modelPreference.label
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 14) {
-                Image(nsImage: NSApp.applicationIconImage)
-                    .resizable()
-                    .frame(width: 56, height: 56)
-                heading("Welcome to Vapor",
-                        "Send a prompt from anywhere and Vapor runs it on the harness with the most room left.")
+            heading("Where your prompts go",
+                    "Auto uses your ready login. If you have several, Vapor compares remaining usage, reset times, and active sessions.")
+            feature(.pulse, "Your selection · \(selection)",
+                    "Click \(selection) in the prompt box to choose a model before sending.")
+            if let checklist = store.setupChecklist {
+                card(done: checklist.rexInstalled, title: rexTitle(installed: checklist.rexInstalled),
+                     detail: rexDetail) {
+                    Button(store.rexInstallPhase.label) { store.installRex() }
+                        .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
+                        .disabled(store.rexInstallPhase.isRunning)
+                        .accessibilityIdentifier("vapor.setup.installRex")
+                    if case .failed = store.rexInstallPhase {
+                        Button("Download page") { store.openRexDownloadPage() }
+                            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                    }
+                }
+                .padding(.top, 16)
             }
-            VStack(alignment: .leading, spacing: 12) {
-                feature(.terminal, "Send a prompt from any app",
-                        "\(open) and type. Each session opens in its own Rex pane.")
-                feature(.pulse, "Every subscription in one pool",
-                        "Claude, Codex, and Antigravity usage side by side, with sessions moved before a limit stops them.")
-                feature(.warning, "Know when you’re needed",
-                        "Sessions waiting on you rise to the top, and a notification tells you.")
-            }
-            .padding(.top, 8)
-            Spacer()
-            Text("Setup takes about a minute. Vapor never needs Accessibility, Input Monitoring, or Screen Recording.")
-                .font(VaporFont.reading(11))
-                .foregroundStyle(VaporTheme.inkSubtle)
-                .padding(.bottom, 16)
+            FeatureDownloadsSection(downloads: store.featureDownloads)
+                .padding(.top, 18)
         }
     }
 
@@ -216,68 +292,24 @@ struct OnboardingView: View {
         }
     }
 
-    @ViewBuilder private var install: some View {
-        if let checklist = store.setupChecklist {
-            localInstall(checklist)
-        } else {
-            heading("Host setup", "Manage the Vapor service, Rex, and harnesses on the computer running your agents.")
-            if store.connectionMode.isLocalLoopback, !store.isConnected {
-                SetupServiceActions(store: store)
-            }
-        }
-    }
-
-    private func localInstall(_ checklist: SetupChecklist) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            heading("Install what Vapor runs on",
-                    "Each step installs itself. Vapor checks every download before it runs anything.")
-            VStack(spacing: 8) {
-                card(done: checklist.serviceReady, title: checklist.serviceReady ? "Vapor service running" : "Vapor service",
-                     detail: "vapord picks a harness for each prompt and watches every session.") {
-                    SetupServiceActions(store: store)
-                }
-                card(done: checklist.rexInstalled, title: rexTitle(installed: checklist.rexInstalled),
-                     detail: rexDetail) {
-                    Button(store.rexInstallPhase.label) { store.installRex() }
-                        .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-                        .disabled(store.rexInstallPhase.isRunning)
-                    Button("Download Page") { store.openRexDownloadPage() }
-                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                }
-                card(done: checklist.isDone(.harness), title: checklist.harnesses.title,
-                     detail: checklist.harnessDetail) {
-                    if checklist.harnesses.needsReview {
-                        Button("Open Logins") { store.openMainWindow(pane: .pool) }
-                            .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-                            .accessibilityIdentifier("vapor.setup.reviewHarnesses")
-                    } else if case .observed(enrolled: 0, ready: _) = checklist.harnesses {
-                        SetupLoginActions(store: store) {
-                            store.openMainWindow(pane: .pool)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     private func rexTitle(installed: Bool) -> String {
-        guard installed else { return "Rex" }
+        guard installed else { return "Install Rex to start a session" }
         if let url = store.rexAppURL, let version = RexInstaller.installedVersion(at: url) { return "Rex \(version) installed" }
         return "Rex installed"
     }
 
     private var rexDetail: String {
         if case .failed(let message) = store.rexInstallPhase { return message }
-        return "The terminal each session runs in. Downloaded from Superlogical and signature-checked."
+        return "Rex is the terminal where your sessions run. Vapor downloads it from Superlogical and verifies its signature."
     }
 
     private var permissionsPage: some View {
         VStack(alignment: .leading, spacing: 0) {
-            heading("Allow what you want Vapor to do",
-                    "macOS asks you for each one. Change your mind any time in Settings.")
+            heading("Choose what Vapor can do",
+                    "You can send prompts without these permissions. Change them any time in Settings.")
             VStack(spacing: 8) {
                 ForEach(PermissionKind.allCases, id: \.self) { kind in
-                    PermissionRow(kind: kind, permissions: permissions) {
+                    PermissionRow(kind: kind, permissions: permissions, store: store) {
                         if kind == .notifications { store.notificationsEnabled = true }
                     }
                     .onChange(of: permissions.status(kind)) { _, status in
@@ -286,35 +318,69 @@ struct OnboardingView: View {
                     }
                 }
             }
-            Spacer()
             HStack(spacing: 6) {
                 VaporGlyphIcon(glyph: .pass, size: 11).foregroundStyle(VaporTheme.ok)
                 Text("No Accessibility, Input Monitoring, or Screen Recording access needed.")
                     .font(VaporFont.reading(11))
                     .foregroundStyle(VaporTheme.inkSubtle)
             }
-            .padding(.bottom, 16)
+            .padding(.top, 10)
         }
         .onAppear { permissions.refresh() }
+    }
+
+    static let examplePrompt = "How would you investigate a failing test? Give me a short checklist."
+
+    private var canUseExample: Bool {
+        store.setupChecklist?.isComplete == true && store.dispatchPrompt.isEmpty && store.composerAttachments.isEmpty
+            && DispatchBar.canRecoverDraft(store) && store.speechInsertion == nil && store.meetingCapture == nil
+            && !store.finishingMeeting && !store.isBusy
     }
 
     // spec[impl onboarding.end.menu-bar] spec[impl onboarding.shortcut.suggestion]
     private var ready: some View {
         VStack(alignment: .leading, spacing: 0) {
-            heading("You’re set",
-                    "Click Vapor in the menu bar, type a prompt, and press \(VaporShortcut.dispatch.symbols).")
+            if let checklist = store.setupChecklist, !checklist.isComplete {
+                heading("Finish setup before your first prompt",
+                        "You can explore Vapor and come back through Settings → General → Review setup.")
+                let needsLogin = !checklist.serviceReady || !checklist.isDone(.harness)
+                Button(!checklist.serviceReady ? "Connect the service" : (needsLogin ? "Set up a login" : "Set up Rex")) {
+                    model.page = needsLogin ? .logins : .routing
+                }
+                .buttonStyle(VaporActionButtonStyle(variant: .inverted))
+                .accessibilityIdentifier("vapor.onboarding.finishSetup")
+                .padding(.bottom, 16)
+            } else if !store.isConnected {
+                heading("Reconnect to your host", "Open Settings to choose the Mac that runs your sessions.")
+            } else {
+                heading("Send your first prompt",
+                        "Click Vapor in the menu bar, type a prompt, and press \(VaporShortcut.dispatch.symbols).")
+                if canUseExample {
+                    feature(.terminal, "Try a question", "“\(Self.examplePrompt)”")
+                    Button("Open as draft") {
+                        guard canUseExample else { return }
+                        store.dispatchPrompt = Self.examplePrompt
+                        onFinish()
+                    }
+                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                    .accessibilityIdentifier("vapor.onboarding.example")
+                    .help("Review or edit the prompt before sending.")
+                    .padding(.leading, 34)
+                    .padding(.top, 8)
+                    .padding(.bottom, 16)
+                } else if !store.dispatchPrompt.isEmpty || !store.composerAttachments.isEmpty {
+                    feature(.terminal, "Your draft is waiting", "Choose Open Vapor to keep writing where you left off.")
+                        .padding(.bottom, 16)
+                }
+            }
             ShortcutSettingsSection(controller: shortcutController)
-                .padding(.top, 6)
-            VStack(alignment: .leading, spacing: 12) {
-                feature(.warning, "Needs you comes first",
-                        "A session waiting on an answer moves to the top. Click to read it in Vapor. Option-click to open its Rex pane.")
-                feature(.window, "Every session in one window",
-                        "Press \(VaporShortcut.openApp.symbols) in the panel to filter, read, and switch between sessions.")
-                feature(.mic, "Speak instead of typing",
-                        "Hold the dictation key in the prompt field. Speech is turned into text on this Mac.")
+            VStack(alignment: .leading, spacing: 10) {
+                feature(.window, "Find your sessions",
+                        "In the menu bar panel, press \(VaporShortcut.openApp.symbols) to see every session in one window.")
+                feature(.warning, "When a session needs you",
+                        "It moves to the top. Click to read it in Vapor or Option-click to open its Rex pane.")
             }
             .padding(.top, 16)
-            Spacer()
         }
     }
 
@@ -328,6 +394,7 @@ struct OnboardingView: View {
 struct PermissionRow: View {
     let kind: PermissionKind
     let permissions: PermissionCenter
+    var store: PoolStore? = nil
     var onGranted: (() -> Void)? = nil
 
     var body: some View {
@@ -339,6 +406,7 @@ struct PermissionRow: View {
             detail: detail,
             trailing: AnyView(trailing(status, busy: busy))
         )
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("vapor.permission.\(kind.rawValue)")
     }
 
@@ -346,9 +414,12 @@ struct PermissionRow: View {
         if kind == .loginItem, let issue = permissions.loginIssue { return issue }
         switch permissions.status(kind) {
         case .denied where kind == .microphone:
-            return "Check Vapor in System Settings. If microphone access is already on, quit Vapor and reopen it from Applications."
-        case .denied: return "Turned off. Switch Vapor on in System Settings, then come back."
-        case .needsApproval: return "Approve Vapor in System Settings, Login Items."
+            return "\(kind.reason) If access is already on, quit Vapor and reopen it from Applications."
+        case .denied: return "\(kind.reason) Turn on Vapor in System Settings."
+        case .needsApproval: return "\(kind.reason) Approve Vapor in System Settings → Login Items."
+        case .unavailable where kind == .automation && store?.managesProviderClients == true:
+            if case .failed(let message) = store?.rexInstallPhase { return message }
+            return "Install Rex.app to open a session’s pane with Option-click. You can allow access after installation."
         case .unavailable(let why): return "\(kind.reason) \(why)"
         default: return kind.reason
         }
@@ -362,6 +433,18 @@ struct PermissionRow: View {
             Text("Allowed")
                 .font(VaporFont.regular(11))
                 .foregroundStyle(VaporTheme.ok)
+        } else if kind == .automation, case .unavailable = status {
+            if let store, store.managesProviderClients {
+                Button(store.rexInstallPhase.label) { store.installRex(requiringApplication: true) }
+                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                    .disabled(store.rexInstallPhase.isRunning)
+                    .accessibilityIdentifier("vapor.setup.permissionRex")
+            } else {
+                Button("Get Rex") { NSWorkspace.shared.open(RexDistribution.downloadPageURL) }
+                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                    .accessibilityLabel("Open the Rex download page")
+                    .accessibilityIdentifier("vapor.permission.getRex")
+            }
         } else if let label = status.actionLabel {
             Button(busy ? "Waiting…" : label) { permissions.request(kind, onGranted: onGranted) }
                 .buttonStyle(VaporActionButtonStyle(variant: status.opensSettings ? .secondary : .inverted, compact: true))
@@ -376,6 +459,7 @@ struct OnboardingCard: View {
     let detail: String
     var actions: AnyView? = nil
     var trailing: AnyView? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -389,12 +473,12 @@ struct OnboardingCard: View {
             }
             .frame(width: 18, height: 18)
             .padding(.top, 1)
-            .animation(.spring(duration: 0.25), value: done)
+            .animation(VaporMotion.animation(VaporMotion.micro, reduceMotion: reduceMotion), value: done)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
                     .font(VaporFont.regular(13))
                     .foregroundStyle(done ? VaporTheme.inkMuted : VaporTheme.ink)
-                if !done {
+                if !done || trailing != nil {
                     Text(detail)
                         .font(VaporFont.reading(11.5))
                         .foregroundStyle(VaporTheme.inkMuted)

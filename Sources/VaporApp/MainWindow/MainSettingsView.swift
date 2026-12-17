@@ -87,7 +87,9 @@ struct MainSettingsView: View {
                     Text("vapor.town account")
                         .font(VaporFont.bold(12))
                         .foregroundStyle(VaporTheme.ink)
-                    Text(pro ? "Manage your devices, invoices, and plan." : CloudBillingStatus.upgradeMessage(for: store.cloudBilling))
+                    Text(signIn && store.usesManagedHostEndpoint && !store.state.subscriptionRequired
+                         ? "Optional for this Mac. Sign in to connect your other devices."
+                         : (pro ? "Manage your devices, invoices, and plan." : CloudBillingStatus.upgradeMessage(for: store.cloudBilling)))
                         .font(VaporFont.reading(11.5))
                         .foregroundStyle(VaporTheme.inkMuted)
                 }

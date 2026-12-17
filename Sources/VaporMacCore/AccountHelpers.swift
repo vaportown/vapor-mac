@@ -312,6 +312,10 @@ public enum LocalDaemonDiscovery {
         hostInstallCommand(resourceDirectory: Bundle.main.resourceURL)
     }
 
+    public static var firstInstallCommand: String {
+        hostInstallCommand(resourceDirectory: Bundle.main.resourceURL, startNewHost: true)
+    }
+
     static func hostInstallCommand(resourceDirectory: URL?, startNewHost: Bool = false) -> String {
         let arguments = "--host-only --vapor-version \(pinnedRelease)" + (startNewHost ? " --start-new-host" : "")
         if let script = resourceDirectory?.appendingPathComponent("install-vapor.sh"),

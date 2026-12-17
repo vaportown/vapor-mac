@@ -21,9 +21,10 @@ struct BrowserSection: View {
                     .padding(.horizontal, VaporTheme.horizontalMargin)
 
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Agents can open pages here without using your personal browser.")
+                    Text("Agents can open pages here without using your personal browser. The installer opens in Terminal.")
                         .font(VaporFont.reading(12))
                         .foregroundStyle(VaporTheme.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     HStack(spacing: 8) {
                         Button("Install Vapor Browser") {

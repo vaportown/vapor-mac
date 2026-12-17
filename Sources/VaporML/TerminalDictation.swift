@@ -23,8 +23,8 @@
 
     @MainActor
     public static func run() async -> Int32 {
-      guard ModelArtifactStore.shared.isParakeetInstalled() else {
-        emit("error", "Download the speech model in Vapor Settings before dictating.")
+      guard NativeSpeechBackend.isAvailable() else {
+        emit("error", "Open General in Vapor Settings and download Dictation on this Mac.")
         return 1
       }
       let stop = AsyncStream<Void>.makeStream()

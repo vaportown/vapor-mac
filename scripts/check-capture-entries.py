@@ -105,6 +105,10 @@ FAMILIES = {
          "SpeechServices", "SpeechCapture", "PermissionCenter"],
         {"Sources/VaporApp/AppDelegate.swift", "Sources/VaporApp/OnboardingWindow.swift", PERMISSIONS, "Sources/VaporApp/PoolStore.swift",
          "Sources/VaporApp/SettingsView.swift", "Sources/VaporApp/SnapshotRenderer.swift", SPEECH_CAPTURE,
+         # Offscreen setup passes PermissionCenter into the welcome view. Rendering never presses Allow.
+         "Sources/VaporApp/SnapshotRenderer+Setup.swift",
+         # After installing Rex.app, refresh only the Apple Events permission. Do not prompt.
+         "Sources/VaporApp/PoolStore+Setup.swift",
          "Sources/VaporIOS/IOSSpeechFinalization.swift", PHONE, CHUNKED_MAC, APPLE_SPEECH, TERMINAL, SPEECH_LINK, SPEECH_RECORDERS},
     ),
     # Web views, whose pages could ask for the microphone through WebKit. Today: the plugin
@@ -137,6 +141,8 @@ FAMILIES = {
         ["getenv", "setenv", "unsetenv", "environ$", "_NSGetEnviron"],
         {DELEGATE, "Sources/VaporApp/CloudHostLinker.swift", "Sources/VaporApp/HarnessLoginRunner.swift", MARKS, "Sources/VaporApp/MenuBarJourney.swift", "Sources/VaporApp/SpeechServiceJourney.swift", DISPATCH, APPS,
          "Sources/VaporApp/PoolStore.swift", "Sources/VaporApp/SnapshotRenderer.swift",
+         # An inherited session or host marker prevents local setup. The installer gets only opt-outs.
+         "Sources/VaporApp/SetupService.swift",
          "Sources/VaporIOS/IOSMissionAutomations.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/VaporIOSApp.swift", "ios/UITests/VaporDriver.swift", "Sources/VaporML/LocalLLMRouter.swift",
          "ios/UITests/ReviewedSessionsTests.swift",  # Explicitly staged Files journey on the disposable simulator.
          "Sources/VaporML/ModelArtifactStore.swift",
@@ -150,6 +156,8 @@ FAMILIES = {
         ["UserDefaults", "NSUserDefaults", "AppStorage", "CFPreferences"],
         {DELEGATE, "Sources/VaporApp/ScopedSessionsWindow.swift", "Sources/VaporApp/MainWindow/MainWindowModel.swift", "Sources/VaporApp/MainWindow/WindowDragArea.swift",
          "Sources/VaporApp/NotificationLaunch.swift", "Sources/VaporApp/OnboardingWindow.swift",
+         # Cancelling a helper download turns off retries. No model transfer opens a microphone.
+         "Sources/VaporApp/FeatureDownloads.swift",
          "Sources/VaporApp/PanelShortcutController.swift", PERMISSIONS, "Sources/VaporApp/PoolStore+Identity.swift",
          "Sources/VaporApp/PoolStore.swift", "Sources/VaporMacCore/KeychainTokenStore.swift", "Sources/VaporUI/LocalModelSettings.swift",
          "Sources/VaporIOS/IOSAvailability.swift", "Sources/VaporIOS/IOSPlaceSettings.swift", "Sources/VaporIOS/IOSMissionAutomations.swift",
@@ -362,6 +370,7 @@ DEFAULTS_KEYS = {
     "Sources/VaporApp/MainWindow/WindowDragArea.swift": {'"AppleActionOnDoubleClick"'},
     "Sources/VaporApp/NotificationLaunch.swift": {"key"},
     "Sources/VaporApp/OnboardingWindow.swift": {"OnboardingPolicy.completedKey"},
+    "Sources/VaporApp/FeatureDownloads.swift": {"id.pauseKey", "item.id.pauseKey"},
     "Sources/VaporApp/KeepAwakeController.swift": {"preferenceKey", "keepUnlockedPreferenceKey"},
     "Sources/VaporApp/PanelShortcutController.swift": {"PanelShortcutSetting.defaultsKey"},
     PERMISSIONS: {"Self.automationKey"},
@@ -397,6 +406,11 @@ ENVIRONMENT_NAMES = {
     # CloudHostLinker checks presence only when the person submits a prompt.
     # Any inherited session marker refuses the launch. None can enable recording.
     "VAPOR_ACCOUNT_ID", "VAPOR_SESSION_ID", "VAPOR_SESSION_TOKEN", "VAPOR_TASK_ID",
+    # SetupService checks only the presence of session markers. It sets CURL_HOME to an empty folder.
+    "VAPOR_SESSION_CREDENTIAL", "VAPOR_SESSION_LINK_CREDENTIAL", "VAPOR_HOST_ID",
+    "VAPOR_AUTH_TOKEN", "VAPOR_CLOUD_TOKEN", "CURL_HOME",
+    # A custom install directory or target prevents the in-app service installer from running.
+    "VAPOR_INSTALL_DIR", "VAPOR_TARGET",
     "VAPOR_BLOBS_DIR", "VAPOR_BROWSER_URL", "VAPOR_DAEMON_URL", "VAPOR_DRIVE_DIR", "VAPOR_REVIEWED_FILES", "VAPOR_IOS_DRAFT_TEST_ID", "VAPOR_IOS_PREVIEW_SCENARIO",
     # The disposable iPhone journey enables a synthetic link in its own composer.
     "VAPOR_IOS_SAMPLE_SHARE",

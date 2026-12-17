@@ -75,7 +75,11 @@ Leave the service, Rex, sign-ins, and permissions to me.
 
 ### Local search model
 
-Vapor embeds search queries, prompts, and summaries directly with the four-bit EmbeddingGemma 2 model installed on the Mac, even when a local worker handles other inference. For unattended setup, run the installed app’s model installer. It verifies the model files and exits without opening a window. Sessions can keep running.
+Text search works without a download. To find prompts with similar wording or group sessions by topic, open **Settings → General → Optional downloads** and choose **Download** beside **Search by meaning** (1.13 GB). In **Recent prompts**, turn on **Include similar wording** and choose **Prepare local search**. Vapor uses the four-bit EmbeddingGemma 2 model on this Mac to embed search queries, prompts, and summaries.
+
+Dictation uses the speech engine bundled with Vapor when available. On an unmetered connection, Vapor can download up to 150 MB of speech helpers per launch. Low Data Mode prevents automatic downloads. If your Mac needs the 632 MB dictation model, choose **Download** beside **Dictation on this Mac**. You can cancel or retry a download in General. You can send typed prompts without these files.
+
+For unattended search setup, run the installed app’s model installer. It verifies the model files and exits without opening a window. Sessions can keep running.
 
 If you or your agent installed the app in your home folder, change the leading `/Applications/` to `~/Applications/`.
 
@@ -85,14 +89,16 @@ If you or your agent installed the app in your home folder, change the leading `
 
 ## Quickstart
 
-Open `Vapor.app`. If the service is missing, choose **Install in Terminal** to install the CLI and service. If the service is installed but stopped, choose **Start Service**. Sign in to your coding client on this Mac.
+Open `Vapor.app`. If the service is missing on a new Mac, choose **Install and start**. If you installed the Vapor commands first, **Install service** can use them without another download. If the service is stopped, choose **Start service**. To return to the welcome window, open **Settings → General → Review setup**.
 
 **From the menu bar on macOS 15 or later**
 
-1. Under **Set up**, choose **Install Rex** if it’s missing. Vapor verifies the signature before installation. If Finder opens the disk image, drag Rex to `/Applications`.
-2. With the service and Rex ready, look under **Set up**. If the list of harnesses is empty, choose **Find on this Mac** to use local logins or **Add login** to sign in. The welcome window also offers these actions.
-3. Click Vapor in the menu bar, type a prompt such as `@api Which test covers a duplicate order?`, and press `⌘↩`. Replace `api` with your project name.
+1. On **Logins**, pick Claude Code, Codex, or Antigravity. Choose **Install** if the command is missing. Vapor checks the publisher’s checksum and signature before placing the command in `~/.local/bin`. Choose **Sign in** and finish in your browser, or choose **Find on this Mac** to import a login you already use.
+2. On **Routing**, review your model selection and choose **Install Rex** if it’s missing. Vapor verifies the signature before installation. If Finder opens the disk image, drag Rex to `/Applications`. The permissions and global shortcut are optional.
+3. Click Vapor in the menu bar, type a prompt such as `@api Which test covers a duplicate order?`, and press `⌘↩`. Replace `api` with your project name. You can also choose **Open as draft** on the last setup page to edit a sample question before sending it.
 4. Click **Open App** (`⌘O`) in the menu footer to filter sessions with `⌘K`. Select the session to read its reply. To jump to its pane in Rex, press `⌘⇧R`.
+
+One ready login is enough. In **Settings → Logins**, choose **Add login** to install another provider or add another Claude Code or Codex login. Antigravity keeps one login on this Mac. Signing in again replaces it. If you install a command yourself, return to Vapor to check for it again.
 
 **From Terminal on macOS 14 or later**
 
@@ -250,7 +256,7 @@ Choose a Mission in the grid to see its latest result and fuel balance. Find end
 | Requirement | Notes |
 | --- | --- |
 | **Apple silicon Mac, macOS 14+** | Native AppKit and SwiftUI interface with dark mode. |
-| **Claude Code, Codex, or Antigravity** | At least one CLI installed and signed in locally. |
+| **Claude Code, Codex, or Antigravity** | Install one provider’s CLI and sign in from the welcome window or **Settings → Logins**. |
 | **[`vapor`](https://github.com/vaportown/vapor)** | Local daemon and CLI. Use `--with-vapor` to install both binaries. |
 | **[Rex](https://www.superlogical.com/rex)** (for session dispatch) | Programmable terminal for 2×2 session panes, installed from Vapor's setup checklist (Rex needs macOS 15+); quota monitoring and `vapor claude` work without it. |
 

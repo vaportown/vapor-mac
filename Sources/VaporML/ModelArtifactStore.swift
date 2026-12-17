@@ -97,16 +97,33 @@ public final class ModelArtifactStore: @unchecked Sendable {
     }
 
     public func installDictationModel() async throws {
+        try await installDictationModel(transfer: .init())
+    }
+
+    func installDictationModel(transfer: ModelTransfer) async throws {
         let store = ModelStore(root: modelsRootURL)
         let manifest = ParakeetArtifacts.manifest
-        _ = try await ModelInstaller(store: store, manifest: manifest).install(downloadURL: ParakeetArtifacts.downloadURL)
-        try recordInstalledModels()
+        _ = try await ModelInstaller(store: store, manifest: manifest, transfer: transfer)
+            .install(downloadURL: ParakeetArtifacts.downloadURL)
+        try await recordDownload()
+    }
+
+    private var availableModels: [ModelManifest] {
+        get throws { Array(try NativeModelCatalog.manifests().values) + [ParakeetArtifacts.manifest] }
+    }
+
+    /// Keep the final usage update cancellable if another process holds the shared lock.
+    func recordDownload() async throws {
+        let store = ModelStore(root: modelsRootURL)
+        let manifests = try availableModels
+        while try !store.recordUses(appIdentifier: "town.vapor.app", manifests: manifests, wait: false) {
+            try await Task.sleep(for: .milliseconds(100))
+        }
     }
 
     public func recordInstalledModels() throws {
         let store = ModelStore(root: modelsRootURL)
-        let available = Array(try NativeModelCatalog.manifests().values) + [ParakeetArtifacts.manifest]
-        try store.recordUses(appIdentifier: "town.vapor.app", manifests: available)
+        try store.recordUses(appIdentifier: "town.vapor.app", manifests: availableModels)
     }
 
     // MARK: - SHA-256 & Atomic `.partial` Staging

@@ -35,12 +35,16 @@ public enum NativeModelCatalog {
   }
 
   public static func install(_ id: String) async throws {
+    try await install(id, transfer: .init())
+  }
+
+  static func install(_ id: String, transfer: ModelTransfer) async throws {
     let store = ModelStore(root: ModelArtifactStore.shared.modelsRootURL)
-    _ = try await ModelInstaller(store: store, manifest: manifest(id)).install()
+    _ = try await ModelInstaller(store: store, manifest: manifest(id), transfer: transfer).install()
     if id == "inkling-2-mini" {
       _ = try await ModelInstaller(store: store, manifest: drafterManifest()).install()
     }
-    try ModelArtifactStore.shared.recordInstalledModels()
+    try await ModelArtifactStore.shared.recordDownload()
   }
 }
 

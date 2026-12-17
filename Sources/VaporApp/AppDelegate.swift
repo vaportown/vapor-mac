@@ -418,6 +418,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let personLaunch = NotificationManager.isBundledApp && !Self.isWindowMode && !Self.opensMainWindowAtLaunch
             && ProcessInfo.processInfo.environment["VAPOR_DAEMON_URL"] == nil && store.allowConnections
         let welcomeShown = welcomeAtLaunch && personLaunch
+        if personLaunch, SetupService.personLaunch() {
+            store.clientSetup.start(.local())
+            store.featureDownloads.start(automatic: true)
+        }
         if welcomeShown {
             showOnboarding()
         }
@@ -546,6 +550,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        store.clientSetup.refresh()
+        if onboarding?.isVisible == true { store.refreshRexInstalled() }
         store.refreshSpeechAccessMessage()
         Task { [weak self] in await self?.store.refreshAfterPortal() }
     }

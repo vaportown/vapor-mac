@@ -32,14 +32,14 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Compared the changes since the diagram review with the picker, menu, window and CLI handoff. The images, shortcuts, pane placement and login selection are unchanged. The optional help probe submits no draft. The 26 picker cases verified placement and one dispatch, and the window and shortcut suites passed.",
-    "fingerprint": "b375aa2e1c0207f465ae9376f976cf5d3646e6ab525e8df49a1413ed7e812e3f"
+    "evidence": "On f8891c1b with guided setup, compared both SVG themes and the text alternative to the menu, window, and Sparkle settings. PanelShortcutTests, MainWindowKeysTests, RexSetupTests, and ClientSetupTests passed. Checked missing service, first login, and Rex in Home and welcome. Followed signature validation and the Finder handoff. Choosing a provider leaves the draft and attachments intact and selects no particular login. At c05d61e6 the host chooses a matching tab or exited pane with a default of four panes. Direct CLI sessions work without Rex.",
+    "fingerprint": "69d2fc88c4a6ba03e1c870b70c9535f57bccee5ee97a0b5d120a77f053600fcb"
   },
   "dispatch.recovery": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Reviewed the initial send and Check launch code against the original receipt path. The authorship marker travels only on a scoped prompt. ModelPickerTests, PendingDispatchStoreTests and the sequence, file, timeout, connection, queued and recovery suites passed. Offscreen dispatch-failure-recovery drew all 12 steps and the Worker contract fixture matches byte for byte.",
-    "fingerprint": "48c9253edae61652ae51c27f6ad73c1e9c0ec3c149008f30fbbbc14990fba53f"
+    "evidence": "On f8891c1b with guided setup, ModelPickerTests and the pending dispatch connection, file, receipt, sequence, store, and timeout tests passed. Compared checkpoints 84–88, 90–93, 98, and 99 for queued, refused, unanswered, and unconfirmed launches. At c05d61e6, followed --check-receipt through command.rs and model_dispatch.rs to the host lookup in state.rs. A check uses the saved launch ID and original connection and cannot start another session. An unrelated reply or prompt match cannot confirm it.",
+    "fingerprint": "c4868ce8582ba74da501e3cb396e74652b8eec14b6851c31d148714b63b02de0"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -50,20 +50,20 @@
   "host.install": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Checked the packaged v0.7.49 shell and Swift install arguments, isolated host installer cases and onboarding tests. App-only, host-only, and combined installs preserve existing hosts. Starting a new host requires the explicit option and an unmanaged install.",
-    "fingerprint": "ca69a88c77af37ba94d15608c63412c24dc590722a6194d48374f52fc55b0f31"
+    "evidence": "On f8891c1b with installer ead9e059, 33 host installer tests and SetupServiceTests covered app only, --with-vapor, --start-new-host, and --register-service. The last path retained both files. In a disposable home, the admitted v0.7.49 bootstrap and Apple silicon archive staged a fresh pair and requested service startup through a launchctl fixture. Repeating the request refused to overwrite it. A loaded service, interrupted download, and a competing install blocked publication.",
+    "fingerprint": "d26668c25aed1fcb963e8d78ff96e22f791b0c3030b524319992d5071ad6b963"
   },
   "host.release": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "The signed v0.7.49 release matches c05d61e686dde3c1c45a6d868af06978b2bc9566. Verified the Ed25519 signature, archive manifest, Mac SHA-256, packaged binaries and isolated daemon health. Both installers select that release. All 19 shell installer cases and 47 Swift tests passed.",
-    "fingerprint": "448995814fde3816ab8d07bf11b8eca766b58b36256840071233b443341a20b9"
+    "evidence": "Compared scripts/install.sh blob ead9e059 with LocalDaemonDiscovery.pinnedRelease in the Mac core (6073c4c4). Both select v0.7.49. SetupServiceTests checked the arguments for a new host and a matching pair. The 33 host installer tests covered the default pin, direct download, and update paths.",
+    "fingerprint": "fb23e7d232dc10de8180e24db651dffecf11530147fe0b4bbf8ae4fba99cb821"
   },
   "host.update": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "19 installer cases passed for v0.7.49. Checked both launch modes, bundled install-vapor.sh, the Terminal and copy actions, newer and matching pairs, running service, port and probe errors. The daemon feature tests cover pending sessions, jobs, unknown hosts, backports and protocol mismatch.",
-    "fingerprint": "01a7798836c1441a1ad6ba44fbf93d79626aef435c5047cedbff9ad2016584b9"
+    "evidence": "On f8891c1b with PoolStore 78221454 and installer ead9e059, the local update action checks the running version before it opens Terminal. The new install action also checks for inherited host overrides. All 33 host installer tests passed, including the loaded service, process, occupied port, stopped pair update, and current or newer pair. DaemonFeatureRefreshTests passed. Compared Update daemon in checkpoint 52 with the newer host in 54.",
+    "fingerprint": "c9854ad03442df0f6ff1f314e1a912e708d4c865b4f70841d9abfe2432dd8bbb"
   },
   "journeys.replay": {
     "assessment": "supported",
@@ -80,8 +80,8 @@
   "panel.controls": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "PanelShortcutTests, MainWindowKeysTests, MenuKeyboardTests, and SpeechStoreTests passed. Compared compact and wide home, waiting, offline and session window captures. The installed but offline fixture offers Start Daemon, Retry and Open App. The absent executable offers installation. Escape preserves a prompt before the menu list takes arrows. Checked the merged menuDocument coordinate space and its sessionScroll controller. The focused outline reveals the row in the same viewport that receives the scroll events.",
-    "fingerprint": "19e03491ce293ecd9839149e663d654938f8e56a291aa4afe0ea0b59112ee8d9"
+    "evidence": "On f8891c1b with SetupServiceActions 0554770b, compared checkpoints 01, 07, 08, 10, 17, 30, and 38. The prompt, Needs you, Working, Ready, login list, and Open App agree with the handlers. Offline recovery offers Start service and Recheck for an installed service and Install and start on a fresh Mac. PanelShortcutTests, MainWindowKeysTests, and SessionDetailProjectionTests passed. SessionGridWheelTests verified that login status ignores unrelated session traffic.",
+    "fingerprint": "e8115dd2196baa396bef41ed14e4e72eef6b2a2f57764732958652ed182fe84d"
   },
   "reset.recovery": {
     "assessment": "supported",
@@ -97,9 +97,9 @@
   },
   "reset.sign-in": {
     "assessment": "supported",
-    "date": "2026-12-15",
-    "evidence": "On b796fdbc with the menu patch, replay 14 showed five aligned actions. The README capture showed four without a reset offer. Both showed a pencil beside Use any Claude login. ProviderLoginsSection and PoolStore require a current local login, a connected host, and a local browser. The arguments select that login, the Claude usage page, and the Return to agent prompt. Verified without signing in.",
-    "fingerprint": "763addefe002c278521d6969d868851af4b7c0c544e0fa3cffaa2739d492873c"
+    "date": "2026-12-17",
+    "evidence": "On f8891c1b with the guided setup changes, traced the local Claude menu in ProviderLoginsSection to PoolStore.openBrowserSignIn. The current local login, connected host, and local browser are required. The login command targets that login, the daemon URL, and https://claude.ai/settings/usage, with a prompt to choose Return to agent. Compared the menu at checkpoint 14. ClaimResetRequestTests and ClaimResetHostSafetyTests passed with synthetic responses.",
+    "fingerprint": "0461d80e7bdf7d5810107ef0cf0871dd3eb91bd54a7e217c11c6994aba0e5c3d"
   },
   "review.scope": {
     "assessment": "supported",
@@ -116,20 +116,26 @@
   "rotation.handoff": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "At c05d61e6 checked replacement readiness and the original writer, drained frames, progress and current limit identity in swap.rs. Both Claude public_history and CodexHistory bound recent public turns to 20 and conditionally stage transcripts. Checked quota renewal and the Antigravity PTY cases against its current screen and matching limit ID. A quota report alone cannot switch.",
-    "fingerprint": "6c725845bf0060234eef870ae15418fe12096ca7440f096bb49ab3d3dc4903e5"
+    "evidence": "At v0.7.49 (c05d61e6), read replacement readiness and the second check of the original input and activity in crates/vapor/src/swap.rs. Followed the Claude and Codex public turn filters, 20-turn limit, and optional transcript path. The Antigravity detector in vapor-vt requires the quota notice, reset time, and error ID above an idle editor. A log line alone cannot authorize a switch.",
+    "fingerprint": "bd820f64cacfdd21411abd6c961c9d9872cf037ade9dea2ac4e358e696fc6e36"
   },
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "On the 69fac70b grid with the Archive refresh, four activity cases, ten focused SessionGridAppTests and all seven OlderSessionTests passed. They covered Stop before closing, a changed host, the confirmed close, Unarchive, keyboard paging, exact host and filter selection, empty results and interrupted reads. Checked the pinned v0.7.50 host ownership and closure rules, the command shortcuts while editing and the two-card Archive replay with only Unarchive on its menu. The grid still orders by the archive mark and pages in groups of 24. The older reader excludes tracked identities, offers Show older and Retry, and opens previews without session actions. On an M4 Max with 100 synthetic sessions, edits to open sessions left the grid intact in eight scrolls each with 24 and 60 archived cards.",
-    "fingerprint": "f49ccf2d6782edd5c1c951ed545000ac95564c8eba2b24c5ed622313cf7bf341"
+    "evidence": "On f8891c1b with guided setup, SessionGridAppTests and OlderSessionTests passed. Checked the archived grid and Unarchive menu in 48, 49, 76, and 77. Traced selection, the typing guard, host confirmation, and stop and recheck in vapord state/archive.rs at c05d61e6. Unarchive changes the grid. SessionGrid sorts by archive time and starts with 24. Checked automatic paging, More archived sessions, and the older-session cursor, filter, preview, and retry.",
+    "fingerprint": "38087a58df0c35d06098894e303a48c45d6dad240c700b5d18c1dabde03ea159"
   },
   "session.prompts": {
     "assessment": "supported",
     "date": "2026-12-17",
     "evidence": "On 1af78e91, previous reads the last cleared writing or a copy of the submitted body. use checks document, revision and active editing state before recoverClearedDraft or restoreSubmittedDraft. Both paths still require a separate send. The recovery selector follows the same assignment inside writing. The core-only test package passed 51 draft, history, meeting and share tests, including relaunch and adjacent pruning budgets. Search, recent paging and the compact history control are unchanged.",
     "fingerprint": "ee40e3a0dd581d1db520dfacd1e70762da5773f3f19096c146ca32e419042122"
+  },
+  "setup.guided": {
+    "assessment": "supported",
+    "date": "2026-12-17",
+    "evidence": "On f8891c1b with ClientInstaller 26d5e84e and SetupService b3b96da4, verified all three Apple silicon downloads against vendor hashes and signing requirements in private folders. A second install preserved the command. ClientSetupTests and SetupServiceTests covered removal, cancelled and failed attempts, unconfirmed Google sign-in, service ownership, and inherited destination overrides. Compared 60–74 at both widths. FeatureDownloadsTests and SharedModelCacheTests covered the 150 MB automatic allowance, network restrictions, and cancellation. Verified all seven quiet speech files and offline reuse. Checked all 19 fallback assets (632 MB) and 12 search files (1.13 GB) against published sizes and digests.",
+    "fingerprint": "57543631d5d2666f3b2ec303211e4aa0c9609b97a147bb5e366c821a7feb3ec7"
   },
   "share.draft": {
     "assessment": "supported",

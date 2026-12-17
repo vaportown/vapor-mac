@@ -18,6 +18,18 @@ public struct AccountInventoryEntry: Codable, Equatable, Hashable, Sendable {
 }
 
 public extension ImportAccountsResponse {
+    /// Discovery identifies the local profile, even if Google is signed out.
+    /// Only the subsequent native login observation confirms the identity.
+    var includesAntigravityProfile: Bool {
+        if let inventory {
+            return inventory.contains { entry in
+                entry.provider == .antigravity && entry.source == "local" && entry.accountId == "antigravity:local"
+                    && (entry.status == "existing" || entry.status == "imported")
+            }
+        }
+        return imported.contains { $0.provider == .antigravity && $0.id == "antigravity:local" } || skipped.contains("antigravity:local")
+    }
+
     func replacingReceipt(for id: String, with receipt: ImportAccountsResponse) -> ImportAccountsResponse {
         guard let updates = receipt.inventory, updates.count == 1, let update = updates.first,
               update.source == "managed", update.provider == .codex,

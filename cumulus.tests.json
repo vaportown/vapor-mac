@@ -1,6 +1,34 @@
 {
   "version": 1,
   "cases": {
+    "setup.check-signature": {
+      "path": "Sources/VaporApp/ClientInstaller.swift",
+      "before": "try verifySignature(executable, client: client)",
+      "after": "try Task.checkCancellation()",
+      "expect": ["setup.guided"],
+      "expectBroken": []
+    },
+    "setup.install-before-permission": {
+      "path": "Sources/VaporApp/OnboardingWindow.swift",
+      "before": "Button(store.rexInstallPhase.label) { store.installRex(requiringApplication: true) }",
+      "after": "Button(store.rexInstallPhase.label) { permissions.request(kind) }",
+      "expect": ["setup.guided"],
+      "expectBroken": ["setup.guided"]
+    },
+    "setup.automatic-limit": {
+      "path": "Sources/VaporML/LocalModelDownload.swift",
+      "before": "automaticByteLimit: Int64 = 150_000_000",
+      "after": "automaticByteLimit: Int64 = 1_500_000_000",
+      "expect": ["setup.guided"],
+      "expectBroken": []
+    },
+    "docs.setup-download": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "Low Data Mode prevents automatic downloads.",
+      "after": "Low Data Mode permits automatic downloads.",
+      "expect": ["setup.guided"]
+    },
     "setup.prompt": {
       "kind": "document",
       "path": "README.md",
@@ -281,16 +309,16 @@
     },
     "setup.welcome": {
       "path": "Sources/VaporApp/OnboardingWindow.swift",
-      "before": "observed(enrolled: 0, ready: _) = checklist.harnesses",
-      "after": "observed(enrolled: 1, ready: _) = checklist.harnesses",
+      "before": "ProviderSetupView(store: store)",
+      "after": "EmptyView()",
       "expect": ["dispatch.diagram"],
       "expectBroken": []
     },
     "docs.setup-order": {
       "kind": "document",
       "path": "README.md",
-      "before": "With the service and Rex ready, look",
-      "after": "With the service and Rex ready or missing, look",
+      "before": "On **Routing**, review your model selection and choose **Install Rex** if it’s missing.",
+      "after": "On **Routing**, review your model selection and skip Rex.",
       "expect": ["dispatch.diagram"]
     },
     "docs.setup-terminal": {
@@ -331,9 +359,9 @@
     "docs.setup-empty": {
       "kind": "document",
       "path": "README.md",
-      "before": "If the list of harnesses is empty",
-      "after": "If any harness is connected",
-      "expect": ["dispatch.diagram"]
+      "before": "Choose **Install** if the command is missing.",
+      "after": "Choose **Install** to replace your client.",
+      "expect": ["dispatch.diagram", "setup.guided"]
     },
     "review.filter": {
       "path": "AGENTS.md",
@@ -955,8 +983,8 @@
     },
     "replay.review-first-action": {
       "path": "vlint.journeys.json",
-      "before": "Open the request to publish the preview build in Needs you.",
-      "after": "Open another request.",
+      "pointer": "/journeys/review-mission-answer/steps/0/action",
+      "value": "Open another request.",
       "expect": ["journeys.replay"]
     },
     "replay.windows-checkpoints": {
@@ -1268,8 +1296,8 @@
     },
     "replay.ios-share": {
       "path": "vlint.journeys.json",
-      "before": "\"scripts/replay-ios.sh\", \"share\"",
-      "after": "\"scripts/replay-ios.sh\", \"main\"",
+      "pointer": "/journeys/ios-share-to-prompt/run/2",
+      "value": "main",
       "expect": ["journeys.replay", "share.draft"],
       "expectBroken": ["journeys.replay", "share.draft"]
     },
@@ -1499,6 +1527,18 @@
       "before": "VAPOR_TAG=\"$VAPOR_PINNED_RELEASE\"",
       "after": "VAPOR_TAG=\"latest\"",
       "expect": ["dispatch.diagram", "dispatch.recovery", "host.install", "host.release", "host.update", "rotation.handoff", "session.archive"]
+    },
+    "host.bootstrap-identity": {
+      "path": "scripts/install.sh",
+      "before": "!= \"$VAPOR_BOOTSTRAP_SHA256\"",
+      "after": "= \"$VAPOR_BOOTSTRAP_SHA256\"",
+      "expect": ["host.install"]
+    },
+    "host.no-replacement": {
+      "path": "scripts/install.sh",
+      "before": "record($path, link($temp, $path));",
+      "after": "record($path, rename($temp, $path));",
+      "expect": ["host.install"]
     },
     "host.start-default": {
       "path": "scripts/install.sh",
@@ -1792,15 +1832,15 @@
     },
     "browser.active-step": {
       "path": "vlint.journeys.json",
-      "before": "Stop an installed local browser daemon, then open Tools in Settings.",
-      "after": "Start an installed local browser daemon.",
+      "pointer": "/journeys/browser-open-and-recovery/steps/2/action",
+      "value": "Start an installed local browser daemon.",
       "expect": ["browser.shortcut"],
       "expectBroken": []
     },
     "browser.adjacent-step": {
       "path": "vlint.journeys.json",
-      "before": "Choose a tab that closed before its show request completed.",
-      "after": "Choose a tab that closed before the request completed.",
+      "pointer": "/journeys/browser-open-and-recovery/steps/4/action",
+      "value": "Choose a tab that closed before the request completed.",
       "expect": []
     },
     "fuel.ios-order": {
@@ -2885,7 +2925,7 @@
       "kind": "document",
       "path": "vlint.journeys.json",
       "pointer": "/journeys/browser-open-and-recovery/steps/5/expect",
-      "value": "Open App stays disabled in the footer. The prompt shows vapord offline in place of the model picker. Home offers Start Daemon and Retry.",
+      "value": "Open App stays disabled in the footer. The prompt shows vapord offline in place of the model picker. Home offers Start service and Recheck.",
       "expect": ["panel.controls"]
     },
     "panel.main.image": {
@@ -2952,17 +2992,17 @@
       "expectBroken": []
     },
     "panel.offline-retry": {
-      "path": "Sources/VaporApp/DaemonRecoveryView.swift",
-      "before": "Button(\"Retry\")",
+      "path": "Sources/VaporApp/SetupServiceActions.swift",
+      "before": "Button(\"Recheck\")",
       "after": "Button(\"Connect\")",
-      "expect": ["panel.controls"],
+      "expect": ["panel.controls", "setup.guided"],
       "expectBroken": []
     },
     "panel.offline-start": {
-      "path": "Sources/VaporApp/DaemonRecoveryView.swift",
-      "before": "Button(\"Start Daemon\")",
-      "after": "Button(\"Install Daemon\")",
-      "expect": ["panel.controls"],
+      "path": "Sources/VaporApp/SetupServiceActions.swift",
+      "before": "Button(\"Start service\")",
+      "after": "Button(\"Replace service\")",
+      "expect": ["panel.controls", "setup.guided", "dispatch.diagram"],
       "expectBroken": []
     },
     "panel.command": {

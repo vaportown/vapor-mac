@@ -77,6 +77,53 @@ final class SpeechStoreTests: XCTestCase {
         for _ in 0..<20 { await Task.yield() }
     }
 
+    func testMicAndSettingsShareACancellableDownloadWithoutStartingRecording() async throws {
+        let required = FeatureDownloads.Item(id: .dictation, bytes: 632_165_199, phase: .available)
+        var starts = 0
+        let downloads = FeatureDownloads(read: { [required] }, fetch: { item, automatic, _ in
+            XCTAssertFalse(automatic)
+            XCTAssertEqual(item.id, .dictation)
+            starts += 1
+            try await Task.sleep(for: .seconds(8))
+        })
+        store.featureDownloads = downloads
+        downloads.start(automatic: true)
+        await downloads.inspection?.value
+        store.speechServices.modelAvailable = { false }
+        store.toggleSpeech(from: first)
+        XCTAssertEqual(store.notice?.message, SpeechControlWords.downloadNotice)
+        XCTAssertTrue(downloads.jobs.isEmpty)
+        store.notice?.primaryAction?.perform()
+        await settle()
+        let job = try XCTUnwrap(downloads.jobs[.dictation])
+        defer { job.cancel() }
+        XCTAssertEqual(store.notice?.primaryAction?.label, "Cancel")
+        var showedDownloads = false
+        store.onNavigate = { if case .settings(.general) = $0 { showedDownloads = true } }
+        XCTAssertEqual(store.notice?.secondaryAction?.label, "View progress")
+        store.notice?.secondaryAction?.perform()
+        XCTAssertTrue(showedDownloads)
+        downloads.download(.dictation)
+        downloads.cancel(.dictation)
+        await job.value
+        await settle()
+        XCTAssertEqual(starts, 1)
+        XCTAssertNil(store.notice)
+        XCTAssertTrue(captures.isEmpty)
+        downloads.download(.dictation)
+        let next = try XCTUnwrap(downloads.jobs[.dictation])
+        defer { next.cancel() }
+        store.toggleSpeech(from: first)
+        await settle()
+        XCTAssertEqual(store.notice?.primaryAction?.label, "Cancel")
+        store.notice?.primaryAction?.perform()
+        await next.value
+        await settle()
+        XCTAssertTrue(next.isCancelled)
+        XCTAssertEqual(starts, 2)
+        XCTAssertTrue(captures.isEmpty)
+    }
+
     private func startListening(in composer: UUID? = nil) {
         store.toggleSpeech(from: composer ?? first)
         XCTAssertEqual(store.speech.phase, .listening)

@@ -174,27 +174,89 @@ struct ModelStore: Sendable {
         }
     }
 
-    func recordUses(appIdentifier: String, manifests: [ModelManifest]) throws {
+    @discardableResult
+    func recordUses(appIdentifier: String, manifests: [ModelManifest], wait: Bool = true) throws -> Bool {
         struct Uses: Encodable { let version = 1; let app: String; let models: [String] }
         let locks = try directory([".locks"], create: true)
         let fd = Darwin.open(locks.appendingPathComponent("vapor-uses.lock").path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard fd >= 0 else { throw CocoaError(.fileWriteNoPermission) }
         defer { close(fd) }
-        guard flock(fd, LOCK_EX) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        guard flock(fd, wait ? LOCK_EX : LOCK_EX | LOCK_NB) == 0 else {
+            if !wait && errno == EWOULDBLOCK { return false }
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
         let directory = try directory([".uses"], create: true)
         let installed = manifests.filter { installedEntry(for: $0) != nil }
         let data = try JSONEncoder().encode(Uses(app: appIdentifier, models: installed.map(\.name).sorted()))
         try data.write(to: directory.appendingPathComponent(appIdentifier + ".json"), options: .atomic)
+        return true
+    }
+}
+
+struct ModelTransfer: Sendable {
+    var automatic = false
+    var progress: (@Sendable (Int64) -> Void)?
+
+    var configuration: URLSessionConfiguration {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForResource = automatic ? 120 : 24 * 60 * 60
+        if automatic {
+            // Enforce this on every request, including redirects and changes of network.
+            config.httpCookieStorage = nil
+            config.urlCredentialStorage = nil
+            config.allowsExpensiveNetworkAccess = false
+            config.allowsConstrainedNetworkAccess = false
+            config.allowsCellularAccess = false
+            config.waitsForConnectivity = false
+            config.timeoutIntervalForRequest = 20
+        }
+        return config
+    }
+}
+
+/// URLSession reports the current file. Include previously verified files on a retry.
+private final class ModelFileProgress: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var observation: NSKeyValueObservation?
+    private var last: Int64 = 0
+    private let size: Int64
+    private let offset: Int64
+    private let progress: @Sendable (Int64) -> Void
+
+    init(size: Int64, offset: Int64, progress: @escaping @Sendable (Int64) -> Void) {
+        self.size = size
+        self.offset = offset
+        self.progress = progress
+    }
+
+    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+        let token = task.observe(\.countOfBytesReceived) { [weak self] task, _ in
+            guard let self else { return }
+            let count = task.countOfBytesReceived
+            // Stop an oversized response before it can fill the disk. The exact decoded
+            // size and hash are checked separately, including for compressed transfers.
+            guard count >= 0 else { return }
+            if count - self.size > 65_536 { task.cancel(); return }
+            let changed = self.lock.withLock {
+                guard count - self.last >= max(1, self.size / 100) else { return false }
+                self.last = count
+                return true
+            }
+            if changed { self.progress(self.offset + min(count, self.size)) }
+        }
+        lock.withLock { observation = token }
     }
 }
 
 struct ModelInstaller: Sendable {
     let store: ModelStore
     let manifest: ModelManifest
+    var transfer = ModelTransfer()
 
     /// Receipts keep the original pinned manifest, so a change of download host
     /// preserves cache recognition for both new clients and previously shipped clients.
     func install(downloadURL: @Sendable (ModelFile) -> URL = { $0.url }) async throws -> URL {
+        try Task.checkCancellation()
         let locks = try store.directory([".locks"], create: true)
         let lock = Darwin.open(locks.appendingPathComponent(manifest.name + ".lock").path, O_CREAT | O_NOFOLLOW | O_RDWR | O_CLOEXEC, 0o600)
         guard lock >= 0 else { throw CocoaError(.fileWriteNoPermission) }
@@ -219,11 +281,15 @@ struct ModelInstaller: Sendable {
         } else {
             let stageParts = [".partial", "vapor-install", manifest.name]
             let stage = try store.directory(stageParts, create: true)
-            let config = URLSessionConfiguration.ephemeral
-            config.timeoutIntervalForResource = 24 * 60 * 60
-            let session = URLSession(configuration: config)
+            let session = URLSession(configuration: transfer.configuration)
             defer { session.invalidateAndCancel() }
+            var completed: Int64 = 0
             for file in manifest.files {
+                try Task.checkCancellation()
+                transfer.progress?(completed)
+                let offset = completed
+                guard file.bytes <= Int64.max - completed else { throw CocoaError(.fileReadTooLarge) }
+                completed += file.bytes
                 let components = file.path.components(separatedBy: "/")
                 let folder = try store.directory(stageParts + components.dropLast(), create: true)
                 let output = folder.appendingPathComponent(components.last!)
@@ -236,13 +302,16 @@ struct ModelInstaller: Sendable {
                         try FileManager.default.moveItem(at: output, to: quarantine.appendingPathComponent(UUID().uuidString))
                     }
                 }
-                let (download, response) = try await session.download(from: downloadURL(file))
+                let tracker = transfer.progress.map { ModelFileProgress(size: file.bytes, offset: offset, progress: $0) }
+                let (download, response) = try await session.download(from: downloadURL(file), delegate: tracker)
                 defer { try? FileManager.default.removeItem(at: download) }
                 guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
                 try ModelStore.verify(download, file)
                 try FileManager.default.moveItem(at: download, to: output)
             }
+            transfer.progress?(completed)
             try store.verifyDirectory(stage, manifest: manifest, verifyContents: false)
+            try Task.checkCancellation()
             try FileManager.default.moveItem(at: stage, to: destination)
         }
         try JSONEncoder().encode(manifest).write(to: entries.appendingPathComponent(manifest.name + ".json"), options: .atomic)

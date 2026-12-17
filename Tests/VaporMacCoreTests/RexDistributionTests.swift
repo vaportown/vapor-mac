@@ -105,6 +105,38 @@ final class RexDistributionTests: XCTestCase {
         XCTAssertEqual(HarnessSetupInventory.awaitingSnapshot.title, "Waiting for login status")
     }
 
+    func testServiceCannotUseASavedLoginWithoutItsCommand() {
+        let work = AccountRecord(id: "work", label: "Work", provider: .codex, readiness: .ready)
+        let home = AccountRecord(id: "home", label: "Home", provider: .claude, readiness: .ready)
+        let blocked = SetupChecklist(serviceReady: true, rexInstalled: true, accounts: [work], now: 100,
+                                     unavailableClients: [.codex])
+        XCTAssertFalse(blocked.isComplete)
+        XCTAssertEqual(blocked.next, .harness)
+        XCTAssertEqual(blocked.harnessDetail, "1 needs installation")
+        let usable = SetupChecklist(serviceReady: true, rexInstalled: true, accounts: [work, home], now: 100,
+                                    unavailableClients: [.codex])
+        XCTAssertTrue(usable.isComplete)
+        XCTAssertEqual(usable.harnesses, .observed(enrolled: 2, ready: 1))
+        XCTAssertEqual(HarnessSetupInventory(accounts: [work, home], now: 100), .observed(enrolled: 2, ready: 2))
+    }
+
+    func testAntigravityProfileNeedsTheProvidersOwnImportReceipt() throws {
+        let entry = AccountInventoryEntry(provider: .antigravity, accountId: "antigravity:local",
+                                           source: "local", status: "existing", reason: nil)
+        let unrelated = AccountInventoryEntry(provider: .codex, accountId: "codex:local",
+                                               source: "local", status: "imported", reason: nil)
+        let blocked = AccountInventoryEntry(provider: .antigravity, accountId: "antigravity:local",
+                                             source: "local", status: "unavailable", reason: "busy")
+        let other = AccountInventoryEntry(provider: .antigravity, accountId: "antigravity:other",
+                                          source: "local", status: "existing", reason: nil)
+        for inventory in [[], [blocked], [unrelated], [other]] {
+            XCTAssertFalse(ImportAccountsResponse(imported: [], skipped: ["antigravity:local"], inventory: inventory)
+                .includesAntigravityProfile)
+        }
+        XCTAssertTrue(ImportAccountsResponse(imported: [], skipped: [], inventory: [entry]).includesAntigravityProfile)
+        XCTAssertFalse(ImportAccountsResponse(imported: [], skipped: []).includesAntigravityProfile)
+    }
+
     func testSetupExplainsObservedBlockersAndWithdrawsThemOnRecovery() {
         func account(_ readiness: AccountReadiness) -> AccountRecord {
             AccountRecord(id: "fixture", label: "Private label", provider: .codex, readiness: readiness)
@@ -164,9 +196,9 @@ final class PermissionsTests: XCTestCase {
     }
 
     func testPagesRunInOrder() {
-        XCTAssertEqual(OnboardingPage.welcome.next, .install)
+        XCTAssertEqual(OnboardingPage.logins.next, .routing)
         XCTAssertEqual(OnboardingPage.ready.next, nil)
-        XCTAssertEqual(OnboardingPage.welcome.previous, nil)
-        XCTAssertEqual(OnboardingPage.allCases.map(\.title), ["Welcome", "Install", "Permissions", "Try it"])
+        XCTAssertEqual(OnboardingPage.logins.previous, nil)
+        XCTAssertEqual(OnboardingPage.allCases, [.logins, .routing, .permissions, .ready])
     }
 }

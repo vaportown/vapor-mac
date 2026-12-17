@@ -1,0 +1,3 @@
+- Install Claude Code, Codex, or Antigravity in the welcome window or Settings → Logins. Vapor checks each download and keeps saved logins if you need to reinstall a command.
+- Install and start the Vapor service on a new Mac, review routing, and set up Rex before your first prompt. Reopen the guide in Settings → General.
+- Small speech helpers download automatically on unmetered connections. Choose larger downloads, follow progress, cancel, or retry in Settings → General.

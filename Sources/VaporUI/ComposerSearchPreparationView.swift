@@ -37,7 +37,12 @@ struct ComposerSearchPreparationView: View {
                         updated += count
                         continue
                     case .current: status = "Local search is up to date."
-                    case .modelUnavailable: status = "The local search model is unavailable."
+                    case .modelUnavailable:
+                        #if os(macOS)
+                        status = "Open General in Vapor Settings to check Search by meaning, then retry."
+                        #else
+                        status = "The local search model is unavailable."
+                        #endif
                     case .deferredPower: status = "Preparation needs external power with Low Power Mode off."
                     case .noIndex: status = "To add past prompts, open Prompt history on this Mac in General settings."
                     case .changed: status = "History changed while preparing. You can continue."

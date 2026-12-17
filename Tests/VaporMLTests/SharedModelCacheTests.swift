@@ -1,7 +1,9 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import Darwin
 import Foundation
+import os
 import XCTest
 import VaporMacCore
 @testable import VaporML
@@ -88,6 +90,60 @@ final class SharedModelCacheTests: XCTestCase, @unchecked Sendable {
                 return file.url
             }
             XCTAssertEqual(try Data(contentsOf: receiptURL), saved)
+        }
+    }
+
+    func testAutomaticDownloadsRefuseMeteredAndConstrainedNetworks() {
+        let config = ModelTransfer(automatic: true).configuration
+        XCTAssertNil(config.httpCookieStorage)
+        XCTAssertNil(config.urlCredentialStorage)
+        XCTAssertFalse(config.allowsExpensiveNetworkAccess)
+        XCTAssertFalse(config.allowsConstrainedNetworkAccess)
+        XCTAssertFalse(config.allowsCellularAccess)
+        XCTAssertFalse(config.waitsForConnectivity)
+        XCTAssertLessThanOrEqual(config.timeoutIntervalForResource, 120)
+        XCTAssertTrue(ModelTransfer().configuration.allowsExpensiveNetworkAccess)
+    }
+
+    func testAnotherWriterCannotBlockDownloadCancellation() async throws {
+        try await withStore { store in
+            let folder = try store.directory([".locks"], create: true)
+            let path = folder.appendingPathComponent("vapor-uses.lock").path
+            let fd = Darwin.open(path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
+            guard fd >= 0 else { return XCTFail("Could not open the fixture lock") }
+            defer { close(fd) }
+            XCTAssertEqual(flock(fd, LOCK_EX | LOCK_NB), 0)
+            XCTAssertFalse(try store.recordUses(appIdentifier: "example", manifests: [], wait: false))
+            XCTAssertEqual(flock(fd, LOCK_UN), 0)
+            XCTAssertTrue(try store.recordUses(appIdentifier: "example", manifests: [], wait: false))
+        }
+    }
+
+    func testCancelledTransferKeepsVerifiedFilesAndRetryNeedsNoNetwork() async throws {
+        try await withStore { store in
+            let manifest = try JSONDecoder().decode(ModelManifest.self, from: receipt())
+            let stage = try store.directory([".partial", "vapor-install", manifest.name, "weights"], create: true)
+            let staged = stage.appendingPathComponent("index")
+            try data.write(to: staged)
+            let amounts = OSAllocatedUnfairLock(initialState: [Int64]())
+            let transfer = ModelTransfer(automatic: true) { count in
+                let stop = amounts.withLock { $0.append(count); return $0 == [0, 3] }
+                if stop { withUnsafeCurrentTask { $0?.cancel() } }
+            }
+            let installer = ModelInstaller(store: store, manifest: manifest, transfer: transfer)
+            let download: @Sendable (ModelFile) -> URL = { _ in
+                XCTFail("Valid partial files should be reused")
+                return staged
+            }
+            do {
+                _ = try await Task { try await installer.install(downloadURL: download) }.value
+                XCTFail("Cancelled files reached the model directory")
+            } catch is CancellationError {}
+            XCTAssertNil(store.installedEntry(for: manifest))
+            XCTAssertEqual(try Data(contentsOf: staged), data)
+            _ = try await installer.install(downloadURL: download)
+            XCTAssertNotNil(try store.verifiedEntry(for: manifest))
+            XCTAssertEqual(amounts.withLock { $0 }, [0, 3, 0, 3])
         }
     }
 
