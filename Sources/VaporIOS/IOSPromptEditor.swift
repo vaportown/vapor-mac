@@ -220,36 +220,52 @@ struct IOSPromptEditor: UIViewRepresentable {
     @MainActor
     final class PromptTextView: UITextView {
         override var keyCommands: [UIKeyCommand]? {
-            guard isFirstResponder, isEditable, markedTextRange == nil, delegate is Coordinator else { return super.keyCommands }
+            // UIKit can build the command list during the responder handoff.
+            // Recheck focus and composition at dispatch, including for cached commands.
+            guard isEditable, markedTextRange == nil, delegate is Coordinator else { return super.keyCommands }
             let undo = UIKeyCommand(input: "z", modifierFlags: .command, action: #selector(replayEdit(_:)))
             let redo = UIKeyCommand(input: "z", modifierFlags: [.command, .shift], action: #selector(replayEdit(_:)))
             undo.wantsPriorityOverSystemBehavior = true
             redo.wantsPriorityOverSystemBehavior = true
             let escape = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(leavePrompt))
             escape.discoverabilityTitle = "Hide keyboard"
+            escape.wantsPriorityOverSystemBehavior = true
+            let select = UIKeyCommand(input: "a", modifierFlags: .command, action: #selector(selectPrompt))
+            select.discoverabilityTitle = "Select all"
+            select.wantsPriorityOverSystemBehavior = true
             let send = UIKeyCommand(input: "\r", modifierFlags: .command, action: #selector(sendPrompt))
             send.discoverabilityTitle = "Send prompt"
-            return [escape, send, undo, redo] + (super.keyCommands ?? [])
+            return [escape, select, send, undo, redo] + (super.keyCommands ?? [])
+        }
+
+        private var canHandleCommand: Bool {
+            isFirstResponder && isEditable && markedTextRange == nil
+        }
+
+        @objc private func selectPrompt() {
+            guard canHandleCommand, isSelectable else { return }
+            // Keep the next replacement on UIKit's native typing and undo path.
+            selectedTextRange = textRange(from: beginningOfDocument, to: endOfDocument)
         }
 
         @objc private func leavePrompt() {
-            guard markedTextRange == nil else { return }
+            guard canHandleCommand else { return }
             (delegate as? Coordinator)?.dismissKeyboard()
         }
 
         override func accessibilityPerformEscape() -> Bool {
-            guard isFirstResponder, markedTextRange == nil else { return super.accessibilityPerformEscape() }
+            guard canHandleCommand else { return super.accessibilityPerformEscape() }
             leavePrompt()
             return true
         }
 
         @objc private func sendPrompt() {
-            guard isFirstResponder, markedTextRange == nil else { return }
+            guard canHandleCommand else { return }
             (delegate as? Coordinator)?.send()
         }
 
         @objc private func replayEdit(_ command: UIKeyCommand) {
-            guard let coordinator = delegate as? Coordinator else { return }
+            guard canHandleCommand, let coordinator = delegate as? Coordinator else { return }
             if command.modifierFlags.contains(.shift) { coordinator.redoEdit() }
             else { coordinator.undoEdit() }
         }

@@ -126,33 +126,43 @@ final class ComposerHistoryTests: XCTestCase {
         app.launchEnvironment["VAPOR_IOS_DRAFT_TEST_ID"] = UUID().uuidString
         app.launch()
         let compose = app.buttons["New session"]
-        XCTAssertTrue(compose.waitForExistence(timeout: 10))
+        XCTAssertTrue(compose.wait(for: \.isHittable, toEqual: true, timeout: 10), "Missing New session.")
         compose.tap()
         let prompt = app.textViews["vapor.compose.prompt"]
-        XCTAssertTrue(prompt.waitForExistence(timeout: 8))
+        XCTAssertTrue(prompt.wait(for: \.isHittable, toEqual: true, timeout: 8), "Prompt did not open.")
         prompt.tap()
         let intro = app.otherElements["UIContinuousPathIntroductionView"]
         if intro.waitForExistence(timeout: 2) { intro.buttons["Continue"].tap() }
         let text = "Review the meeting\nKeep the draft"
-        prompt.typeText(text)
-        let written = expectation(for: NSPredicate(format: "value == %@", text), evaluatedWith: prompt)
-        wait(for: [written], timeout: 5)
+        enterDraft(text, in: prompt)
         let hide = app.buttons["Hide keyboard"]
-        XCTAssertTrue(hide.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(hide.wait(for: \.isHittable, toEqual: true, timeout: 5), "No touch equivalent for Escape.")
         assertTapTarget(hide)
         prompt.typeKey(.upArrow, modifierFlags: [])
+        XCTAssertTrue(hide.exists, "The arrow left the prompt.")
         prompt.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(hide.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(hide.waitForNonExistence(timeout: 5), "Escape left the prompt accessory visible.")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "Escape left the keyboard visible.")
+        XCTAssertTrue(prompt.exists, "Escape closed the whole composer.")
         XCTAssertEqual(prompt.value as? String, text)
-        XCTAssertTrue(app.buttons["ios.prompt.send"].isEnabled)
+        XCTAssertTrue(app.buttons["ios.prompt.send"].wait(for: \.isEnabled, toEqual: true, timeout: 5),
+                      "Send stayed disabled after Escape.")
         XCTAssertFalse(app.alerts.firstMatch.exists)
         capture("ios-prompt-unfocused", in: app)
         app.buttons["Cancel"].tap()
-        XCTAssertTrue(compose.waitForExistence(timeout: 5))
+        XCTAssertTrue(compose.wait(for: \.isHittable, toEqual: true, timeout: 5), "Cancel did not return to Sessions.")
         compose.tap()
-        XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5), "Prompt did not reopen.")
         XCTAssertEqual(prompt.value as? String, text)
+    }
+
+    private func enterDraft(_ text: String, in editor: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        editor.typeText(text)
+        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: editor)
+        guard XCTWaiter.wait(for: [typed], timeout: 5) == .completed else {
+            return XCTFail("Expected \(text), saw \(editor.value as? String ?? "<missing>").", file: file, line: line)
+        }
+        XCTAssertEqual(editor.value as? String, text, file: file, line: line)
     }
 
     func testSearchingPastPromptsPreservesTheNewDraft() {
@@ -207,14 +217,12 @@ final class ComposerHistoryTests: XCTestCase {
         if intro.waitForExistence(timeout: 2) { intro.buttons["Continue"].tap() }
         let original = "One"
         let later = "Two"
-        func enter(_ text: String) {
-            editor.typeText(text)
-            let typed = expectation(for: NSPredicate(format: "value == %@", text), evaluatedWith: editor)
-            wait(for: [typed], timeout: 5)
-        }
-        enter(original)
-        editor.tap(withNumberOfTaps: 3, numberOfTouches: 1)
-        enter(later)
+        enterDraft(original, in: editor)
+        // A center triple-tap can hit empty space below the first line.
+        // Replace the whole selection in one edit so its recovery point is exercised.
+        editor.typeKey("a", modifierFlags: .command)
+        XCTAssertEqual(editor.value as? String, original, "Select All edited the draft.")
+        enterDraft(later, in: editor)
         app.buttons["Hide keyboard"].tap()
         app.buttons["Cancel"].tap()
         app.terminate()
