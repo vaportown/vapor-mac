@@ -224,6 +224,7 @@ final class SessionWindowReplayTests: XCTestCase {
                 host.layoutSubtreeIfNeeded()
             }
             @MainActor func checkPanel(_ frame: Observation) throws {
+                XCTAssertEqual(model.sessionMap.order, order)
                 _ = try SnapshotRenderer.element(in: host, id: "vapor.panel")
                 _ = try SnapshotRenderer.element(in: host, id: "vapor.panel.close")
                 _ = try SnapshotRenderer.element(in: host, id: "vapor.grid.cell." + target, inScroll: true)
