@@ -51,6 +51,9 @@ struct SessionTilePreview: View {
                     }
                 }
                 .font(VaporFont.regular(10.5)).foregroundStyle(VaporTheme.inkMuted)
+                if let topic = model.sessionMap.topic(for: task, store: store, model: model) {
+                    Text("Topic \(topic + 1)").font(VaporFont.regular(10.5)).foregroundStyle(VaporTheme.inkMuted)
+                }
                 VaporMarkdownPreview(display.titleSource, size: 12, role: .heading)
                     .foregroundStyle(VaporTheme.ink).lineLimit(4)
                 if let line = display.status, !line.isEmpty, line != state {

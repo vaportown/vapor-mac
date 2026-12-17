@@ -234,12 +234,54 @@ final class SessionMapNavigationTests: XCTestCase {
         model.zoom(-1)
         XCTAssertEqual(model.chosenDensity, .compact)
         model.compactLayout = true
+        XCTAssertEqual(model.zoomDensity, .list)
+        model.zoom(1)
+        XCTAssertEqual(model.chosenDensity, .compact)
+        model.compactLayout = false
+        XCTAssertEqual(model.zoomDensity, .compact)
+        model.compactLayout = true
         model.zoom(-1)
         XCTAssertEqual(model.chosenDensity, .tile)
         model.zoom(1)
         XCTAssertEqual(model.chosenDensity, .list)
         model.chooseDensity(nil)
         XCTAssertNil(model.chosenDensity)
+    }
+
+    // spec[verify session.grid.zoom]
+    func testPinchIgnoresSmallChangesAndStopsAtTheOverview() {
+        let model = MainWindowModel(defaults: nil)
+        model.fittedDensity = .tile
+        XCTAssertEqual(SessionGridZoom.step(1.05, from: 1), 0)
+        XCTAssertEqual(SessionGridZoom.step(.nan, from: 1), 0)
+        model.zoom(SessionGridZoom.step(0.79, from: 1))
+        XCTAssertEqual(model.chosenDensity, .overview)
+        model.zoom(-1)
+        XCTAssertEqual(model.chosenDensity, .overview)
+        XCTAssertEqual(SessionGridZoom.step(0.84, from: 0.79), 0)
+        model.zoom(SessionGridZoom.step(1, from: 0.79))
+        XCTAssertEqual(model.chosenDensity, .tile)
+    }
+
+    // spec[verify session.grid.basis]
+    func testOnlyAnAdmittedProjectionCanClaimTopicGrouping() throws {
+        let x = [Float(1)] + [Float](repeating: 0, count: 255)
+        let map = try XCTUnwrap(SessionMap.semanticOrder(["a", "b", "c"], vectors: ["a": x, "b": x, "c": x]))
+        for wide in [true, false] {
+            let label = SessionMapLegend(.learned, map: map, count: 4, wide: wide)
+            XCTAssertTrue(label.label.contains("Topics"))
+            XCTAssertTrue(label.hint.contains("EmbeddingGemma 2"))
+            XCTAssertTrue(label.hint.contains("3 sessions"))
+            for basis in [SessionMapController.Basis.local, .busy, .unavailable, .loading, .learned] {
+                let fallback = SessionMapLegend(basis, map: nil, count: 4, wide: wide)
+                XCTAssertTrue(fallback.label.contains("Projects"))
+                XCTAssertFalse(fallback.hint.contains("EmbeddingGemma 2"))
+            }
+            XCTAssertTrue(SessionMapLegend(.local, map: nil, count: 2, wide: wide).label.contains("Started"))
+            XCTAssertTrue(SessionMapLegend(.local, map: nil, count: 8, wide: wide, relay: true).hint.contains("Local Daemon"))
+            XCTAssertTrue(SessionMapLegend(.unavailable, map: nil, count: 5, wide: wide).hint.contains("retry"))
+            XCTAssertEqual(SessionMapLegend(.latest, map: map, count: 4, wide: wide).label, "Map")
+        }
     }
 
     #if DEBUG
@@ -264,6 +306,11 @@ final class SessionMapNavigationTests: XCTestCase {
                 host.layoutSubtreeIfNeeded()
             }
             XCTAssertEqual(model.density, .tile)
+            try press("zoom.out")
+            XCTAssertEqual(model.chosenDensity, .overview)
+            XCTAssertEqual(model.gridColumns, 10)
+            try press("zoom.in")
+            XCTAssertEqual(model.chosenDensity, .tile)
             try press("size")
             try press("size.standard")
             XCTAssertEqual(model.chosenDensity, .standard)
@@ -285,7 +332,7 @@ final class SessionMapNavigationTests: XCTestCase {
         }
     }
 
-    // spec[verify session.grid.identity]
+    // spec[verify session.grid.identity] spec[verify session.grid.zoom]
     func testNarrowMapKeepsItsScaleWhenAPromptNeedsRecovery() throws {
         _ = NSApplication.shared
         VaporFonts.register()
@@ -300,12 +347,12 @@ final class SessionMapNavigationTests: XCTestCase {
                                        size: CGSize(width: 390, height: 780)) { host in
             let order = model.walkOrder(store)
             let first = try XCTUnwrap(order.first)
-            XCTAssertEqual(model.gridColumns, 3)
+            XCTAssertEqual(model.gridColumns, 4)
             store.pendingDispatches.enqueue(failed)
             RunLoop.main.run(until: Date().addingTimeInterval(0.15))
             host.layoutSubtreeIfNeeded()
-            XCTAssertEqual(model.density, .tile)
-            XCTAssertEqual(model.gridColumns, 3)
+            XCTAssertEqual(model.density, .overview)
+            XCTAssertEqual(model.gridColumns, 4)
             XCTAssertEqual(model.walkOrder(store), [failed.id] + order)
             model.select(first, store: store)
             model.moveSelection(by: -1, store: store, across: true)

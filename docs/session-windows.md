@@ -1,5 +1,15 @@
 # Replay a session window
 
+## Find an open session
+
+In Vapor for Mac, use **Map** when you remember the subject. **Topics** means EmbeddingGemma 2 grouped sessions on this Mac. Related avatars share a color. The pixel pattern identifies the session and the dot shows its state. Hover over a tile for the longer report. **Projects** means the grid is using project names and title words. Hover over the order control for details, including when the model is busy. With two movable sessions, **Started** shows start order.
+
+Choose **Latest** when you remember when something happened. Pins and positions you chose stay in place in either view. Choosing a session opens its current reader.
+
+Pinch over the grid, use the minus and plus buttons, or press Command-Minus and Command-Plus. **Overview** fits the most sessions. **Tiles** gives titles another line. **Fit to window** (Command-0) chooses a size from the open count and space available. A manual size stays on this Mac. A filter narrows the same map without changing its size.
+
+## Compare window sizes
+
 Use the same set of sessions to compare grid layouts. On a Mac with Xcode, run the offscreen replay from the repository root.
 
 ```sh
@@ -8,7 +18,7 @@ bash scripts/replay-session-windows.sh
 
 Open `dist/session-windows/index.html` in a browser. Select a workload, then use the arrow keys to switch layouts. Choose **Pair with Map** for a side-by-side comparison. **Latest** changes the order, **Cards** uses standard density, and **Narrow** shows the map in a smaller window.
 
-The sweep covers 0, 1, 4, 12, 17, 32, 75, 158, and 2,000 open sessions. At 17, compare the titles in **Map** and **Cards**. A compact title can wrap to a second line while all 17 sessions stay visible. **History** has 11 open, 46 finished, and 18 failed. **Question** and **Answered** follow one selected session among 75. Compare its latest result and unsent draft across the interruption.
+The sweep covers 0, 1, 4, 12, 17, 32, 75, 158, and 2,000 open sessions. At 17, compare the titles in **Map** and **Cards**. A compact title can wrap to a second line while all 17 sessions stay visible. **History** has 11 open, 46 finished, and 18 failed. **Question**, **Zoom in**, and **Answered** follow one selected session among 75. Compare its latest result and unsent draft across the interruption.
 
 The report counts fully visible cells through 160 sessions. **Project neighbors** measures adjacency among open sessions with a peer in the same project. Measure recognition time and rendering speed separately.
 
@@ -16,7 +26,11 @@ The report counts fully visible cells through 160 sessions. **Project neighbors*
 
 The replay uses Map’s project and title groups. It has no connection to a running host or a model. Use the same sample and window size to compare orders before changing the size of the cells. Check that a familiar session opens, that its latest result stays visible through a question, and that a manual move leaves the other sessions free to regroup.
 
-In the app, Map can refine groups with an installed EmbeddingGemma 2 while the Mac window is visible and active. It checks up to 160 open sessions on the local host, including rows below the fold. Reading the set together keeps scrolling from changing the order. Map uses the generated chapter and last result, or the automatic title and project when a digest is missing. It excludes prompts, pending turns, and reply excerpts from model input. It requests no model download. Changes to a digest, including a withdrawal when a row comes back into view, invalidate the grouping. Switching to Latest or filtering suspends the work. Foreground model requests take priority between batches.
+In the app, Map starts with project and title groups. For 3 to 160 movable sessions, a visible, active window can use an installed EmbeddingGemma 2. It needs at least three eligible local sessions. It reads the generated chapter and last result, or the automatic title and project when a digest is missing. It excludes prompts, pending turns, and reply excerpts. Sessions without a usable vector keep their positions. Reading the set together keeps scrolling from changing the order.
+
+Map compares the vectors to place the closest unused session next. It uses the same comparisons to group similar sessions into up to eight colors. These colors apply to this set of sessions. They can change with the subjects or membership. The vectors and colors stay in memory on the Mac. Withdrawing a digest invalidates its grouping. Losing access clears the map.
+
+In Low Power Mode, Map waits longer to start and uses smaller batches. It yields to foreground model requests and retries a busy model with longer pauses. Switching to Latest, filtering, or leaving the window suspends the work. The grid never requests a model download.
 
 ## Compare the installed model
 
@@ -26,7 +40,7 @@ Use a test store that already contains an admitted EmbeddingGemma 2 installation
 VAPOR_MODELS_DIR=/path/to/test-models bash scripts/replay-session-windows.sh --model
 ```
 
-Open the printed `index.html` path. Compare the model with **Project and title** or **Latest** for 12, 75, and 158 open sessions at two window widths. All three orders use the same sessions and generated summaries. The hidden app window receives the order computed by the local encoder. The test checks the order after rendering. A missing or invalid model stops the comparison. Run the ordinary sweep without `--model` to continue without an encoder.
+Open the printed `index.html` path. Compare the model with **Project and title** or **Latest** for 12, 75, and 158 open sessions at two window widths. All three orders use the same sessions and generated summaries. The Mac controller receives a synthetic local reader and foreground state. It runs the installed encoder and publishes the order and colors to the hidden window. The 12- and 158-session runs simulate Low Power Mode. A missing or invalid model stops the comparison. Run the ordinary sweep without `--model` to continue without an encoder.
 
 Each row of the table counts sessions that share an edge with their closest match, any of their three closest matches, or a session from the same project. Every order uses the same vector rankings. A row end never touches the start of the next row. These counts measure layout, including cells below the screen. Check how quickly people find their own work separately.
 

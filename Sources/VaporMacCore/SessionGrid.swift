@@ -756,6 +756,7 @@ public enum ProjectPalette {
 /// count alone and no cell measures its text.
 public enum GridDensity: String, CaseIterable, Sendable {
     case list
+    case overview
     case tile
     case compact
     case standard
@@ -764,11 +765,13 @@ public enum GridDensity: String, CaseIterable, Sendable {
     public static let gap: Double = 8
     /// Below this width the grid is one column of list rows.
     public static let listBelowWidth: Double = 280
+    public var isTile: Bool { self == .tile || self == .overview }
 
     /// `width` is nil for list rows, which take the column's width.
     public var cellWidth: Double? {
         switch self {
         case .list: return nil
+        case .overview: return 84
         case .tile: return 104
         case .compact: return 220
         case .standard: return 280
@@ -779,6 +782,7 @@ public enum GridDensity: String, CaseIterable, Sendable {
     public var cellHeight: Double {
         switch self {
         case .list: return 52
+        case .overview: return 59
         case .tile: return 82
         case .compact: return 72
         case .standard: return 120
@@ -810,24 +814,30 @@ public enum GridDensity: String, CaseIterable, Sendable {
         if count > 0 && count <= 3 && fits(.large) { return .large }
         if count <= 4 || fits(.standard) { return .standard }
         if count <= 12 || fits(.compact) { return .compact }
-        return .tile
+        return fits(.tile) ? .tile : .overview
     }
 
     /// Fill the available height before shortening a title. The width limit
     /// keeps small sets from stretching into a row of mostly empty tiles.
     public func fittedColumns(count: Int, width: Double, height: Double) -> Int {
         let limit = columns(width: width)
-        guard self == .tile else { return limit }
+        guard isTile else { return limit }
         let rows = max(1, Int((max(0, height - 46) + Self.gap) / (cellHeight + Self.gap)))
         let wanted = max(1, (max(0, count) + rows - 1) / rows)
-        return min(limit, max(wanted, Int((width / 172).rounded(.up))))
+        let maximumWidth: Double = self == .overview ? 120 : 172
+        return min(limit, max(wanted, Int((width / maximumWidth).rounded(.up))))
     }
 
-    /// One step larger or smaller, stopping at either end.
-    public func stepped(_ delta: Int) -> GridDensity {
-        let all = Self.allCases
-        let index = all.firstIndex(of: self)! + delta
-        return all[min(max(index, 0), all.count - 1)]
+    /// spec[impl session.grid.zoom]
+    /// A list is an alternative layout. Zooming out at the smallest tile
+    /// must never turn a whole map into a single column.
+    public func stepped(_ delta: Int, narrow: Bool = false, archived: Bool = false) -> GridDensity {
+        guard delta != 0 else { return self }
+        if narrow && archived { return .list }
+        let steps: [Self] = narrow ? [.overview, .tile, .list] :
+            archived ? [.list, .compact, .standard, .large] : [.overview, .tile, .compact, .standard, .large]
+        let index = steps.firstIndex(of: self) ?? (narrow ? 2 : archived ? 1 : 2)
+        return steps[min(max(index + delta.signum(), 0), steps.count - 1)]
     }
 }
 

@@ -146,7 +146,7 @@
   "spec.pin": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "At index ce317a1a5d2d, Cumulus 0.16.0 displayed field.panel.above-title from vapor-spec 20404009c2fb3b69fce894685b76d9c315a86279. The index matched the committed bytes and both pin checks passed. In a disposable copy both checks rejected a changed rule with a recomputed digest. Probing the rule reopened only spec.pin and the date probe affected no claims.",
-    "fingerprint": "6ebb561e68400aa07558cacdc93e9cf724effaa1d2f67c0c3e43a0a6d50f0b4c"
+    "evidence": "Cumulus 0.16.0 showed field.panel.above-title from vapor-spec 6a87e063af55c8fb2594cce6b5c650d3a26d8d34. Both pin checks passed and the Git index bytes matched SHA-256 14b23db421c4a66961ef178bb710981e63f5348f500477c270313037ea038508. Both checks rejected an isolated conflicting rule after the digest was recomputed. The panel rule probe affected only spec.pin. The date probe affected no claims.",
+    "fingerprint": "910b57192255e709786d5ec179d7fdf9fd0c9931b2a9372e44bae96d059e4ceb"
   }
 }

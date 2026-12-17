@@ -12,7 +12,7 @@ import tempfile
 
 SIZES = ("0", "1", "4", "12", "17", "32", "75", "158", "2000", "history", "sample")
 LAYOUTS = {"map": "Map", "latest": "Latest", "cards": "Cards", "narrow": "Narrow"}
-FOLLOW = {"question": "Question", "finished": "Answered"}
+FOLLOW = {"question": "Question", "zoom": "Zoom in", "finished": "Answered"}
 COUNTS = {"open", "finished", "columns", "sameProjectNeighbor", "withPeer"}
 VISIBLE = {"visibleOpen", "visibleFinished"}
 MODEL_SIZES = (12, 75, 158)
@@ -70,6 +70,8 @@ def measurements(folder):
     # output folder, so never offer a previous sweep's follow-ups for a sample.
     if "75" in groups:
         for phase in FOLLOW:
+            if phase == "zoom" and not all((folder / f"follow-{order}-zoom.png").is_file() for order in ("map", "latest")):
+                continue  # Earlier sweeps have only the question and answer.
             groups[phase] = {order: (f"follow-{order}-{phase}.png", None) for order in ("map", "latest")}
     return groups
 
@@ -102,7 +104,8 @@ def picture(folder, layout, filename, description):
 
 def panel(folder, size, layouts):
     if size in FOLLOW:
-        description = "75 open sessions, " + ("question pending" if size == "question" else "question answered")
+        state = {"question": "question pending", "zoom": "zoomed in with a question pending", "finished": "question answered"}
+        description = "75 open sessions, " + state[size]
     else:
         first = next(iter(layouts.values()))[1]
         description = f'{first["open"]:,} open · {first["finished"]:,} recent'

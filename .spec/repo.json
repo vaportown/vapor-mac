@@ -4,6 +4,34 @@
     "exclude": ["STYLE.md", "WRITING.md", "Vendor/**"]
   },
   "evidence": {
+    "session.grid.avatar": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "session-window-model"}
+    ],
+    "session.grid.basis": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "session-window-model"}
+    ],
+    "session.grid.embeddings": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "session-window-model"}
+    ],
+    "session.grid.fallback": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "session-work-windows"}
+    ],
+    "session.grid.identity": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "session-work-windows"}
+    ],
+    "session.grid.recent": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "session-work-windows"}
+    ],
+    "session.grid.semantic": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "session-window-model"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "session-work-windows"}
+    ],
+    "session.grid.silhouette": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "session-window-model"}
+    ],
+    "session.grid.zoom": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "session-work-windows"}
+    ],
     "session.live.freshness": [
       {"kind": "journey", "file": "vlint.journeys.json", "key": "read-session-chapters"},
       {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-session-activity"}

@@ -209,9 +209,9 @@ bunx --package "$vlint_package" vlint map
 
 Replay the SwiftUI Home and main window views offscreen with synthetic data. In the same shell, pass several names to share one render. Pick the command for the views you changed.
 
-Compare session layouts with [windows of work](docs/session-windows.md). The `session-work-windows` journey needs macOS with full Xcode. It runs entirely offscreen without the dedicated display runner. Review `index.html` beside the checkpoints to compare the same sessions in Map, Latest and Cards. Keep reports from personal observations local.
+Compare session layouts with [windows of work](docs/session-windows.md). The `session-work-windows` journey needs macOS with full Xcode. It runs entirely offscreen without the dedicated display runner. Review `index.html` beside the checkpoints to compare the same sessions in Map, Latest, and Cards. Check the selected session, question, and unsent draft through zoom and Fit to window. Keep reports from personal observations local.
 
-For the optional `session-window-model` comparison, use full Xcode on an Apple silicon Mac with a test store containing EmbeddingGemma 2 and its installation receipt. It uses only generated sessions and hidden windows. No display runner is needed. With the pinned package above, run `VAPOR_MODELS_DIR=/path/to/test-models bunx --package "$vlint_package" vlint walk session-window-model`. If the model is unavailable, use `session-work-windows`.
+For the optional `session-window-model` comparison, use full Xcode on an Apple silicon Mac with a test store containing EmbeddingGemma 2 and its installation receipt. It uses only generated sessions and hidden windows. No display runner is needed. With the pinned package above, run `VAPOR_MODELS_DIR=/path/to/test-models bunx --package "$vlint_package" vlint walk session-window-model`. Compare the Topics and Projects labels and avatar colors at both widths. If the model is unavailable, use `session-work-windows` for the fallback, then run `bash scripts/check-apple.sh debug VaporAppTests.SessionMapControllerTests` for interrupted reads, a busy model, and access loss.
 
 ```bash
 bunx --package "$vlint_package" vlint walk home-harnesses-and-sessions onboarding-first-run home-daemon-recovery cloud-host-and-auth-recovery

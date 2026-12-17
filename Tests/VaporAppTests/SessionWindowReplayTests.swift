@@ -176,6 +176,13 @@ final class SessionWindowReplayTests: XCTestCase {
             let automatic = try XCTUnwrap(measurements["sessions-75"])
             let cards = try XCTUnwrap(measurements["sessions-75-cards"])
             let latest = try XCTUnwrap(measurements["sessions-75-latest"])
+            let narrow = try XCTUnwrap(measurements["sessions-75-narrow"])
+            XCTAssertEqual(automatic.visibleOpen, 75)
+            XCTAssertEqual(automatic.columns, 10)
+            XCTAssertEqual(measurements["sessions-158"]?.columns, 12)
+            XCTAssertEqual(measurements["sessions-158"]?.visibleOpen, 96)
+            XCTAssertEqual(narrow.columns, 4)
+            XCTAssertGreaterThanOrEqual(try XCTUnwrap(narrow.visibleOpen), 28)
             XCTAssertGreaterThan(try XCTUnwrap(automatic.visibleOpen), 2 * (try XCTUnwrap(cards.visibleOpen)))
             XCTAssertGreaterThan(automatic.sameProjectNeighbor, latest.sameProjectNeighbor)
         }
@@ -184,6 +191,7 @@ final class SessionWindowReplayTests: XCTestCase {
         try encoder.encode(measurements).write(to: output.appendingPathComponent("comparison.json"), options: .atomic)
     }
 
+    // spec[verify session.grid.zoom] spec[verify session.grid.identity]
     func testFollowOneSessionInBothOrders() throws {
         let environment = ProcessInfo.processInfo.environment
         guard let input = environment["VAPOR_WINDOW_FIXTURES"], let out = environment["VLINT_WALK_DIR"],
@@ -241,6 +249,23 @@ final class SessionWindowReplayTests: XCTestCase {
             XCTAssertEqual(model.panelTask(store)?.id, target)
             if order == .map { XCTAssertEqual(ids, model.walkOrder(store)) }
             try SnapshotRenderer.writePNG(host, to: file("question"), size: size)
+            let startColumns = model.gridColumns
+            let activeOrder = model.walkOrder(store)
+            try press("vapor.grid.zoom.in")
+            XCTAssertEqual(model.chosenDensity, .tile)
+            XCTAssertLessThan(model.gridColumns, startColumns)
+            try checkPanel(frames[1])
+            XCTAssertEqual(model.panelTask(store)?.id, target)
+            XCTAssertEqual(store.dispatchPrompt, draft)
+            XCTAssertEqual(model.walkOrder(store), activeOrder)
+            try SnapshotRenderer.writePNG(host, to: file("zoom"), size: size)
+            try press("vapor.grid.zoom.out")
+            XCTAssertEqual(model.chosenDensity, .overview)
+            try press("vapor.grid.size")
+            try press("vapor.grid.size.fit")
+            XCTAssertNil(model.chosenDensity)
+            XCTAssertEqual(model.gridColumns, startColumns)
+            try checkPanel(frames[1])
             let other: SessionMap.Order = order == .map ? .latest : .map
             try press("vapor.grid.order." + other.rawValue)
             XCTAssertEqual(model.sessionMap.order, other)

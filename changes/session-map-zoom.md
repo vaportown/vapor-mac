@@ -1,0 +1,1 @@
+- Find related open sessions by their matching avatar colors. Map shows when it uses EmbeddingGemma 2 on your Mac, including in Low Power Mode. Pinch or use Command-Minus and Command-Plus to change the grid size. Command-0 fits the grid to the window.

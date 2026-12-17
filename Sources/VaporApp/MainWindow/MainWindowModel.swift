@@ -207,17 +207,30 @@ final class MainWindowModel {
         if selection != nil { revealsSelection = true }
     }
 
+    /// On a narrow window the list replaces cards, without changing the
+    /// person's choice for the next time they widen the window.
+    func displayedDensity(_ requested: GridDensity) -> GridDensity {
+        if compactLayout && (!requested.isTile || showsArchive) { return .list }
+        return showsArchive && requested.isTile ? .compact : requested
+    }
+
+    var zoomDensity: GridDensity { displayedDensity(density) }
+
+    func zoomTarget(_ delta: Int) -> GridDensity {
+        zoomDensity.stepped(delta, narrow: compactLayout, archived: showsArchive)
+    }
+
     func zoom(_ delta: Int) {
-        guard delta != 0 else { return }
-        if compactLayout {
-            if !showsArchive { chooseDensity(delta < 0 ? .tile : .list) }
-        } else {
-            chooseDensity(density.stepped(delta))
-        }
+        let target = zoomTarget(delta)
+        guard target != zoomDensity else { return }
+        chooseDensity(target)
     }
 
     func chooseOrder(_ order: SessionMap.Order) {
-        guard sessionMap.order != order else { return }
+        guard sessionMap.order != order else {
+            if order == .map { sessionMap.retryIfUnavailable() }
+            return
+        }
         preferredColumn = nil
         sessionMap.order = order
         if selection != nil { revealsSelection = true }
@@ -314,9 +327,17 @@ final class MainWindowModel {
         @ObservationIgnored private var scrollingLatest = false
         @ObservationIgnored private var latestChanged = false
         private(set) var bindingRevision = 0
+        @ObservationIgnored var hasMapRequest = false
         private(set) var requests: Set<String>
         private let positions: [String: (section: GridSection, offset: Int)]
         @ObservationIgnored private var drawn: [String: TaskRecord] = [:]
+
+        // A Mission manager owns a separate cell. A search narrows the map
+        // without changing the membership on which it was computed.
+        func movableCount(in sessions: [TaskRecord]) -> Int {
+            guard inputs.query.isEmpty, sessions.count != layout.sessions.count else { return unplaced.count }
+            return sessions.lazy.filter { self.unplaced.contains($0.hostIdentity) }.count
+        }
 
         // A held arrow key must not sort thousands of records for each step.
         var latestOrder: SessionMap {
@@ -461,7 +482,7 @@ final class MainWindowModel {
             // Observe public timestamps only in Latest. A new conversation
             // can take over a wrapper without moving that row or its neighbors.
             var activity = false, attention = false, binding = false
-            let canEmbed = (3...SessionMap.embeddingLimit).contains(unplaced.count)
+            let canEmbed = hasMapRequest || (3...SessionMap.embeddingLimit).contains(unplaced.count)
             for i in previous.indices {
                 if previous[i].updatedAtSecs != next[i].updatedAtSecs { activity = true }
                 if previous[i].needsYou != next[i].needsYou { attention = true }
@@ -504,6 +525,7 @@ final class MainWindowModel {
         var sections = missionGrid.sections(store, layout: rows.layout, archived: showsArchive, filter: filter)
         if let projection = sessionMap.projection(store: store, rows: rows) {
             sections.layout.sessions = projection.applying(to: sections.layout.sessions)
+            if projection.embeddingCount > 0 { sections.sessionMap = projection }
         }
         return sections
     }

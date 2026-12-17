@@ -1198,7 +1198,7 @@
         },
         {
           "action": "Open 75 sessions without setting a filter.",
-          "expect": "Map puts related sessions together. The tiles keep the same marks as the cards. Each session has a title and a state.",
+          "expect": "Projects identifies the project and title groups. All 75 sessions fit in Overview. Each tile keeps its avatar, activity, title, and latest report when available.",
           "image": "sessions-75.png"
         },
         {
@@ -1213,13 +1213,18 @@
         },
         {
           "action": "Return to Fit to window and narrow the window to 390 points.",
-          "expect": "The grid fits three tiles across. The size menu and both orders remain available.",
+          "expect": "The grid fits four tiles across. Zoom, the size menu, and both orders remain available.",
           "image": "sessions-75-narrow.png"
         },
         {
           "action": "Choose Offline trail notes while a draft is open. Let a question arrive.",
           "expect": "The same session shows the question in its reader and a waiting mark in its original Map position. The unsent draft is still present.",
           "image": "follow-map-question.png"
+        },
+        {
+          "action": "Zoom in while the question is open, then zoom out and choose Fit to window.",
+          "expect": "The grid has fewer columns at the larger size. The reader, selected session, and draft stay together as the grid returns to Overview.",
+          "image": "follow-map-zoom.png"
         },
         {
           "action": "Switch to Latest and back. Let the turn finish.",
@@ -1259,17 +1264,17 @@
       "steps": [
         {
           "action": "Open the model comparison and choose 12 sessions in a wide window.",
-          "expect": "The cards keep their marks, activity, and latest summaries. All three orders use the same 12 sessions.",
+          "expect": "Map shows Topics after the local model groups the sessions in Low Power Mode. The cards keep their activity and latest summaries. All three orders use the same 12 sessions.",
           "image": "12-1180-model.png"
         },
         {
           "action": "Choose 75 sessions and look for neighbors that share a subject.",
-          "expect": "The model column shows the learned order. The table counts direct neighbors across the entire grid.",
+          "expect": "Similar sessions share an avatar color. Each keeps its pixel pattern and state dot. The table counts direct neighbors across the entire grid.",
           "image": "75-1180-model.png"
         },
         {
           "action": "Compare the same window with Project and title.",
-          "expect": "The comparison uses local project and title groups with the same titles and marks.",
+          "expect": "Projects appears in place of Topics. The same titles and avatar shapes remain, with project tints and the original avatar colors.",
           "image": "75-1180-project.png"
         },
         {
@@ -1279,7 +1284,7 @@
         },
         {
           "action": "Choose 158 sessions and Narrow.",
-          "expect": "The same order reflows to three columns. The counts use the new neighbors without wrapping across rows.",
+          "expect": "The same order reflows to four columns. The counts use the new neighbors without wrapping across rows.",
           "image": "158-390-model.png"
         },
         {
@@ -1291,8 +1296,13 @@
       "run": ["bash", "scripts/replay-session-windows.sh", "--model"],
       "sources": [
         "Tests/VaporAppTests/SessionWindowModelTests.swift",
+        "Tests/VaporAppTests/SessionMapControllerTests.swift",
         "Tests/VaporAppTests/SessionWindowLookups.swift",
         "scripts/session-window-lookup.html",
+        "Sources/VaporApp/MainWindow/SessionMapController.swift",
+        "Sources/VaporApp/MainWindow/SessionMapControls.swift",
+        "Sources/VaporApp/MainWindow/SessionGridView.swift",
+        "Sources/VaporMacCore/EntityAvatar.swift",
         "Sources/VaporApp/SessionMapEmbeddings.swift",
         "Sources/VaporMacCore/SessionMap.swift",
         "scripts/replay-session-windows.sh",

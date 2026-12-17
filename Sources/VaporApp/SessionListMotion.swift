@@ -266,6 +266,7 @@ struct QueuedDispatchRow: View {
     /// Drawn as a grid cell: the row fills the cell and takes its shape and rim.
     var isCell = false
     var tile = false
+    var overview = false
     var isSelected = false
     let onEditDraft: () -> Void
     /// A click on the row. Nil leaves the row unclickable.
@@ -305,12 +306,12 @@ struct QueuedDispatchRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 4) {
                     AnimatedSessionMark(kind: Self.markKind(pending)).frame(width: 14, height: 15)
-                    Text(verbatim: stateLabel).font(VaporFont.regular(10)).lineLimit(2)
+                    Text(verbatim: stateLabel).font(VaporFont.regular(10)).lineLimit(overview ? 1 : 2)
                         .foregroundStyle(pending.isFailed ? tint : VaporTheme.inkMuted)
                 }
-                .frame(height: 24, alignment: .leading).opacity(showsActions ? 0 : 1)
+                .frame(height: overview ? 16 : 24, alignment: .leading).opacity(showsActions ? 0 : 1)
                 VaporMarkdownPreview(pending.titleSource, size: 11, role: .heading)
-                    .lineLimit(3).foregroundStyle(VaporTheme.ink).privacySensitive()
+                    .lineLimit(overview ? 2 : 3).foregroundStyle(VaporTheme.ink).privacySensitive()
             }
         } else {
             row
