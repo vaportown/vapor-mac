@@ -373,6 +373,82 @@ final class CurrentPromptDraftTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(pending.body.text, "newer writing")
     }
 
+    // spec[verify compose.draft.recover] spec[verify compose.send.observed-revision]
+    func testRepeatedSavesKeepTheFlatArchiveAndRefreshHistoryAtTheSameCount() async throws {
+        struct Archive: Decodable {
+            let body: PromptDraftBody
+            let cleared: [PromptDraftBody]
+            let launchUnconfirmed: Bool?
+        }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let draft = CurrentPromptDraft(file: file)
+        func disk() throws -> Archive {
+            XCTAssertTrue(draft.flush())
+            return try JSONDecoder().decode(Archive.self, from: Data(contentsOf: file))
+        }
+        let first = "café\n" + String(repeating: #"{"cleared":[]}"#, count: 4_000)
+        let second = "cafe\u{301}\n" + String(repeating: #"{"cleared":[]}"#, count: 4_000)
+        draft.edit(text: first)
+        draft.edit(text: "")
+        XCTAssertEqual(try disk().cleared.count, 1)
+        draft.edit(text: "New writing")
+        draft.setDestination(host: "fixture", project: "notes")
+        XCTAssertTrue(draft.prepareLaunch(revision: draft.revision, confirmedRepeat: false))
+        let sending = try disk()
+        XCTAssertEqual(sending.body, draft.body)
+        XCTAssertEqual(sending.launchUnconfirmed, true)
+        XCTAssertTrue(try XCTUnwrap(sending.cleared.first).text.utf8.elementsEqual(first.utf8))
+        draft.rejectLaunch(revision: draft.revision)
+        XCTAssertNil(try disk().launchUnconfirmed)
+        draft.recoverClearedDraft()
+        XCTAssertTrue(draft.body.text.utf8.elementsEqual(first.utf8))
+        // The displaced text takes the same index formerly occupied by first.
+        draft.edit(text: second)
+        draft.edit(text: "Still editing")
+        XCTAssertEqual(try disk().cleared.map(\.text), ["New writing"])
+        draft.edit(text: second)
+        draft.edit(text: "")
+        XCTAssertEqual(try disk().cleared.count, 2)
+        draft.edit(text: #"A literal ,"cleared": inside the active draft"#)
+        let saved = try disk()
+        XCTAssertTrue(try XCTUnwrap(saved.cleared.last).text.utf8.elementsEqual(second.utf8))
+        let reopened = CurrentPromptDraft(file: file)
+        XCTAssertEqual(reopened.body, draft.body)
+        reopened.recoverClearedDraft()
+        XCTAssertTrue(reopened.body.text.utf8.elementsEqual(second.utf8))
+        XCTAssertTrue(reopened.flush())
+    }
+
+    func testUnchangedHistoryRefitsWhenTheNextSaveIsOneByteTooLarge() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let initial = CurrentPromptDraft(file: file)
+        for text in ["Older draft", "Latest draft"] {
+            initial.edit(text: text)
+            initial.edit(text: "")
+        }
+        initial.edit(text: "Current")
+        XCTAssertTrue(initial.flush())
+        let size = try Data(contentsOf: file).count
+        let next = CurrentPromptDraft(file: file, writeLimit: size)
+        next.edit(text: "Editing")
+        XCTAssertTrue(next.flush())
+        next.edit(text: "Writing")
+        XCTAssertTrue(next.flush())
+        XCTAssertEqual(try Data(contentsOf: file).count, size)
+        next.edit(text: "Writing!")
+        XCTAssertTrue(next.flush())
+        XCTAssertLessThan(try Data(contentsOf: file).count, size)
+        let reopened = CurrentPromptDraft(file: file)
+        XCTAssertEqual(reopened.body.text, "Writing!")
+        reopened.recoverClearedDraft()
+        XCTAssertEqual(reopened.body.text, "Latest draft")
+        reopened.recoverClearedDraft()
+        XCTAssertEqual(reopened.body.text, "Writing!")
+        XCTAssertTrue(reopened.flush())
+    }
+
     func testLatestSmallDraftAndNewestFittingCheckpointSurviveAFullHistory() async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }

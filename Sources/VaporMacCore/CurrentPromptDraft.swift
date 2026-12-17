@@ -40,10 +40,9 @@ public struct PromptDraftBody: Codable, Equatable, Sendable {
     }
 }
 
-private struct DraftEntries: Codable, Sendable {
+private struct DraftWriting: Codable, Sendable {
     var body = PromptDraftBody()
     var meetingTime: MeetingNote.Timing?
-    var cleared: [PromptDraftBody] = []
     // The original writing displaced when the person started browsing older drafts.
     var recoveryStart: Int?
     // The first body in a backspace run, including a run interrupted by a relaunch.
@@ -52,13 +51,46 @@ private struct DraftEntries: Codable, Sendable {
     var appliedShareID: UUID?
     // Only the active body can have an unanswered launch. Undo history never carries it.
     var launchUnconfirmed: Bool?
+}
+
+/// Both parts share the original top-level JSON object on disk.
+private struct DraftEntries: Codable, Sendable {
+    var writing = DraftWriting()
+    var cleared: [PromptDraftBody] = []
+
+    private enum CodingKeys: String, CodingKey { case cleared }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        writing = try DraftWriting(from: decoder)
+        cleared = try decoder.container(keyedBy: CodingKeys.self).decode([PromptDraftBody].self, forKey: .cleared)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        try writing.encode(to: encoder)
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(cleared, forKey: .cleared)
+    }
+
     static let byteLimit = 4 * 1024 * 1024
 
     /// Keep the current writing, the last cleared writing and the start of a
     /// backspace run. Older undo entries share the remaining history budget.
-    func fittingStorage(limit: Int) throws -> (entries: Self, data: Data, pruned: Bool) {
+    func fittingStorage(limit: Int, history: inout DraftHistoryEncoding?) throws -> (entries: Self, data: Data, pruned: Bool) {
+        if let data = try history?.saving(self, limit: limit) { return (self, data, false) }
+        history = nil
         let encoder = JSONEncoder()
-        let anchor = recoveryStart.flatMap { cleared.indices.contains($0) ? $0 : nil }
+        // One cleared draft is always retained. Avoid making a separate
+        // buffer for it when its text alone exceeds the history budget.
+        if cleared.count == 1, writing.recoveryStart == nil, cleared[0].text.utf8.count <= limit {
+            let sole = try DraftHistoryEncoding(self)
+            if let data = try sole.saving(self, limit: .max) {
+                if data.count <= limit { history = sole }
+                return (self, data, false)
+            }
+        }
+        let anchor = writing.recoveryStart.flatMap { cleared.indices.contains($0) ? $0 : nil }
         var kept = Set(cleared.indices.suffix(1))
         if let anchor {
             kept.insert(anchor)
@@ -66,9 +98,10 @@ private struct DraftEntries: Codable, Sendable {
         }
         func snapshot() -> Self {
             let order = kept.sorted()
-            return Self(body: body, meetingTime: meetingTime, cleared: order.map { cleared[$0] },
-                        recoveryStart: anchor.flatMap { order.firstIndex(of: $0) }, beforeDeletion: beforeDeletion,
-                        appliedShareID: appliedShareID, launchUnconfirmed: launchUnconfirmed)
+            var result = self
+            result.cleared = order.map { cleared[$0] }
+            result.writing.recoveryStart = anchor.flatMap { order.firstIndex(of: $0) }
+            return result
         }
         let result = snapshot()
         let required = try encoder.encode(result)
@@ -87,8 +120,48 @@ private struct DraftEntries: Codable, Sendable {
             }
         }
         guard kept.count > requiredCount else { return (result, required, true) }
+        // A valid recovery anchor uses the original fitting rules above and
+        // the regular encoder below. Its position can change during pruning.
+        if kept.count == cleared.count, writing.recoveryStart == nil {
+            let complete = try DraftHistoryEncoding(self)
+            if let data = try complete.saving(self, limit: limit) {
+                history = complete
+                return (self, data, false)
+            }
+        }
         let final = snapshot()
         return (final, try encoder.encode(final), kept.count != cleared.count)
+    }
+}
+
+/// Used only on the writer queue. Retaining the immutable array makes the
+/// storage identity check exact. A change to a body or a recording copies it.
+private struct DraftHistoryEncoding {
+    private let source: [PromptDraftBody]
+    private let data: Data
+
+    init(_ entries: DraftEntries) throws {
+        source = entries.cleared
+        data = try JSONEncoder().encode(source)
+    }
+
+    func saving(_ entries: DraftEntries, limit: Int) throws -> Data? {
+        guard entries.writing.recoveryStart == nil, source.count == entries.cleared.count,
+              source.withUnsafeBufferPointer({ a in
+                  entries.cleared.withUnsafeBufferPointer { b in a.baseAddress == b.baseAddress }
+              }) else { return nil }
+
+        // Compose two complete JSONEncoder values. Never scan draft text for
+        // a key or delimiter, and leave all quoting and escaping to the encoder.
+        let field = #","cleared":"#.utf8
+        var document = try JSONEncoder().encode(entries.writing)
+        guard document.last == UInt8(ascii: "}"), document.count + field.count + data.count <= limit else { return nil }
+        document.reserveCapacity(document.count + field.count + data.count)
+        document.removeLast()
+        document.append(contentsOf: field)
+        document.append(data)
+        document.append(UInt8(ascii: "}"))
+        return document
     }
 }
 
@@ -110,8 +183,8 @@ private enum DraftLocation: Sendable {
         return try data.map { try JSONDecoder().decode(DraftEntries.self, from: $0) }
     }
 
-    func save(_ entries: DraftEntries, limit: Int) throws -> DraftEntries? {
-        let fitting = try entries.fittingStorage(limit: limit)
+    func save(_ entries: DraftEntries, limit: Int, history: inout DraftHistoryEncoding?) throws -> DraftEntries? {
+        let fitting = try entries.fittingStorage(limit: limit, history: &history)
         switch self {
         case let .local(url):
             try SessionMarksFile.writePrivately(DraftArchive.encode(fitting.data, legacyLimit: DraftEntries.byteLimit), to: url)
@@ -128,6 +201,7 @@ private final class DraftWriter: @unchecked Sendable {
     private let queue = DispatchQueue(label: "town.vapor.prompt-draft", qos: .userInitiated)
     private let lock = NSLock()
     private var latest: UInt64 = 0
+    private var history: DraftHistoryEncoding? // Used only on queue.
     private var receipt: (saved: Bool, retained: DraftEntries?) = (true, nil) // Used only on queue.
     let location: DraftLocation
     let limit: Int
@@ -141,7 +215,7 @@ private final class DraftWriter: @unchecked Sendable {
         let revision = lock.withLock { latest &+= 1; return latest }
         queue.async { [self] in
             guard lock.withLock({ latest == revision }) else { return }
-            do { receipt = (true, try location.save(entries, limit: limit)) }
+            do { receipt = (true, try location.save(entries, limit: limit, history: &history)) }
             catch { receipt = (false, nil) }
             completion(receipt.saved, receipt.retained)
         }
@@ -175,8 +249,8 @@ public final class CurrentPromptDraft {
     public private(set) var storageUnavailable = false
     public var canRetrySave: Bool { writer != nil }
     public private(set) var shareDestination: String?
-    public var appliedShareID: UUID? { entries.appliedShareID }
-    public var launchUnconfirmed: Bool { entries.launchUnconfirmed == true }
+    public var appliedShareID: UUID? { entries.writing.appliedShareID }
+    public var launchUnconfirmed: Bool { entries.writing.launchUnconfirmed == true }
     /// Changes with every edit, including another edit back to identical text.
     public private(set) var revision: UInt64 = 0
     /// While Send waits for recognition, only delivery of the spoken words may change the draft.
@@ -187,7 +261,7 @@ public final class CurrentPromptDraft {
     public var transcripts: [TranscriptSegment] { body.segments ?? [] }
     /// Only label an observed capture. A loaded draft or a split take can lack timing.
     private var recordingTimes: [UUID: MeetingNote.Timing] = [:]
-    package func timing(for take: UUID) -> MeetingNote.Timing? { recordingTimes[take] ?? entries.meetingTime }
+    package func timing(for take: UUID) -> MeetingNote.Timing? { recordingTimes[take] ?? entries.writing.meetingTime }
 
     /// A meeting uses its own file and never acquires the current prompt’s editor or send intent.
     @ObservationIgnored public private(set) lazy var meeting: MeetingRecording = {
@@ -206,7 +280,7 @@ public final class CurrentPromptDraft {
     }()
 
     fileprivate func finishMeeting(_ time: MeetingNote.Timing?) {
-        if let time { entries.meetingTime = entries.meetingTime?.adding(time) ?? time }
+        if let time { entries.writing.meetingTime = entries.writing.meetingTime?.adding(time) ?? time }
         save()
     }
 
@@ -249,7 +323,7 @@ public final class CurrentPromptDraft {
     public var hasUndeliveredSpeech: Bool { !speechCursors.isEmpty || !deferredWords.isEmpty }
     /// Dispatch must not send a meeting transcript while the person awaits its summary.
     public var hasUnfinishedSpeech: Bool { hasUndeliveredSpeech || !rewrites.isEmpty }
-    public var body: PromptDraftBody { entries.body }
+    public var body: PromptDraftBody { entries.writing.body }
     // A closed composer can undo its most recent send during this app run, without retaining sent history on disk.
     private var submitted: PromptDraftBody?
     public var canRestoreSubmitted: Bool { submitted != nil }
@@ -308,8 +382,8 @@ public final class CurrentPromptDraft {
     private func open(_ location: DraftLocation, limit: Int = DraftEntries.byteLimit) {
         do {
             if var saved = try location.read() {
-                saved.body.checkRecordingRanges()
-                saved.beforeDeletion?.checkRecordingRanges()
+                saved.writing.body.checkRecordingRanges()
+                saved.writing.beforeDeletion?.checkRecordingRanges()
                 for i in saved.cleared.indices { saved.cleared[i].checkRecordingRanges() }
                 entries = saved
                 hadSavedState = true
@@ -332,8 +406,8 @@ public final class CurrentPromptDraft {
         unchangedTranscript = nil
         lastDictation = dictation
         if !text.isEmpty && text.utf8.count < body.text.utf8.count {
-            if entries.beforeDeletion == nil { entries.beforeDeletion = body }
-        } else if !text.isEmpty { entries.beforeDeletion = nil }
+            if entries.writing.beforeDeletion == nil { entries.writing.beforeDeletion = body }
+        } else if !text.isEmpty { entries.writing.beforeDeletion = nil }
         var next = body
         next.text = text
         if !transcripts.isEmpty || dictation != nil || !speechCursors.isEmpty {
@@ -387,14 +461,14 @@ public final class CurrentPromptDraft {
     public func setDestination(host: String?, project: String?) {
         let target = PromptDraftBody.Destination(host: host, project: project)
         guard body.destination != target else { return }
-        entries.body.destination = target
+        entries.writing.body.destination = target
         if !body.isEmpty { persist() }
     }
 
     public func edit(capture: ReviewedCapture?) {
         guard body.capture != capture else { return }
         lastDictation = nil
-        entries.beforeDeletion = nil
+        entries.writing.beforeDeletion = nil
         var next = body
         next.capture = capture
         edit(next)
@@ -416,15 +490,15 @@ public final class CurrentPromptDraft {
 
     private func edit(_ next: PromptDraftBody, dictating: Bool = false) {
         guard body != next else { return }
-        entries.recoveryStart = nil
+        entries.writing.recoveryStart = nil
         if (next.isEmpty || (next.text.isEmpty && !body.text.isEmpty)), !body.isEmpty {
             if entries.cleared.last != body { entries.cleared.append(body) }
-            if let first = entries.beforeDeletion, first != body, entries.cleared.last != first {
+            if let first = entries.writing.beforeDeletion, first != body, entries.cleared.last != first {
                 entries.cleared.append(first)
             }
-            entries.beforeDeletion = nil
+            entries.writing.beforeDeletion = nil
         }
-        entries.body = next
+        entries.writing.body = next
         persist(preservingSpeechSend: dictating)
     }
 
@@ -436,10 +510,10 @@ public final class CurrentPromptDraft {
               !hasMarkedText, !hasUnfinishedSpeech, writer != nil else { return false }
         guard launchUnconfirmed == confirmedRepeat else { return false }
         if confirmedRepeat { return true }
-        entries.launchUnconfirmed = true
+        entries.writing.launchUnconfirmed = true
         save()
         guard flush() else {
-            entries.launchUnconfirmed = nil
+            entries.writing.launchUnconfirmed = nil
             return false
         }
         return true
@@ -448,7 +522,7 @@ public final class CurrentPromptDraft {
     /// Only an unambiguous refusal of the first attempt can remove its warning.
     public func rejectLaunch(revision sent: UInt64) {
         guard revision == sent, launchUnconfirmed else { return }
-        entries.launchUnconfirmed = nil
+        entries.writing.launchUnconfirmed = nil
         save()
         flush()
     }
@@ -459,10 +533,10 @@ public final class CurrentPromptDraft {
         guard revision == sent, !body.isEmpty, !hasUnfinishedSpeech else { return false }
         beginNewDocument()
         submitted = body
-        entries.recoveryStart = nil
-        entries.beforeDeletion = nil
+        entries.writing.recoveryStart = nil
+        entries.writing.beforeDeletion = nil
         lastDictation = nil
-        entries.body = PromptDraftBody()
+        entries.writing.body = PromptDraftBody()
         persist()
         return true
     }
@@ -487,9 +561,9 @@ public final class CurrentPromptDraft {
     private func replaceDocument(_ next: PromptDraftBody) {
         beginNewDocument()
         if !body.isEmpty, body != next, entries.cleared.last != body { entries.cleared.append(body) }
-        entries.recoveryStart = nil
-        entries.beforeDeletion = nil
-        entries.body = next
+        entries.writing.recoveryStart = nil
+        entries.writing.beforeDeletion = nil
+        entries.writing.body = next
         lastDictation = nil
         persist()
     }
@@ -503,21 +577,21 @@ public final class CurrentPromptDraft {
 
     func appendSharedItem(_ text: String, capture: ReviewedCapture?, id: UUID) -> Bool {
         guard writer != nil, !text.isEmpty || capture != nil else { return false }
-        guard entries.appliedShareID == nil || entries.appliedShareID == id else { return false }
-        let replay = entries.appliedShareID == id
+        guard entries.writing.appliedShareID == nil || entries.writing.appliedShareID == id else { return false }
+        let replay = entries.writing.appliedShareID == id
         if !replay {
             guard capture == nil || body.capture == nil else { return false }
-            entries.recoveryStart = nil
-            entries.beforeDeletion = nil
+            entries.writing.recoveryStart = nil
+            entries.writing.beforeDeletion = nil
             lastDictation = nil
             if !body.isEmpty, entries.cleared.last != body { entries.cleared.append(body) }
             if let capture {
-                entries.body.capture = capture
+                entries.writing.body.capture = capture
             } else {
-                if !entries.body.text.isEmpty { entries.body.text += "\n\n" }
-                entries.body.text += text
+                if !entries.writing.body.text.isEmpty { entries.writing.body.text += "\n\n" }
+                entries.writing.body.text += text
             }
-            entries.appliedShareID = id
+            entries.writing.appliedShareID = id
         }
         persist(preservingLaunch: replay)
         return flush()
@@ -525,8 +599,8 @@ public final class CurrentPromptDraft {
 
     /// Call after the staging file has been removed. Its identifier has no further use.
     public func acknowledgeSharedText(id: UUID) {
-        guard entries.appliedShareID == id else { return }
-        entries.appliedShareID = nil
+        guard entries.writing.appliedShareID == id else { return }
+        entries.writing.appliedShareID = nil
         persist(preservingLaunch: true)
     }
 
@@ -535,14 +609,14 @@ public final class CurrentPromptDraft {
         guard !hasMarkedText, !hasUnfinishedSpeech, let cleared = entries.cleared.popLast() else { return }
         beginNewDocument()
         lastDictation = nil
-        let anchor = entries.recoveryStart.flatMap { entries.cleared.indices.contains($0) ? $0 : nil }
-        entries.recoveryStart = anchor
+        let anchor = entries.writing.recoveryStart.flatMap { entries.cleared.indices.contains($0) ? $0 : nil }
+        entries.writing.recoveryStart = anchor
         if !body.isEmpty {
             entries.cleared.insert(body, at: 0)
-            entries.recoveryStart = anchor.map { $0 + 1 } ?? 0
+            entries.writing.recoveryStart = anchor.map { $0 + 1 } ?? 0
         }
-        entries.beforeDeletion = nil
-        entries.body = cleared
+        entries.writing.beforeDeletion = nil
+        entries.writing.body = cleared
         persist()
     }
 
@@ -551,11 +625,11 @@ public final class CurrentPromptDraft {
     private func adoptHistory(_ retained: DraftEntries?) {
         guard let retained else { return }
         entries.cleared = retained.cleared
-        entries.recoveryStart = retained.recoveryStart
+        entries.writing.recoveryStart = retained.writing.recoveryStart
     }
 
     private func persist(preservingSpeechSend: Bool = false, preservingLaunch: Bool = false) {
-        if !preservingLaunch { entries.launchUnconfirmed = nil }
+        if !preservingLaunch { entries.writing.launchUnconfirmed = nil }
         revision &+= 1
         if !preservingSpeechSend { lastNonSpeechRevision = revision }
         save()
@@ -737,7 +811,7 @@ extension CurrentPromptDraft {
             } else if !moved.follow(change) { return nil }
             return next.text.recordingRange(moved.range) == nil ? nil : moved
         }
-        entries.beforeDeletion = nil
+        entries.writing.beforeDeletion = nil
         lastDictation = nil
         unchangedTranscript = nil
         transcriptChange = action == nil ? nil : TranscriptChange(range: change.new)
@@ -973,7 +1047,7 @@ extension CurrentPromptDraft {
         lastDictation = nil
         transcriptChange = nil
         unchangedTranscript = nil
-        entries.beforeDeletion = nil
+        entries.writing.beforeDeletion = nil
         edit(next)
         return true
     }
