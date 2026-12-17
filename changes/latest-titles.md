@@ -1,1 +1,1 @@
-- Keep your place in Latest when a session gets its title while you scroll. Map still groups sessions by their new titles.
+- Keep your place in Latest when a session gets its title while you scroll through automatically arranged cards.

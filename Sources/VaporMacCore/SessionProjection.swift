@@ -36,7 +36,7 @@ extension SessionGridLayout {
     /// Latest is a separate projection. The caller must have the same marks and host
     /// and an unfiltered grid. The menu and search keep the presenter's own ordering.
     package func refreshingActivity(_ tasks: [TaskRecord], lookup: SessionMarks.Lookup,
-                                    order: SessionMap.Order) -> SessionGridLayout? {
+                                    groupsBySubject: Bool) -> SessionGridLayout? {
         guard !tasks.isEmpty, tasks.count <= PoolState.maxTrackedTasks,
               var positions = sessionPositions(tasks) else { return nil }
         func refreshed(_ rows: [TaskRecord], recent: Bool = false) -> [TaskRecord]? {
@@ -45,7 +45,7 @@ extension SessionGridLayout {
             for row in rows {
                 guard let index = positions.removeValue(forKey: row.hostIdentity) else { return nil }
                 let next = tasks[index]
-                guard row.canRefreshSubject(with: next, order: order),
+                guard row.canRefreshSubject(with: next, groupsBySubject: groupsBySubject),
                       next.state == row.state || (row.state.isActive && next.state.isActive),
                       !recent || next.updatedAtSecs == row.updatedAtSecs else { return nil }
                 result.append(next)

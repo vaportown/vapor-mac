@@ -58,6 +58,31 @@ final class SessionMapNavigationTests: XCTestCase {
         XCTAssertEqual(model.walkOrder(store), ["c", "a"])
     }
 
+    // spec[verify session.grid.recent] spec[verify session.grid.stable-order]
+    func testLatestKeepsManualSlotsWhenFilteringOutPartOfASubjectGroup() {
+        let manual = row("m", 60, 70, "park", title: "Bridges manual")
+        let a = row("a", 50, 60, "park", title: "Bridges")
+        let b = row("b", 40, 50, "park", title: "Trails")
+        let c = row("c", 30, 40, "park", title: "Bridges suspension")
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [manual, a, b, c])
+        let model = MainWindowModel(defaults: nil)
+        XCTAssertEqual(model.walkOrder(store), ["m", "a", "c", "b"])
+        model.step(manual, by: 2, store: store)
+        XCTAssertEqual(model.walkOrder(store), ["a", "c", "m", "b"])
+        model.filter = "bridges"
+        XCTAssertEqual(model.walkOrder(store), ["a", "c", "m"])
+        model.chooseOrder(.latest)
+        XCTAssertEqual(model.walkOrder(store), ["a", "c", "m"])
+        XCTAssertFalse(SessionGrid.canStep("m", by: 1, layout: model.layout(store)))
+        let previous = model.gridDocument(store)
+        store.state.tasks[2] = row("b", 40, 50, "park", title: "Trails suspension")
+        // A new title on a hidden session can change which subjects group.
+        XCTAssertEqual(model.walkOrder(store), ["a", "m", "c"])
+        XCTAssertFalse(previous === model.gridDocument(store))
+        model.chooseOrder(.map)
+        XCTAssertEqual(model.walkOrder(store), ["a", "m", "c"])
+    }
+
     // spec[verify session.grid.recent] spec[verify session.grid.identity] spec[verify session.grid.keep-finished]
     func testReturnToTheSameSessionPreservesSavedOrderAndKeepsFinishedTurnsOpen() throws {
         let a = row("one", 50, 60, "park"), b = row("two", 40, 80, "desk"), c = row("three", 30, 70, "park")
