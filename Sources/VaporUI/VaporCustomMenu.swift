@@ -65,6 +65,7 @@ public struct VaporMenuItem: Identifiable {
 }
 
 public struct VaporMenuPresentation {
+    fileprivate let instance = UUID()
     public let id: String
     public let anchorRect: CGRect
     public let minWidth: CGFloat
@@ -151,6 +152,13 @@ public final class VaporOverlayCoordinator {
 
     @ObservationIgnored public var onSearchMenuDismiss: (() -> Void)?
     public private(set) var keyboardMoves = 0
+    @ObservationIgnored var restoreTrigger: (@MainActor () -> Void)?
+    @ObservationIgnored private var focusedSelector: UUID?
+
+    func selectorFocus(_ id: UUID, active: Bool) {
+        if active { focusedSelector = id }
+        else if focusedSelector == id { focusedSelector = nil }
+    }
 
     public init() {}
 
@@ -195,6 +203,8 @@ public final class VaporOverlayCoordinator {
             dismiss()
             return
         }
+        restoreTrigger = nil
+        activeMenu = nil
         query = ""
         modelPicker = nil
         hoverCard = nil
@@ -233,9 +243,10 @@ public final class VaporOverlayCoordinator {
         highlightedIndex = nil
         visibleItems = []
         query = ""
-        if hadSearch {
-            onSearchMenuDismiss?()
-        }
+        let restore = restoreTrigger
+        restoreTrigger = nil
+        if let restore { restore() }
+        else if hadSearch { onSearchMenuDismiss?() }
     }
 
     public func moveHighlight(delta: Int) {
@@ -261,74 +272,77 @@ public final class VaporOverlayCoordinator {
     }
 
     #if os(macOS)
+    /// Called by window monitors after menu handling and before any background shortcut.
+    public func routesToControl(_ event: NSEvent) -> Bool {
+        if isMenuOpen { return true }
+        guard focusedSelector != nil,
+              event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else { return false }
+        return [36, 76, 49, 115, 119, 123, 124, 125, 126].contains(event.keyCode)
+    }
+
     public func handleKeyDown(_ event: NSEvent) -> Bool {
-        if hoverCard?.interactive == true, event.keyCode == 53 { dismiss(); return true }
-        if modelPicker != nil {
-            let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
-            if modifiers == .command, event.charactersIgnoringModifiers == "." { modelPicker?.toggleUltra(); return true }
-            guard modifiers.isEmpty else { return false }
-            switch event.keyCode {
-            case 53: return handleHardwareKey(.escape)
-            case 125: return handleHardwareKey(.downArrow)
-            case 126: return handleHardwareKey(.upArrow)
-            case 123: return handleHardwareKey(.leftArrow)
-            case 124: return handleHardwareKey(.rightArrow)
-            case 36, 76: return handleHardwareKey(.return)
-            default: return false
-            }
+        guard isMenuOpen, (event.window?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
+        let flags = event.modifierFlags
+        var modifiers: EventModifiers = []
+        if flags.contains(.command) { modifiers.insert(.command) }
+        if flags.contains(.shift) { modifiers.insert(.shift) }
+        if flags.contains(.control) { modifiers.insert(.control) }
+        if flags.contains(.option) { modifiers.insert(.option) }
+        if modelPicker != nil, modifiers == .command, event.charactersIgnoringModifiers == "." {
+            return handleHardwareKey(".", modifiers: modifiers)
         }
-        guard activeMenu != nil else { return false }
+        let key: KeyEquivalent
         switch event.keyCode {
-        case 53: // Escape
-            dismiss()
-            return true
-        case 125: // Down arrow
-            moveHighlight(delta: 1)
-            return true
-        case 126: // Up arrow
-            moveHighlight(delta: -1)
-            return true
-        case 36, 76: // Return / Keypad Enter
-            return commitHighlighted()
-        default:
-            return false
+        case 53: key = .escape
+        case 125: key = .downArrow
+        case 126: key = .upArrow
+        case 123: key = .leftArrow
+        case 124: key = .rightArrow
+        case 115: key = .home
+        case 119: key = .end
+        case 49: key = .space
+        case 36, 76: key = .return
+        default: return false
         }
+        return handleHardwareKey(key, modifiers: modifiers)
     }
     #endif
 
-    /// Cross-platform hardware keyboard navigation (`↑` / `↓` / `Return` / `Esc`) on iOS/iPadOS & SwiftUI `.onKeyPress`.
+    /// The menu owns plain navigation. The search field owns editing and spaces.
+    /// A modified Return must never submit a draft beneath an open menu.
     public func handleHardwareKey(_ key: KeyEquivalent, modifiers: EventModifiers = []) -> Bool {
-        if hoverCard?.interactive == true, key == .escape { dismiss(); return true }
+        let modifiers = modifiers.selectionModifiers
+        if key == .escape, isMenuOpen { dismiss(); return true }
+        guard modelPicker != nil || activeMenu != nil else { return false }
+        if let picker = modelPicker, modifiers == .command, key == "." { picker.toggleUltra(); return true }
+        guard modifiers.isEmpty else { return key == .return }
         if let picker = modelPicker {
-            if modifiers == .command, key == "." { picker.toggleUltra(); return true }
-            guard modifiers.isEmpty else { return false }
             switch key {
-            case .escape: dismiss()
             case .downArrow: picker.move(1)
             case .upArrow: picker.move(-1)
+            case .home, .end: picker.moveToEdge(last: key == .end)
             case .rightArrow: picker.enter(picker.highlighted)
             case .leftArrow: _ = picker.back()
-            case .return: if picker.select(picker.highlighted) { dismiss() }
+            case .return, .space: if picker.select(picker.highlighted) { dismiss() }
             default: return false
             }
             return true
         }
-        guard activeMenu != nil else { return false }
         switch key {
-        case .escape:
-            dismiss()
-            return true
-        case .downArrow:
-            moveHighlight(delta: 1)
-            return true
-        case .upArrow:
-            moveHighlight(delta: -1)
-            return true
-        case .return:
-            return commitHighlighted()
-        default:
-            return false
+        case .downArrow: moveHighlight(delta: 1)
+        case .upArrow: moveHighlight(delta: -1)
+        case .home, .end:
+            guard activeMenu?.search == nil else { return false }
+            highlightedIndex = key == .home ? visibleItems.indices.first : visibleItems.indices.last
+            keyboardMoves &+= 1
+        case .leftArrow, .rightArrow:
+            return activeMenu?.search == nil
+        case .return, .space:
+            if key == .space, activeMenu?.search != nil { return false }
+            _ = commitHighlighted()
+        default: return false
         }
+        return true
     }
 }
 
@@ -408,23 +422,26 @@ public struct VaporMenuTrigger<Label: View>: View {
         coordinator.isOpen(id: id)
     }
 
+    private func toggle() {
+        guard let anchorRect = trigger.bounds(in: coordinator.hostHandle) else { return }
+        coordinator.toggle(
+            id: id,
+            anchorRect: anchorRect,
+            minWidth: minWidth,
+            maxWidth: maxWidth,
+            alignment: alignment,
+            items: items(),
+            search: search
+        )
+    }
+
     public var body: some View {
-        Button {
-            guard let anchorRect = trigger.bounds(in: coordinator.hostHandle) else { return }
-            coordinator.toggle(
-                id: id,
-                anchorRect: anchorRect,
-                minWidth: minWidth,
-                maxWidth: maxWidth,
-                alignment: alignment,
-                items: items(),
-                search: search
-            )
-        } label: {
+        Button(action: toggle) {
             label(isOpen, isHovered)
                 .background(VaporViewHandleReader(handle: trigger))
         }
         .buttonStyle(.plain)
+        .vaporMenuKeys(coordinator, open: toggle)
         .onHover { hovering in
             isHovered = hovering
         }
@@ -762,15 +779,23 @@ private struct VaporAnchoredCardLayout: Layout {
 public struct VaporMenuOverlayHost: View {
     #if os(iOS)
     @FocusState private var modelKeyboardFocus: Bool
+    @FocusState private var menuKeyboardFocus: Bool
     #endif
     public let coordinator: VaporOverlayCoordinator
 
+    #if os(iOS)
+    fileprivate static let rowHeight: CGFloat = 44
+    fileprivate static let searchHeight: CGFloat = 45
+    fileprivate static let titleSize: CGFloat = 16
+    #else
     fileprivate static let rowHeight: CGFloat = 28
+    fileprivate static let searchHeight: CGFloat = 33
+    fileprivate static let titleSize: CGFloat = 12
+    #endif
     fileprivate static let verticalPadding: CGFloat = 4
     fileprivate static let dividerHeight: CGFloat = 0.5 + 2 * verticalPadding
     private static let maxMenuHeight: CGFloat = 236
     private static let maxSearchMenuHeight: CGFloat = 320
-    fileprivate static let searchHeight: CGFloat = 33
     fileprivate static let emptyRowHeight: CGFloat = 30
     private static let edgeInset: CGFloat = 8
     private static let anchorGap: CGFloat = 4
@@ -849,8 +874,12 @@ public struct VaporMenuOverlayHost: View {
                 .frame(width: container.size.width, height: container.size.height, alignment: .topLeading)
                 #if os(iOS)
                 .focusable()
+                .focused($menuKeyboardFocus)
+                .onAppear {
+                    if menu.search == nil { menuKeyboardFocus = true }
+                }
                 .onKeyPress { press in
-                    coordinator.handleHardwareKey(press.key) ? .handled : .ignored
+                    coordinator.handleHardwareKey(press.key, modifiers: press.modifiers) ? .handled : .ignored
                 }
                 #endif
             }
@@ -868,7 +897,7 @@ public struct VaporMenuOverlayHost: View {
 
     private func computeLayout(for menu: VaporMenuPresentation, in containerSize: CGSize) -> MenuLayout {
         let items = coordinator.visibleItems
-        let widthLimit = min(menu.maxWidth, max(120, containerSize.width - Self.edgeInset * 2))
+        let widthLimit = min(menu.maxWidth, max(0, containerSize.width - Self.edgeInset * 2))
         let minimum = items.isEmpty ? max(140, menu.minWidth) : menu.minWidth
         var width = menu.search == nil ? min(minimum, widthLimit) : widthLimit
         var dividerCount = 0
@@ -876,7 +905,7 @@ public struct VaporMenuOverlayHost: View {
             if offset > 0 && item.isDividerBefore { dividerCount += 1 }
             // A search field uses the full width. Other menus can stop measuring once full.
             guard width < widthLimit else { continue }
-            let titleWidth = VaporMenuTypography.measureWidth(item.title, size: 12)
+            let titleWidth = VaporMenuTypography.measureWidth(item.title, size: Self.titleSize)
             let subWidth: CGFloat = item.subtitle.map {
                 VaporMenuTypography.measureWidth($0, size: 12) + 18
             } ?? 0
@@ -959,7 +988,7 @@ private struct VaporFloatingMenuSurface: View {
                 VaporSmoothScrollView(controller: scrollController) {
                     itemsStack
                 }
-                .onChange(of: menu.id, initial: true) { revealHighlightedRow() }
+                .onChange(of: menu.instance, initial: true) { revealHighlightedRow() }
                 .onChange(of: coordinator.keyboardMoves) { revealHighlightedRow() }
                 .onChange(of: coordinator.query) { revealHighlightedRow() }
                 .frame(height: max(0, maxHeight - (menu.search != nil ? VaporMenuOverlayHost.searchHeight : 0)))
@@ -1007,7 +1036,7 @@ private struct VaporFloatingMenuSurface: View {
                 )
             )
             .textFieldStyle(.plain)
-            .font(VaporFont.regular(12))
+            .font(VaporFont.regular(VaporMenuOverlayHost.titleSize))
             .foregroundStyle(VaporTheme.ink)
             .focused($isSearchFocused)
             #if os(iOS)
@@ -1018,8 +1047,9 @@ private struct VaporFloatingMenuSurface: View {
         }
         .padding(.horizontal, 11)
         .frame(height: VaporMenuOverlayHost.searchHeight - 1)
-        .onAppear {
-            DispatchQueue.main.async {
+        .task(id: menu.instance) {
+            await Task.yield()
+            if !Task.isCancelled, coordinator.activeMenu?.instance == menu.instance {
                 isSearchFocused = true
             }
         }
@@ -1049,16 +1079,20 @@ private struct VaporFloatingMenuSurface: View {
                     item: item,
                     isHighlighted: coordinator.highlightedIndex == index
                 ) {
+                    guard coordinator.activeMenu?.instance == menu.instance,
+                          coordinator.visibleItems.indices.contains(index),
+                          coordinator.visibleItems[index].id == item.id else { return }
                     coordinator.dismiss()
                     item.action()
                     if item.isOption, !item.isSelected, !item.isDestructive {
                         VaporHaptics.selectionChanged(from: menu.items.first(where: \.isSelected)?.id, to: item.id)
                     }
                 } onHoverChange: { hovering in
-                    if hovering {
+                    // Leaving a row must not erase a keyboard move or allow Return through.
+                    if hovering, coordinator.activeMenu?.instance == menu.instance,
+                       coordinator.visibleItems.indices.contains(index),
+                       coordinator.visibleItems[index].id == item.id {
                         coordinator.highlightedIndex = index
-                    } else if coordinator.highlightedIndex == index, menu.search == nil {
-                        coordinator.highlightedIndex = nil
                     }
                 }
             }
@@ -1114,7 +1148,7 @@ private struct VaporMenuRow: View {
             }
 
             Text(item.title)
-                .font(VaporFont.regular(12))
+                .font(VaporFont.regular(VaporMenuOverlayHost.titleSize))
                 .foregroundStyle(titleColor)
                 .lineLimit(1)
                 .truncationMode(.middle)

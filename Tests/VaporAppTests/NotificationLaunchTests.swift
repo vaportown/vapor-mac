@@ -89,6 +89,17 @@ final class NotificationLaunchTests: XCTestCase {
         XCTAssertEqual(again, .allowed)
     }
 
+    func testReturningTheSwitchToOffCancelsAnUnsentRequest() async {
+        let center = FakeNotificationCenter(status: .notDetermined)
+        let check = Task { @MainActor in
+            await NotificationLaunch.prepare(enabled: true, welcomeShown: false, center: center)
+        }
+        check.cancel()
+        let result = await check.value
+        XCTAssertEqual(result, .notDetermined)
+        XCTAssertEqual(center.requests, 0)
+    }
+
     func testLaunchReportsARefusalAtThePrompt() async {
         let center = FakeNotificationCenter(status: .notDetermined, grants: false)
         let result = await NotificationLaunch.prepare(enabled: true, welcomeShown: false, center: center)

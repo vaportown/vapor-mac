@@ -30,12 +30,23 @@ public final class VaporSessionModelPicker {
 
     func move(_ delta: Int) {
         let list = choices
-        let index = list.firstIndex(of: highlighted) ?? 0
-        highlighted = list[(index + delta + list.count) % list.count]
+        guard !list.isEmpty, let index = list.firstIndex(of: highlighted) else { return }
+        for offset in 1...list.count {
+            let choice = list[(index + offset * delta + list.count) % list.count]
+            if canChoose(choice) {
+                highlighted = choice
+                return
+            }
+        }
+    }
+
+    func moveToEdge(last: Bool) {
+        let options = choices.filter { canChoose($0) }
+        if let choice = last ? options.last : options.first { highlighted = choice }
     }
 
     func enter(_ choice: SessionModelChoice) {
-        guard let first = choice.children.first else { return }
+        guard let first = choice.children.first(where: { canChoose($0) }) else { return }
         tier = choice
         highlighted = choice.children.contains(preference.wrappedValue.choice) ? preference.wrappedValue.choice : first
     }
@@ -76,20 +87,44 @@ struct VaporSessionModelPanel: View {
     #if os(macOS)
     private let rowHeight: CGFloat = 30
     #else
-    private let rowHeight: CGFloat = 44
+    private let rowHeight = VaporTheme.sheetTouch
+    @State private var scroll = VaporScrollController()
     #endif
 
     var body: some View {
+        #if os(iOS)
+        ViewThatFits(in: .vertical) {
+            contents().fixedSize(horizontal: false, vertical: true)
+            VaporSmoothScrollView(controller: scroll) {
+                contents(in: scroll).coordinateSpace(name: "modelChoices")
+            }
+        }
+        .task { await picker.refreshSupport() }
+        #else
+        contents().task { await picker.refreshSupport() }
+        #endif
+    }
+
+    private func contents(in viewport: VaporScrollController? = nil) -> some View {
         VStack(spacing: 0) {
             HStack {
                 if picker.tier != nil {
-                    Button { _ = picker.back() } label: { Label("Back", systemImage: "chevron.backward") }
-                        .accessibilityIdentifier("vapor.model.back")
+                    Button { _ = picker.back() } label: {
+                        Label("Back", systemImage: "chevron.backward")
+                            .frame(minWidth: rowHeight, minHeight: rowHeight)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("vapor.model.back")
                 }
                 Spacer()
                 Text(picker.tier?.label ?? "Model").font(VaporFont.regular(15))
                 Spacer()
-                Button("Done", action: dismiss)
+                Button(action: dismiss) {
+                    Text("Done")
+                        .frame(minWidth: rowHeight, minHeight: rowHeight)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("vapor.model.done")
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 16)
@@ -117,6 +152,7 @@ struct VaporSessionModelPanel: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(!picker.canChoose(choice))
+                    .accessibilityLabel(Text(verbatim: choice.label))
                     .accessibilityIdentifier("vapor.model.\(choice.rawValue)")
                     .accessibilityAddTraits(choice == picker.preference.wrappedValue.choice ? .isSelected : [])
                     if !choice.children.isEmpty {
@@ -124,6 +160,7 @@ struct VaporSessionModelPanel: View {
                             Image(systemName: "chevron.forward").frame(width: rowHeight, height: rowHeight).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .disabled(!picker.canChoose(choice))
                         .help("Show \(choice.label) models")
                         .accessibilityLabel("Show \(choice.label) models")
                         .accessibilityIdentifier("vapor.model.expand.\(choice.rawValue)")
@@ -131,7 +168,19 @@ struct VaporSessionModelPanel: View {
                 }
                 .padding(.leading, 16).padding(.trailing, choice.children.isEmpty ? 16 : 0)
                 .background(picker.highlighted == choice ? VaporTheme.rowHover : .clear)
-                .onHover { hovering in if hovering { picker.highlight(choice) } }
+                .onHover { hovering in if hovering && picker.canChoose(choice) { picker.highlight(choice) } }
+                #if os(iOS)
+                .background {
+                    // ViewThatFits can measure both layouts during a tier change. Only
+                    // the scrolling document owns the named coordinate space and offset.
+                    if let viewport, picker.highlighted == choice {
+                        Color.clear.onGeometryChange(for: CGRect.self) { $0.frame(in: .named("modelChoices")) } action: { frame in
+                            guard !frame.isEmpty, frame.minY.isFinite, frame.maxY.isFinite else { return }
+                            viewport.reveal(top: frame.minY, bottom: frame.maxY)
+                        }
+                    }
+                }
+                #endif
             }
             Divider()
             if picker.supportsSelection == false {
@@ -148,7 +197,6 @@ struct VaporSessionModelPanel: View {
             .help(VaporShortcut.toggleUltra.labelling("Toggle Ultra"))
             .padding(.horizontal, 16).frame(minHeight: 48)
         }
-        .task { await picker.refreshSupport() }
         .font(VaporFont.regular(13))
         .foregroundStyle(VaporTheme.ink)
         .background(RoundedRectangle(cornerRadius: 12).fill(VaporTheme.panelBg))

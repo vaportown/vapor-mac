@@ -6,6 +6,7 @@ import AppKit
 import Foundation
 import Observation
 import VaporML
+import VaporMacCore
 
 /// The audio input behind the speech control. The store opens and closes it; tests use a
 /// fake so every route can be checked without a microphone.
@@ -39,7 +40,7 @@ extension SpeechCapture {
 struct SpeechServices {
     var makeCapture: @MainActor (SpeechKeywordVocabulary) -> SpeechCapture
     var modelAvailable: @MainActor () -> Bool
-    var checkAuthorization: @MainActor (@escaping @MainActor (Bool) -> Void) -> Void
+    var checkAuthorization: @MainActor (@escaping @MainActor (PermissionStatus) -> Void) -> Void
     var requestAccess: @MainActor () async -> Bool
     var isVoiceOverRunning: @MainActor () -> Bool = { false }
     /// Plays the start sound and calls back once it has finished.
@@ -57,11 +58,11 @@ struct SpeechServices {
     // more threads, and only the store can decide to request access or record.
     private static let authorizationQueue = DispatchQueue(label: "town.vapor.mac.speech.authorization", qos: .userInitiated)
 
-    static func readAuthorization(_ read: @escaping @Sendable () -> Bool,
-                                  reply: @escaping @MainActor (Bool) -> Void) {
+    static func readAuthorization(_ read: @escaping @Sendable () -> PermissionStatus,
+                                  reply: @escaping @MainActor (PermissionStatus) -> Void) {
         authorizationQueue.async {
-            let granted = read()
-            DispatchQueue.main.async { reply(granted) }
+            let status = read()
+            DispatchQueue.main.async { reply(status) }
         }
     }
 
@@ -69,9 +70,18 @@ struct SpeechServices {
         makeCapture: { EngineSpeechCapture(vocabulary: $0) },
         modelAvailable: { NativeSpeechBackend.isAvailable() },
         checkAuthorization: { reply in
-            readAuthorization({ AVCaptureDevice.authorizationStatus(for: .audio) == .authorized }, reply: reply)
+            readAuthorization(PermissionCenter.microphoneStatus) { status in
+                if PermissionCenter.shared.waiting(.microphone) || PermissionCenter.shared.status(.microphone) != status {
+                    PermissionCenter.shared.refreshAfterActivation([.microphone])
+                }
+                reply(status)
+            }
         },
-        requestAccess: { await AVCaptureDevice.requestAccess(for: .audio) },
+        requestAccess: {
+            let granted = await AVCaptureDevice.requestAccess(for: .audio)
+            PermissionCenter.shared.refreshAfterActivation([.microphone])
+            return granted
+        },
         isVoiceOverRunning: { NSWorkspace.shared.isVoiceOverEnabled },
         playStartCue: { StartCuePlayer.shared.play(then: $0) }
     )

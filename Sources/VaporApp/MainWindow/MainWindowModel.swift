@@ -140,6 +140,7 @@ final class MainWindowModel {
     var selection: String? {
         didSet {
             guard selection != oldValue else { return }
+            preferredColumn = nil
             panelFocusRequest = nil
             if selection == nil {
                 panelDelay?.cancel()
@@ -152,7 +153,10 @@ final class MainWindowModel {
     /// The queued or failed prompt the panel shows in place of a session (`PendingDispatch.id`).
     private(set) var pendingSelection: String? {
         didSet {
-            if pendingSelection != oldValue { panelFocusRequest = nil }
+            if pendingSelection != oldValue {
+                preferredColumn = nil
+                panelFocusRequest = nil
+            }
         }
     }
     /// The grid column's width after the person dragged the divider; nil follows the
@@ -218,8 +222,14 @@ final class MainWindowModel {
         if selection != nil { revealsSelection = true }
     }
     /// Columns the grid drew last, so up and down move a row.
-    var gridColumns = 1
-    var missionColumns = 1
+    var gridColumns = 1 {
+        didSet { if oldValue != gridColumns { preferredColumn = nil } }
+    }
+    var missionColumns = 1 {
+        didSet { if oldValue != missionColumns { preferredColumn = nil } }
+    }
+    @ObservationIgnored private var preferredColumn: Int?
+    @ObservationIgnored var onGridPress: (() -> Void)?
     /// On a narrow window the reader replaces the grid while a session is open.
     var compactLayout = false {
         didSet {
@@ -634,26 +644,51 @@ final class MainWindowModel {
         }
     }
 
-    /// Up and down move by a row of cells, left and right by one. Queued and failed
-    /// prompts are cells like any other: landing on one opens its panel.
+    /// Match the separate grids in SessionGridDocument, including the restart
+    /// at each Recent day and the queued prompts sharing the first Sessions row.
+    func navigationRows(_ store: PoolStore) -> [[String]] {
+        let sections = gridSections(store, rows: arrangement(store))
+        let layout = sections.layout
+        let width = max(1, gridColumns)
+        func cells(_ tasks: [TaskRecord]) -> [String] {
+            tasks.filter { !store.pendingDispatches.hides($0) }.map(\.hostIdentity)
+        }
+        func rows(_ ids: [String]) -> [[String]] {
+            SpatialNavigation.rows(ids, columns: width)
+        }
+        if showsArchive { return rows(cells(Array(layout.archived.prefix(archiveShown)))) }
+        var result = SpatialNavigation.rows(sections.orderedManagers.map(\.hostIdentity), columns: missionColumns)
+        result += rows(cells(layout.pinned))
+        result += rows(drawnPending(store).map(\.id) + cells(layout.sessions))
+        let recent = Dictionary(grouping: layout.recent.prefix(recentShown)) {
+            RecentDay.of($0.updatedAtSecs, startOfTodaySecs: store.startOfTodaySecs)
+        }
+        for day in [RecentDay.today, .yesterday, .earlier] {
+            if let group = recent[day] { result += rows(cells(group)) }
+        }
+        return result
+    }
+
     func moveSelection(by delta: Int, store: PoolStore, across: Bool = false) {
         let current = pendingSelection ?? selection
+        let direction: SpatialNavigation.Direction = across ? (delta < 0 ? .left : .right) : (delta < 0 ? .up : .down)
+        // Preserve sequential browsing in single-column lists and compact detail.
+        let rows = across && gridColumns == 1 ? [walkOrder(store)] : navigationRows(store)
+        guard let move = SpatialNavigation.move(rows: rows, current: current, direction: direction,
+                                                preferredColumn: preferredColumn) else { return }
+        let next = move.id
+        guard next != current else { return }
+        defer { if (pendingSelection ?? selection) == next { preferredColumn = move.preferredColumn } }
+        browse(next, store: store)
+    }
+
+    func moveToBoundary(last: Bool, store: PoolStore) {
         let order = walkOrder(store)
-        var step = across ? delta : delta * max(1, gridColumns)
-        if !across, missionColumns != gridColumns, let current, let index = order.firstIndex(of: current) {
-            let managers = gridSections(store, rows: arrangement(store)).orderedManagers.count
-            let width = max(1, missionColumns)
-            if index < managers {
-                step = delta * width
-                if index + step >= managers, managers < order.count {
-                    step = managers + min(index % width, max(0, gridColumns - 1)) - index
-                }
-            } else if managers > 0 && index + step < managers {
-                let last = (managers - 1) / width * width
-                step = min(managers - 1, last + min(index - managers, width - 1)) - index
-            }
-        }
-        guard let next = SessionBrowser.move(selection: current, by: step, among: order), next != current else { return }
+        guard let next = last ? order.last : order.first, next != (pendingSelection ?? selection) else { return }
+        browse(next, store: store)
+    }
+
+    private func browse(_ next: String, store: PoolStore) {
         if !fieldDrafts.isEmpty {
             if let pending = store.visiblePendingDispatches.first(where: { $0.id == next }) {
                 request(.row(.pending(pending), fromMenu: false, reveal: true), store: store)
@@ -991,6 +1026,7 @@ final class MainWindowModel {
         switch destination {
         case .row(let row, let menu, let reveal):
             if menu { filter = "" }
+            else if !reveal { onGridPress?() }
             switch row {
             case .pending(let pending):
                 selectPending(pending.id, reveal: reveal, pushCompactDetail: menu || compactLayout)

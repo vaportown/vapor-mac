@@ -225,6 +225,20 @@ private actor DeferredMissionPage {
             model.moveSelection(by: -1, store: store)
             XCTAssertEqual(model.selection, order[i])
         }
+
+        // The rightmost tile borrows the one Mission column for a step.
+        // Reversing the step returns to that tile until either grid resizes.
+        model.select(order[5], store: store)
+        model.moveSelection(by: -1, store: store)
+        XCTAssertEqual(model.selection, order[2])
+        model.moveSelection(by: 1, store: store)
+        XCTAssertEqual(model.selection, order[5])
+        model.moveSelection(by: -1, store: store)
+        model.missionColumns = 2
+        XCTAssertEqual(model.navigationRows(store), [[order[0], order[1]], [order[2]],
+                                                     [order[3], order[4], order[5]], [order[6]]])
+        model.moveSelection(by: 1, store: store)
+        XCTAssertEqual(model.selection, order[3])
     }
 
     // spec[verify mission.grid.section]

@@ -1035,10 +1035,17 @@ struct SessionCell: View {
             }
             .overlay(
                 shape.strokeBorder(
-                    isSelected ? VaporTheme.ink : (mark == .needsYou ? VaporTheme.warn : VaporTheme.ruleSubtle),
-                    lineWidth: isSelected ? 2 : mark == .needsYou ? 1.5 : 0.5
+                    mark == .needsYou ? VaporTheme.warn : VaporTheme.ruleSubtle,
+                    lineWidth: mark == .needsYou ? 2 : 0.5
                 )
             )
+            .overlay {
+                if isSelected {
+                    shape.inset(by: mark == .needsYou ? 3 : 0)
+                        .strokeBorder(VaporTheme.selectionRing, lineWidth: 1.5)
+                        .allowsHitTesting(false)
+                }
+            }
     }
 
     @ViewBuilder

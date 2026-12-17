@@ -79,6 +79,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     func show(pane: MainPane? = nil, selecting taskId: String? = nil, on screen: NSScreen? = nil) {
         let window = self.window ?? makeWindow()
         self.window = window
+        bindGrid(in: window)
         model.navigate(pane: pane, selecting: taskId, store: store)
 
         if managesActivationPolicy, NSApp.activationPolicy() != .regular {
@@ -153,8 +154,8 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             guard let self, let window, window.isVisible else { return }
             if self.paneKind == .newSession, self.store.isConnected {
                 self.store.promptFocusRequest &+= 1
-            } else if window.firstResponder is NSTextView {
-                window.makeFirstResponder(nil)
+            } else if self.model.pane == .sessions, !self.model.isFilterFocused {
+                self.leaveEditor(in: window)
             }
         }
     }
@@ -322,6 +323,21 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         }
     }
 
+    func bindGrid(in window: NSWindow) {
+        model.onGridPress = { [weak self, weak window] in
+            guard let self, let window, (window.firstResponder as? NSTextView)?.hasMarkedText() != true else { return }
+            self.leaveEditor(in: window)
+        }
+    }
+
+    // spec[impl ui.focus.prompt]
+    private func leaveEditor(in window: NSWindow) {
+        store.cancelPromptFocus()
+        guard window.makeFirstResponder(nil) else { return }
+        model.isFilterFocused = false
+        if model.pane == .newSession { model.pane = .sessions }
+    }
+
     func handleKeyDown(_ event: NSEvent, in window: NSWindow) -> NSEvent? {
         // The Settings shortcut recorder takes every key in this window while it listens.
         if PanelShortcutController.shared.isRecording(in: window) { return event }
@@ -330,28 +346,44 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         if textView?.hasMarkedText() == true {
             return event
         }
-        // Escape pauses listening first. It never discards a recording.
-        if event.keyCode == MainWindowKeys.escapeKey, store.speechEscape() {
-            return nil
+        let plain = event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
+        // One press leaves one layer, even when the key stays down.
+        if event.keyCode == MainWindowKeys.escapeKey {
+            guard plain else { return event }
+            if event.isARepeat || store.speechEscape() { return nil }
         }
         if model.pendingNavigation != nil {
             if event.keyCode == MainWindowKeys.escapeKey { model.pendingNavigation = nil; return nil }
             return event
         }
+        if overlayCoordinator.handleKeyDown(event) { return nil }
+        if overlayCoordinator.routesToControl(event) { return event }
         // The Mission workspace owns its menus and text editing while it covers Sessions.
         if model.showsMissions { return event }
         if event.modifierFlags.intersection([.command, .shift, .control, .option]) == .command, event.charactersIgnoringModifiers == "/" {
             store.openModelPicker(in: overlayCoordinator)
             return nil
         }
-        if overlayCoordinator.handleKeyDown(event) {
+
+        // Escape belongs to the editor before it belongs to the conversation.
+        // Expanded prompts and history have their own inner steps to unwind.
+        if plain, event.keyCode == MainWindowKeys.escapeKey {
+            if model.promptLayout == .grid, textView?.isEditable == true {
+                leaveEditor(in: window)
+                return nil
+            }
+            perform(.escape, in: window)
             return nil
         }
-
-        // Leave the editor before leaving the visible Forum page.
-        if model.pane == .forum, event.keyCode == MainWindowKeys.escapeKey, textView?.isEditable == true,
-           event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty {
-            window.makeFirstResponder(nil)
+        let typing = textView?.isEditable == true
+        let filtering = typing && !(textView is VaporComposerTextView) && model.isFilterFocused
+        let gridVisible = (model.pane == .sessions || model.pane == .newSession) &&
+            model.promptLayout == .grid && store.isConnected
+        // Tab can leave New session while the same grid stays visible.
+        let browse = plain && gridVisible && !typing
+        if browse, event.keyCode == 115 || event.keyCode == 119 {
+            store.cancelPromptFocus()
+            model.moveToBoundary(last: event.keyCode == 119, store: store)
             return nil
         }
 
@@ -363,9 +395,9 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             option: event.modifierFlags.contains(.option),
             control: event.modifierFlags.contains(.control),
             context: MainWindowKeys.Context(
-                pane: paneKind,
-                isTyping: textView?.isEditable == true,
-                isFilterFocused: model.isFilterFocused,
+                pane: browse ? .sessions : paneKind,
+                isTyping: typing,
+                isFilterFocused: filtering,
                 isComposerFocused: window.firstResponder is VaporComposerTextView,
                 hasSelection: model.selectedTask(store) != nil,
                 hasPendingSelection: model.pendingSelection.map { id in
@@ -397,12 +429,14 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         case .newSession:
             model.navigate(pane: .newSession, store: store)
         case .focusFilter:
+            store.cancelPromptFocus()
             model.request(.filter, store: store)
         case .showSettings:
             model.navigate(pane: .settings, store: store)
         case .showSessions:
             model.navigate(pane: .sessions, store: store)
         case .moveSelectionAcross(let delta):
+            store.cancelPromptFocus()
             model.moveSelection(by: delta, store: store, across: true)
         case .moveCell(let direction):
             guard let task = model.selectedTask(store) else { return }
@@ -441,6 +475,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         case .openBrowser:
             Task { await store.openVaporBrowser() }
         case .moveSelection(let delta):
+            store.cancelPromptFocus()
             model.moveSelection(by: delta, store: store)
         case .focusPanel:
             window.makeFirstResponder(nil)
@@ -462,6 +497,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         case .dispatch:
             VaporComposerTextView.submit(in: window)
         case .escape:
+            store.cancelPromptFocus()
             if !model.handleEscape(store: store) {
                 // Nothing to back out of: let go of whatever field holds the keyboard.
                 window.makeFirstResponder(nil)

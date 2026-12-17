@@ -399,8 +399,8 @@ struct QueuedDispatchRow: View {
         let plain = isSelected ? VaporTheme.tabActiveBg : (isHovering ? VaporTheme.rowHover : resting)
         return shape.fill(pending.isFailed ? resting : plain)
             .overlay(shape.fill(tint.opacity(pending.isFailed ? (isSelected ? 0.16 : (isHovering ? 0.12 : 0.08)) : 0)))
-            .overlay(shape.strokeBorder(isSelected ? VaporTheme.focusRing : (isCell ? VaporTheme.ruleSubtle : Color.clear),
-                                        lineWidth: isSelected ? 1 : 0.5))
+            .overlay(shape.strokeBorder(isSelected ? VaporTheme.selectionRing : (isCell ? VaporTheme.ruleSubtle : Color.clear),
+                                        lineWidth: isSelected ? 1.5 : 0.5))
     }
 
     @ViewBuilder

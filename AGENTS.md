@@ -153,7 +153,7 @@ python3 scripts/scenario-server.py --self-test
 - `docs/images/*.png` are rendered by the app's own SwiftUI views with synthetic state (`Sources/VaporApp/MarketingRenderer.swift`, `Vapor --render-marketing <dir>`). No window opens and no daemon is contacted.
 - After a change to the menu's look or layout, regenerate them with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer bash scripts/render-marketing.sh`, inspect each image, and commit them with the change.
 - Refresh the checkout example in the `vaportown/vaportown` product tour. Set `VAPOR_TEST_IMAGES` to an empty directory and run `bash scripts/check-apple.sh debug VaporAppTests.MarketingTourTests`. Inspect the draft, started, usage, answer, and reply views. Save the ten images with `cwebp -lossless -exact` in `apps/web/public/product/tour`, preserving the names and pixel dimensions.
-- Keep the sample data plausible and free of personal names, provider logins, and paths. Keep README claims to what ships. Dispatching sessions requires Rex, and Antigravity sessions do not switch at a limit.
+- Keep the sample data plausible and free of personal names, provider logins, and paths. Keep README claims to what ships. Dispatching sessions requires Rex. An Antigravity quota error in a log alone cannot trigger a switch.
 - Trace Claude sign-in from the local harness menu to `openBrowserSignIn` in `PoolStore.swift`. Vapor Browser opens the usage page for that harness.
 - Verify **Check for reset** and **Claim reset** with `ClaimResetRequestTests` and the menu handlers. Both request redemption. Use synthetic replies and leave live offers untouched.
 
@@ -215,9 +215,14 @@ Compare session layouts with [windows of work](docs/session-windows.md). The `se
 bunx --package "$vlint_package" vlint walk home-harnesses-and-sessions onboarding-first-run home-daemon-recovery cloud-host-and-auth-recovery
 bunx --package "$vlint_package" vlint walk browser-open-and-recovery needs-you-badge compose-a-prompt dispatch-failure-recovery
 bunx --package "$vlint_package" vlint walk main-window-sessions inspect-local-health landing-pull-requests
+bunx --package "$vlint_package" vlint walk keyboard-sessions system-settings-recovery
 bunx --package "$vlint_package" vlint walk session-grid session-work-windows
 bunx --package "$vlint_package" vlint walk review-mission-answer compose-above-sessions meeting-notes panel-library panel-files read-sketch
 ```
+
+The keyboard replay sends synthetic events to the main window handler with activation prohibited. Keep marked text, menus, editors, and lists in that order when routing keys. Escape leaves one layer per press. Check arrows against displayed rows after filtering and resizing. Verify a visible touch action on a dedicated iOS runner with `ios-prompt-history`. Check menu handoff with `bash scripts/check-apple.sh debug VaporAppTests.MenuKeyboardTests`.
+
+The Settings replay draws the same rows used in General. Run `bash scripts/check-apple.sh debug VaporAppTests.PermissionRefreshTests` to exercise delayed and out-of-order replies. Run `bash scripts/check-apple.sh debug VaporAppTests.AutomaticSummaryTests` for a return during a policy change. The offscreen summary replay uses a synthetic host and spends no fuel. Test a real login and a microphone grant on a dedicated Mac with permission from its owner.
 
 The Home replay renders all of its views in one pass. Inspect the same directory for `read-session-chapters`, `session-grid`, `compose-prompt-history`, `selected-attachment-preview`, `recovery-actionable-errors`, `menu-bar-opens-app`, and `public-workflow-reference`. Check the chapter before the latest turn, the original text during an update, and Send at the narrowest width. Verify that hiding setup leaves both Find on this Mac and Add login available.
 

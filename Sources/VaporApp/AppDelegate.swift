@@ -72,6 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                                   currentDraftURL: PendingDispatchStore.appURL()?.deletingLastPathComponent().appendingPathComponent("current-prompt.json"), modelDefaults: .standard)
     #endif
     private let overlayCoordinator = VaporOverlayCoordinator()
+    private let menuSessionFocus = MenuSessionFocus()
     private var statusItem: NSStatusItem?
     /// The microphone is open for dictation: the menu bar icon carries a red mark.
     private var isMicrophoneOpen = false
@@ -494,18 +495,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if editor?.hasMarkedText() == true {
                 return event
             }
-            // Escape pauses listening before it closes a menu or the panel. It never discards.
-            if event.keyCode == 53, self.store.speechEscape() {
-                return nil
+            let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+            // One press leaves one layer, even when the key stays down.
+            if event.keyCode == MainWindowKeys.escapeKey {
+                guard modifiers.isEmpty else { return event }
+                if event.isARepeat || self.store.speechEscape() { return nil }
             }
-            if event.modifierFlags.intersection([.command, .shift, .control, .option]) == .command, event.charactersIgnoringModifiers == "/" {
+            if self.overlayCoordinator.handleKeyDown(event) { return nil }
+            if self.overlayCoordinator.routesToControl(event) { return event }
+            if modifiers == [.command], event.charactersIgnoringModifiers == "/" {
                 self.store.openModelPicker(in: self.overlayCoordinator)
                 return nil
             }
-            if self.overlayCoordinator.handleKeyDown(event) {
-                return nil
-            }
-            let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
             if modifiers == [.command], event.charactersIgnoringModifiers?.lowercased() == "o" {
                 self.showMainWindow()
                 return nil
@@ -524,6 +525,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             guard event.keyCode == 53 else {
                 return event
             }
+            if modifiers.isEmpty {
+                if self.store.browsingPromptHistory {
+                    self.store.browsingPromptHistory = false
+                    self.store.promptFocusRequest &+= 1
+                    return nil
+                }
+                if let window = event.window, self.menuSessionFocus.leavePrompt(self.store, window: window) { return nil }
+            }
             if isPanelEvent {
                 self.closePanel(reason: "escape")
             }
@@ -537,6 +546,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        store.refreshSpeechAccessMessage()
         Task { [weak self] in await self?.store.refreshAfterPortal() }
     }
 
@@ -771,6 +781,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func makeRootView() -> some View {
         RootPopoverView(store: store, keepAwake: keepAwake, overlayCoordinator: overlayCoordinator)
+            .environment(menuSessionFocus)
     }
 
     private func installDiagnosticsSignalHandler() {

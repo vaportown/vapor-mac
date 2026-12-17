@@ -396,12 +396,41 @@ public struct MeetingNotesPanel: View {
     }
 }
 
+/// The transcript can still be active after the audio tap closes.
+enum MeetingCaptureStatus: Equatable {
+    case preparing, listening, finishing
+
+    init?(recording: Bool, active: Bool, finishing: Bool) {
+        if finishing { self = .finishing }
+        else if recording { self = active ? .listening : .preparing }
+        else { return nil }
+    }
+
+    var heading: String {
+        switch self {
+        case .preparing: "Preparing meeting…"
+        case .listening: "Meeting · microphone"
+        case .finishing: "Finishing meeting transcript…"
+        }
+    }
+
+    var action: String? {
+        switch self {
+        case .preparing: "Cancel"
+        case .listening: "Stop meeting"
+        case .finishing: nil
+        }
+    }
+}
+
 /// The meeting has no send action. Ordinary dictation continues to belong to the prompt.
 public struct MeetingControls: View {
     @Environment(\.meetingNotes) private var source
     let meeting: MeetingRecording
     let busy: Bool
     let recording: Bool
+    let finishing: Bool
+    let canRecord: Bool
     let start: () -> Void
     let stop: () -> Void
     @State private var reviewing = false
@@ -411,23 +440,28 @@ public struct MeetingControls: View {
     @State private var copyStatus: String?
     @State private var expanded = false
 
-    public init(meeting: MeetingRecording, busy: Bool, recording: Bool,
-                 start: @escaping () -> Void, stop: @escaping () -> Void) {
+    public init(meeting: MeetingRecording, busy: Bool, recording: Bool, finishing: Bool = false,
+                 canRecord: Bool = true, start: @escaping () -> Void, stop: @escaping () -> Void) {
         self.meeting = meeting
         self.busy = busy
         self.recording = recording
+        self.finishing = finishing
+        self.canRecord = canRecord
         self.start = start
         self.stop = stop
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if recording {
+            if let status = MeetingCaptureStatus(recording: recording, active: meeting.active, finishing: finishing) {
                 HStack {
-                    Text("Meeting · microphone").font(VaporFont.bold(12))
+                    Text(verbatim: status.heading).font(VaporFont.bold(12))
+                        .accessibilityIdentifier("vapor.meeting.status")
                     Spacer()
-                    Button(meeting.active ? "Stop meeting" : "Cancel") { stop() }
-                        .accessibilityIdentifier("vapor.meeting.stop")
+                    if let action = status.action {
+                        Button(action) { stop() }
+                            .accessibilityIdentifier("vapor.meeting.stop")
+                    }
                 }
                 Text(verbatim: String(meeting.draft.body.text.suffix(160)))
                     .font(VaporFont.reading(12)).lineLimit(2)
@@ -454,7 +488,7 @@ public struct MeetingControls: View {
                 HStack {
                     Button("Cancel") { confirming = false }
                     Button("Record meeting") { confirming = false; start() }
-                        .disabled(busy || meeting.draft.storageUnavailable)
+                        .disabled(!canRecord || busy || meeting.draft.storageUnavailable)
                         .accessibilityIdentifier("vapor.meeting.start")
                 }
             } else if meeting.hasWords {
@@ -495,7 +529,7 @@ public struct MeetingControls: View {
                 VaporActionRow {
                     Button("Transcribe a meeting…") { confirming = true }
                         .accessibilityIdentifier("vapor.meeting.review")
-                        .disabled(meeting.draft.storageUnavailable)
+                        .disabled(!canRecord || meeting.draft.storageUnavailable)
                     libraryButton
                 }
             }
@@ -520,7 +554,9 @@ public struct MeetingControls: View {
     }
 
     @ViewBuilder private var controls: some View {
-        Button("Resume") { copyStatus = nil; confirming = true }.accessibilityIdentifier("vapor.meeting.resume")
+        Button("Resume") { copyStatus = nil; confirming = true }
+            .disabled(!canRecord)
+            .accessibilityIdentifier("vapor.meeting.resume")
         if source != nil, !meeting.exceedsNoteLimit { Button("Save to Notes…") { reviewing = true } }
         Button("Discard…") { discarding = true }
     }

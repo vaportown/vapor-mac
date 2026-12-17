@@ -9,23 +9,42 @@ import VaporUI
 /// action after the local policy and provider disclosure have been displayed.
 @MainActor @Observable
 final class AutomaticSummaries {
-    static let feature = "history-auto-summaries-v1"
-
     struct Policy: Decodable {
         let enabled: Bool
         let source: String
         let daily: Int64
         let perTurn: Int64
         let used: Int64
+        let since: UInt64
+
+        var valid: Bool {
+            guard used >= 0 else { return false }
+            if !enabled { return source == "off" && daily == 0 && perTurn == 0 }
+            return ["claude", "all"].contains(source) && (1...100_000_000).contains(perTurn)
+                && (perTurn...10_000_000_000).contains(daily)
+                && daily.isMultiple(of: 1_000_000) && perTurn.isMultiple(of: 1_000_000)
+        }
+
+        func matches(_ other: Policy) -> Bool {
+            enabled == other.enabled && source == other.source && daily == other.daily && perTurn == other.perTurn
+        }
+
+        // The host reserves a whole turn before it starts. A positive
+        // balance can be too small for another reservation.
+        var hasRoomForTurn: Bool { enabled && daily >= perTurn && used <= daily - perTurn }
+        var fraction: Double { daily > 0 ? min(1, Double(used) / Double(daily)) : 0 }
 
         enum CodingKeys: String, CodingKey {
-            case enabled, source, daily = "daily_microfuel", perTurn = "per_turn_microfuel", used = "used_microfuel"
+            case enabled, source, since, daily = "daily_microfuel", perTurn = "per_turn_microfuel", used = "used_microfuel"
         }
     }
 
     private(set) var policy: Policy?
     private(set) var failed = false
     private(set) var busy = false
+    private(set) var saving = false
+    private(set) var changedElsewhere = false
+    @ObservationIgnored private var refreshPending = false
     var includeOthers = false
     var daily = "20"
     var perTurn = "2"
@@ -37,85 +56,208 @@ final class AutomaticSummaries {
         return (daily, perTurn)
     }
 
-    func read(run: Run) async { await request(["status"], run: run) }
+    // A return from another app can overlap a read or an explicit change.
+    // Combine those refreshes into one status call on this same connection.
+    func read(run: Run) async {
+        guard !busy else { refreshPending = true; return }
+        await request(nil, run: run)
+    }
 
-    func update(enabled: Bool, run: Run) async {
-        guard let policy, !failed, policy.enabled != enabled else { return }
-        if !enabled {
-            await request(["off"], run: run)
-        } else if let allowance {
-            await request(["on", "--source", includeOthers ? "all" : "claude",
-                           "--daily-fuel", String(allowance.daily), "--turn-fuel", String(allowance.perTurn)], run: run)
+    struct Change {
+        let reviewed: Policy
+        let target: Policy
+
+        var arguments: [String] {
+            guard target.enabled else { return ["off"] }
+            return ["on", "--source", target.source, "--daily-fuel", String(target.daily / 1_000_000),
+                    "--turn-fuel", String(target.perTurn / 1_000_000)]
         }
     }
 
-    private func request(_ arguments: [String], run: Run) async {
-        guard !busy else { return }
+    func change(enabled: Bool) -> Change? {
+        guard let policy, !busy, !failed, policy.enabled != enabled else { return nil }
+        let target: Policy
+        if !enabled {
+            target = Policy(enabled: false, source: "off", daily: 0, perTurn: 0, used: 0, since: 0)
+        } else if let allowance {
+            target = Policy(enabled: true, source: includeOthers ? "all" : "claude",
+                            daily: allowance.daily * 1_000_000, perTurn: allowance.perTurn * 1_000_000, used: 0, since: 0)
+        } else { return nil }
+        return Change(reviewed: policy, target: target)
+    }
+
+    func apply(_ change: Change, run: Run) async {
+        guard !busy, let policy, policy.matches(change.reviewed), policy.since == change.reviewed.since,
+              policy.enabled != change.target.enabled, change.target.valid else { return }
+        await request(change, run: run)
+    }
+
+    private func request(_ change: Change?, run: Run) async {
         busy = true
-        defer { busy = false }
-        do {
-            let data = try await run(["history", "auto-summaries"] + arguments)
+        saving = change != nil
+        defer { busy = false; saving = false }
+
+        func call(_ command: [String]) async throws -> Policy {
+            try Task.checkCancellation()
+            let data = try await run(["history", "auto-summaries"] + command)
             try Task.checkCancellation()
             let value = try JSONDecoder().decode(Policy.self, from: data)
-            guard value.used >= 0, !value.enabled || (
-                ["claude", "all"].contains(value.source) && value.perTurn > 0 && value.daily >= value.perTurn
-            ) else { throw CocoaError(.fileReadCorruptFile) }
+            guard value.valid else { throw CocoaError(.fileReadCorruptFile) }
+            return value
+        }
+
+        // Enabling twice resets eligibility for new turns. Recheck the reviewed
+        // policy before a change and never repeat a write after a timeout.
+        func current() async throws -> Policy {
+            while true {
+                refreshPending = false
+                do {
+                    let status = try await call(["status"])
+                    if !refreshPending { return status }
+                } catch {
+                    if !refreshPending || Task.isCancelled { throw error }
+                }
+            }
+        }
+
+        do {
+            var value = try await current()
+            if let change, value.matches(change.reviewed), value.since == change.reviewed.since {
+                do { value = try await call(change.arguments) }
+                catch { if !refreshPending || Task.isCancelled { throw error } }
+                if refreshPending { value = try await current() }
+            }
+            if change != nil || policy?.enabled != false || value.enabled || policy?.since != value.since {
+                includeOthers = false
+            }
+            changedElsewhere = change.map { !value.matches($0.target) } ?? false
             policy = value
             failed = false
-            includeOthers = false
         } catch {
-            // A write timeout leaves the actual policy unknown. Read before
-            // offering a second write, even if the previous value was off.
             failed = true
             policy = nil
+            refreshPending = false
         }
     }
 }
 
 struct AutomaticSummarySettings: View {
     let store: PoolStore
-    @State private var model = AutomaticSummaries()
-    @State private var expanded = false
 
-    private var localHost: String? {
+    /// Remount the form on every host change, including a reconnect to
+    /// the same name. A reply can arrive after the old view disappears.
+    struct Connection: Hashable {
+        let host: [UInt8]
+        let generation: UInt64
+    }
+
+    private var localConnection: Connection? {
         guard store.allowConnections, store.isMainWindowOpen,
               store.connectionMode == .local(.defaultLocal),
-              store.daemonFeatures?.features.contains(AutomaticSummaries.feature) == true,
               let host = store.confirmedApprovalHost else { return nil }
-        return host
+        return Connection(host: Array(host.utf8), generation: store.connectionGeneration)
     }
 
     var body: some View {
-        if let host = localHost {
-            VStack(alignment: .leading, spacing: 8) {
-                if let policy = model.policy {
-                    VaporDisclosure("Automatic summaries on this Mac", detail: policy.enabled ? "On" : "Off",
-                                    expanded: $expanded, stacked: true, identifier: "vapor.settings.summaries") {
-                        form(policy, host: host)
-                    }
-                    VaporHairline()
-                } else if model.failed {
-                    Text("Couldn’t check automatic summaries on this Mac.").font(VaporFont.reading(12))
-                    Button("Check again") { Task { await model.read { try await run($0, host: host) } } }
+        if let connection = localConnection {
+            if supported {
+                AutomaticSummaryForm { arguments in
+                    guard connection == localConnection, supported else { throw CancellationError() }
+                    let data = try await CloudHostLinker.runInstalledCLI(arguments: arguments, input: Data(), endpoint: .defaultLocal)
+                    guard connection == localConnection, supported else { throw CancellationError() }
+                    return data
                 }
+                .id(connection)
+            } else {
+                SummaryHostNotice(capabilities: store.daemonCapabilities)
             }
-            .font(VaporFont.regular(12))
-            .foregroundStyle(VaporTheme.inkMuted)
-            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-            .disabled(model.busy)
-            .task(id: host) { await model.read { try await run($0, host: host) } }
+            VaporHairline()
         }
     }
 
-    @ViewBuilder private func form(_ policy: AutomaticSummaries.Policy, host: String) -> some View {
+    private var supported: Bool {
+        store.daemonFeatures?.features.contains(DaemonCapabilitySet.automaticSummaries) == true
+    }
+}
+
+struct SummaryHostNotice: View {
+    let capabilities: DaemonCapabilitySet
+    @State private var copied = false
+
+    var message: String {
+        if capabilities.pendingVersion != nil, let pending = capabilities.updateMessage {
+            return "The running host doesn’t support automatic summaries. " + pending
+        }
+        if capabilities.needsUpdate {
+            return "Finish active sessions and jobs, then stop the local host before running the update command."
+        }
+        return "The connected host doesn’t support automatic summaries."
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Automatic summaries on this Mac").font(VaporFont.regular(14)).foregroundStyle(VaporTheme.ink)
+            Text(message).font(VaporFont.reading(12)).foregroundStyle(VaporTheme.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            if capabilities.needsUpdate {
+                Button(copied ? "Copied" : "Copy host update command") {
+                    NSPasteboard.general.clearContents()
+                    copied = NSPasteboard.general.setString(LocalDaemonDiscovery.updateCommand, forType: .string)
+                }
+                .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("vapor.settings.summaries.unavailable")
+    }
+}
+
+struct AutomaticSummaryForm: View {
+    let run: AutomaticSummaries.Run
+    @State private var model = AutomaticSummaries()
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let policy = model.policy {
+                let state = policy.enabled ? (policy.hasRoomForTurn ? "On" : "On · Waiting for fuel") : "Off"
+                let detail = model.saving ? "Saving…" : (model.busy ? "Checking…" : state)
+                VaporDisclosure("Automatic summaries on this Mac", detail: detail,
+                                expanded: $expanded, stacked: true, identifier: "vapor.settings.summaries") {
+                    form(policy)
+                }
+                if model.changedElsewhere {
+                    Text("The host returned different settings. Review them before trying again.")
+                        .font(VaporFont.reading(12))
+                }
+            } else if model.failed {
+                Text("Couldn’t check automatic summaries on this Mac.").font(VaporFont.reading(12))
+                Button("Check again") { Task { await model.read(run: run) } }.disabled(model.busy)
+            } else {
+                Text("Checking automatic summaries on this Mac…")
+            }
+        }
+        .font(VaporFont.regular(12))
+        .foregroundStyle(VaporTheme.inkMuted)
+        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+        .disabled(model.saving)
+        .task { await model.read(run: run) }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await model.read(run: run) }
+        }
+    }
+
+    @ViewBuilder private func form(_ policy: AutomaticSummaries.Policy) -> some View {
         Text("For new conversations on this Mac, Vapor sends scrubbed requests and replies, attachment labels, the turn number, and recent chapter summaries to Claude Sonnet. Files and older conversations stay out of this process.").font(VaporFont.reading(12))
             .fixedSize(horizontal: false, vertical: true)
         if policy.enabled {
             Text(policy.source == "all" ? "Claude Code, Codex, and Antigravity" : "Claude Code only")
-            Text("\(MissionFuel.format(policy.used)) of \(MissionFuel.format(policy.daily)) fuel used today (UTC) · \(MissionFuel.format(policy.perTurn)) per turn")
+            SummaryFuelUsage(policy: policy)
             Button("Turn off summaries") {
-                Task { await model.update(enabled: false) { try await run($0, host: host) } }
+                guard let change = model.change(enabled: false) else { return }
+                Task { await model.apply(change, run: run) }
             }
+            .disabled(model.busy)
         } else {
             Toggle("Include Codex and Antigravity alongside Claude Code", isOn: $model.includeOthers)
                 .toggleStyle(VaporToggleStyle())
@@ -127,9 +269,10 @@ struct AutomaticSummarySettings: View {
                 Text("Use whole numbers. Allow 1 to 100 fuel per turn, up to 10,000 a day. The daily limit must cover a turn.").font(VaporFont.reading(12))
             }
             Button(model.includeOthers ? "Send all three to Claude Sonnet" : "Send Claude Code to Claude Sonnet") {
-                Task { await model.update(enabled: true) { try await run($0, host: host) } }
+                guard let change = model.change(enabled: true) else { return }
+                Task { await model.apply(change, run: run) }
             }
-            .disabled(model.allowance == nil)
+            .disabled(model.busy || model.allowance == nil)
         }
     }
 
@@ -141,11 +284,33 @@ struct AutomaticSummarySettings: View {
                 .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5))
         }
     }
+}
 
-    private func run(_ arguments: [String], host: String) async throws -> Data {
-        guard host == localHost else { throw CancellationError() }
-        let response = try await CloudHostLinker.runInstalledCLI(arguments: arguments, input: Data(), endpoint: .defaultLocal)
-        guard host == localHost else { throw CancellationError() }
-        return response
+struct SummaryFuelUsage: View {
+    let policy: AutomaticSummaries.Policy
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 8) {
+                Capsule().fill(VaporTheme.meterTrack)
+                    .frame(width: 54, height: 5)
+                    .overlay(alignment: .leading) {
+                        if policy.fraction > 0 {
+                            Capsule().fill(VaporTheme.quotaColor(for: policy.fraction))
+                                .frame(width: max(2, 54 * policy.fraction))
+                        }
+                    }
+                    .accessibilityHidden(true)
+                Text("\(MissionFuel.format(policy.used)) of \(MissionFuel.format(policy.daily)) fuel used or reserved today")
+                    .monospacedDigit().fixedSize(horizontal: false, vertical: true)
+            }
+            Text("Up to \(MissionFuel.format(policy.perTurn)) fuel per turn")
+            if !policy.hasRoomForTurn {
+                Text("Another turn needs more fuel. Unused reservations return when a summary finishes. The daily limit resets at midnight UTC.")
+                    .font(VaporFont.reading(12)).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("vapor.settings.summaries.fuel")
     }
 }
