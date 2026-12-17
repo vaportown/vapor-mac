@@ -306,7 +306,7 @@ Apple builds resolve the immutable Rust XCFramework declared in `Package.swift`.
 
 Run the pinned `vlint map` and `vlint walk missions` directly, like `main-window-sessions`. Run the iPhone equivalents in `ios-cloud-state-recovery` on the dedicated simulator runner.
 
-The last two `vlint walk missions` checkpoints render the shared phone question view at 320 points wide on an offscreen Mac. Check that the draft survives a missing receipt and the separate Forum answer stays untouched. Run the iPhone app itself only on a dedicated simulator runner. The recovery tests send the question only to a synthetic host.
+The last three `vlint walk missions` checkpoints render the shared phone question view at 320 points wide on an offscreen Mac. Check that the draft survives a missing receipt and the separate Forum answer stays untouched. After a confirmed chat, verify that the previous conversation and a new Mission prompt remain available. Run the iPhone app itself only on a dedicated simulator runner. The recovery tests send the question only to a synthetic host.
 
 The shared Mission views render a synthetic host ledger, an unconfirmed command, and a Forum answer received while an older host waits for fuel. Check the fuel-share upgrade notice on both platforms. A failed request for shares must clear the previous allocation weights.
 
