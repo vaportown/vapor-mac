@@ -1,0 +1,1 @@
+- In the bundled Vapor Browser 0.12.12, Back and Forward keep your History filter and bring the session you opened back into view, even if it moved when the agent visited another page.
