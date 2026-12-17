@@ -8,6 +8,10 @@ cd "$(dirname "$0")/.."
 umask 077
 out="${VLINT_WALK_DIR:-$PWD/dist/session-windows}"
 mkdir -p "$out"
+if [[ $# -gt 0 && -z "${VLINT_WALK_DIR:-}" ]]; then
+  # Keep personal observations out of the shareable generated sweep.
+  out="$(mktemp -d "$PWD/dist/session-sample.XXXXXXXX")"
+fi
 out="$(cd "$out" && pwd)"
 fixtures="$(mktemp -d "$out/fixtures.XXXXXXXX")"
 generate() {
@@ -16,7 +20,12 @@ generate() {
   python3 -B scripts/session-window.py "$@" > "$fixtures/$name.json"
 }
 
-if [[ $# -gt 0 ]]; then
+if [[ $# -eq 1 && $1 == --current ]]; then
+  # One explicit read from the managed loopback endpoint. No proxy,
+  # redirects, credentials, raw snapshot file, or live connection in the app.
+  curl -q --noproxy 127.0.0.1 --fail --silent --show-error --max-time 10 --max-filesize 8388608 \
+    http://127.0.0.1:7845/v1/tasks | generate sample --vapor-input - --captured-at now
+elif [[ $# -gt 0 ]]; then
   generate sample "$@"
 else
   for count in 0 1 4 12 32 75 158 2000; do
@@ -31,3 +40,4 @@ VAPOR_WINDOW_FIXTURES="$fixtures" VLINT_WALK_DIR="$out" \
 VAPOR_MAC_LOG_PATH="$out/vapor-mac.jsonl" VAPOR_MAC_MARKS_PATH="$out/session-marks.json" \
   bash scripts/check-apple.sh debug VaporAppTests.SessionWindowReplayTests </dev/null
 python3 -B scripts/session-window-report.py "$out"
+printf 'Compare layouts in %s/index.html\n' "$out"

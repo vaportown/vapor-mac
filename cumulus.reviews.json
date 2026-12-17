@@ -145,8 +145,8 @@
   },
   "spec.pin": {
     "assessment": "supported",
-    "date": "2026-12-16",
-    "evidence": "Cumulus 0.16.0 showed the same field.panel.above-title wording and four platforms as vapor-spec dc685c7f4b17 at behaviour/launch.md line 136. Both pinned checks passed. Both rejected a temporary index with changed text and a matching local digest. The text probe touched only spec.pin and the date probe touched no claims.",
-    "fingerprint": "cd9af775434075f488ed6406cb98cf00132e8a9a7d2c131c5f42e5782473de91"
+    "date": "2026-12-17",
+    "evidence": "At index ce317a1a5d2d, Cumulus 0.16.0 displayed field.panel.above-title from vapor-spec 20404009c2fb3b69fce894685b76d9c315a86279. The index matched the committed bytes and both pin checks passed. In a disposable copy both checks rejected a changed rule with a recomputed digest. Probing the rule reopened only spec.pin and the date probe affected no claims.",
+    "fingerprint": "6ebb561e68400aa07558cacdc93e9cf724effaa1d2f67c0c3e43a0a6d50f0b4c"
   }
 }

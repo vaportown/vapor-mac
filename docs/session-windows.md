@@ -24,16 +24,15 @@ The default phase is `initial`. In `interrupted` the first working session asks 
 
 ## Replay the current local list
 
-Use this only on a Mac where you may read the full task list and trust the managed Vapor service at its default loopback address. The response can contain private prompts. Pipe it directly into the replay without saving it.
+Use this only on a Mac where you may read the full session list and trust the managed Vapor service at its default loopback address. The response can contain private prompts. The command pipes it directly into the generator without saving the original list.
 
 ```sh
-curl -q --noproxy 127.0.0.1 --fail --silent --show-error --max-time 10 http://127.0.0.1:7845/v1/tasks | \
-  bash scripts/replay-session-windows.sh --vapor-input - --captured-at now
+bash scripts/replay-session-windows.sh --current
 ```
 
-If the service requires authentication or refuses the request, use the generated sweep. Only the generator receives the response. It uses the provider, state, presence of a request, project grouping, and relative ages to build fictional sessions.
+Each sample gets its own directory under `dist` unless you set `VLINT_WALK_DIR`. The command prints its location. If the service requires authentication or refuses the request, use the generated sweep. Only the generator receives the response. It uses the provider, state, presence of a request, project grouping, and relative ages to build fictional sessions.
 
-`--captured-at now` timestamps receipt of one list. For a previously saved list, supply its known capture time in Unix milliseconds. The list cannot reconstruct earlier states. `--at` applies only to dashboard observations.
+For a previously saved list, pipe it to `bash scripts/replay-session-windows.sh --vapor-input - --captured-at UNIX_MS` with the known capture time in Unix milliseconds. A single list cannot reconstruct earlier states. `--at` applies only to dashboard observations.
 
 ## Use a saved observation
 
