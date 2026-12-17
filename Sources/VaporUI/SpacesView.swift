@@ -94,7 +94,9 @@ struct SpacesView: View {
             }
             .frame(minHeight: 50).vaporPageMargin(margin)
             VaporHairline(subtle: true)
-            VaporSmoothScrollView(scrollToTopTrigger: model.scroll) {
+            let list = model.page == .list && model.review == nil && model.installation == nil ? model.itemPosition : nil
+            VaporSmoothScrollView(scrollToTopTrigger: list == nil ? model.scroll : 0, controller: list?.controller,
+                                  initialOffsetY: list?.controller.verticalOffset ?? 0) {
                 VStack(alignment: .leading, spacing: 16) {
                     if let message = model.message {
                         Text(verbatim: message).font(VaporFont.reading(13)).foregroundStyle(VaporTheme.err)
@@ -106,7 +108,9 @@ struct SpacesView: View {
                 .frame(maxWidth: .infinity)
                 .vaporPageMargin(margin)
                 .padding(.vertical, 18)
+                .vaporListDocument(list)
             }
+            .id(list.map(ObjectIdentifier.init))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .disabled(model.busy)

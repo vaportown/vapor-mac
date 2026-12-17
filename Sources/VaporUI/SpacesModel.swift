@@ -56,7 +56,16 @@ final class SpacesModel {
     var label = ""
     var recipient = ""
     var address = ""
-    var search = ""
+    static let pageSize = 60
+    private(set) var itemPosition = VaporListPosition()
+    var visibleItems = pageSize
+    var search = "" {
+        didSet {
+            guard !oldValue.utf8.elementsEqual(search.utf8) else { return }
+            visibleItems = Self.pageSize
+            itemPosition.resetSearch()
+        }
+    }
     var draft = NativeAppValues()
 
     init(account: SpacesAccount?, service: any SpaceServing = SpaceService(), preferences: UserDefaults = .standard) {
@@ -79,6 +88,12 @@ final class SpacesModel {
         scroll &+= 1
     }
 
+    private func resetItems() {
+        itemPosition = VaporListPosition()
+        visibleItems = Self.pageSize
+        search = ""
+    }
+
     func show(_ target: Page) {
         guard !busy, review == nil, installation == nil else { return }
         setup = nil
@@ -91,7 +106,12 @@ final class SpacesModel {
         if case .edit(let id) = target, let item = detail?.items.first(where: { $0.id == id }) {
             draft = item.values
         }
-        if case .list = target { search = "" }
+        if case .list = target {
+            switch page {
+            case .item: break // Back to this membership's filtered results.
+            default: resetItems()
+            }
+        }
         navigate(target)
     }
 
@@ -101,6 +121,7 @@ final class SpacesModel {
         show(.create)
         setup = choices.designID
         name = space.name
+        resetItems()
         detail = nil
         choices = SpacePreferences()
     }
@@ -128,7 +149,7 @@ final class SpacesModel {
         installation = nil
         uncertain = nil
         choices = SpacePreferences()
-        search = ""
+        resetItems()
         show(.home)
     }
 
@@ -161,12 +182,15 @@ final class SpacesModel {
                     throw SpaceFailure.unavailable
                 }
                 let sameMembership = detail?.generation == result.generation
+                if !keepPage || !sameMembership || detail?.id != result.id || detail?.me != result.me
+                    || detail?.role != result.role || detail?.archived != result.archived {
+                    resetItems()
+                }
                 detail = result
                 choices = preferences.data(forKey: preferencesKey(result)).flatMap {
                     try? JSONDecoder().decode(SpacePreferences.self, from: $0)
                 } ?? SpacePreferences()
                 if !keepPage || !sameMembership {
-                    search = ""
                     address = ""
                     navigate(item.map { .item($0) } ?? .list)
                 }
@@ -175,6 +199,7 @@ final class SpacesModel {
                 guard checking == nil || checking == background else { return }
                 guard SpaceAddress.isCode(result.code) else { throw SpaceFailure.unavailable }
                 index = result
+                resetItems()
                 detail = nil
                 choices = SpacePreferences()
                 if !keepPage { navigate(.home) }

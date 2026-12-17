@@ -30,6 +30,74 @@ public struct SelectedSessionFrameKey: PreferenceKey {
     }
 }
 
+// MARK: - Returning from a reader or editor
+
+/// Keys are exact UTF-8 bytes within one list. Ambiguous rows fall back to
+/// the previous absolute offset. Moving the native clip doesn't change
+/// document-relative geometry or publish scrolling to SwiftUI.
+private struct VaporListRowFrames: PreferenceKey {
+    static let defaultValue: [Data: CGRect] = [:]
+    static func reduce(value: inout [Data: CGRect], nextValue: () -> [Data: CGRect]) {
+        value.merge(nextValue()) { _, _ in .zero }
+    }
+}
+
+@MainActor
+final class VaporListPosition {
+    let controller = VaporScrollController()
+    private var frames: [Data: CGRect] = [:]
+    private var anchor: (id: Data, top: CGFloat)?
+    private var adjustment: Task<Void, Never>?
+    var returningID: Data? { anchor?.id }
+
+    /// A new query starts at the top, including after a return to no matches.
+    /// Keep the field and its current editor attached while the results change.
+    func resetSearch() {
+        adjustment?.cancel()
+        anchor = nil
+        controller.scrollToTop(animated: false)
+    }
+
+    func remember(_ key: String) {
+        adjustment?.cancel()
+        let id = Data(key.utf8)
+        anchor = frames[id].flatMap { $0.isEmpty ? nil : (id, $0.minY - controller.verticalOffset) }
+        frames.removeAll()
+    }
+
+    fileprivate func measure(_ rows: [Data: CGRect]) {
+        frames = rows
+        guard let anchor, !rows.isEmpty else { return }
+        self.anchor = nil
+        // The initial offset covers external navigation and removed rows.
+        // Adjust once after measurement if the selected row moved.
+        guard let row = rows[anchor.id], !row.isEmpty else { return }
+        adjustment = Task { @MainActor [weak self] in
+            guard !Task.isCancelled, let self, let row = frames[anchor.id], !row.isEmpty else { return }
+            controller.scrollTo(y: row.minY - anchor.top, animated: false)
+            if let visible = controller.visibleBounds, !visible.intersects(row) {
+                controller.reveal(top: row.minY, bottom: row.maxY)
+            }
+        }
+    }
+}
+
+extension View {
+    func vaporListRow(_ id: String) -> some View {
+        background {
+            GeometryReader { geometry in
+                Color.clear.preference(key: VaporListRowFrames.self,
+                    value: [Data(id.utf8): geometry.frame(in: .named("vaporListDocument"))])
+            }
+        }
+    }
+
+    @MainActor func vaporListDocument(_ position: VaporListPosition?) -> some View {
+        coordinateSpace(name: "vaporListDocument")
+            .onPreferenceChange(VaporListRowFrames.self) { rows in position?.measure(rows) }
+    }
+}
+
 // MARK: - Shared Scroll Height Relay & Document Wrapper
 
 @MainActor
@@ -481,6 +549,7 @@ public final class VaporScrollController {
 
     #if os(macOS)
     package private(set) weak var scrollView: NSScrollView?
+    var verticalOffset: CGFloat { lastY }
     private let wheelTargetsViewport: Bool
 
     /// Use only for documents whose controls all scroll with the page.
@@ -512,6 +581,14 @@ public final class VaporScrollController {
     public init() {
         #if os(macOS)
         wheelTargetsViewport = false
+        #endif
+    }
+
+    var visibleBounds: CGRect? {
+        #if os(macOS)
+        scrollView?.contentView.bounds
+        #elseif os(iOS)
+        scrollView?.bounds
         #endif
     }
 

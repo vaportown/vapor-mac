@@ -160,6 +160,11 @@ struct IOSForumPage: View {
                     if let saved = try? JSONDecoder().decode(ForumSnapshot.self, from: Data(fixture.utf8)) {
                         snapshot = saved
                         selection = saved.threads.first?.id
+                        #if targetEnvironment(simulator)
+                        if IOSPreviewScenario.current == .forumInlinePanel {
+                            snapshot.threads.append(contentsOf: olderPreviewThreads)
+                        }
+                        #endif
                     }
                     IOSPreview.writeCheckpoint(store, forumReady: selection != nil && snapshot.posts.count == 1)
                     return
@@ -200,6 +205,25 @@ struct IOSForumPage: View {
     }
 
     #if DEBUG
+    #if targetEnvironment(simulator)
+    private var olderPreviewThreads: [ForumThread] {
+        let titles = [
+            "Plan the beta", "Invite testers", "Review keyboard shortcuts", "Check notifications",
+            "Compare weekly reports", "Collect feedback", "Test the camera", "Review offline mode",
+            "Check app icons", "Preview the release notes", "Approve translations", "Review sign-in",
+            "Test a fresh install", "Check saved drafts", "Confirm the test devices", "Verify the release build"
+        ]
+        let rows: [[String: Any]] = titles.enumerated().map { index, title in
+            ["id": String(format: "beta-%02d", index + 1), "project": "demo", "title": title,
+             "status": "open", "created_by": index.isMultiple(of: 2) ? "Kim" : "Riley",
+             "created_at_secs": 1, "updated_at_secs": 1]
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: rows),
+              let threads = try? JSONDecoder().decode([ForumThread].self, from: data) else { return [] }
+        return threads
+    }
+    #endif
+
     private func replayOfflineForum(_ scenario: IOSPreviewScenario) async {
         let title = "Release checklist"
         let text = "The signed build is ready for the next device."

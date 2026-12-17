@@ -239,7 +239,7 @@ extension SnapshotRenderer {
     }
 
     static func element(in host: NSView, id: String? = nil, text: String? = nil, inScroll: Bool = false,
-                        enabled: Bool = false, excluding: String? = nil) throws -> AnyObject {
+                        enabled: Bool = false, excluding: String? = nil, timeout: Duration = .seconds(2)) throws -> AnyObject {
         guard let window = host.window, !window.isVisible else { throw failure("Expected an offscreen window") }
         @MainActor func insideScroll(_ frame: NSRect, in view: NSView) -> Bool {
             if let scroll = view as? NSScrollView {
@@ -250,7 +250,8 @@ extension SnapshotRenderer {
             return view.subviews.contains { insideScroll(frame, in: $0) }
         }
 
-        let deadline = ContinuousClock.now + .seconds(2)
+        let deadline = ContinuousClock.now + timeout
+        var yieldedToAppKit = false
         while true {
             host.layoutSubtreeIfNeeded()
             var seen = Set<ObjectIdentifier>()
@@ -277,8 +278,11 @@ extension SnapshotRenderer {
                 seen.removeAll(keepingCapacity: true)
                 if find(host, id: excluding) == nil { return hit }
             }
-            // Check what the last event delivered even if it occupied the main thread past the deadline.
-            guard ContinuousClock.now < deadline else { break }
+            // Cold layout and accessibility discovery can consume the whole
+            // deadline with the first frame still disabled. Always give the
+            // pending view update one turn, then inspect the delivered frame.
+            guard !yieldedToAppKit || ContinuousClock.now < deadline else { break }
+            yieldedToAppKit = true
             RunLoop.main.run(until: Date().addingTimeInterval(0.01))
         }
         throw failure("Expected visible control or text: " + (id ?? text ?? "") + (excluding.map { " without " + $0 } ?? ""))

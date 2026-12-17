@@ -328,6 +328,7 @@ public struct VaporSlotRenderer<DefaultContent: View>: View {
                                 onAction: onAction,
                                 defaultContent: defaultContent
                             )
+                            .modifier(ForumIndexRow(row: row))
                         }
                     }
                 }

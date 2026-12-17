@@ -59,6 +59,71 @@
         "Tests/VaporAppTests/ContinuousListTests.swift"
       ]
     },
+    "scroll-beside-detail": {
+      "title": "Keep scrolling through Missions beside an open detail",
+      "start": "The Mac window has room for both panes. The replay shows the 360-point sidebar. The synthetic host has nine Missions.",
+      "steps": [
+        {
+          "action": "Open Review alerts in the detail pane.",
+          "expect": "The sidebar highlights Review alerts. The next group has not been requested.",
+          "image": "history-sidebar-start.png"
+        },
+        {
+          "action": "Scroll down to Review imports while the host is unavailable.",
+          "expect": "The earlier cards stay on screen. Retry appears under Review imports.",
+          "image": "history-sidebar-retry.png"
+        },
+        {
+          "action": "Choose Retry once the host is back and scroll to the end.",
+          "expect": "Review onboarding follows Review imports. The detail pane still shows Review alerts.",
+          "image": "history-sidebar-continued.png"
+        }
+      ],
+      "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.ContinuousListTests"],
+      "sources": [
+        "Sources/VaporApp/MainWindow/MainWindowView.swift",
+        "Sources/VaporApp/MainWindow/MainWindowModel.swift",
+        "Sources/VaporApp/MainWindow/OlderSessions.swift",
+        "Sources/VaporApp/MainWindow/SessionGridView.swift",
+        "Sources/VaporApp/MainWindow/MissionGrid.swift",
+        "Sources/VaporUI/VaporPageBoundary.swift",
+        "Tests/VaporAppTests/ContinuousListTests.swift",
+        "Tests/VaporAppTests/MissionRecoveryTests.swift"
+      ]
+    },
+    "forum-return-to-list": {
+      "title": "Return to the same part of a long Forum list",
+      "start": "A 360-point Mac window shows a project with a long list of synthetic threads.",
+      "steps": [
+        {
+          "action": "Scroll to the bottom of the thread list.",
+          "expect": "Verify the release build is visible near the end of the list.",
+          "image": "forum-list-later.png"
+        },
+        {
+          "action": "Open Verify the release build.",
+          "expect": "The thread opens at the top.",
+          "image": "forum-detail-top.png"
+        },
+        {
+          "action": "Go back after the host refreshes Forum.",
+          "expect": "The list shows the same group of threads, including Verify the release build.",
+          "image": "forum-list-restored.png"
+        }
+      ],
+      "run": [
+        "bash",
+        "scripts/check-apple.sh",
+        "debug",
+        "VaporAppTests.ForumPagingTests"
+      ],
+      "sources": [
+        "Sources/VaporUI/VaporForumWorkspaceView.swift",
+        "Sources/VaporUI/VaporSmoothScrollView.swift",
+        "Sources/VaporUI/VaporSlotRenderer.swift",
+        "Tests/VaporAppTests/ForumPagingTests.swift"
+      ]
+    },
     "public-workflow-reference": {
       "title": "Read the Summarize step of a published workflow",
       "start": "The offscreen Mac renderer opens the published software handoff package at its pinned revision.",
@@ -1464,6 +1529,53 @@
         "Sources/VaporApp/SnapshotRenderer.swift"
       ]
     },
+    "spaces-return-to-list": {
+      "title": "Return to the same filtered list in a space",
+      "start": "In a hidden Mac window, Apps shows a shared space named Shelf with synthetic items.",
+      "steps": [
+        {"action": "Type Guide in Find an item and scroll past the first page.", "expect": "The list continues to the last matching guides.", "image": "spaces-list-later.png"},
+        {"action": "Open Guide 4 · Salt marshes.", "expect": "The reader starts at the top of the chosen item.", "image": "spaces-item-top.png"},
+        {"action": "Go back to Shelf.", "expect": "Guide stays in the search field and the selected row returns to its previous position.", "image": "spaces-list-restored.png"}
+      ],
+      "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.SpacesFlowTests"],
+      "sources": ["Sources/VaporUI/SpacesView.swift", "Sources/VaporUI/SpacesModel.swift", "Sources/VaporUI/SpaceItems.swift", "Sources/VaporUI/VaporSmoothScrollView.swift", "Tests/VaporAppTests/SpacesFlowTests.swift"]
+    },
+    "apps-return-to-list": {
+      "title": "Return to a book beyond the first 60 items",
+      "start": "A hidden Mac window opens Reading list with 68 books in a temporary library.",
+      "steps": [
+        {
+          "action": "Scroll past the first 60 books.",
+          "expect": "The last book, Inside a tide pool, scrolls into view without pressing More items.",
+          "image": "apps-list-later.png"
+        },
+        {
+          "action": "Open Inside a tide pool.",
+          "expect": "The editor starts at the top with the book title in view.",
+          "image": "apps-item-top.png"
+        },
+        {
+          "action": "Go back to Reading list.",
+          "expect": "The book stays within one point of its previous position.",
+          "image": "apps-list-restored.png"
+        }
+      ],
+      "run": [
+        "bash",
+        "scripts/check-apple.sh",
+        "debug",
+        "VaporAppTests.NativeAppsScrollTests"
+      ],
+      "sources": [
+        "Sources/VaporUI/NativeAppsPage.swift",
+        "Sources/VaporUI/NativeAppsModel.swift",
+        "Sources/VaporUI/NativeAppEditors.swift",
+        "Sources/VaporUI/AppsJourney.swift",
+        "Sources/VaporUI/ConversationPanelSource.swift",
+        "Sources/VaporUI/VaporSmoothScrollView.swift",
+        "Tests/VaporAppTests/NativeAppsScrollTests.swift"
+      ]
+    },
     "native-apps": {
       "title": "Edit an app and review what a friend can reuse",
       "start": "A hidden Mac window opens Apps with a temporary library. The replay presses controls in the window and stops before exporting a file.",
@@ -1577,13 +1689,18 @@
         {"action": "Reconnect with a saved list of Macs.", "expect": "Saved Macs remain available to browse. Sending waits for the current list.", "image": "ios-saved-macs.png"},
         {"action": "Open Logins and choose All Macs.", "expect": "Both harnesses name their Mac. Mac Studio offers Hold. MacBook says Offline and explains how to make changes.", "image": "ios-pool-owners.png"},
         {"action": "Swipe back from a Forum thread.", "expect": "Forum stays selected and shows its search field. Apps has no tab.", "image": "ios-forum-threads.png"},
+        {"action": "Scroll to Verify the release build.", "expect": "The last thread is in view and the first has scrolled offscreen.", "image": "ios-forum-later.png"},
+        {"action": "Open Verify the release build, then tap Threads.", "expect": "The same thread returns within two points of its previous position.", "image": "ios-forum-return.png"},
         {"action": "Open Settings from Forum.", "expect": "Settings lists Apps on this device.", "image": "ios-apps-settings.png"},
         {"action": "Open Apps on this device.", "expect": "The library offers New app, Open app, and Back. Settings stays selected.", "image": "ios-apps-library.png"},
+        {"action": "Open Reading list and scroll beyond the first 60 books.", "expect": "Inside a tide pool is in view. The first book is offscreen.", "image": "ios-apps-later.png"},
+        {"action": "Open Inside a tide pool.", "expect": "The editor shows the book title at the top.", "image": "ios-apps-editor.png"},
+        {"action": "Swipe back from the left edge.", "expect": "The book returns within two points of its earlier position.", "image": "ios-apps-return.png"},
         {"action": "In Settings, simulate returning with notifications off while a relay registration finishes.", "expect": "iOS says Off and Cloud Relay says Registered. Open notification settings replaces Refresh registration.", "image": "ios-notifications-off.png"},
         {"action": "Simulate restoring notification access and return to Vapor.", "expect": "iOS says Allowed and Cloud Relay remains Registered. Refresh registration returns without a permission prompt.", "image": "ios-notifications-restored.png"}
       ],
       "run": ["bash", "scripts/replay-ios.sh", "access"],
-      "sources": ["ios/UITests/CompanionRecoveryTests.swift", "ios/UITests/ForumInlinePanelTests.swift", "Sources/VaporIOS/IOSForumPage.swift", "Sources/VaporIOS/IOSDesign.swift", "Sources/VaporIOS/VaporIOSApp.swift", "Sources/VaporIOS/IOSAccessViews.swift", "Sources/VaporIOS/IOSSettingsView.swift", "Sources/VaporIOS/IOSHostsView.swift", "Sources/VaporIOS/IOSPoolView.swift", "Sources/VaporIOS/IOSPoolStore.swift", "Sources/VaporMacCore/CompanionAppStore.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/PushNotificationDelegate.swift", "Sources/VaporMacCore/PhoneNotifications.swift"]
+      "sources": ["ios/UITests/CompanionRecoveryTests.swift", "ios/UITests/ForumInlinePanelTests.swift", "Sources/VaporIOS/IOSForumPage.swift", "Sources/VaporUI/NativeAppsPage.swift", "Sources/VaporUI/NativeAppsModel.swift", "Sources/VaporUI/NativeAppEditors.swift", "Sources/VaporUI/AppsJourney.swift", "Sources/VaporUI/VaporForumWorkspaceView.swift", "Sources/VaporUI/VaporSlotRenderer.swift", "Sources/VaporUI/VaporSmoothScrollView.swift", "Sources/VaporIOS/IOSDesign.swift", "Sources/VaporIOS/VaporIOSApp.swift", "Sources/VaporIOS/IOSAccessViews.swift", "Sources/VaporIOS/IOSSettingsView.swift", "Sources/VaporIOS/IOSHostsView.swift", "Sources/VaporIOS/IOSPoolView.swift", "Sources/VaporIOS/IOSPoolStore.swift", "Sources/VaporMacCore/CompanionAppStore.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/PushNotificationDelegate.swift", "Sources/VaporMacCore/PhoneNotifications.swift"]
     },
     "session-browser": {
       "title": "Use a Browser tab in a reply on Mac",

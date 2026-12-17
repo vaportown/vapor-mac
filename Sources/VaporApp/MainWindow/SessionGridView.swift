@@ -235,28 +235,25 @@ private struct SessionGridDocument: View {
                 if hovering { canDropMission = true }
             }
             .onChange(of: layout) { _, _ in canDropMission = false }
-            if !grid.more.isEmpty {
-                Button("Show more Missions") { loadMoreMissions() }
-                    .buttonStyle(.plain)
-                    .vaporLoadMore(id: store.allowConnections && !grid.failed && !missions.isEmpty ? grid.more : nil) {
-                        loadMoreMissions()
-                    }
-                    .modifier(MissionReadAvailability(grid: grid))
+            if !grid.more.isEmpty, model.canPageSessionGrid(store), let source = grid.scope {
+                let requested = grid.more
+                VaporNextPage("Show more Missions", id: requested, failure: "Couldn’t read more Missions.",
+                              automatic: store.isMainWindowOpen && store.allowConnections && !grid.failed && !missions.isEmpty) {
+                    guard store.allowConnections, model.canPageSessionGrid(store), !Task.isCancelled,
+                          source == MissionGridScope(store), requested == grid.more else { return }
+                    let client = store.client
+                    await grid.load(source, nextPage: true) { try await client.missions(host: $0, after: $1) }
+                    if grid.failed, requested == grid.more { throw MissionPageUnavailable() }
+                }
+                .id(store.connectionGeneration)
+                .modifier(MissionReadAvailability(grid: grid))
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("vapor.grid.missions")
     }
 
-    private func loadMoreMissions() {
-        guard store.allowConnections, model.pane == .sessions, !model.sessionsCovered else { return }
-        let source = MissionGridScope(store), client = store.client
-        let requested = model.missionGrid.more
-        Task {
-            guard source == MissionGridScope(store), requested == model.missionGrid.more else { return }
-            await model.missionGrid.load(source, nextPage: true) { try await client.missions(host: $0, after: $1) }
-        }
-    }
+    private struct MissionPageUnavailable: Error {}
 
     /// What the grid animates on: which cells, in which order, and where the sections split.
     private func motionSignature(_ layout: SessionGridLayout) -> [String] {

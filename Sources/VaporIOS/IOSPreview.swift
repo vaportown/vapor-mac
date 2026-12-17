@@ -81,11 +81,12 @@ enum IOSPreviewScenario: String, CaseIterable {
     }
 }
 
-/// Both entry points use the shipping Apps view and a disposable library.
+/// Both entry points use the shipping Apps view with isolated fixture data.
 struct IOSAppsPreview: View {
     let store: IOSPoolStore
     let close: () -> Void
     @State private var journey: AppsJourney?
+    @State private var shelf: NativeAppsModel?
 
     init(store: IOSPoolStore, close: @escaping () -> Void) {
         self.store = store
@@ -93,7 +94,9 @@ struct IOSAppsPreview: View {
     }
 
     var body: some View {
-        if let journey {
+        if let shelf {
+            NativeAppsPage(model: shelf, close: close)
+        } else if let journey {
             NativeAppsPage(model: journey.model, close: close)
                 .task {
                     guard let scenario = IOSPreviewScenario.current,
@@ -107,6 +110,12 @@ struct IOSAppsPreview: View {
             Color.clear.task {
                 do {
                     guard let scenario = IOSPreviewScenario.current else { return }
+                    #if targetEnvironment(simulator)
+                    if scenario == .forumInlinePanel {
+                        shelf = NativeAppsModel(client: AppsShelfJourney())
+                        return
+                    }
+                    #endif
                     let scene = AppsJourney.Scene(rawValue: scenario.rawValue) ?? .empty
                     let preview = try AppsJourney()
                     await preview.prepare(scene)

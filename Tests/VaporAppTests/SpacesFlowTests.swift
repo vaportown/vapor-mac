@@ -151,7 +151,174 @@ final class SpacesFlowTests: XCTestCase {
         XCTAssertTrue(writes.isEmpty)
     }
 
+    // spec[verify shared-space.reader] spec[verify shared-space.access]
+    func testReadingDepthRequiresTheSameSearchAndMembership() async {
+        let service = ScriptedSpaces([index, detail(), detail(), detail(archived: true),
+                                      detail(generation: post, archived: true)])
+        let model = SpacesModel(account: account, service: service)
+        await model.open()
+        await model.open(space: space)
+        model.search = "Café"
+        model.visibleItems = 2 * SpacesModel.pageSize
+        model.suspend()
+        await model.resume()
+        XCTAssertEqual(model.search, "Café")
+        XCTAssertEqual(model.visibleItems, 2 * SpacesModel.pageSize)
+        model.search = "Cafe\u{301}"
+        XCTAssertEqual(model.visibleItems, SpacesModel.pageSize)
+        model.visibleItems = 2 * SpacesModel.pageSize
+        await model.refresh()
+        XCTAssertEqual(model.detail?.archived, true)
+        XCTAssertEqual(model.search, "")
+        XCTAssertEqual(model.visibleItems, SpacesModel.pageSize)
+        model.search = "Entry"
+        model.visibleItems = 2 * SpacesModel.pageSize
+        await model.refresh()
+        XCTAssertEqual(model.detail?.generation, post)
+        XCTAssertEqual(model.search, "")
+        XCTAssertEqual(model.visibleItems, SpacesModel.pageSize)
+    }
+
     #if DEBUG
+    private func shelf(_ count: Int, firstTitle: String = "Reading list") -> ScriptedSpaces.Reply {
+        let subjects = ["Tide pools", "Coral reefs", "Mangroves", "Salt marshes", "Sand dunes", "Sea birds", "Rocky shores"]
+        let items = (0...count).map { number in
+            let title = number == 0 ? firstTitle : "Guide \(number) · \(subjects[(number - 1) % subjects.count])"
+            let id = String(format: "00000000-0000-4000-8000-%012d", number)
+            return """
+                {"id":"\(id)","author":"a","authorLabel":"Kim","revision":1,
+                 "title":"\(title)","note":"Coastal field notes","url":"","date":"","tag":""}
+                """
+        }
+        return .success(Data("""
+        {"id":"\(space)","name":"Shelf","archived":false,"role":"owner","me":"a",
+         "generation":"\(space)","audience":12,"nowMs":200,"transferTo":null,
+         "members":[{"id":"a","label":"Kim","role":"owner"}],"invites":[],"offers":[],
+         "items":[\(items.joined(separator: ","))]}
+        """.utf8))
+    }
+
+    // spec[verify shared-space.reader] spec[verify shared-space.access]
+    func testReturningFromAFilteredSpaceItemKeepsTheSearchAndPosition() async throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        let service = ScriptedSpaces([index, shelf(68), shelf(128), .failure(.unavailable), index, shelf(68),
+                                      shelf(68, firstTitle: "Revised list")])
+        let model = SpacesModel(account: account, service: service)
+        await model.open()
+        await model.open(space: space)
+        let page = SpacesView(model: model, apps: NativeAppsModel(), close: {})
+            .environment(\.accessibilityEnabled, true)
+        let host = NSHostingView(rootView: page)
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 360, height: 480),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: SnapshotRenderer.snapshotAppearance)
+        window.contentView = host
+        XCTAssertFalse(window.isVisible)
+        defer { window.close() }
+        @MainActor func viewport(_ view: NSView) -> VaporOverlayScrollView? {
+            if let scroll = view as? VaporOverlayScrollView { return scroll }
+            return view.subviews.lazy.compactMap(viewport).first
+        }
+        @MainActor func wait(_ ready: (NSScrollView) -> Bool, line: UInt = #line) async throws {
+            let deadline = ContinuousClock.now + .seconds(3)
+            repeat {
+                host.layoutSubtreeIfNeeded()
+                if let scroll = viewport(host), ready(scroll) { return }
+                try await Task.sleep(for: .milliseconds(10))
+            } while ContinuousClock.now < deadline
+            XCTFail("Expected Spaces to settle. Clip \(String(describing: viewport(host)?.contentView.bounds))", line: line)
+        }
+        @MainActor func end(_ scroll: NSScrollView) throws {
+            let clip = scroll.contentView
+            let height = try XCTUnwrap(scroll.documentView).bounds.height
+            clip.scroll(to: NSPoint(x: 0, y: height - clip.bounds.height))
+            scroll.reflectScrolledClipView(clip)
+        }
+        @MainActor func button(_ id: String) throws -> AnyObject {
+            try SnapshotRenderer.element(in: host, id: "vapor.spaces." + id, inScroll: id == "item", enabled: true)
+        }
+        @MainActor func capture(_ name: String) throws {
+            guard let folder = ProcessInfo.processInfo.environment["VLINT_WALK_DIR"] else { return }
+            host.layoutSubtreeIfNeeded()
+            host.displayIfNeeded()
+            let url = URL(fileURLWithPath: folder).appendingPathComponent("spaces-\(name).png")
+            try SnapshotRenderer.writePNG(host, to: url, size: host.bounds.size)
+        }
+        try await wait { ($0.documentView?.bounds.height ?? 0) > 2000 }
+        let field = try XCTUnwrap(SnapshotRenderer.visibleTextField(in: host, placeholder: "Find an item"))
+        XCTAssertTrue(window.makeFirstResponder(field))
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        editor.isContinuousSpellCheckingEnabled = false
+        editor.isGrammarCheckingEnabled = false
+        editor.isAutomaticSpellingCorrectionEnabled = false
+        editor.insertText("Guide", replacementRange: editor.selectedRange())
+        try await wait { _ in model.search == "Guide" }
+        XCTAssertTrue(field.currentEditor() === editor)
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        let scroll = try XCTUnwrap(viewport(host))
+        let firstPage = try XCTUnwrap(scroll.documentView).bounds.height
+        try end(scroll)
+        try await wait { ($0.documentView?.bounds.height ?? 0) > firstPage + 300 }
+        try end(scroll)
+        let position = scroll.contentView.bounds.minY
+        let item = try button("item")
+        let before = try XCTUnwrap(item.accessibilityFrame?())
+        try capture("list-later")
+        XCTAssertTrue(item.accessibilityPerformPress?() == true)
+        guard case .item(let id) = model.page else { return XCTFail("Expected the selected item") }
+        let index = try XCTUnwrap(model.detail?.items.firstIndex { $0.id == id })
+        XCTAssertTrue((1...8).contains(index))
+        try await wait { $0.contentView.bounds.minY == 0 && ($0.documentView?.bounds.height ?? 0) > 0 }
+        try capture("item-top")
+        XCTAssertTrue(try button("back").accessibilityPerformPress?() == true)
+        XCTAssertEqual(model.search, "Guide")
+        try await wait { abs($0.contentView.bounds.minY - position) < 1 }
+        let restored = try button("item")
+        XCTAssertEqual(try XCTUnwrap(restored.accessibilityFrame?()).midY, before.midY, accuracy: 1)
+        try capture("list-restored")
+
+        // A refresh in the reader can push the selected item past a full page.
+        XCTAssertTrue(restored.accessibilityPerformPress?() == true)
+        XCTAssertEqual(model.page, .item(id))
+        await model.refresh()
+        XCTAssertEqual(model.detail?.items.count, 129)
+        XCTAssertTrue(try button("back").accessibilityPerformPress?() == true)
+        try await wait { $0.contentView.bounds.minY > position + 2000 }
+        let moved = try button("item")
+        XCTAssertEqual(try XCTUnwrap(moved.accessibilityFrame?()).midY, before.midY, accuracy: 1)
+        XCTAssertTrue(moved.accessibilityPerformPress?() == true)
+        XCTAssertEqual(model.page, .item(id))
+        await model.refresh()
+        XCTAssertNil(model.detail)
+        XCTAssertEqual(model.page, .home)
+        XCTAssertEqual(model.search, "")
+        _ = try SnapshotRenderer.element(in: host, id: "vapor.spaces.message", inScroll: true)
+        await model.open()
+        await model.open(space: space)
+        try await wait { $0.contentView.bounds.minY == 0 && abs(($0.documentView?.bounds.height ?? 0) - firstPage) < 1 }
+        // A rename while reading can remove the only match. Clearing the
+        // search must not resurrect a return target beyond the first page.
+        model.search = "Reading list"
+        try await wait { ($0.documentView?.bounds.height ?? firstPage) < firstPage / 2 }
+        XCTAssertTrue(try button("item").accessibilityPerformPress?() == true)
+        guard case .item(let renamed) = model.page else { return XCTFail("Expected the sole result") }
+        XCTAssertEqual(model.itemPosition.returningID, Data(renamed.utf8))
+        await model.refresh()
+        XCTAssertTrue(try button("back").accessibilityPerformPress?() == true)
+        _ = try SnapshotRenderer.element(in: host, text: "No matching items.", inScroll: true)
+        model.search = ""
+        XCTAssertNil(model.itemPosition.returningID)
+        try await wait { $0.contentView.bounds.minY == 0 && abs(($0.documentView?.bounds.height ?? 0) - firstPage) < 1 }
+        XCTAssertEqual(model.visibleItems, SpacesModel.pageSize)
+        let requests = await service.requests
+        XCTAssertEqual(requests.count, 7)
+        let writes = await service.writes
+        XCTAssertTrue(writes.isEmpty)
+    }
+
     // spec[verify shared-space.membership]
     func testFinalMemberMustReviewPermanentDeletionBeforeLeavingAnArchive() async throws {
         _ = NSApplication.shared
