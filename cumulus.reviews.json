@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "The pinned vlint 0.9.3 map and summary list 40 journeys, 257 steps and 10 runners. Version 2 was rejected. I checked VLINT_WALK_DIR paths, all eight history images and all 34 named iOS writing, share and access captures against the runner. The writing step deletes A before entering Two and checks both drafts. Simulator verification runs in CI.",
-    "fingerprint": "8a139c86fd0a1533c8c4ebebe1fcef2c8bc0e50e1d7c823c1ea9a06fd7b7ab27"
+    "evidence": "The pinned map lists 40 journeys and 257 steps. All 34 named iOS captures match the runner. The writing test deletes A before Two. With a synthetic 750 ms focus callback delay on 9b55dc31 the last two Mac PNGs were identical. Waiting for Browse sessions to appear and disappear produced the three distinct control PNGs byte for byte, with and without the delay.",
+    "fingerprint": "4d102878b61507e263d17770870401ac24eb6d45e5953b62df764e0e27df081a"
   },
   "mac.minimum": {
     "assessment": "supported",
