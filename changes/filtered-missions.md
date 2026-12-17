@@ -1,0 +1,1 @@
+- On Mac, the Missions sidebar checks the next page when the first page has no matches for your filter or Archive.

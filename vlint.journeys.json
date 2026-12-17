@@ -77,6 +77,11 @@
           "action": "Choose Retry once the host is back and scroll to the end.",
           "expect": "Review onboarding follows Review imports. The detail pane still shows Review alerts.",
           "image": "history-sidebar-continued.png"
+        },
+        {
+          "action": "Start again with Review alerts open. Filter the sidebar for onboarding.",
+          "expect": "The first group has no matches. Review onboarding appears from the next group without a click, and Review alerts stays open.",
+          "image": "history-sidebar-filtered.png"
         }
       ],
       "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.ContinuousListTests"],
