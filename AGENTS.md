@@ -320,6 +320,8 @@ On a dedicated iPhone runner, replay `ios-session-activity` with the pinned vlin
 
 Run the offscreen Mac journey at narrow and wide widths. It uses the shared Mac and iPhone history view with a synthetic host. The first read of older sessions fails. Check the retry control, the rows on both sides of the page boundary, and the restored position after leaving a result. The replay runs without a simulator, sign-in, or daemon.
 
+The final four checkpoints in the offscreen `read-session-chapters` replay exercise a local approval at 320 and 560 points. Review must leave the synthetic mailbox untouched. Confirm records one decision. Run `bash scripts/check-apple.sh debug VaporAppTests.NotificationFormTests` for stale request recovery.
+
 In the sidebar replay, keep a Mission selected in the other pane. After the host recovers, Retry should add Review onboarding just below Review imports. Filter for onboarding and check that the matching Mission appears from the next page while Review alerts stays open. If a page adds no matching cards, use Show more Missions to continue. The test also checks when older sessions stay in the archive as the window narrows.
 
 ```bash

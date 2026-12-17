@@ -154,6 +154,18 @@ final class NotificationFormTests: XCTestCase {
         return try XCTUnwrap(owner.sessionRequest(item, taskID: "existing-session") { true })
     }
 
+    func testReceiptNamesOneTimeDecisionsWithoutRewritingAnswers() throws {
+        func label(_ json: String) throws -> String? {
+            try JSONDecoder().decode(NotificationFormRecord.Resolution.self, from: Data(json.utf8)).answerLabel
+        }
+        XCTAssertEqual(try FormFixture.approval(resolved: true).resolution?.answerLabel, "Allowed once")
+        XCTAssertEqual(try FormFixture.approval(action: "reject_once", resolved: true).resolution?.answerLabel, "Rejected once")
+        XCTAssertEqual(try label(#"{"reason":"answered","text":"allow_once","action":"reply"}"#), "allow_once")
+        XCTAssertEqual(try label(#"{"reason":"answered","value":"reject_once","action":"choose"}"#), "reject_once")
+        XCTAssertEqual(try label(#"{"reason":"expired","action":"allow_once"}"#), "allow_once")
+        XCTAssertNil(try label(#"{"reason":"closed"}"#))
+    }
+
     // spec[verify notification.answer.seen-version] spec[verify needs-you.answer.once]
     func testLocalSessionReviewsOneDeclaredApprovalAndRecoversTheAnswer() async throws {
         let original = try FormFixture.approval()

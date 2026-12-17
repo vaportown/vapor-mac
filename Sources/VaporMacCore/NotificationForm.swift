@@ -177,6 +177,18 @@ public struct NotificationFormRecord: Decodable, Sendable {
         public let action: String?
         public let text: String?
         public let value: NotificationChoiceValue?
+
+        /// Keep user answers literal, even if they happen to match an action ID.
+        public var answerLabel: String? {
+            if let text { return text }
+            if let value { return value.display }
+            guard reason == "answered" else { return action }
+            switch action {
+            case "allow_once": return "Allowed once"
+            case "reject_once": return "Rejected once"
+            default: return action
+            }
+        }
     }
     public let id: String
     public let mission_id: String?

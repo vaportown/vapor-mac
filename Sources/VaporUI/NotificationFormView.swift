@@ -57,7 +57,9 @@ private struct NotificationFormContent: View {
                     if let resolution = record.resolution {
                         Text(resolution.reason == "answered" ? "Answered" : resolution.reason.capitalized)
                             .font(VaporFont.bold(14)).accessibilityIdentifier("notification-form-disposition")
-                        if let answer = resolution.text ?? resolution.value?.display ?? resolution.action { Text(answer) }
+                        if let answer = resolution.answerLabel {
+                            Text(verbatim: answer).accessibilityIdentifier("notification-form-answer")
+                        }
                     } else if display.phase == .current || display.phase == .unavailable || display.phase == .reading {
                         let current = display.phase == .current && scene != .background
                         NotificationAnswerControls(subject: access.subject, record: record, current: current) { input in

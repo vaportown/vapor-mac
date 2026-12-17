@@ -124,7 +124,11 @@
         {"action": "Type a correction in the 320-point reply editor during a supported turn.", "expect": "Steer now and Queue are separate. Return still queues the next turn.", "image": "session-steer-320.png"},
         {"action": "Choose Steer now. The turn ends before delivery. Choose Check session.", "expect": "The host refuses the correction. The draft remains editable, Queue stays available, and the old turn disappears.", "image": "session-steer-retry-320.png"},
         {"action": "Open the same running turn in the wider session footer.", "expect": "Both actions appear beside the draft.", "image": "session-steer-560.png"},
-        {"action": "Repeat the refusal and check the session in the wide footer.", "expect": "The field keeps the draft and the host receives exactly one request.", "image": "session-steer-retry-560.png"}
+        {"action": "Repeat the refusal and check the session in the wide footer.", "expect": "The field keeps the draft and the host receives exactly one request.", "image": "session-steer-retry-560.png"},
+        {"action": "Choose Reject once in the narrow session.", "expect": "Check the recipient and cancel or confirm. No answer has been sent.", "image": "session-review-320.png"},
+        {"action": "Confirm the rejection.", "expect": "The host records one answer and the session shows Rejected once.", "image": "session-answer-320.png"},
+        {"action": "Choose Allow once on a fresh request at window width.", "expect": "The recipient and the one-time scope are visible before sending.", "image": "session-review-560.png"},
+        {"action": "Confirm the approval.", "expect": "The host records one answer and the session shows Allowed once.", "image": "session-answer-560.png"}
       ],
       "run": [
         "bash",
