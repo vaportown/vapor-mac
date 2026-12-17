@@ -243,13 +243,20 @@ final class ComposerHistoryTests: XCTestCase {
         }
         editor.typeText(original)
         expectPrompt(original, after: "typing-original")
+        // A paused simulator can dismiss the keyboard between the two
+        // edits. Resume at the end of the single character without retyping.
+        let hideKeyboard = app.buttons["Hide keyboard"]
+        if !hideKeyboard.exists {
+            editor.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.15)).tap()
+            XCTAssertTrue(hideKeyboard.waitForExistence(timeout: 5))
+        }
         // One deletion creates just one checkpoint. A series of backspaces
         // also retains the last fragment, and double tapping can miss a word.
         editor.typeText(XCUIKeyboardKey.delete.rawValue)
         XCTAssertTrue(app.buttons["ios.prompt.send"].wait(for: \.isEnabled, toEqual: false, timeout: 5))
         editor.typeText(later)
         expectPrompt(later, after: "replacing-original")
-        app.buttons["Hide keyboard"].tap()
+        hideKeyboard.tap()
         app.buttons["Cancel"].tap()
         XCTAssertTrue(editor.waitForNonExistence(timeout: 8), "The composer did not close before relaunch.")
         app.terminate()
