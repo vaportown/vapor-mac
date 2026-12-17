@@ -125,6 +125,28 @@ class CIScopeTests(unittest.TestCase):
         start = fixture.index("from pathlib import Path", fixture.index('python3 -IB - "$CHECKPOINT"'))
         return compile(fixture[start:fixture.index("\nPY\n", start)], "checkpoint", "exec")
 
+    def test_offline_forum_seed_requires_an_initialized_replica_and_runs_once(self):
+        import sqlite3
+        from contextlib import closing
+        from unittest.mock import patch
+        fixture = (ROOT / "scripts/replay-ios.sh").read_text(encoding="utf-8")
+        setup = fixture.index("'offline-forum-prepare:")
+        edit = fixture.index("'offline-forum-edit:")
+        self.assertLess(setup, edit)
+        self.assertLess(edit, fixture.index("'offline-forum-reopened:"))
+        seed = fixture.split("<<'PYSEED'\n", 1)[1].split("\nPYSEED", 1)[0]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "journey-forum.sqlite")
+            with patch("sys.argv", ["-", str(path)]), closing(sqlite3.connect(path)) as db:
+                with self.assertRaises(sqlite3.OperationalError):
+                    exec(seed, {})
+                db.execute("CREATE TABLE _vapor_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+                exec(seed, {})
+                with self.assertRaises(sqlite3.IntegrityError):
+                    exec(seed, {})
+                self.assertEqual(db.execute("SELECT key, value FROM _vapor_meta").fetchall(),
+                                 [("paired_last_sync", "1765000600")])
+
     def test_only_a_missing_live_apps_checkpoint_can_relaunch_once(self):
         from unittest.mock import patch
         replay = self.checkpoint_script()

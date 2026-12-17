@@ -102,14 +102,7 @@ fi
 xcrun simctl install "$TASK_DEVICE" "$APP_PATH"
 APP_DATA="$(xcrun simctl get_app_container "$TASK_DEVICE" "$BUNDLE_ID" data)"
 CHECKPOINT="$APP_DATA/Documents/preview-checkpoint.json"
-# Start the offline journey from a synthetic account whose initial pull already succeeded.
-# The app creates the remaining SQLite schema, writes both outbox rows and reopens the file.
-python3 - "$APP_DATA/Documents/journey-forum.sqlite" <<'PYSEED'
-import sqlite3, sys
-with sqlite3.connect(sys.argv[1]) as db:
-    db.execute('CREATE TABLE _vapor_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
-    db.execute("INSERT INTO _vapor_meta VALUES ('paired_last_sync', '1765000600')")
-PYSEED
+FORUM_FIXTURE="$APP_DATA/Documents/journey-forum.sqlite"
 
 for pair in \
     'onboarding:01-ios-onboarding' \
@@ -127,6 +120,7 @@ for pair in \
     'voice-composer:08-ios-voice-composer' \
     'composer-keyboard:09-ios-composer-keyboard' \
     'transcript-document:09a-ios-transcript-document' \
+    'offline-forum-prepare:09b-ios-offline-forum-prepare' \
     'offline-forum-edit:10-ios-offline-forum-edit' \
     'offline-forum-reopened:11-ios-offline-forum-reopened' \
     'mission-detail:12-ios-mission-detail' \
@@ -145,6 +139,20 @@ for pair in \
     checkpoint_name="${pair#*:}"
     xcrun simctl terminate "$TASK_DEVICE" "$BUNDLE_ID" >/dev/null 2>&1 || true
     rm -f "$CHECKPOINT"
+    # Let the SDK initialize a fresh replica and its companion file together.
+    # On a first open it correctly discards any pre-existing sync timestamp.
+    if [[ "$scenario" == offline-forum-prepare ]]; then
+        python3 -c 'import sys; open(sys.argv[1], "xb").close()' "$FORUM_FIXTURE"
+    elif [[ "$scenario" == offline-forum-edit ]]; then
+        # Only this disposable simulator fixture models a completed first pull.
+        python3 - "$FORUM_FIXTURE" <<'PYSEED'
+import sqlite3, sys
+from contextlib import closing
+from pathlib import Path
+with closing(sqlite3.connect(Path(sys.argv[1]).as_uri() + "?mode=rw", uri=True)) as db, db:
+    db.execute("INSERT INTO _vapor_meta(key, value) VALUES ('paired_last_sync', '1765000600')")
+PYSEED
+    fi
     SIMCTL_CHILD_VAPOR_IOS_PREVIEW_SCENARIO="$scenario" \
         xcrun simctl launch "$TASK_DEVICE" "$BUNDLE_ID"
     python3 -IB - "$CHECKPOINT" "$OUT_DIR/$checkpoint_name.json" "$scenario" "$TASK_DEVICE" "$BUNDLE_ID" <<'PY'
@@ -181,6 +189,8 @@ elapsed = time.monotonic() - start
 if elapsed > 5:
     print(f"Waited {elapsed:.1f}s for {scenario}")
 print('Verified iOS projection:', d['scenario'])
+if scenario == "offline-forum-prepare":
+    sys.exit(0)  # Database setup only. Capture the actual edit and reopen below.
 
 # SwiftUI can publish the checkpoint before the simulator draws its first frame.
 # On a busy device the retry can take as long as the interrupted capture.

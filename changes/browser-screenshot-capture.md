@@ -1,1 +1,0 @@
-- Vapor now bundles Vapor Browser 0.12.14. Agents can capture large screenshots faster, and the browser releases more memory between captures.

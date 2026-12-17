@@ -11,9 +11,56 @@ public final class SessionListRevision: Sendable, Equatable {
 
 struct SessionProjectionSource: Equatable, Sendable {
     var rows: [TaskRecord] {
-        didSet { revision = SessionListRevision() }
+        didSet {
+            revision = SessionListRevision()
+            ordered = false
+        }
     }
     private(set) var revision = SessionListRevision()
+
+    // The public list can be set or edited directly. Only trust the order
+    // established by a previous event until the next such write.
+    private var ordered = false
+
+    mutating func update(_ task: TaskRecord, replacing index: Int?) {
+        let wasOrdered = ordered
+        Self.update(&rows, replacing: index, with: task, ordered: wasOrdered)
+        ordered = true
+    }
+
+    private static func update(_ rows: inout [TaskRecord], replacing index: Int?, with task: TaskRecord, ordered: Bool) {
+        let limit = PoolState.maxTrackedTasks
+        guard ordered else {
+            if let index { rows[index] = task } else { rows.append(task) }
+            rows.sort(by: PoolReducer.precedes)
+            if rows.count > limit { rows.removeLast(rows.count - limit) }
+            return
+        }
+
+        // Binary search the list without its old occupant. Match a stable sort:
+        // an equal row keeps its place before or after the edited one.
+        let former = index ?? rows.endIndex
+        var low = 0
+        var high = index == nil ? rows.count : rows.count - 1
+        while low < high {
+            let mid = (low + high) / 2
+            let before = mid < former
+                ? !PoolReducer.precedes(task, rows[mid])
+                : PoolReducer.precedes(rows[mid + 1], task)
+            if before { low = mid + 1 } else { high = mid }
+        }
+        if let index, index == low {
+            rows[index] = task
+            return
+        }
+        if let index {
+            rows.remove(at: index)
+        } else if rows.count == limit {
+            if low == limit { return }
+            rows.removeLast()
+        }
+        rows.insert(task, at: low)
+    }
 
     init(rows: [TaskRecord]) { self.rows = rows }
 

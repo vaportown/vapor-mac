@@ -899,6 +899,12 @@ public protocol SurfaceCoreProtocol: AnyObject, Sendable {
     
     func updateTasks(json: String) throws 
     
+    /**
+     * Whether the shipped avatar is the only active session presenter.
+     * Check again after installing a package or switching device stores.
+     */
+    func usesBundledSessionSlots()  -> Bool
+    
     func workspacePages() throws  -> String
     
 }
@@ -1075,6 +1081,19 @@ open func updateTasks(json: String)throws   {try rustCallWithError(FfiConverterT
         FfiConverterString.lower(json),uniffiCallStatus
     )
 }
+}
+    
+    /**
+     * Whether the shipped avatar is the only active session presenter.
+     * Check again after installing a package or switching device stores.
+     */
+open func usesBundledSessionSlots() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vapor_app_core_fn_method_surfacecore_uses_bundled_session_slots(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
 }
     
 open func workspacePages()throws  -> String  {
@@ -2841,6 +2860,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vapor_app_core_checksum_method_surfacecore_update_tasks() != 8474) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_method_surfacecore_uses_bundled_session_slots() != 35917) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vapor_app_core_checksum_method_surfacecore_workspace_pages() != 50811) {
