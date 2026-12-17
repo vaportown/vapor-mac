@@ -133,13 +133,13 @@ struct MenuSessionKeys: ViewModifier {
 }
 
 struct MenuSessionOutline: View {
-    @Environment(\.menuScroll) private var menuScroll
+    @Environment(\.sessionScroll) private var sessionScroll
 
     var body: some View {
         RoundedRectangle(cornerRadius: 6).strokeBorder(VaporTheme.accent, lineWidth: 1.5)
             .allowsHitTesting(false)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("menuDocument")) } action: { rect in
-                menuScroll?.controller.reveal(top: rect.minY - 4, bottom: rect.maxY + 4)
+                sessionScroll?.controller.reveal(top: rect.minY - 4, bottom: rect.maxY + 4)
             }
     }
 }
