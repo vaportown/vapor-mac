@@ -314,7 +314,8 @@ final class SessionInput {
             await wait(.seconds(6))
             guard stillWorking(), let fresh: Offer = try? await call("read", subject),
                   stillWorking(), fresh.target == reply.target, !fresh.idle,
-                  fresh.prompt_revision == reply.prompt_revision else { return }
+                  fresh.prompt_revision >= reply.prompt_revision,
+                  fresh.steer_turn.map(Self.isID) == true else { return }
             offer = fresh
             return
         }

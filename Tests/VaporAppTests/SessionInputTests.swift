@@ -199,11 +199,17 @@ final class SessionInputTests: XCTestCase {
         let cli = CLI()
         cli.idle = false
         let editor = SessionInput(subject: subject, run: cli.run)
+        var earlier: SessionInput.Intent?
         await editor.read(in: .working, wait: { _ in
             editor.draft = "Afterwards check the size"
+            earlier = editor.intent
+            cli.revision = 8
             cli.turn = String(repeating: "e", count: 32)
         }, while: { true })
         XCTAssertTrue(editor.offersSteering)
+        XCTAssertEqual(editor.steerIntent?.promptRevision, 8)
+        await editor.send(try XCTUnwrap(earlier)) { true }
+        XCTAssertTrue(cli.outgoing.isEmpty)
         XCTAssertEqual(editor.draft, "Afterwards check the size")
         await editor.send(try XCTUnwrap(editor.intent)) { true }
         let queued = try XCTUnwrap(editor.items.first)
