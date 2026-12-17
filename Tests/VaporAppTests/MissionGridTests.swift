@@ -136,6 +136,36 @@ private actor DeferredMissionPage {
         XCTAssertTrue(cards("").isEmpty)
     }
 
+    // spec[verify mission.grid.section] spec[verify session.grid.activity]
+    func testMissionSearchTracksTheExactSpellingButIgnoresResultChanges() async throws {
+        let store = missionStore([])
+        let grid = MissionGrid()
+        let scope = MissionGridScope(store)
+        func cards(_ query: String) -> [MissionGridItem] {
+            grid.sections(store, layout: SessionGridLayout(), archived: false, filter: query).missions
+        }
+        let first = "caf\u{e9}", second = "cafe\u{301}"
+        await grid.load(scope) { _, _ in try missionPage("desk", ids: ["notes"], title: first) }
+        let item = try XCTUnwrap(cards("").first)
+        nonisolated(unsafe) var changes = 0, redraws = 0
+        let initial = withObservationTracking { cards("caf") } onChange: { changes += 1 }
+        XCTAssertTrue(initial.first === item)
+        await grid.refresh(scope) { _, _ in
+            try missionPage("desk", ids: ["notes"], result: "Done", title: first)
+        }
+        XCTAssertEqual(changes, 0)
+        let previous = withObservationTracking { item.mission } onChange: { redraws += 1 }
+        XCTAssertEqual(previous.lastResult, "Done")
+        await grid.refresh(scope) { _, _ in
+            try missionPage("desk", ids: ["notes"], result: "Done", title: second)
+        }
+        XCTAssertEqual(changes, 1)
+        XCTAssertEqual(redraws, 1)
+        XCTAssertTrue(cards("").first === item)
+        XCTAssertTrue(item.mission.brief.title.utf8.elementsEqual(second.utf8))
+        XCTAssertEqual(!cards("\u{301}").isEmpty, second.localizedCaseInsensitiveContains("\u{301}"))
+    }
+
     #if DEBUG
     // spec[verify mission.grid.section] spec[verify session.grid.activity]
     func testRefreshingAPagedMissionUpdatesItsCardWithoutRebuildingSessions() async throws {
