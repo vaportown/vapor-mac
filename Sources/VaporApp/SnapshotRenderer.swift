@@ -415,11 +415,13 @@ enum SnapshotRenderer {
             ("50-mission-detail.png", .detail), ("51-mission-retry.png", .recovery), ("53-mission-pool-update.png", .poolUpdate),
             ("55-mission-answer-received.png", .answerReceived), ("56-mission-pass-fuel.png", .passFuel),
             ("57-mission-brief.png", .longBrief),
+            ("mission-phone-question.png", .phoneQuestion), ("mission-phone-unconfirmed.png", .phoneUnconfirmed),
         ]
         for (file, scene) in missionScenes {
             let url = dirURL.appendingPathComponent(file)
             try renderPNG(view: MissionJourneyView(scene).preferredColorScheme(.dark), to: url,
-                          size: scene == .longBrief ? NSSize(width: 486, height: 920) : NSSize(width: 420, height: 680))
+                          size: scene == .phoneQuestion || scene == .phoneUnconfirmed ? NSSize(width: 320, height: 536)
+                            : scene == .longBrief ? NSSize(width: 486, height: 920) : NSSize(width: 420, height: 680))
             writtenPaths.append(url.path)
         }
         #endif

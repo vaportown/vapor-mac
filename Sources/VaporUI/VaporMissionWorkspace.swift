@@ -138,6 +138,7 @@ struct MissionPageView: View {
     @State private var menus = VaporOverlayCoordinator()
     @State private var departure: MissionWorkspaceModel.Departure?
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.phoneMissionAccess) private var phoneAccess
     #if os(macOS)
     @Environment(\.vaporQuoteRecovery) private var quoteRecovery
     @Environment(\.missionConversation) private var conversation
@@ -184,6 +185,11 @@ struct MissionPageView: View {
         VaporFieldDetail(subject: subject, client: fieldClient, projects: projects) {
             VStack(spacing: 0) {
                 workspace
+                if let phoneAccess, subject != nil, let current = model.current,
+                   phoneAccess(current.host) {
+                    PhoneMissionQuestion(mission: current, model: model, authorized: phoneAccess, open: openSession)
+                        .id(Data(current.id.utf8))
+                }
                 #if os(macOS)
                 if !frozen, subject != nil, let current = model.current, let conversation,
                    fieldClient?.mode == .local(.defaultLocal), SessionIdentity.same(current.host, conversation.host) {

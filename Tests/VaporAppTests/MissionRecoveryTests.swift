@@ -48,9 +48,12 @@ private final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
         func seenLimits() -> [Int] { lock.withLock { requests.map(\.0) } }
         func seenCursors() -> [String?] { lock.withLock { requests.map(\.1) } }
 
-        func reset() { lock.withLock { writes = []; revision = 2; eventKey = nil; grants = 0; pageLimit = nil; listPages = []; requests = []; reportedHost = "studio"; poolNeedsUpdate = false; questionRead = nil; questionReads = 0; passReads = 0; answers = 0; outage = nil } }
+        func reset() { lock.withLock { chats = []; writes = []; revision = 2; eventKey = nil; grants = 0; pageLimit = nil; listPages = []; requests = []; reportedHost = "studio"; poolNeedsUpdate = false; questionRead = nil; questionReads = 0; passReads = 0; answers = 0; outage = nil } }
         func evidence() -> ([Data], Int) { lock.withLock { (writes, grants) } }
 
+        private var chats: [DispatchRequest] = []
+        func dispatched() -> [DispatchRequest] { lock.withLock { chats } }
+        func revise() { lock.withLock { revision += 1 } }
         private var reportedHost = "studio"
         private var outage: Int?
         func failReads(_ status: Int?) { lock.withLock { outage = status } }
@@ -83,6 +86,7 @@ private final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
                 if url.lastPathComponent == "dispatch" {
                     let input = try JSONDecoder().decode(DispatchRequest.self, from: payload(request))
                     guard input.hostId == "studio", let project = input.project, let cwd = input.cwd else { throw VaporClientError.invalidURL }
+                    chats.append(input)
                     let task = TaskRecord(id: "talk", prompt: input.prompt, title: "Shared fuel", provider: .codex, cwd: cwd,
                                           project: project, rexSession: "app", state: .working, headline: "", createdAtSecs: 1, updatedAtSecs: 2, hostId: reportedHost)
                     return (200, try JSONEncoder().encode(DispatchResponse(task: task)))
@@ -822,6 +826,94 @@ final class MissionRecoveryTests: XCTestCase {
     }
 
     // spec[verify mission.reader.target]
+    // spec[verify mission.reader.composer] spec[verify mission.reader.target]
+    func testPhoneMissionChatRechecksTheRecordAndRequiresTheSameVisit() async throws {
+        let host = MissionTestProtocol.host
+        host.reset()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MissionTestProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let model = MissionWorkspaceModel(client: VaporClient(mode: .local(.defaultLocal), session: session), host: "studio")
+        try await model.openFromGrid("welcome")
+        let mission = try XCTUnwrap(model.current)
+        let draft = "Could we change the schedule?"
+        model.chatDraft = draft
+        model.askFromPhone(mission) { _ in false }
+        XCTAssertFalse(model.busy)
+        var checks = 0
+        model.askFromPhone(mission) { _ in checks += 1; return checks < 3 }
+        try await finish(model)
+        XCTAssertEqual(checks, 3)
+        XCTAssertTrue(host.dispatched().isEmpty)
+        XCTAssertEqual(model.chatDraft, draft)
+        XCTAssertFalse(model.chatUnconfirmed)
+
+        host.revise()
+        model.askFromPhone(mission) { $0 == "studio" }
+        try await finish(model)
+        XCTAssertTrue(host.dispatched().isEmpty)
+        XCTAssertTrue(model.chatNotice?.contains("Nothing sent") == true)
+        XCTAssertEqual(model.chatDraft, draft)
+        let reviewed = try XCTUnwrap(model.current)
+        XCTAssertNotEqual(reviewed.revision, mission.revision)
+        XCTAssertFalse(model.canAskFromPhone(mission))
+        model.askFromPhone(reviewed) { $0 == "studio" }
+        model.askFromPhone(reviewed) { _ in true }
+        try await finish(model)
+        XCTAssertEqual(host.dispatched().count, 1)
+        let request = try XCTUnwrap(host.dispatched().first)
+        XCTAssertEqual(request.hostId, "studio")
+        XCTAssertEqual(request.project, "app")
+        XCTAssertEqual(request.cwd, "/work/app")
+        XCTAssertTrue(request.prompt.contains("Do not start work"))
+        XCTAssertTrue(request.prompt.contains("welcome"))
+        XCTAssertTrue(request.prompt.hasSuffix(draft))
+        XCTAssertFalse(request.prompt.contains("Check the welcome screen."))
+        XCTAssertTrue(host.evidence().0.isEmpty)
+        XCTAssertEqual(model.chatSession?.id, "talk")
+        XCTAssertTrue(model.chatDraft.isEmpty)
+        XCTAssertFalse(model.chatUnconfirmed)
+    }
+
+    func testPhoneMissionChatPreservesDraftAcrossLostOrMismatchedReceipts() async throws {
+        let host = MissionTestProtocol.host
+        host.reset()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MissionTestProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let model = MissionWorkspaceModel(client: VaporClient(mode: .local(.defaultLocal), session: session), host: "studio")
+        try await model.openFromGrid("welcome")
+        let mission = try XCTUnwrap(model.current)
+        model.chatDraft = "What is due?"
+        host.failReads(503)
+        model.askFromPhone(mission) { _ in true }
+        try await finish(model)
+        XCTAssertTrue(host.dispatched().isEmpty)
+        XCTAssertFalse(model.chatUnconfirmed)
+        host.failReads(nil)
+        host.report(host: "other")
+        model.askFromPhone(mission) { _ in true }
+        try await finish(model)
+        XCTAssertTrue(model.chatUnconfirmed)
+        XCTAssertEqual(model.chatDraft, "What is due?")
+        XCTAssertNil(model.chatSession)
+        XCTAssertNotNil(model.requestDeparture(.list))
+        model.askFromPhone(mission) { _ in true }
+        XCTAssertEqual(host.dispatched().count, 1)
+        XCTAssertFalse(model.busy)
+        model.chatUnconfirmed = false
+        host.report(host: "studio")
+        var checks = 0
+        model.askFromPhone(mission) { _ in checks += 1; return checks < 4 }
+        try await finish(model)
+        XCTAssertEqual(host.dispatched().count, 2)
+        XCTAssertNil(model.chatSession)
+        XCTAssertTrue(model.chatUnconfirmed)
+        XCTAssertEqual(model.chatDraft, "What is due?")
+    }
+
     func testMissionChatChecksItsExactRevisionAndNeverWakesAPass() async throws {
         MissionTestProtocol.host.reset()
         let configuration = URLSessionConfiguration.ephemeral

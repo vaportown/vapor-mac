@@ -359,6 +359,11 @@ struct IOSSessionsView: View {
             }, close: { requestDeparture(.back) }) { task in
                 requestDeparture(.interview(task))
             }
+                .environment(\.phoneMissionAccess, { [visit = store.accountVisit, editor = mission, scope = missionScope] host in
+                    editor != nil && editor == mission && visit == store.accountVisit && missionScope == scope &&
+                        store.isSignedIn && !store.isPreview && store.hasSessionList && missionAnswer == nil &&
+                        store.macChoices.permitsMissionSession(host)
+                })
                 .disabled(openingInterview != nil)
         }
         .onPreferenceChange(VaporMissionHasInput.self) { missionHasInput = $0 }
