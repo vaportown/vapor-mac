@@ -1,0 +1,1 @@
+- Share one PNG from the latest completed turn on your Mac. On iPhone, scan the code within two minutes and check the turn number and summary before opening the image.

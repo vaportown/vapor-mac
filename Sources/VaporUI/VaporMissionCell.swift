@@ -115,19 +115,24 @@ public struct VaporMissionCell: View {
 struct MissionFuelMeter: View {
     let mission: VaporMission
 
-    var body: some View {
+    static func fraction(for mission: VaporMission) -> Double? {
         let cap = Double(mission.brief.capacityMicrofuel)
-        let fraction = cap > 0 ? min(1, max(0, Double(mission.balanceMicrofuel) / cap)) : 0
+        guard cap > 0 else { return nil }
+        return min(1, max(0, Double(mission.balanceMicrofuel) / cap))
+    }
+
+    var body: some View {
+        let fraction = Self.fraction(for: mission)
         Capsule().fill(VaporTheme.meterTrack)
             .frame(width: 32, height: 5)
             .overlay(alignment: .leading) {
-                if fraction > 0 {
+                if let fraction, fraction > 0 {
                     Capsule().fill(fraction < 0.2 ? VaporTheme.warn : VaporTheme.accent)
                         .frame(width: max(2, fraction * 32))
                 }
             }
             .accessibilityElement()
             .accessibilityLabel("Fuel remaining")
-            .accessibilityValue(fraction.formatted(.percent))
+            .accessibilityValue(fraction?.formatted(.percent) ?? "Capacity unavailable")
     }
 }

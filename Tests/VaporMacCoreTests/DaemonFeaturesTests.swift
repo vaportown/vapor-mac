@@ -16,14 +16,17 @@ final class DaemonFeaturesTests: XCTestCase {
         {"host":"mac","features":[{"name":"events","levels":[]},{"name":"update","levels":[]},{"name":"history-turn-completion-v1","levels":[]},
          {"name":"local-forum-quotes-v1","levels":[]},{"name":"local-forum-quotes-origin-session-v1","levels":[]},
          {"name":"sessions-list-read-v1","levels":[]},{"name":"view-subscriptions-v1","levels":[]},{"name":"local-session-input-v1","levels":[]},
-         {"name":"history-auto-summaries-v1","levels":[]},{"name":"notes-v1","levels":[]},{"name":"notes-library-v1","levels":[]},{"name":"links-v1","levels":[]}],
-         "log":{"id":"l","head":3,"lost":0},"version":"0.7.49","daemonProtocol":{"min":1,"max":1},
+         {"name":"history-auto-summaries-v1","levels":[]},{"name":"notes-v1","levels":[]},{"name":"notes-library-v1","levels":[]},{"name":"links-v1","levels":[]},
+         {"name":"paired-session-input-v1","levels":[]},{"name":"paired-session-decisions-v1","levels":[]},
+         {"name":"files-preview-person-v1","levels":[]}],
+         "log":{"id":"l","head":3,"lost":0},"version":"0.7.54","daemonProtocol":{"min":1,"max":1},
          "updatePending":null,"liveSessions":2}
         """)
         XCTAssertEqual(features.features, ["events", "update", "history-turn-completion-v1",
                                            "local-forum-quotes-v1", "local-forum-quotes-origin-session-v1",
                                            "sessions-list-read-v1", "view-subscriptions-v1", "local-session-input-v1",
-                                           "history-auto-summaries-v1", "notes-v1", "notes-library-v1", "links-v1"])
+                                           "history-auto-summaries-v1", "notes-v1", "notes-library-v1", "links-v1",
+                                           "paired-session-input-v1", "paired-session-decisions-v1", "files-preview-person-v1"])
         // Local features advertised by the pinned host in events_v2.rs. A newly required feature must
         // be present in the release that the installer actually supplies.
         XCTAssertEqual(features.version, String(LocalDaemonDiscovery.pinnedRelease.dropFirst()))
@@ -40,11 +43,11 @@ final class DaemonFeaturesTests: XCTestCase {
         let origin = "local-forum-quotes-origin-session-v1"
         var older = ["0.7.14", "0.7.18", "0.7.19", "0.7.20", "0.7.21-rc.1", "0.7.21",
                      "0.7.22-rc.1", "0.7.22", "0.7.23", "0.7.24-rc.1"]
-        for patch in 24...48 {
+        for patch in 24...53 {
             older += ["0.7.\(patch)", "0.7.\(patch)+build.1",
                       "0.7.\(patch + 1)-rc.1", "0.7.\(patch + 1)-local.1.gabcdef"]
         }
-        let current = ["0.7.49", "0.7.49+build.1", "0.7.50"]
+        let current = ["0.7.54", "0.7.54+build.1", "0.7.55"]
         for (version, canUpgrade) in older.map({ ($0, true) }) + current.map({ ($0, false) }) {
             for (features, missing) in [([turn, quotes], "Field"), ([turn, origin], "Field"), ([quotes, origin], "Turn-completion"), ([turn, quotes, origin], "Reviewed Sessions")] {
                 let partial = DaemonFeatures(version: version, features: features)
@@ -67,7 +70,7 @@ final class DaemonFeaturesTests: XCTestCase {
                         "sessions-list-read-v1", "view-subscriptions-v1", "local-session-input-v1"]
         func host(_ version: String, managed: Bool = true, pending: Bool = false) -> DaemonCapabilitySet {
             let meta = DaemonFeatures(version: version, features: previous,
-                                      updatePending: pending ? .init(version: "0.7.49") : nil, liveSessions: 1)
+                                      updatePending: pending ? .init(version: "0.7.54") : nil, liveSessions: 1)
             return DaemonCapabilitySet(healthVersion: version, features: meta, managesDefaultHost: managed)
         }
 
@@ -80,7 +83,7 @@ final class DaemonFeaturesTests: XCTestCase {
         let custom = host("0.7.40", managed: false)
         XCTAssertFalse(custom.needsUpdate)
         XCTAssertNil(custom.updateMessage)
-        for version in ["0.7.49", "0.8.0"] {
+        for version in ["0.7.54", "0.8.0"] {
             let unavailable = host(version)
             XCTAssertFalse(unavailable.needsUpdate)
             XCTAssertEqual(unavailable.updateMessage, "Automatic session summaries are unavailable on this host.")

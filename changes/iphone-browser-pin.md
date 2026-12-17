@@ -1,0 +1,1 @@
+- When your Mac shares a Browser tab for a session, tap the Browser pin above that conversation on iPhone. The page stays private until you confirm access.

@@ -2680,6 +2680,62 @@ public func notificationFormRecord(id: String, record: Data)throws  -> Data  {
     )
 })
 }
+public func cancelPairedSessionInput(deviceCredential: String, locatorJson: Data, requestId: String)async throws  -> Data  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_vapor_app_core_fn_func_cancel_paired_session_input(FfiConverterString.lower(deviceCredential),FfiConverterData.lower(locatorJson),FfiConverterString.lower(requestId)
+                )
+            },
+            pollFunc: ffi_vapor_app_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_vapor_app_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_vapor_app_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterData.lift,
+            errorHandler: FfiConverterTypeSurfaceError_lift
+        )
+}
+public func pairedSessionInputStatus(deviceCredential: String, locatorJson: Data, requestId: String)async throws  -> Data  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_vapor_app_core_fn_func_paired_session_input_status(FfiConverterString.lower(deviceCredential),FfiConverterData.lower(locatorJson),FfiConverterString.lower(requestId)
+                )
+            },
+            pollFunc: ffi_vapor_app_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_vapor_app_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_vapor_app_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterData.lift,
+            errorHandler: FfiConverterTypeSurfaceError_lift
+        )
+}
+public func readPairedSessionInput(deviceCredential: String, locatorJson: Data)async throws  -> Data  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_vapor_app_core_fn_func_read_paired_session_input(FfiConverterString.lower(deviceCredential),FfiConverterData.lower(locatorJson)
+                )
+            },
+            pollFunc: ffi_vapor_app_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_vapor_app_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_vapor_app_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterData.lift,
+            errorHandler: FfiConverterTypeSurfaceError_lift
+        )
+}
+public func sendPairedSessionInput(deviceCredential: String, locatorJson: Data, submissionJson: Data)async throws  -> Data  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_vapor_app_core_fn_func_send_paired_session_input(FfiConverterString.lower(deviceCredential),FfiConverterData.lower(locatorJson),FfiConverterData.lower(submissionJson)
+                )
+            },
+            pollFunc: ffi_vapor_app_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_vapor_app_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_vapor_app_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterData.lift,
+            errorHandler: FfiConverterTypeSurfaceError_lift
+        )
+}
 public func answerPairedNotification(deviceCredential: String, locatorJson: Data, submissionJson: Data)async throws  -> Data  {
     return
         try  await uniffiRustCallAsync(
@@ -2809,6 +2865,18 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vapor_app_core_checksum_func_notification_form_record() != 43086) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_func_cancel_paired_session_input() != 63559) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_func_paired_session_input_status() != 13831) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_func_read_paired_session_input() != 23724) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_func_send_paired_session_input() != 47249) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vapor_app_core_checksum_func_answer_paired_notification() != 65103) {

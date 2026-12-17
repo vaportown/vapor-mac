@@ -5,6 +5,28 @@ import SwiftUI
 import VaporMacCore
 import VaporUI
 
+/// This history belongs to the visible row. A new connection gets a fresh
+/// observer even when it reuses a host name and a session identifier.
+// spec[impl session.activity.tools-summarized] spec[impl session.activity.no-arguments]
+struct RecentSessionTools<Content: View>: View {
+    let sample: PublicSessionActivity.Sample?
+    @ViewBuilder let content: ([String]) -> Content
+    @State private var tools = PublicSessionActivity()
+
+    var body: some View {
+        content(tools.recentTools(for: sample))
+            .onChange(of: sample, initial: true) { _, next in tools.observe(next) }
+    }
+}
+
+extension PoolStore {
+    func liveToolSample(_ task: TaskRecord, display: SessionDisplay, visible: Bool) -> PublicSessionActivity.Sample? {
+        let current = visible && sessionsCurrent && display.activity == task.headline
+            && (!connectionMode.isCloudRelay || accountPresentation.uniqueHost(task.hostId)?.online == true)
+        return PublicSessionActivity.Sample(task, current: current)
+    }
+}
+
 /// spec[impl session.grid.activity] spec[impl markdown.rich.shared]
 /// A saved reply and a generated turn share the same renderer. Landing and
 /// interrupted turn reports are status labels.

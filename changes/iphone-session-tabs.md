@@ -1,0 +1,1 @@
+- Use New tab above an iPhone conversation to find apps, switch between tabs, or reopen a link or file your Mac shared. Closing the last tab brings back the app list.

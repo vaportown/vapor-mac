@@ -1,0 +1,2 @@
+- On iPhone, follow recent tools and confirmed harness switches in the open session. After a switch, choose Read summaries again to reconnect to your Mac.
+- In the menu bar, see recent tools beside the current activity while the last reply stays visible. Open the session to see their names. Waiting for the client clears the tool history.

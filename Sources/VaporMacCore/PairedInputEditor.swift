@@ -1,0 +1,284 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import Foundation
+import Observation
+
+/// spec[impl session.live.reply] spec[impl session.live.retry]
+/// A reply targets the next idle prompt. A steering message addresses only
+/// the offered turn. A missing response never turns into a second send.
+@MainActor @Observable
+public final class PairedInputEditor {
+    public enum Timing: String, Codable, Sendable { case reply, queue, steer }
+    public enum Phase: String, Decodable, Sendable {
+        case queued, submitted, refused, cancelled, expired
+        case unknown = "outcome_unknown"
+    }
+    public struct Item: Identifiable, Equatable {
+        public let id: String
+        public let timing: Timing
+        public fileprivate(set) var phase: Phase
+        var unsettled: Bool { phase == .queued || phase == .unknown }
+    }
+    struct Key: Codable, Equatable { let id: String; let timing: Timing }
+    struct Channel {
+        let current: @MainActor () -> Bool
+        let read: @MainActor () async throws -> Data
+        let send: @MainActor (Data, @MainActor () throws -> Void) async throws -> Data
+        let check: @MainActor (String, Bool) async throws -> Data
+        let load: @MainActor () throws -> [Key]
+        let save: @MainActor ([Key]) throws -> Void
+        var now: @MainActor () -> UInt64 = { UInt64(max(0, Date().timeIntervalSince1970)) }
+        var nextID: @MainActor () -> String = { UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "") }
+    }
+
+    private struct Offer: Decodable, Equatable {
+        let actions: [Timing]
+        let expires_at: UInt64
+        let prompt_revision: UInt64
+        let idle: Bool
+        let steer_turn: String?
+
+        func available(_ timing: Timing) -> Bool {
+            guard actions.contains(timing) else { return false }
+            switch timing {
+            case .reply: return idle
+            case .queue: return !idle
+            case .steer: return !idle && steer_turn != nil
+            }
+        }
+    }
+    private struct Submission: Encodable {
+        let request_id: String
+        let timing: Timing
+        let prompt_revision: UInt64
+        let text: String
+        let steer_turn: String?
+    }
+    private struct Receipt: Decodable {
+        let request_id: String
+        let phase: Phase
+    }
+    public struct Intent {
+        fileprivate let review: UUID
+        fileprivate let edit: UUID
+        fileprivate let timing: Timing
+    }
+    private let locator: PairedInputLocator
+    private let channel: Channel
+    private var offer: Offer?
+    private var reading: UUID?
+    private var needsReview = false
+    private var review = UUID()
+    private var edit = UUID()
+    // Only a receipt ID and timing may leave this visit. A fresh edit
+    // discards the prior submission even if the person clears the field.
+    private var lastSubmission: (id: String, text: String)?
+    public private(set) var unavailable = false
+    public private(set) var busy = false
+    public private(set) var changed = false
+    public private(set) var items: [Item] = []
+    public var draft = "" {
+        didSet {
+            if !draft.utf8.elementsEqual(oldValue.utf8) {
+                edit = UUID()
+                lastSubmission = nil
+            }
+        }
+    }
+    public var expiresAt: UInt64? { offer?.expires_at }
+    public var idle: Bool { offer?.idle == true }
+    public var timings: [Timing] {
+        guard let offer, !unavailable, !needsReview else { return [] }
+        return offer.actions.filter { timing in
+            offer.available(timing) && !items.contains { $0.unsettled && ($0.timing == .steer) == (timing == .steer) }
+        }
+    }
+
+    init(locator: PairedInputLocator, channel: Channel) {
+        self.locator = locator
+        self.channel = channel
+    }
+
+    public func stop() {
+        unavailable = true
+        reading = nil
+        offer = nil
+        draft = ""
+        lastSubmission = nil
+        items = []
+        review = UUID()
+    }
+
+    @discardableResult
+    public func revalidate() -> Bool {
+        guard !unavailable, !Task.isCancelled, channel.current(),
+              offer.map({ channel.now() < $0.expires_at }) ?? true else { stop(); return false }
+        return true
+    }
+
+    private func read() async throws -> Offer {
+        let raw = try await channel.read()
+        let required: Set<String> = ["locator", "idle", "actions", "expires_at", "prompt_revision"]
+        guard revalidate(), raw.count <= 4096, PortableViewJSON.accepts(raw, unsignedIntegersOnly: true),
+              let fields = try JSONSerialization.jsonObject(with: raw) as? [String: Any],
+              Set(fields.keys) == required || Set(fields.keys) == required.union(["steer_turn"]),
+              let target = fields["locator"] as? [String: Any],
+              try PairedInputLocator(JSONSerialization.data(withJSONObject: target)) == locator
+        else { throw PairedInputError.unavailable }
+        let result = try JSONDecoder().decode(Offer.self, from: raw)
+        let now = channel.now()
+        guard result.expires_at > now, result.expires_at - now <= 300,
+              offer.map({ $0.expires_at == result.expires_at }) ?? true,
+              result.prompt_revision < 1 << 53, !result.actions.isEmpty,
+              Set(result.actions).count == result.actions.count,
+              fields["steer_turn"] == nil || (!result.idle && result.actions.contains(.steer)
+                && result.steer_turn.map { PairedInputLocator.valid($0) } == true)
+        else { throw PairedInputError.unavailable }
+        return result
+    }
+
+    private func replace(_ fresh: Offer) {
+        if let offer, fresh != offer { changed = true; review = UUID() }
+        offer = fresh
+    }
+
+    // A new view revision invalidates even an identical offer. Keep the draft
+    // and receipt IDs, but only a fresh grant read can restore the controls.
+    func requireReview() {
+        review = UUID()
+        changed = true
+        needsReview = true
+        refreshIfNeeded()
+    }
+
+    private func refreshIfNeeded() {
+        guard needsReview, !unavailable, !busy, reading == nil else { return }
+        Task { [weak self] in
+            guard let self, self.needsReview else { return }
+            await self.refresh()
+        }
+    }
+
+    public func refresh() async {
+        // A passive refresh never disables the person's controls. An explicit
+        // action supersedes it and checks its own prompt or receipt.
+        guard !busy, reading == nil, revalidate() else { return }
+        let token = UUID()
+        let version = review
+        reading = token
+        defer {
+            if reading == token { reading = nil }
+            refreshIfNeeded()
+        }
+        do {
+            let fresh = try await read()
+            guard reading == token, version == review else { return }
+            needsReview = false
+            if offer == nil {
+                let keys = try channel.load()
+                guard keys.count <= 2, Set(keys.map(\.id)).count == keys.count,
+                      keys.allSatisfy({ PairedInputLocator.valid($0.id) }) else { stop(); return }
+                items = keys.map { Item(id: $0.id, timing: $0.timing, phase: .unknown) }
+            }
+            replace(fresh)
+            for item in items where item.unsettled {
+                guard reading == token, revalidate() else { return }
+                await receive(item, refresh: token) { try await channel.check(item.id, false) }
+            }
+        } catch { if reading == token { stop() } }
+    }
+
+    // spec[impl session.live.outcome] spec[impl session.live.steer]
+    public func canEdit(_ item: Item) -> Bool {
+        !unavailable && !needsReview && !busy && draft.isEmpty
+            && lastSubmission?.id == item.id && items.contains(item)
+            && (item.phase == .refused || (item.phase == .expired && item.timing != .steer))
+    }
+
+    public func editMessage(_ item: Item) -> Bool {
+        guard revalidate(), canEdit(item), let lastSubmission else { return false }
+        draft = lastSubmission.text
+        return true
+    }
+
+    public func intent(for timing: Timing) -> Intent? {
+        guard !busy, timings.contains(timing), SessionInputText.valid(draft) else { return nil }
+        return Intent(review: review, edit: edit, timing: timing)
+    }
+
+    public func submit(_ intent: Intent) async {
+        guard !busy, revalidate(), let offered = offer, intent.review == review, intent.edit == edit,
+              timings.contains(intent.timing), SessionInputText.valid(draft) else { return }
+        reading = nil
+        busy = true
+        defer { busy = false; refreshIfNeeded() }
+        do {
+            let fresh = try await read()
+            guard intent.review == review else { return }
+            replace(fresh)
+            guard fresh == offered, intent.edit == edit, revalidate(), intent.review == review else { return }
+            let id = channel.nextID()
+            guard PairedInputLocator.valid(id), !items.contains(where: { $0.id == id }) else { stop(); return }
+            let data = try JSONEncoder().encode(Submission(request_id: id, timing: intent.timing,
+                prompt_revision: offered.prompt_revision, text: draft,
+                steer_turn: intent.timing == .steer ? offered.steer_turn : nil))
+            let item = Item(id: id, timing: intent.timing, phase: .unknown)
+            let previous = items
+            items = items.filter(\.unsettled) + [item]
+            try remember()
+            // Both the receipt write and the device credential read can
+            // outlast a turn. Commit only at the transport boundary.
+            var started = false
+            await receive(item) {
+                try await channel.send(data) {
+                    guard !started, revalidate(), intent.review == review, intent.edit == edit else {
+                        throw PairedInputError.unavailable
+                    }
+                    started = true
+                    let text = draft
+                    draft = ""
+                    lastSubmission = (id, text)
+                    changed = false
+                }
+            }
+            if !started, revalidate() {
+                items = previous
+                try remember()
+            }
+        } catch { stop() }
+    }
+
+    public func check(_ item: Item, cancel: Bool = false) async {
+        guard !busy, revalidate(), items.contains(item), item.unsettled,
+              !cancel || item.phase == .queued else { return }
+        reading = nil
+        busy = true
+        defer { busy = false; refreshIfNeeded() }
+        await receive(item) { try await channel.check(item.id, cancel) }
+    }
+
+    private func remember() throws {
+        try channel.save(items.filter(\.unsettled).map { Key(id: $0.id, timing: $0.timing) })
+    }
+
+    private func receive(_ item: Item, refresh: UUID? = nil, operation: () async throws -> Data) async {
+        let raw = try? await operation()
+        guard reading == refresh, revalidate(), let index = items.firstIndex(of: item) else { return }
+        guard let raw, raw.count <= 512, PortableViewJSON.accepts(raw),
+              let fields = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
+              Set(fields.keys) == ["request_id", "phase"],
+              let receipt = try? JSONDecoder().decode(Receipt.self, from: raw), receipt.request_id == item.id,
+              !(item.timing == .steer && receipt.phase == .queued) else {
+            items[index].phase = .unknown
+            return
+        }
+        items[index].phase = receipt.phase
+        if !items[index].unsettled {
+            if lastSubmission?.id == item.id, receipt.phase == .submitted || receipt.phase == .cancelled {
+                lastSubmission = nil
+            }
+            try? remember()
+        }
+    }
+}

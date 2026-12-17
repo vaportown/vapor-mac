@@ -67,11 +67,12 @@ final class MainWindowModel {
     var apps = NativeAppsModel()
     @ObservationIgnored weak var chapterAccess: SharedChapterAccess?
     let missionGrid: MissionGrid
+    let sessionMissions = SessionMissions()
     private var selectedMissionMode: RelayConnectionMode?
     private var missionRefresh: UInt = 0
     var showsMissions = false {
         didSet {
-            if showsMissions { chapterAccess?.revoke() }
+            if showsMissions { chapterAccess?.revoke(); sessionMissions.close() }
             else { missionAnswer = nil }
         }
     }
@@ -89,7 +90,7 @@ final class MainWindowModel {
         }
     }
     var pendingNavigation: Navigation? {
-        didSet { if pendingNavigation != nil { chapterAccess?.revoke() } }
+        didSet { if pendingNavigation != nil { chapterAccess?.revoke(); sessionMissions.close() } }
     }
 
     /// SwiftUI can combine a complete wake and refresh into one frame. Give the
@@ -136,6 +137,7 @@ final class MainWindowModel {
         didSet {
             if pane != .forum { forumBack = nil }
             if pane != .sessions {
+                sessionMissions.close()
                 chapterAccess?.revoke()
                 filterFocusRequest = nil
             }
@@ -149,6 +151,7 @@ final class MainWindowModel {
     var selection: String? {
         didSet {
             guard selection != oldValue else { return }
+            sessionMissions.close()
             chapterAccess?.revoke()
             preferredColumn = nil
             panelFocusRequest = nil

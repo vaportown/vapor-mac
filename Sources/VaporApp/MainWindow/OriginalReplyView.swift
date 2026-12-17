@@ -24,11 +24,20 @@ struct OriginalReplyView: View {
     @State private var failed = false
     @State private var retry = 0
 
-    @concurrent private static func fetch(_ request: OriginalTurnRequest) async throws -> OriginalTurnRequest.Reply {
+    @concurrent static func fetch(_ request: OriginalTurnRequest) async throws -> OriginalTurnRequest.Reply {
         let data = try await CloudHostLinker.runInstalledCLI(arguments: ["history", "turn", "--query-stdin"],
             input: try JSONEncoder().encode(request), endpoint: .defaultLocal)
         try Task.checkCancellation()
         return try request.read(data)
+    }
+
+    @concurrent static func fetchAttachment(_ request: OriginalTurnRequest, reply: OriginalTurnRequest.Reply,
+                                            attachment: OriginalTurnRequest.Attachment) async throws -> OriginalTurnRequest.Content {
+        guard reply.contains(attachment, for: request) else { throw CocoaError(.fileReadNoPermission) }
+        let bytes = try await CloudHostLinker.runInstalledCLI(arguments: ["history", "attachment", "--query-stdin"],
+            input: try request.input(for: attachment, in: reply), endpoint: .defaultLocal)
+        try Task.checkCancellation()
+        return try request.content(bytes, for: attachment, in: reply)
     }
 
     var body: some View {
@@ -115,7 +124,9 @@ private struct ReplyAttachment: View {
     let request: OriginalTurnRequest
     let reply: OriginalTurnRequest.Reply
     let attachment: OriginalTurnRequest.Attachment
-    private enum Preview: Sendable { case raster(CGImage), source(String), media(SelectedMediaSource) }
+    private enum Preview: Sendable { case raster(CGImage), png(CGImage), source(String), media(SelectedMediaSource) }
+    @Environment(\.nearbyChapterSelection) private var nearby
+    @Environment(\.latestImagePage) private var latest
     @State private var preview: Preview?
     private var kind: String? {
         switch attachment.kind {
@@ -143,6 +154,15 @@ private struct ReplyAttachment: View {
                 if showing {
                     Group {
                         switch preview {
+                        case .png(let image):
+                            VStack(alignment: .leading, spacing: 6) {
+                                Image(decorative: image, scale: 1).resizable().scaledToFit().frame(maxHeight: 480)
+                                if let nearby, let latest,
+                                   let offer = TurnImageOffer(history: latest, original: request, reply: reply,
+                                                              attachment: attachment, image: image) {
+                                    ShareTurnImage(selection: nearby, offer: offer)
+                                }
+                            }
                         case .raster(let image):
                             Image(decorative: image, scale: 1).resizable().scaledToFit().frame(maxHeight: 480)
                         case .media(let stream):
@@ -154,6 +174,7 @@ private struct ReplyAttachment: View {
                         }
                     }
                     .task {
+                        guard preview == nil else { return }
                         do {
                             let value = try await Self.fetch(request, reply: reply, attachment: attachment)
                             try Task.checkCancellation()
@@ -171,11 +192,8 @@ private struct ReplyAttachment: View {
 
     @concurrent private static func fetch(_ request: OriginalTurnRequest, reply: OriginalTurnRequest.Reply,
                                           attachment: OriginalTurnRequest.Attachment) async throws -> Preview {
-        let bytes = try await CloudHostLinker.runInstalledCLI(arguments: ["history", "attachment", "--query-stdin"],
-            input: try request.input(for: attachment, in: reply), endpoint: .defaultLocal)
-        try Task.checkCancellation()
         let data: Data
-        switch try request.content(bytes, for: attachment, in: reply) {
+        switch try await OriginalReplyView.fetchAttachment(request, reply: reply, attachment: attachment) {
         case .diagramSource(let text): return .source(text)
         case .pdf(let bytes):
             guard let first = SelectedPDFPreview.read(data: bytes, size: .regular, executable: nil) else {
@@ -188,7 +206,12 @@ private struct ReplyAttachment: View {
                 throw CocoaError(.fileReadCorruptFile)
             }
             return .media(stream)
-        case .image(let bytes): data = bytes
+        case .image(let bytes):
+            if bytes.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]),
+               case .image(let image) = await NearbyFileDisplay.decode(bytes, format: .png) {
+                return .png(image)
+            }
+            data = bytes
         }
         guard let thumbnail = PanelFile.thumbnail(data, types: [
             UTType.png.identifier, UTType.jpeg.identifier, UTType.webP.identifier,

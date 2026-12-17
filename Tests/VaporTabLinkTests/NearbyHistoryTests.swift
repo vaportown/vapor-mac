@@ -7,6 +7,33 @@ import XCTest
 @testable import VaporTabLink
 
 final class NearbyHistoryTests: XCTestCase {
+    // spec[verify digest.sealed+2] spec[verify session.live.revocation]
+    func testTurnImageRequiresBothPeersToOptInAndRejectsRelabelledCodes() throws {
+        let binding = random32()
+        let now = Date(timeIntervalSince1970: 333)
+        let ordinary = try HistoryInvitation(binding: binding, now: now)
+        let image = try HistoryInvitation(binding: binding, now: now, mode: .turnPNG)
+        XCTAssertTrue(ordinary.code.hasPrefix("vapor-history-v1:"))
+        XCTAssertTrue(image.code.hasPrefix("vapor-history-v2:"))
+        XCTAssertThrowsError(try HistoryInvitation(binding: binding, now: now, code: image.code))
+        XCTAssertThrowsError(try HistoryInvitation(binding: binding, now: now, code: ordinary.code, mode: .turnPNG))
+        let phone = try HistoryInvitation(binding: binding, now: now, code: image.code, mode: .turnPNG)
+        XCTAssertEqual(try phone.remaining(.viewer, now: now.addingTimeInterval(-5)), .seconds(120))
+        XCTAssertThrowsError(try image.remaining(.host, now: now.addingTimeInterval(-1)))
+        XCTAssertEqual(try phone.remaining(.viewer, now: now.addingTimeInterval(115)), .seconds(5))
+        XCTAssertThrowsError(try phone.remaining(.viewer, now: now.addingTimeInterval(120)))
+        let altered = image.code.replacingOccurrences(of: "vapor-history-v2:", with: "vapor-history-v1:")
+        let downgraded = try HistoryInvitation(binding: binding, now: now, code: altered)
+        XCTAssertNotEqual(image.transport.name, downgraded.transport.name)
+        XCTAssertEqual(image.transport.name, phone.transport.name)
+        let challenge = random32()
+        let sealed = try image.keys(challenge: challenge).reply.seal(Data([42]), sequence: 1, header: Data())
+        var frame = Reader(sealed)
+        XCTAssertThrowsError(try downgraded.keys(challenge: challenge).reply.open(&frame, sequence: 1, header: Data(), limit: 1))
+        XCTAssertThrowsError(try HistoryInvitation(binding: binding, now: now.addingTimeInterval(120),
+                                                   code: image.code, mode: .turnPNG))
+    }
+
     func testScopeCodeExpiryAndIndependentKeys() throws {
         let binding = random32()
         let now = Date(timeIntervalSince1970: 333)

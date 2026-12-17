@@ -40,6 +40,14 @@ public struct QuestionPhone: Identifiable, Equatable, Sendable {
 #if os(macOS) || os(iOS)
 extension VaporClient {
     public func questionPhones(token: String, host: String, decision: Bool = false, selected: String? = nil) async throws -> [QuestionPhone] {
+        try await pairedPhones(token: token, host: host, input: false, decision: decision, selected: selected)
+    }
+
+    public func sessionInputPhones(token: String, host: String) async throws -> [QuestionPhone] {
+        try await pairedPhones(token: token, host: host, input: true)
+    }
+
+    private func pairedPhones(token: String, host: String, input: Bool, decision: Bool = false, selected: String? = nil) async throws -> [QuestionPhone] {
         guard !token.isEmpty, cloudBaseURL == RelayConnectionMode.defaultCloudBaseURL else { return [] }
         let request = try buildCloudRequest(method: "GET", path: "/api/devices", bearerToken: token)
         let phones = try QuestionPhone.candidates(await executeRaw(request, responseLimit: 256 * 1024), host: host)
@@ -47,7 +55,8 @@ extension VaporClient {
         guard let first = candidates.first else { return [] }
         // This is a read-only availability check. An older or disabled
         // service must leave the ordinary local answer sheet unchanged.
-        var check = try buildCloudRequest(method: "GET", path: "/api/relay/v2/paired-notifications/recipient",
+        let path = input ? "/api/relay/v2/paired-session-input/recipient" : "/api/relay/v2/paired-notifications/recipient"
+        var check = try buildCloudRequest(method: "GET", path: path,
                                           bearerToken: token)
         guard let base = check.url, var url = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return [] }
         url.queryItems = [URLQueryItem(name: "host_id", value: host), URLQueryItem(name: "device_id", value: first.id)]
@@ -56,7 +65,8 @@ extension VaporClient {
         check.url = destination
         let pair = try JSONSerialization.jsonObject(with: await executeRaw(check, responseLimit: 4096)) as? [String: String]
         guard pair?["host_id"]?.utf8.elementsEqual(host.utf8) == true, pair?["device_id"] == first.id,
-              pair?["issuer"] == "https://vapor.town", pair?["audience"] == "vapor.notifications.answer.paired.v1"
+              pair?["issuer"] == "https://vapor.town",
+              pair?["audience"] == (input ? "vapor.sessions.input.v1" : "vapor.notifications.answer.paired.v1")
         else { return [] }
         return candidates
     }

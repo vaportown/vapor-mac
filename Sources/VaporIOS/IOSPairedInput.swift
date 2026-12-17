@@ -1,0 +1,290 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import SwiftUI
+import VaporMacCore
+import VaporUI
+import VisionKit
+
+/// Enter from one linked host. The code opens a temporary scoped reader without
+/// replacing the workspace, changing saved views, or removing place reminders.
+struct IOSPairedInput: View {
+    let store: IOSPoolStore
+    let host: HostSummary
+    @State private var open = false
+
+    private var fixture: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        return store.isPreview && IOSPreview.isInputFixture && host.hostId == "studio"
+        #else
+        return false
+        #endif
+    }
+
+    private func current(_ visit: UUID) -> Bool {
+        guard store.accountVisit == visit, store.isSignedIn, store.selectedTab == .hosts,
+              !store.state.subscriptionRequired, !store.updateRequired,
+              !store.isPreview || fixture, store.macChoices.permits(host.hostId),
+              let selected = store.macChoices.host(host.hostId),
+              SessionIdentity.same(selected.hostId, host.hostId), SessionIdentity.same(selected.name, host.name)
+        else { return false }
+        return true
+    }
+
+    var body: some View {
+        let visit = store.accountVisit
+        if current(visit) {
+            IOSActionRow(title: "Scan session code", chevron: true) { open = true }
+                .accessibilityIdentifier("ios.input.scan." + host.identityKey)
+                .accessibilityLabel("Scan session code from " + host.name)
+                .fullScreenCover(isPresented: $open) {
+                    InputSheet(host: host, fixture: fixture, current: { current(visit) },
+                               credential: { store.cloudToken }, close: { open = false })
+                }
+        }
+    }
+
+    /// The live reader publishes a match, never a code. Opening the composer
+    /// still requires the separate code, paired view and current action grant.
+    struct Invitation: Identifiable {
+        let id = UUID()
+        let match: SharedChapterInput
+        let host: HostSummary
+        let current: @MainActor () -> Bool
+    }
+
+    struct Inline: View {
+        let store: IOSPoolStore
+        let invitation: Invitation
+        @State private var open = false
+
+        var body: some View {
+            if invitation.current() {
+                if open {
+                    InputSheet(host: invitation.host, fixture: store.isPreview, current: invitation.current,
+                               credential: { store.cloudToken }, close: { open = false }, match: invitation.match)
+                        .frame(maxHeight: 256)
+                        .layoutPriority(1)
+                } else {
+                    Button("Scan session code") { open = true }
+                        .buttonStyle(.ios(.secondary, fill: true))
+                        .accessibilityIdentifier("ios.history.scanInput")
+                        .accessibilityHint("Use the separate input code from Continue on iPhone on your Mac.")
+                        .padding(.horizontal, IOSMetric.gutter)
+                }
+            }
+        }
+    }
+
+    private struct InputSheet: View {
+        let host: HostSummary
+        let fixture: Bool
+        let current: @MainActor () -> Bool
+        let credential: @MainActor () -> String?
+        let close: () -> Void
+        var match: SharedChapterInput?
+        @Environment(\.scenePhase) private var scene
+        @State private var session: PairedInputSession?
+        @State private var problem: String?
+        @State private var scanning = false
+
+        var body: some View {
+            VStack(spacing: 0) {
+                IOSSheetHeader(title: match == nil ? host.name : "Message this session", cancelTitle: "Close", onCancel: end) { EmptyView() }
+                VaporSmoothScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if !current() || session?.stopped == true || session?.editor?.unavailable == true {
+                            Text("Session access ended. Check the session on your Mac before sending another message.")
+                        } else if let problem {
+                            Text(problem)
+                        } else if scanning {
+                            Text(match == nil ? "Approve this session on your Mac, then tap its code in the viewfinder."
+                                             : "Tap the input code for this session in the viewfinder.")
+                            IOSTabScanner(scanned: scanned, unavailable: cameraFailed)
+                                .frame(height: match == nil ? 300 : 154)
+                                .clipShape(RoundedRectangle(cornerRadius: IOSMetric.groupRadius))
+                                .accessibilityLabel("Scan the session code on your Mac")
+                        } else if let session, let name = session.name, let editor = session.editor, scene == .active {
+                            if match == nil {
+                                Text(verbatim: name).font(IOSType.title).accessibilityAddTraits(.isHeader)
+                                if let project = session.project { Text(verbatim: project).foregroundStyle(VaporTheme.inkMuted) }
+                            }
+                            InputControls(editor: editor, compact: match != nil)
+                        } else { Text("Checking session access…") }
+                    }
+                    .font(IOSType.reading)
+                    .foregroundStyle(VaporTheme.ink)
+                    .padding(IOSMetric.gutter)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .background(VaporTheme.panelBg)
+            .privacySensitive()
+            .onAppear {
+                guard current(), session == nil else { return }
+                #if DEBUG && targetEnvironment(simulator)
+                if fixture {
+                    if let code = try? PairedInputSession.syntheticCode(), match?.matches(code) != false {
+                        session = try? PairedInputSession.synthetic()
+                    }
+                    return
+                }
+                #endif
+                scanning = true
+                if !DataScannerViewController.isSupported { cameraFailed() }
+            }
+            .task(id: session.map(ObjectIdentifier.init)) {
+                if let session { await session.observe() }
+            }
+            .task(id: session?.editor?.expiresAt) {
+                guard let session, let stamp = session.editor?.expiresAt else { return }
+                let end = Date(timeIntervalSince1970: TimeInterval(stamp))
+                do { try await Task.sleep(for: .seconds(max(0, min(300, end.timeIntervalSinceNow)))) }
+                catch { return }
+                if !Task.isCancelled { session.stop() }
+            }
+            .onChange(of: session?.editor?.unavailable) { _, expired in
+                if expired == true { session?.stop() }
+            }
+            .onChange(of: scene) { _, value in
+                if value == .background || (!scanning && value != .active) { end() }
+            }
+            .onChange(of: current()) { _, allowed in if !allowed { end() } }
+            .onDisappear { session?.stop() }
+        }
+
+        private func scanned(_ code: String) {
+            guard scanning, scene == .active, current(), !fixture else { return }
+            scanning = false
+            do {
+                guard match?.matches(code) != false, let token = credential() else { throw CancellationError() }
+                session = try PairedInputSession.open(code: code, host: host.hostId,
+                                                      deviceCredential: token, current: current)
+            } catch {
+                problem = match == nil ? "Couldn’t open this session. Use an approved code from the selected Mac."
+                    : "Use the current input code for this session. Close and scan again."
+            }
+        }
+
+        private func cameraFailed() {
+            guard scanning else { return }
+            scanning = false
+            problem = "Check camera access in Settings and use a supported iPhone to scan a code."
+        }
+
+        private func end() {
+            scanning = false
+            session?.stop()
+            close()
+        }
+    }
+
+    private struct InputControls: View {
+        @Bindable var editor: PairedInputEditor
+        let compact: Bool
+        @Environment(\.dynamicTypeSize) private var typeSize
+        @Environment(\.scenePhase) private var scene
+        @FocusState private var writing: Bool
+        @State private var action: Task<Void, Never>?
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 12) {
+                if let expiration = editor.expiresAt {
+                    let until = Date(timeIntervalSince1970: TimeInterval(expiration))
+                    Text("Access ends at \(until.formatted(date: .omitted, time: .standard))")
+                        .font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
+                    ForEach(editor.items) { item in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(status(item)).accessibilityIdentifier("ios.input." + item.phase.rawValue)
+                            if editor.canEdit(item) {
+                                Button("Edit message") {
+                                    guard scene == .active, editor.editMessage(item) else { return }
+                                    writing = true
+                                }
+                                .accessibilityIdentifier("ios.input.edit")
+                                .accessibilityHint("Restore the text without sending it.")
+                            }
+                            if item.phase == .queued || item.phase == .unknown {
+                                Button("Check receipt") { run { await editor.check(item) } }
+                                    .accessibilityIdentifier("ios.input.check")
+                                if item.phase == .queued {
+                                    Button("Cancel queued message") { run { await editor.check(item, cancel: true) } }
+                                        .accessibilityIdentifier("ios.input.cancel")
+                                }
+                            }
+                        }
+                    }
+                    if editor.changed {
+                        Text("The turn changed. Review the available actions again.")
+                            .font(IOSType.caption).foregroundStyle(VaporTheme.warn)
+                    }
+                    if !editor.timings.isEmpty || !editor.draft.isEmpty {
+                        TextField("Message this session", text: $editor.draft)
+                            .font(IOSType.reading).focused($writing).submitLabel(.done)
+                            .onSubmit { writing = false }
+                            .padding(.horizontal, 10).frame(minHeight: IOSMetric.touch)
+                            .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: IOSMetric.groupRadius))
+                            .accessibilityIdentifier("ios.input.text")
+                        if !editor.draft.isEmpty, let correction = SessionInputText.correction(for: editor.draft) {
+                            Text(correction).font(IOSType.caption).foregroundStyle(VaporTheme.warn)
+                        }
+                        let actions = compact && !typeSize.isAccessibilitySize
+                            ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 12))
+                        actions {
+                            ForEach(editor.timings, id: \.rawValue) { timing in
+                                let intent = editor.intent(for: timing)
+                                Button(title(timing, compact: compact)) {
+                                    guard let intent else { return }
+                                    writing = false
+                                    run { await editor.submit(intent) }
+                                }
+                                .disabled(intent == nil)
+                                .accessibilityLabel(title(timing, compact: false))
+                                .accessibilityIdentifier("ios.input." + timing.rawValue)
+                            }
+                        }
+                    }
+                    if editor.timings.isEmpty && editor.items.isEmpty {
+                        Text("Waiting for a turn that supports the approved actions.")
+                    }
+                } else { Text("Checking available actions…") }
+            }
+            .buttonStyle(.ios(.secondary, fill: true))
+            .disabled(action != nil)
+            .task {
+                await editor.refresh()
+                var elapsed = 0
+                while !Task.isCancelled, editor.revalidate() {
+                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                    elapsed += 1
+                    if elapsed.isMultiple(of: 5), !editor.busy { await editor.refresh() }
+                }
+            }
+            .onDisappear { action?.cancel(); editor.stop() }
+        }
+
+        private func run(_ operation: @escaping @MainActor () async -> Void) {
+            guard action == nil, !editor.busy else { return }
+            action = Task { await operation(); action = nil }
+        }
+
+        private func title(_ timing: PairedInputEditor.Timing, compact: Bool) -> String {
+            switch timing {
+            case .queue: compact ? "Queue" : "Queue for the next turn"
+            case .reply: "Send reply"
+            case .steer: compact ? "Steer now" : "Steer this turn"
+            }
+        }
+
+        private func status(_ item: PairedInputEditor.Item) -> String {
+            switch item.phase {
+            case .queued: "Queued on your Mac."
+            case .unknown: "Delivery unconfirmed. Check the receipt without resending."
+            case .submitted: "Submitted to this session."
+            case .cancelled: "Queued message cancelled."
+            case .refused: "Your Mac declined the message."
+            case .expired: "The message expired before delivery."
+            }
+        }
+    }
+}

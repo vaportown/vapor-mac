@@ -46,6 +46,16 @@ struct SessionDetailView: View {
                 // spec[impl session.live.window]
                 SessionRequests(task: task, store: store)
                 SessionDetailSection {
+                    if let mount = missionMount, model.sessionMissions.panel?.mount != mount {
+                        Button(model.sessionMissions.hasMission(mount.target) ? "Open Mission" : "Keep as Mission…") {
+                            guard missionMount == mount else { return }
+                            model.sessionMissions.open(mount)
+                        }
+                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                        .accessibilityIdentifier("vapor.session.mission.open")
+                    }
+                }
+                SessionDetailSection {
                     if !showingBrowser, showingSession, store.isMainWindowOpen, let link = store.sessionBrowser.link(for: task) {
                         let editor = task.acceptsSessionInput ? inputMount.map { store.sessionInputs.editor($0) } : nil
                         SessionBrowserPanel(source: store.sessionBrowser, task: task, link: link, editor: editor,
@@ -63,13 +73,14 @@ struct SessionDetailView: View {
                     // The batch follows this conversation. An activity change
                     // does not change the chapter the person is reading.
                     let revision = scope.tracksSummary && task.state == .working ? 0 : task.updatedAtSecs
+                    let nearby = (active && showingSession && store.isSignedInToCloud ? SharedChapterScope(task) : nil)
+                        .map { NearbyChapterSelection(store: store, model: model, scope: $0, request: scope,
+                                                      current: { showingSession }) }
                     SessionChapterPanel(request: scope, updatedAt: revision, summary: summary, check: check,
                                         fallbackTitle: scope.tracksSummary ? nil : TaskPresentation.title(task))
+                        .environment(\.nearbyChapterSelection, nearby)
                         .id(scope)
-                    if active, showingSession, store.isSignedInToCloud, let shared = SharedChapterScope(task) {
-                        ShareChapterHistory(store: store, model: model, scope: shared, request: scope, current: { showingSession })
-                            .id(scope)
-                    }
+                    if let nearby { ShareChapterHistory(selection: nearby).id(scope) }
                 } else if let summary {
                     CurrentChapterText(display: SessionChapterDisplay(summary: summary), reply: summary.replyExcerpt)
                 }
@@ -139,7 +150,18 @@ struct SessionDetailView: View {
                 }
         } footer: {
             SessionDetailSection {
-                if let mount = inputMount {
+                if let panel = model.sessionMissions.panel, panel.mount == missionMount {
+                    VaporHairline(subtle: true)
+                    SessionMissionControl(editor: panel.editor, current: {
+                        model.sessionMissions.panel?.id == panel.id && missionMount == panel.mount
+                    }, close: { closeMission(panel.id) })
+                        .frame(maxWidth: MainWindowMetrics.readableWidth, alignment: .leading)
+                        .padding(.horizontal, MainWindowMetrics.detailPadding)
+                        .padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .onDisappear { closeMission(panel.id) }
+                        .id(panel.id)
+                } else if let mount = inputMount {
                     VaporHairline(subtle: true)
                     SessionInputControl(editor: store.sessionInputs.editor(mount),
                                         boundedFeedback: true,
@@ -147,7 +169,8 @@ struct SessionDetailView: View {
                                         visible: store.isMainWindowOpen,
                                         state: task.state,
                                         current: { store.isMainWindowOpen && inputMount == mount },
-                                        openInRex: canOpen ? { Task { await store.focusTask(task) } } : nil)
+                                        openInRex: canOpen ? { Task { await store.focusTask(task) } } : nil,
+                                        phoneAccess: .local(store, task, mount) { store.isMainWindowOpen && inputMount == mount })
                         .frame(maxWidth: MainWindowMetrics.readableWidth, alignment: .leading)
                         .padding(.horizontal, MainWindowMetrics.detailPadding)
                         .padding(.vertical, 10)
@@ -175,6 +198,19 @@ struct SessionDetailView: View {
 
     var inputMount: SessionApprovalMount? {
         showingSession ? store.inputMount(task) : nil
+    }
+
+    private func closeMission(_ id: UUID) {
+        if model.sessionMissions.panel?.id == id { model.sessionMissions.close() }
+    }
+
+    var missionMount: SessionMissions.Mount? {
+        guard showingSession, model.pane == .sessions, store.isMainWindowOpen,
+              let host = store.sessionMissionHost, SessionIdentity.same(host, store.confirmedApprovalHost),
+              !store.accountPresentation.subscriptionRequired, (try? CloudHostLinker.requirePerson()) != nil,
+              let target = SessionMissionTarget.selected(task, host: host, current: store.state.filteredTasks)
+        else { return nil }
+        return .init(target: target, window: store.windowToolVisit, support: store.sessionMissionRevision)
     }
 
     var approvalMount: SessionApprovalMount? {
@@ -300,28 +336,47 @@ struct SessionDetailView: View {
         }
     }
 
+    private var stateLine: some View {
+        HStack(spacing: 7) {
+            SessionMarkView(mark: mark)
+                .frame(width: 14, height: 15)
+            Text(stateWord)
+                .font(VaporFont.regular(12.5))
+                .foregroundStyle(VaporTheme.ink)
+                .layoutPriority(1)
+            if task.updatedAtSecs > 0 {
+                LiveClock(store: store) { now in
+                    let elapsed = VaporTheme.relativeTime(since: task.updatedAtSecs, nowSecs: now)
+                    ViewThatFits(in: .horizontal) {
+                        Text("Last change · \(elapsed)").fixedSize()
+                        Text("· \(elapsed)").accessibilityLabel("Last change \(elapsed)")
+                    }
+                    .font(VaporFont.regular(11))
+                    .monospacedDigit()
+                    .foregroundStyle(VaporTheme.inkSubtle)
+                }
+            }
+        }
+    }
+
     var statusBlock: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 7) {
-                SessionMarkView(mark: mark)
-                    .frame(width: 14, height: 15)
-                Text(stateWord)
-                    .font(VaporFont.regular(12.5))
-                    .foregroundStyle(VaporTheme.ink)
-                    .layoutPriority(1)
-                if task.updatedAtSecs > 0 {
-                    LiveClock(store: store) { now in
-                        let elapsed = VaporTheme.relativeTime(since: task.updatedAtSecs, nowSecs: now)
-                        ViewThatFits(in: .horizontal) {
-                            Text("Last change · \(elapsed)").fixedSize()
-                            Text("· \(elapsed)").accessibilityLabel("Last change \(elapsed)")
-                        }
-                        .font(VaporFont.regular(11))
-                        .monospacedDigit()
-                        .foregroundStyle(VaporTheme.inkSubtle)
+            let visible = !store.allowConnections || (store.isMainWindowOpen && showingSession)
+            RecentSessionTools(sample: store.liveToolSample(task, display: store.display(task), visible: visible)) { recent in
+                // Keep the observer mounted before the first tool becomes previous.
+                VStack(alignment: .leading, spacing: 6) {
+                    stateLine
+                    if !recent.isEmpty {
+                        Text(verbatim: "Recent · " + recent.joined(separator: " · "))
+                            .font(VaporFont.regular(11))
+                            .foregroundStyle(VaporTheme.inkMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.leading, 21)
+                            .accessibilityIdentifier("vapor.session.recentTools")
                     }
                 }
             }
+            .id(store.windowToolVisit)
             if let report = TaskPresentation.statusText(task), report != stateWord, report != store.display(task).title,
                store.sessionsCurrent || !store.allowConnections || mark != .working,
                mark != .ready || report != TaskPresentation.idleStatus {

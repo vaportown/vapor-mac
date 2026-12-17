@@ -32,14 +32,14 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Compared the changes since the diagram review with the picker, menu, window and CLI handoff. The images, shortcuts, pane placement and login selection are unchanged. The optional help probe submits no draft. The 26 picker cases verified placement and one dispatch, and the window and shortcut suites passed.",
-    "fingerprint": "b375aa2e1c0207f465ae9376f976cf5d3646e6ab525e8df49a1413ed7e812e3f"
+    "evidence": "Both SVGs have the same 93 labels and paths. Checked the alt text, optional menu shortcut, ⌘O, ⌘↩, Sparkle settings, Rex signature and Finder fallback. v0.7.54 prefers space in a matching tab before an exited pane and defaults to four panes. vapor claude and vapor codex use the terminal. Setup, shortcut and two-ready-login tests passed. Checked welcome, offline and menu setup. Both ready logins leave the draft and attachments intact without sending.",
+    "fingerprint": "584ebe2dd63edf3584e0682e029aed418d82e3b65512578367df710d0ebeaa58"
   },
   "dispatch.recovery": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Checked the two-line Astra draft and four menu checkpoints, including refusal, one unconfirmed launch, Check launch and one recovered row. The Mac CLI checks the same host and request ID with --check-receipt. In pinned host c05d61e6, state.rs serializes lookup before launch and only Start can reserve a missing ID. The Mac build passed 147 picker, pending, queue, file, identity, restart and timeout cases. Run 50162487952 also passed the Mac job. All seven changed lines match the same JSON values. Their independent field mutations break this claim.",
-    "fingerprint": "66b8a5cc693633e591f6ec25c852b681d6acfec18488bbe15800b422bfec273e"
+    "evidence": "Checked four offscreen menu frames. The refused two-line Astra prompt stays intact. The unanswered launch clears the editor and leaves one pending row. Check launch uses the original host and request ID. Host 10165c3d serializes receipt lookup before launch and only a Start can reserve a missing ID. The integrated Mac build passed 147 ModelPicker and dispatch tests, including refusal, lost reply, queue restoration, restart, mismatched identity, unsupported host, write failure and timeout. The new Mission capability revision does not replace the launch ID. Seven field mutations keep the complete outcome lines bound to the original steps.",
+    "fingerprint": "1847124b6ed9fc602f0a164657045ee8c0797df10c2992617d32842298dc35c5"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -50,26 +50,26 @@
   "host.install": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Checked the packaged v0.7.49 shell and Swift install arguments, isolated host installer cases and onboarding tests. App-only, host-only, and combined installs preserve existing hosts. Starting a new host requires the explicit option and an unmanaged install.",
-    "fingerprint": "ca69a88c77af37ba94d15608c63412c24dc590722a6194d48374f52fc55b0f31"
+    "evidence": "All 19 script fixtures passed in temporary directories with stubbed downloads. The app alone skips the host. --with-vapor installs a fresh pair and only --start-new-host runs daemon install. A managed host, dangling service link, other binary or unknown local service blocks a fresh install.",
+    "fingerprint": "c072bfa0205a802554c05ebbd6038fa8ff189f1c484846e1ff7b60548cd1682b"
   },
   "host.release": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "The signed v0.7.49 release matches c05d61e686dde3c1c45a6d868af06978b2bc9566. Verified the Ed25519 signature, archive manifest, Mac SHA-256, packaged binaries and isolated daemon health. Both installers select that release. All 19 shell installer cases and 47 Swift tests passed.",
-    "fingerprint": "448995814fde3816ab8d07bf11b8eca766b58b36256840071233b443341a20b9"
+    "evidence": "The signed v0.7.54 host and SDK match 10165c3d1c59f5cc13dc5551825a8bee58ad0e82. Verified release provenance, Ed25519 signature and archive checksums. Both install.sh and LocalDaemonDiscovery.pinnedRelease select v0.7.54. All 19 installer and 22 onboarding and feature tests passed. Only a fresh start adds --start-new-host to --host-only --vapor-version v0.7.54.",
+    "fingerprint": "1eca2748cdb56cf5ff454850cc4b1de9c7791a6e8e2297c3fe93ca501e18314c"
   },
   "host.update": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "19 installer cases passed for v0.7.49. Checked both launch modes, bundled install-vapor.sh, the Terminal and copy actions, newer and matching pairs, running service, port and probe errors. The daemon feature tests cover pending sessions, jobs, unknown hosts, backports and protocol mismatch.",
-    "fingerprint": "01a7798836c1441a1ad6ba44fbf93d79626aef435c5047cedbff9ad2016584b9"
+    "evidence": "Update daemon rechecks the managed endpoint and version, then opens installScript in Terminal. Matched the v0.7.54 target to the CLI update. The 19 isolated tests cover a loaded service, a running process, a busy port, an unmanaged pair and a failed staging attempt. Matching current and newer CLI and daemon pairs stay in place.",
+    "fingerprint": "f5c7dfe86894ac00f5aa386a3a7ca039372731001c7f368fcdb0103c5875b495"
   },
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Merged the Mission reader and session topic changes from e9f7fc07 into the candidate. vlint 0.9.3 map and map --summary counted 55 journeys, 351 steps, 347 image references and 17 commands. Verified all 36 documented walk names, source files and runner output paths. In private copies, version 2 and a missing first action in read-session-chapters each failed with the expected diagnostic. The iPhone question, shared tab and session XCTest sources typechecked with the iOS 17 simulator target.",
-    "fingerprint": "85b66b2d33de2662702055b699f22c954aa9f467622c9adfb29362551e08d84c"
+    "evidence": "vlint 0.9.3 map and map --summary at 64314b97 listed 60 journeys, 18 commands, 389 steps and 385 image references. All 38 documented names, runner paths, source paths and output locations matched. Version 2 and a missing first action both failed on isolated copies. After the Swift binding repair, the offscreen prompt-to-mission replay on 76f0dabc rendered all five images, including the 320-point unconfirmed prompt and 780-point wait for capacity. The home runner rendered 196 images. The 13 Mission checkpoints matched the prior verified frames.",
+    "fingerprint": "dbee13b6c2a175ed598fb61c040d6be6bfb48acf748dcfd5104a65ad4a1be317"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -80,8 +80,8 @@
   "panel.controls": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "PanelShortcutTests, MainWindowKeysTests, MenuKeyboardTests, and SpeechStoreTests passed. Compared compact and wide home, waiting, offline and session window captures. The installed but offline fixture offers Start Daemon, Retry and Open App. The absent executable offers installation. Escape preserves a prompt before the menu list takes arrows. Checked the merged menuDocument coordinate space and its sessionScroll controller. The focused outline reveals the row in the same viewport that receives the scroll events.",
-    "fingerprint": "19e03491ce293ecd9839149e663d654938f8e56a291aa4afe0ea0b59112ee8d9"
+    "evidence": "PanelShortcutTests, MainWindowKeysTests, menu sections and projection cases passed with MenuSessionsView. Reviewed 320 and 410 point rows, the waiting menu, offline state, missing service setup and compact and wide composers. The menu puts Needs you above Working, Ready and provider logins. Open App, ⌘O and Option-click lead to the window. An empty editor offers shortcut setup until a choice is saved.",
+    "fingerprint": "fc4fdcdcd35215b6462ed40131ebcd2d1aac5af1fa619f12f30f6784730ebca3"
   },
   "reset.recovery": {
     "assessment": "supported",
@@ -116,14 +116,14 @@
   "rotation.handoff": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "At c05d61e6 checked replacement readiness and the original writer, drained frames, progress and current limit identity in swap.rs. Both Claude public_history and CodexHistory bound recent public turns to 20 and conditionally stage transcripts. Checked quota renewal and the Antigravity PTY cases against its current screen and matching limit ID. A quota report alone cannot switch.",
-    "fingerprint": "6c725845bf0060234eef870ae15418fe12096ca7440f096bb49ab3d3dc4903e5"
+    "evidence": "At v0.7.54 swap.rs checks the replacement, drains the original and rechecks progress, transcript, input and refusal before retargeting the pane. A resumed original withdraws the switch. Both adapters bound public history at 20, filter private and tool context, and can omit the transcript path. Antigravity needs the settled refusal, reset time, error ID and an empty editor. A log by itself cannot trigger the switch.",
+    "fingerprint": "58866aba3765240e7e33d01c6c0efbf59df19253cb03897b79de76e6e90583b8"
   },
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "All 40 SessionGridAppTests and 7 OlderSessionTests passed. Command-Delete leaves text editing alone. A running session offers Stop. Only the selected host can confirm a close, and changing hosts, losing the connection, or receiving no confirmation leaves the mark unset. In vapord v0.7.49 at c05d61e6, archive_selected verifies ownership before close_selected or confirming an ended pane. Unarchive changes the mark locally. Checked archive time order, the 24-row boundary and More, and checkpoints 76 and 77 with only Unarchive in the menu. Older results keep their host, filter and cursor. An empty scan offers Show older, an interrupted read offers Retry, and a marked preview stays read-only. Both edited expectations reopened the claim.",
-    "fingerprint": "9f9769474989f03f396bb2b7923be243b11ed81e6edfe0c55df0f8c38016fe73"
+    "evidence": "At 76f0dabc, all 40 SessionGridApp, 7 OlderSession, 22 SessionActivityProjection, 12 MainWindowKeys and 45 MissionGrid tests passed on Apple silicon. Reviewed the four Archive checkpoints from the offscreen home replay, covering filter, Sessions return, archived cards and the Unarchive action. Command-Delete leaves edits alone. Running work offers Stop, and recording a close still requires the owning host to confirm the exact session. Refusals and changed selections preserve the mark.",
+    "fingerprint": "386d56f0c356b51b76bddf8d46cc924c7c800effd31a8a5343c2d55e79c09d30"
   },
   "session.prompts": {
     "assessment": "supported",

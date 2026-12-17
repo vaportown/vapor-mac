@@ -10,19 +10,25 @@ import Network
 /// derive the binding from the signed-in account and the live session. Neither
 /// the QR nor the Bonjour advertisement exposes any of those fields.
 struct HistoryInvitation {
+    enum Mode: UInt8 {
+        case summaries = 1, turnPNG = 2
+        var prefix: String { "vapor-history-v\(rawValue):" }
+        var domain: String { self == .summaries ? "history-v1" : "history-v2-turn-png" }
+    }
     static let service = "_vapor-reads._tcp"
-    static let prefix = "vapor-history-v1:"
+    let mode: Mode
     private let secret: SymmetricKey
     private let binding: Data
     let expires: UInt64
     let transport: LocalTransport
 
-    init(binding: Data, now: Date, code: String? = nil) throws {
+    init(binding: Data, now: Date, code: String? = nil, mode: Mode = .summaries) throws {
         guard binding.count == 32 else { throw TabLinkError.invalid }
+        self.mode = mode
         if let code {
-            guard code.utf8.count <= 128, code.hasPrefix(Self.prefix),
-                  let bytes = Data(base64Encoded: String(code.dropFirst(Self.prefix.count))),
-                  bytes.count == 40, code == Self.prefix + bytes.base64EncodedString()
+            guard code.utf8.count <= 128, code.hasPrefix(mode.prefix),
+                  let bytes = Data(base64Encoded: String(code.dropFirst(mode.prefix.count))),
+                  bytes.count == 40, code == mode.prefix + bytes.base64EncodedString()
             else { throw TabLinkError.invalid }
             var reader = Reader(bytes)
             expires = try reader.number(UInt64.self)
@@ -32,14 +38,23 @@ struct HistoryInvitation {
             expires = try milliseconds(now) + 120_000
             secret = SymmetricKey(size: .bits256)
         }
-        self.binding = transcript("history-v1", bytes(expires), binding)
+        self.binding = transcript(mode.domain, bytes(expires), binding)
         let key = HKDF<SHA256>.deriveKey(inputKeyMaterial: secret, info: self.binding, outputByteCount: 32)
         let name = key.withUnsafeBytes { digest(Data($0)) }.prefix(16).map { String(format: "%02x", $0) }.joined()
         transport = LocalTransport(name: name, key: key)
     }
 
     var code: String {
-        Self.prefix + (bytes(expires) + secret.withUnsafeBytes { Data($0) }).base64EncodedString()
+        mode.prefix + (bytes(expires) + secret.withUnsafeBytes { Data($0) }).base64EncodedString()
+    }
+
+    /// The image visit never extends the scan deadline. A late scan leaves
+    /// less time for the one approved transfer.
+    func remaining(_ clock: LinkClock, now: Date = Date()) throws -> Duration {
+        try clock.check(expiry: expires, lifetimeMS: 120_000, now: now)
+        // Clock skew may admit a code on a slow phone, but it must never
+        // extend the lifetime of the local preview beyond two minutes.
+        return .milliseconds(Int64(min(120_000, expires - (try milliseconds(now)))))
     }
 
     func keys(challenge: Data) -> (request: RecordKey, reply: RecordKey) {
@@ -64,8 +79,15 @@ struct HistoryInvitation {
         try self.init(binding: binding, loopback: false, read: read)
     }
 
-    init(binding: Data, loopback: Bool, read: @escaping Read) throws {
-        let grant = try HistoryInvitation(binding: binding, now: Date())
+    public convenience init(turnPNGBinding binding: Data, onClose: @escaping () -> Void, read: @escaping Read) throws {
+        try self.init(binding: binding, loopback: false, mode: .turnPNG, read: read)
+        self.onClose = onClose
+    }
+
+    init(binding: Data, loopback: Bool, mode: HistoryInvitation.Mode = .summaries,
+         issued: Date = Date(), read: @escaping Read) throws {
+        let grant = try HistoryInvitation(binding: binding, now: issued, mode: mode)
+        let lifetime = mode == .turnPNG ? try grant.remaining(.host) : .seconds(120)
         code = grant.code
         let parameters = try grant.transport.parameters(loopback: loopback)
         if loopback { parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any) }
@@ -84,25 +106,43 @@ struct HistoryInvitation {
                 self.listener.cancel()
                 pipe.onClose = { [weak self] in self?.close() }
                 self.worker = Task { [weak self] in
-                    defer { pipe.close() }
+                    var next: Task<Data, Error>?
+                    defer {
+                        next?.cancel()
+                        pipe.close()
+                    }
                     do {
                         let hello = try await pipe.read(1)
-                        guard hello == Data([1]) else { return }
+                        guard hello == Data([mode.rawValue]) else { return }
                         let challenge = random32()
                         try await pipe.send(challenge)
                         let keys = grant.keys(challenge: challenge)
                         for sequence in UInt64(1)...600 {
-                            var frame = Reader(try await pipe.read(28))
+                            let packet: Data
+                            if let next { packet = try await next.value }
+                            else { packet = try await pipe.read(28) }
+                            var frame = Reader(packet)
                             var query = Reader(try keys.request.open(&frame, sequence: sequence, header: Data(), limit: 4))
                             let first = try query.number(UInt32.self)
                             if sequence == 1 {
+                                guard mode == .summaries || first == 0 else { return }
                                 try LinkClock.host.check(expiry: grant.expires, lifetimeMS: 120_000, now: Date())
-                                self?.opened()
+                                self?.opened(mode)
                             }
                             guard self?.closed == false else { return }
+                            if mode == .turnPNG {
+                                _ = try grant.remaining(.host)
+                                // A cancelled tap closes the phone's socket. Read ahead one
+                                // sealed request so EOF cancels a suspended local image read.
+                                next = Task {
+                                    do { return try await pipe.read(28) }
+                                    catch { pipe.close(); throw error }
+                                }
+                            }
                             pipe.deadline(.seconds(12))
                             let data = try await read(first == 0 ? nil : Int(first))
                             guard self?.closed == false, !Task.isCancelled, data.count <= LocalPipe.limit - 24 else { return }
+                            if mode == .turnPNG { _ = try grant.remaining(.host) }
                             let reply = try keys.reply.seal(data, sequence: sequence, header: Data())
                             try await pipe.send(bytes(UInt32(reply.count)) + reply)
                             pipe.deadline(.seconds(12))
@@ -113,15 +153,15 @@ struct HistoryInvitation {
             }
         }
         listener.start(queue: .main)
-        expire(in: .seconds(120))
+        expire(in: lifetime)
     }
 
     isolated deinit { close() }
 
-    private func opened() {
+    private func opened(_ mode: HistoryInvitation.Mode) {
         guard !closed else { return }
         code = nil
-        expire(in: .seconds(600))
+        if mode == .summaries { expire(in: .seconds(600)) }
         onOpen?()
     }
 
@@ -157,6 +197,7 @@ struct HistoryInvitation {
     private var sequence: UInt64 = 0
     private var reading = false
     private var header: Task<Data, Error>?
+    private var expiry: Task<Void, Never>?
     public var onClose: (() -> Void)? {
         get { pipe.onClose }
         set { pipe.onClose = newValue }
@@ -166,21 +207,49 @@ struct HistoryInvitation {
         try self.init(binding: binding, code: code, loopback: nil)
     }
 
-    init(binding: Data, code: String, loopback: NWEndpoint.Port?) throws {
-        grant = try HistoryInvitation(binding: binding, now: Date(), code: code)
+    public convenience init(turnPNGBinding binding: Data, code: String, onClose: @escaping () -> Void) throws {
+        try self.init(binding: binding, code: code, loopback: nil, mode: .turnPNG)
+        self.onClose = onClose
+    }
+
+    init(binding: Data, code: String, loopback: NWEndpoint.Port?, mode: HistoryInvitation.Mode = .summaries) throws {
+        grant = try HistoryInvitation(binding: binding, now: Date(), code: code, mode: mode)
         let endpoint: NWEndpoint = if let loopback {
             .hostPort(host: "127.0.0.1", port: loopback)
         } else {
             .service(name: grant.transport.name, type: HistoryInvitation.service, domain: "local.", interface: nil)
         }
         pipe = try LocalPipe(NWConnection(to: endpoint, using: grant.transport.parameters(loopback: loopback != nil)))
+        if mode == .turnPNG {
+            let duration = try grant.remaining(.viewer)
+            expiry = Task { [weak pipe] in
+                do { try await Task.sleep(for: duration) } catch { return }
+                pipe?.close()
+            }
+        }
     }
 
-    isolated deinit { pipe.close() }
+    isolated deinit { close() }
 
-    public func close() { pipe.close() }
+    public func close() {
+        expiry?.cancel()
+        header?.cancel()
+        pipe.close()
+    }
 
     public func update(expand: Int?) async throws -> Data {
+        if grant.mode == .turnPNG {
+            return try await withTaskCancellationHandler {
+                try Task.checkCancellation()
+                return try await exchange(expand)
+            } onCancel: { [weak self] in
+                Task { @MainActor in self?.close() }
+            }
+        }
+        return try await exchange(expand)
+    }
+
+    private func exchange(_ expand: Int?) async throws -> Data {
         guard !reading, !pipe.closed, sequence < 600, let first = UInt32(exactly: expand ?? 0),
               first > 0 || expand == nil else { throw TabLinkError.invalid }
         reading = true
@@ -188,10 +257,11 @@ struct HistoryInvitation {
         do {
             if keys == nil {
                 while !pipe.ready && !pipe.closed { try await Task.sleep(for: .milliseconds(25)) }
-                try await pipe.send(Data([1]))
+                try await pipe.send(Data([grant.mode.rawValue]))
                 keys = grant.keys(challenge: try await pipe.read(32))
             }
             guard let keys else { throw TabLinkError.unavailable }
+            if grant.mode == .turnPNG { _ = try grant.remaining(.viewer) }
             pipe.deadline(.seconds(12))
             sequence += 1
             try await pipe.send(keys.request.seal(bytes(first), sequence: sequence, header: Data()))
@@ -201,6 +271,11 @@ struct HistoryInvitation {
             var size = Reader(length)
             var frame = Reader(try await pipe.read(Int(size.number(UInt32.self))))
             let data = try keys.reply.open(&frame, sequence: sequence, header: Data(), limit: LocalPipe.limit - 24)
+            if grant.mode == .turnPNG {
+                try Task.checkCancellation()
+                guard !pipe.closed else { throw TabLinkError.unavailable }
+                _ = try grant.remaining(.viewer)
+            }
             pipe.deadline(.seconds(12))
             header = Task { [weak self, pipe] in
                 do {

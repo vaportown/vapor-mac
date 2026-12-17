@@ -106,6 +106,7 @@ journeys = {
         "ios-access-retry", "ios-settings-retry", "ios-harness-settings", "ios-connected-macs",
         "ios-switched-sessions", "ios-session-mac-picker", "ios-saved-macs", "ios-pool-owners",
         "ios-notifications-off", "ios-notifications-restored",
+        "ios-input-ready", "ios-input-queued", "ios-input-cancelled", "ios-input-restored",
     )),
     "share": ("PromptShareTests", ("ios-share-extension", "ios-share-review", "ios-share-restored")),
 }
@@ -113,7 +114,7 @@ journeys = {
 # prevent the other suites from running and reporting their own failures.
 draft_recovery = (
     "PromptDraftRecoveryTests",
-    ("ios-send-failure", "ios-send-unconfirmed", "ios-send-repeat", "ios-mission-action", "ios-prompt-brief",
+    ("ios-send-failure", "ios-send-unconfirmed", "ios-send-repeat", "ios-link-draft", "ios-mission-action", "ios-prompt-brief",
      "ios-notes-interrupted", "ios-notes-opened"),
 )
 if journey == "composer-history":
@@ -138,11 +139,19 @@ if journey in ("ci", "access", "host-access"):
     ))
 if journey in ("ci", "access", "session-details"):
     selected.append(("SessionRowActionTests/testNearbyFilePreviewReplacesTextWithPNGAndDisconnects",
-                     ("ios-files-text", "ios-files-image", "ios-files-withdrawn")))
+                     ("ios-files-text", "ios-files-unreadable", "ios-files-image", "ios-files-withdrawn")))
+    selected.append(("SessionRowActionTests/testNewTabFindsAppsAndTheExactSharedItemAfterClosingEveryTab",
+                     ("ios-panel-apps", "ios-panel-tabs", "ios-panel-reading")))
     selected.append(("SessionRowActionTests/testReadOneSharedPDFAndClearItOnDisconnect", ("ios-links-page", "ios-links-cleared")))
     selected.append(("SessionRowActionTests/testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect",
-                     ("ios-history-pending", "ios-history-rollover", "ios-history-reconnect")))
-    selected.append(("SessionRowActionTests/testSummaryHistoryClosesWhenUpdatesPause", ("ios-summary-turns",)))
+                     ("ios-history-pending", "ios-history-rollover", "ios-history-file",
+                      "ios-history-reconnect", "ios-history-restored")))
+    selected.append(("SessionRowActionTests/testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage",
+                     ("ios-turn-image-confirm", "ios-turn-image-open", "ios-turn-image-wide",
+                      "ios-turn-image-withdrawn", "ios-turn-image-unavailable", "ios-turn-image-recovered")))
+    selected.append(("SessionRowActionTests/testSummaryHistoryClosesWhenUpdatesPause", ("ios-summary-turns", "ios-history-reply")))
+    selected.append(("SessionRowActionTests/testHarnessSwitchRetainsOneSessionButRequiresFreshSummaryAccess",
+                     ("ios-activity-thinking", "ios-activity-switched", "ios-activity-continued")))
     selected.append((
         "SessionRowActionTests/testOpenSessionTracksActivityAndRetiresOldRequests",
         ("ios-activity-paused", "ios-activity-resumed", "ios-activity-waiting", "ios-activity-ready"),

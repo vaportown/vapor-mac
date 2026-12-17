@@ -889,10 +889,12 @@ final class MissionWorkspaceModel {
         }
     }
 
+    func canReviewPhoneChat(_ mission: VaporMission) -> Bool {
+        !busy && answerReview == nil && screen == .detail && current == mission && SessionIdentity.same(host, mission.host)
+    }
+
     func canAskFromPhone(_ mission: VaporMission) -> Bool {
-        !busy && !chatUnconfirmed && pending == nil && answerReview == nil &&
-            screen == .detail && current == mission && SessionIdentity.same(host, mission.host) &&
-            MissionQuestion.valid(chatDraft)
+        canReviewPhoneChat(mission) && !chatUnconfirmed && pending == nil && MissionQuestion.valid(chatDraft)
     }
 
     func askFromPhone(_ mission: VaporMission, authorized: @escaping @MainActor (String) -> Bool) {
@@ -935,6 +937,13 @@ final class MissionWorkspaceModel {
                   SessionIdentity.same(reply.task.project, request.project),
                   SessionIdentity.same(reply.task.cwd, request.cwd),
                   SessionIdentity.same(reply.task.prompt, request.prompt) else { return }
+            // New chat never continues the previous task. A wrapper may
+            // not have attached yet, but a known one must also be fresh.
+            if let previous = self.chatSession {
+                guard !SessionIdentity.same(reply.task.id, previous.id) else { return }
+                if let wrapper = previous.sessionId, !wrapper.isEmpty,
+                   SessionIdentity.same(reply.task.sessionId, wrapper) { return }
+            }
             self.chatUnconfirmed = false
             self.chatDraft = ""
             self.chatSession = reply.task

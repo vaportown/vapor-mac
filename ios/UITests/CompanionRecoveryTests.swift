@@ -28,6 +28,58 @@ final class CompanionRecoveryTests: XCTestCase {
     }
 
     #if DEBUG && targetEnvironment(simulator)
+    // spec[verify session.live.reply]
+    // spec[verify session.live.phone]
+    func testQueueThenCancelASharedSessionMessage() {
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "paired-input"
+        launch("session-row-actions")
+        func tap(_ id: String) {
+            let target = button(id)
+            XCTAssertTrue(target.wait(for: \.isHittable, toEqual: true, timeout: 10), id)
+            XCTAssertTrue(target.wait(for: \.isEnabled, toEqual: true, timeout: 6), id)
+            assertTapTarget(target)
+            target.tap()
+        }
+        tap("ios.input.scan.studio")
+        let prompt = app.textFields["ios.input.text"]
+        XCTAssertTrue(prompt.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        XCTAssertFalse(button("ios.input.queue").isEnabled)
+        XCTAssertFalse(app.buttons["ios.input.reply"].exists)
+        prompt.tap()
+        prompt.typeText("Check the app")
+        XCTAssertTrue(button("ios.input.steer").wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        capture("ios-input-ready")
+        tap("ios.input.queue")
+        XCTAssertTrue(app.staticTexts["ios.input.queued"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["ios.input.queue"].exists)
+        capture("ios-input-queued")
+        tap("ios.input.cancel")
+        XCTAssertTrue(app.staticTexts["ios.input.cancelled"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["ios.input.cancel"].exists)
+        XCTAssertFalse(button("ios.input.queue").isEnabled)
+        capture("ios-input-cancelled")
+        XCTAssertFalse(app.buttons["ios.input.edit"].exists)
+
+        // spec[verify session.live.outcome] spec[verify session.live.steer]
+        prompt.tap()
+        prompt.typeText("Check the tests")
+        tap("ios.input.steer")
+        let declined = app.staticTexts["ios.input.refused"]
+        XCTAssertTrue(declined.waitForExistence(timeout: 8))
+        let reply = button("ios.input.reply")
+        XCTAssertFalse(reply.isEnabled)
+        XCTAssertFalse(app.buttons["ios.input.steer"].exists)
+        XCTAssertFalse(app.buttons["ios.input.queue"].exists)
+        tap("ios.input.edit")
+        XCTAssertTrue(reply.wait(for: \.isEnabled, toEqual: true, timeout: 6))
+        XCTAssertEqual(prompt.value as? String, "Check the tests")
+        XCTAssertTrue(declined.exists)
+        XCTAssertFalse(app.buttons["ios.input.edit"].exists)
+        XCTAssertFalse(app.staticTexts["ios.input.queued"].exists)
+        XCTAssertFalse(app.staticTexts["ios.input.unknown"].exists)
+        capture("ios-input-restored")
+    }
+
     private func sessionNotification(in home: XCUIApplication) -> XCUIElement? {
         let title = "Session needs you"
         let label = NSPredicate(format: "label CONTAINS %@", title)

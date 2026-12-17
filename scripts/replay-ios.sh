@@ -129,8 +129,10 @@ for pair in \
     'mission-answer-received:15-ios-mission-answer-received' \
     'mission-pass-fuel:19-ios-mission-pass-fuel' \
     'mission-brief:20-ios-mission-brief' \
+    'mission-schedule:ios-mission-schedule' \
     'mission-question:ios-mission-question' \
     'mission-chat-unconfirmed:ios-mission-unconfirmed' \
+    'mission-next-question:ios-mission-next' \
     'pool:03-ios-selected-host-pool' \
     'subscription-expired:04-ios-subscription-recovery' \
     'auth-expired:05-ios-sign-in-recovery' \

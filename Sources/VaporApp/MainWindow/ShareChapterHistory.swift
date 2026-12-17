@@ -8,15 +8,42 @@ import VaporMacCore
 import VaporTabLink
 import VaporUI
 
-/// A dedicated consent for this trail, separate from the legacy cloud relay.
-/// The host rechecks the live selection before and after each local read.
-/// spec[impl session.content.relay-opt-in] spec[impl session.live.revocation]
-struct ShareChapterHistory: View {
+/// Both invitations are local to the visible session. Each grants different
+/// access and has its own code, transport and lifetime.
+@MainActor struct NearbyChapterSelection {
     let store: PoolStore
     let model: MainWindowModel
     let scope: SharedChapterScope
     let request: SessionChapterRequest
     let current: @MainActor () -> Bool
+
+    func selected(_ generation: UInt64) throws -> TaskRecord {
+        guard !Task.isCancelled, NSApp.isActive, current(), store.canReadLocalChapters, store.isMainWindowOpen,
+              store.isSignedInToCloud, store.connectionGeneration == generation, store.sessionsCurrent,
+              !store.selectionNeedsSessionList, !store.state.subscriptionRequired,
+              SessionIdentity.same(request.hostID, store.confirmedApprovalHost),
+              let row = scope.resolve(in: store.state),
+              SessionChapterRequest(task: row, features: store.daemonFeatures, local: true) == request
+        else { throw CocoaError(.fileReadNoPermission) }
+        return row
+    }
+
+    func replaceAccess(withdraw: @escaping () -> Void) -> SharedChapterAccess {
+        store.chapterAccess?.revoke()
+        let grant = SharedChapterAccess(scope: scope, withdraw: withdraw)
+        store.chapterAccess = grant
+        model.chapterAccess = grant
+        return grant
+    }
+}
+
+/// A dedicated consent for this trail, separate from the legacy cloud relay.
+/// The host rechecks the live selection before and after each local read.
+/// spec[impl session.content.relay-opt-in] spec[impl session.live.revocation]
+struct ShareChapterHistory: View {
+    let selection: NearbyChapterSelection
+    private var store: PoolStore { selection.store }
+    private var request: SessionChapterRequest { selection.request }
 
     @State private var reviewing = false
     @State private var failed = false
@@ -40,7 +67,12 @@ struct ShareChapterHistory: View {
             } else if reviewing {
                 Text("Share this session’s generated summaries for 10 minutes on the same Wi-Fi network. Only the phone that scans the code can read them. You can share one saved article at a time from Links. Leaving this session or switching away from Vapor stops sharing.")
                     .font(VaporFont.reading(12)).fixedSize(horizontal: false, vertical: true)
-                Button("Allow summary sharing") { attempt = UUID() }
+                Button("Allow summary sharing") {
+                    let visit = UUID()
+                    guard (try? selected(store.connectionGeneration)) != nil else { stop(failed: true); return }
+                    attempt = visit
+                    access = selection.replaceAccess { if attempt == visit { stop() } }
+                }
                     .accessibilityIdentifier("vapor.history.allow")
             } else {
                 if failed {
@@ -87,27 +119,17 @@ struct ShareChapterHistory: View {
     }
 
     private func selected(_ generation: UInt64) throws -> TaskRecord {
-        guard NSApp.isActive, current(), store.canReadLocalChapters, store.isMainWindowOpen,
-              store.isSignedInToCloud, store.connectionGeneration == generation, store.sessionsCurrent,
-              !store.selectionNeedsSessionList, !store.state.subscriptionRequired,
-              SessionIdentity.same(request.hostID, store.confirmedApprovalHost),
-              let row = scope.resolve(in: store.state),
-              SessionChapterRequest(task: row, features: store.daemonFeatures, local: true) == request
-        else { throw CocoaError(.fileReadNoPermission) }
-        return row
+        try selection.selected(generation)
     }
 
     private func start(_ visit: UUID) async {
         let generation = store.connectionGeneration
         do {
             _ = try selected(generation)
-            store.chapterAccess?.revoke()
-            let grant = SharedChapterAccess(scope: scope) { if attempt == visit { stop() } }
-            access = grant
-            store.chapterAccess = grant
-            model.chapterAccess = grant
+            guard attempt == visit, let grant = access,
+                  store.chapterAccess === grant, selection.model.chapterAccess === grant else { throw CancellationError() }
             guard let token = store.cloudToken else { throw CocoaError(.fileReadNoPermission) }
-            let binding = try await scope.binding(owner: store.client.fetchCurrentDeviceUserId(token: token))
+            let binding = try await selection.scope.binding(owner: store.client.fetchCurrentDeviceUserId(token: token))
             guard !Task.isCancelled, attempt == visit else { return }
             _ = try selected(generation)
             guard let page = try await SessionChapterPanel.read(request), page.source == .summaries,
@@ -142,7 +164,7 @@ struct ShareChapterHistory: View {
                     throw CocoaError(.fileReadNoPermission)
                 }
                 let row = try selected(generation)
-                var result = try SharedChapterHistory(page, prompt: row.prompt)
+                var result = try SharedChapterHistory(page, prompt: row.prompt, input: grant.input)
                 if result.acceptsTabs, store.nearbyReading.connection(for: subject) == visit,
                    subject == FieldSubject(row, mode: .local(.defaultLocal), hosts: store.state.hosts),
                    subject.permits(.local(.defaultLocal), projects: store.state.projects),
@@ -204,7 +226,7 @@ struct ShareChapterHistory: View {
         return bytes
     }
 
-    private static func render(_ code: String) -> CGImage? {
+    static func render(_ code: String) -> CGImage? {
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(code.utf8)
         guard let image = filter.outputImage else { return nil }

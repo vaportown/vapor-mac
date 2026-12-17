@@ -14,6 +14,7 @@ struct IOSChapterHistory: View {
     let task: TaskRecord
     let scope: SharedChapterScope
     let visit: UUID
+    @Binding var input: IOSPairedInput.Invitation?
     let reading: NearbyReading.Reader
     let files: NearbyFilePreview.Reader
     @Environment(\.scenePhase) private var scene
@@ -47,6 +48,10 @@ struct IOSChapterHistory: View {
             if current {
                 if let page, scene == .active {
                     IOSChapterHistoryCard(page: page, expand: $expand)
+                    if page.input == nil, task.state.isActive {
+                        Text("To reply, choose Continue on iPhone for this session on your Mac, then show its session code.")
+                            .font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
+                    }
                 }
                 if scanning {
                     Text("Choose Share summaries with iPhone on your Mac. Tap the code for this session on the same Wi-Fi network.")
@@ -73,6 +78,7 @@ struct IOSChapterHistory: View {
                     }
                     .buttonStyle(.ios(.secondary, fill: true))
                     .accessibilityIdentifier("ios.history.read")
+                    IOSTurnImage(store: store, task: task, scope: scope, visit: visit)
                 }
             }
         }
@@ -98,6 +104,7 @@ struct IOSChapterHistory: View {
         access = nil
         scanning = false
         code = nil
+        input = nil
         page = nil
         reading.update(nil)
         files.update(nil)
@@ -159,6 +166,19 @@ struct IOSChapterHistory: View {
                 reading.update(next.reading)
                 files.update(next.preview)
                 if page != next { page = next }
+                if input?.match != next.input {
+                    input = nil
+                    if let proof = next.input, let host = store.macChoices.host(task.hostId) {
+                        input = IOSPairedInput.Invitation(match: proof, host: host) { [weak grant] in
+                            guard let grant, store.chapterAccess === grant, attempt == id, scene == .active,
+                                  page?.input == proof, current, let row = scope.resolve(in: store.state),
+                                  row.state.isActive, let selected = store.macChoices.host(row.hostId)
+                            else { return false }
+                            return SessionIdentity.same(host.hostId, selected.hostId)
+                                && SessionIdentity.same(host.name, selected.name)
+                        }
+                    }
+                }
                 // Fold rapid activity into one read per second. A generated
                 // summary can arrive without a corresponding activity event.
                 let idle = !next.pending && reading.offer == nil && files.offer == nil
@@ -184,7 +204,7 @@ struct IOSChapterHistoryCard: View {
             VStack(alignment: .leading, spacing: 10) {
                 if let current = page.chapters.last {
                     chapter(current, title: "Current chapter")
-                    summary(page.latest, title: "Latest turn", id: "latest")
+                    summary(page.latest, title: "Latest turn \(current.last)", id: "latest")
                 }
                 if page.pending {
                     Text("Summarizing the next turn…").font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)

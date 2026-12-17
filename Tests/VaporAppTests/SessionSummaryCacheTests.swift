@@ -51,6 +51,10 @@ final class SessionSummaryCacheTests: XCTestCase {
         for state in ["pending", "complete", "withdrawn", "rebound", "waiting", "delayed"] {
             expected.append(("session-chapters-\(state)", 640, 1280))
         }
+        for width in [320, 410] {
+            expected.append(("session-menu-tools-\(width)", width * 2, 208))
+            expected.append(("session-menu-paused-\(width)", width * 2, 208))
+        }
         for state in ["expanded", "folded"] {
             expected.append(("session-original-\(state)", 640, 800))
         }

@@ -40,3 +40,27 @@ public extension TaskRecord {
         return facets["vapor.browser"].flatMap(SessionBrowserAttention.init(facet:))
     }
 }
+
+/// A pin names a request on the selected row. It grants no access to the
+/// page. Opening it still needs the paired Mac's challenge and presence proof.
+// spec[ref view.browser.pin]
+public struct PhoneBrowserPin: Hashable, Sendable {
+    package let subject: FieldSubject
+    public let requestID: String
+    private let visit: UUID
+
+    public init?(_ selected: TaskRecord, current: TaskRecord, visit: UUID) {
+        guard let need = selected.browserNeed, need.shared, need.primary, selected.attention?.kind == .question,
+              let live = current.browserNeed, live.shared, live.primary, current.attention?.kind == .question,
+              live.requestId == need.requestId, let host = selected.hostId, !host.isEmpty, host != "*",
+              !selected.id.isEmpty, selected.project != "*", !selected.project.isEmpty,
+              selected.hasSameArchiveBinding(as: current), selected.provider == current.provider,
+              SessionIdentity.same(selected.accountId, current.accountId),
+              SessionIdentity.Native(selected) == SessionIdentity.Native(current),
+              SessionIdentity.same(selected.project, current.project), SessionIdentity.same(selected.cwd, current.cwd)
+        else { return nil }
+        subject = FieldSubject(kind: .session, id: selected.id, host: host, project: selected.project)
+        requestID = need.requestId
+        self.visit = visit
+    }
+}

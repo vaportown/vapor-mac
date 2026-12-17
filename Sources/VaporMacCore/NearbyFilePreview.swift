@@ -23,6 +23,15 @@ public enum NearbyFilePreview {
     public struct Offer: Codable, Sendable, Equatable {
         public let format: Format
         public let bytes: Int
+        public var label: String {
+            switch format {
+            case .png: "Shared PNG"
+            case .markdown: "Shared Markdown"
+            case .json: "Shared JSON"
+            case .text: "Shared text"
+            }
+        }
+
         fileprivate let sha256: String
         fileprivate let first: Int
 
@@ -36,6 +45,18 @@ public enum NearbyFilePreview {
                 && (1...maximumBytes).contains(bytes)
                 && sha256.utf8.count == 64
                 && sha256.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+        }
+
+        /// A separate, single-image visit has exactly one block. It can
+        /// never be expanded into a Files selection or a command.
+        package static func turnPNG(bytes: Int, sha256: String) throws -> Self {
+            let offer = Self(format: .png, bytes: bytes, sha256: sha256, first: start)
+            guard offer.turnRequest != nil else { throw CocoaError(.coderInvalidValue) }
+            return offer
+        }
+
+        package var turnRequest: Int? {
+            valid && format == .png && first == Self.start && bytes <= blockSize ? first : nil
         }
 
         fileprivate func length(_ index: Int) -> Int {
@@ -166,6 +187,7 @@ public enum NearbyFilePreview {
 
     @MainActor @Observable public final class Reader {
         public private(set) var offer: Offer?
+        @ObservationIgnored private(set) var presentation = UUID()
         public private(set) var expanded = false
         public private(set) var content: Data?
         private var buffer = Data()
@@ -175,6 +197,7 @@ public enum NearbyFilePreview {
         public func update(_ incoming: Offer?) {
             guard offer != incoming else { return }
             collapse()
+            presentation = UUID()
             offer = incoming?.valid == true ? incoming : nil
         }
 

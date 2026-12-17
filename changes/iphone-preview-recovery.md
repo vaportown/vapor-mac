@@ -1,0 +1,1 @@
+- If a PNG from your Mac won’t open on iPhone, Files explains how to share another copy. A replacement stays closed until you tap it.

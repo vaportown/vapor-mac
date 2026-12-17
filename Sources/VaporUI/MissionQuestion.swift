@@ -58,6 +58,10 @@ struct PhoneMissionQuestion: View {
     let open: (TaskRecord) -> Void
     @FocusState private var editing: Bool
 
+    private var canReview: Bool {
+        model.canReviewPhoneChat(mission) && authorized(mission.host)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             VaporHairline(subtle: true)
@@ -69,15 +73,18 @@ struct PhoneMissionQuestion: View {
                     Button("Done") { editing = false }
                         .frame(minWidth: 44, minHeight: 44)
                         .accessibilityLabel("Hide keyboard")
+                        .accessibilityIdentifier("vapor.mission.chat.done")
+                } else if let task = model.chatSession, !model.chatUnconfirmed {
+                    Button("Open last chat on Mac") {
+                        guard canReview, !model.chatUnconfirmed,
+                              SessionIdentity.same(model.chatSession?.id, task.id),
+                              SessionIdentity.same(task.hostId, mission.host) else { return }
+                        open(task)
+                    }
+                    .frame(minHeight: 44)
+                    .disabled(!canReview)
+                    .accessibilityIdentifier("vapor.mission.chat.previous")
                 }
-            }
-            if let task = model.chatSession {
-                Button("Open last chat on Mac") {
-                    if !model.busy, authorized(mission.host) { open(task) }
-                }
-                .frame(minHeight: 44)
-                .disabled(model.busy)
-                .accessibilityIdentifier("vapor.mission.chat.previous")
             }
             HStack(alignment: .bottom, spacing: 8) {
                 TextField("Ask about the result, schedule or fuel", text: $model.chatDraft, axis: .vertical)
@@ -87,6 +94,7 @@ struct PhoneMissionQuestion: View {
                     .focused($editing)
                     .onKeyPress(.escape) { editing = false; return .handled }
                     .accessibilityLabel("Mission question")
+                    .accessibilityHint("Starts a separate chat about \(mission.brief.title).")
                     .accessibilityIdentifier("vapor.mission.chat")
                     .disabled(model.busy)
                 Button(model.chatSession == nil ? "Chat" : "New chat") {
@@ -99,10 +107,14 @@ struct PhoneMissionQuestion: View {
                 .accessibilityIdentifier("vapor.mission.chat.send")
             }
             if model.chatUnconfirmed && !model.busy {
-                Text("Delivery unconfirmed. Check Sessions before sending again.")
-                Button("I checked Sessions") { model.chatUnconfirmed = false }
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("vapor.mission.chat.checked")
+                Text("Couldn’t confirm the new chat. Check Sessions before sending again.")
+                Button("I checked Sessions") {
+                    guard canReview else { return }
+                    model.chatUnconfirmed = false
+                }
+                .frame(minHeight: 44)
+                .disabled(!canReview)
+                .accessibilityIdentifier("vapor.mission.chat.checked")
             } else if let warning = model.chatNotice {
                 Text(verbatim: warning).foregroundStyle(VaporTheme.warn)
             } else if !model.chatDraft.isEmpty && !MissionQuestion.valid(model.chatDraft) {
@@ -114,6 +126,7 @@ struct PhoneMissionQuestion: View {
         .font(VaporFont.reading(12))
         .foregroundStyle(VaporTheme.ink)
         .buttonStyle(VaporActionButtonStyle(variant: .secondary))
+        .privacySensitive()
         .padding(.horizontal, 12).padding(.bottom, 6)
     }
 }

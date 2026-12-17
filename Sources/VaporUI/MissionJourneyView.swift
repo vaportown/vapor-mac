@@ -7,13 +7,15 @@ import VaporMacCore
 
 /// Shared synthetic ledger projection for the real Mac and iPhone Mission detail views.
 public struct MissionJourneyView: View {
-    public enum Scene { case detail, recovery, poolUpdate, answerReceived, passFuel, longBrief, phoneQuestion, phoneUnconfirmed, phoneNextQuestion }
+    public enum Scene { case detail, recovery, poolUpdate, answerReceived, passFuel, longBrief, schedule, phoneQuestion, phoneUnconfirmed, phoneNextQuestion }
     let scene: Scene
+    let localSummaries: Bool
     let report: (Bool) -> Void
     @State private var model: MissionWorkspaceModel
 
-    public init(_ scene: Scene, report: @escaping (Bool) -> Void = { _ in }) {
+    public init(_ scene: Scene, localSummaries: Bool = false, report: @escaping (Bool) -> Void = { _ in }) {
         self.scene = scene
+        self.localSummaries = localSummaries
         self.report = report
         let client = VaporClient(mode: .local(.defaultLocal))
         let model = MissionWorkspaceModel(client: client, host: "studio")
@@ -25,7 +27,15 @@ public struct MissionJourneyView: View {
           "wake":{"kind":"event","key":"release.ready"}},"goals":[],
          "last_result":"The Mac installation passed. One iPhone check remains before publishing.\n\n## Next steps\n\nOpen the same workspace on a phone and confirm the latest session appears. If it does, publish the guide and link the installation notes."}
         """#
-        let payload = scene == .longBrief ? release : scene == .answerReceived ? #"""
+        let schedule = #"""
+        {"id":"build","host":"studio","revision":4,"status":"active","balance_microfuel":30000000,"pending_wake":false,
+         "brief":{"title":"Check the latest build","instructions":"Test the Mac and iPhone build. Report any changes since the previous check.","project":"Releases",
+          "cwd":"/work/release","work_class":"taste","daily_microfuel":40000000,"capacity_microfuel":80000000,"estimate_microfuel":10000000,
+          "wake":{"kind":"interval","every_secs":7200,"next_at_secs":1830340800}},
+         "last_result":"Both Mac builds passed. The iPhone build is still running.\n\n## Checks\n\nThe Mac tests passed on both supported architectures. Check the iPhone result before publishing.",
+         "last_summary":"Both Macs passed. The iPhone build is still running.","goals":[]}
+        """#
+        let payload = scene == .schedule ? schedule : scene == .longBrief ? release : scene == .answerReceived ? #"""
         {"id":"guide","host":"studio","revision":5,"status":"active","balance_microfuel":-99965278,"pending_wake":false,
          "brief":{"title":"Keep the synth guide playable","instructions":"Review the opening sound in the guide.","project":"sample",
           "cwd":"/work/sample","work_class":"taste","daily_microfuel":200000000,"capacity_microfuel":400000000,"estimate_microfuel":200000000,
@@ -37,7 +47,7 @@ public struct MissionJourneyView: View {
           "wake":{"kind":"question","question_id":"q-23"}},"last_result":"Reviewed the welcome screen.","goals":[{"title":"Review sign-in","done":false}]}
         """#
         do {
-            let mission = try MissionWire.decode(VaporMission.self, from: Data(payload.utf8))
+            let mission = try MissionWire.decode(VaporMission.self, from: Data(payload.utf8), localSummaries: localSummaries)
             let question = scene == .answerReceived
                 ? #"{"id":"q-preset","project":"sample","audience":"owner","author":"mission","question":"Which preset opens the guide?","answer":"Lantern","answered_by":"owner","promoted_decision_id":"decision-1","created_at_secs":12,"updated_at_secs":23}"#
                 : #"{"id":"q-23","project":"app","audience":"owner","author":"designer","question":"Can people try the app before they sign in?","created_at_secs":12,"updated_at_secs":12}"#
@@ -45,7 +55,7 @@ public struct MissionJourneyView: View {
             model.rows = [mission]
             model.loaded = true
             model.screen = .detail
-            if scene != .longBrief {
+            if scene != .longBrief && scene != .schedule {
                 model.question = try JSONDecoder().decode(ForumQuestion.self, from: Data(question.utf8))
             }
             switch scene {
@@ -54,7 +64,7 @@ public struct MissionJourneyView: View {
                     provider: .codex, cwd: "/work/app", project: "app", rexSession: "app", state: .working,
                     headline: "", createdAtSecs: 1, updatedAtSecs: 2, hostId: "studio")
                 model.chatDraft = "How much fuel is left for this week?"
-            case .longBrief: break
+            case .longBrief, .schedule: break
             case .phoneQuestion, .phoneUnconfirmed:
                 model.chatDraft = "Could the review run on Tuesday?"
                 model.chatUnconfirmed = scene == .phoneUnconfirmed
@@ -111,7 +121,7 @@ public struct MissionJourneyView: View {
                 #if os(macOS)
                 MissionPageView(journey: model, fromGrid: true)
                 #else
-                MissionPageView(journey: model, fromGrid: scene == .longBrief)
+                MissionPageView(journey: model, fromGrid: scene == .longBrief || scene == .schedule)
                 #endif
             }
         }
@@ -127,6 +137,14 @@ public struct MissionJourneyView: View {
                     valid = !model.chatDraft.isEmpty && model.chatUnconfirmed == (scene == .phoneUnconfirmed)
                 case .longBrief:
                     valid = model.current?.brief.wake.signalKey == "release.ready" && model.question == nil
+                // spec[verify mission.reader.latest]
+                case .schedule:
+                    valid = model.current.map {
+                        MissionOverview($0).state.hasPrefix("Every 2 hours · next ")
+                            && MissionFuelMeter.fraction(for: $0) == 0.375
+                            && $0.lastSummary == (localSummaries ? "Both Macs passed. The iPhone build is still running." : nil)
+                            && MissionResult.folds($0.lastResult ?? "")
+                    } == true && !model.showingBudget && model.question == nil
                 case .detail: valid = model.pending == nil && model.fuelPool?.weights[model.current?.id ?? ""] == 2
                 case .recovery: valid = model.pending?.missionId == model.current?.id && model.pending?.expectedRevision == 7
                 case .poolUpdate: valid = model.pending == nil && model.fuelPool == nil && model.alert?.contains("vapor mission pool") == true
@@ -137,7 +155,7 @@ public struct MissionJourneyView: View {
                     valid = model.current.map { MissionWorkspaceModel.state($0, question: model.linkedQuestion) } == "Forum answer received"
                         && model.linkedQuestion?.answer == "Lantern" && model.current?.pendingWake == false
                 }
-                report((scene == .longBrief || consistent) && valid)
+                report((scene == .longBrief || scene == .schedule || consistent) && valid)
             }
     }
 }
