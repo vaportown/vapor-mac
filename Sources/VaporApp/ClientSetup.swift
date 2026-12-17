@@ -146,9 +146,13 @@ extension PoolStore {
     /// A custom loopback port can forward to another Mac. Never use this Mac's
     /// commands as evidence about a remote host or an ambiguous host list.
     var managesProviderClients: Bool {
-        usesManagedHostEndpoint && (!allowConnections || SetupService.isLocalTarget(self))
+        usesManagedHostEndpoint && !useCloudRelay && (!allowConnections || SetupService.isLocalTarget(self))
             && setupHostKnown && !accountPresentation.subscriptionRequired
     }
+
+    /// While signed out the relay setting falls back to the local connection.
+    /// Only the person can switch the selected mode back to local setup.
+    var needsLocalSetupMode: Bool { useCloudRelay && !isSignedInToCloud && usesManagedHostEndpoint }
 
     func clientState(_ provider: ProviderKind) -> ClientSetup.State? {
         guard managesProviderClients, let client = ProviderClient(provider) else { return nil }

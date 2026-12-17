@@ -21,6 +21,11 @@ final class SetupService {
     enum StartIssue: Sendable {
         case missingCommand, couldNotStart
 
+        func terminalCommand(cli: String) -> String? {
+            guard self == .couldNotStart else { return nil }
+            return ProfileLoginPlan.shellSingleQuote(cli) + " daemon start"
+        }
+
         var guidance: String {
             switch self {
             case .missingCommand:

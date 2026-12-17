@@ -29,7 +29,10 @@ struct SetupSection: View {
     }
 
     var body: some View {
-        if let checklist = store.setupChecklist, inSettings || store.showsSetup {
+        if store.needsLocalSetupMode {
+            LocalSetupModeAction(store: store)
+                .padding(.horizontal, inSettings ? 0 : VaporTheme.horizontalMargin)
+        } else if let checklist = store.setupChecklist, inSettings || store.showsSetup {
             VStack(alignment: .leading, spacing: 6) {
                 let title = inSettings ? "Setup on this Mac" : "Set up"
                 VaporSectionHeader("\(title) · \(checklist.doneCount) of \(SetupStep.allCases.count)",

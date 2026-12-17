@@ -230,8 +230,11 @@ struct ProviderLoginsSection: View {
     }
 
     var body: some View {
-        ProviderLoginRows(store: store, overlayCoordinator: overlayCoordinator, detailed: detailed,
-                          openBrowserSettings: openBrowserSettings, setupOffersFirstHarness: setupOffersFirstHarness)
+        // The connected menu already offers the mode switch in Set up.
+        if detailed || !store.needsLocalSetupMode || !store.accountPresentation.accounts.isEmpty {
+            ProviderLoginRows(store: store, overlayCoordinator: overlayCoordinator, detailed: detailed,
+                              openBrowserSettings: openBrowserSettings, setupOffersFirstHarness: setupOffersFirstHarness)
+        }
     }
 }
 
@@ -288,6 +291,10 @@ private struct ProviderLoginRows: View {
                 discoveryStatus
                     .padding(.horizontal, VaporTheme.horizontalMargin)
             }
+            if store.needsLocalSetupMode && detailed {
+                LocalSetupModeAction(store: store)
+                    .padding(.horizontal, VaporTheme.horizontalMargin)
+            }
             if detailed && accounts.isEmpty && store.managesProviderClients && !store.isInlineAddExpanded
                 && !store.clientSetup.states.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
@@ -298,10 +305,10 @@ private struct ProviderLoginRows: View {
                     ProviderSetupView(store: store, showsReceipt: false)
                 }
                 .padding(.horizontal, VaporTheme.horizontalMargin)
-            } else if accounts.isEmpty {
+            } else if accounts.isEmpty && !store.needsLocalSetupMode {
                 emptyPoolView
                     .padding(.horizontal, VaporTheme.horizontalMargin)
-            } else {
+            } else if !accounts.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(Array(accounts.enumerated()), id: \.element.hostIdentity) { index, account in
                         // The last rows prefer to open their card upwards; the overlay layer
@@ -312,7 +319,7 @@ private struct ProviderLoginRows: View {
                                        firstLogin: firstLogins[account.provider] == account.hostIdentity)
                         }
                     }
-                    if !setupOffersFirstHarness {
+                    if !setupOffersFirstHarness && !store.needsLocalSetupMode {
                         VaporHairline()
                         InlineAddAccountSection(store: store, isExpanded: $store.isInlineAddExpanded)
                     }

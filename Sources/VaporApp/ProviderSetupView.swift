@@ -153,7 +153,8 @@ struct ProviderSetupRow: View {
             if state == .installed && unconfirmed && !store.checkingAntigravity {
                 Button("Check sign-in again") { Task { await store.recheckAntigravity() } }
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                    .disabled(!store.canFindLogins)
+                    .disabled(!store.canImportLogins)
+                    .help("Look for provider logins on this Mac and check the Google sign-in again.")
                     .accessibilityIdentifier("vapor.setup.checkGoogle")
             } else if case .failed = state {
                 HStack(spacing: 7) {

@@ -301,7 +301,9 @@
         {"action": "Open setup with the two Vapor commands installed but no service.", "expect": "Install service uses the existing commands without another download. Recheck is available.", "image": "71-setup-commands.png"},
         {"action": "Discover an Antigravity folder without a confirmed Google login and interrupt sign-in.", "expect": "Antigravity shows the error, offers Check sign-in again and Sign in, and explains when signing in replaces a previous login.", "image": "72-setup-google.png"},
         {"action": "Start an installed service that fails to launch.", "expect": "The welcome window explains the failure beside Start service and Recheck. It offers no replacement installer.", "image": "73-setup-start-retry.png"},
-        {"action": "Skip Rex on Routing and review permissions.", "expect": "Control Rex explains Option-click and offers Install Rex. Granting access is a separate choice.", "image": "74-setup-permission-rex.png"}
+        {"action": "Skip Rex on Routing and review permissions.", "expect": "Control Rex explains Option-click and offers Install Rex. Granting access is a separate choice.", "image": "74-setup-permission-rex.png"},
+        {"action": "Select Cloud Relay before signing in to Vapor, then return to Logins.", "expect": "Use Local Daemon restores the setup path on this Mac. The person chooses whether to switch.", "image": "75-setup-signed-out-relay.png"},
+        {"action": "Return to Routing after a search file disappears.", "expect": "Repair shows the download size and explains that Vapor keeps the old files. Nothing downloads until the person chooses Repair.", "image": "76-setup-search-repair.png"}
       ],
       "run": [
         "bash",

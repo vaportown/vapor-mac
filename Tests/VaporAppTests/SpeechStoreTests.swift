@@ -77,6 +77,36 @@ final class SpeechStoreTests: XCTestCase {
         for _ in 0..<20 { await Task.yield() }
     }
 
+    func testMicDuringCancellationCannotRestartDownloadOrCancelARetry() async throws {
+        let fallback = FeatureDownloads.Item(id: .dictation, bytes: 632_165_199, phase: .available)
+        var starts = 0
+        let downloads = FeatureDownloads(read: { [fallback] }, fetch: { _, _, _ in
+            starts += 1
+            try await Task.sleep(for: .seconds(8))
+        })
+        store.featureDownloads = downloads
+        downloads.start(automatic: true)
+        await downloads.inspection?.value
+        store.speechServices.modelAvailable = { false }
+        downloads.download(.dictation)
+        let original = try XCTUnwrap(downloads.jobs[.dictation])
+        downloads.cancel(.dictation)
+        store.toggleSpeech(from: first)
+        let oldCancel = try XCTUnwrap(store.notice?.primaryAction)
+        await original.value
+        await settle()
+        XCTAssertEqual(starts, 0)
+        XCTAssertTrue(downloads.jobs.isEmpty)
+        XCTAssertNil(store.notice)
+        downloads.download(.dictation)
+        let retry = try XCTUnwrap(downloads.jobs[.dictation])
+        oldCancel.perform()
+        XCTAssertFalse(retry.isCancelled)
+        downloads.cancel(.dictation)
+        await retry.value
+        XCTAssertTrue(captures.isEmpty)
+    }
+
     func testMicAndSettingsShareACancellableDownloadWithoutStartingRecording() async throws {
         let required = FeatureDownloads.Item(id: .dictation, bytes: 632_165_199, phase: .available)
         var starts = 0

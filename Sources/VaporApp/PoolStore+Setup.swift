@@ -13,7 +13,7 @@ extension PoolStore {
         let inventory: HarnessSetupInventory
         if !state.hasInitialSnapshot {
             inventory = .awaitingSnapshot
-        } else if !setupHostKnown {
+        } else if !setupHostKnown || needsLocalSetupMode {
             inventory = .hostUncertain
         } else {
             let unavailable = Set<ProviderKind>(ProviderClient.allCases.compactMap { client in

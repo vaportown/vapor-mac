@@ -25,6 +25,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         model.page = page
         let window = self.window ?? makeWindow()
         self.window = window
+        store.isOnboardingOpen = true
         PermissionCenter.shared.startWatching()  // Idempotent: a second show() adds nothing.
         store.refreshRexInstalled()
         NSApp.activate()
@@ -34,6 +35,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     func close() { window?.performClose(nil) }
 
     func windowWillClose(_ notification: Notification) {
+        store.isOnboardingOpen = false
         PermissionCenter.shared.stopWatching()
         // Closing counts as done: the person chose to skip, and Settings can reopen it.
         UserDefaults.standard.set(true, forKey: OnboardingPolicy.completedKey)
@@ -209,7 +211,10 @@ struct OnboardingView: View {
 
     // spec[impl onboarding.harness.first] spec[impl onboarding.harness.several]
     @ViewBuilder private var logins: some View {
-        if let checklist = store.setupChecklist {
+        if store.needsLocalSetupMode {
+            heading("Set up this Mac", "You can start a local session with one provider login.")
+            LocalSetupModeAction(store: store)
+        } else if let checklist = store.setupChecklist {
             let hasLogin = checklist.isDone(.harness)
             if !checklist.serviceReady {
                 heading("Welcome to Vapor", "Start the service on this Mac, then choose one provider for your first coding session.")

@@ -33,9 +33,9 @@ struct ClientInstaller: Sendable {
     func install(_ client: ProviderClient, progress: @escaping Progress) async throws {
         guard !installed(client) else { return }
         let folder = try installationFolder()
-        let destination = folder.appendingPathComponent(client.rawValue)
         var info = stat()
-        guard lstat(destination.path, &info) != 0, errno == ENOENT else { throw ClientInstallError.conflict }
+        guard fstatat(folder.bin.fileDescriptor, client.rawValue, &info, AT_SYMLINK_NOFOLLOW) != 0,
+              errno == ENOENT else { throw ClientInstallError.conflict }
 
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil
@@ -61,8 +61,7 @@ struct ClientInstaller: Sendable {
         try Task.checkCancellation()
         progress(.verifying)
         try verifyDownload(payload, release: release)
-        let stage = folder.appendingPathComponent(".vapor-\(UUID().uuidString)", isDirectory: true)
-        guard mkdir(stage.path, 0o700) == 0 else { throw ClientInstallError.storage }
+        let stage = try folder.makeStage()
         defer { try? FileManager.default.removeItem(at: stage) }
         let executable = stage.appendingPathComponent(client.rawValue)
         if let member = release.member {
@@ -74,27 +73,65 @@ struct ClientInstaller: Sendable {
         try verifySignature(executable, client: client)
         try Task.checkCancellation()
         guard !installed(client) else { return }
-        try publish(executable, to: destination)
+        try folder.publish(executable, as: client)
     }
 
     /// Do not follow a redirected bin directory or overwrite a command installed
     /// elsewhere while the download was in flight.
-    func installationFolder() throws -> URL {
+    func installationFolder() throws -> InstallationFolder {
         guard let directory = directories.first else { throw ClientInstallError.storage }
-        let folder = URL(fileURLWithPath: directory, isDirectory: true)
-        for component in [folder.deletingLastPathComponent(), folder] {
-            if mkdir(component.path, 0o755) != 0 && errno != EEXIST { throw ClientInstallError.storage }
-            var info = stat()
-            guard lstat(component.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
-                  info.st_uid == geteuid(), info.st_mode & 0o022 == 0
-            else { throw ClientInstallError.storage }
-        }
-        return folder
+        return try InstallationFolder(url: URL(fileURLWithPath: directory, isDirectory: true))
     }
 
-    func publish(_ executable: URL, to destination: URL) throws {
-        guard link(executable.path, destination.path) == 0 else {
-            throw errno == EEXIST ? ClientInstallError.conflict : ClientInstallError.storage
+    /// Keep both directories open across the download. Even a change after the last
+    /// identity check cannot redirect the final link to a different directory.
+    struct InstallationFolder {
+        let url: URL
+        private let parent: FileHandle
+        let bin: FileHandle
+
+        init(url: URL) throws {
+            self.url = url
+            func folder(_ name: String, in base: Int32) throws -> FileHandle {
+                guard mkdirat(base, name, 0o755) == 0 || errno == EEXIST else { throw ClientInstallError.storage }
+                let fd = openat(base, name, O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC | O_RDONLY)
+                guard fd >= 0 else { throw ClientInstallError.storage }
+                let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+                var info = stat()
+                guard fstat(fd, &info) == 0, Self.privateDirectory(info) else { throw ClientInstallError.storage }
+                return handle
+            }
+            parent = try folder(url.deletingLastPathComponent().path, in: AT_FDCWD)
+            bin = try folder(url.lastPathComponent, in: parent.fileDescriptor)
+            try validate()
+        }
+
+        private static func privateDirectory(_ info: stat) -> Bool {
+            info.st_mode & S_IFMT == S_IFDIR && info.st_uid == geteuid() && info.st_mode & 0o022 == 0
+        }
+
+        private func validate() throws {
+            for (path, handle) in [(url.deletingLastPathComponent(), parent), (url, bin)] {
+                var original = stat(), current = stat()
+                guard fstat(handle.fileDescriptor, &original) == 0, lstat(path.path, &current) == 0,
+                      Self.privateDirectory(current), current.st_dev == original.st_dev,
+                      current.st_ino == original.st_ino else { throw ClientInstallError.storage }
+            }
+        }
+
+        func makeStage() throws -> URL {
+            try validate()
+            // A private temporary directory on the target volume keeps extraction
+            // and cleanup independent of changes to the service's command path.
+            return try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                               appropriateFor: url, create: true)
+        }
+
+        func publish(_ executable: URL, as client: ProviderClient) throws {
+            try validate()
+            guard linkat(AT_FDCWD, executable.path, bin.fileDescriptor, client.rawValue, 0) == 0 else {
+                throw errno == EEXIST ? ClientInstallError.conflict : ClientInstallError.storage
+            }
         }
     }
 

@@ -747,6 +747,9 @@
         {"path": "Sources/VaporApp/ProviderLoginsSection.swift", "line": "ProviderSetupRow(store: store, client: client, standalone: true, besideLogin: true)"},
         {"path": "Sources/VaporApp/ProviderLoginsSection.swift", "line": "ProviderSetupView(store: store, showsReceipt: false)"},
         {"path": "Sources/VaporApp/PoolStore.swift", "line": "if explainMissingProviderIfNeeded() { return }"},
+        {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "func recheckAntigravity() async {", "end": "private var usageSyncOperation: UUID?"}},
+        {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "var isOnboardingOpen = false {", "end": "private func surfaceVisibilityChanged(opened: Bool) {"}},
+        {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "func startLocalDaemon() async {", "end": "// MARK: - Vapor Browser Companion (127.0.0.1:7846)"}},
         {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "private func showSpeechDownload() {", "end": "let request = UUID()"}},
         {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "func refreshTrailRunways(for meters: Set<TrailRunways.Meter>, settlingDelay: Duration? = nil) async {", "end": "func probeNow(hostId: String? = nil) async {"}},
         {"path": "Sources/VaporMacCore/AccountInventory.swift", "range": {"start": "var includesAntigravityProfile: Bool {", "end": "func replacingReceipt(for id: String, with receipt: ImportAccountsResponse) -> ImportAccountsResponse {"}},
@@ -764,7 +767,7 @@
         {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "func startHarnessSignIn(", "end": "let plan: ProfileLoginPlan?"}},
         {"path": "Sources/VaporApp/HarnessLoginRunner.swift", "line": "environment[\"PATH\"] = RexInstaller.managedCommandDirectories().joined(separator: \":\")"},
         {"path": "Sources/VaporML/LocalModelDownload.swift"},
-        {"path": "Sources/VaporML/SharedModelCache.swift", "range": {"start": "struct ModelTransfer: Sendable {", "end": "config.allowsConstrainedNetworkAccess = false"}},
+        {"path": "Sources/VaporML/SharedModelCache.swift"},
         {"path": "Tests/VaporAppTests/ClientSetupTests.swift"},
         {"path": "Tests/VaporAppTests/ClientInstallerTests.swift"},
         {"path": "Tests/VaporAppTests/FeatureDownloadsTests.swift"},
@@ -776,6 +779,7 @@
         {"path": "README.md", "quote": "One ready login is enough.", "context": "line"},
         {"path": "README.md", "quote": "Text search works without a download.", "context": "line"},
         {"path": "README.md", "quote": "Dictation uses the speech engine", "context": "line"},
+        {"path": "README.md", "quote": "to stop a download. For a speech helper", "context": "line"},
         {"path": "README.md", "quote": "Install one provider’s CLI", "context": "line"},
         {"path": "AGENTS.md", "quote": "For first launch and Settings", "context": "line"}
       ],
@@ -796,7 +800,9 @@
         "71-setup-commands.png",
         "72-setup-google.png",
         "73-setup-start-retry.png",
-        "74-setup-permission-rex.png"
+        "74-setup-permission-rex.png",
+        "75-setup-signed-out-relay.png",
+        "76-setup-search-repair.png"
       ],
       "terms": ["Install and start", "Review setup", "Optional downloads", "Search by meaning"],
       "maxAgeDays": 180,

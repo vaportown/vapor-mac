@@ -123,6 +123,14 @@ extension SnapshotRenderer {
         permissionExample.freeze([.automation: .unavailable("Install Rex.app in Applications first.")])
         try page(.permissions, name: "74-setup-permission-rex", size: narrow,
                  permissions: permissionExample, actions: ["permissionRex"])
+        try page(.logins, name: "75-setup-signed-out-relay", size: narrow, actions: ["useLocal"]) {
+            $0.cloudToken = nil
+            $0.useCloudRelay = true
+        }
+        try page(.routing, name: "76-setup-search-repair", size: narrow, actions: ["startDownload.meaning"]) {
+            $0.rexAppURL = rexCommand
+            $0.featureDownloads.showExample(.damaged)
+        }
         #endif
         return paths
     }

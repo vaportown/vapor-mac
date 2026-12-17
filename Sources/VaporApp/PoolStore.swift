@@ -562,7 +562,10 @@ final class PoolStore {
     // MARK: - Vapor Cloud Relay (`vapor.town`) State
     var useCloudRelay: Bool {
         didSet {
-            if oldValue != useCloudRelay { invalidateConnection() }
+            if oldValue != useCloudRelay {
+                clearHarnessLogin()
+                invalidateConnection()
+            }
             if !hasDaemonURLEnvOverride {
                 UserDefaults.standard.set(useCloudRelay, forKey: Self.useCloudRelayKey)
             }
@@ -787,6 +790,18 @@ final class PoolStore {
     @ObservationIgnored private var speechOwnerWait: UUID?
     @ObservationIgnored private var speechCuePlayed = false
 
+    /// Welcome needs a current clock for sign-in observations, without marking
+    /// sessions as seen or starting the session list and usage refreshes.
+    var isOnboardingOpen = false {
+        didSet {
+            guard isOnboardingOpen != oldValue else { return }
+            if isOnboardingOpen {
+                nowSecs = UInt64(Date().timeIntervalSince1970)
+                if tickTask == nil { startTickTimer() }
+            } else if !isPopoverOpen && !isMainWindowOpen { stopTickTimer() }
+        }
+    }
+
     private func surfaceVisibilityChanged(opened: Bool) {
         summaries.update(store: self, force: opened)
         if opened {
@@ -802,7 +817,7 @@ final class PoolStore {
             }
             recheckVisibleBrowser()
             if featureRead != .reading { refreshDaemonFeatures() }
-        } else if !isPopoverOpen && !isMainWindowOpen {
+        } else if !isPopoverOpen && !isMainWindowOpen && !isOnboardingOpen {
             stopTickTimer()
         }
     }
@@ -911,7 +926,7 @@ final class PoolStore {
     /// Claude account id to the email its local profile is signed in as.
     var claudeEmails: [String: String] = [:]
     private var trailRead: UUID?
-    var checkingAntigravity: Bool { trailRead != nil && unconfirmedAntigravity != nil }
+    var checkingAntigravity: Bool { (trailRead != nil || accountSyncOperation != nil) && unconfirmedAntigravity != nil }
 
     private var unconfirmedAntigravity: AccountRecord? {
         state.filteredAccounts.first {
@@ -921,9 +936,19 @@ final class PoolStore {
     }
 
     func recheckAntigravity() async {
-        guard managesProviderClients, state.hasInitialSnapshot, !checkingAntigravity else { return }
+        guard managesProviderClients, state.hasInitialSnapshot, unconfirmedAntigravity != nil, canImportLogins else { return }
         if case .failed(.antigravity, _) = harnessLogin { harnessLogin = .idle }
-        await refreshTrailRunways(for: TrailRunways.meters(in: state.filteredAccounts))
+        // The host caches unsuccessful Google checks, too. Only an explicit
+        // discovery starts a new probe. Welcome and Logins observe the resulting
+        // discovery revision and follow it with bounded, read-only snapshots.
+        let target = connectionMode
+        let receipt = await importLocalAccounts()
+        guard target == connectionMode, managesProviderClients, canFindLogins else { return }
+        if receipt == nil {
+            harnessLogin = .failed(provider: .antigravity, message: "Couldn’t check logins. Check the Vapor service and try again.")
+        } else if receipt?.includesAntigravityProfile != true {
+            harnessLogin = .failed(provider: .antigravity, message: "Vapor couldn’t find your Antigravity profile. Check Antigravity on this Mac or choose another provider.")
+        }
     }
     private var usageSyncOperation: UUID?
     private var browserRefreshGeneration: UInt64 = 0
@@ -2769,6 +2794,8 @@ final class PoolStore {
             trailRunways = result ?? TrailRunways()
             rememberEmails()
             let now = UInt64(Date().timeIntervalSince1970)
+            // A login can arrive between ticks, even with only Welcome open.
+            if nowSecs != now { nowSecs = now }
             if unconfirmedAntigravity == nil, meters.allSatisfy({ trailRunways.hasEstimate(for: $0, at: now) }) { return }
         }
     }
@@ -3312,7 +3339,10 @@ final class PoolStore {
             return
         }
         guard let client = ProviderClient(provider), clientSetup.canSignIn(client) else {
-            harnessLogin = .failed(provider: provider, message: "Install the command on this Mac before signing in.")
+            // The provider row owns a missing command and its recovery. A login
+            // failure would outlive a successful install or manual recheck.
+            if clientState(provider)?.needsInstall == true { harnessLogin = .idle }
+            else { harnessLogin = .failed(provider: provider, message: "Open Vapor from Applications to sign in on this Mac.") }
             return
         }
         cancelHarnessSignIn()
@@ -3712,21 +3742,23 @@ final class PoolStore {
         guard usesManagedHostEndpoint, wasConnected || !isConnected, localDaemonPath == vapordPath else { return }
         if let issue = result.issue {
             if !isConnected { setupService.startIssue = issue }
-            let summary = result.detail.isEmpty
-                ? "Could not start local vapord."
-                : "Could not start vapord: \(result.detail)"
+            guard let command = issue.terminalCommand(cli: vaporCLI) else {
+                showNotice(VaporNotice(tone: .warning, message: issue.guidance,
+                    primaryAction: VaporNoticeAction(label: "Review setup") { [weak self] in self?.onShowOnboarding?() }))
+                return
+            }
             showNotice(
                 VaporNotice(
                     tone: .error,
-                    message: summary,
+                    message: issue.guidance,
                     primaryAction: VaporNoticeAction(label: "Open in Terminal") { [weak self] in
-                        let script = "#!/bin/zsh -l\ntrap 'rm -f \"$0\"' EXIT\nvapor daemon start\n"
+                        let script = "#!/bin/zsh -l\ntrap 'rm -f \"$0\"' EXIT\n\(command)\n"
                         try? TerminalLauncher.launchScript(script, prefix: "vapor-daemon-start")
                         self?.dismissNotice()
                     },
                     secondaryAction: VaporNoticeAction(label: "Copy Command") {
                         NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString("vapor daemon start", forType: .string)
+                        NSPasteboard.general.setString(command, forType: .string)
                     }
                 )
             )
@@ -4995,7 +5027,6 @@ final class PoolStore {
             showNotice(VaporNotice(tone: .warning, message: "Reopen Vapor from Applications to download speech recognition."))
             return
         }
-        let id = UUID().uuidString
         let downloads = featureDownloads
         Task { @MainActor [weak self] in
             await downloads.inspection?.value
@@ -5009,11 +5040,22 @@ final class PoolStore {
                 }
                 return
             }
-            self.showNotice(VaporNotice(tone: .info, message: SpeechControlWords.downloading,
-                primaryAction: VaporNoticeAction(id: id, label: "Cancel") { downloads.cancel(.dictation) },
-                secondaryAction: VaporNoticeAction(label: "View progress") { [weak self] in self?.onNavigate?(.settings(.general)) }))
+            self.watchSpeechDownload(transfer)
+        }
+    }
+
+    /// A mic press can observe a download, never restart a cancelled one.
+    private func watchSpeechDownload(_ transfer: Task<Void, Never>) {
+        let id = UUID().uuidString
+        let downloads = featureDownloads
+        showNotice(VaporNotice(tone: .info, message: SpeechControlWords.downloading,
+            primaryAction: VaporNoticeAction(id: id, label: "Cancel") {
+                if downloads.jobs[.dictation] == transfer { downloads.cancel(.dictation) }
+            },
+            secondaryAction: VaporNoticeAction(label: "View progress") { [weak self] in self?.onNavigate?(.settings(.general)) }))
+        Task { @MainActor [weak self] in
             await transfer.value
-            guard self.notice?.primaryAction?.id == id else { return }
+            guard let self, self.notice?.primaryAction?.id == id else { return }
             if self.speechServices.modelAvailable() {
                 self.showNotice(VaporNotice(tone: .success, message: SpeechControlWords.ready))
             } else if transfer.isCancelled {
@@ -5042,8 +5084,8 @@ final class PoolStore {
         guard speechServiceLink.route == .service || speechServices.modelAvailable() else {
             startFailed(SpeechControlWords.downloadNotice)
             if speech.phase == .failed { dismissSpeechFailure() }
-            if featureDownloads.jobs[.dictation] != nil {
-                showSpeechDownload()
+            if let transfer = featureDownloads.jobs[.dictation] {
+                watchSpeechDownload(transfer)
             } else {
                 showNotice(VaporNotice(tone: .info, message: SpeechControlWords.downloadNotice,
                     primaryAction: VaporNoticeAction(label: SpeechControlWords.downloadAction) { [weak self] in

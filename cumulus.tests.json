@@ -1,6 +1,20 @@
 {
   "version": 1,
   "cases": {
+    "setup.repair-explicit": {
+      "path": "Sources/VaporML/SharedModelCache.swift",
+      "before": "guard transfer.repair, !transfer.automatic, present,",
+      "after": "guard present,",
+      "expect": ["setup.guided"],
+      "expectBroken": []
+    },
+    "setup.recheck-google": {
+      "path": "Sources/VaporApp/PoolStore.swift",
+      "before": "let receipt = await importLocalAccounts()\n        guard target == connectionMode",
+      "after": "let receipt = accountInventory\n        guard target == connectionMode",
+      "expect": ["setup.guided"],
+      "expectBroken": []
+    },
     "setup.check-signature": {
       "path": "Sources/VaporApp/ClientInstaller.swift",
       "before": "try verifySignature(executable, client: client)",

@@ -290,8 +290,10 @@ struct SettingsView: View {
                 ]
             )
 
-            if !store.useCloudRelay && !store.isSignedInToCloud {
-                Text("Use Local Daemon to run sessions on this Mac. Sign in to Vapor to reach them from another device.")
+            if !store.isSignedInToCloud {
+                Text(store.needsLocalSetupMode
+                     ? "Choose Local Daemon to finish setting up this Mac before signing in to Cloud Relay."
+                     : "Use Local Daemon to run sessions on this Mac. Sign in to Vapor to reach them from another device.")
                     .font(VaporFont.reading(11.5))
                     .foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)

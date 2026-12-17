@@ -69,6 +69,104 @@ final class SharedModelCacheTests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    func testDamagedFileRequiresAnExplicitRepairAndTheOriginalSurvives() async throws {
+        try await withStore { store in
+            let manifest = try JSONDecoder().decode(ModelManifest.self, from: receipt())
+            let stage = try store.directory([".partial", "vapor-install", manifest.name, "weights"], create: true)
+            try data.write(to: stage.appendingPathComponent("index"))
+            let install = ModelInstaller(store: store, manifest: manifest)
+            let noNetwork: @Sendable (ModelFile) -> URL = { file in
+                XCTFail("Expected only verified local files")
+                return file.url
+            }
+            let model = try await install.install(downloadURL: noNetwork)
+            let file = model.appendingPathComponent("weights/index")
+            let fm = FileManager.default
+            XCTAssertNotNil(store.installedEntry(for: manifest, checkChanges: true))
+            try fm.removeItem(at: file)
+            XCTAssertNil(store.installedEntry(for: manifest))
+            try Data("ab".utf8).write(to: file)
+            XCTAssertNil(store.installedEntry(for: manifest))
+            try fm.removeItem(at: file)
+            let target = store.root.appendingPathComponent("external")
+            try data.write(to: target)
+            try fm.createSymbolicLink(at: file, withDestinationURL: target)
+            XCTAssertNil(store.installedEntry(for: manifest))
+            try fm.removeItem(at: file)
+            let damaged = Data("bad".utf8)
+            try damaged.write(to: file)
+            XCTAssertNil(store.installedEntry(for: manifest, checkChanges: true))
+            XCTAssertNil(store.installedEntry(for: manifest), "A known checksum failure must not select this recognizer.")
+            let auto = ModelInstaller(store: store, manifest: manifest, transfer: .init(automatic: true, repair: true))
+            do {
+                _ = try await auto.install(downloadURL: noNetwork)
+                XCTFail("Automatic repair changed a shared model")
+            } catch is ModelStoreError {}
+            XCTAssertEqual(try Data(contentsOf: file), damaged)
+            _ = try store.directory([".partial", "vapor-install", manifest.name, "weights"], create: true)
+            try data.write(to: stage.appendingPathComponent("index"))
+            let repair = ModelInstaller(store: store, manifest: manifest, transfer: .init(repair: true))
+            _ = try await repair.install(downloadURL: noNetwork)
+            XCTAssertEqual(try store.verifiedEntry(for: manifest)?.path, model.path)
+            XCTAssertNotNil(store.installedEntry(for: manifest, checkChanges: true))
+            let backup = try store.directory([".partial", "vapor-quarantine"], create: false)
+            let folders = try fm.contentsOfDirectory(at: backup, includingPropertiesForKeys: nil)
+            XCTAssertEqual(folders.count, 1)
+            XCTAssertEqual(try Data(contentsOf: XCTUnwrap(folders.first).appendingPathComponent("weights/index")), damaged)
+            XCTAssertEqual(try Data(contentsOf: target), data)
+        }
+    }
+
+    func testRepairDoesNotMoveAnUnrecordedDirectoryOrAChangedDestination() async throws {
+        try await withStore { store in
+            let manifest = try JSONDecoder().decode(ModelManifest.self, from: receipt())
+            let destination = try store.directory([manifest.name], create: true)
+            let current = destination.appendingPathComponent("other")
+            try data.write(to: current)
+            let installer = ModelInstaller(store: store, manifest: manifest, transfer: .init(repair: true))
+            do {
+                _ = try await installer.install()
+                XCTFail("Unexpected replacement without a receipt")
+            } catch is ModelStoreError {}
+            XCTAssertEqual(try Data(contentsOf: current), data)
+            let entries = try store.directory([".entries"], create: true)
+            try receipt().write(to: entries.appendingPathComponent(manifest.name + ".json"))
+            let stage = try store.directory([".partial", "vapor-install", manifest.name, "weights"], create: true)
+            try data.write(to: stage.appendingPathComponent("index"))
+            let saved = store.root.appendingPathComponent("preserved")
+            let swap = ModelTransfer(repair: true) { amount in
+                if amount == 0 {
+                    do {
+                        try FileManager.default.moveItem(at: destination, to: saved)
+                        _ = try store.directory([manifest.name], create: true)
+                    } catch { XCTFail("Fixture could not exchange directories") }
+                }
+            }
+            do {
+                _ = try await ModelInstaller(store: store, manifest: manifest, transfer: swap).install()
+                XCTFail("Replaced a switched directory")
+            } catch is ModelStoreError {}
+            XCTAssertEqual(try Data(contentsOf: saved.appendingPathComponent("other")), data)
+            XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: destination.path).isEmpty)
+        }
+    }
+
+    func testIncompleteParakeetDoesNotDisplaceBundledDictation() async throws {
+        try await withStore { store in
+            let manifest = ParakeetArtifacts.manifest
+            _ = try store.directory([manifest.name], create: true)
+            let entries = try store.directory([".entries"], create: true)
+            try JSONEncoder().encode(manifest).write(to: entries.appendingPathComponent(manifest.name + ".json"))
+            let downloads = try LocalModelDownload.inventory(in: store, checking: ["parakeet-ultra"])
+            let speech = try XCTUnwrap(downloads.first { $0.id == "parakeet-ultra" })
+            XCTAssertFalse(speech.installed)
+            XCTAssertTrue(speech.needsRepair)
+            let artifacts = ModelArtifactStore(modelsRootURL: store.root)
+            XCTAssertFalse(artifacts.isParakeetInstalled())
+            XCTAssertEqual(NativeSpeechBackend.current(in: artifacts).modelId, "Cactus-Compute/whistle")
+        }
+    }
+
     func testSpeechFilesDownloadFromThePinnedReleaseWithTheOriginalReceipt() async throws {
         let speech = ParakeetArtifacts.manifest
         let expected = "https://github.com/vaportown/vapor-mac/releases/download/speech-parakeet-ultra-" + speech.revision + "/"

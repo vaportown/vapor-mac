@@ -112,11 +112,45 @@ final class UsageSyncTests: XCTestCase {
     }
 
     @MainActor
+    func testManualGoogleRecheckStartsOneNewProbeAndReportsDiscoveryFailure() async throws {
+        let (store, session) = makeStore(mode: .local(.defaultLocal))
+        defer { UsageSyncProtocol.fixture.release(); session.invalidateAndCancel() }
+        store.daemonVersion = "0.7.49"
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.state.accounts = [AccountRecord(id: "antigravity:local", label: "Local", provider: .antigravity, readiness: .ready)]
+        let revision = store.accountDiscoveryRevision
+        let reply = Data(#"{"imported":[],"skipped":["antigravity:local"]}"#.utf8)
+        UsageSyncProtocol.fixture.reset(body: reply, hold: true)
+        let check = Task { await store.recheckAntigravity() }
+        try await waitForRequests(1)
+        XCTAssertTrue(store.checkingAntigravity)
+        XCTAssertFalse(store.canImportLogins)
+        await store.recheckAntigravity()
+        UsageSyncProtocol.fixture.release()
+        await check.value
+        XCTAssertEqual(UsageSyncProtocol.fixture.recorded().map(\.httpMethod), ["POST"])
+        XCTAssertEqual(UsageSyncProtocol.fixture.recorded().map { $0.url?.path }, ["/v1/accounts/import"])
+        XCTAssertEqual(store.accountDiscoveryRevision, revision + 1)
+        XCTAssertEqual(store.harnessLogin, .idle)
+        UsageSyncProtocol.fixture.reset(status: 503)
+        await store.recheckAntigravity()
+        guard case .failed(.antigravity, let message) = store.harnessLogin else { return XCTFail("Missing recovery hint") }
+        XCTAssertTrue(message.contains("service"))
+        XCTAssertTrue(store.canImportLogins)
+        XCTAssertEqual(store.accountDiscoveryRevision, revision + 1)
+    }
+
+    @MainActor
     func testDelayedGoogleSignInCheckOnlyReadsTheSnapshotAndNeverReimports() async throws {
         let (store, session) = makeStore(mode: .local(.defaultLocal), allowConnections: true)
         defer { session.invalidateAndCancel() }
         let login = AccountRecord(id: "antigravity:local", label: "Local", provider: .antigravity, readiness: .ready)
         store.state.accounts = [login]
+        store.nowSecs = 1
+        store.isOnboardingOpen = true
+        defer { store.isOnboardingOpen = false }
+        XCTAssertGreaterThan(store.nowSecs, 1)
+        XCTAssertFalse(store.isMainWindowOpen || store.isPopoverOpen)
         let meters = TrailRunways.meters(in: [login])
         let empty = Data(#"{"accounts":[]}"#.utf8)
         UsageSyncProtocol.fixture.reset(body: empty)
@@ -126,9 +160,11 @@ final class UsageSyncTests: XCTestCase {
         XCTAssertFalse(store.canImportLogins)
         XCTAssertEqual(store.findLoginsLabel, "Looking…")
         XCTAssertTrue(store.canFindLogins)
+        let observed = UInt64(Date().timeIntervalSince1970)
+        store.nowSecs = observed - 60
         let payload = """
             {"accounts":[{"id":"antigravity:local","provider":"antigravity","label":"Local","readiness":"ready","active_sessions":0,
-            "active_frontier_sessions":0,"supports_images":true,"facets":{"vapor-native-login":{"email":"test@example.test","observed_at_secs":\(store.nowSecs)}}}]}
+            "active_frontier_sessions":0,"supports_images":true,"facets":{"vapor-native-login":{"email":"test@example.test","observed_at_secs":\(observed)}}}]}
             """
         UsageSyncProtocol.fixture.reply(with: Data(payload.utf8))
         await checking.value
@@ -136,6 +172,7 @@ final class UsageSyncTests: XCTestCase {
         XCTAssertEqual(requests.count, 3)
         XCTAssertTrue(requests.allSatisfy { $0.httpMethod == "GET" && $0.url?.path == "/v1/snapshot" })
         XCTAssertFalse(store.checkingAntigravity)
+        XCTAssertGreaterThanOrEqual(store.nowSecs, observed)
         XCTAssertTrue(store.canImportLogins)
         XCTAssertNotNil(store.trailRunways.nativeLogin(for: login, at: store.nowSecs))
         store.trailRunways.invalidateAntigravityLogin()

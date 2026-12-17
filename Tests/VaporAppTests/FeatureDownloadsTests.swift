@@ -22,7 +22,7 @@ final class FeatureDownloadsTests: XCTestCase {
                                           fetch: { _, _, _ in XCTFail("Unexpected download") })
         downloads.refresh()
         XCTAssertNil(downloads.inspection)
-        for state in [FeatureDownloads.Example.available, .downloading, .interrupted, .installed] {
+        for state in [FeatureDownloads.Example.available, .downloading, .interrupted, .installed, .damaged] {
             downloads.showExample(state)
             downloads.refresh()
             downloads.download(.meaning)
@@ -38,6 +38,30 @@ final class FeatureDownloadsTests: XCTestCase {
         XCTAssertEqual(FeatureDownloads.relevant(files, speechAvailable: false), [fallback, meaning])
         files[0].phase = .installed
         XCTAssertEqual(FeatureDownloads.relevant(files, speechAvailable: true), [quiet, names, meaning])
+    }
+
+    func testDamagedHelpersRequireAChoiceAndIncompleteSpeechDoesNotDownloadNames() async {
+        var speech = fallback
+        speech.needsRepair = true
+        var helper = quiet
+        helper.needsRepair = true
+        let files = FeatureDownloads.relevant([speech, helper, names, meaning], speechAvailable: true)
+        XCTAssertEqual(files, [speech, helper, meaning])
+        var attempts = 0
+        let downloads = FeatureDownloads(read: { files }, fetch: { item, automatic, _ in
+            XCTAssertFalse(automatic)
+            XCTAssertTrue(item.needsRepair)
+            attempts += 1
+        })
+        downloads.start(automatic: true)
+        await downloads.inspection?.value
+        XCTAssertTrue(downloads.jobs.isEmpty)
+        XCTAssertEqual(attempts, 0)
+        downloads.download(.quietSpeech)
+        await downloads.jobs[.quietSpeech]?.value
+        XCTAssertEqual(attempts, 1)
+        XCTAssertEqual(downloads.items.first { $0.id == .quietSpeech }?.phase, .installed)
+        XCTAssertEqual(downloads.items.first { $0.id == .quietSpeech }?.needsRepair, false)
     }
 
     func testOnlyRelevantSmallSpeechFilesStartAutomaticallyWithinTheCombinedLimit() async {

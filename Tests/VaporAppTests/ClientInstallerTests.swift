@@ -145,14 +145,48 @@ final class ClientInstallerTests: XCTestCase {
         }
         let stage = home.appendingPathComponent("stage")
         try Data("fixture".utf8).write(to: stage)
-        XCTAssertThrowsError(try installer.publish(stage, to: path)) {
+        let folder = try installer.installationFolder()
+        XCTAssertThrowsError(try folder.publish(stage, as: .codex)) {
             XCTAssertEqual($0 as? ClientInstallError, .conflict)
         }
         XCTAssertEqual(try Data(contentsOf: path), original)
         try FileManager.default.removeItem(at: path)
         try FileManager.default.createSymbolicLink(atPath: path.path, withDestinationPath: "missing")
-        XCTAssertThrowsError(try installer.publish(stage, to: path))
+        XCTAssertThrowsError(try folder.publish(stage, as: .codex))
         XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: path.path), "missing")
+    }
+
+    func testDownloadCannotPublishThroughAChangedCommandDirectory() throws {
+        let home = try temporaryHome()
+        let bin = home.appendingPathComponent(".local/bin")
+        let installer = ClientInstaller(directories: [bin.path])
+        let folder = try installer.installationFolder()
+        let stage = try folder.makeStage()
+        let fm = FileManager.default
+        defer { try? fm.removeItem(at: stage) }
+        let executable = stage.appendingPathComponent("codex")
+        try Data("fixture".utf8).write(to: executable)
+        func rejected() {
+            XCTAssertThrowsError(try folder.makeStage())
+            XCTAssertThrowsError(try folder.publish(executable, as: .codex)) {
+                XCTAssertEqual($0 as? ClientInstallError, .storage)
+            }
+            XCTAssertFalse(fm.fileExists(atPath: bin.appendingPathComponent("codex").path))
+        }
+        try fm.setAttributes([.posixPermissions: 0o775], ofItemAtPath: bin.path)
+        rejected()
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin.path)
+        let original = home.appendingPathComponent("original")
+        try fm.moveItem(at: bin, to: original)
+        try fm.createSymbolicLink(at: bin, withDestinationURL: home)
+        rejected()
+        try fm.removeItem(at: bin)
+        try fm.createDirectory(at: bin, withIntermediateDirectories: false)
+        rejected()
+        XCTAssertFalse(fm.fileExists(atPath: original.appendingPathComponent("codex").path))
+        let refreshed = try installer.installationFolder()
+        try refreshed.publish(executable, as: .codex)
+        XCTAssertEqual(try Data(contentsOf: bin.appendingPathComponent("codex")), Data("fixture".utf8))
     }
 
     func testExactSizeAndDigestAreNecessaryButCannotReplaceVendorSignature() throws {

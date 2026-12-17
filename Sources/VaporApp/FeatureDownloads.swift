@@ -27,6 +27,7 @@ final class FeatureDownloads {
         let id: Feature
         let bytes: Int64
         var phase: Phase
+        var needsRepair = false
     }
 
     typealias Read = @MainActor () async throws -> [Item]
@@ -79,10 +80,10 @@ final class FeatureDownloads {
                     // or another installer publishes the same files.
                     guard item.phase == .available,
                           let old = previous.first(where: { $0.id == item.id && $0.bytes == item.bytes }),
-                          old.phase != .installed else { return item }
+                          old.needsRepair == item.needsRepair, old.phase != .installed else { return item }
                     return old
                 }
-                for item in items where item.id.automatic && item.phase == .available
+                for item in items where item.id.automatic && !item.needsRepair && item.phase == .available
                         && item.bytes > 0 && item.bytes <= remaining {
                     guard preferences?.bool(forKey: item.id.pauseKey) != true else { continue }
                     remaining -= item.bytes
@@ -114,6 +115,7 @@ final class FeatureDownloads {
     private func update(_ id: Feature, _ phase: Phase) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         items[index].phase = phase
+        if phase == .installed { items[index].needsRepair = false }
     }
 
     private func begin(_ item: Item, automatic: Bool) {
@@ -169,7 +171,7 @@ final class FeatureDownloads {
         let parakeet = files.contains { $0.id == .dictation && $0.phase == .installed }
         return files.filter { file in
             switch file.id {
-            case .dictation: !speechAvailable && !parakeet
+            case .dictation: file.needsRepair || (!speechAvailable && !parakeet)
             case .quietSpeech: speechAvailable || parakeet
             case .names: parakeet
             case .meaning: true
@@ -178,34 +180,37 @@ final class FeatureDownloads {
     }
 
     @concurrent private static func inventory() async throws -> [Item] {
-        let models = try LocalModelDownload.inventory()
+        let models = try LocalModelDownload.inventory(checking: Set(Feature.allCases.map(\.rawValue)))
         let files = try Feature.allCases.map { id in
             guard let model = models.first(where: { $0.id == id.rawValue }), model.bytes > 0 else {
                 throw CocoaError(.fileReadCorruptFile)
             }
-            return Item(id: id, bytes: model.bytes, phase: model.installed ? .installed : .available)
+            return Item(id: id, bytes: model.bytes, phase: model.installed ? .installed : .available,
+                        needsRepair: model.needsRepair)
         }
         return relevant(files, speechAvailable: NativeSpeechBackend.isAvailable())
     }
 
     @concurrent private static func install(_ item: Item, automatic: Bool,
                                              report: @escaping @Sendable (Int64) -> Void) async throws {
-        guard let model = try LocalModelDownload.inventory().first(where: { $0.id == item.id.rawValue }),
+        guard let model = try LocalModelDownload.inventory(checking: [item.id.rawValue]).first(where: { $0.id == item.id.rawValue }),
               model.bytes == item.bytes else { throw CocoaError(.fileReadCorruptFile) }
+        if model.installed { return }
+        guard item.needsRepair == model.needsRepair else { throw ModelStoreError.unavailable("Check the files again.") }
         try await model.install(automatically: automatic, progress: report)
     }
 
     /// Offscreen checkpoints use inert rows, even if a control is pressed during a replay.
-    enum Example { case available, downloading, interrupted, installed }
+    enum Example { case available, downloading, interrupted, installed, damaged }
     func showExample(_ example: Example) {
         guard !started else { return }
         let phase: Phase = switch example {
-        case .available: .available
+        case .available, .damaged: .available
         case .downloading: .downloading(UUID(), 42)
         case .interrupted: Self.failure(URLError(.networkConnectionLost), automatic: false)
         case .installed: .installed
         }
         items = [.init(id: .quietSpeech, bytes: 1_066_972, phase: .installed),
-                 .init(id: .meaning, bytes: 1_130_721_704, phase: phase)]
+                 .init(id: .meaning, bytes: 1_130_721_704, phase: phase, needsRepair: example == .damaged)]
     }
 }

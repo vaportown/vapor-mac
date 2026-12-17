@@ -7,6 +7,13 @@ import XCTest
 @testable import VaporApp
 
 final class SetupServiceTests: XCTestCase {
+    func testTerminalRecoveryUsesTheMatchingCLIWithoutRelyingOnShellPath() {
+        let path = "/Users/Pat's Mac/.local/bin/vapor"
+        XCTAssertEqual(SetupService.StartIssue.couldNotStart.terminalCommand(cli: path),
+                       "'/Users/Pat'\\''s Mac/.local/bin/vapor' daemon start")
+        XCTAssertNil(SetupService.StartIssue.missingCommand.terminalCommand(cli: path))
+    }
+
     @MainActor
     func testSetupDescribesRegistrationAndRepairWithoutOfferingAReplacement() {
         let store = PoolStore(environment: ["VAPOR_DAEMON_URL": DaemonEndpoint.defaultLocal.rawString,

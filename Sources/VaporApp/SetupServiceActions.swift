@@ -6,6 +6,22 @@ import SwiftUI
 import VaporMacCore
 import VaporUI
 
+struct LocalSetupModeAction: View {
+    let store: PoolStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Cloud Relay is selected, but you’re signed out. To set up this Mac, switch to Local Daemon. You can sign in to Vapor later in Settings → General.")
+                .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Use Local Daemon") { store.setUseCloudRelay(false) }
+                .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
+                .disabled(store.isSigningInToCloud)
+                .accessibilityIdentifier("vapor.setup.useLocal")
+        }
+    }
+}
+
 struct SetupServiceActions: View {
     let store: PoolStore
     var recovery = false
@@ -16,7 +32,9 @@ struct SetupServiceActions: View {
     }
 
     @ViewBuilder private var actions: some View {
-        if !store.usesManagedHostEndpoint {
+        if store.needsLocalSetupMode {
+            LocalSetupModeAction(store: store)
+        } else if !store.usesManagedHostEndpoint {
             Button("Reconnect") { store.retryTransport() }
                 .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 .accessibilityIdentifier("vapor.setup.reconnect")

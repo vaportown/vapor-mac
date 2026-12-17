@@ -151,6 +151,23 @@ final class ClientSetupTests: XCTestCase {
         }
     }
 
+    func testSignedOutRelaySelectionStopsSignInEvenWhenTheEndpointDoesNotChange() {
+        let store = PoolStore(environment: ["VAPOR_DAEMON_URL": DaemonEndpoint.defaultLocal.rawString, "VAPOR_MAC_LOG_PATH": "/dev/null"],
+                              allowConnections: false, loadCloudToken: { nil })
+        store.harnessLogin = .starting(provider: .codex, plan: nil)
+        XCTAssertTrue(store.managesProviderClients)
+        store.setUseCloudRelay(true)
+        XCTAssertEqual(store.harnessLogin, .idle)
+        XCTAssertTrue(store.needsLocalSetupMode)
+        XCTAssertFalse(store.managesProviderClients)
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.state.accounts = [AccountRecord(id: "codex:work", label: "Work", provider: .codex, readiness: .ready)]
+        XCTAssertEqual(store.setupChecklist?.isDone(.harness), false)
+        store.setUseCloudRelay(false)
+        XCTAssertFalse(store.needsLocalSetupMode)
+        XCTAssertTrue(store.managesProviderClients)
+    }
+
     func testLegacyHostnameAndLocalPinsRecognizeTheCurrentHostWithoutGuessingForeignOwnership() {
         let store = SnapshotRenderer.makeStore(nowSecs: 1_750_000_000, tasks: [])
         let host = HostSummary(hostId: "opaque", name: "Desk Mac", online: true, lastSeenSecs: 10, projectCount: 0, activeTasks: 0)
@@ -206,9 +223,13 @@ final class ClientSetupTests: XCTestCase {
         try await waitUntil { store.clientState(.codex) == .installed }
         commands.remove(.codex)
         store.startHarnessSignIn(provider: .codex, label: "test", homeDirectory: home.path)
-        guard case .failed(.codex, _) = store.harnessLogin else { return XCTFail("Expected recovery") }
+        XCTAssertEqual(store.harnessLogin, .idle)
         XCTAssertEqual(store.clientState(.codex), .missing)
         XCTAssertFalse(FileManager.default.fileExists(atPath: home.path))
+        commands.add(.codex)
+        await store.clientSetup.refresh()?.value
+        XCTAssertEqual(store.clientState(.codex), .installed)
+        XCTAssertEqual(store.harnessLogin, .idle)
         let live = HarnessLoginRunner.Configuration.live
         XCTAssertEqual(live.environment["PATH"], RexInstaller.managedCommandDirectories().joined(separator: ":"))
         XCTAssertEqual(live.shellArguments, ["-f", "-c"])

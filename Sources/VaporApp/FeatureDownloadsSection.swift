@@ -39,12 +39,14 @@ struct FeatureDownloadsSection: View {
                         switch item.phase {
                         case .failed(let message):
                             detail(item.id.automatic ? "\(message) Dictation works without this download." : message, warning: true)
-                        case .deferred: detail("Automatic downloads skip metered networks and Low Data Mode.")
+                        case .deferred: detail("Vapor skipped this download to save data. Choose Download or reopen Vapor on an unmetered connection with Low Data Mode off.")
                         case .downloading(_, let percent):
                             detail(percent == 100 ? "Verifying the files." : "Downloading \(item.size) · \(percent)%")
                                 .monospacedDigit()
                         case .stopping: detail("Stopping the download.")
                         case .cancelled: detail("Download cancelled. You can try again at any time.")
+                        case .available where item.needsRepair:
+                            detail("Some files are missing or damaged. Repair downloads a verified copy and keeps the old files.", warning: true)
                         case .available, .installed: detail(item.guidance)
                         }
                     }
@@ -101,6 +103,7 @@ private extension FeatureDownloads.Item {
     var size: String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
 
     var button: String {
+        if needsRepair { return "Repair \(size)" }
         if case .failed = phase { return "Retry \(size)" }
         return "Download \(size)"
     }

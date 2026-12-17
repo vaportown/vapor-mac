@@ -77,7 +77,9 @@ Leave the service, Rex, sign-ins, and permissions to me.
 
 Text search works without a download. To find prompts with similar wording or group sessions by topic, open **Settings → General → Optional downloads** and choose **Download** beside **Search by meaning** (1.13 GB). In **Recent prompts**, turn on **Include similar wording** and choose **Prepare local search**. Vapor uses the four-bit EmbeddingGemma 2 model on this Mac to embed search queries, prompts, and summaries.
 
-Dictation uses the speech engine bundled with Vapor when available. On an unmetered connection, Vapor can download up to 150 MB of speech helpers per launch. Low Data Mode prevents automatic downloads. If your Mac needs the 632 MB dictation model, choose **Download** beside **Dictation on this Mac**. You can cancel or retry a download in General. You can send typed prompts without these files.
+Dictation uses the speech engine bundled with Vapor when available. On an unmetered connection, Vapor can download up to 150 MB of speech helpers per launch. Low Data Mode prevents automatic downloads. If your Mac needs the 632 MB dictation model, choose **Download** beside **Dictation on this Mac**. You can send typed prompts without these files.
+
+In **Settings → General → Optional downloads**, choose **Cancel** to stop a download. For a speech helper, this also stops automatic retries. Choose **Download** when you’re ready. If a file goes missing after installation, **Repair** downloads a verified copy and keeps the old files.
 
 For unattended search setup, run the installed app’s model installer. It verifies the model files and exits without opening a window. Sessions can keep running.
 
