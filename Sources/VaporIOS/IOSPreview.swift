@@ -32,6 +32,8 @@ enum IOSPreviewScenario: String, CaseIterable {
     case missionAnswerReceived = "mission-answer-received"
     case missionPassFuel = "mission-pass-fuel"
     case missionBrief = "mission-brief"
+    case missionQuestion = "mission-question"
+    case missionChatUnconfirmed = "mission-chat-unconfirmed"
     case sessionDetail = "session-detail"
     case terminalDetail = "terminal-detail"
     case voiceComposer = "voice-composer"
@@ -68,6 +70,8 @@ enum IOSPreviewScenario: String, CaseIterable {
         case .missionAnswerReceived: .answerReceived
         case .missionPassFuel: .passFuel
         case .missionBrief: .longBrief
+        case .missionQuestion: .phoneQuestion
+        case .missionChatUnconfirmed: .phoneUnconfirmed
         default: nil
         }
     }
@@ -430,7 +434,8 @@ enum IOSPreview {
             let entry = scenario == .appsEmpty ? !store.isSignedIn : store.isSignedIn && store.selectedTab == .apps
             valid = appsReady && entry && store.state.hosts.isEmpty
                 && store.state.accounts.isEmpty && store.state.tasks.isEmpty
-        case .missionDetail, .missionRecovery, .missionPoolUpdate, .missionAnswerReceived, .missionPassFuel, .missionBrief:
+        case .missionDetail, .missionRecovery, .missionPoolUpdate, .missionAnswerReceived, .missionPassFuel, .missionBrief,
+             .missionQuestion, .missionChatUnconfirmed:
             guard let missionReady else { return }
             valid = missionReady && store.selectedTab == .tasks && store.state.selectedHostId == "studio"
         case .forumInlinePanel, .forumWorkflow, .offlineForumEdit, .offlineForumReopened:
