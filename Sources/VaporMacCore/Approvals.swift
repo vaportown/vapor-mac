@@ -629,8 +629,8 @@ public struct NeedsYouNotificationSnapshot: Sendable {
         let host: String?
     }
     private var rows: [String: Row] = [:]
-    // Collect only during the first list after a gap. The notification tracker
-    // does not need session IDs once the approval evidence has been consumed.
+    // A list can be decoded before the feed knows whether there was a gap.
+    // The feed consumes or discards this evidence before tracking notifications.
     private var permissionWaits: [String: (session: SessionKey, request: TaskAttention)]?
 
     public init(_ tasks: [TaskRecord]) {
@@ -639,7 +639,12 @@ public struct NeedsYouNotificationSnapshot: Sendable {
 
     init(_ tasks: [TaskRecord], collectingPermissionWaits: Bool) {
         if collectingPermissionWaits { permissionWaits = [:] }
+        rows.reserveCapacity(tasks.count)
         for task in tasks { update(task, onlyTracked: false) }
+    }
+
+    mutating func discardPermissionWaits() {
+        permissionWaits = nil
     }
 
     mutating func takePermissionWaits() -> [SessionKey] {

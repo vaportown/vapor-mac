@@ -118,6 +118,34 @@ final class SurfaceConnectionTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(try apply(#"{"kind":"http","sequence":7,"started_sequence":3,"status":200,"resource":"health","body":{"status":"ok","version":"current"}}"#).daemonVersion, "current")
     }
 
+    func testLargeSessionListPreservesWireTiesAndUnshownRequestsAcrossEventReplay() async throws {
+        func task(_ id: String, _ title: String, host: String = "a", time: UInt64 = 9, waiting: Bool = false) -> TaskRecord {
+            TaskRecord(id: id, prompt: title, title: title, provider: .codex, cwd: "/tmp", project: "local",
+                       rexSession: "fixture", state: .working, headline: "", createdAtSecs: 1, updatedAtSecs: time,
+                       hostId: host, attention: waiting ? .init(kind: .permission, message: "Review", sinceSecs: time) : nil)
+        }
+        let old = task("old", "Older", time: 2, waiting: true)
+        let removed = task("gone", "Removed", time: 1, waiting: true)
+        var tasks = (0..<PoolState.maxTrackedTasks).map { task("other-\($0)", "Other") }
+        tasks += [old, removed, task("same", "First", time: 12, waiting: true), task("same", "Last", time: 12),
+                  task("same", "Stale", time: 11, waiting: true), task("same", "Other host", host: "b", time: 12)]
+        let body = String(decoding: try JSONEncoder().encode(tasks), as: UTF8.self)
+        let message = #"{"kind":"http","sequence":11,"started_sequence":9,"status":200,"resource":"tasks","body":\#(body)}"#
+        let frame = try await SurfaceFrame.decodeMessage(message)
+        guard case .tasks(let received) = frame.change else { return XCTFail("Expected a task list") }
+        XCTAssertEqual(received, tasks)
+        var state = PoolState(), feed = SurfaceFeed()
+        let removal = Data(#"{"kind":"event","sequence":10,"body":{"type":"task_removed","task_id":"gone","host_id":"a"}}"#.utf8)
+        _ = feed.apply(try JSONDecoder().decode(SurfaceFrame.self, from: removal), state: &state, now: 14)
+        let update = feed.apply(frame, state: &state, now: 15)
+        XCTAssertEqual(state.tasks.count, PoolState.maxTrackedTasks)
+        XCTAssertEqual(state.tasks.prefix(2).map(\.title), ["Last", "Other host"])
+        XCTAssertFalse(state.tasks.contains { $0.id == old.id })
+        XCTAssertEqual(update.listedNeedsYou?.openIdentifiers, [NeedsYouReminders.identifier(for: old)])
+        feed.requireTaskRefresh(1)
+        XCTAssertFalse(feed.apply(frame, state: &state, now: 16).loadedSessionList)
+    }
+
     func testResourceGenerationsAndEventOrderProtectConfirmedState() throws {
         var state = PoolState(), feed = SurfaceFeed()
         func apply(_ raw: String) throws -> SurfaceUpdate {

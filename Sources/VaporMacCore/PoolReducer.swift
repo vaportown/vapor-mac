@@ -510,14 +510,21 @@ public enum PoolReducer {
 
     /// Replaces the tracked task list with deterministic sorting and cap (`maxTrackedTasks`).
     public static func setTasks(state: inout PoolState, tasks: [TaskRecord]) {
-        var deduped: [String: TaskRecord] = [:]
+        state.tasks = trackedTasks(tasks)
+    }
+
+    /// Retain indices while deduplicating and sorting a complete history. Only
+    /// copy the records that will be shown. A tie keeps the last wire value.
+    static func trackedTasks(_ tasks: [TaskRecord]) -> [TaskRecord] {
+        var deduped: [String: Int] = [:]
         deduped.reserveCapacity(tasks.count)
-        for task in tasks {
+        for (index, task) in tasks.enumerated() {
             let key = task.hostIdentity
-            if let existing = deduped[key], task.updatedAtSecs < existing.updatedAtSecs { continue }
-            deduped[key] = task
+            if let existing = deduped[key], task.updatedAtSecs < tasks[existing].updatedAtSecs { continue }
+            deduped[key] = index
         }
-        state.tasks = sortAndCapTasks(Array(deduped.values))
+        let ordered = deduped.values.sorted { precedes(tasks[$0], tasks[$1]) }
+        return ordered.prefix(PoolState.maxTrackedTasks).map { tasks[$0] }
     }
 
     /// Replaces the known project list, ordering active Rex sessions first then alphabetically.
@@ -607,6 +614,24 @@ public enum PoolReducer {
         state.upgradeURL = nil
     }
 
+    private static func precedes(_ lhs: TaskRecord, _ rhs: TaskRecord) -> Bool {
+        let lhsActive = lhs.state.isActive
+        let rhsActive = rhs.state.isActive
+        if lhsActive != rhsActive {
+            return lhsActive && !rhsActive
+        }
+        if lhs.updatedAtSecs != rhs.updatedAtSecs {
+            return lhs.updatedAtSecs > rhs.updatedAtSecs
+        }
+        if lhs.createdAtSecs != rhs.createdAtSecs {
+            return lhs.createdAtSecs > rhs.createdAtSecs
+        }
+        if !SessionIdentity.same(lhs.id, rhs.id) {
+            return lhs.id.utf8.lexicographicallyPrecedes(rhs.id.utf8)
+        }
+        return lhs.hostIdentity < rhs.hostIdentity
+    }
+
     /// Deterministically sorts tasks: active tasks first (`updatedAtSecs` desc), then
     /// exited/failed tasks (`updatedAtSecs` desc), tie-breaking by `createdAtSecs` desc and `id` asc,
     /// capped at `limit`.
@@ -614,23 +639,7 @@ public enum PoolReducer {
         _ tasks: [TaskRecord],
         limit: Int = PoolState.maxTrackedTasks
     ) -> [TaskRecord] {
-        let sorted = tasks.sorted { lhs, rhs in
-            let lhsActive = lhs.state.isActive
-            let rhsActive = rhs.state.isActive
-            if lhsActive != rhsActive {
-                return lhsActive && !rhsActive
-            }
-            if lhs.updatedAtSecs != rhs.updatedAtSecs {
-                return lhs.updatedAtSecs > rhs.updatedAtSecs
-            }
-            if lhs.createdAtSecs != rhs.createdAtSecs {
-                return lhs.createdAtSecs > rhs.createdAtSecs
-            }
-            if !SessionIdentity.same(lhs.id, rhs.id) {
-                return lhs.id.utf8.lexicographicallyPrecedes(rhs.id.utf8)
-            }
-            return lhs.hostIdentity < rhs.hostIdentity
-        }
+        let sorted = tasks.sorted(by: precedes)
         guard limit >= 0, sorted.count > limit else {
             return sorted
         }
