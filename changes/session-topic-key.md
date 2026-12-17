@@ -1,0 +1,2 @@
+- Find related sessions by name in the key below the grid. Choose a topic to bring its sessions into view. Their outlines and avatars match the key.
+- Read linked titles in Recent without cards overlapping the next row.

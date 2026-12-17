@@ -2,7 +2,11 @@
 
 ## Find an open session
 
-In Vapor for Mac, use **Map** when you remember the subject. **Topics** means EmbeddingGemma 2 grouped sessions on this Mac. Related avatars share a color. The pixel pattern identifies the session and the dot shows its state. Hover over a tile for the longer report. **Projects** means the grid is using project names and title words. Hover over the order control for details, including when the model is busy. With two movable sessions, **Started** shows start order.
+In Vapor for Mac, use **Map** when you remember the subject. **Topics** means EmbeddingGemma 2 grouped open sessions on this Mac. Choose a name in the key below the grid to bring those sessions into view. In a narrow window, open the topics menu for names and counts. The matching outlines briefly thicken. Your filter, draft, and selection stay in place.
+
+The outline and avatar share the topic color. Each avatar keeps its own pixel pattern and a dot shows its state. Hover over a card to see its topic in the key. Hover over a tile to read its longer report. A question keeps its amber border.
+
+**Projects** groups by project and title words. Hover over the order control to see why the model is unavailable or busy. With two movable sessions, **Started** shows start order. **Recent** lists ended sessions by day. Outside a topic, the default avatar takes its color from the project when available.
 
 Choose **Latest** when you remember when something happened. Pins and positions you chose stay in place in either view. Choosing a session opens its current reader.
 
@@ -28,7 +32,9 @@ The replay uses Map’s project and title groups. It has no connection to a runn
 
 In the app, Map starts with project and title groups. For 3 to 160 movable sessions, a visible, active window can use an installed EmbeddingGemma 2. It needs at least three eligible local sessions. It reads the generated chapter and last result, or the automatic title and project when a digest is missing. It excludes prompts, pending turns, and reply excerpts. Sessions without a usable vector keep their positions. Reading the set together keeps scrolling from changing the order.
 
-Map compares the vectors to place the closest unused session next. It uses the same comparisons to group similar sessions into up to eight colors. These colors apply to this set of sessions. They can change with the subjects or membership. The vectors and colors stay in memory on the Mac. Withdrawing a digest invalidates its grouping. Losing access clears the map.
+Map compares the vectors to form up to eight topics. It starts with the newest session and keeps each topic together. Within a topic, a second pass brings more sessions next to their closest match. The names come from words that distinguish each group in permitted titles, summaries, and project names. A mixed group with no distinguishing words can appear as **Other**.
+
+Names and colors can change with the subjects or membership. Filtering keeps the names and counts only the matches. The vectors, names, and colors stay in memory on the Mac. Withdrawing a digest invalidates its grouping. Losing access clears the map.
 
 In Low Power Mode, Map waits longer to start and uses smaller batches. It yields to foreground model requests and retries a busy model with longer pauses. Switching to Latest, filtering, or leaving the window suspends the work. The grid never requests a model download.
 
@@ -45,6 +51,8 @@ Open the printed `index.html` path. Compare the model with **Project and title**
 Each row of the table counts sessions that share an edge with their closest match, any of their three closest matches, or a session from the same project. Every order uses the same vector rankings. A row end never touches the start of the next row. These counts measure layout, including cells below the screen. Check how quickly people find their own work separately.
 
 Keep the 18 PNG files with `neighbors.json` to rebuild the comparison with `python3 -B scripts/session-window-report.py --model /path/to/report`.
+
+The replay also opens the key in the narrow window. Compare `158-390-key.png` with `158-390-located.png` to see the names, counts, and result of choosing the last topic with the keyboard.
 
 ## Try finding a session
 
@@ -79,6 +87,8 @@ bash scripts/replay-session-windows.sh --current
 ```
 
 Each sample gets its own directory under `dist` unless you set `VLINT_WALK_DIR`. The command prints its location. If the service requires authentication or refuses the request, use the generated sweep. Only the generator receives the response. It uses the provider, state, presence of a request, project grouping, and relative ages to build fictional sessions.
+
+For a sample with 3 to 160 open sessions, try the topic key alongside Recent. Set `VAPOR_MODELS_DIR` to the test store above and run `bash scripts/replay-session-windows.sh --model --current`. You can also place `--model` before `--input -` or `--vapor-input -`. The local model sees only the fictional text. Map, Cards, and Narrow share the same topics. Latest keeps activity order.
 
 For a previously saved list, pipe it to `bash scripts/replay-session-windows.sh --vapor-input - --captured-at UNIX_MS` with the known capture time in Unix milliseconds. A single list cannot reconstruct earlier states. `--at` applies only to dashboard observations.
 

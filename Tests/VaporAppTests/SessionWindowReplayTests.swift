@@ -120,7 +120,7 @@ final class SessionWindowReplayTests: XCTestCase {
     }
 
     // spec[verify session.grid.compare]
-    func testReplayWindowSizes() throws {
+    func testReplayWindowSizes() async throws {
         let environment = ProcessInfo.processInfo.environment
         guard let input = environment["VAPOR_WINDOW_FIXTURES"], let out = environment["VLINT_WALK_DIR"] else {
             throw XCTSkip("Run bash scripts/replay-session-windows.sh to supply session windows.")
@@ -135,25 +135,36 @@ final class SessionWindowReplayTests: XCTestCase {
         var measurements: [String: Measurement] = [:]
         let wide = CGSize(width: 1_180, height: 780)
         let narrow = CGSize(width: 390, height: 780)
+        let sample = FileManager.default.fileExists(atPath: folder.appendingPathComponent("sample.json").path)
+        var learned: SessionWindowModelTests.Scene?
+        if sample && environment["VAPOR_REPLAY_EMBEDDINGS"] == "1" {
+            let frame = try read("sample")
+            let scene = try SessionWindowModelTests.scene(frame)
+            let map = try await SessionWindowModelTests.learn(frame, in: scene, lowPower: false)
+            let key = try XCTUnwrap(scene.model.sessionMap.key(store: scene.store, model: scene.model))
+            XCTAssertEqual(key.entries.reduce(0) { $0 + $1.count }, map.embeddingCount)
+            learned = scene
+        }
         func draw(_ key: String, frame: Observation, size: CGSize, order: SessionMap.Order = .map,
                   density: GridDensity? = nil) throws {
-            let store = SnapshotRenderer.makeStore(nowSecs: frame.now_secs, tasks: [])
-            frame.install(in: store)
-            var model: MainWindowModel!
-            let view = SnapshotRenderer.makeMainWindow(store: store) { current, _ in
+            let scene = order == .map ? learned : nil
+            let store = scene?.store ?? SnapshotRenderer.makeStore(nowSecs: frame.now_secs, tasks: [])
+            if scene == nil { frame.install(in: store) }
+            var model: MainWindowModel! = scene?.model
+            let view = scene?.view ?? SnapshotRenderer.makeMainWindow(store: store) { current, _ in
                 model = current
                 model.chooseOrder(order)
-                model.chooseDensity(density)
             }
+            model.chooseDensity(density)
             // Enumerating all accessibility nodes explicitly mounts every offscreen row.
             // Exercise the normal recycled viewport on the scale case.
             try SnapshotRenderer.renderPNG(view: view.environment(\.accessibilityEnabled, frame.tasks.count <= 160),
                 to: output.appendingPathComponent(key + ".png"), size: size) { host in
                 measurements[key] = try self.measure(host, store: store, model: model)
                 XCTAssertEqual(model.layout(store).sessions.count + model.layout(store).recent.count, frame.tasks.count)
+                XCTAssertEqual(model.sessionMap.key(store: store, model: model) != nil, scene != nil)
             }
         }
-        let sample = FileManager.default.fileExists(atPath: folder.appendingPathComponent("sample.json").path)
         for name in sample ? ["sample"] : ["0", "1", "4", "12", "17", "32", "75", "158", "2000", "history"] {
             try autoreleasepool {
                 let frame = try read(name)

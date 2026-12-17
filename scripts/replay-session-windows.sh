@@ -7,12 +7,22 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
 suite=VaporAppTests.SessionWindowReplayTests
+unset VAPOR_REPLAY_EMBEDDINGS
 if [[ ${1:-} == --model ]]; then
-  if [[ $# != 1 || ${VAPOR_MODELS_DIR:-} != /* || ! -d "$VAPOR_MODELS_DIR" ]]; then
-    echo 'Use --model alone with VAPOR_MODELS_DIR set to an absolute path to a local model store.' >&2
+  if [[ ${VAPOR_MODELS_DIR:-} != /* || ! -d "$VAPOR_MODELS_DIR" ]]; then
+    echo 'Use --model with VAPOR_MODELS_DIR set to an absolute path to a local model store.' >&2
     exit 2
   fi
-  suite=VaporAppTests.SessionWindowModelTests
+  export VAPOR_REPLAY_EMBEDDINGS=1
+  if [[ $# == 1 ]]; then
+    suite=VaporAppTests.SessionWindowModelTests
+  else
+    shift
+    case "$1" in
+      --current|--input|--vapor-input) ;;
+      *) echo 'Follow --model with --current, --input - or --vapor-input - for a single sample.' >&2; exit 2 ;;
+    esac
+  fi
 fi
 out="${VLINT_WALK_DIR:-$PWD/dist/session-windows}"
 mkdir -p "$out"
@@ -32,7 +42,6 @@ if [[ ${1:-} == --model ]]; then
   for count in 12 75 158; do
     generate "$count" --count "$count" --open-only
   done
-  export VAPOR_REPLAY_EMBEDDINGS=1
 elif [[ $# -eq 1 && $1 == --current ]]; then
   # One explicit read from the managed loopback endpoint. No proxy,
   # redirects, credentials, raw snapshot file, or live connection in the app.
