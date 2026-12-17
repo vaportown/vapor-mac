@@ -38,6 +38,26 @@ protocol TabWatchSource: AnyObject, Sendable {
     func end()
 }
 
+/// The panel may resolve only the latest handle. Keeping a handle retains
+/// neither the watch nor its pixels. Removal and expiry end the original visit.
+// spec[ref view.browser.embedded]
+package struct TabWatchDisplay: Equatable, Sendable {
+    package let id = UUID()
+    package let visit: UUID
+    package let origin: String
+    fileprivate weak var owner: TabVideoWatch?
+
+    package static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+
+    package func resolve() async -> CGImage? { await owner?.pixels(for: self) }
+
+    package func onWithdrawal(_ action: @escaping @MainActor @Sendable () -> Void) async -> Bool {
+        await owner?.observe(self, action) ?? false
+    }
+
+    package func close() async { await owner?.close() }
+}
+
 /// One watch attempt. There is no input, retry, restart or stills fallback.
 // spec[ref view.browser.embedded]
 // spec[ref view.remote.biometric-presence+2]
@@ -46,15 +66,8 @@ actor TabVideoWatch {
     nonisolated let presence: Data
     nonisolated let timeMS: UInt64
 
-    /// Only the most recent handle can present pixels. It carries no frame,
-    /// interactive revision or command authority across a suspension.
-    struct Display: Equatable, Sendable {
-        fileprivate let id = UUID()
-        let visit: UUID
-        let origin: String
-    }
-
-    private var latest: (display: Display, pixels: CGImage, expires: Instant)?
+    private var latest: (display: TabWatchDisplay, pixels: CGImage, expires: Instant)?
+    private var withdrawal: (@MainActor @Sendable () -> Void)?
     private let visit: TabWatchVisit
     private var target: TabWatchTarget { visit.target }
     private let offer: TabWatchOffer
@@ -112,6 +125,7 @@ actor TabVideoWatch {
     deinit {
         monitor?.cancel()
         if !closed { source.end() }
+        if let withdrawal { Task { @MainActor in withdrawal() } }
     }
 
     private func startMonitor() {
@@ -135,9 +149,16 @@ actor TabVideoWatch {
         }
     }
 
+    fileprivate func observe(_ display: TabWatchDisplay,
+                             _ action: @escaping @MainActor @Sendable () -> Void) async -> Bool {
+        guard await revalidate(), latest?.display == display else { return false }
+        withdrawal = action
+        return true
+    }
+
     /// Resolve at presentation, including after a queued UI update. A display
     /// from a closed visit or superseded picture can never resolve again.
-    func pixels(for display: Display) async -> CGImage? {
+    func pixels(for display: TabWatchDisplay) async -> CGImage? {
         guard await revalidate(), latest?.display == display else { return nil }
         return latest?.pixels
     }
@@ -211,7 +232,7 @@ actor TabVideoWatch {
 
     /// Pull one picture and verify its metadata before decoding. Never
     /// accept frame bytes or display metadata from the caller of this method.
-    func receive() async throws -> Display {
+    func receive() async throws -> TabWatchDisplay {
         guard !receiving else { throw TabLinkError.unavailable }
         receiving = true
         defer { receiving = false }
@@ -234,7 +255,7 @@ actor TabVideoWatch {
             // A renewed pulse on this same connection can overlap decoding.
             // The next picture must use it. Neither pulse can extend this image.
             guard checkedAt < expires else { throw TabLinkError.expired }
-            let display = Display(visit: target.visit, origin: target.origin)
+            let display = TabWatchDisplay(visit: target.visit, origin: target.origin, owner: self)
             latest = (display, image.pixels, expires)
             return display
         } catch {
@@ -253,6 +274,9 @@ actor TabVideoWatch {
         monitor?.cancel()
         monitor = nil
         source.end()
+        let notify = withdrawal
+        withdrawal = nil
+        await notify?()
         await decoder.close()
     }
 }
