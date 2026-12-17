@@ -141,8 +141,9 @@ final class MissionGridItem {
     let gridKey: MissionGridKey
     let status: MissionStatus
     let activeRunId: String?
-    let title: String
-    let project: String
+    // A search observes these fields separately from results and fuel.
+    fileprivate(set) var title: String
+    fileprivate(set) var project: String
     fileprivate(set) var mission: VaporMission
 
     init(_ mission: VaporMission) {
@@ -156,7 +157,6 @@ final class MissionGridItem {
 
     func matches(_ next: VaporMission) -> Bool {
         gridKey == next.gridKey && status == next.status && SessionIdentity.same(activeRunId, next.activeRunId)
-            && title == next.brief.title && project == next.brief.project
     }
 }
 
@@ -196,6 +196,8 @@ final class MissionGrid {
                 return
             }
             for (item, mission) in zip(items, newValue) where item.mission != mission {
+                if !SessionIdentity.same(item.title, mission.brief.title) { item.title = mission.brief.title }
+                if !SessionIdentity.same(item.project, mission.brief.project) { item.project = mission.brief.project }
                 item.mission = mission
             }
         }
