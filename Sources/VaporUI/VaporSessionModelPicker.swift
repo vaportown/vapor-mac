@@ -94,18 +94,18 @@ struct VaporSessionModelPanel: View {
     var body: some View {
         #if os(iOS)
         ViewThatFits(in: .vertical) {
-            contents.fixedSize(horizontal: false, vertical: true)
+            contents().fixedSize(horizontal: false, vertical: true)
             VaporSmoothScrollView(controller: scroll) {
-                contents.coordinateSpace(name: "modelChoices")
+                contents(in: scroll).coordinateSpace(name: "modelChoices")
             }
         }
         .task { await picker.refreshSupport() }
         #else
-        contents.task { await picker.refreshSupport() }
+        contents().task { await picker.refreshSupport() }
         #endif
     }
 
-    private var contents: some View {
+    private func contents(in viewport: VaporScrollController? = nil) -> some View {
         VStack(spacing: 0) {
             HStack {
                 if picker.tier != nil {
@@ -171,9 +171,12 @@ struct VaporSessionModelPanel: View {
                 .onHover { hovering in if hovering && picker.canChoose(choice) { picker.highlight(choice) } }
                 #if os(iOS)
                 .background {
-                    if picker.highlighted == choice {
+                    // ViewThatFits can measure both layouts during a tier change. Only
+                    // the scrolling document owns the named coordinate space and offset.
+                    if let viewport, picker.highlighted == choice {
                         Color.clear.onGeometryChange(for: CGRect.self) { $0.frame(in: .named("modelChoices")) } action: { frame in
-                            scroll.reveal(top: frame.minY, bottom: frame.maxY)
+                            guard !frame.isEmpty, frame.minY.isFinite, frame.maxY.isFinite else { return }
+                            viewport.reveal(top: frame.minY, bottom: frame.maxY)
                         }
                     }
                 }
