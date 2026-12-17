@@ -50,13 +50,13 @@
   "host.install": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Ran the disposable host installer suite and AccountOnboardingTests for v0.7.46. Compared app-only, host-only, with-vapor and explicit start-new-host paths. Managed installs refuse a new host start and startup never runs implicitly.",
+    "evidence": "Ran the disposable host installer suite and the onboarding tests for v0.7.46. Compared app-only, host-only, with-vapor and explicit start-new-host paths. Managed installs refuse a new host start and startup never runs implicitly.",
     "fingerprint": "9a4f2ae6972ac000f3a8cece2d80816d890ddc18f6de9e13854081200d57d911"
   },
   "host.release": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Both pins select v0.7.46, d47e089a. Verified the immutable release, matching source commit and SHA256SUMS for the Mac archive. AccountOnboardingTests, DaemonFeaturesTests and 19 installer cases cover equal fresh and update arguments, automatic summary support, and the current host floor.",
+    "evidence": "Both pins select v0.7.46, d47e089a. Verified the immutable release, matching source commit and SHA256SUMS for the Mac archive. The onboarding tests, DaemonFeaturesTests and 19 installer cases cover equal fresh and update arguments, automatic summary support, and the current host floor.",
     "fingerprint": "a0f928c49616fbf3e3c5bdaf4510d2040d11d1903c1c557820ddd8c03d035fcc"
   },
   "host.update": {
