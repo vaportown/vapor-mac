@@ -639,7 +639,12 @@ public struct NeedsYouNotificationSnapshot: Sendable {
 
     init(_ tasks: [TaskRecord], collectingPermissionWaits: Bool) {
         if collectingPermissionWaits { permissionWaits = [:] }
+        rows.reserveCapacity(tasks.count)
         for task in tasks { update(task, onlyTracked: false) }
+    }
+
+    mutating func discardPermissionWaits() {
+        permissionWaits = nil
     }
 
     mutating func takePermissionWaits() -> [SessionKey] {

@@ -1,0 +1,1 @@
+- On Mac and iPhone, keep scrolling while Vapor prepares a long session list after a refresh or reconnect.

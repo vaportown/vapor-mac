@@ -1915,8 +1915,8 @@ final class PoolStore {
         let activeClient = client
         refreshTasksTask = Task { [weak self] in
             guard let self else { return }
-            async let tasksResult: Result<[TaskRecord], Error> = {
-                do { return .success(try await activeClient.fetchTasks()) } catch { return .failure(error) }
+            async let tasksResult: Result<PreparedSessionList, Error> = {
+                do { return .success(try await activeClient.fetchSessionList()) } catch { return .failure(error) }
             }()
             async let projectsResult: Result<[ProjectInfo], Error> = {
                 do { return .success(try await activeClient.fetchProjects()) } catch { return .failure(error) }
@@ -1943,11 +1943,11 @@ final class PoolStore {
             }
             guard !self.state.subscriptionRequired else { return }
 
-            if case .success(let tasks) = tasksRes, self.taskMutationGeneration == startGeneration {
-                PoolReducer.setTasks(state: &self.state, tasks: tasks)
+            if case .success(let list) = tasksRes, self.taskMutationGeneration == startGeneration {
+                self.state.tasks = list.tracked
                 self.selectionNeedsSessionList = false
                 self.sessionsLoaded = true
-                self.deliver([], confirmedSessions: true, listedNeedsYou: NeedsYouNotificationSnapshot(tasks))
+                self.deliver([], confirmedSessions: true, listedNeedsYou: list.notifications)
                 // The menu bar count comes from the task list, which only this request
                 // carries in full: sessions already waiting when the app starts or
                 // reconnects must show at once.

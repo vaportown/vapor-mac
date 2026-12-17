@@ -6,6 +6,28 @@ import Foundation
 import VaporCoreBindings
 #endif
 
+/// The grid is capped. Notifications must still see older rows outside it.
+package struct PreparedSessionList: Sendable {
+    package let tracked: [TaskRecord]
+    package let notifications: NeedsYouNotificationSnapshot
+
+    init(_ tasks: [TaskRecord], collectingPermissionWaits: Bool) {
+        tracked = PoolReducer.trackedTasks(tasks)
+        notifications = NeedsYouNotificationSnapshot(tasks, collectingPermissionWaits: collectingPermissionWaits)
+    }
+}
+
+extension VaporClient {
+    #if compiler(>=6.2)
+    @concurrent
+    #endif
+    package func fetchSessionList() async throws -> PreparedSessionList {
+        let tasks = try await fetchTasks()
+        try Task.checkCancellation()
+        return PreparedSessionList(tasks, collectingPermissionWaits: false)
+    }
+}
+
 /// Typed deltas from the shared network session. Decode the resource body in place so
 /// 64-bit record clocks and IDs never pass through an untyped floating-point layer.
 public struct SurfaceFrame: Decodable, Sendable {
@@ -21,6 +43,11 @@ public struct SurfaceFrame: Decodable, Sendable {
     public let refreshGeneration: UInt64
     public let change: Change
     fileprivate var wireBytes: Int = 0
+
+    // A full history can be much larger than the visible grid. Prepare its
+    // two projections while decoding, before returning to either app's UI.
+    // Only the feed can decide whether to accept them and replay newer events.
+    fileprivate var preparedTasks: PreparedSessionList?
 
     private enum Keys: String, CodingKey {
         case kind, sequence, body, status, resource, attempt
@@ -55,7 +82,12 @@ public struct SurfaceFrame: Decodable, Sendable {
             }
             switch try box.decode(String.self, forKey: .resource) {
             case "snapshot": change = .snapshot(try box.decode(PoolSnapshot.self, forKey: .body))
-            case "tasks": change = .tasks(try box.decode([TaskRecord].self, forKey: .body))
+            case "tasks":
+                let tasks = try box.decode([TaskRecord].self, forKey: .body)
+                change = .tasks(tasks)
+                if tasks.count > PoolState.maxTrackedTasks {
+                    preparedTasks = PreparedSessionList(tasks, collectingPermissionWaits: true)
+                }
             case "projects": change = .projects(try box.decode([ProjectInfo].self, forKey: .body))
             case "hosts": change = .hosts(try box.decode([HostSummary].self, forKey: .body))
             case "health": change = .health(try box.decode(HealthResponse.self, forKey: .body))
@@ -203,7 +235,8 @@ public struct SurfaceFeed: Sendable {
                 } else { update.needsBaseline = true }
             case .tasks(let tasks) where frame.refreshGeneration >= minimumTaskRefresh:
                 var merged = PoolState()
-                PoolReducer.setTasks(state: &merged, tasks: tasks)
+                let list = frame.preparedTasks ?? PreparedSessionList(tasks, collectingPermissionWaits: true)
+                merged.tasks = list.tracked
                 if taskEvents.replay(after: frame.startedSequence, onto: &merged) {
                     update.confirmedTasks = true
                     update.loadedSessionList = true
@@ -216,7 +249,8 @@ public struct SurfaceFeed: Sendable {
                         state.activity.rememberOpenApprovals(state.tasks)
                     }
                     let reconcile = state.activity.hasPendingApprovals
-                    var listed = NeedsYouNotificationSnapshot(tasks, collectingPermissionWaits: reconcile)
+                    var listed = list.notifications
+                    if !reconcile { listed.discardPermissionWaits() }
                     for entry in taskEvents.entries { listed.apply(entry.event, host: entry.host) }
                     if reconcile {
                         listed.retireReplacedPermissions(in: &state.activity)
@@ -246,6 +280,9 @@ public final class SurfaceConnection: Sendable {
         self.mode = mode
         session = try SurfaceSession.open(endpoint: mode.surfaceEndpoint(), relay: mode.isCloudRelay, bearer: mode.bearerToken)
     }
+    #if compiler(>=6.2)
+    @concurrent
+    #endif
     public func next() async throws -> SurfaceFrame? {
         guard let raw = await session.nextMessage() else { return nil }
         var frame = try JSONDecoder().decode(SurfaceFrame.self, from: Data(raw.utf8))
