@@ -134,8 +134,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Compared the three iPhone Share frames from CI 49989288138 with the journey, runner and composer. Save stages a link above the unchanged draft. Add to draft restores the writing and one link after relaunch. Traced interruption before and after the draft write, retry on failure and custody across pairings through PromptShareTransfer. PromptShareInboxTests and CurrentPromptDraftTests passed three times in job 154109568118. In job 154112602949 the extension appeared just after its 20 s wait. Both cold launches now allow 40 s without repeating a tap. Swift 6 type checking passed for the changed test. CI replays the dedicated simulator.",
-    "fingerprint": "d09ac594bae314cc2409e08fd9c5cd647f29170b1d9e752784392d16b8263b99"
+    "evidence": "Compared extension, review and restored iPhone captures in run 49999691408 with the journey and PromptShareTests. The original writing remains until Add to draft, then relaunch shows one copy of the link. The Debug simulator now chooses its sending and receiving phases independently of saved draft state. Replayed 32 combinations including a restored empty draft and a malformed test ID. Reviewed the inbox tests for interruption, ownership, retry and single insertion. The receiver uses the same draft ID across launches.",
+    "fingerprint": "4a0212cc8a425e6ddf487ac07ba19353a9c5d251d1a3880e80b2765254756686"
   },
   "shortcut.notation": {
     "assessment": "supported",
