@@ -2,6 +2,12 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.63
+
+- Scroll to older sessions, prompts, meeting notes, files, links, Forum replies, and Mission passes on Mac and iPhone. When a read is interrupted, retry it without losing the rows you were reading.
+- Use the arrow keys to move past the first group of closed or archived sessions in the Mac app.
+- Vapor and Vapor Browser share the compact title bar and scroll indicators on Mac. Browser history shows site icons and can show which project an agent visited a page for and why.
+
 ## 0.14.62
 
 - Press Escape to leave the prompt with your draft intact. Use the arrow keys to browse sessions, Return to open one, and Command-N to resume writing.
