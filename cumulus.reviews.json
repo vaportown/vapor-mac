@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Compared the two new map entries with SnapshotRenderer+Library.swift and the pinned vlint 0.9.3 walk. All 24 panel-library and dispatch-failure-recovery steps produced distinct registered images. Inspected the compact Links controls before opt-in and after stopping. The replay verifies exactly two writes and each confirmed revision. The iOS simulator journey is assigned to CI.",
-    "fingerprint": "c30038f0c44d33cd43692d7bccbf10b9a05ea5e0c6524b610e699aec3c83de2f"
+    "evidence": "Checked the combined vlint 0.9.3 map for Mac steering, iOS question recovery and Links. All 24 panel-library and dispatch-failure-recovery checkpoints passed offscreen including two confirmed revisions. iOS question review and lost reply recovery ran on the dedicated session-details runner for #486.",
+    "fingerprint": "953c989e28ff83bf54cd66822e3664d95fb08ddc4c7d5102b701d24d17c0eaf7"
   },
   "mac.minimum": {
     "assessment": "supported",

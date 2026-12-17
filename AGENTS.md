@@ -218,6 +218,7 @@ bunx --package "$vlint_package" vlint walk home-harnesses-and-sessions onboardin
 bunx --package "$vlint_package" vlint walk browser-open-and-recovery needs-you-badge compose-a-prompt dispatch-failure-recovery
 bunx --package "$vlint_package" vlint walk main-window-sessions inspect-local-health landing-pull-requests
 bunx --package "$vlint_package" vlint walk keyboard-sessions system-settings-recovery
+bunx --package "$vlint_package" vlint walk read-session-chapters
 bunx --package "$vlint_package" vlint walk session-grid session-work-windows
 bunx --package "$vlint_package" vlint walk review-mission-answer compose-above-sessions meeting-notes panel-library panel-files read-sketch
 
@@ -269,6 +270,8 @@ Use the dedicated simulator runner to replay the companion screens, access recov
 bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-cloud-state-recovery
 bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-share-to-prompt ios-access-and-hosts ios-prompt-history ios-session-return ios-session-activity
 ```
+
+Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-session-question` on the dedicated simulator runner. The synthetic grant exercises review, a missing response and a receipt check. Verify real camera scanning, device grant and delivery separately on an authorized test Mac and iPhone with the mailbox enabled.
 
 The writing replay searches Recent prompts, reopens a draft after relaunch, and checks that pressing and holding Add attachment shows a hint without opening the picker. It also checks the guidance above the keyboard when the phone is offline or a launch reply times out. After a timeout, only Send again can repeat the unchanged prompt. The Mission check opens a prompt as a brief on an online Mac and returns to the original draft.
 

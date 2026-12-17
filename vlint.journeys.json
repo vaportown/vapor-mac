@@ -244,6 +244,26 @@
           "action": "Collapse the original and open Media.",
           "expect": "The attachment label appears while the original stays folded. The summary and reply field remain available.",
           "image": "session-original-folded.png"
+        },
+        {
+          "action": "Type a correction in the 320-point reply editor during a supported turn.",
+          "expect": "Steer now and Queue are separate. Return still queues the next turn.",
+          "image": "session-steer-320.png"
+        },
+        {
+          "action": "Choose Steer now. The turn ends before delivery. Choose Check session.",
+          "expect": "The host refuses the correction. The draft remains editable, Queue stays available, and the old turn disappears.",
+          "image": "session-steer-retry-320.png"
+        },
+        {
+          "action": "Open the same running turn in the wider session footer.",
+          "expect": "Both actions appear beside the draft.",
+          "image": "session-steer-560.png"
+        },
+        {
+          "action": "Repeat the refusal and check the session in the wide footer.",
+          "expect": "The field keeps the draft and the host receives exactly one request.",
+          "image": "session-steer-retry-560.png"
         }
       ],
       "run": [
@@ -255,6 +275,8 @@
         "Sources/VaporApp/MainWindow/OriginalReplyView.swift",
         "Sources/VaporApp/MainWindow/SessionDetailView.swift",
         "Sources/VaporApp/MainWindow/SessionInputControl.swift",
+        "Sources/VaporApp/MainWindow/SessionInput.swift",
+        "Tests/VaporAppTests/SessionInputTests.swift",
         "Sources/VaporApp/SnapshotRenderer+Chapters.swift",
         "Sources/VaporApp/SessionSummaryCache.swift",
         "Sources/VaporApp/SessionSummaryViewport.swift",
@@ -1748,6 +1770,17 @@
       ],
       "run": ["bash", "scripts/replay-ios.sh", "access"],
       "sources": ["Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSSessionActivity.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporMacCore/SessionSummary.swift", "Sources/VaporUI/VaporComponents.swift", "Tests/VaporAppTests/CompanionSessionRowTests.swift", "Tests/VaporMacCoreTests/SessionSummaryTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
+    },
+    "ios-session-question": {
+      "title": "Answer a shared question on iPhone and check its receipt",
+      "start": "Open the live Build iOS companion session on the dedicated simulator. The Mac and phone use a synthetic grant and the scanner needs no camera.",
+      "steps": [
+        {"action": "Tap Scan question, select Now and tap Review choice.", "expect": "The review shows the intended session and exact choice. Nothing has been sent.", "image": "ios-question-review.png"},
+        {"action": "Send once and let the Mac response time out.", "expect": "The answer controls disappear. Check receipt lets you confirm delivery without sending again.", "image": "ios-question-check.png"},
+        {"action": "Check the receipt.", "expect": "The Mac confirms receipt. Close question to return to the session.", "image": "ios-question-received.png"}
+      ],
+      "run": ["bash", "scripts/replay-ios.sh", "access"],
+      "sources": ["Sources/VaporIOS/IOSPairedQuestion.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporMacCore/PairedQuestionLocator.swift", "Sources/VaporMacCore/PairedSessionQuestion.swift", "Sources/VaporMacCore/PairedQuestionDevice.swift", "Sources/VaporUI/NotificationFormView.swift", "Tests/VaporMacCoreTests/PairedSessionQuestionTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
     },
     "ios-session-return": {
       "title": "Return to a later session on iPhone",
