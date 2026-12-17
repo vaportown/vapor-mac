@@ -25,13 +25,11 @@ struct SessionGridView: View {
             let fitted = model.showsArchive ? GridDensity.standard :
                 GridDensity.fitting(count: rows.openCount, width: width, height: geo.size.height)
             let requested = model.chosenDensity ?? fitted
-            let canTile = !model.showsArchive
-            let narrow = model.compactLayout && (requested != .tile || !canTile)
-            let density = narrow ? GridDensity.list :
-                (requested == .tile && !canTile ? .compact : requested).effective(width: width)
+            let limit = GridDensity.largestCard(width: width)
+            let density = model.displayedDensity(requested, limit: limit)
             let columns = density.fittedColumns(count: rows.openCount, width: width, height: geo.size.height)
             let missionDensity = model.compactLayout ? GridDensity.list :
-                (density == .tile || model.chosenDensity == nil ? GridDensity.standard.effective(width: width) : density)
+                (density.isTile || model.chosenDensity == nil ? GridDensity.standard.effective(width: width) : density)
             SessionGridDocument(store: store, model: model, overlayCoordinator: overlayCoordinator, rows: rows,
                                 pending: pending,
                                 snapshot: PoolState(accounts: snapshot.accounts, leases: snapshot.leases,
@@ -39,6 +37,7 @@ struct SessionGridView: View {
                                 density: density, columns: columns, missionDensity: missionDensity, width: width)
                 .onChange(of: missionDensity.columns(width: width), initial: true) { _, value in model.missionColumns = value }
                 .onChange(of: fitted, initial: true) { _, value in model.fittedDensity = value }
+                .onChange(of: limit, initial: true) { _, value in model.gridZoomLimit = value }
                 .onChange(of: columns, initial: true) { _, value in
                     model.gridColumns = value
                     if model.selection != nil { model.revealsSelection = true }
@@ -103,22 +102,17 @@ private struct SessionGridDocument: View {
 
     var body: some View {
         let sections = model.gridSections(store, rows: rows)
-        let canGroup = model.sessionMap.foreground && model.sessionMap.order == .map && !filtering
-        let request = canGroup ? SessionMapController.Request(store, sessions: sections.layout.sessions, rows: rows) : nil
+        let request = model.sessionMap.request(store: store, sessions: sections.layout.sessions, rows: rows, model: model)
         VStack(spacing: 0) {
             if let path = store.marks.setAsidePath { setAsideNotice(path) }
             content(sections)
         }
-        .background(ForegroundVisibility { visible in
-            guard model.sessionMap.foreground != visible else { return }
-            model.sessionMap.foreground = visible
-            if !visible { model.sessionMap.clear() }
-        })
-        .task(id: request) { await model.sessionMap.resolve(request, store: store, model: model) }
-        .onDisappear {
-            model.sessionMap.foreground = false
-            model.sessionMap.clear()
+        .background(ForegroundVisibility { model.sessionMap.visibilityChanged($0, store: store) })
+        .onChange(of: model.sessionMap.accessToken(store: store), initial: true) { _, _ in
+            model.sessionMap.invalidateAccess(store: store)
         }
+        .task(id: request) { await model.sessionMap.resolve(request, store: store, model: model) }
+        .onDisappear { model.sessionMap.suspend() }
     }
 
     private var cellSize: CGSize {
@@ -156,7 +150,8 @@ private struct SessionGridDocument: View {
                             section(.pinned, tasks: layout.pinned, total: layout.pinned.count, pending: [])
                         }
                         if !layout.sessions.isEmpty || !pending.isEmpty {
-                            section(.sessions, tasks: layout.sessions, total: layout.sessions.count, pending: pending)
+                            section(.sessions, tasks: layout.sessions, total: layout.sessions.count, pending: pending,
+                                    map: sections.sessionMap)
                         }
                         if !layout.recent.isEmpty {
                             recentSection(layout.recent)
@@ -190,6 +185,7 @@ private struct SessionGridDocument: View {
                                       latestGrid: model.sessionMap.order == .latest ? rows : nil)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .modifier(SessionGridZoom(model: model, width: width))
             .accessibilityElement(children: .contain)
             .accessibilityLabel(model.showsArchive ? "Archived sessions" : "Sessions")
             .accessibilityIdentifier("vapor.grid")
@@ -335,7 +331,8 @@ private struct SessionGridDocument: View {
     // MARK: - Sections
 
     @ViewBuilder
-    private func section(_ section: GridSection, tasks: [TaskRecord], total: Int, pending: [PendingDispatch]) -> some View {
+    private func section(_ section: GridSection, tasks: [TaskRecord], total: Int, pending: [PendingDispatch],
+                         map: SessionMap? = nil) -> some View {
         let shown = tasks.filter { !store.pendingDispatches.hides($0) }
         let hidden = total - tasks.count
         VStack(alignment: .leading, spacing: 6) {
@@ -343,10 +340,10 @@ private struct SessionGridDocument: View {
             VaporSectionHeader(header(section.title, count: shown.count + pending.filter { !$0.isFailed }.count + hidden),
                                dotColor: section == .pinned ? VaporTheme.inkMuted : nil) {
                 if (section == .sessions || (section == .pinned && rows.layout.sessions.isEmpty)),
-                   rows.openCount > 1 || model.chosenDensity != nil {
+                   rows.openCount > 0 || model.chosenDensity != nil {
                     SessionMapControls(store: store, model: model, overlay: overlayCoordinator, width: width,
-                                       canOrder: section == .sessions && rows.unplaced.count > 1,
-                                       rows: rows, sessions: section == .sessions ? shown : [])
+                                       movable: section == .sessions ? rows.movableCount(in: tasks) : 0,
+                                       rows: rows, sessions: section == .sessions ? shown : [], map: map)
                 }
             }
                 .accessibilityElement(children: .contain)
@@ -356,7 +353,7 @@ private struct SessionGridDocument: View {
                     dropAtEnd(subjects, of: section, count: shown.count)
                 }
             cells(items: pending.map(GridItem.queued) + shown.map { GridItem.task($0.hostIdentity) },
-                  section: section, edges: .init(tasks))
+                  section: section, edges: .init(tasks), map: map)
             if hidden > 0 {
                 let count = model.archiveShown
                 VaporPageFooter("More archived sessions", id: count) {
@@ -398,7 +395,7 @@ private struct SessionGridDocument: View {
     /// Lines a queued prompt's cell has for its state or its error, under the title.
     private static func pendingLines(_ density: GridDensity) -> Int {
         switch density {
-        case .list, .tile: return 1
+        case .list, .tile, .overview: return 1
         case .compact: return 2
         case .standard: return 4
         case .large: return 6
@@ -422,7 +419,8 @@ private struct SessionGridDocument: View {
     }
 
     @ViewBuilder
-    private func cells(items: [GridItem], section: GridSection, edges: GridMenu.Edges? = nil) -> some View {
+    private func cells(items: [GridItem], section: GridSection, edges: GridMenu.Edges? = nil,
+                       map: SessionMap? = nil) -> some View {
         let size = cellSize
         let rowCount = (items.count + max(1, columns) - 1) / max(1, columns)
         let accounts = snapshot.accounts
@@ -432,7 +430,7 @@ private struct SessionGridDocument: View {
             guard let task = rows[key] else { return nil }
             return SessionCell(input: .init(task: task), identity: key, store: store, model: model,
                                overlayCoordinator: overlayCoordinator, section: section, edges: edges?.forSession(key), density: density,
-                               cellSpace: cellSpace, accounts: accounts, leases: leases, relay: relay,
+                               topic: map?.topic(for: key), cellSpace: cellSpace, accounts: accounts, leases: leases, relay: relay,
                                hostName: snapshot.showsSessionHost ? snapshot.hostName(for: task.hostId) : nil, pooled: pooled)
         }
         let lastPrompt = items.lastIndex { item in
@@ -446,8 +444,9 @@ private struct SessionGridDocument: View {
                     ForEach(items.prefix(fixed)) { item in
                         switch item {
                         case .queued(let pending):
-                            QueuedDispatchRow(pending: pending, store: store, verticalPadding: density == .tile ? 6 : 8,
-                                              metaLines: Self.pendingLines(density), isCell: true, tile: density == .tile,
+                            QueuedDispatchRow(pending: pending, store: store, verticalPadding: density == .overview ? 4 : density.isTile ? 6 : 8,
+                                              metaLines: Self.pendingLines(density), isCell: true, tile: density.isTile,
+                                              overview: density == .overview,
                                               isSelected: model.pane == .sessions && model.pendingSelection == pending.id,
                                               onEditDraft: { model.request(.editFailed(pending), store: store) },
                                               onSelect: { model.request(.row(.pending(pending), fromMenu: false, reveal: false), store: store) })
@@ -697,6 +696,7 @@ struct SessionCell: View {
     let section: GridSection
     let edges: GridMenu.Edges?
     let density: GridDensity
+    var topic: Int?
     let cellSpace: Namespace.ID
     let accounts: [AccountRecord]
     let leases: [Lease]
@@ -784,8 +784,8 @@ struct SessionCell: View {
             GridMenu.open(task, store: store, model: model)
         } label: {
             content(display)
-                .padding(.horizontal, density == .tile ? 7 : 10)
-                .padding(.vertical, density == .tile ? 6 : density == .list ? 7 : 9)
+                .padding(.horizontal, density == .overview ? 5 : density.isTile ? 7 : 10)
+                .padding(.vertical, density == .overview ? 4 : density.isTile ? 6 : density == .list ? 7 : 9)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(background)
                 .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -802,9 +802,9 @@ struct SessionCell: View {
                 }
             }
         }
-        .help(density == .tile ? "" : helpText(display))
+        .help(density.isTile ? "" : helpText(display))
         .background {
-            if density == .tile, isHovering, !overActions {
+            if density.isTile, isHovering, !overActions {
                 SessionTileHint(store: store, model: model, target: .init(task: task), overlay: overlayCoordinator)
                     .id(identity)
             }
@@ -839,7 +839,7 @@ struct SessionCell: View {
     @ViewBuilder
     private func content(_ display: SessionDisplay) -> some View {
         switch density {
-        case .tile:
+        case .tile, .overview:
             tile(display)
         case .list:
             HStack(alignment: .top, spacing: 8) {
@@ -911,9 +911,11 @@ struct SessionCell: View {
     private func tile(_ display: SessionDisplay) -> some View {
         let state = display.progress ?? SessionMarkView.spokenState(mark)
         let result = lastResult(display)
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 4) {
-                markView.frame(width: 18, height: 18)
+        let overview = density == .overview
+        let side: CGFloat = overview ? 16 : 18
+        return VStack(alignment: .leading, spacing: overview ? 1 : 2) {
+            HStack(spacing: overview ? 3 : 4) {
+                markView.frame(width: side, height: side)
                 let label = Text(verbatim: state)
                 if (display.progress == nil || model.sessionMap.order == .latest) && !showsHoverActions {
                     LiveClock(store: store) { now in
@@ -940,7 +942,10 @@ struct SessionCell: View {
             .minimumScaleFactor(0.9)
             .foregroundStyle(mark == .needsYou ? VaporTheme.warn : mark == .failed ? VaporTheme.err : VaporTheme.inkMuted)
             VaporMarkdownPreview(display.titleSource, size: 11, role: .heading)
-                .lineLimit(result == nil ? 3 : 2)
+                .lineLimit((result == nil ? 3 : 2) - (overview ? 1 : 0))
+                .allowsTightening(overview)
+                .minimumScaleFactor(overview ? 0.92 : 1)
+                .truncationMode(overview && result != nil ? .middle : .tail)
                 .foregroundStyle(VaporTheme.ink)
                 .privacySensitive()
             if let result { SessionSummaryNote(note: result, lines: 1) }
@@ -957,9 +962,10 @@ struct SessionCell: View {
             case .large: 32
             case .standard: 24
             case .tile: 18
+            case .overview: 16
             case .list, .compact: size
             }
-            VaporSlotRenderer.sessionAvatar(id: id, size: side, status: status)
+            VaporSlotRenderer.sessionAvatar(id: id, size: side, status: status, topic: topic)
             #if DEBUG
                 .onAppear { SessionGridMeasurement.active?.avatarMounts += 1 }
             #endif
@@ -1060,11 +1066,13 @@ struct SessionCell: View {
     private var background: some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         let fill = isSelected ? VaporTheme.tabActiveBg : (isHovering ? VaporTheme.rowHover : VaporTheme.calloutBg)
-        let tint = density == .list ? nil : VaporProjectChip.tint(slot: store.marks.slot(for: task.project),
-                                                                  scheme: scheme, contrast: contrast)
+        let tint = density == .list ? nil : topic.flatMap(EntityAvatar.topicTint)
+            ?? VaporProjectChip.tint(slot: store.marks.slot(for: task.project), scheme: scheme, contrast: contrast)
         shape.fill(mark == .needsYou ? VaporTheme.warn.opacity(isSelected ? 0.20 : 0.10) : fill)
             .overlay {
-                if let tint, mark != .needsYou { shape.fill(tint.opacity(isSelected ? 0.20 : density == .tile ? 0.10 : 0.045)) }
+                if let tint, mark != .needsYou {
+                    shape.fill(tint.opacity(isSelected ? 0.20 : density.isTile ? 0.10 : 0.045))
+                }
             }
             .overlay(
                 shape.strokeBorder(
@@ -1109,6 +1117,7 @@ struct SessionCell: View {
         if let line = display.status, !line.isEmpty { lines.append(line) }
         if let extra = display.supplement { lines.append(extra.text) }
         if !task.project.isEmpty { lines.append(task.project) }
+        if let topic { lines.append("Topic \(topic + 1)") }
         if !SessionActions.canOpenInRex(task) { lines.append("Running in a terminal outside Rex") }
         return lines.joined(separator: "\n")
     }
@@ -1117,7 +1126,7 @@ struct SessionCell: View {
         let state = display.progress ?? SessionMarkView.spokenState(mark)
         return [display.title, task.project.isEmpty ? nil : "project \(task.project)", state,
                 display.status == state ? nil : display.status, display.supplement?.text, modelLabel,
-                store.marks.isPinned(task) ? "pinned" : nil]
+                topic.map { "topic \($0 + 1)" }, store.marks.isPinned(task) ? "pinned" : nil]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
             .joined(separator: ", ")

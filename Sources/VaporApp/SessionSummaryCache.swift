@@ -120,6 +120,7 @@ final class SessionSummaryCache {
         let host: Data
         let selections: Set<SessionSummaryRequest.Selection>
         var tokens: [SessionSummaryRequest.Selection: Int] = [:]
+        var accessChanged: ((PoolStore) -> Bool)?
 
         init(host: Data, selections: Set<SessionSummaryRequest.Selection>) {
             self.host = host
@@ -128,6 +129,7 @@ final class SessionSummaryCache {
     }
     @ObservationIgnored weak var mapWatch: MapWatch?
     private(set) var digestRevision = UUID()
+    private(set) var mapAccessRevision: UInt64 = 0
 
     func observeMapRead(_ request: SessionSummaryRequest, _ loaded: [SessionSummary]) {
         guard let watch = mapWatch, watch.host == Data(request.hostID.utf8) else { return }
@@ -233,6 +235,13 @@ final class SessionSummaryCache {
         let current = AccessScope(available: store.isConnected && !store.state.subscriptionRequired,
                                   selected: store.state.selectedHostId.map { Data($0.utf8) })
         if accessScope != current { accessScope = current }
+        // spec[impl session.grid.private]
+        // A reader can lose and regain the same host between two frames, or
+        // while the grid is hidden. Retire the visit before the next draw.
+        if mapWatch?.accessChanged?(store) == true {
+            mapWatch = nil
+            mapAccessRevision &+= 1
+        }
         guard !surfaces.isEmpty || plan != nil || readerCheckAt != nil else { return }
         update(local: store.canReadLocalChapters, features: store.daemonFeatures,
                tasks: store.state.filteredTasks, force: force)

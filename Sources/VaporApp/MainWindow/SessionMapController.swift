@@ -4,22 +4,37 @@
 import AppKit
 import Observation
 import VaporMacCore
+import VaporML
 
 /// The saved grid stays independent of how this window is being browsed.
 @MainActor @Observable
 final class SessionMapController {
+    enum Basis: Equatable { case local, loading, busy, unavailable, learned, latest }
     var order: SessionMap.Order = .map
-    var foreground = false
+    private(set) var foreground = false
+    private var retry = 0
 
     struct Access: Equatable {
         let generation: UInt64
+        let revision: UInt64
+        let selected: Data?
         let host: Data
         let features: [String]
 
-        @MainActor init?(_ store: PoolStore) {
-            guard store.isMainWindowOpen, store.canReadLocalChapters, store.connectionMode.isLocalLoopback,
+        @MainActor init?(_ store: PoolStore, replay: Bool = false) {
+            guard store.connectionMode.isLocalLoopback,
                   let meta = store.daemonFeatures, let name = meta.host, !name.isEmpty else { return nil }
+            let local = store.isMainWindowOpen && store.canReadLocalChapters
+            #if DEBUG
+            let offline = !store.allowConnections && store.usesManagedHostEndpoint && store.sessionsLoaded
+                && store.summaries.accessScope.allows(name)
+            guard replay ? offline : local else { return nil }
+            #else
+            guard local else { return nil }
+            #endif
             generation = store.connectionGeneration
+            revision = store.summaries.mapAccessRevision
+            selected = store.summaries.accessScope.selected
             host = Data(name.utf8)
             features = meta.features
         }
@@ -44,12 +59,15 @@ final class SessionMapController {
         let unplaced: Set<String>
         let members: [String: Member]
         let digests: UUID
+        let retry: Int
 
-        @MainActor init?(_ store: PoolStore, sessions: [TaskRecord], rows: MainWindowModel.GridArrangement) {
-            guard (3...SessionMap.embeddingLimit).contains(rows.unplaced.count),
-                  let access = Access(store), let host = store.daemonFeatures?.host else { return nil }
+        @MainActor init?(_ store: PoolStore, sessions: [TaskRecord], rows: MainWindowModel.GridArrangement,
+                         replay: Bool = false, retry: Int = 0) {
+            guard (3...SessionMap.embeddingLimit).contains(rows.movableCount(in: sessions)),
+                  let access = Access(store, replay: replay), let host = store.daemonFeatures?.host else { return nil }
             _ = rows.bindingRevision
             self.access = access
+            self.retry = retry
             unplaced = rows.unplaced
             digests = store.summaries.digestRevision
             var members: [String: Member] = [:]
@@ -58,102 +76,271 @@ final class SessionMapController {
             }
             guard members.count > 2 else { return nil }
             self.members = members
+            rows.hasMapRequest = true
         }
     }
 
     private var result: (request: Request, map: SessionMap)?
+    private var progress: (request: Request, basis: Basis)?
     @ObservationIgnored private var provider: SessionMapEmbeddings?
     @ObservationIgnored private var watch: SessionSummaryCache.MapWatch?
     @ObservationIgnored private var visit: Access?
     @ObservationIgnored private var revision = 0
+    @ObservationIgnored private var recheck = false
+
+    #if DEBUG
+    /// Only an offline store can supply a synthetic reader. The controller
+    /// builds and publishes its own projection in both paths.
+    struct Replay {
+        let store: ObjectIdentifier
+        let lowPower: Bool
+        let wait: @MainActor (Duration) async throws -> Void
+        let makeProvider: @MainActor (@escaping SessionMapEmbeddings.Observe) -> SessionMapEmbeddings
+        var measure: (@MainActor ([String: [Float]]) -> Void)?
+        var visible = false
+    }
+    @ObservationIgnored var replay: Replay?
+    #endif
+
+    private func isReplay(_ store: PoolStore) -> Bool {
+        #if DEBUG
+        return !store.allowConnections && replay?.store == ObjectIdentifier(store)
+        #else
+        return false
+        #endif
+    }
+
+    func accessToken(store: PoolStore) -> Access? {
+        Access(store, replay: isReplay(store))
+    }
+
+    @discardableResult
+    func invalidateAccess(store: PoolStore) -> Bool {
+        guard let visit, visit != accessToken(store: store) else { return false }
+        clear()
+        return true
+    }
+
+    func visibilityChanged(_ visible: Bool, store: PoolStore) {
+        #if DEBUG
+        if isReplay(store), replay?.visible == true {
+            setForeground(true)
+            return
+        }
+        #endif
+        setForeground(visible)
+    }
+
+    func setForeground(_ visible: Bool) {
+        guard foreground != visible else { return }
+        if visible { foreground = true } else { suspend() }
+    }
+
+    /// Stop in-flight work immediately. Keep the published order and its
+    /// change watch together while access and every binding remain valid.
+    func suspend() {
+        guard foreground else { return }
+        foreground = false
+        revision &+= 1
+        progress = nil
+        recheck = result != nil
+    }
+
+    func request(store: PoolStore, sessions: [TaskRecord], rows: MainWindowModel.GridArrangement,
+                 model: MainWindowModel) -> Request? {
+        guard foreground, order == .map, !model.showsArchive,
+              model.filter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return Request(store, sessions: sessions, rows: rows, replay: isReplay(store), retry: retry)
+    }
+
+    /// A person can retry a failed read or a new installation without
+    /// switching views. A missing model never starts a polling loop.
+    func retryIfUnavailable() {
+        guard foreground, progress?.basis == .unavailable || progress?.basis == .busy else { return }
+        retry &+= 1
+    }
+
+    // spec[impl session.grid.private]
+    private func matches(_ request: Request, store: PoolStore, rows: MainWindowModel.GridArrangement) -> Bool {
+        guard request.retry == retry, request.access == accessToken(store: store), request.digests == store.summaries.digestRevision,
+              let host = store.daemonFeatures?.host, rows.unplaced == request.unplaced else { return false }
+        _ = rows.bindingRevision
+        // A hidden wrapper can be rebound during search. Its old subject
+        // must not continue to influence the order of the remaining matches.
+        let sessions = rows.inputs.query.isEmpty ? rows.layout.sessions : store.gridPresentation.filteredTasks
+        var found = 0
+        for row in sessions {
+            guard let expected = request.members[row.hostIdentity] else { continue }
+            guard row.state.isActive, Member(row, host: host) == expected else { return false }
+            found += 1
+        }
+        return found == request.members.count
+    }
 
     /// The renderer, keyboard, menus and drag targets use the same permutation.
     /// Never persist a similarity score or let a filtered subset move a pin.
     func projection(store: PoolStore, rows: MainWindowModel.GridArrangement) -> SessionMap? {
         guard rows.unplaced.count > 1 else { return nil }
-        if order == .latest {
-            return rows.latestOrder
-        }
-        guard let result, result.request.access == Access(store),
-              result.request.digests == store.summaries.digestRevision, let host = store.daemonFeatures?.host,
-              rows.unplaced == result.request.unplaced else { return nil }
-        _ = rows.bindingRevision
-        for row in rows.layout.sessions {
-            if let expected = result.request.members[row.hostIdentity],
-               Member(row, host: host) != expected {
-                return nil
-            }
-        }
+        if order == .latest { return rows.latestOrder }
+        guard let result, matches(result.request, store: store, rows: rows) else { return nil }
         return result.map
+    }
+
+    /// A reader or hover card can outlive the cell that opened it. Match
+    /// its session binding and the current grid before reusing a colour.
+    func topic(for task: TaskRecord, store: PoolStore, model: MainWindowModel) -> Int? {
+        guard order == .map, !model.showsArchive, let result,
+              let topic = result.map.topic(for: task.hostIdentity),
+              let host = store.daemonFeatures?.host, let member = Member(task, host: host),
+              member == result.request.members[task.hostIdentity],
+              matches(result.request, store: store, rows: model.gridDocument(store)) else { return nil }
+        return topic
+    }
+
+    // spec[impl session.grid.basis]
+    func basis(store: PoolStore, rows: MainWindowModel.GridArrangement) -> Basis {
+        if order == .latest { return .latest }
+        if projection(store: store, rows: rows) != nil { return .learned }
+        guard foreground, let progress, matches(progress.request, store: store, rows: rows) else { return .local }
+        return progress.basis
     }
 
     func clear() {
         revision &+= 1
         if result != nil { result = nil }
+        if progress != nil { progress = nil }
         provider = nil
         watch = nil
         visit = nil
+        recheck = false
     }
 
-    /// spec[impl session.grid.fallback]
-    /// A missing model, an occupied GPU, and an unavailable reader leave
-    /// the immediately usable project and title groups in place.
+    private func engine(_ store: PoolStore) -> SessionMapEmbeddings {
+        if let provider { return provider }
+        let observe: SessionMapEmbeddings.Observe = { [weak cache = store.summaries] batch, rows in
+            cache?.observeMapRead(batch, rows)
+        }
+        #if DEBUG
+        if isReplay(store), let replay {
+            let engine = replay.makeProvider(observe)
+            provider = engine
+            return engine
+        }
+        #endif
+        let engine = SessionMapEmbeddings(lowPower: { ProcessInfo.processInfo.isLowPowerModeEnabled }, observe: observe)
+        provider = engine
+        return engine
+    }
+
+    private func wait(_ delay: Duration, store: PoolStore) async throws {
+        #if DEBUG
+        if isReplay(store), let replay { return try await replay.wait(delay) }
+        #endif
+        try await Task.sleep(for: delay)
+    }
+
+    private func lowPower(_ store: PoolStore) -> Bool {
+        #if DEBUG
+        if isReplay(store), let replay { return replay.lowPower }
+        #endif
+        return ProcessInfo.processInfo.isLowPowerModeEnabled
+    }
+
+    /// spec[impl session.grid.fallback] spec[impl session.grid.foreground]
+    /// The model, reader and their caches belong to one local access scope.
+    /// The user can always browse the synchronous project and title groups.
     func resolve(_ request: Request?, store: PoolStore, model: MainWindowModel) async {
         guard !Task.isCancelled else { return }
         guard let request else {
-            if !foreground || Access(store) != visit || model.showsArchive || (order == .map && model.filter.isEmpty) { clear() }
+            if accessToken(store: store) != visit || model.showsArchive ||
+                (foreground && order == .map && model.filter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
+                clear()
+            } else {
+                revision &+= 1
+                progress = nil
+            }
             return
         }
+        guard request.access == accessToken(store: store), foreground, order == .map else { return }
         if request.access != visit { clear() }
         visit = request.access
-        if result?.request == request { return }
+        let reuse = result?.request == request
+        if reuse && !recheck { return }
         revision &+= 1
         let started = revision
-        do {
-            try await Task.sleep(for: .milliseconds(480))
-            guard started == revision, request.access == Access(store), foreground, order == .map,
-                  !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
-            let live = store.gridPresentation.filteredTasks.filter { request.members[$0.hostIdentity] != nil }
-                .sorted { $0.createdAtSecs > $1.createdAtSecs || ($0.createdAtSecs == $1.createdAtSecs && $0.hostIdentity < $1.hostIdentity) }
-            let current: @MainActor @Sendable () -> Bool = {
-                guard started == self.revision, !Task.isCancelled, request.access == Access(store),
-                      self.foreground, self.order == .map, NSApp?.isActive == true,
-                      !ProcessInfo.processInfo.isLowPowerModeEnabled,
-                      request.digests == store.summaries.digestRevision, !model.showsArchive,
-                      model.filter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                      let host = store.daemonFeatures?.host else { return false }
-                let active = store.gridPresentation.filteredTasks.filter { request.members[$0.hostIdentity] != nil }
-                return active.count == request.members.count && active.allSatisfy {
-                    $0.state.isActive && !store.marks.isArchived($0) && !store.marks.isPinned($0)
-                        && store.marks.lookup.mark(for: $0)?.hasManualPosition != true
-                        && request.members[$0.hostIdentity] == Member($0, host: host)
-                }
-            }
-            guard current() else { return }
+        let current: @MainActor @Sendable () -> Bool = {
+            guard started == self.revision, !Task.isCancelled, self.foreground, self.order == .map,
+                  self.isReplay(store) || NSApp?.isActive == true, !model.showsArchive,
+                  model.filter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+            return self.matches(request, store: store, rows: model.gridDocument(store))
+        }
+        guard current() else { return }
+        if !reuse {
+            // Replacing the watch retires its result even if the old set
+            // returns while a different read is in flight.
+            result = nil
             let watcher = SessionSummaryCache.MapWatch(host: request.access.host,
                 selections: Set(request.members.values.map(\.selection)))
-            // Replacing the watch also retires its result. If this read is
-            // cancelled and the former set returns, rebuild it with a full
-            // set of observations before accepting its order again.
-            if result != nil { result = nil }
+            watcher.accessChanged = { [weak self] store in self?.invalidateAccess(store: store) ?? false }
             watch = watcher
             store.summaries.mapWatch = watcher
-            let engine = provider ?? SessionMapEmbeddings(observe: { [weak cache = store.summaries] batch, rows in
-                cache?.observeMapRead(batch, rows)
-            })
-            provider = engine
-            let vectors = try await engine.vectors(for: live, features: store.daemonFeatures, isCurrent: current)
+        }
+        progress = (request, .loading)
+        let energySaving = lowPower(store)
+        do {
+            try await wait(energySaving ? .milliseconds(1_200) : .milliseconds(480), store: store)
             guard current() else { return }
-            let map = try await Self.project(live.map(\.hostIdentity), vectors: vectors)
-            guard current() else { return }
-            // Fix unmapped sessions to their fallback slots before a query
-            // removes anything. Every search then returns a subsequence.
-            let fallback = model.gridDocument(store).layout.sessions.filter { request.members[$0.hostIdentity] != nil }
-            result = map.map { (request, SessionMap(order: $0.applying(to: fallback).map(\.hostIdentity))) }
-            if map == nil { watch = nil }
-            if order == .map && model.selection != nil { model.revealsSelection = true }
+            let live = store.gridPresentation.filteredTasks.filter { request.members[$0.hostIdentity] != nil }
+                .sorted { $0.createdAtSecs > $1.createdAtSecs || ($0.createdAtSecs == $1.createdAtSecs && $0.hostIdentity < $1.hostIdentity) }
+            guard live.count == request.members.count else { return }
+            let engine = engine(store)
+            // A reserved foreground slot wins every time. The final check
+            // reaches beyond the native model's 150-second idle eviction.
+            var delays = [1, 4, 15, 45, 95].makeIterator()
+            var retriedTimeout = false
+            while current() {
+                do {
+                    let vectors = try await engine.vectors(for: live, features: store.daemonFeatures, isCurrent: current)
+                    guard current() else { return }
+                    let map = try await Self.project(live.map(\.hostIdentity), vectors: vectors)
+                    guard current() else { return }
+                    // spec[impl session.grid.embeddings] spec[impl session.grid.avatar]
+                    // Freeze fallback slots before filtering, retaining the same
+                    // topic for each mapped identity at every window size.
+                    let fallback = model.gridDocument(store).layout.sessions.filter { request.members[$0.hostIdentity] != nil }
+                    result = map.map { (request, $0.projected(onto: fallback)) }
+                    recheck = false
+                    if let map {
+                        progress = nil
+                        if !reuse, model.selection != nil { model.revealsSelection = true }
+                        #if DEBUG
+                        if isReplay(store) { replay?.measure?(vectors) }
+                        #endif
+                        if store.allowConnections && !reuse {
+                            let counts = "embedded=\(map.embeddingCount) topics=\(map.topicCount)"
+                            store.recorder.record(event: "session_map", detail: "\(counts) low_power=\(energySaving)")
+                        }
+                    } else {
+                        progress = (request, .unavailable)
+                    }
+                    return
+                } catch let error as URLError where error.code == .timedOut && !retriedTimeout {
+                    guard current() else { return }
+                    retriedTimeout = true
+                    progress = (request, .loading)
+                    try await wait(.seconds(2), store: store)
+                } catch LocalLLMRouter.BackgroundEmbeddingError.busy {
+                    guard current() else { return }
+                    progress = (request, .busy)
+                    guard let delay = delays.next() else { return }
+                    try await wait(.seconds(delay), store: store)
+                }
+            }
         } catch {
-            if started == revision && !Task.isCancelled { clear() }
+            guard current() else { return }
+            result = nil
+            provider = nil
+            progress = (request, .unavailable)
         }
     }
 

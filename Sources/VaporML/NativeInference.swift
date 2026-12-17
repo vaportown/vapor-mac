@@ -45,17 +45,24 @@ public enum NativeModelCatalog {
 }
 
 extension LocalLLMRouter {
+  /// An occupied model can yield later. A missing installation has no work to retry.
+  package enum BackgroundEmbeddingError: Error { case busy }
+
   /// Check the installation receipt before reading documents for a background request.
   package func backgroundEmbeddingGeneration() async throws -> String? {
-    guard await NativeInference.shared.canEmbedInBackground else { return nil }
     let manifest = try NativeModelCatalog.manifest("embeddinggemma-2")
     let store = ModelStore(root: ModelArtifactStore.shared.modelsRootURL)
     guard store.installedEntry(for: manifest) != nil else { return nil }
+    guard await NativeInference.shared.canEmbedInBackground else { throw BackgroundEmbeddingError.busy }
     return try NativeInference.embeddingGeneration(for: manifest)
   }
 
   package func embedInBackground(_ request: MLEmbedRequest) async throws -> MLEmbedResponse {
-    try await NativeInference.shared.embed(request, background: true)
+    do {
+      return try await NativeInference.shared.embed(request, background: true)
+    } catch ModelStoreError.unavailable("GPU busy") {
+      throw BackgroundEmbeddingError.busy
+    }
   }
 }
 

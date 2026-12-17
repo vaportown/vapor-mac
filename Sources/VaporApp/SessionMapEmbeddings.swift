@@ -20,6 +20,7 @@ actor SessionMapEmbeddings {
     private let read: Read
     private let embed: Embed
     private let observe: Observe
+    private let lowPower: @Sendable () -> Bool
 
     private struct Key: Equatable {
         let host: String
@@ -47,11 +48,13 @@ actor SessionMapEmbeddings {
          generation: @escaping Generation = { try await LocalLLMRouter.shared.backgroundEmbeddingGeneration() },
          read: @escaping Read = { try await SessionSummaryCache.readBatch($0) },
          embed: @escaping Embed = { try await LocalLLMRouter.shared.embedInBackground($0) },
+         lowPower: @escaping @Sendable () -> Bool = { false },
          observe: @escaping Observe = { _, _ in }) {
         self.authorize = authorize
         self.generation = generation
         self.read = read
         self.embed = embed
+        self.lowPower = lowPower
         self.observe = observe
     }
 
@@ -79,6 +82,10 @@ actor SessionMapEmbeddings {
             try check(visit)
             cache = next
             return next.mapValues { $0.vector }
+        } catch LocalLLMRouter.BackgroundEmbeddingError.busy {
+            // A reserved GPU slot changes no permissions. Keep the last complete
+            // cache for the retry, which checks access and rereads every digest.
+            throw LocalLLMRouter.BackgroundEmbeddingError.busy
         } catch {
             // A superseded refresh can leave the last completed cache for its successor.
             // Refused access or a failed read invalidates that cache.
@@ -117,11 +124,15 @@ actor SessionMapEmbeddings {
                     pending.append(Document(id: id, key: key, inputs: inputs))
                 }
             }
-            // Leave room between GPU requests for the foreground model. A session has at most two inputs.
-            for index in stride(from: 0, to: pending.count, by: 4) {
-                let group = pending[index...].prefix(4)
-                let inputs = group.flatMap { $0.inputs }
+            // spec[impl session.grid.foreground]
+            // Recheck access and power between GPU requests. A session contributes at
+            // most two inputs. A foreground model can take the next slot after each group.
+            var index = 0
+            while index < pending.count {
                 try await checkAccess(visit)
+                let group = pending[index...].prefix(lowPower() ? 2 : 4)
+                index += group.count
+                let inputs = group.flatMap { $0.inputs }
                 let response = try await embed(MLEmbedRequest(inputs: inputs, purpose: .document))
                 try check(visit)
                 guard response.modelId == "embeddinggemma-2", response.generation == installed,

@@ -15,9 +15,17 @@ public struct EntityAvatar: Equatable, Sendable {
     // Each row uses three bits for the two outer columns, the two inner columns, and the center.
     private let rows: [UInt8]
 
-    public init(kind: Kind, id: String) {
+    /// spec[impl session.grid.silhouette]
+    /// Only the Mac grid supplies this local colour. Keep the shared and
+    /// persisted avatar seed independent of any session text.
+    package static func topicAccent(_ topic: Int) -> UInt32? {
+        palette.indices.contains(topic) ? palette[topic] : nil
+    }
+
+    public init(kind: Kind, id: String, topic: Int? = nil) {
         let digest = Array(SHA256.hash(data: Data(("vapor.avatar.v1/" + kind.rawValue + "/" + id).utf8)))
-        accent = Self.palette[Int(digest[0] % 8)]
+        let subject = kind == .session ? topic.flatMap(Self.topicAccent) : nil
+        accent = subject ?? Self.palette[Int(digest[0] % 8)]
         rows = [kind == .session ? 1 : 4] + digest[1...4].map { byte in
             let row = byte & 7
             return row == 0 ? 2 : row

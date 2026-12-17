@@ -6,6 +6,27 @@ import XCTest
 
 final class EntityAvatarTests: XCTestCase {
     #if canImport(CryptoKit)
+    // spec[verify session.grid.avatar] spec[verify session.grid.silhouette]
+    func testSubjectChangesOnlyTheSessionInk() {
+        func pixels(_ avatar: EntityAvatar) -> [Bool] {
+            (0..<49).map { avatar.isLit(column: $0 % 7, row: $0 / 7) }
+        }
+        let original = EntityAvatar(kind: .session, id: "export")
+        let peer = EntityAvatar(kind: .session, id: "print", topic: 0)
+        let grouped = EntityAvatar(kind: .session, id: "export", topic: 0)
+        XCTAssertEqual(peer.accent, grouped.accent)
+        XCTAssertNotEqual(pixels(peer), pixels(grouped))
+        let accents = (0..<SessionMap.topicLimit).map { index -> UInt32 in
+            let session = EntityAvatar(kind: .session, id: "export", topic: index)
+            XCTAssertEqual(pixels(session), pixels(original))
+            XCTAssertEqual(session.accent, EntityAvatar.topicAccent(index))
+            return session.accent
+        }
+        XCTAssertEqual(Set(accents).count, SessionMap.topicLimit)
+        XCTAssertEqual(EntityAvatar(kind: .session, id: "export", topic: -1), original)
+        XCTAssertEqual(EntityAvatar(kind: .mission, id: "export", topic: 3), EntityAvatar(kind: .mission, id: "export"))
+    }
+
     func testSessionAndMissionShareThePublishedVectors() {
         let cases: [(EntityAvatar.Kind, [String])] = [
             (.session, ["10001", "01110", "10001", "01010", "01110"]),

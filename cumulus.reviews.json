@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Mapped 54 journeys and 345 steps with vlint 0.9.3. Reviewed the iPhone checkpoint selection and stalled onboarding trace in run 50088124066. The new tests reproduced a decoder outlasting the old retry and a failed frame receiving a normal filename. All 13 runner tests passed with one retry of the same PNG. Only validated captures receive checkpoint names. Blank, invalid and timed out captures fail. The 320 and 560 point session decision replay passed offscreen. Phone replay runs in CI.",
-    "fingerprint": "8d5ce165a8e50eb8c19b1273fde8ea7d5e26579a97c054d53b88e4874868b8ec"
+    "evidence": "On 69fac70b plus be9ac052, vlint 0.9.3 map and map --summary listed 54 journeys, 346 steps and 16 commands. Checked the named commands, VLINT_WALK_DIR and iPhone capture lists. The isolated invalid version and absent action were rejected. All 534 Cumulus cases passed, including checkpoint length, action and note probes. All seven simulator groups and the offscreen Mac job passed in 50121364135. Reviewed onboarding, the retained Mission question and one-time decision images. The Linux timing fix keeps both capture checks and the timing limits in place.",
+    "fingerprint": "7121df07be8ce6e177cd8e317163db96a63ac60cf5512fa33f488ea2667c8151"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -146,7 +146,7 @@
   "spec.pin": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "At index ce317a1a5d2d, Cumulus 0.16.0 displayed field.panel.above-title from vapor-spec 20404009c2fb3b69fce894685b76d9c315a86279. The index matched the committed bytes and both pin checks passed. In a disposable copy both checks rejected a changed rule with a recomputed digest. Probing the rule reopened only spec.pin and the date probe affected no claims.",
-    "fingerprint": "6ebb561e68400aa07558cacdc93e9cf724effaa1d2f67c0c3e43a0a6d50f0b4c"
+    "evidence": "Cumulus 0.16.0 showed field.panel.above-title from vapor-spec 6a87e063af55c8fb2594cce6b5c650d3a26d8d34. Both pin checks passed and the Git index bytes matched SHA-256 14b23db421c4a66961ef178bb710981e63f5348f500477c270313037ea038508. Both checks rejected an isolated conflicting rule after the digest was recomputed. The panel rule probe affected only spec.pin. The date probe affected no claims.",
+    "fingerprint": "910b57192255e709786d5ec179d7fdf9fd0c9931b2a9372e44bae96d059e4ceb"
   }
 }

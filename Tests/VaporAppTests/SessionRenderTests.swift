@@ -409,7 +409,8 @@ final class SessionRenderTests: XCTestCase {
         let rows = model.layout(store).sessions
         let samples: [(CGFloat, GridDensity, Int)] = [
             (1280, .standard, 4), (1280, .compact, 5), (1280, .large, 3),
-            (641, .standard, 2), (592, .standard, 2), (591, .standard, 1), (303, .standard, 1), (390, .list, 1)
+            (641, .standard, 2), (592, .standard, 2), (591, .standard, 1), (303, .standard, 1),
+            (376, .large, 1), (296, .large, 1), (390, .large, 1), (390, .list, 1)
         ]
         for (width, density, columns) in samples {
             model.density = density
@@ -433,7 +434,13 @@ final class SessionRenderTests: XCTestCase {
             XCTAssertEqual(start.minX - bounds.minX, 12, accuracy: 1)
             XCTAssertEqual(bounds.maxX - end.maxX, 12, accuracy: 1, "\(density) at \(width) pt")
             XCTAssertEqual(end.width, start.width, accuracy: 1)
-            XCTAssertEqual(start.height, CGFloat(density.effective(width: width - 24).cellHeight), accuracy: 1)
+            let expected = density == .large && width == 376 ? GridDensity.standard : density.effective(width: width - 24)
+            XCTAssertEqual(start.height, CGFloat(expected.cellHeight), accuracy: 1)
+            XCTAssertEqual(model.zoomDensity, expected)
+            if width == 376 || width == 296 {
+                model.zoom(1)
+                XCTAssertEqual(model.chosenDensity, .large)
+            }
             if columns > 1 {
                 XCTAssertEqual(try cell(columns - 2).maxX, end.maxX, accuracy: 1)
                 XCTAssertEqual(try cell(columns).minX - start.maxX, CGFloat(GridDensity.gap), accuracy: 1)
@@ -522,6 +529,57 @@ final class SessionRenderTests: XCTestCase {
         await layout()
         XCTAssertGreaterThanOrEqual(measurement.mappedFrames, measured + tasks.count, "Resizing changes every frame")
 #endif
+        XCTAssertFalse(window.isVisible)
+    }
+
+    // spec[verify session.grid.zoom] spec[verify session.grid.identity]
+    func testOverviewReachesTheLastOfTwoThousandSessionsAndKeepsItThroughZoom() async throws {
+        _ = NSApplication.shared
+        let tasks = (0..<2_000).map { i in
+            TaskRecord(id: "tile-\(i)", prompt: "Check", title: "Check \(i)", provider: .codex, cwd: "/work/test",
+                       project: "test", rexSession: "", state: .idle, headline: "Ready", createdAtSecs: UInt64(i),
+                       updatedAtSecs: UInt64(i))
+        }
+        let store = SnapshotRenderer.makeStore(nowSecs: 2_100, tasks: tasks)
+        let model = MainWindowModel(defaults: nil)
+        let host = NSHostingView(rootView: SessionGridView(store: store, model: model,
+                                                         overlayCoordinator: VaporOverlayCoordinator()))
+        host.sizingOptions = []
+        host.frame = CGRect(x: 0, y: 0, width: 1_180, height: 570)
+        let window = SessionMeasurementWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        func settle() async {
+            for _ in 0..<10 {
+                host.layoutSubtreeIfNeeded()
+                await Task.yield()
+            }
+        }
+        func scrollView(_ node: NSView) -> NSScrollView? {
+            if let view = node as? NSScrollView { return view }
+            return node.subviews.lazy.compactMap(scrollView).first
+        }
+        await settle()
+        let order = model.walkOrder(store)
+        let last = try XCTUnwrap(order.last)
+        XCTAssertEqual(order.count, 2_000)
+        XCTAssertEqual(model.zoomDensity, .overview)
+        let scroll = try XCTUnwrap(scrollView(host))
+        let document = try XCTUnwrap(scroll.documentView)
+        XCTAssertGreaterThan(document.frame.height, 10_000)
+        model.select(last, store: store, reveal: true)
+        for step in [0, 1, -1] {
+            model.zoom(step)
+            await settle()
+            XCTAssertEqual(model.selection, last)
+            XCTAssertEqual(model.zoomDensity, step == 1 ? .tile : .overview)
+            XCTAssertGreaterThan(scroll.contentView.bounds.minY, 9_000)
+            XCTAssertLessThan(document.frame.height - scroll.contentView.bounds.maxY, 24)
+        }
+        model.select(order[0], store: store, reveal: true)
+        await settle()
+        XCTAssertLessThan(scroll.contentView.bounds.minY, 52)
         XCTAssertFalse(window.isVisible)
     }
 

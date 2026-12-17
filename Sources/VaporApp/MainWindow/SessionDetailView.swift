@@ -467,11 +467,17 @@ struct SessionHeaderView: View {
     @Bindable var store: PoolStore
     @Bindable var model: MainWindowModel
     let overlayCoordinator: VaporOverlayCoordinator
+    @Environment(\.vaporSessionSlotProjection) private var slots
 
     var body: some View {
         let display = store.display(task)
         HStack(spacing: 8) {
-            VaporSessionSlot(.sessionDetailHeaderVisual, task: task)
+            if case let .sessionAvatar(id, size, status) = slots.node(.sessionDetailHeaderVisual, task: task) {
+                let topic = model.sessionMap.topic(for: task, store: store, model: model)
+                VaporSlotRenderer.sessionAvatar(id: id, size: size, status: status, topic: topic)
+            } else {
+                VaporSessionSlot(.sessionDetailHeaderVisual, task: task)
+            }
 
             // spec[impl session.title.automatic]
             VaporMarkdownPreview(display.titleSource, size: 13, role: .title)

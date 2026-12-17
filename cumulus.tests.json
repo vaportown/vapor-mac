@@ -987,6 +987,20 @@
       "after": "The draft has disappeared.",
       "expect": ["journeys.replay"]
     },
+    "replay.zoom-checkpoint": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/session-work-windows/steps/7/image",
+      "value": "follow-map-question.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.avatar-colors": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/session-window-model/steps/1/expect",
+      "value": "Every pixel changes with the subject.",
+      "expect": ["journeys.replay"],
+      "expectBroken": []
+    },
     "replay.windows-caption": {
       "path": "vlint.journeys.json",
       "kind": "document",
