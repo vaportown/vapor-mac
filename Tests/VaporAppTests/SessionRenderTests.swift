@@ -444,11 +444,12 @@ final class SessionRenderTests: XCTestCase {
     func testExplicitRepeatRevealFindsTheSameRowAfterScrollingAway() async throws {
         _ = NSApplication.shared
         let now: UInt64 = 1_799_222_400
-        let tasks = (0..<100).map { index in
+        func task(_ index: Int, headline: String = "") -> TaskRecord {
             TaskRecord(id: "row-\(index)", prompt: "Sample", title: "Verify \(index)", provider: .codex, cwd: "/w",
-                       project: "p", rexSession: "", state: .working, headline: "", createdAtSecs: now - 100,
+                       project: "p", rexSession: "", state: .working, headline: headline, createdAtSecs: now - 100,
                        updatedAtSecs: now - UInt64(index))
         }
+        let tasks = (0..<100).map { task($0) }
         let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
         let model = MainWindowModel(defaults: nil)
         model.compactLayout = true
@@ -486,6 +487,15 @@ final class SessionRenderTests: XCTestCase {
         let id = model.layout(store).sessions[68].hostIdentity
         let scroll = try XCTUnwrap(scrollView(host))
         let clip = scroll.contentView
+#if DEBUG
+        let placements = measurement.placements
+        XCTAssertGreaterThan(placements, 0)
+        measurement.lastEdited = tasks[0].hostIdentity
+        store.state.tasks[0] = task(0, headline: "An update while reading the grid")
+        await layout()
+        XCTAssertGreaterThan(measurement.lastEditedBodies, 0)
+        XCTAssertEqual(measurement.placements, placements, "A headline edit must leave the mounted cells in place")
+#endif
         model.select(id, store: store, reveal: true)
         await layout()
         let initial = clip.bounds.minY
@@ -678,6 +688,22 @@ final class SessionRenderTests: XCTestCase {
         XCTAssertEqual(band.positions.count, 10)
     }
 
+    func testCompactGridKeepsItsPrefetchThroughAReversalAndHeightChanges() {
+        let band = SessionGridBand()
+        let ids = (0..<100).map(String.init)
+        band.set(.init(ids: ids, columns: 1, size: CGSize(width: 366, height: 52), gap: 8, keep: []))
+        func move(_ y: CGFloat, _ height: CGFloat) -> Set<String> {
+            let clip = CGRect(x: 0, y: y, width: 390, height: height)
+            band.update(clip: clip, keyboard: false, pressed: false)
+            return Set(band.positions.map(\.key))
+        }
+        let rows = move(1_200, 642)
+        XCTAssertEqual(rows, Set(ids[18..<34]))
+        XCTAssertEqual(move(1_140, 601), rows)
+        XCTAssertEqual(move(1_200, 660), rows)
+        XCTAssertEqual(move(1_260, 642), Set(ids[19..<35]))
+    }
+
     func testGridReusesPositionsAndKeepsSelectionMenusAndDragSource() throws {
         let band = SessionGridBand()
         let ids = (0..<113).map { "row-\($0)" }
@@ -705,6 +731,13 @@ final class SessionRenderTests: XCTestCase {
         for y in stride(from: 0, through: 4200, by: 37) {
             move(CGFloat(y))
             XCTAssertEqual(Set(band.positions.map(ObjectIdentifier.init)), positions)
+        }
+        move(2_000)
+        let retained = band.positions.map(\.key)
+        // Reversing by one row is inside the buffer on this side of the grid.
+        for y in [2_064, 2_128, 2_064, 2_000] {
+            move(CGFloat(y))
+            XCTAssertEqual(band.positions.map(\.key), retained)
         }
         move(0)
         let source = try XCTUnwrap(band.positions.first { $0.key == ids[0] })
@@ -902,6 +935,21 @@ final class SessionRenderTests: XCTestCase {
         XCTAssertEqual(model.selection, first.hostIdentity)
         XCTAssertFalse(window.isVisible)
         XCTAssertFalse(store.allowConnections)
+    }
+
+    // spec[verify session.grid.activity]
+    func testFirstGridLayoutDoesNotSubscribeToEverySubsequentEdit() {
+        let now: UInt64 = 1_799_222_400
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: SnapshotRenderer.gridTasks(count: 6, nowSecs: now))
+        let model = MainWindowModel(defaults: nil)
+        nonisolated(unsafe) var changed = false
+        withObservationTracking {
+            _ = model.gridDocument(store)
+        } onChange: { changed = true }
+        store.state.metadata["status"] = "available"
+        XCTAssertFalse(changed)
+        store.state.tasks.removeLast()
+        XCTAssertTrue(changed)
     }
 
     // spec[verify session.grid.activity]

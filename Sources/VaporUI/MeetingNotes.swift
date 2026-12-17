@@ -140,7 +140,7 @@ struct SaveMeetingNote: View {
                     search.isEmpty || target.task.project.localizedCaseInsensitiveContains(search) ||
                         SessionDisplay(target.task).title.localizedCaseInsensitiveContains(search)
                 }
-                VaporSmoothScrollView {
+                VaporSmoothScrollView(wheelTargetsViewport: true) {
                     VStack(alignment: .leading, spacing: 4) {
                         if matches.isEmpty { Text("No matching sessions.").font(VaporFont.reading(12)) }
                         ForEach(matches) { destination in
@@ -235,7 +235,7 @@ public struct MeetingNotesPanel: View {
                      : "This note isn’t available. Check All notes or refresh.")
                     .font(VaporFont.reading(12)).fixedSize(horizontal: false, vertical: true)
             } else if let note = opened, let transcript = note.transcript {
-                VaporSmoothScrollView {
+                VaporSmoothScrollView(wheelTargetsViewport: true) {
                     VStack(alignment: .leading, spacing: 8) {
                         heading(note)
                         // The reader paginates after parsing so a page boundary cannot shorten a URL.
@@ -248,7 +248,7 @@ public struct MeetingNotesPanel: View {
                     .padding(6).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5))
                     .onChange(of: search) { _, _ in limit = 32 }
                 let matches = rows.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) }
-                VaporSmoothScrollView {
+                VaporSmoothScrollView(wheelTargetsViewport: true) {
                     VStack(alignment: .leading, spacing: 10) {
                         if matches.isEmpty {
                             Text(rows.isEmpty && offset == 0 ? "No saved notes." : "No matching notes.").font(VaporFont.reading(12))
@@ -494,7 +494,7 @@ public struct MeetingControls: View {
             } else if meeting.hasWords {
                 Button(expanded ? "Hide unsaved meeting" : "Review unsaved meeting") { expanded.toggle() }
                 if expanded {
-                    VaporSmoothScrollView {
+                    VaporSmoothScrollView(wheelTargetsViewport: true) {
                         VaporMarkdown(meeting.draft.body.text, size: 12)
                     }.frame(height: 88)
                 } else {

@@ -43,7 +43,8 @@ private final class VaporScrollHeightRelay {
     #endif
 }
 
-/// A plugin can embed a scrolling document in a session row.
+/// A document can contain its own viewport, such as a multiline editor
+/// or a scrolling plugin. Leave wheel targeting to AppKit while it is present.
 struct VaporNestedScrollKey: PreferenceKey {
     static let defaultValue = false
     static func reduce(value: inout Bool, nextValue: () -> Bool) {
@@ -544,7 +545,7 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
 public final class VaporScrollController {
     #if os(macOS)
     package private(set) weak var scrollView: NSScrollView?
-    private var wheelTargetsViewport = false
+    private let wheelTargetsViewport: Bool
 
     /// Use only for documents whose controls all scroll with the page.
     public init(wheelTargetsViewport: Bool) {
@@ -553,17 +554,21 @@ public final class VaporScrollController {
 
     var didAttach: ((NSScrollView) -> Void)?
 
-    func attach(_ view: NSScrollView) {
+    func attach(_ view: NSScrollView, wheelTargetsViewport: Bool = false) {
+        (view.contentView as? VaporGPUClipView)?.wheelTargetsViewport = wheelTargetsViewport || self.wheelTargetsViewport
         guard view !== scrollView else { return }
         scrollView = view
-        (view.contentView as? VaporGPUClipView)?.wheelTargetsViewport = wheelTargetsViewport
         didAttach?(view)
     }
     #elseif os(iOS)
     fileprivate weak var scrollView: UIScrollView?
     #endif
 
-    public init() {}
+    public init() {
+        #if os(macOS)
+        wheelTargetsViewport = false
+        #endif
+    }
 
     public func scrollToTop(animated: Bool = true) {
         scrollTo(y: 0, animated: animated)
@@ -641,24 +646,37 @@ public struct VaporSmoothScrollView<Content: View>: NSViewRepresentable {
     public var scrollToTopTrigger: Int
     public var controller: VaporScrollController?
     private let keepsTopVisible: Bool
+    private let wheelTargetsViewport: Bool
     @ViewBuilder public let content: () -> Content
 
     public init(
         scrollToTopTrigger: Int = 0,
         controller: VaporScrollController? = nil,
         keepsTopVisible: Bool = true,
+        wheelTargetsViewport: Bool = false,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.scrollToTopTrigger = scrollToTopTrigger
         self.controller = controller
         self.keepsTopVisible = keepsTopVisible
+        self.wheelTargetsViewport = wheelTargetsViewport
         self.content = content
+    }
+
+    /// A reader with no inner scrollers can skip SwiftUI hit testing for
+    /// the whole gesture. Clicks and text selection use the usual targets.
+    private func attach(_ view: NSScrollView) {
+        if let controller {
+            controller.attach(view, wheelTargetsViewport: wheelTargetsViewport)
+        } else {
+            (view.contentView as? VaporGPUClipView)?.wheelTargetsViewport = wheelTargetsViewport
+        }
     }
 
     public func makeNSView(context: Context) -> NSScrollView {
         let root = content()
         let scrollView = VaporHostingScrollView(rootView: root, environment: context.environment, keepsTopVisible: keepsTopVisible)
-        controller?.attach(scrollView)
+        attach(scrollView)
         return scrollView
     }
 
@@ -672,7 +690,7 @@ public struct VaporSmoothScrollView<Content: View>: NSViewRepresentable {
 
     public func updateNSView(_ nsView: NSScrollView, context: Context) {
         guard let scrollView = nsView as? VaporHostingScrollView<Content> else { return }
-        controller?.attach(scrollView)
+        attach(scrollView)
         scrollView.update(rootView: content(), scrollToTopTrigger: scrollToTopTrigger,
                           environment: context.environment, keepsTopVisible: keepsTopVisible)
     }
@@ -686,6 +704,7 @@ public struct VaporSmoothScrollView<Content: View>: UIViewRepresentable {
     public init(
         scrollToTopTrigger: Int = 0,
         controller: VaporScrollController? = nil,
+        wheelTargetsViewport: Bool = false,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.scrollToTopTrigger = scrollToTopTrigger

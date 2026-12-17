@@ -11,7 +11,7 @@ struct PoolView: View {
     let keepAwake: KeepAwakeController
     let overlayCoordinator: VaporOverlayCoordinator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var homeScroll = MenuScrollActivity()
+    @State private var homeScroll = SessionScrollActivity()
     /// The first-run telemetry notice, once counted as seen, stays until the person closes it.
     @State private var keepsTelemetryNotice = false
     @State private var telemetryNoticeWindow = TelemetryNoticeWindow()
@@ -308,9 +308,9 @@ struct PoolView: View {
             .fixedSize(horizontal: false, vertical: true)
             .coordinateSpace(name: "menuDocument")
             .loginViewport(homeScroll.controller)
-            .environment(\.menuScroll, homeScroll)
+            .environment(\.sessionScroll, homeScroll)
         }
-        .background { MenuScrollObserver(store: store, activity: homeScroll) }
+        .background { SessionScrollObserver(store: store, activity: homeScroll, isOpen: store.isPopoverOpen) }
         .sessionRequestUpdates(store, visible: store.isPopoverOpen)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .task {

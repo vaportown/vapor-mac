@@ -171,7 +171,7 @@ private struct MenuSessionRow: View {
     let display: SessionDisplay
     let modelLabel: String
     let hostName: String?
-    @Environment(\.menuScroll) private var menuScroll
+    @Environment(\.sessionScroll) private var sessionScroll
     @State var isHovering = false
     @State private var controlChangedAt: Date?
     @State private var openingBrowser = false
@@ -205,8 +205,8 @@ private struct MenuSessionRow: View {
     }
 
     private func setHover(_ hovering: Bool) {
-        if let menuScroll {
-            menuScroll.hover(hovering, id: task.hostIdentity, target: $isHovering)
+        if let sessionScroll {
+            sessionScroll.hover(hovering, id: task.hostIdentity, target: $isHovering)
         } else {
             isHovering = hovering
         }
