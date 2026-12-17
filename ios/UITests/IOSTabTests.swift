@@ -459,6 +459,25 @@ private final class IOSTabStub: URLProtocol {
         }
     }
 
+    func testSharedTabPreviewOnlyAdvancesBetweenExchanges() async throws {
+        let fixture = try TabFixture(streaming: true, previewClock: .init())
+        let actions = fixture.actions()
+        let start = actions.timestamp
+        try await Task.sleep(for: .milliseconds(25))
+        XCTAssertEqual(actions.now(), .zero)
+        XCTAssertEqual(actions.timestamp, start)
+
+        try await actions.sleep(.milliseconds(5))
+        XCTAssertEqual(actions.now(), .milliseconds(5))
+        XCTAssertEqual(actions.timestamp.timeIntervalSince(start), 0.005, accuracy: 0.00001)
+        let normal = try TabFixture(streaming: true).actions()
+        XCTAssertNil(normal.previewTimestamp)
+
+        var pacing = IOSTabPacing()
+        pacing.started(at: actions.now())
+        XCTAssertThrowsError(try pacing.check(actions.now() + .seconds(8)))
+    }
+
     func testLocalPacingBacksOffAndReservesTheRelayHeartbeat() {
         var pacing = IOSTabPacing()
         pacing.started(at: .zero)
@@ -526,12 +545,27 @@ private final class IOSTabStub: URLProtocol {
 
 @available(iOS 26, *)
 @MainActor final class IOSTabScreenTests: XCTestCase {
-    func testSharedMacTabInPortraitAndLandscape() {
+    private func rotate(_ app: XCUIApplication, landscape: Bool, line: UInt = #line) async throws {
+        XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
+        // The device acknowledges the change before the app rotates. A control
+        // can exist in both layouts and move while XCTest dispatches a tap.
+        let window = app.windows.firstMatch
+        let deadline = ContinuousClock.now + .seconds(25)
+        repeat {
+            let bounds = window.frame
+            if !bounds.isEmpty, landscape ? bounds.width > bounds.height : bounds.height > bounds.width { return }
+            try await Task.sleep(for: .milliseconds(100))
+        } while ContinuousClock.now < deadline
+        XCTFail("The shared tab window did not rotate.", line: line)
+    }
+
+    func testSharedMacTabInPortraitAndLandscape() async throws {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "browser-tab"
+        // XCTest can abort this method on the first failed UI interaction.
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
         app.launch()
-        defer { XCUIDevice.shared.orientation = .portrait }
         func capture(_ name: String) {
             let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             image.name = name
@@ -547,8 +581,9 @@ private final class IOSTabStub: URLProtocol {
         XCTAssertTrue(local.wait(for: \.isHittable, toEqual: true, timeout: 5))
         local.tap()
         // The custom toggle and its accessibility representation can update on different passes.
-        let enabled = expectation(for: NSPredicate(format: "value == %@", "1"), evaluatedWith: local)
-        wait(for: [enabled], timeout: 5)
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: local)
+        let result = await XCTWaiter.fulfillment(of: [enabled], timeout: 5)
+        XCTAssertEqual(result, .completed)
         XCTAssertEqual(local.value as? String, "1")
         capture("Shared tab local setup")
         XCTAssertTrue(open.wait(for: \.isHittable, toEqual: true, timeout: 5))
@@ -598,7 +633,7 @@ private final class IOSTabStub: URLProtocol {
         app.buttons["Zoom in"].tap()
         capture("Shared tab zoomed")
         app.buttons["Zoom out"].tap()
-        XCUIDevice.shared.orientation = .landscapeLeft
+        try await rotate(app, landscape: true)
         XCTAssertTrue(stop.waitForExistence(timeout: 8))
         app.buttons["Scroll down"].tap()
         XCTAssertTrue(review.wait(for: \.isEnabled, toEqual: true, timeout: 5))
@@ -606,7 +641,7 @@ private final class IOSTabStub: URLProtocol {
         review.tap()
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         capture("Review handoff landscape")
-        XCUIDevice.shared.orientation = .portrait
+        try await rotate(app, landscape: false)
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
         XCTAssertTrue(open.waitForExistence(timeout: 8))

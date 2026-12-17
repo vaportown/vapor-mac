@@ -21,7 +21,7 @@ struct IOSTabPreview: View {
             // Pair only after simulated launch has finished. An inactive scene cancels a pending view.
             guard scene == .active, session == nil else { return }
             do {
-                let fixture = try TabFixture(streaming: true)
+                let fixture = try TabFixture(streaming: true, previewClock: .init())
                 // Match the streaming session tests. Prepare the simulated Mac's
                 // first page and cold JPEG codec before the link deadline starts.
                 try await fixture.prepareFirstFrame()
