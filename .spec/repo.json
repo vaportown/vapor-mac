@@ -19,7 +19,17 @@
       {"kind": "journey", "file": "vlint.journeys.json", "key": "read-session-chapters"},
       {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-session-activity"}
     ],
+    "session.summary.generated": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "read-session-chapters"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-live-summaries"}
+    ],
+    "session.timeline.chapter-reader": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "read-session-chapters"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-session-activity"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-live-summaries"}
+    ],
     "session.timeline.live-history": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-live-summaries"},
       {"kind": "journey", "file": "vlint.journeys.json", "key": "read-session-chapters"},
       {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-session-activity"}
     ],

@@ -328,6 +328,8 @@ Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/
 
 On two dedicated devices using the same vapor.town sign-in, share summaries for a single session. Open a saved article on the Mac and choose Share with iPhone. Confirm that the phone receives just the title and site before a tap. Stop sharing the article or close its Mac tab and verify it clears on the phone. A new article needs its own confirmation.
 
+Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-live-summaries` on a dedicated iPhone simulator runner. Open the current chapter’s turns before advancing into the next chapter. Check that the earlier section opens automatically, pending work keeps the latest completed turn, and disconnecting clears the reader. The fixture supplies generated summaries without model calls or device pairing.
+
 ## Session history journey
 
 Run the offscreen Mac journey at narrow and wide widths. It uses the shared Mac and iPhone history view with a synthetic host. The first read of older sessions fails. Check the retry control, the rows on both sides of the page boundary, and the restored position after leaving a result. The replay runs without a simulator, sign-in, or daemon.

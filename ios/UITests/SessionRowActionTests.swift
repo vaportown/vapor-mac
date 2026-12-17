@@ -198,6 +198,83 @@ final class SessionRowActionTests: XCTestCase {
         add(cleared)
     }
 
+    // spec[verify session.summary.generated+2] spec[verify session.timeline.live-history]
+    // spec[verify session.timeline.chapter-reader] spec[verify session.live.revocation]
+    func testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "live-history"
+        app.launch()
+        openBuildSession(in: app)
+        func reveal(_ element: XCUIElement) {
+            XCTAssertTrue(element.waitForExistence(timeout: 8))
+            for _ in 0..<3 where !element.isHittable {
+                if element.frame.midY < app.frame.midY { app.swipeDown() }
+                else { app.swipeUp() }
+            }
+            XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        }
+        func tap(_ id: String) {
+            let control = app.buttons["ios.history." + id]
+            reveal(control)
+            assertTapTarget(control)
+            control.tap()
+        }
+        func capture(_ name: String) {
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = name
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        let next = app.buttons["ios.preview.next"]
+        let status = app.staticTexts["ios.activity.message"]
+        let current = app.staticTexts["ios.history.chapter.3"]
+        let latest = app.staticTexts["ios.history.latest"]
+        let pending = app.staticTexts["ios.history.pending"]
+        let first = app.staticTexts["ios.history.turn.3"]
+        tap("read")
+        XCTAssertTrue(app.staticTexts["Started release checks."].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Verified the signature."].waitForExistence(timeout: 8))
+        XCTAssertTrue(latest.exists)
+        XCTAssertEqual(status.label, "Running commands")
+        XCTAssertLessThan(current.frame.midY, latest.frame.midY)
+        tap("turns.3")
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Checked the icons."].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["ios.history.turns.1"].exists)
+        next.tap()
+        XCTAssertTrue(status.wait(for: \.label, toEqual: "Editing files", timeout: 6))
+        reveal(pending)
+        XCTAssertTrue(first.exists)
+        XCTAssertTrue(app.staticTexts["Verified the signature."].exists)
+        capture("ios-history-pending")
+        next.tap()
+        let newChapter = app.staticTexts["ios.history.chapter.5"]
+        XCTAssertTrue(newChapter.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["Published the build."].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["Uploaded the release."].waitForExistence(timeout: 6))
+        XCTAssertEqual(status.label, "Running commands")
+        XCTAssertFalse(pending.exists)
+        XCTAssertLessThan(newChapter.frame.midY, latest.frame.midY)
+        XCTAssertLessThan(latest.frame.midY, current.frame.midY)
+        reveal(first)
+        XCTAssertTrue(app.staticTexts["ios.history.turn.4"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["Checked the icons."].exists)
+        XCTAssertTrue(app.staticTexts["Prepared the build."].waitForExistence(timeout: 6))
+        capture("ios-history-rollover")
+        next.tap()
+        XCTAssertTrue(first.waitForNonExistence(timeout: 6))
+        XCTAssertFalse(newChapter.exists)
+        XCTAssertFalse(latest.exists)
+        XCTAssertFalse(app.staticTexts["Uploaded the release."].exists)
+        next.tap()
+        XCTAssertTrue(app.buttons["ios.history.read"].waitForExistence(timeout: 6))
+        XCTAssertFalse(first.exists)
+        XCTAssertFalse(latest.exists)
+        capture("ios-history-reconnect")
+    }
+
     // spec[verify session.live.revocation] spec[verify session.timeline.chapter-reader]
     func testSummaryHistoryClosesWhenUpdatesPause() {
         continueAfterFailure = false

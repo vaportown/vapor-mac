@@ -25,6 +25,13 @@ struct IOSChapterHistory: View {
     @State private var page: SharedChapterHistory?
     @State private var access: SharedChapterAccess?
     @State private var expand: Int?
+    @State private var revision = 0
+
+    private struct Activity: Equatable {
+        let updated: UInt64
+        let state: TaskState
+        let headline: String
+    }
 
     private var current: Bool {
         guard store.accountVisit == visit, store.isSignedIn, !store.isPreview,
@@ -71,6 +78,9 @@ struct IOSChapterHistory: View {
         }
         .privacySensitive()
         .onChange(of: current) { _, valid in if !valid { stop() } }
+        .onChange(of: Activity(updated: task.updatedAtSecs, state: task.state, headline: task.headline)) {
+            revision &+= 1
+        }
         .onChange(of: scene) { _, phase in
             // The camera permission sheet can make the scene inactive before the scan.
             if phase == .background || (phase != .active && !scanning) { stop() }
@@ -140,6 +150,8 @@ struct IOSChapterHistory: View {
                     continue
                 }
                 let first = expand
+                let issued = ContinuousClock.now
+                let sent = revision
                 let data = try await link.update(expand: first)
                 guard live() else { throw CancellationError() }
                 if expand != first { continue }
@@ -147,9 +159,12 @@ struct IOSChapterHistory: View {
                 reading.update(next.reading)
                 files.update(next.preview)
                 if page != next { page = next }
-                // Refresh the open page even when ordinary activity metadata stays unchanged.
-                let deadline = ContinuousClock.now + .seconds(reading.offer == nil && files.offer == nil ? 5 : 2)
+                // Fold rapid activity into one read per second. A generated
+                // summary can arrive without a corresponding activity event.
+                let idle = !next.pending && reading.offer == nil && files.offer == nil
+                let deadline = ContinuousClock.now + .seconds(idle ? 5 : 2)
                 while files.request == nil && reading.request == nil && expand == first && live() && ContinuousClock.now < deadline {
+                    if sent != revision && ContinuousClock.now >= issued + .seconds(1) { break }
                     try await Task.sleep(for: .milliseconds(150))
                 }
             }
@@ -173,6 +188,7 @@ struct IOSChapterHistoryCard: View {
                 }
                 if page.pending {
                     Text("Summarizing the next turn…").font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
+                        .accessibilityIdentifier("ios.history.pending")
                 }
             }
             .padding(14)
@@ -196,6 +212,11 @@ struct IOSChapterHistoryCard: View {
             }
         }
         .privacySensitive()
+        .onChange(of: page.chapters.last?.first) { _, current in
+            // A new current chapter moves the open turns into the earlier
+            // section. Keep that section visible until the person hides it.
+            if let expand, expand != current, page.permits(expand) { earlier = true }
+        }
     }
 
     private func chapter(_ item: SharedChapterHistory.Chapter, title: String) -> some View {

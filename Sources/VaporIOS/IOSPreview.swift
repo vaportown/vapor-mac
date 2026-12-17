@@ -402,6 +402,9 @@ enum IOSPreview {
         if IOSPreviewScenario.current == .sessionRowActions, task.id == "studio-build",
            let mode = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] {
             if mode == "history" { SummaryPreview() }
+            if mode == "live-history" {
+                SummaryPreview(step: task.updatedAtSecs > now ? task.updatedAtSecs - now : 0)
+            }
             if mode == "reading" { ReadingPreview(reader: reading) }
             if mode == "files" { FilePreviewFixture(reader: files) }
         }
@@ -472,16 +475,23 @@ enum IOSPreview {
     }
 
     private struct SummaryPreview: View {
+        var step: UInt64?
         @State private var expand: Int?
         @State private var opened = false
 
         var body: some View {
             if opened {
+                let advanced = (step ?? 0) >= 2
                 let turns = expand == 1 ? #","turns":["Built the app.","Signed the archive."]"# : ""
+                let active = expand != 3 ? "" : advanced
+                    ? #","turns":["Checked the icons.","Verified the signature."]"#
+                    : #","turns":["Checked the icons."]"#
+                let next = advanced ? #",{"first":5,"last":5,"summary":"Published the build."}"# : ""
+                let latest = advanced ? "Uploaded the release." : "Verified the signature."
                 let data = Data("""
                 {"chapters":[{"first":1,"last":2,"summary":"Prepared the build."\(turns)},
-                  {"first":3,"last":3,"summary":"Started release checks."}],
-                 "latest":"Verified the signature.","pending":false}
+                  {"first":3,"last":\(step == nil ? 3 : 4),"summary":"Started release checks."\(active)}\(next)],
+                 "latest":"\(latest)","pending":\(step == 1)}
                 """.utf8)
                 if let page = try? SharedChapterHistory.read(data, expand: expand) {
                     IOSChapterHistoryCard(page: page, expand: $expand)
@@ -499,7 +509,7 @@ enum IOSPreview {
         let mode = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? ""
         let limit: UInt64 = mode == "1" ? 7 : 5
         if store.isPreview, IOSPreviewScenario.current == .sessionRowActions,
-           ["1", "scrolled", "browser", "history", "reading", "files"].contains(mode),
+           ["1", "scrolled", "browser", "history", "live-history", "reading", "files"].contains(mode),
            task.hostId == "studio", task.id == "studio-build", (now..<(now + limit)).contains(store.nowSecs) {
             let tick = store.nowSecs
             Button("Next") {
@@ -520,7 +530,10 @@ enum IOSPreview {
         let attention: TaskAttention?
         var facets = [String: JSONValue]()
         let browser = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "browser"
+        let live = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "live-history"
         switch step {
+        case 1...2 where live:
+            attention = nil
         case 1...4 where browser:
             let permission = step == 4
             attention = TaskAttention(kind: permission ? .permission : .question,
@@ -541,7 +554,8 @@ enum IOSPreview {
             attention = nil
         }
         // Older clients can resume with the prior question or request as their headline.
-        let headline = step == 5 ? "Editing files" : attention?.message ?? row.headline
+        let headline = live && step == 2 ? "Running commands"
+            : step == 5 || (live && step == 1) ? "Editing files" : attention?.message ?? row.headline
         let phase: TaskState = switch step {
         case 6: .waiting
         case 7: .idle

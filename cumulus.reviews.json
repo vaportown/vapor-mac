@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Mapped ios-nearby-file, ios-nearby-reading and ios-meeting-notes with pinned vlint 0.9.3. Reviewed the text, PNG, PDF and withdrawal assertions. The iPhone app and tests compiled. All 17 scope, preview and encrypted transfer tests and 529 Cumulus cases passed. The Notes journey passed in CI. Camera testing requires dedicated devices.",
-    "fingerprint": "3c971ca3e9a85e93ebcbb1dcb4545203384e9de6df627d0ba8402f31f875c162"
+    "evidence": "Mapped ios-live-summaries with pinned vlint 0.9.3. Checked the three checkpoint assertions for pending work, a chapter change and a reconnect. The iPhone app and test targets compiled. All 530 Cumulus cases passed. Simulator replay and physical pairing require dedicated devices.",
+    "fingerprint": "bf090499b54f5faf7fb423cf716b6b208b3b2cbac584056ba1b73d8b84718fa7"
   },
   "mac.minimum": {
     "assessment": "supported",
