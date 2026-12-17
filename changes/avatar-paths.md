@@ -1,0 +1,1 @@
+- Opening the session grid or a Mission uses less graphics memory to draw the same avatars.
