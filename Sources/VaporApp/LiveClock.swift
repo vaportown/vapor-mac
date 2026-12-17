@@ -7,11 +7,11 @@ import SwiftUI
 /// Reading `nowSecs` in a page body re-evaluates the whole page every second, and the
 /// smooth scroll view re-measures its entire document on each root update.
 struct LiveClock<Content: View>: View {
-    @Environment(\.menuScroll) private var menuScroll
+    @Environment(\.sessionScroll) private var sessionScroll
     let store: PoolStore
     @ViewBuilder let content: (UInt64) -> Content
 
     var body: some View {
-        content(menuScroll?.displayTime ?? store.nowSecs)
+        content(sessionScroll?.displayTime ?? store.nowSecs)
     }
 }

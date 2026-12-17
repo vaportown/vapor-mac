@@ -62,7 +62,7 @@ public struct VaporSessionHistoryView: View {
                     .allowsHitTesting(browser.displayed == nil)
                     .accessibilityHidden(browser.displayed != nil)
                 if let displayed = browser.displayed {
-                    VaporSmoothScrollView {
+                    VaporSmoothScrollView(wheelTargetsViewport: true) {
                         VStack(alignment: .leading, spacing: 10) {
                             let title = displayed.displayTitle
                             let abbreviated = browser.page?.previewIds.contains(where: { SessionIdentity.same($0, displayed.id) }) == true
@@ -138,7 +138,7 @@ public struct VaporSessionHistoryView: View {
                 if page.fromDevice {
                     Text("Showing history saved on this iPhone.").font(VaporFont.reading(11)).foregroundStyle(VaporTheme.inkMuted).vaporPageMargin()
                 }
-                VaporSmoothScrollView {
+                VaporSmoothScrollView(wheelTargetsViewport: true) {
                     VStack(alignment: .leading, spacing: 4) {
                         if page.tasks.isEmpty {
                             Text(page.nextCursor == nil ? "No sessions matched." : "No matches yet. Continue searching older sessions.").font(VaporFont.reading(13))

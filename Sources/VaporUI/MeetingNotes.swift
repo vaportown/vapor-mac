@@ -172,7 +172,7 @@ struct SaveMeetingNote: View {
                     search.isEmpty || target.task.project.localizedCaseInsensitiveContains(search) ||
                         SessionDisplay(target.task).title.localizedCaseInsensitiveContains(search)
                 }
-                VaporSmoothScrollView {
+                VaporSmoothScrollView(wheelTargetsViewport: true) {
                     VStack(alignment: .leading, spacing: 4) {
                         if matches.isEmpty { Text("No matching sessions.").font(VaporFont.reading(12)) }
                         ForEach(matches.prefix(limit)) { destination in
@@ -296,7 +296,7 @@ private struct MeetingNoteReader: View {
                         }.disabled(busy)
                     }
                 } else if let note = opened, let transcript = note.transcript {
-                    VaporSmoothScrollView {
+                    VaporSmoothScrollView(wheelTargetsViewport: true) {
                         VStack(alignment: .leading, spacing: 8) {
                             heading(note)
                             // The reader paginates after parsing so a page boundary cannot shorten a URL.
@@ -338,7 +338,7 @@ private struct MeetingNoteReader: View {
                     loadingOffset = nil
                     revision &+= 1
                 }
-            VaporSmoothScrollView {
+            VaporSmoothScrollView(wheelTargetsViewport: true) {
                 VStack(alignment: .leading, spacing: 10) {
                     if matches.isEmpty {
                         Text(page.rows.isEmpty ? "No saved notes." : page.nextOffset == nil ? "No matching notes." : "No matching notes yet.")
@@ -572,7 +572,7 @@ public struct MeetingControls: View {
             } else if meeting.hasWords {
                 Button(expanded ? "Hide unsaved meeting" : "Review unsaved meeting") { expanded.toggle() }
                 if expanded {
-                    VaporSmoothScrollView {
+                    VaporSmoothScrollView(wheelTargetsViewport: true) {
                         VaporMarkdown(meeting.draft.body.text, size: 12)
                     }.frame(height: 88)
                 } else {

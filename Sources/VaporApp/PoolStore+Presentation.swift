@@ -8,7 +8,7 @@ import VaporUI
 /// How the connection reads on screen, shared by every surface.
 extension PoolStore {
     var isConnected: Bool {
-        if case .connected = gridPresentation.connection { return true }
+        if case .connected = accountPresentation.connection { return true }
         return false
     }
 
@@ -42,7 +42,7 @@ extension PoolStore {
     }
 
     var statusDotColor: Color {
-        switch state.connection {
+        switch accountPresentation.connection {
         case .connected: return isDaemonAnsweringSlowly ? VaporTheme.warn : VaporTheme.ok
         case .connecting, .reconnecting: return VaporTheme.warn
         case .disconnected: return VaporTheme.err
@@ -51,7 +51,7 @@ extension PoolStore {
 
     var connectionSubtitle: String {
         let service = daemonServiceName
-        switch state.connection {
+        switch accountPresentation.connection {
         case .connected:
             if let slowDaemonNote { return slowDaemonNote }
             return "\(service) online"

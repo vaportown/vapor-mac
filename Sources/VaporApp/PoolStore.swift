@@ -105,6 +105,23 @@ final class PoolStore {
     // untouched. Observe those inputs separately from the grid arrangement.
     @ObservationIgnored private var accountInputs: AccountInputs?
 
+    // The Mission and Field readers use the project list independently of
+    // session traffic. Holding its buffer also catches a path change between
+    // two spellings which compare equal as Swift strings.
+    @ObservationIgnored private var projectInputs: [ProjectInfo]?
+
+    var workspaceProjects: [ProjectInfo] {
+        access(keyPath: \.workspaceProjects)
+        if projectInputs == nil { projectInputs = _state.projects }
+        return _state.projects
+    }
+
+    nonisolated private static func sharesStorage<T>(_ left: [T], _ right: [T]) -> Bool {
+        left.withUnsafeBufferPointer { a in
+            right.withUnsafeBufferPointer { b in a.count == b.count && a.baseAddress == b.baseAddress }
+        }
+    }
+
     var accountPresentation: PoolState {
         access(keyPath: \.accountPresentation)
         if accountInputs == nil { accountInputs = AccountInputs(_state) }
@@ -131,12 +148,8 @@ final class PoolStore {
         }
 
         func matches(_ state: PoolState) -> Bool {
-            func same<T>(_ left: [T], _ right: [T]) -> Bool {
-                left.withUnsafeBufferPointer { a in
-                    right.withUnsafeBufferPointer { b in a.count == b.count && a.baseAddress == b.baseAddress }
-                }
-            }
-            return same(accounts, state.accounts) && same(leases, state.leases) && same(hosts, state.hosts)
+            PoolStore.sharesStorage(accounts, state.accounts) && PoolStore.sharesStorage(leases, state.leases)
+                && PoolStore.sharesStorage(hosts, state.hosts)
                 && connection == state.connection && subscription == state.subscriptionRequired
                 && current == state.hasCurrentHosts && SessionIdentity.same(selected, state.selectedHostId)
         }
@@ -213,6 +226,9 @@ final class PoolStore {
             if let accountInputs, !accountInputs.matches(state) {
                 withMutation(keyPath: \.accountPresentation) { self.accountInputs = nil }
             }
+            if let projectInputs, !Self.sharesStorage(projectInputs, state.projects) {
+                withMutation(keyPath: \.workspaceProjects) { self.projectInputs = nil }
+            }
             let previous = sessionArrangement
             refreshSessionArrangement()
             updateGridInputs(previous: previous)
@@ -244,6 +260,7 @@ final class PoolStore {
 
     /// Only the named, online Mac on the default connection can confirm a local policy.
     var confirmedApprovalHost: String? {
+        let state = accountPresentation
         guard allowConnections, sessionsCurrent, !selectionNeedsSessionList, state.hasCurrentHosts,
               connectionMode == .local(.defaultLocal), let host = daemonFeatures?.host,
               !host.isEmpty, host.utf8.prefix(257).count <= 256, state.hosts.count == 1,

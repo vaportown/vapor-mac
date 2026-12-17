@@ -264,6 +264,8 @@ final class SessionGridMeasurement {
     var avatarMounts = 0
     var rebinds = 0
     var mappedFrames = 0
+    var placements = 0
+    var gridTime: UInt64?
     var cellBodies = 0
     var lastEditedBodies = 0
     var lastEdited: String?
@@ -272,6 +274,8 @@ final class SessionGridMeasurement {
     var harnessStatusBodies = 0
 
     func recordFrames(_ count: Int) { mappedFrames += count }
+    func recordPlacement() { placements += 1 }
+    func recordClock(_ time: UInt64) { gridTime = time }
     func recordComposer() { composerBodies += 1 }
     func recordHarnessStatus() { harnessStatusBodies += 1 }
 
@@ -377,10 +381,18 @@ final class SessionGridBand {
         let count = d.ids.count
         let per = d.columns
         let height = clip.height > 0 ? clip.height : 640
-        // Two spare rows on either side, plus a partially visible row.
-        // Advance a cell at a time to spread work across scroll events.
+        // Keep the same five extra rows for partial rows and prefetching.
+        // Let the viewport move within that buffer before recycling a card.
+        // A small reversal should not rebuild the cells we just scrolled past.
         let length = min(count, (Int(ceil(height / d.step)) + 5) * per)
-        let first = min(max(0, count - length), max(0, Int(floor(clip.minY / d.step * CGFloat(per))) - 2 * per))
+        // Anchor to the top so small height changes never shift the recycle
+        // cadence. Keep a partial row and at least half a row above it.
+        // The next full row of travel is available for direction changes.
+        let margin = per - 1 + (per + 1) / 2
+        let top = Int(floor(clip.minY / d.step * CGFloat(per)))
+        let start = previous?.lowerBound ?? (top - 2 * per)
+        let adjusted = max(top - margin - per, min(start, top - margin))
+        let first = min(count - length, max(0, adjusted))
         let range = first..<(first + length)
         guard range != previous else { return }
         previous = range

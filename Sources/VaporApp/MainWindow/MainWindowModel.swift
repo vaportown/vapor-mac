@@ -327,11 +327,13 @@ final class MainWindowModel {
                                 marksRevision: store.marks.revision, archived: showsArchive, query: Data(filter.utf8),
                                 titleRevision: query.isEmpty ? nil : store.summaries.titleRevision)
         if let arrangement = store.sessionArrangement, arrangement.inputs == inputs { return arrangement }
-        let all = store.state.visibleSessionGroups(query: "")
+        // A cold grid must observe the same inputs as a warm one. Reading
+        // store.state here would subscribe the whole grid to the first edit.
+        let all = state.visibleSessionGroups(query: "")
         var open = all.needsYou + all.working + all.ready
         var ended = all.done
         if !query.isEmpty {
-            let matched = Set(SessionBrowser.ordered(visibleGroups(store)).map(\.hostIdentity))
+            let matched = Set(SessionBrowser.ordered(state.visibleSessionGroups(query: filter)).map(\.hostIdentity))
             open = SessionGrid.filter(open, query: query, matched: matched) { store.summaries.chapterTitle($0) }
             ended = SessionGrid.filter(ended, query: query, matched: matched) { store.summaries.chapterTitle($0) }
         }

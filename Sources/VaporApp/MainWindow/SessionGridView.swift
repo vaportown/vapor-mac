@@ -79,7 +79,7 @@ private struct SessionGridDocument: View {
     let columns: Int
     let width: CGFloat
 
-    @State private var scrollController = VaporScrollController(wheelTargetsViewport: true)
+    @State private var activity = SessionScrollActivity()
     @State private var renderWindow = SessionRenderWindow()
     /// Lets a cell slide between sections (pin, unpin) instead of fading.
     @Namespace private var cellSpace
@@ -109,7 +109,7 @@ private struct SessionGridDocument: View {
         if !filtering && empty {
             emptyState
         } else {
-            VaporSmoothScrollView(controller: scrollController) {
+            VaporSmoothScrollView(controller: activity.controller) {
                 VStack(alignment: .leading, spacing: 10) {
                     if sections.showsMissions {
                         missionSection(sections)
@@ -143,6 +143,7 @@ private struct SessionGridDocument: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .coordinateSpace(name: "vaporSessionGrid")
                 .summaryDocument(store, grid: .init(archived: model.showsArchive, filtering: filtering), renderWindow: renderWindow)
+                .environment(\.sessionScroll, activity)
                 .animation(reduceMotion ? nil : SessionListMotion.spring, value: motionSignature(layout))
                 // Return to the idle value after each request. The next open
                 // may target the same row after the person scrolled elsewhere.
@@ -154,9 +155,10 @@ private struct SessionGridDocument: View {
                     // never pulls the view away from where the person scrolled.
                     guard rect != .zero, model.revealsSelection else { return }
                     model.revealsSelection = false
-                    scrollController.reveal(top: rect.minY - 6, bottom: rect.maxY + 6)
+                    activity.controller.reveal(top: rect.minY - 6, bottom: rect.maxY + 6)
                 }
             }
+            .background { SessionScrollObserver(store: store, activity: activity, isOpen: store.isMainWindowOpen) }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .accessibilityElement(children: .contain)
             .accessibilityLabel(model.showsArchive ? "Archived sessions" : "Sessions")
@@ -390,10 +392,7 @@ private struct SessionGridDocument: View {
                                     }
                                 )
                         case .task(let id):
-                            if let cell = cell(id, false) {
-                                cell.frame(width: size.width, height: size.height)
-                                    .summaryRow(cell.task)
-                            }
+                            SessionCellFrame(id: id, size: size) { cell($0, false) }
                         }
                     }
                 }
@@ -638,6 +637,7 @@ struct SessionCell: View {
 
     @State private var hovered: String?
     private var isHovering: Bool { hovered == identity }
+    @Environment(\.sessionScroll) private var activity
     @Environment(\.vaporSessionSlotProjection) private var slots
 
     private var mark: TaskMark { TaskPresentation.mark(for: task) }
@@ -651,8 +651,25 @@ struct SessionCell: View {
     private func updateActions(_ old: GridMenu.Target, _ new: GridMenu.Target) {
         let previous = old.task.hostIdentity
         let changed = !old.sameSession(as: new)
-        if changed { hovered = nil }
+        if changed {
+            activity?.cancelHover(id: previous)
+            hovered = nil
+        }
         dismissActions(for: previous)
+    }
+
+    private func setHover(_ inside: Bool) {
+        let id = identity
+        let value = $hovered
+        let target = Binding(get: { value.wrappedValue == id }, set: { enabled in
+            if enabled { value.wrappedValue = id }
+            else if value.wrappedValue == id { value.wrappedValue = nil }
+        })
+        if let activity {
+            activity.hover(inside, id: id, target: target)
+        } else {
+            target.wrappedValue = inside
+        }
     }
 
     private var showsHoverActions: Bool { isHovering }
@@ -720,11 +737,11 @@ struct SessionCell: View {
         .accessibilityIdentifier("vapor.grid.cell.\(identity)")
         .modifier(SessionCellActions(task: task, store: store, model: model, section: section, edges: edges, onTargetChange: updateActions))
         .markdownRowActions()
-        .onHover { active in
-            if active { hovered = identity }
-            else if isHovering { hovered = nil }
+        .onHover(perform: setHover)
+        .onDisappear {
+            activity?.cancelHover(id: identity)
+            dismissActions(for: identity)
         }
-        .onDisappear { dismissActions(for: identity) }
         .vaporContextMenu(id: "main.session.\(identity)", coordinator: overlayCoordinator, minWidth: 180) {
             let defaults = GridMenu.items(task: task, store: store, model: model, section: section)
             if model.showsArchive { return defaults }
@@ -834,6 +851,9 @@ struct SessionCell: View {
                 progressText(progress).frame(minWidth: 24, alignment: .trailing).opacity(showsHoverActions ? 0 : 1)
             } else {
                 LiveClock(store: store) { now in
+                    #if DEBUG
+                    let _ = SessionGridMeasurement.active?.recordClock(now)
+                    #endif
                     Text(VaporTheme.relativeTime(since: since, nowSecs: now))
                         .font(VaporFont.regular(10.5))
                         .monospacedDigit()
@@ -1261,6 +1281,38 @@ final class SessionBandDrop: DropDelegate {
     }
 }
 
+/// The frame belongs to the grid. Only its contents observe the current
+/// session. A headline edit cannot move its neighbors or resize the scroll
+/// document, even when the text wraps differently.
+private struct SessionCellFrame: View {
+    let id: String
+    let size: CGSize
+    let make: (String) -> SessionCell?
+
+    var body: some View {
+        Color.clear
+            .frame(width: size.width, height: size.height)
+            .overlay {
+                SessionCellContent(id: id, make: make)
+            }
+    }
+}
+
+private struct SessionCellContent: View {
+    let id: String
+    let make: (String) -> SessionCell?
+
+    var body: some View {
+        if let cell = make(id) {
+            if cell.pooled {
+                cell
+            } else {
+                cell.summaryRow(cell.task)
+            }
+        }
+    }
+}
+
 private struct MountedSessionRows: View {
     let index: [String: Int]
     let grid: SessionGridBand.Document
@@ -1283,10 +1335,12 @@ private struct MountedSessionRows: View {
     }
 
     @ViewBuilder func row(_ key: String) -> some View {
-        if let position = index[key], let cell = make(key) {
+#if DEBUG
+        let _ = SessionGridMeasurement.active?.recordPlacement()
+#endif
+        if let position = index[key] {
             let origin = grid.rect(position, origin: .zero).origin
-            cell
-                .frame(width: grid.size.width, height: grid.size.height)
+            SessionCellFrame(id: key, size: grid.size, make: make)
                 .offset(x: origin.x, y: origin.y)
         }
     }

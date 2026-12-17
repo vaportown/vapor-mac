@@ -105,7 +105,7 @@ private struct LinkReader: View {
                 Button("Refresh") { reload += 1 }.accessibilityIdentifier("vapor.links.refresh")
             }
             LibraryViewport(reading: current != nil, hasRows: results != nil) {
-                VaporSmoothScrollView {
+                VaporSmoothScrollView(wheelTargetsViewport: true) {
                     VStack(alignment: .leading, spacing: 8) {
                         if request != nil { controls }
                         if let results {
@@ -121,7 +121,7 @@ private struct LinkReader: View {
                 }
                 .id(listing)
             } detail: {
-                VaporSmoothScrollView {
+                VaporSmoothScrollView(wheelTargetsViewport: true) {
                     VStack(alignment: .leading, spacing: 8) {
                         if let warning { Text(verbatim: warning).font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn) }
                         if let entry {

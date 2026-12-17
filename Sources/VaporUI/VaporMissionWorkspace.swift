@@ -73,7 +73,7 @@ public struct VaporMissionWorkspace: View {
                         VaporRecordNavigation(host: selected?.name, backTitle: exitTitle, back: close).controls
                     }.vaporPageMargin().padding(.vertical, 4)
                     #endif
-                    VaporSmoothScrollView {
+                    VaporSmoothScrollView(wheelTargetsViewport: true) {
                         VStack(alignment: .leading, spacing: 12) {
                             if let waitingView {
                                 waitingView
@@ -274,7 +274,7 @@ struct MissionPageView: View {
 
     private var workspace: some View {
         let revision = model.navigationRevision
-        return VaporSmoothScrollView(scrollToTopTrigger: revision, controller: scroll) {
+        return VaporSmoothScrollView(scrollToTopTrigger: revision, controller: scroll, wheelTargetsViewport: true) {
             VStack(alignment: .leading, spacing: 12) {
                 if let alert = model.alert {
                     Text(verbatim: alert).font(VaporFont.reading(13)).foregroundStyle(VaporTheme.warn).textSelection(.enabled)
@@ -760,6 +760,7 @@ struct MissionPageView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
             TextField("", text: value, axis: multiline ? .vertical : .horizontal)
+                .preference(key: VaporNestedScrollKey.self, value: multiline)
                 .font(role.font(13))
                 .focused($focusedField, equals: title)
                 .accessibilityLabel(title).textFieldStyle(.plain).lineLimit(multiline ? 2...6 : 1...1)

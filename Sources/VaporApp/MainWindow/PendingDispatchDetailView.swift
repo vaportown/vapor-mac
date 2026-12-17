@@ -26,7 +26,7 @@ struct PendingDispatchDetailView: View {
     }
 
     var body: some View {
-        VaporSmoothScrollView {
+        VaporSmoothScrollView(wheelTargetsViewport: true) {
             VStack(alignment: .leading, spacing: 18) {
                 statusBlock
                 promptBlock

@@ -79,9 +79,9 @@
   },
   "panel.controls": {
     "assessment": "supported",
-    "date": "2026-12-16",
-    "evidence": "The Home replay on f7872bff with the panel changes kept the prompt controls and Open App visible in the active, waiting, and offline captures. DaemonRecoveryView offered Start Daemon and Retry for an installed local service and separate installation steps for a missing executable. The compact and wide window captures, PanelShortcutTests, and MainWindowKeysTests passed.",
-    "fingerprint": "b3a625b7b8cbaa6473ada829f3670feaba6f49280ffea62be5548ba5fd3ab87a"
+    "date": "2026-12-17",
+    "evidence": "At d455c86f with the scroll changes, the offscreen Home, Needs you, daemon recovery and session grid walks kept prompt actions and Open App visible. PoolView puts active rows before logins. I checked Start Daemon and Retry on the installed offline fixture and Install in Terminal and Recheck when absent, as in DaemonRecoveryView. Compact and wide controls remained usable. PanelShortcutTests and MainWindowKeysTests passed all 44 cases.",
+    "fingerprint": "238d457bffc45a6337786b74c85da810ce6898dc520aa7a42391b60ea26a9c16"
   },
   "reset.recovery": {
     "assessment": "supported",

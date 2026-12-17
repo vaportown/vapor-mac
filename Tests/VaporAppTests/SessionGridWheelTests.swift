@@ -91,10 +91,16 @@ final class SessionGridWheelTests: XCTestCase {
             let now: UInt64 = 1_799_222_400
             let tasks = (0..<60).map { i in
                 TaskRecord(id: "fixture-\(i)", prompt: "Build", title: "Session \(i)", provider: .codex,
-                           cwd: "/work/app", project: "app", rexSession: "fixture", state: .working,
-                           headline: "Reading files", createdAtSecs: now, updatedAtSecs: now - UInt64(i))
+                           cwd: "/work/app", project: "app", rexSession: "fixture", state: .idle,
+                           headline: "Files reviewed", createdAtSecs: now, updatedAtSecs: now - UInt64(i))
             }
             let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
+            #if DEBUG
+            let previous = SessionGridMeasurement.active
+            let measurement = SessionGridMeasurement()
+            SessionGridMeasurement.active = measurement
+            defer { SessionGridMeasurement.active = previous }
+            #endif
             let host = NSHostingView(rootView: SnapshotRenderer.makeMainWindow(store: store))
             host.sizingOptions = []
             let window = FixtureWindow(contentRect: NSRect(origin: .zero, size: size),
@@ -112,6 +118,17 @@ final class SessionGridWheelTests: XCTestCase {
                 return nil
             }
             let scroll = try XCTUnwrap(list(in: host))
+            #if DEBUG
+            XCTAssertEqual(measurement.gridTime, now)
+            let notifications = NotificationCenter.default
+            notifications.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+            store.nowSecs = now + 5
+            await settle(host)
+            XCTAssertEqual(measurement.gridTime, now)
+            notifications.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+            await settle(host)
+            XCTAssertEqual(measurement.gridTime, now + 5)
+            #endif
             let clip = scroll.contentView
             let card = Card(frame: clip.bounds)
             clip.addSubview(card)
@@ -130,6 +147,51 @@ final class SessionGridWheelTests: XCTestCase {
             XCTAssertTrue(clip.hitTest(point) === card)
             card.removeFromSuperview()
         }
+    }
+
+    func testMissionProjectAndHostInputsIgnoreUnrelatedTrafficButKeepExactPaths() throws {
+        let store = MenuScrollFixture.store()
+        func project(_ path: String) -> ProjectInfo {
+            ProjectInfo(name: "Guide", path: path, activeRexSession: false)
+        }
+        store.state.projects = [project("/caf\u{e9}")]
+        func invalidated(by edit: (inout PoolState) -> Void) -> Bool {
+            nonisolated(unsafe) var changed = false
+            withObservationTracking {
+                _ = store.workspaceProjects
+                _ = store.accountPresentation.selectedHostId
+                _ = store.accountPresentation.hosts
+            } onChange: { changed = true }
+            edit(&store.state)
+            return changed
+        }
+        XCTAssertFalse(invalidated { $0.tasks.removeLast() })
+        XCTAssertFalse(invalidated { $0.metadata["version"] = "2" })
+        XCTAssertTrue(invalidated { $0.projects[0] = project("/cafe\u{301}") })
+        XCTAssertEqual(Array(try XCTUnwrap(store.workspaceProjects.first).path.utf8), Array("/cafe\u{301}".utf8))
+        XCTAssertTrue(invalidated { $0.selectedHostId = "studio" })
+        XCTAssertTrue(invalidated { $0.projects.removeAll() })
+        XCTAssertTrue(store.workspaceProjects.isEmpty)
+    }
+
+    func testHarnessStatusFollowsTheConnectionWithoutObservingTheSessionList() {
+        let store = MenuScrollFixture.store()
+        func invalidated(by edit: (inout PoolState) -> Void) -> Bool {
+            nonisolated(unsafe) var changed = false
+            withObservationTracking {
+                _ = MainSidebarView.HarnessStatus(store: store, accounts: store.accountPresentation.filteredAccounts)
+                _ = store.statusDotColor
+                _ = store.connectionSubtitle
+            } onChange: { changed = true }
+            edit(&store.state)
+            return changed
+        }
+        XCTAssertFalse(invalidated { $0.tasks.removeFirst() })
+        XCTAssertFalse(invalidated { $0.metadata["status"] = "ready" })
+        XCTAssertTrue(invalidated { $0.accounts.removeFirst() })
+        XCTAssertTrue(invalidated { $0.connection = .disconnected })
+        XCTAssertFalse(invalidated { $0.tasks.removeLast() })
+        XCTAssertTrue(invalidated { $0.connection = .connecting })
     }
 
     func testLoginRowsObserveAccountAndHostChangesIndependentlyOfSessionEdits() throws {
@@ -283,12 +345,12 @@ final class SessionGridWheelTests: XCTestCase {
     func testMenuWaitsForItsOwnScrollToEndBeforeRevealingActionsAndUpdatingClocks() async throws {
         _ = NSApplication.shared
         let store = SnapshotRenderer.makeStore(nowSecs: 100, tasks: [])
-        let menu = MenuScrollActivity()
+        let menu = SessionScrollActivity()
         func content(nested: Bool) -> some View {
             VaporSmoothScrollView(controller: menu.controller) {
                 Color.clear.frame(height: 900)
                     .preference(key: VaporNestedScrollKey.self, value: nested)
-                    .background { MenuScrollObserver(store: store, activity: menu) }
+                    .background { SessionScrollObserver(store: store, activity: menu, isOpen: store.isPopoverOpen) }
             }
         }
         let host = NSHostingView(rootView: content(nested: false))
@@ -327,6 +389,18 @@ final class SessionGridWheelTests: XCTestCase {
         XCTAssertFalse(first || last)
         XCTAssertEqual(menu.displayTime, 108)
 
+        // A recycled card must not reveal actions requested by its previous session.
+        menu.begin()
+        menu.hover(true, id: "first", target: a)
+        menu.cancelHover(id: "first")
+        menu.finish()
+        XCTAssertFalse(first)
+        menu.begin()
+        menu.hover(true, id: "last", target: b)
+        menu.cancelHover(id: "first")
+        menu.finish()
+        XCTAssertTrue(last)
+
         // A plugin can add and remove a nested scrolling surface while the menu is open.
         let clip = scroll.contentView
         let point = NSPoint(x: clip.frame.midX, y: clip.frame.midY)
@@ -338,6 +412,48 @@ final class SessionGridWheelTests: XCTestCase {
         host.rootView = content(nested: false)
         await settle(host)
         XCTAssertTrue(clip.hitTest(point) === clip)
+    }
+
+    // spec[verify session.grid.scale]
+    func testMissionReaderSkipsTextProbesAndRestoresThemForAnEditor() async throws {
+        _ = NSApplication.shared
+        let model = MissionWorkspaceModel(client: VaporClient(mode: .local(.defaultLocal)), host: "studio")
+        let mission = try XCTUnwrap(try missionPage("studio", id: "guide").missions.first)
+        model.current = mission
+        model.rows = [mission]
+        model.loaded = true
+        model.screen = .detail
+        let view = NSHostingView(rootView: MissionPageView(journey: model, fromGrid: true))
+        view.sizingOptions = []
+        let rect = NSRect(x: 0, y: 0, width: 610, height: 285)
+        let window = FixtureWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        defer { window.close() }
+        func reader(_ node: NSView) -> NSScrollView? {
+            if let scroll = node as? VaporOverlayScrollView { return scroll }
+            return node.subviews.lazy.compactMap { reader($0) }.first
+        }
+        for editing in [false, true, false] {
+            window.input = nil
+            model.screen = editing ? .editor : .detail
+            await settle(view)
+            let scroll = try XCTUnwrap(reader(view))
+            let clip = scroll.contentView
+            let card = Card(frame: clip.bounds)
+            clip.addSubview(card)
+            defer { card.removeFromSuperview() }
+            let point = NSPoint(x: clip.frame.midX, y: clip.frame.midY)
+            XCTAssertTrue(clip.hitTest(point) === card)
+            card.probes = 0
+            for input in try flick() {
+                window.input = input
+                let target = clip.hitTest(point)
+                XCTAssertTrue(editing ? target === card : target === clip)
+            }
+            XCTAssertEqual(card.probes > 0, editing)
+        }
+        XCTAssertFalse(window.isVisible)
     }
 
     func testOnlyOptedInDocumentsForwardTheOriginalWheelEventsToAppKit() throws {

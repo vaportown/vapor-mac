@@ -132,8 +132,8 @@ struct MainWindowView: View {
 
             ZStack(alignment: .topLeading) {
                 if model.showsMissions {
-                    VaporMissionWorkspace(client: store.client, hosts: store.missionHosts, host: store.state.selectedHostId,
-                                          projects: store.state.projects, online: workspaceOnline, allowFieldReads: store.allowConnections,
+                    VaporMissionWorkspace(client: store.client, hosts: store.missionHosts, host: store.accountPresentation.selectedHostId,
+                                          projects: store.workspaceProjects, online: workspaceOnline, allowFieldReads: store.allowConnections,
                                           seed: nil, prompt: store.isChoosingFiles || store.dictationHoldsRelaunch ? nil : store.currentDraft,
                                           answerReview: model.missionAnswer,
                                           answerAuthorized: { [visit = store.missionVisit, connection = store.connectionGeneration,
@@ -267,7 +267,7 @@ struct MainWindowView: View {
         return HStack(spacing: 0) {
             if !compact || !panel {
                 VStack(spacing: 0) {
-                    let accounts = store.gridPresentation.filteredAccounts
+                    let accounts = store.accountPresentation.filteredAccounts
                     MainSidebarView(store: store, model: model, overlayCoordinator: overlayCoordinator,
                                     isCompact: compact, route: store.promptRoute, composerID: composerID,
                                     needsSetup: !accounts.contains { !$0.isPreviousLogin },
@@ -511,7 +511,7 @@ struct MainWindowView: View {
         case .mission(let key):
             if model.canShowMission(key, on: missionScope) {
                 VaporMissionWorkspace(client: store.client, hosts: store.missionHosts, host: key.host,
-                                      projects: store.state.projects, online: workspaceOnline, allowFieldReads: store.allowConnections,
+                                      projects: store.workspaceProjects, online: workspaceOnline, allowFieldReads: store.allowConnections,
                                       seed: nil, initialMission: key.id, changed: model.refreshMissions, close: {
                     model.request(.closeMissions, store: store)
                 }) { task in Task { await store.focusTask(task) } }
@@ -574,9 +574,9 @@ struct MainWindowView: View {
             } else if !model.workspaceConnected(store) && !keepsRecordingEditor {
                 if store.isConnected { ProgressView() } else { offline }
             } else if let task = model.panelTask(store) {
-                VaporFieldDetail(subject: FieldSubject(task, mode: store.client.mode, hosts: store.state.hosts),
-                                 client: store.allowConnections && !store.state.subscriptionRequired ? store.client : nil,
-                                 projects: store.state.projects) {
+                VaporFieldDetail(subject: FieldSubject(task, mode: store.client.mode, hosts: store.accountPresentation.hosts),
+                                 client: store.allowConnections && !store.accountPresentation.subscriptionRequired ? store.client : nil,
+                                 projects: store.workspaceProjects) {
                     SessionDetailView(task: task, store: store, model: model)
                 }
                 .panelBrowser { target in
@@ -617,7 +617,7 @@ struct MainWindowView: View {
     }
 
     private var missionConversation: MissionConversation? {
-        guard store.isMainWindowOpen, !store.state.subscriptionRequired, let host = store.confirmedApprovalHost else { return nil }
+        guard store.isMainWindowOpen, !store.accountPresentation.subscriptionRequired, let host = store.confirmedApprovalHost else { return nil }
         let generation = store.connectionGeneration
         @MainActor func available() -> Bool {
             store.isMainWindowOpen && !store.state.subscriptionRequired && store.connectionGeneration == generation &&
@@ -641,7 +641,7 @@ struct MainWindowView: View {
     }
 
     private var panelLibrary: PanelLibrary? {
-        guard store.isMainWindowOpen, !store.state.subscriptionRequired, let host = store.confirmedApprovalHost,
+        guard store.isMainWindowOpen, !store.accountPresentation.subscriptionRequired, let host = store.confirmedApprovalHost,
               store.daemonFeatures?.features.contains("conversation-panel-v1") == true else { return nil }
         let generation = store.connectionGeneration
         let links = store.daemonFeatures?.features.contains("links-v1") == true
@@ -682,7 +682,7 @@ struct MainWindowView: View {
     }
 
     private var panelSource: ConversationPanelSource? {
-        guard store.isMainWindowOpen, !store.state.subscriptionRequired, let host = store.confirmedApprovalHost,
+        guard store.isMainWindowOpen, !store.accountPresentation.subscriptionRequired, let host = store.confirmedApprovalHost,
               store.daemonFeatures?.features.contains("conversation-panel-v1") == true else { return nil }
         let generation = store.connectionGeneration
         return ConversationPanelSource(host: host, generation: generation) { subject, edit in
