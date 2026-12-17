@@ -103,10 +103,11 @@ public struct SessionChapters: Decodable, Sendable {
     package static let excerptPrefix = "Excerpt · "
     package static func isExcerpt(_ text: String) -> Bool { text.hasPrefix(excerptPrefix) }
 
-    /// A missing summary can refer to a completed reply. Only failed or
-    /// interrupted turns lack an original to disclose.
+    /// A missing summary can refer to a completed reply. The regular reader
+    /// cannot retrieve failed, interrupted or oversized originals.
     fileprivate static func hasNoReply(_ text: String) -> Bool {
         text == "Summary unavailable. Turn failed." || text == "Summary unavailable. Turn interrupted."
+            || text == "Summary unavailable. Turn exceeds the size limit."
     }
 
     package static func isStatus(_ text: String) -> Bool {
