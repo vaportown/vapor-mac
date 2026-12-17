@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.66
+
+- Find related open sessions together in Map, or choose Latest to see what changed most recently. The grid fits the window, keeps finished turns in place and remembers a size you choose.
+
 ## 0.14.65
 
 - Open a local Mission’s ✦ summary to read the full result. When the summary is unavailable, long replies stay folded under an Excerpt label.
