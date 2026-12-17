@@ -25,21 +25,21 @@
   },
   "browser.shortcut": {
     "assessment": "supported",
-    "date": "2026-12-16",
-    "evidence": "At tree a8f83f2b, the panel handler, MainWindowKeys, and the View menu take Command-Shift-B to openVaporBrowser and showWindow. KeyChordTests, MainWindowKeysTests, PanelShortcutTests, SessionBrowserStoreTests, and BrowserOpenTests passed. The general shortcut starts the installed service, opens the home page only with no tabs, and offers installation when missing. A session checks readiness through health alone. Compared all six browser-open-and-recovery actions, including a tab that closed during the request.",
-    "fingerprint": "6b8ac2c5ab9a371ccfbf1d35ea139474f751f3f193a19af502cd9dd31f18cf40"
+    "date": "2026-12-17",
+    "evidence": "Traced Command-Shift-B from the panel, main window modifiers and View menu to the browser opener. MainWindowKeysTests and PanelShortcutTests passed. The offscreen browser-open-and-recovery replay covered empty, stopped and missing installs.",
+    "fingerprint": "d52ed29b7c60cea6344b98a29260a42f4eb99028c857fa5d2bb6f4b36f5561fc"
   },
   "dispatch.diagram": {
     "assessment": "supported",
-    "date": "2026-12-16",
-    "evidence": "Compared both diagram themes and their README links with AppDelegate, PanelShortcut, DispatchBar, SetupSection, ProviderLoginsSection, and UpdaterDelegate. The welcome and menu captures and RexDistributionTests cover setup, the signed installer, and Finder handoff. The login action chooses a provider and preserves the draft for Command-Return. At Vapor 0.7.35 the dispatch plan uses space in a matching tab before an exited pane, with a four-pane default. Terminal launches do not need Rex.",
-    "fingerprint": "8fbadf9422eb52e26cd9c028f8d3103d1fe5655d65d8a14025926624049b9e82"
+    "date": "2026-12-17",
+    "evidence": "Compared light and dark diagrams, labels and text alternative with the menu, main window, setup and signature paths. Offscreen setup and dispatch fixtures and model picker tests passed. At d47e089a dispatch.rs prefers space in a matching split before reusing an exited pane, capped at four by default. The CLI accepts interactive Claude Code and Codex without Rex.",
+    "fingerprint": "45e4b93944f1fe498a1de677920d2d853445e64aeda1f14276c97444ab9f3b27"
   },
   "dispatch.recovery": {
     "assessment": "supported",
-    "date": "2026-12-16",
-    "evidence": "Compared PendingDispatch and PoolStore at f689efb5 with state.rs and model_dispatch.rs in Vapor 0.7.40 at 687bd542. The Mac keeps the originating host and request ID. A receipt lookup cannot start a session. ModelPickerTests, DispatchTimeoutTests, and PendingDispatchStoreTests cover refusal, an explicit send, repeated lookup, timeout, and restart. The dispatch recovery replay retains the two-line draft.",
-    "fingerprint": "b1738c127c986e475b9b458dd7086b856139724ccead9dc29e9cb427502f2fe6"
+    "date": "2026-12-17",
+    "evidence": "ModelPickerTests, PendingDispatchTests, sequence, file, store, queued and timeout suites passed with offscreen dispatch-failure-recovery. Inspected slow, missing, rejected and queued captures. Compared the two draft lines, model, host, request ID and attempt count after reopening, refusal and connection changes. At d47e089a the receipt key includes the local caller. Under the dispatch lock, only a missing receipt with Start can launch.",
+    "fingerprint": "fd9e9e2f163668726ba8f57a46ca2893df71ff3c6a81137e00b1c97f2785b618"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -49,27 +49,27 @@
   },
   "host.install": {
     "assessment": "supported",
-    "date": "2026-12-16",
-    "evidence": "Tested four combinations of --with-vapor and --start-new-host using the 0.7.40 installer pin, isolated app directories, and local test downloads. All four installed the app. Only --with-vapor requested the host, and only the pair of switches requested daemon install. The Python fixtures also exercise a managed host and interrupted downloads.",
-    "fingerprint": "f35051c020294728cabfacad2e19160dd3f83379b874c1cabedd3f79f52a7985"
+    "date": "2026-12-17",
+    "evidence": "Ran the disposable host installer suite and the onboarding tests for v0.7.46. Compared app-only, host-only, with-vapor and explicit start-new-host paths. Managed installs refuse a new host start and startup never runs implicitly.",
+    "fingerprint": "9a4f2ae6972ac000f3a8cece2d80816d890ddc18f6de9e13854081200d57d911"
   },
   "host.release": {
     "assessment": "supported",
-    "date": "2026-12-16",
-    "evidence": "Compared scripts/install.sh and LocalDaemonDiscovery after f689efb5. Both select Vapor 0.7.40 at 687bd542. The Mac onboarding suite checks the host-only command and the fresh install option. The installer fixture requested the tagged script on first use and update --version 0.7.40 --yes for an older managed pair.",
-    "fingerprint": "ad35fb7028307be5b63de14207062433f85fe379eb6278dc92c5beafc6c07f4a"
+    "date": "2026-12-17",
+    "evidence": "Both pins select v0.7.46, d47e089a. Verified the immutable release, matching source commit and SHA256SUMS for the Mac archive. The onboarding tests, DaemonFeaturesTests and 19 installer cases cover equal fresh and update arguments, automatic summary support, and the current host floor.",
+    "fingerprint": "a0f928c49616fbf3e3c5bdaf4510d2040d11d1903c1c557820ddd8c03d035fcc"
   },
   "host.update": {
     "assessment": "supported",
-    "date": "2026-12-16",
-    "evidence": "At 2840b2af, the onboarding and daemon feature tests passed. Onboarding displayed Update daemon for the older host and hid it for a newer prerelease. Traced the endpoint and reported version check through PoolStore to the Terminal installer. All 17 host installer tests passed, covering loaded services, running processes, occupied ports, and preservation of matching or newer pairs.",
-    "fingerprint": "783b8221822919ce5c733b6436522af919f93fc8a9c158db0ca5f8248a2ad86a"
+    "date": "2026-12-17",
+    "evidence": "All 19 installer fixtures passed. Checked the Terminal and copy actions against the packaged install-vapor.sh and the v0.7.46 arguments. A loaded service, process, occupied port, or unknown probe blocks replacement. Matching current and newer pairs stay untouched. Pending, unsupported and backported hosts have distinct guidance.",
+    "fingerprint": "5761b204c8afdc689fa9595810d8b9bc557d635484725c788e33f4f9b5ecdd7f"
   },
   "journeys.replay": {
     "assessment": "supported",
-    "date": "2026-12-16",
-    "evidence": "On 28e19697 with Notes recovery, vlint 0.9.3 map --summary reports 36 journeys and 229 steps. Nine Notes checkpoints match the offscreen replay-home.sh route and the names in SnapshotRenderer+MeetingNotes.swift. The nine steps passed on the Notes branch before merging the shared typography, including the 364-point session reader and the 312-point library after its session was removed. The shared iOS routes and their runners match main. All 490 registry cases passed.",
-    "fingerprint": "fd3e526cb59db63edd836db9a722de4277fa184997ca8f5f887702eeccf917d9"
+    "date": "2026-12-17",
+    "evidence": "vlint 0.9.3 lists 38 journeys with 242 steps and rejected version 2. Compared the map, VLINT_WALK_DIR destinations, iPhone checkpoint lists and compact composer. Offscreen system-settings-recovery shows login, microphone, staged update and insufficient fuel. Cumulus tests cover added, removed and unrelated steps and a changed allowance expectation. The host-access and session-details shards together cover the full access replay, with separate diagnostic images on failure. Inspected the compact Music copy confirmation and wide WAV recovery. The player link contains only the selected score and goes to a synthetic clipboard. The iPhone notification check still waits for the real foreground transition and validates the asking session and host.",
+    "fingerprint": "91a3c85012c65c519472185532cd5b5cef3c3332567aa55896c3945eab3ee646"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -80,8 +80,8 @@
   "panel.controls": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "At d455c86f with the scroll changes, the offscreen Home, Needs you, daemon recovery and session grid walks kept prompt actions and Open App visible. PoolView puts active rows before logins. I checked Start Daemon and Retry on the installed offline fixture and Install in Terminal and Recheck when absent, as in DaemonRecoveryView. Compact and wide controls remained usable. PanelShortcutTests and MainWindowKeysTests passed all 44 cases.",
-    "fingerprint": "238d457bffc45a6337786b74c85da810ce6898dc520aa7a42391b60ea26a9c16"
+    "evidence": "PanelShortcutTests, MainWindowKeysTests, MenuKeyboardTests, and SpeechStoreTests passed. Compared compact and wide home, waiting, offline and session window captures. The installed but offline fixture offers Start Daemon, Retry and Open App. The absent executable offers installation. Escape preserves a prompt before the menu list takes arrows. Checked the merged menuDocument coordinate space and its sessionScroll controller. The focused outline reveals the row in the same viewport that receives the scroll events.",
+    "fingerprint": "19e03491ce293ecd9839149e663d654938f8e56a291aa4afe0ea0b59112ee8d9"
   },
   "reset.recovery": {
     "assessment": "supported",
@@ -115,27 +115,27 @@
   },
   "rotation.handoff": {
     "assessment": "supported",
-    "date": "2026-12-16",
-    "evidence": "Vapor 0.7.40 at 687bd542. swap.rs 5297–5481 checks that the replacement is ready and rechecks activity in the original. The limit path handles Claude Code and Codex. An Antigravity quota reading alone does not cause a swap. The Claude and Codex readers cap the handoff at 20 public turns. swap.rs 5213–5234 reads up to 80 terminal lines and stage.rs can retain the path to the transcript.",
-    "fingerprint": "ae0809d94570a06b29917902ccfe49997b0dc70a60bc2666986db188d0db07ca"
+    "date": "2026-12-17",
+    "evidence": "Inspected d47e089a swap.rs replacement and original progress, writer and frame checks, quota renewal in rotation.rs, both providers’ 20-turn filters and optional transcript paths. The Antigravity screen classifier and e2e_pty_rotation require the notice, reset, error ID and empty editor. A log alone cannot trigger a switch.",
+    "fingerprint": "610c758350917340ba43ede390fa912aa8ac80a29d4844437703dd5a23b1b934"
   },
   "session.archive": {
     "assessment": "supported",
-    "date": "2026-12-16",
-    "evidence": "Ran SessionGridAppTests, SessionGridTests, MainWindowKeysTests, and OlderSessionTests over 45e1bb3a. SessionArchive waits for the selected host to confirm closure, including a closed pane, missing capability, or host change. At Vapor 0.7.40 state/archive.rs stops work and checks the selected pane. Captures 76 and 77 show the local archive and menu. Unarchive changes a local mark. SessionGrid sorts newest first, and Show more adds 24 rows. The older reader preserves host, query, and cursor. An abbreviated preview cannot open the incomplete end of a URL.",
-    "fingerprint": "c7dcca519836d461d28b6a5a8446893400381c022f08150eb63a9710da7a005b"
+    "date": "2026-12-17",
+    "evidence": "SessionGridAppTests and OlderSessionTests cover working and closed panes, filters, timestamp order, the first 24, host and connection changes, archive and restoration without launch. Inspected 76-grid-archive and 77-grid-archive-menu. At d47e089a vapord state/archive.rs rechecks the selected pane, stops work before it closes, and accepts an already closed pane only after rechecking its state and questions.",
+    "fingerprint": "8cea14e6e72acb8664aae77042d4440ae98a274328f1ff2d4074eb9cadce28f9"
   },
   "session.prompts": {
     "assessment": "supported",
-    "date": "2026-12-16",
-    "evidence": "On the changes over f7872bff, followed SessionGrid.filter, CurrentPromptDraft, and both history views. The compact and wide captures show the project, date, and filter controls. Opening the preview kept the live editor, selection, and unsent text. Use draft and Use a copy restore the original input separately from Send. CompactJourneyTests, HomeComposerTests, CurrentPromptDraftTests and the local history tests passed. Recent sessions use 24 rows per page. The iPhone 16 replay found the entire search field on opening, kept the new draft through search and expansion, and restored both drafts across relaunch.",
-    "fingerprint": "c97cf2bc1e59c78f3f74a2583c491c57df2dac70fa335fc2180dfa5113ba89d9"
+    "date": "2026-12-17",
+    "evidence": "CurrentPromptDraftTests, ComposerHistoryTests, SessionGridAppTests and HomeComposerTests passed. Checked ordering, archive marks, pages of 24, filters and preview editing without sending. Compared both history captures. The offscreen keyboard journey preserves the selected text through Escape, grid navigation and Command-N.",
+    "fingerprint": "ca1a303528a5006fb1a8b4f0a4bee2b22250bb4143f069eb7f4a5df07d02bd8a"
   },
   "share.draft": {
     "assessment": "supported",
-    "date": "2026-12-16",
-    "evidence": "On the iPhone simulator, the share test waited for two consecutive tappable positions. Its three captures showed Save to Vapor, a link above the untouched prompt, and the restored draft, in journey order. A shared URL ending in a period kept that period in its accessibility target, review, and inserted source. Reviewing and dismissing the link left the draft unchanged. Only Add to draft appended it, once. Cancellation and a second launch passed. On Mac, 35 PromptShareInboxTests and CurrentPromptDraftTests passed, including interruption on both sides of the write, failed save recovery, and a changed pairing.",
-    "fingerprint": "bcd3391acc8d20fd87f9ce09f7f7dc389cdf261a4f7957c9f7cda16b20a100a6"
+    "date": "2026-12-17",
+    "evidence": "The iPhone share replay passed in CI. Compared the extension, composer review and restored-draft captures with PromptShareTests and the map. IOSSharedPromptReview precedes the editor. PromptShareInboxTests and CurrentPromptDraftTests passed, including interrupted transfers at each write, retry after a failed save and changes of pairing. The CI split retains the share suite and all three captures.",
+    "fingerprint": "1728f3d098ca2a14a3d8cfb427a3b0b7a66b4bb88e719ab97ddff49c6cfe8b07"
   },
   "shortcut.notation": {
     "assessment": "supported",
@@ -145,8 +145,8 @@
   },
   "spec.pin": {
     "assessment": "supported",
-    "date": "2026-12-16",
-    "evidence": "Cumulus 0.16.0 showed the same field.panel.above-title wording and four platforms as vapor-spec dc685c7f4b17 at behaviour/launch.md line 136. Both pinned checks passed. Both rejected a temporary index with changed text and a matching local digest. The text probe touched only spec.pin and the date probe touched no claims.",
-    "fingerprint": "cd9af775434075f488ed6406cb98cf00132e8a9a7d2c131c5f42e5782473de91"
+    "date": "2026-12-17",
+    "evidence": "Compared field.panel.above-title with vapor-spec 902570fe. The native pin check and the locked CI checker accepted this checkout and rejected a modified index with a recomputed digest. The panel probe reopened only spec.pin and the date probe reopened none.",
+    "fingerprint": "962c905d65060f5d64b9b2cca2a07525a7543fe54b4b00fb0a977129889ddd17"
   }
 }

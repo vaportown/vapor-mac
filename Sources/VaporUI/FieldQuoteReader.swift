@@ -397,37 +397,47 @@ struct FieldQuotePicker: View {
 
 struct FieldPassageContext: View {
     let subject: FieldSubject
-    let post: ForumPost
-    let quote: SavedForumQuote
     let access: FieldQuoteAccess
-    let fromThisSession: Bool
     let back: () -> Void
     let thread: () -> Void
     @Environment(\.fieldQuoteReadEpoch) private var epoch
+    // SwiftUI can skip body when two strings are canonically equivalent. Keep
+    // the exact source spelling in the view input as well as the read identity.
+    private let source: SourceRead
     private struct SourceRead: FieldRefresh {
         let owner: FieldReaderScope?
         let fromSession: Bool
         let post: ForumPost
         let quote: SavedForumQuote
+        let postBody, postProject, text, quoteHost, quoteProject, revision: Data
         var epoch: Int?
+    }
 
-        static func == (lhs: Self, rhs: Self) -> Bool {
-            lhs.epoch == rhs.epoch && lhs.owner == rhs.owner && lhs.fromSession == rhs.fromSession
-                && lhs.post == rhs.post && lhs.post.bodyMd.utf8.elementsEqual(rhs.post.bodyMd.utf8)
-                && lhs.post.project.utf8.elementsEqual(rhs.post.project.utf8)
-                && lhs.quote == rhs.quote && lhs.quote.text.utf8.elementsEqual(rhs.quote.text.utf8)
-                && lhs.quote.selection.hostId.utf8.elementsEqual(rhs.quote.selection.hostId.utf8)
-                && lhs.quote.selection.project.utf8.elementsEqual(rhs.quote.selection.project.utf8)
-                && lhs.quote.selection.sourceRevision.utf8.elementsEqual(rhs.quote.selection.sourceRevision.utf8)
-        }
+    init(subject: FieldSubject, post: ForumPost, quote: SavedForumQuote, access: FieldQuoteAccess,
+         fromThisSession: Bool, back: @escaping () -> Void, thread: @escaping () -> Void) {
+        self.subject = subject
+        self.access = access
+        self.back = back
+        self.thread = thread
+        source = SourceRead(owner: FieldReaderScope(subject, access), fromSession: fromThisSession,
+                            post: post, quote: quote, postBody: Data(post.bodyMd.utf8), postProject: Data(post.project.utf8),
+                            text: Data(quote.text.utf8), quoteHost: Data(quote.selection.hostId.utf8),
+                            quoteProject: Data(quote.selection.project.utf8), revision: Data(quote.selection.sourceRevision.utf8))
+    }
+
+    private var currentRead: SourceRead {
+        var read = source
+        read.epoch = epoch
+        return read
     }
     private struct Lookup: Encodable { let host_id, project, request_id: String }
     @State private var shown: SourceRead?
     @State private var position: FieldReadingPosition?
     @State private var unavailable = false
     var body: some View {
-        let read = SourceRead(owner: FieldReaderScope(subject, access), fromSession: fromThisSession,
-                              post: post, quote: quote, epoch: epoch)
+        let read = currentRead
+        let post = read.post
+        let quote = read.quote
         let current = shown == read && epoch != nil && read.owner != nil
         VStack(alignment: .leading, spacing: 7) {
             HStack {
@@ -457,7 +467,7 @@ struct FieldPassageContext: View {
                 let lookup = Lookup(host_id: access.host, project: subject.project, request_id: quote.id)
                 let data = try await access.run(.search, JSONEncoder().encode(lookup))
                 try Task.checkCancellation()
-                let page = try FieldQuotePage.read(data, subject: subject, before: nil, fromThisSession: fromThisSession)
+                let page = try FieldQuotePage.read(data, subject: subject, before: nil, fromThisSession: read.fromSession)
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = .sortedKeys
                 guard page.items.count == 1, let fresh = page.items.first,

@@ -9,6 +9,21 @@ import VaporMacCore
 @testable import VaporUI
 
 @MainActor final class MeetingNoteLibraryTests: XCTestCase {
+    func testMeetingControlsFollowMicrophoneWhileTranscriptFinishes() throws {
+        XCTAssertNil(MeetingCaptureStatus(recording: false, active: false, finishing: false))
+        let preparing = try XCTUnwrap(MeetingCaptureStatus(recording: true, active: false, finishing: false))
+        XCTAssertEqual(preparing.heading, "Preparing meeting…")
+        XCTAssertEqual(preparing.action, "Cancel")
+        let live = try XCTUnwrap(MeetingCaptureStatus(recording: true, active: true, finishing: false))
+        XCTAssertEqual(live.heading, "Meeting · microphone")
+        XCTAssertEqual(live.action, "Stop meeting")
+        for recording in [false, true] {
+            let finishing = try XCTUnwrap(MeetingCaptureStatus(recording: recording, active: true, finishing: true))
+            XCTAssertEqual(finishing.heading, "Finishing meeting transcript…")
+            XCTAssertNil(finishing.action)
+        }
+    }
+
     private let uuid = UUID()
     private let connection = MeetingNoteLibrary.Connection(host: "east", generation: 1)
     private struct Page: Encodable { let notes: [MeetingNote] }

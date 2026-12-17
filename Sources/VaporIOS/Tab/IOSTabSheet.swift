@@ -101,11 +101,6 @@ struct IOSTabSheet: View {
                             Toggle("Local screen updates", isOn: $local)
                                 .font(IOSType.body)
                                 .toggleStyle(VaporToggleStyle())
-                                .allowsHitTesting(false)
-                                .frame(minHeight: IOSMetric.touch)
-                                .contentShape(Rectangle())
-                                .onTapGesture { local.toggle() }
-                                .accessibilityRepresentation { Toggle("Local screen updates", isOn: $local) }
                                 .accessibilityIdentifier("ios.browser.local")
                             if local {
                                 instruction("Allow local network access for faster updates from your Mac. Cloud Relay carries controls and delivers screen updates if the local connection is unavailable.")

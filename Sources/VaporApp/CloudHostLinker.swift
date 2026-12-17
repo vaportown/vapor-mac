@@ -151,13 +151,13 @@ private final class CloudHostCommand {
             }
             do {
                 try process.run()
-                // Only a verified Files request can return a four-minute WAV.
+                // Only files cat may return a full Music take including its effects tail.
                 // History attachments carry 12 MiB as base64 plus a receipt.
                 let args = process.arguments ?? []
                 let file = args.count == 3 && args.starts(with: ["files", "cat"]) && PanelFile.validID(args[2])
                 let attachment = args == ["history", "attachment", "--query-stdin"]
                 let note = args == ["notes", "save", "--json-stdin"] || args == ["notes", "read", "--json-stdin"]
-                let limit = if file { PanelFile.mediaLimit }
+                let limit = if file { MusicTake.audioLimit }
                     else if note { MeetingNote.envelopeLimit }
                     else { (attachment ? 17 : 4) * 1024 * 1024 }
                 let drain = CLIOutputDrain(handle: stdout.fileHandleForReading, limit: limit)

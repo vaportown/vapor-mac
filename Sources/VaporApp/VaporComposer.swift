@@ -1096,6 +1096,7 @@ struct VaporComposerTextArea: NSViewRepresentable {
     var placeholder: String
     var isEnabled: Bool
     var focusRequest: Int
+    var takeFocus: (Int) -> Bool = { _ in true }
     var onFocusChange: (Bool) -> Void
     var onSubmit: () -> Void
     var onAttach: @MainActor @Sendable ([ComposerAttachment]) -> Void
@@ -1331,8 +1332,12 @@ struct VaporComposerTextArea: NSViewRepresentable {
         func applyPendingFocus(to textView: VaporComposerTextView) {
             guard wantsFocus, parent.isEnabled, textView.window != nil else { return }
             wantsFocus = false
-            Task { @MainActor [weak textView] in
-                guard let textView, let window = textView.window, window.firstResponder !== textView else { return }
+            let request = parent.focusRequest
+            Task { @MainActor [weak self, weak textView] in
+                guard let self, let textView, let window = textView.window,
+                      self.scrollView?.composerTextView === textView, textView.isEditable,
+                      self.parent.focusRequest == request, self.parent.takeFocus(request),
+                      window.firstResponder !== textView else { return }
                 window.makeFirstResponder(textView)
             }
         }
@@ -1643,6 +1648,7 @@ struct VaporComposer: View {
     /// Any value other than the last one acted on (starting at 0) focuses the text once it is in a window
     /// and enabled, so a composer created after the parent incremented the counter takes focus when it appears.
     var focusRequest: Int
+    var takeFocus: (Int) -> Bool = { _ in true }
     var onFocusChange: (Bool) -> Void
     /// ⌘↩ (and ⌘ keypad Enter).
     var onSubmit: () -> Void
@@ -1666,6 +1672,7 @@ struct VaporComposer: View {
         placeholder: String,
         isEnabled: Bool,
         focusRequest: Int,
+        takeFocus: @escaping (Int) -> Bool = { _ in true },
         onFocusChange: @escaping (Bool) -> Void,
         onSubmit: @escaping () -> Void,
         onNotice: @escaping (String) -> Void,
@@ -1682,6 +1689,7 @@ struct VaporComposer: View {
         self.placeholder = placeholder
         self.isEnabled = isEnabled
         self.focusRequest = focusRequest
+        self.takeFocus = takeFocus
         self.onFocusChange = onFocusChange
         self.onSubmit = onSubmit
         self.onNotice = onNotice
@@ -1711,6 +1719,7 @@ struct VaporComposer: View {
                 placeholder: placeholder,
                 isEnabled: isEnabled,
                 focusRequest: focusRequest,
+                takeFocus: takeFocus,
                 onFocusChange: onFocusChange,
                 onSubmit: onSubmit,
                 onAttach: { VaporComposer.append($0, to: $attachments) },

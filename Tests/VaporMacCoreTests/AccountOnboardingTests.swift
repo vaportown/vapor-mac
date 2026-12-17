@@ -113,36 +113,25 @@ final class AccountOnboardingTests: XCTestCase {
             XCTAssertFalse(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
             XCTAssertTrue(LocalDaemonDiscovery.updateMessage(for: version)?.contains("directly on this host") == true, version)
         }
-        let older = [
+        var older = [
             "0.6.4", "0.6.5", "0.6.6", "0.6.7-beta.1", "0.6.7", "0.6.12", "0.7.0-beta.1", "0.7.0", "0.7.1",
             "0.7.2-beta.1", "0.7.3-rc.1", "0.7.4-rc.1", "0.7.5-rc.1", "0.7.2", "0.7.2+build.1", "0.7.3", "0.7.4",
             "0.7.5", "0.7.6", "0.7.7-rc.1", "0.7.7", "0.7.7+build.1", "0.7.8-rc.1", "0.7.8", "0.7.8+build.1",
             "0.7.10", "0.7.12", "0.7.14-rc.1", "0.7.14", "0.7.14+build.1", "0.7.17", "0.7.18-rc.1", "0.7.18",
             "0.7.18+build.1", "0.7.19", "0.7.20-rc.1", "0.7.20", "0.7.20+build.1", "0.7.21-rc.1", "0.7.21",
-            "0.7.21+build.1", "0.7.22-rc.1", "0.7.22", "0.7.22+build.1", "0.7.23", "0.7.24-rc.1", "0.7.24",
-            "0.7.24+build.1", "0.7.25-rc.1", "0.7.25-local.1.gabcdef", "0.7.25", "0.7.25+build.1", "0.7.26-rc.1",
-            "0.7.26-local.1.gabcdef", "0.7.26", "0.7.26+build.1", "0.7.27-rc.1", "0.7.27-local.1.gabcdef",
-            "0.7.27", "0.7.27+build.1", "0.7.28-rc.1", "0.7.28-local.1.gabcdef", "0.7.28", "0.7.28+build.1",
-            "0.7.29-rc.1", "0.7.29-local.1.gabcdef", "0.7.29", "0.7.29+build.1",
-            "0.7.30", "0.7.30+build.1", "0.7.31-rc.1", "0.7.31-local.1.gabcdef",
-            "0.7.31", "0.7.31+build.1",
-            "0.7.32-rc.1", "0.7.32-local.1.gabcdef",
-            "0.7.32", "0.7.32+build.1", "0.7.33-rc.1", "0.7.33-local.1.gabcdef",
-            "0.7.33", "0.7.33+build.1", "0.7.34-rc.1", "0.7.34-local.1.gabcdef",
-            "0.7.34", "0.7.34+build.1", "0.7.35-rc.1", "0.7.35-local.1.gabcdef",
-            "0.7.35", "0.7.35+build.1", "0.7.36-rc.1", "0.7.36-local.1.gabcdef",
-            "0.7.36", "0.7.36+build.1", "0.7.37-rc.1", "0.7.37-local.1.gabcdef",
-            "0.7.37", "0.7.37+build.1", "0.7.38-rc.1", "0.7.38-local.1.gabcdef",
-            "0.7.38", "0.7.38+build.1", "0.7.39-rc.1", "0.7.39-local.1.gabcdef",
-            "0.7.39", "0.7.39+build.1", "0.7.40-rc.1", "0.7.40-local.1.gabcdef",
+            "0.7.21+build.1", "0.7.22-rc.1", "0.7.22", "0.7.22+build.1", "0.7.23", "0.7.24-rc.1",
         ]
+        for patch in 24...45 {
+            older += ["0.7.\(patch)", "0.7.\(patch)+build.1",
+                      "0.7.\(patch + 1)-rc.1", "0.7.\(patch + 1)-local.1.gabcdef"]
+        }
         for version in older {
             XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
             let advice = LocalDaemonDiscovery.updateMessage(for: version)
-            XCTAssertTrue(advice?.contains("from \(version) to v0.7.40") == true, version)
+            XCTAssertTrue(advice?.contains("from \(version) to v0.7.46") == true, version)
             XCTAssertTrue(advice?.contains("Finish active sessions and jobs") == true, version)
         }
-        for version in ["0.7.40", "0.7.40+build.1", "0.7.41"] {
+        for version in ["0.7.46", "0.7.46+build.1", "0.7.47"] {
             XCTAssertFalse(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
             XCTAssertNil(LocalDaemonDiscovery.updateMessage(for: version), version)
         }
@@ -162,14 +151,17 @@ final class AccountOnboardingTests: XCTestCase {
         process.standardOutput = output
         XCTAssertEqual(try runToExit(process), 0)
         XCTAssertEqual(String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self),
-                       "--host-only\n--vapor-version\nv0.7.40\n")
+                       "--host-only\n--vapor-version\nv0.7.46\n")
+        let fresh = LocalDaemonDiscovery.hostInstallCommand(resourceDirectory: directory, startNewHost: true)
+        XCTAssertTrue(fresh.hasSuffix("--host-only --vapor-version v0.7.46 --start-new-host"))
         let fallback = LocalDaemonDiscovery.hostInstallCommand(resourceDirectory: nil)
         XCTAssertTrue(fallback.contains("vapor-mac/v\(VaporMacVersion.current)/scripts/install.sh"))
-        XCTAssertTrue(fallback.contains("--host-only --vapor-version v0.7.40"))
+        XCTAssertTrue(fallback.contains("--host-only --vapor-version v0.7.46"))
         let update = LocalDaemonDiscovery.installScript(updating: true)
         XCTAssertTrue(update.contains(LocalDaemonDiscovery.installCommand))
         XCTAssertTrue(update.contains("After stopping the local host"))
         XCTAssertFalse(update.contains("daemon install"))
+        XCTAssertFalse(update.contains("--start-new-host"))
     }
 
     func testLoginRejectsExistingAndSymlinkedHomesAndRequiresItsOwnVerifiedReceipt() throws {

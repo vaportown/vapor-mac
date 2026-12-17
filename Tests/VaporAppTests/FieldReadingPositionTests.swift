@@ -14,12 +14,14 @@ final class FieldReadingPositionTests: XCTestCase {
                                  bodyMd: String(repeating: "café on the shelf\n", count: 160), createdAt: 1)
     private let frame = NSRect(x: 0, y: 0, width: 460, height: 240)
 
-    private func passage(_ revision: String = "1", id: UUID = UUID()) throws -> SavedForumQuote {
+    private func passage(_ revision: String = "1", id: UUID = UUID(), in sourcePost: ForumPost? = nil) throws -> SavedForumQuote {
+        let post = sourcePost ?? self.post
+        let text = String(post.bodyMd.prefix(4))
         let source = try XCTUnwrap(FieldQuoteSource(post: post, subject: subject))
         let selection = try XCTUnwrap(FieldQuoteSelection.make(post: post, subject: subject,
-            range: NSRange(location: 0, length: 4), comment: "", requestId: id, source: source,
+            range: NSRange(location: 0, length: text.utf16.count), comment: "", requestId: id, source: source,
             revision: String(repeating: revision, count: 32)))
-        return SavedForumQuote(selection: selection, text: "café")
+        return SavedForumQuote(selection: selection, text: text)
     }
 
     private actor Reads {
@@ -27,7 +29,15 @@ final class FieldReadingPositionTests: XCTestCase {
         private var replies: [Int: CheckedContinuation<Data, Never>] = [:]
         func request() async -> Data {
             count += 1
-            return await withCheckedContinuation { replies[count] = $0 }
+            let number = count
+            // Deliberately deliver old replies even after cancellation, but
+            // never leave a suspended reader behind after a failed assertion.
+            let timeout = Task {
+                do { try await Task.sleep(for: .seconds(8)) } catch { return }
+                replies.removeValue(forKey: number)?.resume(returning: Data())
+            }
+            defer { timeout.cancel() }
+            return await withCheckedContinuation { replies[number] = $0 }
         }
         func respond(_ items: [SavedForumQuote], to number: Int? = nil) throws {
             struct Page: Encodable { let items: [SavedForumQuote] }
@@ -83,34 +93,49 @@ final class FieldReadingPositionTests: XCTestCase {
         let reads = Reads()
         let saved = try passage()
         let access = FieldQuoteAccess(host: "dêsk") { _, _ in await reads.request() }
-        func reader(_ source: ForumPost) -> some View {
-            FieldPassageContext(subject: subject, post: source, quote: saved, access: access,
+        func reader(_ source: ForumPost, _ quote: SavedForumQuote) -> some View {
+            FieldPassageContext(subject: subject, post: source, quote: quote, access: access,
                 fromThisSession: true, back: {}, thread: {})
                 .frame(width: frame.width, height: frame.height)
                 .environment(\.accessibilityEnabled, true)
         }
-        let host = NSHostingView(rootView: reader(post))
+        let host = NSHostingView(rootView: reader(post, saved))
         let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         defer { window.contentView = nil }
         window.contentView = host
         host.frame = frame
         try await wait(window) { await reads.count == 1 }
         try await reads.respond([saved])
-        try await wait(window) { self.scroll(host) != nil }
+        func text() -> NSTextView? { scroll(host)?.documentView as? NSTextView }
+        try await wait(window) { text() != nil }
+        let original = try XCTUnwrap(text())
+        XCTAssertTrue(original.string.utf8.elementsEqual(post.bodyMd.utf8))
+        original.setSelectedRange(NSRange(location: 18, length: 4))
         let replacement = ForumPost(id: post.id, threadId: post.threadId, project: post.project,
                                     authorLabel: post.authorLabel, bodyMd: post.bodyMd.decomposedStringWithCanonicalMapping,
                                     createdAt: post.createdAt)
         XCTAssertEqual(replacement, post)
-        host.rootView = reader(replacement)
+        XCTAssertFalse(replacement.bodyMd.utf8.elementsEqual(post.bodyMd.utf8))
+        host.rootView = reader(replacement, saved)
         try await wait(window) { await reads.count == 2 }
         XCTAssertNil(scroll(host))
         try await reads.respond([saved])
         try await wait(window) { self.find(host, "The saved passage is unavailable in this revision.") != nil }
         XCTAssertNil(scroll(host))
+
+        let revised = try passage("2", in: replacement)
+        host.rootView = reader(replacement, revised)
+        try await wait(window) { await reads.count == 3 }
+        XCTAssertNil(scroll(host))
+        try await reads.respond([revised])
+        try await wait(window) { text()?.selectedRange() == NSRange(location: 0, length: 5) }
+        let reopened = try XCTUnwrap(text())
+        XCTAssertTrue(reopened.string.utf8.elementsEqual(replacement.bodyMd.utf8))
     }
 
     private func wait(_ window: NSWindow, _ condition: () async -> Bool, line: UInt = #line) async throws {
-        for _ in 0..<100 {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while ContinuousClock.now < deadline {
             window.contentView?.layoutSubtreeIfNeeded()
             if await condition() { return }
             try await Task.sleep(for: .milliseconds(10))

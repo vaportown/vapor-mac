@@ -13,14 +13,22 @@ final class DaemonFeaturesTests: XCTestCase {
 
     func testNewDaemonIsGatedOnItsMetaFeatureList() throws {
         let features = try meta("""
-        {"host":"mac","features":[{"name":"events","levels":[]},{"name":"rename","levels":[]},{"name":"history-turn-completion-v1","levels":[]},
-         {"name":"local-forum-quotes-v1","levels":[]},{"name":"local-forum-quotes-origin-session-v1","levels":[]},{"name":"sessions-list-read-v1","levels":[]},{"name":"view-subscriptions-v1","levels":[]},{"name":"local-session-input-v1","levels":[]}],
-         "log":{"id":"l","head":3,"lost":0},"version":"0.8.0","daemonProtocol":{"min":1,"max":1},
+        {"host":"mac","features":[{"name":"events","levels":[]},{"name":"update","levels":[]},{"name":"history-turn-completion-v1","levels":[]},
+         {"name":"local-forum-quotes-v1","levels":[]},{"name":"local-forum-quotes-origin-session-v1","levels":[]},
+         {"name":"sessions-list-read-v1","levels":[]},{"name":"view-subscriptions-v1","levels":[]},{"name":"local-session-input-v1","levels":[]},
+         {"name":"history-auto-summaries-v1","levels":[]},{"name":"notes-v1","levels":[]},{"name":"notes-library-v1","levels":[]},{"name":"links-v1","levels":[]}],
+         "log":{"id":"l","head":3,"lost":0},"version":"0.7.46","daemonProtocol":{"min":1,"max":1},
          "updatePending":null,"liveSessions":2}
         """)
-        XCTAssertEqual(features.features, ["events", "rename", "history-turn-completion-v1",
-                                           "local-forum-quotes-v1", "local-forum-quotes-origin-session-v1", "sessions-list-read-v1", "view-subscriptions-v1", "local-session-input-v1"])
-        let set = DaemonCapabilitySet(healthVersion: "0.8.0", features: features)
+        XCTAssertEqual(features.features, ["events", "update", "history-turn-completion-v1",
+                                           "local-forum-quotes-v1", "local-forum-quotes-origin-session-v1",
+                                           "sessions-list-read-v1", "view-subscriptions-v1", "local-session-input-v1",
+                                           "history-auto-summaries-v1", "notes-v1", "notes-library-v1", "links-v1"])
+        // Local features from vapord d47e089a. A newly required feature must
+        // be present in the release that the installer actually supplies.
+        XCTAssertEqual(features.version, String(LocalDaemonDiscovery.pinnedRelease.dropFirst()))
+        XCTAssertTrue(DaemonCapabilitySet.requiredFeatures.isSubset(of: Set(features.features)))
+        let set = DaemonCapabilitySet(healthVersion: features.version, features: features)
         for feature in DaemonFeature.allCases { XCTAssertTrue(set.supports(feature), feature.rawValue) }
         XCTAssertFalse(set.needsUpdate)
         XCTAssertNil(set.updateMessage)
@@ -30,57 +38,59 @@ final class DaemonFeaturesTests: XCTestCase {
         let turn = "history-turn-completion-v1"
         let quotes = "local-forum-quotes-v1"
         let origin = "local-forum-quotes-origin-session-v1"
-        for (version, canUpgrade) in [("0.7.14", true), ("0.7.18", true), ("0.7.19", true),
-                                     ("0.7.20", true), ("0.7.21-rc.1", true), ("0.7.21", true),
-                                     ("0.7.22-rc.1", true), ("0.7.22", true), ("0.7.23", true),
-                                     ("0.7.24-rc.1", true), ("0.7.24", true), ("0.7.24+build.1", true),
-                                     ("0.7.25-rc.1", true), ("0.7.25-local.1.gabcdef", true),
-                                     ("0.7.25", true), ("0.7.25+build.1", true),
-                                     ("0.7.26-rc.1", true), ("0.7.26-local.1.gabcdef", true),
-                                     ("0.7.26", true), ("0.7.26+build.1", true),
-                                     ("0.7.27-rc.1", true), ("0.7.27-local.1.gabcdef", true),
-                                     ("0.7.27", true), ("0.7.27+build.1", true),
-                                     ("0.7.28-rc.1", true), ("0.7.28-local.1.gabcdef", true),
-                                     ("0.7.28", true), ("0.7.28+build.1", true),
-                                     ("0.7.29-rc.1", true), ("0.7.29-local.1.gabcdef", true),
-                                     ("0.7.29", true), ("0.7.29+build.1", true),
-                                     ("0.7.30", true), ("0.7.30+build.1", true),
-                                     ("0.7.31-rc.1", true), ("0.7.31-local.1.gabcdef", true),
-                                     ("0.7.31", true), ("0.7.31+build.1", true),
-                                     ("0.7.32-rc.1", true), ("0.7.32-local.1.gabcdef", true),
-                                     ("0.7.32", true), ("0.7.32+build.1", true),
-                                     ("0.7.33-rc.1", true), ("0.7.33-local.1.gabcdef", true),
-                                     ("0.7.33", true), ("0.7.33+build.1", true),
-                                     ("0.7.34-rc.1", true), ("0.7.34-local.1.gabcdef", true),
-                                     ("0.7.34", true), ("0.7.34+build.1", true),
-                                     ("0.7.35-rc.1", true), ("0.7.35-local.1.gabcdef", true),
-                                     ("0.7.35", true), ("0.7.35+build.1", true),
-                                     ("0.7.36-rc.1", true), ("0.7.36-local.1.gabcdef", true),
-                                     ("0.7.36", true), ("0.7.36+build.1", true),
-                                     ("0.7.37-rc.1", true), ("0.7.37-local.1.gabcdef", true),
-                                     ("0.7.37", true), ("0.7.37+build.1", true),
-                                     ("0.7.38-rc.1", true), ("0.7.38-local.1.gabcdef", true),
-                                     ("0.7.38", true), ("0.7.38+build.1", true),
-                                     ("0.7.39-rc.1", true), ("0.7.39-local.1.gabcdef", true),
-                                     ("0.7.39", true), ("0.7.39+build.1", true),
-                                     ("0.7.40-rc.1", true), ("0.7.40-local.1.gabcdef", true),
-                                     ("0.7.40", false), ("0.7.40+build.1", false), ("0.7.41", false)] {
+        var older = ["0.7.14", "0.7.18", "0.7.19", "0.7.20", "0.7.21-rc.1", "0.7.21",
+                     "0.7.22-rc.1", "0.7.22", "0.7.23", "0.7.24-rc.1"]
+        for patch in 24...45 {
+            older += ["0.7.\(patch)", "0.7.\(patch)+build.1",
+                      "0.7.\(patch + 1)-rc.1", "0.7.\(patch + 1)-local.1.gabcdef"]
+        }
+        let current = ["0.7.46", "0.7.46+build.1", "0.7.47"]
+        for (version, canUpgrade) in older.map({ ($0, true) }) + current.map({ ($0, false) }) {
             for (features, missing) in [([turn, quotes], "Field"), ([turn, origin], "Field"), ([quotes, origin], "Turn-completion"), ([turn, quotes, origin], "Reviewed Sessions")] {
                 let partial = DaemonFeatures(version: version, features: features)
                 let set = DaemonCapabilitySet(healthVersion: version, features: partial)
                 XCTAssertEqual(set.needsUpdate, canUpgrade, version)
                 XCTAssertTrue(set.updateMessage?.contains(canUpgrade ? "Update vapord" : missing) == true, version)
             }
-            let complete = DaemonFeatures(version: version, features: [turn, quotes, origin, "sessions-list-read-v1", "view-subscriptions-v1", "local-session-input-v1"])
+            let complete = DaemonFeatures(version: version, features: [
+                turn, quotes, origin, "sessions-list-read-v1", "view-subscriptions-v1",
+                "local-session-input-v1", "history-auto-summaries-v1",
+            ])
             let backport = DaemonCapabilitySet(healthVersion: version, features: complete)
             XCTAssertFalse(backport.needsUpdate, version)
             XCTAssertNil(backport.updateMessage, version)
         }
     }
 
+    func testManagedHostMissingOnlyAutomaticSummaries() {
+        let previous = ["history-turn-completion-v1", "local-forum-quotes-v1", "local-forum-quotes-origin-session-v1",
+                        "sessions-list-read-v1", "view-subscriptions-v1", "local-session-input-v1"]
+        func host(_ version: String, managed: Bool = true, pending: Bool = false) -> DaemonCapabilitySet {
+            let meta = DaemonFeatures(version: version, features: previous,
+                                      updatePending: pending ? .init(version: "0.7.46") : nil, liveSessions: 1)
+            return DaemonCapabilitySet(healthVersion: version, features: meta, managesDefaultHost: managed)
+        }
+
+        let old = host("0.7.40")
+        XCTAssertTrue(old.needsUpdate)
+        XCTAssertTrue(old.updateMessage?.contains("Finish active sessions and jobs") == true)
+        let staged = host("0.7.40", pending: true)
+        XCTAssertFalse(staged.needsUpdate)
+        XCTAssertTrue(staged.updateMessage?.contains("session finishes") == true)
+        let custom = host("0.7.40", managed: false)
+        XCTAssertFalse(custom.needsUpdate)
+        XCTAssertNil(custom.updateMessage)
+        for version in ["0.7.46", "0.8.0"] {
+            let unavailable = host(version)
+            XCTAssertFalse(unavailable.needsUpdate)
+            XCTAssertEqual(unavailable.updateMessage, "Automatic session summaries are unavailable on this host.")
+        }
+    }
+
     func testManagedHostMissingOnlySessionInput() {
         let previous = ["history-turn-completion-v1", "local-forum-quotes-v1", "local-forum-quotes-origin-session-v1",
-                        "sessions-list-read-v1", "view-subscriptions-v1", "local-session-vapor-approve-v1"]
+                        "sessions-list-read-v1", "view-subscriptions-v1", "local-session-vapor-approve-v1",
+                        "history-auto-summaries-v1"]
         let target = String(LocalDaemonDiscovery.pinnedRelease.dropFirst())
         func host(_ version: String, replies: Bool = false, managed: Bool = true, pending: Bool = false) -> DaemonCapabilitySet {
             let meta = DaemonFeatures(version: version, features: previous + (replies ? ["local-session-input-v1"] : []),
