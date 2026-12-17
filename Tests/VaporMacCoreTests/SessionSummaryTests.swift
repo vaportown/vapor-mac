@@ -14,6 +14,25 @@ final class SessionSummaryTests: XCTestCase {
                          state: .working, headline: headline, createdAtSecs: created, updatedAtSecs: 2, hostId: host, attention: attention))
     }
 
+    // spec[verify session.live.freshness]
+    func testAStateTransitionRetiresAToolLabelEvenBeforeTheNextSummary() {
+        func display(_ state: TaskState, _ headline: String) -> SessionDisplay {
+            SessionDisplay(TaskRecord(id: "sample", prompt: "Build the editor", title: "Build", provider: .codex,
+                                      cwd: "/demo", project: "sample", rexSession: "example", state: state,
+                                      headline: headline, createdAtSecs: 1, updatedAtSecs: 2))
+        }
+        for label in ["Thinking", "Reading files", "Running commands", "Editing files", "Searching", "Calling tools", "Working"] {
+            XCTAssertEqual(display(.working, label).activity, label)
+            XCTAssertEqual(display(.waiting, label).activity, "Waiting for client status")
+            XCTAssertNil(display(.waiting, label).status)
+            XCTAssertEqual(display(.idle, label).status, TaskPresentation.idleStatus)
+            XCTAssertEqual(display(.failed, label).status, "Failed")
+            XCTAssertEqual(display(.exited, label).status, "Finished")
+        }
+        XCTAssertEqual(display(.idle, "Waiting for client status").status, TaskPresentation.idleStatus)
+        XCTAssertEqual(display(.idle, "Reading files finished.").status, "Reading files finished.")
+    }
+
     // spec[verify session.grid.activity] spec[verify markdown.rich.shared]
     func testOnlyAnAuthoredHeadlineUsesReadingTypeAndMarkdown() {
         func headline(_ text: String, _ state: TaskState) -> String? {

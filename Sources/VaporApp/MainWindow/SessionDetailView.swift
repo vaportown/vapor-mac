@@ -295,7 +295,7 @@ struct SessionDetailView: View {
         }
     }
 
-    private var statusBlock: some View {
+    var statusBlock: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 7) {
                 SessionMarkView(mark: mark)

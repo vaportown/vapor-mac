@@ -1,0 +1,1 @@
+- Session status drops the previous tool label as soon as an agent waits, finishes or fails. The last summary stays readable while the next turn is in progress.

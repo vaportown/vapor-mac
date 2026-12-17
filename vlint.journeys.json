@@ -136,13 +136,18 @@
           "image": "session-chapters-expanded.png"
         },
         {
-          "action": "Open the narrower reader while turn 4 is being summarized.",
-          "expect": "The chapter and latest completed turn stay above the original request and response.",
+          "action": "Change Reading files to Thinking while the narrow reader waits for turn 4.",
+          "expect": "Thinking replaces Reading files. The last chapter and completed turn stay above the original request and response.",
           "image": "session-chapters-pending.png"
         },
         {
+          "action": "Report a wait before the client sends its next headline.",
+          "expect": "Waiting for client status replaces Thinking while the completed turn and pending preview remain readable.",
+          "image": "session-chapters-waiting.png"
+        },
+        {
           "action": "Finish the summary without leaving the session.",
-          "expect": "Latest turn 4 shows the completed summary. The original request and response disappear.",
+          "expect": "Searching appears above the completed summary for turn 4. The original request and response disappear.",
           "image": "session-chapters-complete.png"
         },
         {
@@ -178,6 +183,7 @@
         "Sources/VaporApp/SnapshotRenderer+Chapters.swift",
         "Sources/VaporApp/SessionSummaryCache.swift",
         "Sources/VaporApp/SessionSummaryViewport.swift",
+        "Sources/VaporMacCore/TaskPresentation.swift",
         "Sources/VaporApp/SummaryShimmer.swift",
         "Sources/VaporMacCore/SessionSummary.swift",
         "Tests/VaporAppTests/SessionSummaryCacheTests.swift",
