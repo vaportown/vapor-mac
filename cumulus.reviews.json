@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "vlint 0.9.3 mapped 38 journeys and 236 steps. Version 2 was rejected. Compared runner output in VLINT_WALK_DIR with the compact composer and both iOS checkpoint lists, including the actions and unfocused checkpoints. Checked extra, missing and unrelated step edits in the Cumulus cases. Eight offscreen Mac journeys passed. Simulator replays run in CI.",
-    "fingerprint": "2c8753dbd8981dc25c31cf6b65708a953d33e8ce596d1c0b9ebd7febd9503a6b"
+    "evidence": "vlint 0.9.3 covers 38 journeys and 239 steps. Version 2 was rejected. Compared VLINT_WALK_DIR runners with both iOS checkpoint lists, including notification recovery, and the compact composer. Checked extra, missing and unrelated step edits in 490 Cumulus scenarios. Nine offscreen Mac journeys passed, including the meeting-finishing state. Simulator replays use CI.",
+    "fingerprint": "4a38830bff946d15b84687cdeec65528080a47b3a2af4b7df1a59ae1b968e74d"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -80,8 +80,8 @@
   "panel.controls": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "PanelShortcutTests, MainWindowKeysTests and MenuKeyboardTests passed. Compared compact and wide home, waiting, offline and session window captures. The installed but offline fixture offers Start Daemon, Retry and Open App. The absent executable offers installation. Escape preserves a prompt before the menu list takes arrows.",
-    "fingerprint": "89e72d427d374ad82406a60cf4c7caa9791462e27920071751b9ad8796eac472"
+    "evidence": "PanelShortcutTests, MainWindowKeysTests, MenuKeyboardTests, and SpeechStoreTests passed. Compared compact and wide home, waiting, offline and session window captures. The installed but offline fixture offers Start Daemon, Retry and Open App. The absent executable offers installation. Escape preserves a prompt before the menu list takes arrows.",
+    "fingerprint": "395bb3ff10465ee25c3028124f6d3faf8fc135c82d40ad878fefee16062ac6b1"
   },
   "reset.recovery": {
     "assessment": "supported",
@@ -129,7 +129,7 @@
     "assessment": "supported",
     "date": "2026-12-17",
     "evidence": "CurrentPromptDraftTests, ComposerHistoryTests, SessionGridAppTests and HomeComposerTests passed. Checked ordering, archive marks, pages of 24, filters and preview editing without sending. Compared both history captures. The offscreen keyboard journey preserves the selected text through Escape, grid navigation and Command-N.",
-    "fingerprint": "df92047b163ee44e4fe88c055b532ecf909108f0e44600c5745da2c7583a8715"
+    "fingerprint": "ca1a303528a5006fb1a8b4f0a4bee2b22250bb4143f069eb7f4a5df07d02bd8a"
   },
   "share.draft": {
     "assessment": "supported",
@@ -146,7 +146,7 @@
   "spec.pin": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Compared field.panel.above-title with vapor-spec d0690836. The native pin check and the locked CI checker accepted this checkout and rejected a modified index with a recomputed digest. The panel probe reopened only spec.pin and the date probe reopened none.",
-    "fingerprint": "cc7cec9b9fb1a252a22344b1b51515fbcb8d13bb3740e0ea985cd0b4aeecd8c7"
+    "evidence": "Compared field.panel.above-title with vapor-spec 902570fe. The native pin check and the locked CI checker accepted this checkout and rejected a modified index with a recomputed digest. The panel probe reopened only spec.pin and the date probe reopened none.",
+    "fingerprint": "962c905d65060f5d64b9b2cca2a07525a7543fe54b4b00fb0a977129889ddd17"
   }
 }
