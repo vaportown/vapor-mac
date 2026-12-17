@@ -141,13 +141,18 @@
           "image": "session-chapters-pending.png"
         },
         {
-          "action": "Report a wait before the client sends its next headline.",
-          "expect": "Waiting for client status replaces Thinking while the completed turn and pending preview remain readable.",
+          "action": "Expand Baseline, then report a wait before the client sends its next headline.",
+          "expect": "Waiting replaces Thinking. Turn 1 is still open below the completed turn and pending preview.",
           "image": "session-chapters-waiting.png"
         },
         {
-          "action": "Finish the summary without leaving the session.",
-          "expect": "Searching appears above the completed summary for turn 4. The original request and response disappear.",
+          "action": "Finish turn 4 while chapter history still ends at turn 3.",
+          "expect": "Searching and the new summary appear. The previous page and pending original disappear. You can retry history.",
+          "image": "session-chapters-delayed.png"
+        },
+        {
+          "action": "Retry after the history catches up.",
+          "expect": "The fresh page opens Baseline at turn 1 below the completed turn 4 without another tap.",
           "image": "session-chapters-complete.png"
         },
         {

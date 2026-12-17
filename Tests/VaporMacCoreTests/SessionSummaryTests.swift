@@ -372,6 +372,39 @@ final class SessionSummaryTests: XCTestCase {
         XCTAssertNil(try query.read(response([])).first?.head)
     }
 
+    // spec[verify session.timeline.live-history]
+    func testEarlierChapterRetryKeepsOnlyTheNumberWhenHistoryIsBehind() throws {
+        let task = bound(task())
+        let batch = try XCTUnwrap(SessionSummaryRequest(tasks: [task], features: features, local: true))
+        let summary = try XCTUnwrap(batch.read(response([row])).first)
+        var read = try XCTUnwrap(SessionChapterRequest(task: task, features: features, local: true))
+        read.expand = 1
+        var previous = row
+        previous["state"] = "ready"
+        previous["host_id"] = "studio"
+        previous["pending_from"] = nil
+        previous["pending_turn"] = nil
+        previous["latest_turn"] = ["turn": 2, "exchange_id": "e2", "summary": "First change."]
+        previous["chapters"] = [
+            ["first_turn": 1, "last_turn": 1, "summary": "Initial layout.",
+             "turns": [["turn": 1, "exchange_id": "e1", "summary": "Checked the baseline."]]],
+            ["first_turn": 2, "last_turn": 2, "summary": "Changed the layout."]
+        ]
+        func readPage() throws -> SessionChapters {
+            try XCTUnwrap(read.read(JSONSerialization.data(withJSONObject: previous)))
+        }
+        let old = try readPage()
+        let display = SessionChapterDisplay(summary: summary, history: old, displayedHead: summary.head, request: read)
+        XCTAssertNil(display.history)
+        XCTAssertEqual(display.latest, summary.latest)
+        XCTAssertEqual(summary.earlierChapterToRetry(1, from: old), 1)
+        XCTAssertNil(summary.earlierChapterToRetry(nil, from: old))
+        XCTAssertNil(summary.earlierChapterToRetry(2, from: old))
+        XCTAssertNil(summary.earlierChapterToRetry(1, from: nil))
+        previous["source"] = "indexed_activity"
+        XCTAssertNil(summary.earlierChapterToRetry(1, from: try readPage()))
+    }
+
     // spec[verify session.summary.one] spec[verify summary.pending.original]
     func testChapterReaderKeepsTheAuthorizedBatchWhenHistoryIsMissingOrStale() throws {
         let query = try XCTUnwrap(SessionSummaryRequest(tasks: [task()], features: features, local: true))

@@ -79,7 +79,7 @@ extension SnapshotRenderer {
                     guard chapterText(in: group).contains(text) else { throw CocoaError(.fileReadCorruptFile) }
                 }
             }
-            // spec[verify session.live.freshness]
+            // spec[verify session.live.freshness] spec[verify session.timeline.live-history]
             // Three events within the same second, without another digest read.
             try checkOrder(["Reading files", "Chapter summaries"])
             store.state.tasks = [conversation(native, headline: "Thinking")]
