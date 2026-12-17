@@ -234,7 +234,7 @@ extension SnapshotRenderer {
         return [editing.path, browsing.path, back.path]
     }
 
-    private static func failure(_ message: String) -> NSError {
+    static func failure(_ message: String) -> NSError {
         NSError(domain: "VaporSnapshotRenderer", code: 4, userInfo: [NSLocalizedDescriptionKey: message])
     }
 
