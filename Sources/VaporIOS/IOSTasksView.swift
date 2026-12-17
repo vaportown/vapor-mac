@@ -792,7 +792,8 @@ struct IOSTasksView: View {
 
     // A tap or Return can arrive during dismissal, after a live command was withdrawn.
     private func currentRow(for action: String, target: SessionRowMenuTarget) -> TaskRecord? {
-        guard rowMenu == target, store.selectedTab == .tasks,
+        // On iPad the session sidebar can also be visible beside another tab.
+        guard rowMenu == target,
               let current = target.record(in: visibleTasks, mode: store.client.mode),
               menuItems(current, target: target).contains(where: { $0.id == action }) else { return nil }
         return current
