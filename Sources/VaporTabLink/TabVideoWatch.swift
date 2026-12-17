@@ -15,21 +15,21 @@ struct TabWatchConnection: Equatable, Sendable {
 
 struct TabWatchPicture: Sendable {
     let connection: TabWatchConnection
-    let revision: UInt64
-    let annexB: Data
+    let timestamp: UInt32
+    let metadata, annexB: Data
 }
 
 /// A trusted local adapter for one visit. All methods are nonblocking snapshots.
 /// Claim removes the challenge from its original pairing, even on refusal.
 /// The adapter must parse one unambiguous wire::Answer, match the negotiated
 /// SDP to its exact signed payload, and correlate each SRTP picture with its
-/// authenticated origin and revision. Liveness comes from the host, never media.
+/// received timestamp and signed metadata on the same connection.
 /// A relay, mutable UI label or bare Annex B buffer cannot supply that evidence.
 protocol TabWatchSource: AnyObject, Sendable {
     /// Current authenticated Browser reference, including its document.
     var selected: TabWatchTarget? { get }
     func claim() -> TabWatchOffer?
-    func current() -> (TabWatchConnection, heartbeat: ContinuousClock.Instant)?
+    func current() -> TabWatchConnection?
     func take() throws -> TabWatchPicture
     /// Withdraw the display, fence any pending UI delivery, discard queued work
     /// and stop this connection. No replacement visit may inherit a picture.
@@ -59,8 +59,10 @@ actor TabVideoWatch {
     private let source: any TabWatchSource
     private let now: @Sendable () -> Instant
     private var deadline, checkedAt: Instant
+    private var media: TabWatchMedia?
     private var heartbeat: Instant?
-    private var connection: TabWatchConnection?
+    private var outstanding: (nonce: Data, sent: Instant)?
+    private var pulse: Data?
     private let decoder: TabVideoStream
     private var monitor: Task<Void, Never>?
     private var revision: UInt64 = 0
@@ -140,21 +142,14 @@ actor TabVideoWatch {
 
     private func check() throws {
         guard !closed else { throw TabLinkError.expired }
-        let observation = connection == nil ? nil : source.current()
+        let observation = media == nil ? nil : source.current()
         let instant = now()
         guard instant >= checkedAt, instant < deadline else { throw TabLinkError.expired }
         checkedAt = instant
         guard source.selected == target, visit.current() == visit.original else { throw TabLinkError.unauthorized }
-        if let connection {
-            guard let (observed, pulse) = observation, observed == connection else {
-                throw TabLinkError.unauthorized
-            }
-            // Sample the clock after the pulse. After suspension even a new
-            // pulse cannot revive an already expired connection.
-            guard pulse >= (heartbeat ?? offer.requestedAt), pulse <= instant,
-                  instant - (heartbeat ?? pulse) < .seconds(8)
-            else { throw TabLinkError.expired }
-            heartbeat = pulse
+        if let media {
+            guard observation == media.connection else { throw TabLinkError.unauthorized }
+            guard let heartbeat, instant - heartbeat < .seconds(8) else { throw TabLinkError.expired }
         }
     }
 
@@ -162,14 +157,15 @@ actor TabVideoWatch {
         do {
             try Task.checkCancellation()
             try check()
-            guard connection == nil, let (observed, _) = source.current(), observed.target == target,
+            guard media == nil, let observed = source.current(), observed.target == target,
                   observed.view == offer.view, observed.offerFingerprint == offer.fingerprint,
                   (1...12_288).contains(answer.payload.count), observed.payloadDigest == digest(answer.payload)
             else { throw TabLinkError.unauthorized }
             let lifetime = try TabWatchWire.check(target, offer: offer, proof: proof, at: timeMS,
                                                   fingerprint: observed.answerFingerprint, answer: answer)
             try check()
-            connection = observed
+            media = try TabWatchMedia(observed, offer: offer, hostKey: answer.hostKey)
+            heartbeat = checkedAt
             deadline = offer.requestedAt + lifetime
             try check()
         } catch {
@@ -178,7 +174,39 @@ actor TabVideoWatch {
         }
     }
 
-    /// Pull one already authenticated picture from the same connection. Never
+    /// Permit a single outstanding challenge, including the first one after open.
+    func requestPulse() async throws -> Data {
+        do {
+            try Task.checkCancellation()
+            try check()
+            guard media != nil, outstanding == nil else { throw TabLinkError.unauthorized }
+            let nonce = random32()
+            outstanding = (nonce, checkedAt)
+            return nonce
+        } catch {
+            await close()
+            throw error
+        }
+    }
+
+    func acceptPulse(_ signature: Data) async throws {
+        do {
+            try Task.checkCancellation()
+            try check()
+            guard let media, let outstanding else { throw TabLinkError.unauthorized }
+            try media.check(signature, for: outstanding.nonce)
+            try check()
+            // Count from our challenge. A delayed reply cannot buy another eight seconds.
+            heartbeat = outstanding.sent
+            pulse = outstanding.nonce
+            self.outstanding = nil
+        } catch {
+            await close()
+            throw error
+        }
+    }
+
+    /// Pull one picture and verify its metadata before decoding. Never
     /// accept frame bytes or display metadata from the caller of this method.
     func receive() async throws -> Display {
         guard !receiving else { throw TabLinkError.unavailable }
@@ -187,14 +215,16 @@ actor TabVideoWatch {
         do {
             try Task.checkCancellation()
             try check()
-            guard let connection else { throw TabLinkError.unauthorized }
+            guard let media, let pulse else { throw TabLinkError.unauthorized }
             let picture = try source.take()
-            guard picture.connection == connection else { throw TabLinkError.unauthorized }
-            guard picture.revision > revision else { throw TabLinkError.invalid }
-            revision = picture.revision
+            let accepted = try media.verify(picture, pulse: pulse)
+            guard accepted > revision else { throw TabLinkError.invalid }
+            try check()
+            revision = accepted
             let image = try await decoder.receive(picture.annexB, revision: revision)
             try Task.checkCancellation()
             try check()
+            guard self.pulse == pulse else { throw TabLinkError.unauthorized }
             let display = Display(visit: target.visit, origin: target.origin)
             latest = (display, image.pixels)
             return display
@@ -208,6 +238,9 @@ actor TabVideoWatch {
         guard !closed else { return }
         closed = true
         latest = nil
+        media = nil
+        outstanding = nil
+        pulse = nil
         monitor?.cancel()
         monitor = nil
         source.end()

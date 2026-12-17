@@ -10,7 +10,7 @@ import XCTest
 // spec[verify view.remote.biometric-presence+2]
 // spec[ref view.browser.embedded]
 extension TabVideoTests {
-    private func refused(_ operation: () async throws -> Void, file: StaticString = #filePath,
+    func refused(_ operation: () async throws -> Void, file: StaticString = #filePath,
                          line: UInt = #line) async throws {
         do {
             try await operation()
@@ -41,6 +41,7 @@ extension TabVideoTests {
         let response = try source.answer()
         let proof = try source.proof(watch)
         try await watch.open(proof: proof, answer: response)
+        try await source.pulse(watch)
         for (revision, bytes, white) in [(1, key, false), (2, delta, true), (9, key, false)] {
             try source.queue(bytes, revision: UInt64(revision))
             let display = try await watch.receive()
@@ -120,7 +121,7 @@ extension TabVideoTests {
             let source = try TabWatchFixture()
             let watch = try await source.begin()
             let response = try source.answer()
-            let old = try XCTUnwrap(source.current()?.0)
+            let old = try XCTUnwrap(source.current())
             let other = TabWatchConnection(id: UUID(), target: old.target, view: old.view,
                                            offerFingerprint: change == 0 ? random32() : old.offerFingerprint,
                                            answerFingerprint: change == 1 ? random32() : old.answerFingerprint,
@@ -130,6 +131,7 @@ extension TabVideoTests {
                 try await refused { try await watch.open(proof: source.proof(watch), answer: response) }
             } else {
                 try await watch.open(proof: source.proof(watch), answer: response)
+                try await source.pulse(watch)
                 if change == 2 { source.state.withLock { $0.connection = other } }
                 try source.queue(key, revision: 1, on: change == 2 ? old : other)
                 try await refused { _ = try await watch.receive() }
@@ -141,8 +143,7 @@ extension TabVideoTests {
     func testWatchRejectsAChangedSelectionBeforeTheNextRead() async throws {
         for change in 0..<5 {
             let source = try TabWatchFixture()
-            let watch = try await source.begin()
-            try await watch.open(proof: source.proof(watch), answer: source.answer())
+            let watch = try await source.opened()
             try source.queue(key, revision: 1)
             let changed = try TabWatchTarget(peer: source.target.peer, visit: change == 0 ? UUID() : source.target.visit,
                                              session: change == 1 ? "s8" : "s7", tab: change == 2 ? "t8" : "t7",
@@ -157,12 +158,21 @@ extension TabVideoTests {
 
     func testWatchDiscardsAnInFlightPictureOnWithdrawal() async throws {
         let source = try TabWatchFixture()
-        let watch = try await source.begin()
-        try await watch.open(proof: source.proof(watch), answer: source.answer())
+        let watch = try await source.opened()
         try source.queue(key, revision: 1)
         source.state.withLock { $0.withdrawOnTake = true }
         try await refused { _ = try await watch.receive() }
         XCTAssertEqual(source.state.withLock { $0.reads }, 1)
+        XCTAssertEqual(source.state.withLock { $0.closes }, 1)
+    }
+
+    func testWatchRequiresIndependentHostPulseBeforeAnyRead() async throws {
+        let source = try TabWatchFixture()
+        let watch = try await source.begin()
+        try await watch.open(proof: source.proof(watch), answer: source.answer())
+        try source.queue(key, revision: 1)
+        try await refused { _ = try await watch.receive() }
+        XCTAssertEqual(source.state.withLock { $0.reads }, 0)
         XCTAssertEqual(source.state.withLock { $0.closes }, 1)
     }
 
@@ -172,6 +182,7 @@ extension TabVideoTests {
             let watch = try await source.begin()
             let response = try source.answer(idle: idle, absolute: absolute)
             try await watch.open(proof: source.proof(watch), answer: response)
+            try await source.pulse(watch)
             source.state.withLock { $0.now += .milliseconds(end - 1) }
             try source.queue(key, revision: 1)
             _ = try await watch.receive()
@@ -183,8 +194,7 @@ extension TabVideoTests {
 
     func testWatchEndsIdleConnectionAndDiscardsQueuedPictureWithoutARead() async throws {
         let source = try TabWatchFixture()
-        let watch = try await source.begin()
-        try await watch.open(proof: source.proof(watch), answer: source.answer())
+        let watch = try await source.opened()
         try source.queue(key, revision: 1)
         source.state.withLock { $0.now += .seconds(8) }
         let timeout = ContinuousClock.now + .seconds(2)
@@ -201,18 +211,14 @@ extension TabVideoTests {
     func testWatchCannotReviveAnExpiredHeartbeatAfterSuspension() async throws {
         for elapsed in [7_999, 8_000] {
             let source = try TabWatchFixture()
-            let watch = try await source.begin()
-            try await watch.open(proof: source.proof(watch), answer: source.answer())
-            try source.queue(key, revision: 1)
-            // A new pulse can arrive before the viewer or its monitor resumes.
-            source.state.withLock {
-                $0.now += .milliseconds(elapsed)
-                $0.pulse = $0.now
-            }
+            let watch = try await source.opened()
+            source.state.withLock { $0.now += .milliseconds(elapsed) }
             if elapsed == 8_000 {
-                try await refused { _ = try await watch.receive() }
+                try await refused { try await source.pulse(watch) }
                 XCTAssertEqual(source.state.withLock { $0.reads }, 0)
             } else {
+                try await source.pulse(watch)
+                try source.queue(key, revision: 1)
                 _ = try await watch.receive()
                 source.state.withLock { $0.now += .milliseconds(2) }
                 try source.queue(delta, revision: 2)

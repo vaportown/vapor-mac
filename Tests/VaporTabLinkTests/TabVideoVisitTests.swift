@@ -21,12 +21,6 @@ private extension TabWatchFixture {
                            handoff: Self.handoff, page: TabWatchPage(task: task, document: document, profile: profile),
                            origin: target.origin)
     }
-
-    func opened() async throws -> TabVideoWatch {
-        let watch = try await begin()
-        try await watch.open(proof: proof(watch), answer: answer())
-        return watch
-    }
 }
 
 // spec[ref view.browser.pin]
@@ -119,7 +113,7 @@ extension TabVideoTests {
     func testWatchRejectsAStalePictureWithTheSameConnectionAndOrigin() async throws {
         let source = try TabWatchFixture()
         let watch = try await source.opened()
-        let active = try XCTUnwrap(source.current()?.0)
+        let active = try XCTUnwrap(source.current())
         let stale = TabWatchConnection(id: active.id, target: try source.page(document: "doc6"),
                                        view: active.view, offerFingerprint: active.offerFingerprint,
                                        answerFingerprint: active.answerFingerprint, payloadDigest: active.payloadDigest)

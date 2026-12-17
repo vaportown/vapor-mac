@@ -11,7 +11,8 @@ import os
 /// clock adjustment or display. The tests move only this fixture's clock.
 final class TabWatchFixture: TabWatchSource {
     struct State: Sendable {
-        var now, pulse: ContinuousClock.Instant
+        var now: ContinuousClock.Instant
+        var pulse: Data?
         var selected: TabWatchTarget?
         var live: TabWatchVisit.Selection?
         var offer: TabWatchOffer?
@@ -26,7 +27,8 @@ final class TabWatchFixture: TabWatchSource {
     let state: OSAllocatedUnfairLock<State>
     let host = P256.Signing.PrivateKey()
     let viewer = P256.Signing.PrivateKey()
-    let hostKey = P256.Signing.PrivateKey().publicKey.x963Representation
+    let signer = P256.Signing.PrivateKey()
+    var hostKey: Data { signer.publicKey.x963Representation }
     static let handoff = "ABCDEFFF-1234-4A56-8AB0-0123456789AB"
     static let request = "78dae8626c4899b496a49d379ee14ac6fd3a450666817627bb2b3cb6bad81645"
     let target: TabWatchTarget
@@ -51,7 +53,7 @@ final class TabWatchFixture: TabWatchSource {
         offer = TabWatchOffer(target: target, view: Data("v7".utf8), challenge: random32(), fingerprint: offerDigest,
                               viewerKey: key, requestedAt: instant, expiresInMS: ttl)
         answerFingerprint = answerDigest
-        state = OSAllocatedUnfairLock(initialState: State(now: instant, pulse: instant, selected: target, live: original, offer: offer))
+        state = OSAllocatedUnfairLock(initialState: State(now: instant, selected: target, live: original, offer: offer))
     }
 
     var selected: TabWatchTarget? { state.withLock { $0.selected } }
@@ -63,8 +65,8 @@ final class TabWatchFixture: TabWatchSource {
         }
     }
 
-    func current() -> (TabWatchConnection, heartbeat: ContinuousClock.Instant)? {
-        state.withLock { state in state.connection.map { ($0, state.pulse) } }
+    func current() -> TabWatchConnection? {
+        state.withLock { $0.connection }
     }
 
     func take() throws -> TabWatchPicture {
@@ -84,6 +86,7 @@ final class TabWatchFixture: TabWatchSource {
             $0.selected = nil
             $0.queued = nil
             $0.connection = nil
+            $0.pulse = nil
         }
     }
 
@@ -118,10 +121,34 @@ final class TabWatchFixture: TabWatchSource {
         return TabWatchAnswer(hostKey: key, payload: payload, signature: try host.signature(for: bytes).derRepresentation)
     }
 
-    func queue(_ bytes: Data, revision: UInt64, on connection: TabWatchConnection? = nil) throws {
+    func media(_ connection: TabWatchConnection? = nil) throws -> TabWatchMedia {
+        guard let source = connection ?? current() else { throw TabLinkError.expired }
+        return try TabWatchMedia(source, offer: offer, hostKey: hostKey)
+    }
+
+    func pulse(_ watch: TabVideoWatch) async throws {
+        let nonce = try await watch.requestPulse()
+        let signature = try signer.signature(for: media().pulse(nonce)).derRepresentation
+        try await watch.acceptPulse(signature)
+        state.withLock { $0.pulse = nonce }
+    }
+
+    func opened() async throws -> TabVideoWatch {
+        let watch = try await begin()
+        try await watch.open(proof: proof(watch), answer: answer())
+        try await pulse(watch)
+        return watch
+    }
+
+    func queue(_ annexB: Data, revision: UInt64, on connection: TabWatchConnection? = nil,
+               timestamp: UInt32 = 0) throws {
+        let media = try media(connection)
+        let nonce = state.withLock { $0.pulse } ?? random32()
+        let statement = media.picture(nonce, revision: revision, timestamp: timestamp, annexB: annexB)
+        let metadata = try bytes(revision) + signer.signature(for: statement).derRepresentation
         try state.withLock {
-            guard let source = connection ?? $0.connection else { throw TabLinkError.expired }
-            $0.queued = TabWatchPicture(connection: source, revision: revision, annexB: bytes)
+            guard $0.connection != nil, $0.queued == nil else { throw TabLinkError.expired }
+            $0.queued = TabWatchPicture(connection: media.connection, timestamp: timestamp, metadata: metadata, annexB: annexB)
         }
     }
 }
