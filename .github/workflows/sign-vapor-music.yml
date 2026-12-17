@@ -13,8 +13,8 @@ concurrency:
 # A release requires a reviewed pin change here. Never accept a ref, archive,
 # command, or bundle identifier as dispatch input.
 env:
-  MUSIC_SOURCE: "5d58ff74c91553d1c9c43bf9947b342121636d14"
-  MUSIC_VERSION: "0.3.1"
+  MUSIC_SOURCE: "882a453aaf0c0ef0e6d2988213b99f48cc4652aa"
+  MUSIC_VERSION: "0.4.0"
 
 jobs:
   build:
