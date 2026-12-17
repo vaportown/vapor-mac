@@ -86,7 +86,7 @@
   "reset.recovery": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Inspected 12-recovery-claim-reset-signin.png on 5fd66c42. The simulated warning and both Open Sign-In and Retry buttons are visible. PoolStore checks the current local account and Claude sign-in reason. SnapshotRenderer uses the shared warning text with empty actions. The journey step values remain unchanged.",
+    "evidence": "Inspected 12-recovery-claim-reset-signin.png on 5fd66c42. The simulated warning and both Open Sign-In and Retry buttons are visible. PoolStore checks the current local harness and Claude sign-in reason. SnapshotRenderer uses the shared warning text with empty actions. The journey step values remain unchanged.",
     "fingerprint": "000933e5184e12597f8d19af43ebd5951d7dc042f7dc26aaf59cde0efc733b06"
   },
   "reset.request": {

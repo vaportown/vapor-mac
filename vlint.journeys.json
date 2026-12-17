@@ -86,7 +86,11 @@
       "title": "See sessions that need you, running work and quotas on Home",
       "start": "macOS 14+ and Swift 6. Uses real SwiftUI views with synthetic state. The scenario harness separately dispatches a session, verifies its row and the Needs you section on Home, and expands Add login.",
       "steps": [
-        {"action": "Open Home with no sessions.", "expect": "The prompt sits flush with the top and sides of the panel. Its controls are the model picker, Expand prompt, Recent prompts, + for attachments, dictation, and Send. Provider logins appear below with the 5h and 7d allowances left where available. The panel has no project picker or Settings button.", "image": "01-home-accounts-first.png"},
+        {
+          "action": "Open Home with no sessions.",
+          "expect": "The prompt sits flush with the top and sides of the panel. Its controls are the model picker, Expand prompt, Recent prompts, + for attachments, dictation, and Send. Provider logins appear below with the 5h and 7d allowances left where available. The panel has no project picker or Settings button.",
+          "image": "01-home-accounts-first.png"
+        },
         {"action": "Open the menu while sessions are active.", "expect": "The prompt stays above the session list, and the footer stays within the panel.", "image": "02-home-with-active-sessions.png"},
         {"action": "Compare sessions using different models.", "expect": "The model and project appear beside each session when space permits.", "image": "16-active-sessions-model-tiers.png"},
         {"action": "Inspect the details for each harness.", "expect": "Each card identifies its harness and shows the available usage information.", "image": "23-harness-hover-cards.png"},
@@ -173,7 +177,11 @@
       "start": "Same offscreen runner as home-harnesses-and-sessions. These checkpoints inspect connection recovery affordances; the separate scenario harness exercises clicks.",
       "steps": [
         {"action": "Open Home while vapord is disconnected.", "expect": "Send is disabled. Home explains the connection problem and offers to start the local service.", "image": "07-home-offline.png"},
-        {"action": "Restore the daemon connection and its initial snapshot.", "expect": "Home shows harness quotas and the enabled composer again, with the same panel geometry.", "image": "01-home-accounts-first.png"}
+        {
+          "action": "Restore the daemon connection and its initial snapshot.",
+          "expect": "Home shows harness quotas and the enabled composer again, with the same panel geometry.",
+          "image": "01-home-accounts-first.png"
+        }
       ],
       "run": [
         "bash",
@@ -265,9 +273,21 @@
         {"action": "Continue to setup.", "expect": "The page shows which components are available and how to finish setup.", "image": "60-onboarding-1-install.png"},
         {"action": "Review permissions.", "expect": "The page explains each permission. Allow and Open Settings fit beside the descriptions without clipping.", "image": "60-onboarding-2-permissions.png"},
         {"action": "Finish setup.", "expect": "The page explains how to open the menu and send a first prompt. It offers Option-Space, Choose shortcut, and Use menu bar only. Open Vapor works without a shortcut.", "image": "60-onboarding-3-try-it.png"},
-        {"action": "Choose Add login below the provider logins.", "expect": "The card offers isolated Claude Code or Codex sign-in, and the native Antigravity login on the selected Mac.", "image": "15-inline-add-account-open.png"},
-        {"action": "Open the menu for a ready Claude harness with Vapor Browser installed.", "expect": "The menu shows a pencil beside Use any Claude login, then Claim reset, Sign in to claude.ai…, Pause routing, and a divider above Remove login. All five labels fit and align.", "image": "14-account-menu-open.png"},
-        {"action": "Open Logins after finding a native Antigravity login and a managed Codex harness that needs verification.", "expect": "The local Antigravity email, Google AI Ultra tier, and quota group count appear. The expired harness offers Verify login.", "image": "51-account-discovery-and-recovery.png"}
+        {
+          "action": "Choose Add login below the provider logins.",
+          "expect": "The card offers isolated Claude Code or Codex sign-in, and the native Antigravity login on the selected Mac.",
+          "image": "15-inline-add-account-open.png"
+        },
+        {
+          "action": "Open the menu for a ready Claude harness with Vapor Browser installed.",
+          "expect": "The menu shows a pencil beside Use any Claude login, then Claim reset, Sign in to claude.ai…, Pause routing, and a divider above Remove login. All five labels fit and align.",
+          "image": "14-account-menu-open.png"
+        },
+        {
+          "action": "Open Logins after finding a native Antigravity login and a managed Codex harness that needs verification.",
+          "expect": "The local Antigravity email, Google AI Ultra tier, and quota group count appear. The expired harness offers Verify login.",
+          "image": "51-account-discovery-and-recovery.png"
+        }
       ],
       "run": [
         "bash",
@@ -315,10 +335,18 @@
       "start": "Offscreen real Mac views with synthetic two-host state, no live provider login or network. Worker/Swift contract tests separately exercise device approval, dispatch and revocation.",
       "steps": [
         {"action": "Select Mac Studio with the same profile name on another Mac.", "expect": "The selected host, its session and only its harness appear together.", "image": "08-cloud-host-control.png"},
-        {"action": "Expand harness setup while Cloud Relay is active and a local endpoint remains saved.", "expect": "The inline card offers a host-side CLI command; local sign-in and Sync local actions are absent.", "image": "18-cloud-account-setup.png"},
+        {
+          "action": "Expand harness setup while Cloud Relay is active and a local endpoint remains saved.",
+          "expect": "The inline card offers a host-side CLI command; local sign-in and Sync local actions are absent.",
+          "image": "18-cloud-account-setup.png"
+        },
         {"action": "Disconnect Cloud Relay while a local loopback endpoint remains saved.", "expect": "Cloud retry and sign-in actions appear; local daemon start or install is not offered for the remote failure.", "image": "17-cloud-offline-recovery.png"},
         {"action": "Remove the active subscription.", "expect": "The Pro upgrade affordance and Check Subscription action appear; disconnected cloud state contains no previous sessions or local daemon recovery action.", "image": "09-cloud-subscription.png"},
-        {"action": "Expire the sign-in token and open Settings in the app window.", "expect": "The vapor.town account header offers Sign in above the scrolling section.", "image": "10-cloud-sign-in-recovery.png"},
+        {
+          "action": "Expire the sign-in token and open Settings in the app window.",
+          "expect": "The vapor.town account header offers Sign in above the scrolling section.",
+          "image": "10-cloud-sign-in-recovery.png"
+        },
         {"action": "Begin a fresh device approval.", "expect": "The sign-in header shows the short code and Cancel above the scrolling section. The access token and device credential stay private.", "image": "11-cloud-device-approval.png"}
       ],
       "run": [
@@ -376,8 +404,16 @@
         {"action": "Press Command-N and write a prompt for @vapor.", "expect": "One prompt field above the grid holds the reconnect request and its @vapor project.", "image": "33-main-new-session.png"},
         {"action": "Expand the prompt, dictate twice, and type between the recordings.", "expect": "The prompt fills the window. The recording selector shows the second transcript with Clean up and Summarize, and the typed notes stay in the document.", "image": "33a-main-transcripts.png"},
         {"action": "Open the window with no sessions at all.", "expect": "The prompt offers dictation. The empty grid explains how to start a session and how a leading @project chooses where it runs.", "image": "34-main-empty.png"},
-        {"action": "Open the window before any harness has been added.", "expect": "The prompt offers login setup before the first session. Find on this Mac opens Logins and looks for Claude Code, Codex, and Antigravity logins on this Mac.", "image": "43-main-no-accounts.png"},
-        {"action": "Open the Logins tab in Settings.", "expect": "Logins shows Claim reset for the Claude harness, remaining allowances, reset times, and Add login. Tools and General follow. The title strip shows the app version. Trail shows a weekly estimate in hours, a quota that should reset first, and a third harness without an estimate.", "image": "35-main-settings-accounts.png"},
+        {
+          "action": "Open the window before any harness has been added.",
+          "expect": "The prompt offers login setup before the first session. Find on this Mac opens Logins and looks for Claude Code, Codex, and Antigravity logins on this Mac.",
+          "image": "43-main-no-accounts.png"
+        },
+        {
+          "action": "Open the Logins tab in Settings.",
+          "expect": "Logins shows Claim reset for the Claude harness, remaining allowances, reset times, and Add login. Tools and General follow. The title strip shows the app version. Trail shows a weekly estimate in hours, a quota that should reset first, and a third harness without an estimate.",
+          "image": "35-main-settings-accounts.png"
+        },
         {"action": "Choose Tools.", "expect": "Open Apps on this Mac and browser controls appear above Extensions. Choose Customize to edit a built-in extension. A failed extension shows its last error. Open folder and Reload sit beside Extensions.", "image": "36-main-settings-extensions.png"},
         {"action": "Open General in Settings.", "expect": "The selected section stays visible beside the connection and startup controls.", "image": "37-main-settings-general.png"},
         {"action": "Lose the daemon while the window is open.", "expect": "The window offers the same options to start or install the daemon as the menu bar panel.", "image": "38-main-offline.png"},
