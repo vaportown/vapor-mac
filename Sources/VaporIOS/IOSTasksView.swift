@@ -164,25 +164,17 @@ struct IOSTasksView: View {
                     regularLayout(width: width)
                 } else if showNewTaskSheet {
                     newSessionSheet
-                } else {
-                    let detail = inspectedTask
-                    ZStack(alignment: .topLeading) {
-                        // Keep the native viewport at the same row through both
-                        // Back and the edge swipe. Suspend paging while covered.
-                        sessionList(width: width, covered: detail != nil)
-                            .opacity(detail == nil ? 1 : 0)
-                            .disabled(detail != nil)
-                            .allowsHitTesting(detail == nil)
-                            .accessibilityHidden(detail != nil)
-                        if let task = detail {
-                            detailPane(task, closeTitle: "Back")
-                                .vaporBackSwipe(width: width) {
-                                    if store.sessionSelection.detail?.matches(task) == true {
-                                        store.inspectedTaskIdentity = nil
-                                    }
-                                }
+                } else if let task = inspectedTask {
+                    // The hosted list has its own accessibility tree. Detach it
+                    // while reading so only the open session can be found.
+                    detailPane(task, closeTitle: "Back")
+                        .vaporBackSwipe(width: width) {
+                            if store.sessionSelection.detail?.matches(task) == true {
+                                store.inspectedTaskIdentity = nil
+                            }
                         }
-                    }
+                } else {
+                    sessionList(width: width)
                 }
             }
             .frame(width: width, height: geometry.size.height, alignment: .topLeading)
@@ -558,6 +550,7 @@ struct IOSTasksView: View {
         visibleSessions = SessionGrid.recentPage
         keyboardSelection = nil
         revealKeyboardSelection = false
+        scrollController = VaporScrollController()
         listRevision &+= 1
     }
 
@@ -577,7 +570,7 @@ struct IOSTasksView: View {
         }
     }
 
-    private func sessionList(width: CGFloat, covered: Bool = false) -> some View {
+    private func sessionList(width: CGFloat) -> some View {
         let tasks = visibleTasks
         let hasArchive = !filteredArchive.isEmpty
         let placeholder = tasks.isEmpty ? CompanionListPlaceholder(state: store.state, list: .sessions, hasArchive: hasArchive) : nil
@@ -633,7 +626,8 @@ struct IOSTasksView: View {
                     let groups = VaporAppCoreBridge.shared.sessionGroups(tasks, query: query, width: Float(width))
                     let sections = store.sessionActivity.sections(groups)
                     let columns = Self.gridColumns(width: width)
-                    VaporSmoothScrollView(scrollToTopTrigger: listRevision, controller: scrollController) {
+                    VaporSmoothScrollView(scrollToTopTrigger: listRevision, controller: scrollController,
+                                          initialOffsetY: scrollController.verticalOffset) {
                         VStack(alignment: .leading, spacing: 8) {
                             sessionSections(sections, columns: columns)
                             if sections.isEmpty {
@@ -653,13 +647,10 @@ struct IOSTasksView: View {
             }
             }
             .background(VaporTheme.panelBg)
-            .focusable(!covered)
+            .focusable()
             .focused($listFocused)
-            .onChange(of: covered, initial: true) {
-                if covered { searching = false }
-                listFocused = !covered && !searching
-            }
-            .onKeyPress { key in covered ? .ignored : handleListKey(key, width: width) }
+            .onAppear { if !searching { listFocused = true } }
+            .onKeyPress { key in handleListKey(key, width: width) }
     }
 
     /// Cards across the width once the list is wider than a phone, sized like the Mac grid's.

@@ -497,6 +497,10 @@ public final class VaporScrollController {
         didAttach?(view)
     }
     #elseif os(iOS)
+    /// The visible offset survives detaching the hosted document. Read it when
+    /// recreating the viewport instead of publishing every scroll to SwiftUI.
+    public var verticalOffset: CGFloat { lastY }
+
     fileprivate weak var scrollView: UIScrollView? {
         didSet {
             if scrollView !== oldValue { lastY = scrollView?.contentOffset.y ?? 0 }

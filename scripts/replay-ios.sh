@@ -15,10 +15,13 @@ fi
 APP_PATH="$ROOT_DIR/dist/ios-Debug/Build/Products/Debug-iphonesimulator/Vapor.app"
 BUNDLE_ID="town.vapor.ios"
 TASK_DEVICE=""
+FRAME_TOOLS="$(mktemp -d "${TMPDIR:-/tmp}/vapor-ios-replay.XXXXXX")"
 
 cleanup() {
     task_result=$?
     trap - EXIT INT TERM
+    rm -f "$FRAME_TOOLS/check-frame" || task_result=1
+    rmdir "$FRAME_TOOLS" || task_result=1
     if [[ -n "$TASK_DEVICE" ]]; then
         xcrun simctl terminate "$TASK_DEVICE" "$BUNDLE_ID" >/dev/null 2>&1 || true
         xcrun simctl shutdown "$TASK_DEVICE" >/dev/null 2>&1 || true
@@ -46,6 +49,9 @@ PY
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+export VAPOR_IOS_FRAME_CHECK="$FRAME_TOOLS/check-frame"
+xcrun --sdk macosx swiftc -warnings-as-errors "$ROOT_DIR/ios/Journeys/CheckFrame.swift" -o "$VAPOR_IOS_FRAME_CHECK"
 
 python3 - "$OUT_DIR/runner.json" <<'PY'
 import json, pathlib, re, subprocess, sys
@@ -141,7 +147,7 @@ for pair in \
         xcrun simctl launch "$TASK_DEVICE" "$BUNDLE_ID"
     python3 -IB - "$CHECKPOINT" "$OUT_DIR/$checkpoint_name.json" "$scenario" "$TASK_DEVICE" "$BUNDLE_ID" <<'PY'
 from pathlib import Path
-import json, os, subprocess, sys, time
+import json, os, subprocess, sys, tempfile, time
 source, dest = map(Path, sys.argv[1:3])
 scenario = sys.argv[3]
 # On a busy runner the stateless Apps preview can still be running without
@@ -173,8 +179,28 @@ elapsed = time.monotonic() - start
 if elapsed > 5:
     print(f"Waited {elapsed:.1f}s for {scenario}")
 print('Verified iOS projection:', d['scenario'])
+
+# SwiftUI can publish the checkpoint before the simulator draws its first frame.
+# Only a decoded but empty frame permits another screenshot. Never replay the action.
+image = dest.with_suffix(".png")
+with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
+    for frame in range(8):
+        candidate = Path(scratch, "screen.png")
+        subprocess.run(["xcrun", "simctl", "io", device, "screenshot", candidate], check=True, timeout=20)
+        with candidate.open("rb") as png:
+            code = subprocess.run([os.environ["VAPOR_IOS_FRAME_CHECK"]], stdin=png, timeout=10).returncode
+        candidate.replace(image)
+        if code == 0:
+            if frame:
+                print(f"First visible frame for {scenario} on capture {frame + 1}")
+            break
+        if code != 75:
+            sys.exit(f"Could not verify the iPhone screenshot for {scenario} (exit {code})")
+        if frame < 7:
+            time.sleep(0.4)
+    else:
+        sys.exit(f"Blank iPhone screenshot for {scenario} after eight captures")
 PY
-    xcrun simctl io "$TASK_DEVICE" screenshot "$OUT_DIR/$checkpoint_name.png"
 done
 echo "iOS preview checkpoints verified; live push delivery remains unqualified."
 if [[ "${1:-}" == "ci" ]]; then

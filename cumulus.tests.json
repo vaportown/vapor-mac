@@ -1147,8 +1147,20 @@
     },
     "replay.ios-output": {
       "path": "scripts/replay-ios.sh",
-      "before": "screenshot \"$OUT_DIR/$checkpoint_name.png\"",
-      "after": "screenshot \"/tmp/$checkpoint_name.png\"",
+      "before": "image = dest.with_suffix(\".png\")",
+      "after": "image = Path(\"/tmp\") / dest.with_suffix(\".png\").name",
+      "expect": ["journeys.replay"]
+    },
+    "replay.ios-empty-frame": {
+      "path": "ios/Journeys/CheckFrame.swift",
+      "before": "if !visible { exit(75) }",
+      "after": "if !visible { exit(0) }",
+      "expect": ["journeys.replay"]
+    },
+    "replay.ios-attachment": {
+      "path": "scripts/replay-ios-share.py",
+      "before": "VAPOR_IOS_FRAME_CHECK",
+      "after": "SKIP_FRAME_CHECK",
       "expect": ["journeys.replay"]
     },
     "replay.share-output": {

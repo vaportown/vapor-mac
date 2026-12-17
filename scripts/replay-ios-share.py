@@ -42,7 +42,10 @@ else:
             ("ios-forum-threads", "ios-apps-settings", "ios-apps-library"),
         ))
         selected.append(("SessionRowActionTests/testOpenSessionTracksActivityAndRetiresOldRequests", ()))
-        selected.append(("SessionRowActionTests/testReturningFromALaterSessionKeepsTheListPosition", ()))
+        selected.append((
+            "SessionRowActionTests/testReturningFromALaterSessionKeepsTheListPosition",
+            ("ios-list-start", "ios-list-end", "ios-list-back", "ios-list-swipe"),
+        ))
         selected.append(("SessionRowActionTests/testIdleSessionShowsItsTitleAndOneCopyableRexPathWithoutADecision", ()))
         selected.append((
             "SessionRowActionTests/testBrowserRequestsPointToTheRightDeviceAndLeavePermissionsAlone",
@@ -101,3 +104,8 @@ with tempfile.TemporaryDirectory() as temp:
             if f.read(8) != b"\x89PNG\r\n\x1a\n":
                 sys.exit("Expected a PNG screenshot for " + name)
         shutil.copyfile(source, output / (name + ".png"))
+        # This is an XCTest attachment. A later frame cannot stand in for it.
+        with (output / (name + ".png")).open("rb") as png:
+            check = subprocess.run([os.environ["VAPOR_IOS_FRAME_CHECK"]], stdin=png, timeout=10)
+        if check.returncode:
+            sys.exit(f"Blank or invalid iPhone screenshot for {name} (exit {check.returncode})")

@@ -28,6 +28,55 @@ final class CompanionRecoveryTests: XCTestCase {
     }
 
     #if DEBUG && targetEnvironment(simulator)
+    private func sessionNotification(in home: XCUIApplication) -> XCUIElement? {
+        let title = "Session needs you"
+        let label = NSPredicate(format: "label CONTAINS %@", title)
+        let icon = home.icons.firstMatch
+        let search = home.searchFields.firstMatch
+        func findCard() -> XCUIElement? {
+            let button = home.buttons.matching(label).firstMatch
+            if button.waitForExistence(timeout: 6) { return button }
+            // A card may expose its title separately from its actions.
+            let text = home.staticTexts[title]
+            if text.exists { return text }
+            let cell = home.cells.matching(label).firstMatch
+            return cell.exists ? cell : nil
+        }
+        func pullDown() {
+            // Icons enter the accessibility tree during the Home transition.
+            // Wait for touch input, then start inside the top left edge.
+            XCTAssertTrue(icon.wait(for: \.isHittable, toEqual: true, timeout: 6),
+                          "SpringBoard did not expose an interactive Home Screen.")
+            let start = home.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.002))
+            let end = home.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.8))
+            start.press(forDuration: 0.1, thenDragTo: end)
+        }
+        pullDown()
+        if let card = findCard() { return card }
+
+        let path: String
+        if search.exists && search.isHittable {
+            path = "dismissed Search"
+            XCUIDevice.shared.press(.home)
+            pullDown()
+        } else if icon.exists && icon.isHittable {
+            path = "Home Screen remained interactive"
+            pullDown()
+        } else {
+            // Passive deliveries can be in history below the new cards.
+            // Reveal them without closing Notification Center or tapping a card.
+            path = "revealed history"
+            let start = home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.78))
+            let end = home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32))
+            start.press(forDuration: 0.1, thenDragTo: end)
+        }
+        if let card = findCard() { return card }
+        let matches = home.descendants(matching: .any).matching(label).count
+        XCTFail("Notification Center did not show \(title) after \(path). " +
+                "Home interactive=\(icon.exists && icon.isHittable), search=\(search.exists), title matches=\(matches).")
+        return nil
+    }
+
     // spec[verify notification.reach.interfaces-and-triggers]
     func testOpeningNotificationReturnsToAskingSession() {
         launch("session-alert")
@@ -36,19 +85,7 @@ final class CompanionRecoveryTests: XCTestCase {
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: 6) || app.state == .runningBackgroundSuspended,
                       "Vapor did not enter the background.")
         let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let start = home.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0))
-        let end = home.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.8))
-        let alert = home.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Session needs you")).firstMatch
-        // SpringBoard can miss the first drag while the Home Screen settles.
-        for visit in 0..<2 {
-            if visit > 0 { XCUIDevice.shared.press(.home) }
-            XCTAssertTrue(home.icons.firstMatch.waitForExistence(timeout: 6), "The Home Screen did not appear.")
-            start.press(forDuration: 0.1, thenDragTo: end)
-            if alert.waitForExistence(timeout: 6) { break }
-        }
-        guard alert.exists else {
-            return XCTFail("Notification Center did not show Session needs you.")
-        }
+        guard let alert = sessionNotification(in: home) else { return }
         // A provisional alert can include Keep and Turn Off in its frame.
         // Tap the title once it has settled on screen, above those controls.
         // SpringBoard accessibility reads can each take a second on a busy

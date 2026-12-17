@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "On 75c55897 with continuous Notes, vlint 0.9.3 map and map --summary reported 37 journeys, 239 steps and 231 distinct images. Version 2 and a missing action both failed on copies. An extra step raised the count to 240. A longer expectation left 239. Compared the replay-home.sh and replay-ios-share.py commands. The 15 selected Mac journeys passed across 113 steps and 112 images, including eight history and eleven Notes checkpoints. Scrolling to the hundredth note retained the list through a lost connection. Retry requested offset 100 again and revealed the saved meeting. The iOS access replay includes Back and swipe from a later session. Simulator interactions run in CI.",
-    "fingerprint": "77d93768743bcaa19aa3ce6b11cdde28d48e02bfbb98b47c96f3bb987fee1e01"
+    "evidence": "The access replay maps scrolling past the first page and both returns to four named attachments in VLINT_WALK_DIR. The iPhone runner checks app state before capturing and sends only PNG bytes to the native frame checker. The checker rejected the status-only Mission frame from 49944865333 and accepted all 34 rendered captures. A bounded replay of the capture step recovered on the eighth frame and rejected a persistent blank, malformed file, I/O error, and failed state assertion. The arm64 simulator build passed with the new assertions.",
+    "fingerprint": "493f1103ca00e945f5f359322cf1ddf51620a281c5c453c343ded97b956b6565"
   },
   "mac.minimum": {
     "assessment": "supported",

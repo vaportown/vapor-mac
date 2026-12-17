@@ -98,22 +98,36 @@ final class ComposerHistoryTests: XCTestCase {
         if intro.waitForExistence(timeout: 2) { intro.buttons["Continue"].tap() }
         let original = "One"
         let later = "Two"
-        func enter(_ text: String) {
-            editor.typeText(text)
-            let typed = expectation(for: NSPredicate(format: "value == %@", text), evaluatedWith: editor)
-            wait(for: [typed], timeout: 5)
+        func expectPrompt(_ expected: String, after step: String, line: UInt = #line) {
+            // UIKit can finish an edit before the accessibility value updates.
+            // Wait for that edit without typing or applying the draft again.
+            let first = editor.value as? String
+            if first != expected {
+                let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: editor)
+                guard XCTWaiter.wait(for: [changed], timeout: 10) == .completed else {
+                    capture("ios-history-\(step)", in: app)
+                    let last = editor.value as? String
+                    return XCTFail("After \(step), expected \(expected). First value \(first ?? "<missing>"), last value \(last ?? "<missing>").", line: line)
+                }
+            }
+            XCTAssertEqual(editor.value as? String, expected, step, line: line)
         }
-        enter(original)
-        editor.tap(withNumberOfTaps: 3, numberOfTouches: 1)
-        enter(later)
+        editor.typeText(original)
+        expectPrompt(original, after: "typing-original")
+        // The editor is 100 points tall. Its default tap point can land on
+        // blank space. Double-tap inside the only word on the first line.
+        editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 16, dy: 16)).doubleTap()
+        editor.typeText(later)
+        expectPrompt(later, after: "replacing-original")
         app.buttons["Hide keyboard"].tap()
         app.buttons["Cancel"].tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 8), "The composer did not close before relaunch.")
         app.terminate()
         app.launch()
         XCTAssertTrue(compose.waitForExistence(timeout: 10))
         compose.tap()
         XCTAssertTrue(editor.waitForExistence(timeout: 8))
-        XCTAssertEqual(editor.value as? String, later)
+        expectPrompt(later, after: "relaunch")
         let use = app.buttons["vapor.composer.history.useDraft"]
         XCTAssertFalse(use.exists)
         XCTAssertFalse(app.buttons["Recover previous draft"].exists)
@@ -124,13 +138,13 @@ final class ComposerHistoryTests: XCTestCase {
             assertTapTarget(preview)
             XCTAssertFalse(use.exists)
             preview.tap()
-            XCTAssertNotEqual(editor.value as? String, expected)
+            XCTAssertEqual(editor.value as? String, expected == original ? later : original)
             assertVisible(use, in: app)
             assertTapTarget(use)
+            XCTAssertTrue(use.wait(for: \.isEnabled, toEqual: true, timeout: 5))
             if expected == original { capture("ios-recent-preview", in: app) }
             use.tap()
-            let changed = expectation(for: NSPredicate(format: "value == %@", expected), evaluatedWith: editor)
-            wait(for: [changed], timeout: 5)
+            expectPrompt(expected, after: "recovering-\(expected)")
             XCTAssertTrue(use.waitForNonExistence(timeout: 5))
             XCTAssertFalse(app.alerts.firstMatch.exists)
             XCTAssertTrue(app.buttons["ios.prompt.send"].isEnabled)

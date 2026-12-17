@@ -1395,6 +1395,18 @@
       "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.SessionBrowserPanelTests"],
       "sources": ["Sources/VaporMacCore/BrowserReactContext.swift", "Sources/VaporMacCore/SessionBrowserTab.swift", "Sources/VaporApp/MainWindow/SessionBrowserPanel.swift", "Sources/VaporApp/MainWindow/SessionInputControl.swift", "Sources/VaporApp/MainWindow/SessionBrowserAttachment.swift", "Tests/VaporAppTests/SessionBrowserPanelTests.swift"]
     },
+    "ios-session-return": {
+      "title": "Return to a later session on iPhone",
+      "start": "Use the dedicated iPhone simulator with a synthetic Mac Studio and more than one page of sessions.",
+      "steps": [
+        {"action": "Open Sessions.", "expect": "Build iOS companion is visible. The last session has yet to load.", "image": "ios-list-start.png"},
+        {"action": "Swipe up through the first group of sessions.", "expect": "The closed session Check release appears automatically.", "image": "ios-list-end.png"},
+        {"action": "Open Check release and tap Back.", "expect": "Only the detail is accessible while it is open. Back restores the row at its previous height on the screen.", "image": "ios-list-back.png"},
+        {"action": "Reopen Check release and swipe right from the left edge.", "expect": "The same row returns to the same place and the first page remains above the screen.", "image": "ios-list-swipe.png"}
+      ],
+      "run": ["bash", "scripts/replay-ios.sh", "access"],
+      "sources": ["Sources/VaporMacCore/CompanionAppStore.swift", "Sources/VaporUI/VaporSmoothScrollView.swift", "Sources/VaporIOS/IOSPreview.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
+    },
     "ios-session-browser": {
       "title": "Find where to answer a Browser request on iPhone",
       "start": "Open the session for Mac Studio on a dedicated iPhone simulator.",

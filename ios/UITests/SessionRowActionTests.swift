@@ -12,30 +12,40 @@ final class SessionRowActionTests: XCTestCase {
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
         app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "session-list"
         app.launch()
+        func capture(_ name: String) {
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = name
+            image.lifetime = .keepAlways
+            add(image)
+        }
         let first = app.buttons["vapor.sessions.row.studio:studio-build"]
         XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 8))
         let last = app.buttons["vapor.sessions.row.studio:studio-closed"]
-        XCTAssertFalse(last.exists)
+        XCTAssertFalse(last.exists, "The closed session loaded before reaching the first page boundary.")
+        capture("ios-list-start")
         for _ in 0..<8 {
             if last.exists && last.isHittable { break }
             app.swipeUp()
         }
-        XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 5), "Scrolling never revealed the closed session.")
         let position = last.frame.midY
+        capture("ios-list-end")
         for swipe in [false, true] {
+            let action = swipe ? "Edge swipe" : "Back"
             last.tap()
             let back = app.buttons["Back"]
             XCTAssertTrue(back.waitForExistence(timeout: 5))
-            XCTAssertFalse(last.exists)
+            XCTAssertTrue(last.waitForNonExistence(timeout: 3), "The row remained accessible below its detail before \(action).")
             if swipe {
                 let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.025, dy: 0.45))
                 edge.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)))
             } else {
                 back.tap()
             }
-            XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 5))
-            XCTAssertEqual(last.frame.midY, position, accuracy: 2)
-            XCTAssertFalse(first.isHittable)
+            XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 5), "\(action) did not restore the closed session.")
+            XCTAssertEqual(last.frame.midY, position, accuracy: 2, "\(action) moved the row.")
+            XCTAssertFalse(first.isHittable, "\(action) revealed the first page.")
+            capture(swipe ? "ios-list-swipe" : "ios-list-back")
         }
     }
 
@@ -171,7 +181,7 @@ final class SessionRowActionTests: XCTestCase {
         let heading = app.staticTexts["ios.activity.heading"]
         XCTAssertTrue(heading.waitForExistence(timeout: 5))
         let title = app.staticTexts.matching(NSPredicate(format: "label == %@", "Review relay changes"))
-        XCTAssertEqual(title.count, 1)
+        XCTAssertEqual(title.count, 1, "Only the detail title should be accessible.")
         XCTAssertLessThan(title.firstMatch.frame.maxY, heading.frame.minY)
         XCTAssertFalse(app.staticTexts["ios.activity.guidance"].exists)
         let info = app.buttons["Copy session info"]
