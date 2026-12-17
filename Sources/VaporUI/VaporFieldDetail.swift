@@ -471,19 +471,24 @@ public struct VaporFieldDetail<Detail: View>: View {
         }
         return Capsule().fill(VaporTheme.inkSubtle)
             .frame(width: 26, height: 3)
-            .frame(width: 60, height: 32)
+            .frame(width: 60, height: PanelChoice.rowHeight(32))
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
                 .updating($translation) { value, state, _ in state = value.translation.height }
                 .onEnded { adjust($0.translation.height) })
-            .focusable()
-            .onKeyPress(.upArrow) { adjust(-32); return .handled }
-            .onKeyPress(.downArrow) { adjust(32); return .handled }
+            .modifier(VaporSelectorFocus(menu: nil) { key in
+                switch key {
+                case .upArrow: adjust(-32)
+                case .downArrow: adjust(32)
+                default: return false
+                }
+                return true
+            })
             .accessibilityElement()
-            .accessibilityLabel("Forum height")
+            .accessibilityLabel("Panel height")
             .accessibilityValue("\(Int(height)) points")
             .accessibilityAdjustableAction { adjust($0 == .increment ? 32 : -32) }
-            .help("Drag or use the arrow keys to resize the Forum")
+            .help("Drag or use the arrow keys to resize the panel")
     }
 
     @ViewBuilder private func fieldToggle(open: Bool) -> some View {

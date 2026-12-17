@@ -61,7 +61,7 @@ package struct ConversationTabs: View {
                             choose(tab)
                         } label: {
                             HStack(spacing: 4) {
-                                VaporGlyphIcon(glyph: tab.app.icon, size: 13)
+                                VaporGlyphIcon(glyph: tab.app.icon, size: 13).accessibilityHidden(true)
                                 Text(verbatim: tab.title).font(VaporFont.regular(12)).lineLimit(1)
                                 if tab.isPinned { VaporGlyphIcon(glyph: .pin, size: 10).accessibilityHidden(true) }
                             }
@@ -70,12 +70,15 @@ package struct ConversationTabs: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(Text(verbatim: tab.title))
                         .accessibilityAddTraits(selected == tab.id ? .isSelected : [])
                         .accessibilityIdentifier("vapor.panel.tab." + tab.id)
                         .id(tab.id)
                     }
                 }
                 .padding(.horizontal, 8)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Panel tabs")
             }
             .scrollIndicators(.hidden)
             .frame(height: PanelChoice.rowHeight(36))
@@ -142,7 +145,7 @@ struct PanelAppChoices: View {
                         if !frame.isEmpty { scroll.reveal(top: frame.minY, bottom: frame.maxY) }
                     }
                 }
-                if let docs = URL(string: "https://github.com/vaportown/vapor-spec/blob/main/behaviour/launch.md#the-shared-panel") {
+                if let docs = URL(string: "https://github.com/vaportown/vapor-spec/blob/main/FIELD.md#ask-an-agent-for-a-reusable-app") {
                     Link("Ask an agent to create a custom app. Read the guide.", destination: docs)
                         .foregroundStyle(VaporTheme.accent)
                         .fixedSize(horizontal: false, vertical: true)
