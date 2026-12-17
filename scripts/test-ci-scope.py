@@ -257,6 +257,38 @@ class CIScopeTests(unittest.TestCase):
             self.assertIn(shard, matrix)
             self.assertIn('== "' + shard + '"', (ROOT / "scripts/replay-ios.sh").read_text())
 
+    def test_xctest_validation_only_retries_a_decoder_timeout_on_the_same_attachment(self):
+        from unittest.mock import patch
+        script = ROOT / "scripts/replay-ios-share.py"
+        source = script.read_text(encoding="utf-8")
+        plan = compile(source[:source.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, VAPOR_IOS_FRAME_CHECK="check-frame"):
+            scope = {"__file__": str(script)}
+            with patch("sys.argv", [str(script), "phone", folder, "share"]):
+                exec(plan, scope)
+            path = Path(folder, "checked.png")
+            path.write_bytes(b"attachment")
+            for results, error in [([0], None), ([1], "Blank"), ([None, 0], None),
+                                   ([None, 1], "Blank"), ([None, None], "timed out")]:
+                calls = []
+
+                def run(command, stdin, timeout):
+                    self.assertEqual(command, ["check-frame"])
+                    self.assertEqual(stdin.read(), b"attachment")
+                    calls.append(timeout)
+                    code = results[len(calls) - 1]
+                    if code is None:
+                        raise subprocess.TimeoutExpired(command, timeout)
+                    return subprocess.CompletedProcess(command, code)
+
+                with self.subTest(results=results), patch("subprocess.run", run):
+                    if error:
+                        with self.assertRaisesRegex(SystemExit, error):
+                            scope["validate_attachment"](path, "checked")
+                    else:
+                        scope["validate_attachment"](path, "checked")
+                    self.assertEqual(calls, [10, 30][:len(results)])
+
     def test_failed_replay_exports_only_diagnostic_images_and_still_fails(self):
         import runpy
         from unittest.mock import patch
