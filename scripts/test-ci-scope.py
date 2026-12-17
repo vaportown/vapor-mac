@@ -149,11 +149,13 @@ class CIScopeTests(unittest.TestCase):
         from unittest.mock import patch
         replay = self.checkpoint_script()
         for frames, error in [
+            (["visible"], None),
             (["slow", "slow"], None),
             (["timeout", "timeout"], "Simulator screenshot timed out"),
             (["timeout", "blank", "visible"], None),
             (["timeout", "blank", "timeout"], "Simulator screenshot timed out"),
             (["blank"] * 7 + ["timeout"], "Simulator screenshot timed out"),
+            (["blank"] * 7 + ["visible"], None),
             (["blank"] * 8, "Blank iPhone screenshot"),
             (["invalid"], "Could not verify"),
         ]:
@@ -182,7 +184,7 @@ class CIScopeTests(unittest.TestCase):
                     return subprocess.CompletedProcess(command, 0)
 
                 with patch("sys.argv", args), patch.dict(os.environ, VAPOR_IOS_FRAME_CHECK="check-frame"), \
-                        patch("builtins.print"), patch("time.sleep"), patch("subprocess.run", run):
+                        patch("builtins.print"), patch("time.sleep") as pause, patch("subprocess.run", run):
                     if error:
                         with self.assertRaisesRegex(SystemExit, error):
                             exec(replay, {})
@@ -190,6 +192,11 @@ class CIScopeTests(unittest.TestCase):
                         exec(replay, {})
                         self.assertEqual(dest.with_suffix(".png").read_bytes(), b"visible")
                 self.assertEqual(remaining, [])
+                if frames[0] == "visible":
+                    pause.assert_not_called()
+                if frames[:7] == ["blank"] * 7:
+                    delays = [call.args[0] for call in pause.call_args_list]
+                    self.assertEqual(delays, [0.4, 0.8, 1.6, 3.2, 4, 4, 4])
 
     def test_access_shards_cover_the_full_journey_once_on_each_runtime(self):
         from unittest.mock import patch

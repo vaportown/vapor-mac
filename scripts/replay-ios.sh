@@ -188,6 +188,7 @@ image = dest.with_suffix(".png")
 with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
     stalled = False
     capture_timeout = 20
+    blank_delay = 0.4
     for frame in range(8):
         candidate = Path(scratch, f"screen-{frame}.png")
         try:
@@ -211,7 +212,10 @@ with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
         if code != 75:
             sys.exit(f"Could not verify the iPhone screenshot for {scenario} (exit {code})")
         if frame < 7:
-            time.sleep(0.4)
+            # On a busy simulator all eight captures can see only the status bar.
+            # Give the first draw up to 18s of backoff, only after blank frames.
+            time.sleep(blank_delay)
+            blank_delay = min(4, blank_delay * 2)
     else:
         sys.exit(f"Blank iPhone screenshot for {scenario} after eight captures")
 PY

@@ -230,7 +230,7 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/read-sketch/steps", "each": "/image", "equals": ["sketch-drawing.png", "sketch-source.png", "sketch-recovered.png", "sketch-attachment.png", "sketch-attachment-source.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/panel-library/run", "equals": ["bash", "scripts/replay-home.sh"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/panel-library/steps", "each": "/action"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/panel-library/steps", "each": "/image", "equals": ["links-library.png", "links-page.png", "links-review.png", "links-return.png", "music-project.png", "music-unavailable.png", "music-copied.png", "forum-post-search.png"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/panel-library/steps", "each": "/image", "equals": ["links-library.png", "links-page.png", "links-review.png", "links-return.png", "music-project.png", "music-unavailable.png", "music-copied.png", "forum-post-search.png", "panel-music-tab.png", "panel-links-tab.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/panel-files/run", "equals": ["bash", "scripts/replay-home.sh"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/panel-files/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/panel-files/steps", "each": "/image", "equals": ["files-library.png", "files-text.png", "files-unavailable.png", "files-return.png"]},
@@ -374,6 +374,8 @@
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"Notes lists the meeting", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"The reader shows its", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"The old transcript disappears", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"Draft opens the Music project.", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"Reading list is selected again.", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"The selected Mac", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"Only its sessions", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"The picker marks", "context": "line"},
@@ -493,9 +495,9 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/recovery-actionable-errors/steps/0/action"}
       ],
       "targets": [
-        {"path": "vlint.journeys.json", "pointer": "/journeys/recovery-actionable-errors/title", "quote": "Recover from"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/recovery-actionable-errors/start", "quote": "Render the Home panel"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/recovery-actionable-errors/steps/0/expect", "quote": "The warning above"}
+        {"path": "vlint.journeys.json", "quote": "\"title\": \"Recover from", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"start\": \"Render the Home panel", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"The warning above", "context": "line"}
       ],
       "terms": ["Open Sign-In", "sign-in replay", "Vapor Reset window"],
       "maxAgeDays": 180,

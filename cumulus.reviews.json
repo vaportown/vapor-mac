@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "On 37aef4d9 with afd93e98, vlint 0.9.3 listed 42 journeys and 282 steps. Version 2 and a missing action failed. A note and an extra step parsed. Checked VLINT_WALK_DIR for 12 commands and matched 61 iOS captures. The writing test deletes A before Two as in CI 49977701021. Its reorder probe and the bounded screenshot retry test passed. Twelve offscreen Home journeys produced 104 expected images, including three distinct keyboard states and the Mission summary, original and withdrawn excerpt at 320 points. All 506 Cumulus cases passed.",
-    "fingerprint": "410e9cfc70c8542c1d913b3541cfae8d138fd3cec0a59d78a2d5ba4125ea071b"
+    "evidence": "On 40a9d1e8 with fd30cd57 and the iOS capture retry, vlint 0.9.3 listed 42 journeys and 284 steps. Version 2 and a missing action failed. A note and extra step parsed. Verified 12 output paths and 61 iOS capture names. Eight runner tests passed. The capture loop sleeps only after verified blank frames, up to 18 seconds total over eight attempts. Thirteen offscreen Home journeys matched 114 images. At 320 points Draft opened Music and Reading list restored the PDF suggestion without audio or copying. All six panel probes and 506 Cumulus cases passed.",
+    "fingerprint": "223b963a0565e2c3c8ce91cef4c22b0c74445bf2ec56dd9c87a81e5cb76ce265"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -85,9 +85,9 @@
   },
   "reset.recovery": {
     "assessment": "supported",
-    "date": "2026-12-15",
-    "evidence": "On aa4893e2 with the login changes, PoolStore checks the sign-in reason and the current local Claude login. SnapshotRenderer uses the same resetSignInMessage with connections disabled and empty actions. The recovery image showed Open Sign-In and Retry. All 17 ClaimResetHostSafetyTests passed without redeeming an offer.",
-    "fingerprint": "aec0b6f0e7a3e9ad55da0303901bbe8bf933c909d38af44c93fd5423f7797e3f"
+    "date": "2026-12-17",
+    "evidence": "On 40a9d1e8 with fd30cd57, verified that PoolStore checks the Claude sign-in reason and current local account before showing Open Sign-In and Retry. SnapshotRenderer uses the same resetSignInMessage with connections disabled and empty actions. The offscreen Home image showed both buttons and the shared warning. Edits to the title, setup and expected result each reopened this claim.",
+    "fingerprint": "05e1d0f5bf2283e403b67f5458f7f81693069f2160c7aa40fd39c7e7731791d1"
   },
   "reset.request": {
     "assessment": "supported",
