@@ -122,8 +122,8 @@
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Checked the full archive test through its final unloaded-store assertion. The Mac checks the original session and host before marking a confirmed closure. The 40 grid, 45 Mission grid, seven older session and ten continuous list tests passed. A visible filter that hid all eight rows read the matching next page. A page adding no matches left Show more Missions available. A change of Archive or text got a fresh boundary. The covered grid made no further requests.",
-    "fingerprint": "a4707f326ff438a8fd8f80403832f41779589d31095b4ad43322a2cb3e344bde"
+    "evidence": "On the 69fac70b grid with the Archive refresh, four activity cases, ten focused SessionGridAppTests and all seven OlderSessionTests passed. They covered Stop before closing, a changed host, the confirmed close, Unarchive, keyboard paging, exact host and filter selection, empty results and interrupted reads. Checked the pinned v0.7.50 host ownership and closure rules, the command shortcuts while editing and the two-card Archive replay with only Unarchive on its menu. The grid still orders by the archive mark and pages in groups of 24. The older reader excludes tracked identities, offers Show older and Retry, and opens previews without session actions. On an M4 Max with 100 synthetic sessions, edits to open sessions left the grid intact in eight scrolls each with 24 and 60 archived cards.",
+    "fingerprint": "f49ccf2d6782edd5c1c951ed545000ac95564c8eba2b24c5ed622313cf7bf341"
   },
   "session.prompts": {
     "assessment": "supported",

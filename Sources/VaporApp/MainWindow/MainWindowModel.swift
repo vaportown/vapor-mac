@@ -418,12 +418,13 @@ final class MainWindowModel {
         @ObservationIgnored private var searchRows: [String: TaskRecord]?
         @ObservationIgnored private var stableSearchCount: Int?
 
-        // After an unfiltered refresh, every missing row is archived or
-        // outside the selected Mac. Either can move in the activity feed.
+        // Sessions on another Mac or on the other side of the Archive
+        // can move in the activity feed. Their identities also determine
+        // which older sessions are already present in the grid.
         @ObservationIgnored private var hiddenRows: [String: TaskRecord]? = [:]
 
         func updateHiddenRows(_ tasks: [TaskRecord]) -> Bool {
-            guard !inputs.archived, tasks.count <= PoolState.maxTrackedTasks else { return false }
+            guard tasks.count <= PoolState.maxTrackedTasks else { return false }
             if inputs.titleRevision != nil {
                 return tasks.count == positions.count || stableSearchCount == tasks.count
             }
@@ -529,7 +530,8 @@ final class MainWindowModel {
                }) {
                 return SessionGridLayout(sessions: tasks)
             }
-            return layout.refreshingActivity(tasks, lookup: lookup, groupsBySubject: groupsBySubject)
+            return layout.refreshingActivity(tasks, lookup: lookup, groupsBySubject: groupsBySubject,
+                                             showingArchive: inputs.archived)
         }
 
         // refreshingActivity proved membership and order. Compare only
@@ -640,12 +642,10 @@ final class MainWindowModel {
         let arrangement = GridArrangement(inputs: inputs, layout: layout, openCount: openCount,
                                           unplaced: unplaced, groupsBySubject: groupsBySubject)
         store.sessionArrangement = arrangement
-        if !showsArchive {
-            if query.isEmpty {
-                _ = arrangement.updateHiddenRows(state.tasks)
-            } else {
-                arrangement.rememberSearch(state.filteredTasks)
-            }
+        if query.isEmpty {
+            _ = arrangement.updateHiddenRows(state.tasks)
+        } else if !showsArchive {
+            arrangement.rememberSearch(state.filteredTasks)
         }
         return arrangement
     }
