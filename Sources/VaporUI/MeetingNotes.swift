@@ -430,6 +430,7 @@ public struct MeetingControls: View {
     let busy: Bool
     let recording: Bool
     let finishing: Bool
+    let canRecord: Bool
     let start: () -> Void
     let stop: () -> Void
     @State private var reviewing = false
@@ -440,11 +441,12 @@ public struct MeetingControls: View {
     @State private var expanded = false
 
     public init(meeting: MeetingRecording, busy: Bool, recording: Bool, finishing: Bool = false,
-                 start: @escaping () -> Void, stop: @escaping () -> Void) {
+                 canRecord: Bool = true, start: @escaping () -> Void, stop: @escaping () -> Void) {
         self.meeting = meeting
         self.busy = busy
         self.recording = recording
         self.finishing = finishing
+        self.canRecord = canRecord
         self.start = start
         self.stop = stop
     }
@@ -486,7 +488,7 @@ public struct MeetingControls: View {
                 HStack {
                     Button("Cancel") { confirming = false }
                     Button("Record meeting") { confirming = false; start() }
-                        .disabled(busy || meeting.draft.storageUnavailable)
+                        .disabled(!canRecord || busy || meeting.draft.storageUnavailable)
                         .accessibilityIdentifier("vapor.meeting.start")
                 }
             } else if meeting.hasWords {
@@ -527,7 +529,7 @@ public struct MeetingControls: View {
                 VaporActionRow {
                     Button("Transcribe a meeting…") { confirming = true }
                         .accessibilityIdentifier("vapor.meeting.review")
-                        .disabled(meeting.draft.storageUnavailable)
+                        .disabled(!canRecord || meeting.draft.storageUnavailable)
                     libraryButton
                 }
             }
@@ -552,7 +554,9 @@ public struct MeetingControls: View {
     }
 
     @ViewBuilder private var controls: some View {
-        Button("Resume") { copyStatus = nil; confirming = true }.accessibilityIdentifier("vapor.meeting.resume")
+        Button("Resume") { copyStatus = nil; confirming = true }
+            .disabled(!canRecord)
+            .accessibilityIdentifier("vapor.meeting.resume")
         if source != nil, !meeting.exceedsNoteLimit { Button("Save to Notes…") { reviewing = true } }
         Button("Discard…") { discarding = true }
     }
