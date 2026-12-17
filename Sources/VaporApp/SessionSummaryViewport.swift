@@ -52,18 +52,23 @@ final class SessionRenderWindow {
         return result
     }
 
+    /// Each grid section already bounds its own views. A section through one
+    /// page is fixed. Longer sections recycle a band of cells. Applying menu
+    /// placeholders here would rebuild a group of fixed cards on one scroll.
+    func updateGrid(frames: [String: CGRect], clip: CGRect) {
+        guard grids.count > 0 else { return }
+        let keyboard = keyboardNavigation()
+        let pressed = NSEvent.pressedMouseButtons & 1 != 0
+        for grid in grids.allObjects {
+            grid.report(frames: frames, clip: clip, keyboard: keyboard, pressed: pressed)
+        }
+    }
+
     func update(frames: [String: CGRect], clip: CGRect, changed: Bool) {
         // Keyboard navigation is independent of VoiceOver and Switch Control.
         // AppKit does not publish changes to this setting through KVO. Read it
         // when the window regains focus and when its visible area changes.
-        let keyboard = keyboardNavigation()
-        if grids.count > 0 {
-            let pressed = NSEvent.pressedMouseButtons & 1 != 0
-            for grid in grids.allObjects {
-                grid.report(frames: frames, clip: clip, keyboard: keyboard, pressed: pressed)
-            }
-        }
-        if keyboard {
+        if keyboardNavigation() {
             coverage = .zero
             for id in Array(heights.keys) {
                 withMutation(keyPath: \.[row: id]) { heights[id] = nil }
@@ -206,8 +211,12 @@ private struct SessionSummaryViewport: NSViewRepresentable {
             guard let store else { return }
             let clip = window?.occlusionState.contains(.visible) == true ? visibleRect : .zero
             // Only the actual clip below can request summaries.
-            let renderClip = grid == nil ? SessionRenderWindow.menuClip(clip, in: bounds) : clip
-            renderWindow?.update(frames: frames, clip: renderClip, changed: changedGeometry)
+            if grid != nil {
+                renderWindow?.updateGrid(frames: frames, clip: clip)
+            } else {
+                let renderClip = SessionRenderWindow.menuClip(clip, in: bounds)
+                renderWindow?.update(frames: frames, clip: renderClip, changed: changedGeometry)
+            }
             if !clip.isEmpty { changedGeometry = false }
             guard store.allowConnections else { return }
             let ids: Set<String> = clip.isEmpty ? [] : Set(frames.compactMap { id, rect in

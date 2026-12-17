@@ -16,7 +16,6 @@ final class SessionMarkdownTests: XCTestCase {
         let store: PoolStore
         let model: MainWindowModel
         let menus: VaporOverlayCoordinator
-        let renderWindow: SessionRenderWindow
         let density: GridDensity
 
         var body: some View {
@@ -25,7 +24,7 @@ final class SessionMarkdownTests: XCTestCase {
                 VStack(spacing: 14) {
                     SessionCell(input: .init(task: task), identity: task.hostIdentity, store: store, model: model,
                                 overlayCoordinator: menus, section: .sessions, edges: nil, density: density,
-                                renderWindow: renderWindow, cellSpace: space, accounts: [], leases: [],
+                                cellSpace: space, accounts: [], leases: [],
                                 relay: false, hostName: nil, pooled: true)
                         .frame(height: density.cellHeight)
                     TaskRowView(task: task, store: store, showHostBadge: false, overlayCoordinator: menus)
@@ -273,7 +272,7 @@ final class SessionMarkdownTests: XCTestCase {
             window.appearance = NSAppearance(named: .darkAqua)
             defer { window.close() }
             var opened = [URL]()
-            let rows = Rows(store: store, model: model, menus: menus, renderWindow: SessionRenderWindow(), density: density)
+            let rows = Rows(store: store, model: model, menus: menus, density: density)
                 .environment(\.openURL, OpenURLAction { opened.append($0); return .handled })
             let host = NSHostingView(rootView: rows)
             host.sizingOptions = []
