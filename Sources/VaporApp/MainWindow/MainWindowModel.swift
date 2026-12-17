@@ -410,7 +410,7 @@ final class MainWindowModel {
         let lookup = store.marks.lookup
         var layout = SessionGrid.arrange(open: all.needsYou + all.working + all.ready, ended: all.done,
                                          lookup: lookup, archived: showsArchive)
-        let floating = Array(layout.sessions.prefix { lookup.mark(for: $0)?.gridKey == nil })
+        let floating = layout.sessions.filter { lookup.mark(for: $0)?.hasManualPosition != true }
         let unplaced = Set(floating.map(\.hostIdentity))
         let openCount = layout.pinned.count + layout.sessions.count
         if floating.count > 2 {
@@ -637,9 +637,23 @@ final class MainWindowModel {
     /// Up and down move by a row of cells, left and right by one. Queued and failed
     /// prompts are cells like any other: landing on one opens its panel.
     func moveSelection(by delta: Int, store: PoolStore, across: Bool = false) {
-        let step = across ? delta : delta * max(1, gridColumns)
         let current = pendingSelection ?? selection
-        guard let next = SessionBrowser.move(selection: current, by: step, among: walkOrder(store)), next != current else { return }
+        let order = walkOrder(store)
+        var step = across ? delta : delta * max(1, gridColumns)
+        if !across, missionColumns != gridColumns, let current, let index = order.firstIndex(of: current) {
+            let managers = gridSections(store, rows: arrangement(store)).orderedManagers.count
+            let width = max(1, missionColumns)
+            if index < managers {
+                step = delta * width
+                if index + step >= managers, managers < order.count {
+                    step = managers + min(index % width, max(0, gridColumns - 1)) - index
+                }
+            } else if managers > 0 && index + step < managers {
+                let last = (managers - 1) / width * width
+                step = min(managers - 1, last + min(index - managers, width - 1)) - index
+            }
+        }
+        guard let next = SessionBrowser.move(selection: current, by: step, among: order), next != current else { return }
         if !fieldDrafts.isEmpty {
             if let pending = store.visiblePendingDispatches.first(where: { $0.id == next }) {
                 request(.row(.pending(pending), fromMenu: false, reveal: true), store: store)

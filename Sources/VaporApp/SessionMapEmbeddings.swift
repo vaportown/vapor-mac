@@ -13,11 +13,13 @@ actor SessionMapEmbeddings {
     typealias Generation = @Sendable () async throws -> String?
     typealias Read = @Sendable (SessionSummaryRequest) async throws -> Data
     typealias Embed = @Sendable (MLEmbedRequest) async throws -> MLEmbedResponse
+    typealias Observe = @MainActor @Sendable (SessionSummaryRequest, [SessionSummary]) -> Void
 
     private let authorize: @MainActor @Sendable () throws -> Void
     private let generation: Generation
     private let read: Read
     private let embed: Embed
+    private let observe: Observe
 
     private struct Key: Equatable {
         let host: String
@@ -44,11 +46,13 @@ actor SessionMapEmbeddings {
     init(authorize: @escaping @MainActor @Sendable () throws -> Void = { try CloudHostLinker.requirePerson() },
          generation: @escaping Generation = { try await LocalLLMRouter.shared.backgroundEmbeddingGeneration() },
          read: @escaping Read = { try await SessionSummaryCache.readBatch($0) },
-         embed: @escaping Embed = { try await LocalLLMRouter.shared.embedInBackground($0) }) {
+         embed: @escaping Embed = { try await LocalLLMRouter.shared.embedInBackground($0) },
+         observe: @escaping Observe = { _, _ in }) {
         self.authorize = authorize
         self.generation = generation
         self.read = read
         self.embed = embed
+        self.observe = observe
     }
 
     private func check(_ visit: Visit) throws {
@@ -143,17 +147,28 @@ actor SessionMapEmbeddings {
         try await checkAccess(visit)
         let data = try await read(request)
         try await checkAccess(visit)
+        let loaded = try request.read(data)
+        try await MainActor.run { [observe] in
+            guard visit.isCurrent() else { throw CancellationError() }
+            observe(request, loaded)
+        }
         var result: [SessionSummaryRequest.Selection: [String]] = [:]
-        // Pending turns may carry both sides of a conversation even when no excerpt was requested.
-        for row in try request.read(data) where row.hasDigest {
-            let chapter = [row.chapter.title, row.chapter.summary].compactMap { $0 }
-                .map(TaskPresentation.oneLine).filter(SessionChapters.isGenerated).joined(separator: " ")
-            let latest = TaskPresentation.oneLine(row.latest.summary)
-            var inputs = chapter.isEmpty ? [] : [chapter]
-            if SessionChapters.isGenerated(latest), latest != chapter { inputs.append(latest) }
+        for row in loaded {
+            let inputs = Self.generatedInputs(row)
             if !inputs.isEmpty { result[row.selection] = inputs }
         }
         return result
+    }
+
+    // Pending turns may carry both sides of a conversation even when no excerpt was requested.
+    nonisolated static func generatedInputs(_ row: SessionSummary) -> [String] {
+        guard row.hasDigest else { return [] }
+        let chapter = [row.chapter.title, row.chapter.summary].compactMap { $0 }
+            .map(TaskPresentation.oneLine).filter(SessionChapters.isGenerated).joined(separator: " ")
+        let latest = TaskPresentation.oneLine(row.latest.summary)
+        var inputs = chapter.isEmpty ? [] : [chapter]
+        if SessionChapters.isGenerated(latest), latest != chapter { inputs.append(latest) }
+        return inputs
     }
 
     private static func fallback(_ task: TaskRecord) -> [String] {

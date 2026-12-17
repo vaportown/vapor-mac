@@ -9,6 +9,7 @@ import VaporMacCore
 @MainActor @Observable
 final class SessionMapController {
     var order: SessionMap.Order = .map
+    var foreground = false
 
     struct Access: Equatable {
         let generation: UInt64
@@ -28,7 +29,7 @@ final class SessionMapController {
     /// conversation. Keep a process-local change token for the bounded label.
     /// Only the exact selection is used to authorize a chapter read.
     struct Member: Equatable {
-        private let selection: SessionSummaryRequest.Selection
+        let selection: SessionSummaryRequest.Selection
         private let label: Int
 
         init?(_ task: TaskRecord, host: String) {
@@ -40,6 +41,7 @@ final class SessionMapController {
 
     struct Request: Equatable {
         let access: Access
+        let unplaced: Set<String>
         let members: [String: Member]
         let digests: UUID
 
@@ -48,6 +50,7 @@ final class SessionMapController {
                   let access = Access(store), let host = store.daemonFeatures?.host else { return nil }
             _ = rows.bindingRevision
             self.access = access
+            unplaced = rows.unplaced
             digests = store.summaries.digestRevision
             var members: [String: Member] = [:]
             for row in sessions where rows.unplaced.contains(row.hostIdentity) {
@@ -60,6 +63,7 @@ final class SessionMapController {
 
     private var result: (request: Request, map: SessionMap)?
     @ObservationIgnored private var provider: SessionMapEmbeddings?
+    @ObservationIgnored private var watch: SessionSummaryCache.MapWatch?
     @ObservationIgnored private var visit: Access?
     @ObservationIgnored private var revision = 0
 
@@ -72,7 +76,7 @@ final class SessionMapController {
         }
         guard let result, result.request.access == Access(store),
               result.request.digests == store.summaries.digestRevision, let host = store.daemonFeatures?.host,
-              rows.unplaced.isSuperset(of: result.request.members.keys) else { return nil }
+              rows.unplaced == result.request.unplaced else { return nil }
         _ = rows.bindingRevision
         for row in rows.layout.sessions {
             if let expected = result.request.members[row.hostIdentity],
@@ -87,6 +91,7 @@ final class SessionMapController {
         revision &+= 1
         if result != nil { result = nil }
         provider = nil
+        watch = nil
         visit = nil
     }
 
@@ -96,7 +101,7 @@ final class SessionMapController {
     func resolve(_ request: Request?, store: PoolStore, model: MainWindowModel) async {
         guard !Task.isCancelled else { return }
         guard let request else {
-            if Access(store) != visit || model.showsArchive || model.filter.isEmpty { clear() }
+            if !foreground || Access(store) != visit || model.showsArchive || (order == .map && model.filter.isEmpty) { clear() }
             return
         }
         if request.access != visit { clear() }
@@ -106,23 +111,32 @@ final class SessionMapController {
         let started = revision
         do {
             try await Task.sleep(for: .milliseconds(480))
-            guard started == revision, request.access == Access(store),
+            guard started == revision, request.access == Access(store), foreground, order == .map,
                   !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
             let live = store.gridPresentation.filteredTasks.filter { request.members[$0.hostIdentity] != nil }
                 .sorted { $0.createdAtSecs > $1.createdAtSecs || ($0.createdAtSecs == $1.createdAtSecs && $0.hostIdentity < $1.hostIdentity) }
             let current: @MainActor @Sendable () -> Bool = {
                 guard started == self.revision, !Task.isCancelled, request.access == Access(store),
+                      self.foreground, self.order == .map, NSApp?.isActive == true,
+                      !ProcessInfo.processInfo.isLowPowerModeEnabled,
                       request.digests == store.summaries.digestRevision, !model.showsArchive,
                       model.filter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                       let host = store.daemonFeatures?.host else { return false }
                 let active = store.gridPresentation.filteredTasks.filter { request.members[$0.hostIdentity] != nil }
                 return active.count == request.members.count && active.allSatisfy {
                     $0.state.isActive && !store.marks.isArchived($0) && !store.marks.isPinned($0)
+                        && store.marks.lookup.mark(for: $0)?.hasManualPosition != true
                         && request.members[$0.hostIdentity] == Member($0, host: host)
                 }
             }
             guard current() else { return }
-            let engine = provider ?? SessionMapEmbeddings()
+            let watcher = SessionSummaryCache.MapWatch(host: request.access.host,
+                selections: Set(request.members.values.map(\.selection)))
+            watch = watcher
+            store.summaries.mapWatch = watcher
+            let engine = provider ?? SessionMapEmbeddings(observe: { [weak cache = store.summaries] batch, rows in
+                cache?.observeMapRead(batch, rows)
+            })
             provider = engine
             let vectors = try await engine.vectors(for: live, features: store.daemonFeatures, isCurrent: current)
             guard current() else { return }
@@ -132,6 +146,7 @@ final class SessionMapController {
             // removes anything. Every search then returns a subsequence.
             let fallback = model.gridDocument(store).layout.sessions.filter { request.members[$0.hostIdentity] != nil }
             result = map.map { (request, SessionMap(order: $0.applying(to: fallback).map(\.hostIdentity))) }
+            if map == nil { watch = nil }
             if order == .map && model.selection != nil { model.revealsSelection = true }
         } catch {
             if started == revision && !Task.isCancelled { clear() }

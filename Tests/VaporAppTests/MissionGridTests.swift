@@ -205,6 +205,29 @@ private actor DeferredMissionPage {
     }
 
     // spec[verify mission.grid.section]
+    func testArrowsUseMissionWidthsAboveDenserSessionTiles() async throws {
+        let store = missionStore(["a", "b", "c", "one", "two", "three", "four"].map { session($0) })
+        let model = MainWindowModel(defaults: nil)
+        model.compactLayout = true
+        model.missionColumns = 1
+        model.gridColumns = 3
+        await model.missionGrid.load(MissionGridScope(store)) { _, _ in
+            try missionPage("desk", ids: ["a", "b", "c"], running: true)
+        }
+        let order = model.walkOrder(store)
+        XCTAssertEqual(order.count, 7)
+        model.select(try XCTUnwrap(order.first), store: store)
+        for i in [1, 2, 3, 6] {
+            model.moveSelection(by: 1, store: store)
+            XCTAssertEqual(model.selection, order[i])
+        }
+        for i in [3, 2, 1, 0] {
+            model.moveSelection(by: -1, store: store)
+            XCTAssertEqual(model.selection, order[i])
+        }
+    }
+
+    // spec[verify mission.grid.section]
     func testKeyboardArrangesTheCellThatContainsTheSelectionAtBothWidths() async throws {
         for compact in [true, false] {
             let run = session("run")

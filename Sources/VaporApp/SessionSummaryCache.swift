@@ -113,10 +113,32 @@ final class SessionSummaryCache {
         }
     }
     private(set) var titleRevision = UUID()
-    // Scrolling drops and re-adds visible titles. Only a publication change
-    // within a read should invalidate the map of the whole open set.
+    // A scroll may drop every visible row. Compare later reads (including
+    // misses) with the bounded set the map actually read. The map owns the
+    // watch, which holds only change tokens, never offscreen summary text.
+    @MainActor final class MapWatch {
+        let host: Data
+        let selections: Set<SessionSummaryRequest.Selection>
+        var tokens: [SessionSummaryRequest.Selection: Int] = [:]
+
+        init(host: Data, selections: Set<SessionSummaryRequest.Selection>) {
+            self.host = host
+            self.selections = selections
+        }
+    }
+    @ObservationIgnored weak var mapWatch: MapWatch?
     private(set) var digestRevision = UUID()
-    @ObservationIgnored private var missing = Set<SessionSummaryRequest.Selection>()
+
+    func observeMapRead(_ request: SessionSummaryRequest, _ loaded: [SessionSummary]) {
+        guard let watch = mapWatch, watch.host == Data(request.hostID.utf8) else { return }
+        var changed = false
+        for selection in request.tasks where watch.selections.contains(selection) {
+            let row = loaded.first { $0.selection == selection }
+            let token = (row.map(SessionMapEmbeddings.generatedInputs) ?? []).hashValue
+            if let prior = watch.tokens.updateValue(token, forKey: selection), prior != token { changed = true }
+        }
+        if changed { digestRevision = UUID() }
+    }
     private var titles: [String: Title] = [:] {
         didSet { if oldValue != titles { titleRevision = UUID() } }
     }
@@ -287,7 +309,6 @@ final class SessionSummaryCache {
         let previous = plan
         plan = next
         guard let next else {
-            missing.removeAll()
             if !rows.isEmpty { rows = [:] }
             if !titles.isEmpty { titles = [:] }
             return
@@ -295,7 +316,6 @@ final class SessionSummaryCache {
 
         // A new native conversation under the same wrapper also loses the old
         // text immediately. The cancelled task stays cancelled across A -> B -> A.
-        if !missing.isEmpty { missing.formIntersection(next.requests.flatMap(\.tasks)) }
         let retained = titles.filter { _, title in
             next.requests.contains { request in
                 request.hostID == title.host && request.tasks.contains(title.selection)
@@ -379,18 +399,7 @@ final class SessionSummaryCache {
                             awaitPublication = true
                         }
                     }
-                    var changed = false
-                    for selection in request.tasks where next.visible.contains(selection.taskID) {
-                        let previous = self.rows[selection.taskID]
-                        if let row = updated[selection.taskID], row.hasDigest {
-                            if self.missing.remove(selection) != nil { changed = true }
-                            if let previous, row.chapter != previous.chapter || row.latest != previous.latest { changed = true }
-                        } else {
-                            self.missing.insert(selection)
-                            if previous?.hasDigest == true { changed = true }
-                        }
-                    }
-                    if changed { self.digestRevision = UUID() }
+                    self.observeMapRead(request, loaded)
                     if admitted != self.titles { self.titles = admitted }
                     if updated != self.rows { self.rows = updated }
                     self.scheduleExpiry()

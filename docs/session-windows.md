@@ -12,6 +12,14 @@ The sweep covers 0, 1, 4, 12, 32, 75, 158, and 2,000 open sessions. **History** 
 
 The report counts fully visible cells through 160 sessions. **Project neighbors** measures adjacency among open sessions with a peer in the same project. Measure recognition time and rendering speed separately.
 
+## How to read the comparison
+
+The replay uses Map’s project and title groups. It has no connection to a running host or a model. Use the same sample and window size to compare orders before changing the size of the cells. Check that a familiar session opens, that its latest result stays visible through a question, and that a manual move leaves the other sessions free to regroup.
+
+In the app, Map can refine groups with an installed EmbeddingGemma 2 while the Mac window is visible and active. It checks up to 160 open sessions on the local host, including rows below the fold. Reading the set together keeps scrolling from changing the order. Map uses the generated chapter and last result, or the automatic title and project when a digest is missing. It excludes prompts, pending turns, and reply excerpts from model input. It requests no model download. Changes to a digest, including a withdrawal when a row comes back into view, invalidate the grouping. Switching to Latest or filtering suspends the work. Foreground model requests take priority between batches.
+
+## Run a single sample
+
 To rebuild the offline report, keep the images beside `comparison.json` and run `python3 -B scripts/session-window-report.py dist/session-windows`. The report uses relative image names and reads no session records.
 
 To render one sample at both widths, pass the generator options to the replay.

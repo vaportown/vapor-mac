@@ -11,7 +11,7 @@ extension TaskRecord {
     }
 }
 
-/// A view of the unplaced prefix in SessionGrid.personOrder. Keep only identities
+/// A view of the unplaced slots in SessionGrid.personOrder. Keep only identities
 /// in a projection. Reading order stays the same when the number of columns changes.
 public struct SessionMap: Equatable, Sendable {
     public static let embeddingLimit = 160

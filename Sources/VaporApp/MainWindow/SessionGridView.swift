@@ -101,13 +101,22 @@ private struct SessionGridDocument: View {
 
     var body: some View {
         let sections = model.gridSections(store, rows: rows)
-        let request = filtering ? nil : SessionMapController.Request(store, sessions: sections.layout.sessions, rows: rows)
+        let canGroup = model.sessionMap.foreground && model.sessionMap.order == .map && !filtering
+        let request = canGroup ? SessionMapController.Request(store, sessions: sections.layout.sessions, rows: rows) : nil
         VStack(spacing: 0) {
             if let path = store.marks.setAsidePath { setAsideNotice(path) }
             content(sections)
         }
+        .background(ForegroundVisibility { visible in
+            guard model.sessionMap.foreground != visible else { return }
+            model.sessionMap.foreground = visible
+            if !visible { model.sessionMap.clear() }
+        })
         .task(id: request) { await model.sessionMap.resolve(request, store: store, model: model) }
-        .onDisappear { model.sessionMap.clear() }
+        .onDisappear {
+            model.sessionMap.foreground = false
+            model.sessionMap.clear()
+        }
     }
 
     private var cellSize: CGSize {

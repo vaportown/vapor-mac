@@ -46,7 +46,8 @@ struct SessionMapControls: View {
                     .init(id: .latest, label: "Latest", accessibilityId: "vapor.grid.order.latest")
                 ]
             )
-            .help("Group related sessions or show the latest activity first. Pins and manual positions stay in place.")
+            .vaporActionHint("Group by subject or last activity. Pins and manual positions stay in place.",
+                             id: "session-grid-order.hint", in: overlay)
         }
         VaporMenuTrigger(id: "session-grid-size", coordinator: overlay, minWidth: 162, alignment: .trailing,
                          accessibilityId: "vapor.grid.size", items: sizes) { open, hover in

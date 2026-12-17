@@ -86,6 +86,17 @@ public struct SessionMark: Codable, Equatable, Sendable {
     public var sessionId: String?
     public var pinned: Bool
     public var gridKey: String?
+    /// Fractional indexing sometimes gives an untouched neighbor a key.
+    /// Only that exact key is automatic. Older keys and subsequent edits by
+    /// another client are positions the person chose.
+    private var automaticKey: String?
+    public var hasManualPosition: Bool { gridKey != nil && gridKey != automaticKey }
+
+    package mutating func place(at key: String?, automatic: Bool) {
+        gridKey = key
+        automaticKey = automatic ? key : nil
+    }
+
     public var archivedAtMs: Int64?
     private let legacyTitle: LegacyTitle?
     public var updatedAtMs: Int64
@@ -108,6 +119,7 @@ public struct SessionMark: Codable, Equatable, Sendable {
         case sessionId = "session_id"
         case pinned
         case gridKey = "grid_key"
+        case automaticKey = "automatic_grid_key"
         case archivedAtMs = "archived_at_ms"
         case legacyTitle = "title"
         case updatedAtMs = "updated_at_ms"
@@ -121,6 +133,7 @@ public struct SessionMark: Codable, Equatable, Sendable {
         pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
         // A key this app could not have written is dropped rather than trusted to sort.
         gridKey = try c.decodeIfPresent(String.self, forKey: .gridKey).flatMap { FractionalKey.isValid($0) ? $0 : nil }
+        if let key = try? c.decode(String.self, forKey: .automaticKey), gridKey == key { automaticKey = key }
         archivedAtMs = try c.decodeIfPresent(Int64.self, forKey: .archivedAtMs)
         legacyTitle = try c.decodeIfPresent(LegacyTitle.self, forKey: .legacyTitle)
             .flatMap { $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
@@ -541,7 +554,19 @@ public enum SessionGrid {
         for task in cells + layout.tasks(in: from).filter({ $0.hostIdentity == subject }) {
             if let key = lookup.mark(for: task)?.gridKey { keys[task.hostIdentity] = key }
         }
-        let changed = keysForMove(subject: subject, to: index, order: cells.map(\.hostIdentity), keys: keys)
+        // spec[impl session.marks.order-converges+2]
+        // Keep the chosen slots, including the dragged cell's starting slot.
+        // Fill the others in deterministic key/start order so neither chapter
+        // similarity nor the latest activity is written to the marks file.
+        var order = cells.map(\.hostIdentity)
+        if section == .sessions {
+            let free = cells.indices.filter {
+                order[$0] != subject && lookup.mark(for: cells[$0])?.hasManualPosition != true
+            }
+            let stable = personOrder(free.map { cells[$0] }, lookup: lookup)
+            for (index, row) in zip(free, stable) { order[index] = row.hostIdentity }
+        }
+        let changed = keysForMove(subject: subject, to: index, order: order, keys: keys)
         return GridChange(subject: subject, keys: changed, pinned: from != .pinned && section == .pinned ? true : nil)
     }
 

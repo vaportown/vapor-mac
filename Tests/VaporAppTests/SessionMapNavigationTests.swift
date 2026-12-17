@@ -62,6 +62,37 @@ final class SessionMapNavigationTests: XCTestCase {
         XCTAssertFalse(store.marks.isArchived(finished))
     }
 
+    // spec[verify session.marks.order-converges+2] spec[verify session.grid.reorder]
+    func testTwoManualMovesLeaveUntouchedNeighborsFreeInBothViewsAndAfterReload() throws {
+        let a = row("a", 50, 51, "park"), b = row("b", 40, 90, "desk")
+        let c = row("c", 30, 70, "park"), d = row("d", 20, 80, "desk"), e = row("e", 10, 99, "park")
+        let items = [a, b, c, d, e]
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: items)
+        let model = MainWindowModel(defaults: nil)
+        XCTAssertEqual(model.walkOrder(store), ["a", "c", "e", "b", "d"])
+        model.select("c", store: store)
+        model.drop(b, on: c, store: store)
+        XCTAssertEqual(model.walkOrder(store), ["a", "b", "c", "e", "d"])
+        XCTAssertEqual(model.arrangement(store).unplaced, ["a", "c", "d", "e"])
+        // The on-disk slots contain the canonical order for untouched cells.
+        XCTAssertEqual(SessionGrid.personOrder(items, marks: store.marks.marks).map(\.id), ["a", "b", "c", "d", "e"])
+        model.chooseOrder(.latest)
+        XCTAssertEqual(model.walkOrder(store), ["e", "b", "d", "c", "a"])
+        model.step(d, by: 2, store: store)
+        XCTAssertEqual(model.walkOrder(store), ["e", "b", "c", "a", "d"])
+        XCTAssertEqual(model.arrangement(store).unplaced, ["a", "c", "e"])
+        XCTAssertEqual(model.selectedTask(store)?.id, c.id)
+        let data = try JSONEncoder().encode(store.marks.marks)
+        let saved = try JSONDecoder().decode(SessionMarks.self, from: data)
+        let next = SnapshotRenderer.makeStore(nowSecs: now, tasks: items)
+        next.marks.replaceForJourney(saved, now: Date(timeIntervalSince1970: TimeInterval(now)))
+        let reopened = MainWindowModel(defaults: nil)
+        XCTAssertEqual(reopened.walkOrder(next), ["a", "b", "c", "e", "d"])
+        reopened.chooseOrder(.latest)
+        XCTAssertEqual(reopened.walkOrder(next), ["e", "b", "c", "a", "d"])
+        XCTAssertEqual(next.marks.marks, saved)
+    }
+
     // spec[verify session.grid.fallback] spec[verify session.grid.semantic]
     func testSearchNarrowsTheSameMapAndAReboundWrapperCannotUseOldContext() {
         let items = (1...45).map { i in
