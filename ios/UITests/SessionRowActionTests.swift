@@ -44,6 +44,81 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["ios.question.received"].exists)
     }
 
+    // spec[verify notification.needs-you.declared] spec[verify notification.answer.seen-version]
+    func testReviewOnePermissionAndRemoveTheControlsOnWithdrawal() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "paired-permission"
+        app.launch()
+        func tap(_ id: String) {
+            let button = app.buttons[id]
+            XCTAssertTrue(button.waitForExistence(timeout: 10), id)
+            for _ in 0..<3 where !button.isHittable {
+                if button.frame.midY < app.frame.midY { app.swipeDown() }
+                else { app.swipeUp() }
+            }
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 6), id)
+            assertTapTarget(button)
+            button.tap()
+        }
+        func capture(_ name: String) {
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = name
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        let title = app.staticTexts["ios.permission.title"]
+        let detail = app.staticTexts["ios.permission.detail"]
+        let receipt = app.buttons["ios.question.receipt"]
+        let confirm = app.buttons["notification-form-confirm"]
+        let allow = app.buttons["notification-form-allow_once"]
+        let reject = app.buttons["notification-form-reject_once"]
+        tap("ios.question.scan")
+        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        XCTAssertEqual(title.label, "Edit **plan.md**?")
+        XCTAssertEqual(app.staticTexts["ios.permission.body"].label, "Update the [release](plan) section.")
+        XCTAssertEqual(detail.label, "Write `plan.md`")
+        XCTAssertEqual(app.staticTexts["ios.permission.recipient"].label, "One-time permission on Mac Studio")
+        XCTAssertTrue(app.staticTexts["ios.permission.scope"].exists)
+        XCTAssertEqual(allow.label, "Allow once")
+        XCTAssertEqual(reject.label, "Reject once")
+        XCTAssertFalse(confirm.exists)
+        XCTAssertFalse(app.buttons["notification-form-allow_always"].exists)
+        XCTAssertFalse(app.buttons["notification-form-reject_always"].exists)
+        tap("notification-form-allow_once")
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["notification-form-recipient"].label, "Answer to session studio-build")
+        XCTAssertTrue(app.staticTexts["Allow once"].exists)
+        XCTAssertFalse(receipt.exists)
+        capture("ios-permission-review")
+        tap("notification-form-cancel")
+        XCTAssertTrue(reject.waitForExistence(timeout: 6))
+        XCTAssertFalse(receipt.exists)
+        tap("notification-form-reject_once")
+        XCTAssertTrue(app.staticTexts["Reject once"].waitForExistence(timeout: 5))
+        tap("notification-form-confirm")
+        XCTAssertTrue(receipt.waitForExistence(timeout: 6))
+        XCTAssertFalse(confirm.exists)
+        tap("ios.question.receipt")
+        XCTAssertTrue(app.staticTexts["ios.question.received"].waitForExistence(timeout: 6))
+        XCTAssertFalse(title.exists)
+        capture("ios-permission-received")
+        tap("ios.question.close")
+        tap("ios.question.scan")
+        tap("notification-form-allow_once")
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        tap("ios.question.withdraw")
+        XCTAssertTrue(app.staticTexts["ios.question.unavailable"].waitForExistence(timeout: 6))
+        XCTAssertFalse(confirm.exists)
+        XCTAssertFalse(reject.exists)
+        XCTAssertFalse(allow.exists)
+        XCTAssertFalse(detail.exists)
+        XCTAssertFalse(title.exists)
+        XCTAssertFalse(receipt.exists)
+        capture("ios-permission-withdrawn")
+    }
+
     // spec[verify session.grid.layout]
     func testReturningFromALaterSessionKeepsTheListPosition() {
         continueAfterFailure = false

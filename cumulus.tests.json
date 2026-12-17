@@ -1380,6 +1380,13 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.ios-permission-withdrawal": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-session-permission/steps/2/image",
+      "value": "ios-permission-received.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.ios-question-receipt": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-session-question/steps/2/image",

@@ -373,9 +373,14 @@ enum IOSPreview {
         throw MeetingNoteSource.Failure.savedWithoutTab
     }
 
-    static var isQuestionFixture: Bool {
+    static var isPermissionFixture: Bool {
         IOSPreviewScenario.current == .sessionRowActions &&
-            ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "paired-question"
+            ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "paired-permission"
+    }
+
+    static var isQuestionFixture: Bool {
+        isPermissionFixture || (IOSPreviewScenario.current == .sessionRowActions &&
+            ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "paired-question")
     }
 
     static var copyOnlyMenu: Bool {
