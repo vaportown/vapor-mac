@@ -545,6 +545,19 @@ private final class IOSTabStub: URLProtocol {
 
 @available(iOS 26, *)
 @MainActor final class IOSTabScreenTests: XCTestCase {
+    func testLocalSwitchNeedsAVisibleFullSizeTarget() throws {
+        let bounds = CGRect(x: 30, y: 50, width: 320, height: 600)
+        let row = CGRect(x: 46, y: 178, width: 288, height: 44)
+        let center = try XCTUnwrap(sheetSwitchCenter(row, in: bounds))
+        XCTAssertEqual(center.dx, 0.5)
+        XCTAssertEqual(center.dy, 0.25)
+        XCTAssertNil(sheetSwitchCenter(row.insetBy(dx: 0, dy: 1), in: bounds))
+        XCTAssertNil(sheetSwitchCenter(row.offsetBy(dx: 0, dy: -129), in: bounds))
+        XCTAssertNil(sheetSwitchCenter(row.offsetBy(dx: 180, dy: 0), in: bounds))
+        XCTAssertNil(sheetSwitchCenter(.zero, in: bounds))
+        XCTAssertNil(sheetSwitchCenter(row, in: .null))
+    }
+
     private func rotate(_ app: XCUIApplication, landscape: Bool, line: UInt = #line) async throws {
         XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
         // The device acknowledges the change before the app rotates. A control
@@ -578,8 +591,7 @@ private final class IOSTabStub: URLProtocol {
         let local = app.switches["ios.browser.local"]
         XCTAssertTrue(local.waitForExistence(timeout: 5))
         XCTAssertEqual(local.value as? String, "0")
-        XCTAssertTrue(local.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        local.tap()
+        tapSheetSwitch(local, in: app, "Local screen updates")
         // The custom toggle and its accessibility representation can update on different passes.
         let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: local)
         let result = await XCTWaiter.fulfillment(of: [enabled], timeout: 5)
