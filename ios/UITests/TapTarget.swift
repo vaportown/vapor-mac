@@ -86,6 +86,18 @@ func sheetSwitchCenter(_ frame: CGRect, in bounds: CGRect) -> CGVector? {
                     dy: (center.y - bounds.minY) / bounds.height)
 }
 
+// XCTest can take longer than the polling window to return a single accessibility
+// snapshot. Check the value it returned before deciding whether to request another.
+func waitForSheetSwitchOn(now: () -> TimeInterval, pause: () -> Void, read: () -> String?) -> Bool {
+    let deadline = now() + 5
+    repeat {
+        if read() == "1" { return true }
+        guard now() < deadline else { return false }
+        pause()
+    } while now() < deadline
+    return false
+}
+
 func measureSheetTarget(now: () -> TimeInterval, pause: () -> Void, read: () -> CGRect?) -> (stable: Bool, frame: CGRect?) {
     let deadline = now() + 5
     var previous: CGRect?
