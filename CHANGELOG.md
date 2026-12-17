@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.61
+
+- Scroll through a Mission or the session grid more smoothly while other sessions update. Cards keep showing live changes. Their timers and hover actions catch up when you stop scrolling.
+
 ## 0.14.60
 
 - Choose **All notes** in the menu bar or Mac prompt to find saved meetings on this Mac, including transcripts from removed sessions.
