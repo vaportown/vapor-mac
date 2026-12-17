@@ -932,6 +932,34 @@
       "after": "Open another request.",
       "expect": ["journeys.replay"]
     },
+    "replay.windows-checkpoints": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/session-work-windows/steps/1/image",
+      "value": "sessions-4.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.windows-action": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/session-work-windows/steps/4/action",
+      "value": "Make the window wider.",
+      "expect": ["journeys.replay"],
+      "expectBroken": []
+    },
+    "replay.windows-outcome": {
+      "path": "vlint.journeys.json",
+      "kind": "document",
+      "before": "The unsent draft is still present.",
+      "after": "The draft has disappeared.",
+      "expect": ["journeys.replay"]
+    },
+    "replay.windows-caption": {
+      "path": "vlint.journeys.json",
+      "kind": "document",
+      "before": "Return to the same session by subject or time",
+      "after": "Check a recent session",
+      "expect": []
+    },
     "replay.writing-action": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/compose-above-sessions/steps/2/action",
