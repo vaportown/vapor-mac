@@ -11,6 +11,53 @@ import XCTest
 import VaporMacCore
 @testable import VaporUI
 
+/// Return a synthetic response only after the other request has reached the UI.
+@MainActor final class PausedPanelRead {
+    private(set) var started = false
+    private var released = false
+    private var returned = false
+
+    func pause() async {
+        started = true
+        let deadline = ContinuousClock.now + .seconds(6)
+        while !released, !Task.isCancelled, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertTrue(released || Task.isCancelled)
+        returned = true
+    }
+
+    func waitForStart() { wait { started } }
+    func resume() {
+        released = true
+        wait { returned }
+    }
+
+    private func wait(_ ready: () -> Bool) {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !ready(), ContinuousClock.now < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        XCTAssertTrue(ready())
+    }
+}
+
+@MainActor func openDuringPageRead(_ panel: some View, prefix: String, first: String, last: String,
+                                   page: PausedPanelRead, test: @MainActor (NSView) throws -> Void) throws {
+    let host = NSHostingView(rootView: panel.environment(\.accessibilityEnabled, true))
+    host.sizingOptions = []
+    let rect = NSRect(x: 0, y: 0, width: 620, height: 460)
+    let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+    window.contentView = host
+    host.frame = rect
+    defer { window.contentView = nil }
+    _ = try SnapshotRenderer.element(in: host, id: prefix + ".item." + first, inScroll: true)
+    try SnapshotRenderer.scrollNoteLibrary(in: host) { page.started }
+    let row = try SnapshotRenderer.element(in: host, id: prefix + ".item." + last, inScroll: true, enabled: true)
+    XCTAssertTrue(row.accessibilityPerformPress?() == true)
+    try test(host)
+}
+
 @MainActor
 func checkPanelBack<Panel: View>(_ panel: Panel, width: CGFloat, prefix: String, first: String, appended: String,
                                  detail: String) throws {
@@ -104,6 +151,59 @@ func checkPanelBack<Panel: View>(_ panel: Panel, width: CGFloat, prefix: String,
             _ = try await file.preview(malformed, scope, includeMedia: false)
             XCTFail("Accepted bytes that did not match the digest")
         } catch { XCTAssertEqual((error as? CocoaError)?.code, .fileReadCorruptFile) }
+    }
+
+    // spec[verify files.preview.panel]
+    func testPageDenialWithdrawsAnOpenFileOrStopsItsPendingRead() throws {
+        @MainActor final class Calls { var files = 0; var bytes = 0 }
+        let entry = row()
+        for code in [401, 403, 404, 503] {
+            let calls = Calls()
+            let page = PausedPanelRead()
+            let metadata = PausedPanelRead()
+            let pending = code == 403
+            let source = PanelLibrary(links: false) { [self] _, action, cursor, _ in
+                switch action {
+                case .files:
+                    calls.files += 1
+                    if cursor != nil {
+                        await page.pause()
+                        throw VaporClientError.httpError(statusCode: code, message: "")
+                    }
+                    let rows = calls.files == 1 ? PanelFile.Page(files: [entry], next_cursor: entry.id)
+                                                : PanelFile.Page(files: [], next_cursor: nil)
+                    return try JSONEncoder().encode(rows)
+                case .meta:
+                    if pending { await metadata.pause() }
+                    return try JSONEncoder().encode(entry)
+                case .cat:
+                    calls.bytes += 1
+                    return content
+                default: throw CancellationError()
+                }
+            }
+            let panel = FilesPanel(source: source, subject: scope, target: nil)
+            try openDuringPageRead(panel, prefix: "vapor.files", first: entry.id, last: entry.id, page: page) { host in
+                if pending { metadata.waitForStart() }
+                else { _ = try SnapshotRenderer.element(in: host, text: "Text preview") }
+                page.resume()
+                if code == 503 {
+                    _ = try SnapshotRenderer.element(in: host, text: "Text preview")
+                    let back = try SnapshotRenderer.element(in: host, id: "vapor.files.back", enabled: true)
+                    XCTAssertTrue(back.accessibilityPerformPress?() == true)
+                    _ = try SnapshotRenderer.element(in: host, text: "Retry", enabled: true)
+                } else {
+                    _ = try SnapshotRenderer.element(in: host, id: "vapor.files.failed")
+                    if pending { metadata.resume() }
+                    try SnapshotRenderer.rejectChapterText([entry.name, "Text preview"], in: host)
+                    XCTAssertEqual(calls.files, 2)
+                    let refresh = try SnapshotRenderer.element(in: host, id: "vapor.files.refresh", enabled: true)
+                    XCTAssertTrue(refresh.accessibilityPerformPress?() == true)
+                    _ = try SnapshotRenderer.element(in: host, text: "No files available on this Mac.")
+                }
+                XCTAssertEqual(calls.bytes, pending ? 0 : 1)
+            }
+        }
     }
 
     // spec[verify files.preview.panel]

@@ -45,6 +45,7 @@ private struct LinkReader: View {
     @State private var fullSummary = false
     @State private var raw = false
     @State private var reload = 0
+    @State private var withdrawn: Int?
     @State private var confirm: Change?
     @State private var pending: Change?
     @State private var warning: String?
@@ -74,7 +75,9 @@ private struct LinkReader: View {
         _meaning = meaning
     }
 
-    private var request: Load { Load(id: current, revision: reload, filter: filter, meaning: meaning) }
+    private var request: Load? {
+        withdrawn == reload ? nil : Load(id: current, revision: reload, filter: filter, meaning: meaning)
+    }
     private var listing: Load { Load(id: nil, revision: reload, filter: filter, meaning: meaning) }
     private var results: PanelLibrary.Result? { loaded?.key == listing ? loaded?.results : nil }
 
@@ -104,7 +107,7 @@ private struct LinkReader: View {
             LibraryViewport(reading: current != nil, hasRows: results != nil) {
                 VaporSmoothScrollView {
                     VStack(alignment: .leading, spacing: 8) {
-                        controls
+                        if request != nil { controls }
                         if let results {
                             list(results)
                         } else if let warning {
@@ -139,7 +142,7 @@ private struct LinkReader: View {
         .disabled(pending != nil)
         .onChange(of: page) { visiblePages = 1 }
         .onChange(of: showingOriginal) { visiblePages = 1 }
-        .task(id: request) { await load(request) }
+        .task(id: request) { if let request { await load(request) } }
         .task(id: pending) { if let pending { await apply(pending) } }
     }
 
@@ -150,6 +153,7 @@ private struct LinkReader: View {
     private var controls: some View {
         VStack(alignment: .leading, spacing: 6) {
             LinkCaptureControls(source: source, scope: subject) { id in
+                guard request != nil, current == nil, pending == nil else { return }
                 reload += 1
                 open(id)
             }
@@ -214,8 +218,13 @@ private struct LinkReader: View {
                 } catch {
                     guard !Task.isCancelled, listing == key, loaded?.nextOffset == nextOffset else { return }
                     if VaporClientError.canRetryRead(error) { throw error }
+                    // A covered list still owns its pending read. Withdraw
+                    // the reader and its actions until a fresh user request.
+                    withdrawn = reload
+                    pending = nil
                     loaded = nil
-                    if current == nil { warning = "Couldn’t verify the saved links. Refresh to check this host." }
+                    open(nil)
+                    warning = "Couldn’t verify the saved links. Refresh to check this host."
                     return
                 }
                 guard !Task.isCancelled, listing == key, loaded?.nextOffset == nextOffset else { return }
@@ -350,6 +359,7 @@ private struct LinkReader: View {
     }
 
     private func load(_ key: Load) async {
+        guard !Task.isCancelled, request == key else { return }
         entry = nil
         original = nil
         if loaded?.key != listing { loaded = nil }
@@ -361,6 +371,7 @@ private struct LinkReader: View {
         do {
             if let id = key.id {
                 let value = try await source.read(subject, id: id)
+                guard !Task.isCancelled, request == key else { return }
                 var saved: PanelLibrary.Item?
                 if let target = value.proposal_for {
                     do { saved = try await source.read(subject, id: target) }
@@ -385,14 +396,17 @@ private struct LinkReader: View {
     }
 
     private func apply(_ action: Change) async {
-        guard let entry else { pending = nil; return }
-        defer { pending = nil }
+        guard let entry, let key = request else { pending = nil; return }
         do {
             let saved = try await source.apply(subject, item: entry, original: original, forget: action == .forget)
+            guard request == key else { return }
+            pending = nil
             guard !Task.isCancelled else { return }
             open(saved?.id)
             reload += 1
         } catch {
+            guard request == key else { return }
+            pending = nil
             guard !Task.isCancelled else { return }
             loaded = nil
             open(current)

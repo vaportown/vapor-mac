@@ -93,10 +93,12 @@ private struct FileReader: View {
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
         .privacySensitive()
         .task(id: attempt) {
+            guard !failed, !Task.isCancelled else { return }
             let request = attempt
             do {
                 if let current {
                     let item = try await PanelFile.read(source, subject, id: current)
+                    guard !Task.isCancelled, request == attempt else { return }
                     guard selected == nil || item == selected else { throw CocoaError(.fileReadCorruptFile) }
                     let result = try await item.preview(source, subject, includeMedia: media)
                     guard !Task.isCancelled, request == attempt else { return }
@@ -142,10 +144,13 @@ private struct FileReader: View {
                     guard !Task.isCancelled, revision == listing, self.page?.next_cursor == cursor else { return }
                     self.page = .init(files: page.files + result.files, next_cursor: result.next_cursor)
                 } catch {
-                    guard !Task.isCancelled, revision == listing else { return }
+                    guard !Task.isCancelled, revision == listing, self.page?.next_cursor == cursor else { return }
                     if VaporClientError.canRetryRead(error) { throw error }
+                    // A page can finish behind the preview. Withdraw both and
+                    // invalidate any metadata or media read before it publishes.
+                    choose(nil)
                     self.page = nil
-                    if current == nil { failed = true }
+                    failed = true
                 }
             }
         }
