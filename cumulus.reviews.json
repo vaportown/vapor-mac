@@ -68,7 +68,7 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Mapped 40 journeys with 273 steps using vlint 0.9.3. A version change and a missing action failed. An extra step and note passed. Checked VLINT_WALK_DIR with runners and matched iOS captures. At 320 points the session opened the read-only summary setup on demand. Activity changed from Thinking to Waiting to Searching while turn 4 finished. Nine runner tests cover delayed, invalid and stalled frame reads.",
+    "evidence": "Mapped 40 journeys with 274 steps using vlint 0.9.3. A version change and a missing action failed. An extra step and note passed. Checked VLINT_WALK_DIR with runners and matched iOS captures. At 320 points the session opened the read-only summary setup on demand. Activity changed from Thinking to Waiting to Searching while turn 4 finished. The delayed page did not display stale text. Nine runner tests cover delayed, invalid and stalled frame reads.",
     "fingerprint": "e754a2cd5f604af7b1785de78615606636403bcbfdf78d504f17d4052faf64b0"
   },
   "mac.minimum": {
