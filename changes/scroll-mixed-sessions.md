@@ -1,0 +1,2 @@
+- Scroll between active and recent sessions more smoothly, including in a narrow grid beside a Mission.
+- Browse sessions with long prompts more quickly while they wait for a title.

@@ -525,13 +525,12 @@ final class SessionSummaryCacheTests: XCTestCase {
         let store: PoolStore
         let model: MainWindowModel
         let overlay: VaporOverlayCoordinator
-        let renderWindow: SessionRenderWindow
         var body: some View {
             let task = store.state.tasks[0]
             VStack(spacing: 12) {
                 SessionCell(input: .init(task: task), identity: task.hostIdentity, store: store, model: model,
                             overlayCoordinator: overlay, section: .sessions, edges: nil, density: .standard,
-                            renderWindow: renderWindow, cellSpace: space, accounts: [], leases: [], relay: false, hostName: nil, pooled: true)
+                            cellSpace: space, accounts: [], leases: [], relay: false, hostName: nil, pooled: true)
                     .frame(height: 120)
                 TaskRowView(task: task, store: store, showHostBadge: false, overlayCoordinator: overlay)
                 SessionDetailView(task: task, store: store, model: model)
@@ -582,7 +581,7 @@ final class SessionSummaryCacheTests: XCTestCase {
             let store = SnapshotRenderer.makeStore(nowSecs: 60, tasks: [selected])
             let size = CGSize(width: 340, height: 630)
             let view = RowSample(store: store, model: MainWindowModel(defaults: nil),
-                                 overlay: VaporOverlayCoordinator(), renderWindow: SessionRenderWindow())
+                                 overlay: VaporOverlayCoordinator())
                 .frame(width: size.width, height: size.height)
                 .environment(\.accessibilityEnabled, true)
             try SnapshotRenderer.renderPNG(view: view, to: temporarySnapshotURL(), size: size) { host in
@@ -609,7 +608,7 @@ final class SessionSummaryCacheTests: XCTestCase {
             store.summaries.installFixture(plain, store: store)
             let size = CGSize(width: width, height: 630)
             let view = RowSample(store: store, model: MainWindowModel(defaults: nil),
-                                 overlay: VaporOverlayCoordinator(), renderWindow: SessionRenderWindow())
+                                 overlay: VaporOverlayCoordinator())
                 .frame(width: size.width, height: size.height)
                 .background(VaporTheme.fieldBg).preferredColorScheme(.dark)
                 .environment(\.accessibilityEnabled, true)
