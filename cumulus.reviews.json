@@ -19,9 +19,9 @@
   },
   "browser.bundle": {
     "assessment": "supported",
-    "date": "2026-12-16",
-    "evidence": "Admitted Browser 0.10.5 build 35 from immutable release cdd6a6f7, asset 892109844. The archive matched its pinned SHA-256 and Sparkle signature. Developer ID, notarization and Gatekeeper passed. LocalBrowserDiscovery matches the manifest. All 15 staging and four helper tests passed. The staged app matched the verified release file for file. The release wrapper passes --preserve-browser-signature and the bundler compares the embedded app after signing.",
-    "fingerprint": "c3ea22d314ee75e33b4b2298aa7391c1cf444e6fa71679c1c561f7a67a7313fc"
+    "date": "2026-12-17",
+    "evidence": "At 85245de, LocalBrowserDiscovery and the release wrapper select Browser 0.11.0 (39), tag d918755, asset 893174681. The helper, staging and provisioning tests in verify-repo.sh and the discovery test in check-apple.sh passed. The release wrapper supplies the admitted helper to bundle-app.sh, which uses ditto, preserves the signature and compares Contents/Helpers/VaporBrowser.app against the source. Staging the immutable release verified the archive digest, team, staple and Gatekeeper. The installed standalone copy matched its source files, links and modes.",
+    "fingerprint": "fb92c83f59b9fa25f33c21012f99b1fed58f9902ba7532df384f99b0f8cebf91"
   },
   "browser.shortcut": {
     "assessment": "supported",
@@ -121,9 +121,9 @@
   },
   "session.archive": {
     "assessment": "supported",
-    "date": "2026-12-16",
-    "evidence": "On c0923a41 plus the older session reader, reviewed SessionArchive and PoolStore against the selected host checks. SessionGridAppTests, SessionGridTests, MainWindowKeysTests, OlderSessionTests, and SessionGridWheelTests passed. Captures show the archived filter and return to Sessions. Stop is required for working sessions. A missing host capability, changed host, or unconfirmed pane leaves marks alone. Unarchive removes the local mark.",
-    "fingerprint": "d551a34a6b9ebf523ada30007c8131a51bb897fc42af51138f850295bc444827"
+    "date": "2026-12-17",
+    "evidence": "At 85245de, checked the grid, PoolStore, the v0.7.35 daemon archive path and the archive and menu captures. SessionGridAppTests, SessionGridTests, MainWindowKeysTests, SessionGridWheelTests, OlderSessionTests and ContinuousListTests passed. Working sessions require Stop. A changed or older host and unconfirmed closure leave marks alone. Unarchive restores the row locally. Timestamp order, the first 24 cells, automatic continuation and More archived sessions agree. Filtered older previews keep the host and cursor, offer Show older after empty results and Retry on interruption, and restart if the source changes.",
+    "fingerprint": "5a42ff0f5f47f0cb097c9fca365af740e7980372add3dff0730ea841a8255f52"
   },
   "session.prompts": {
     "assessment": "supported",
