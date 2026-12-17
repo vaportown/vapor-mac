@@ -218,10 +218,17 @@ extension SnapshotRenderer {
             try writePNG(host, to: existing, size: size)
             guard include.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
             _ = try element(in: host, text: "On", excluding: "vapor.links.includeWriting")
-            let stop = try element(in: host, id: "vapor.links.automatic", enabled: true)
+            guard consent.revision == 2, consent.scope == "writing" else { throw CocoaError(.fileReadCorruptFile) }
+            let stop = try element(in: host, id: "vapor.links.automatic", text: "Turn off automatic saving", enabled: true)
             guard stop.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
-            _ = try element(in: host, text: "Off")
-            guard consent.revision == 3 else { throw CocoaError(.fileReadCorruptFile) }
+            do {
+                _ = try element(in: host, id: "vapor.links.automatic", text: "Turn on automatic saving", enabled: true)
+                _ = try element(in: host, text: "Off")
+            } catch {
+                try writePNG(host, to: stopped, size: size)
+                throw failure("Link settings at revision \(consent.revision), \(consent.scope). \(error)")
+            }
+            guard consent.revision == 3, consent.scope == "off" else { throw CocoaError(.fileReadCorruptFile) }
         }
         return [existing.path, stopped.path]
     }
