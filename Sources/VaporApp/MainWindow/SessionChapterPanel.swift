@@ -68,7 +68,10 @@ struct SessionChapterPanel: View {
                 CurrentChapterText(display: display, request: request, reply: summary?.replyExcerpt)
             }
             if failed || unavailable {
-                Text(failed ? "Couldn’t load chapter history." : "Chapter history is unavailable for this session.")
+                let unavailableText = expanded == nil
+                    ? "Chapter history is unavailable for this session."
+                    : "Earlier chapters are catching up."
+                Text(failed ? "Couldn’t load chapter history." : unavailableText)
                     .font(VaporFont.reading(11)).foregroundStyle(VaporTheme.inkMuted)
                 Button("Retry chapter history") {
                     // A malformed page or a replaced conversation needs a fresh overview.

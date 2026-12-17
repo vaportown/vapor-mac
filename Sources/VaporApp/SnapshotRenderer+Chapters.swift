@@ -105,6 +105,7 @@ extension SnapshotRenderer {
             try checkOrder(["Current chapter", "Verified the download and its signing key.",
                             "Latest turn 4", "Confirmed the release signature."])
             try rejectChapterText(preview + ["checksum"], in: host)
+            _ = try element(in: host, text: "Earlier chapters are catching up.")
             let retry = try element(in: host, text: "Retry chapter history", enabled: true)
             try rejectChapterText([first, "Previous chapters"], in: host)
             try writePNG(host, to: delayed, size: size)
