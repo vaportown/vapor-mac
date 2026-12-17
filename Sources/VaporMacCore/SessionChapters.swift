@@ -101,7 +101,7 @@ public struct SessionChapters: Decodable, Sendable {
     /// The host may repair a gap with a labelled excerpt of the reply.
     /// Its presence in the summary timeline does not imply generation.
     package static let excerptPrefix = "Excerpt · "
-    package static func isExcerpt(_ text: String) -> Bool { text.hasPrefix(excerptPrefix) }
+    public static func isExcerpt(_ text: String) -> Bool { text.hasPrefix(excerptPrefix) }
 
     /// A missing summary can refer to a completed reply. The regular reader
     /// cannot retrieve failed, interrupted or oversized originals.

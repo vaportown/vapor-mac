@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Mapped ios-meeting-notes with pinned vlint 0.9.3. Reviewed both checkpoint assertions for the lost save and exact retry against the simulator fixture. All ten shared meeting tests and all 527 Cumulus cases passed. The iOS replay requires a dedicated simulator. Speech and elapsed time are synthetic.",
-    "fingerprint": "611f1c92ed56dac0366ecad6584d9e4b5ca9be39d198ccf62d819fad75043e47"
+    "evidence": "Mapped ios-nearby-file, ios-nearby-reading and ios-meeting-notes with pinned vlint 0.9.3. Reviewed the text, PNG, PDF and withdrawal assertions. The iPhone app and tests compiled. All 17 scope, preview and encrypted transfer tests and 529 Cumulus cases passed. The Notes journey passed in CI. Camera testing requires dedicated devices.",
+    "fingerprint": "3c971ca3e9a85e93ebcbb1dcb4545203384e9de6df627d0ba8402f31f875c162"
   },
   "mac.minimum": {
     "assessment": "supported",

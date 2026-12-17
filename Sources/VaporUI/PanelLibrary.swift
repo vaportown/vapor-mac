@@ -12,14 +12,19 @@ package struct PanelLibrary: Sendable {
     package enum Action: String, Sendable { case files, list, search, read, keep, forget, meta, cat, status, on, off, choices, save }
     package let links: Bool
     let writingPolicy: Bool
+    let reading: NearbyReading.Publisher?
+    let preview: NearbyFilePreview.Publisher?
     private let host: Data?
     private let generation: UInt64
     let pdf: (@Sendable (Data) -> CGImage?)?
     package let run: @MainActor @Sendable (FieldSubject, Action, String?, Data) async throws -> Data
 
     package init(links: Bool, host: String? = nil, generation: UInt64 = 0, writingPolicy: Bool = false,
+                 reading: NearbyReading.Publisher? = nil, preview: NearbyFilePreview.Publisher? = nil,
                  pdf: (@Sendable (Data) -> CGImage?)? = nil,
                  run: @escaping @MainActor @Sendable (FieldSubject, Action, String?, Data) async throws -> Data) {
+        self.reading = reading
+        self.preview = preview
         self.pdf = pdf
         self.links = links
         self.writingPolicy = writingPolicy
@@ -255,6 +260,20 @@ package struct PanelLibrary: Sendable {
         let item = try JSONDecoder().decode(Item.self, from: bytes)
         guard item.valid, item.id == id else { throw CocoaError(.fileReadCorruptFile) }
         return item
+    }
+
+    /// A reload, a pending edit or a different host must not silently change
+    /// what the person agreed to share.
+    @MainActor func share(_ scope: FieldSubject, reviewed: Item, visit: UUID) async throws -> NearbyReading.Offer {
+        guard reviewed.kept, reviewed.valid, let reading, reading.connection(for: scope) == visit, preview?.offer == nil,
+              let site = URLComponents(string: reviewed.url)?.host else { throw CancellationError() }
+        let fresh = try await read(scope, id: reviewed.id)
+        guard !Task.isCancelled, preview?.offer == nil, fresh.kept, fresh.revision == reviewed.revision,
+              fresh.format == reviewed.format, fresh.title.utf8.elementsEqual(reviewed.title.utf8),
+              fresh.url.utf8.elementsEqual(reviewed.url.utf8), fresh.summary.utf8.elementsEqual(reviewed.summary.utf8),
+              fresh.markdown.utf8.elementsEqual(reviewed.markdown.utf8) else { throw CancellationError() }
+        return try reading.share(visit: visit, subject: scope, title: reviewed.title, site: site,
+                                 pdf: reviewed.format == "pdf", summary: reviewed.summary, markdown: reviewed.markdown)
     }
 
     /// Keep and forget both require the precise revision on screen. A stale

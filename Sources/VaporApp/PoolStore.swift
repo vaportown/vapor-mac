@@ -81,6 +81,8 @@ final class PoolStore {
     #endif
 
     let summaries = SessionSummaryCache()
+    let nearbyReading = NearbyReading.Publisher()
+    let nearbyFiles = NearbyFilePreview.Publisher()
     @ObservationIgnored weak var chapterAccess: SharedChapterAccess?
     let sessionRequests = SessionRequestList()
     let sessionInputs: SessionInputs

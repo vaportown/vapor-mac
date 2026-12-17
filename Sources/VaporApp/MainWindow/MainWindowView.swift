@@ -634,7 +634,8 @@ struct MainWindowView: View {
         let generation = store.connectionGeneration
         let links = store.daemonFeatures?.features.contains("links-v1") == true
         let writing = store.daemonFeatures?.features.contains("links-writing-v1") == true
-        return PanelLibrary(links: links, host: host, generation: generation, writingPolicy: writing, pdf: {
+        return PanelLibrary(links: links, host: host, generation: generation, writingPolicy: writing,
+                            reading: store.nearbyReading, preview: store.nearbyFiles, pdf: {
             SelectedPDFPreview.read(data: $0, size: .regular, executable: nil)
         }) { subject, action, file, data in
             @MainActor func allowed() -> Bool {

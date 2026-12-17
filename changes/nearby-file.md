@@ -1,0 +1,1 @@
+- On a compatible Mac, share a selected text document or PNG with the nearby iPhone reading your session. Closing the file on the Mac ends the preview.

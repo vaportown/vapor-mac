@@ -316,6 +316,18 @@ The shared Mission views render a synthetic host ledger, an unconfirmed command,
 
 On a dedicated iPhone runner, replay `ios-session-activity` with the pinned vlint command above. The simulator uses synthetic summaries. Open an earlier chapter and check that the page disappears when updates pause. Reconnecting requires another grant. Run `bash scripts/check-apple.sh debug VaporTabLinkTests.NearbyHistoryTests` for headless loopback checks. Physical scanning requires two devices using the same vapor.town sign-in and local network. Use a synthetic session. In its Mac detail, choose Share summaries with iPhone, then Allow summary sharing. In the iPhone session, choose Read summaries and tap the code. Choose Stop sharing on the Mac and check that the phone clears its page.
 
+## Nearby file previews
+
+Use a dedicated simulator runner for `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-nearby-file`. The fixture uses a generated PNG and plain text. Run `bash scripts/check-apple.sh debug VaporAppTests.PanelFileTests` for the Mac consent tests. A compatible host advertises `files-preview-person-v1`.
+
+On dedicated devices, connect the same session for summaries. In Files on the Mac, open a permitted PNG or text file, choose Share preview with iPhone and confirm. Verify that the phone shows only the file type and size until tapped. Close the Mac preview while the phone is reading it. Check that a pending block cannot reopen the preview. Repeat after revoking access to the file.
+
+## Shared reading on iPhone
+
+Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-nearby-reading` on a dedicated simulator runner. Read the second PDF page and check that disconnecting clears the title and body. The fixture substitutes a sender for the camera and nearby network. Run `bash scripts/check-apple.sh debug VaporAppTests.PanelLibraryTests` for offscreen consent and cancellation tests and `bash scripts/check-apple.sh debug VaporTabLinkTests.NearbyHistoryTests` for encrypted loopback.
+
+On two dedicated devices using the same vapor.town sign-in, share summaries for a single session. Open a saved article on the Mac and choose Share with iPhone. Confirm that the phone receives just the title and site before a tap. Stop sharing the article or close its Mac tab and verify it clears on the phone. A new article needs its own confirmation.
+
 ## Session history journey
 
 Run the offscreen Mac journey at narrow and wide widths. It uses the shared Mac and iPhone history view with a synthetic host. The first read of older sessions fails. Check the retry control, the rows on both sides of the page boundary, and the restored position after leaving a result. The replay runs without a simulator, sign-in, or daemon.

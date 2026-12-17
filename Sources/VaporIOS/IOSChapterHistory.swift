@@ -14,6 +14,8 @@ struct IOSChapterHistory: View {
     let task: TaskRecord
     let scope: SharedChapterScope
     let visit: UUID
+    let reading: NearbyReading.Reader
+    let files: NearbyFilePreview.Reader
     @Environment(\.scenePhase) private var scene
     @State private var scanning = false
     @State private var message: String?
@@ -87,6 +89,8 @@ struct IOSChapterHistory: View {
         scanning = false
         code = nil
         page = nil
+        reading.update(nil)
+        files.update(nil)
         expand = nil
         message = reason
         viewer?.onClose = nil
@@ -123,15 +127,29 @@ struct IOSChapterHistory: View {
             link.onClose = { if attempt == id { stop(ended) } }
             viewer = link
             while live() {
+                if let request = files.request {
+                    let bytes = try await link.update(expand: request)
+                    guard live() else { throw CancellationError() }
+                    try files.receive(bytes, for: request)
+                    continue
+                }
+                if let request = reading.request {
+                    let bytes = try await link.update(expand: request)
+                    guard live() else { throw CancellationError() }
+                    try reading.receive(bytes, for: request)
+                    continue
+                }
                 let first = expand
                 let data = try await link.update(expand: first)
                 guard live() else { throw CancellationError() }
                 if expand != first { continue }
                 let next = try SharedChapterHistory.read(data, expand: first)
+                reading.update(next.reading)
+                files.update(next.preview)
                 if page != next { page = next }
                 // Refresh the open page even when ordinary activity metadata stays unchanged.
-                let deadline = ContinuousClock.now + .seconds(5)
-                while expand == first && live() && ContinuousClock.now < deadline {
+                let deadline = ContinuousClock.now + .seconds(reading.offer == nil && files.offer == nil ? 5 : 2)
+                while files.request == nil && reading.request == nil && expand == first && live() && ContinuousClock.now < deadline {
                     try await Task.sleep(for: .milliseconds(150))
                 }
             }
