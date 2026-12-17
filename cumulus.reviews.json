@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "The access replay maps scrolling past the first page and both returns to four named attachments in VLINT_WALK_DIR. The iPhone runner checks app state before capturing and sends only PNG bytes to the native frame checker. The checker rejected the status-only Mission frame from 49944865333 and accepted all 34 rendered captures. A bounded replay of the capture step recovered on the eighth frame and rejected a persistent blank, malformed file, I/O error, and failed state assertion. The arm64 simulator build passed with the new assertions.",
-    "fingerprint": "493f1103ca00e945f5f359322cf1ddf51620a281c5c453c343ded97b956b6565"
+    "evidence": "The iPhone access replay in 49954033828 passed. Its four session checkpoints show the first rows, the final closed row, and the same viewport after Back and swipe. State checks run before simctl and an invalid screenshot never retries a user action. In fixture replay one timed-out capture recovered, including partial and late files, while a second timeout, blank final frame, I/O error or failed assertion stopped the journey. All 30 offscreen Mac journeys passed with the integrated reader and preserved viewport. The Mac suite passed with 13 opt-in skips.",
+    "fingerprint": "e49055e15fd8a8b9b9eec149ab411c68fe10d1711b09a61400d45ab194792c00"
   },
   "mac.minimum": {
     "assessment": "supported",
