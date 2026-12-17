@@ -1067,20 +1067,16 @@ public struct VaporSessionSlotProjection: Equatable, Sendable {
                         // The plugin sees this record as JSON. Retain a local
                         // fingerprint, never another copy of its prompt.
                         let key = task.hostIdentity
-                        let digest = revision.flatMap { _ in
-                            (try? encoder.encode(task)).map { SHA256.hash(data: $0) }
-                        }
+                        let input = VaporAppCoreBridge.SessionSlotInput(task, using: encoder)
+                        let digest = revision.flatMap { _ in input.bytes.map { SHA256.hash(data: $0) } }
                         let time = now()
                         if let digest, samePool, let cached = previous.rows[key],
                            time < cached.expires, cached.digest == digest {
                             result.fallback.rows[key] = cached
                             row = cached.slots
                         } else {
-                            for slot in slots {
-                                guard !Task.isCancelled else { return Batch() }
-                                let node = runtime.evaluateTaskSlot(slot, task: task)
-                                if node != .defaultSlot { row[slot] = node }
-                            }
+                            guard let evaluated = runtime.evaluateTaskSlots(slots, input: input) else { return Batch() }
+                            row = evaluated
                             if let digest { result.fallback.rows[key] = Fallback.Entry(digest, task: task, at: time, slots: row) }
                         }
                     }

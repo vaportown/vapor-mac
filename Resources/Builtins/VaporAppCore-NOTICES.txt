@@ -164,9 +164,9 @@ fips203 0.5.0 — MIT OR Apache-2.0
   LICENSE-APACHE [e8541ea93f027a6c2cf077362f74492bdf0bb8354f63029962d84f1c130937a4]
   LICENSE-MIT [ea3358adfd416b24a0a71fd783f35510248af23db80d4ca11dd997b63a283ea9]
 
-fips204 0.5.0 — MIT OR Apache-2.0
+fips204 0.5.1 — MIT OR Apache-2.0
   LICENSE-APACHE [e8541ea93f027a6c2cf077362f74492bdf0bb8354f63029962d84f1c130937a4]
-  LICENSE-MIT [ea3358adfd416b24a0a71fd783f35510248af23db80d4ca11dd997b63a283ea9]
+  LICENSE-MIT [e2a247f41faa684a9cbc2b0d0da2cc7170ec332370bc0abe2cde69fbb6f7b4a1]
 
 flate2 1.1.11 — MIT OR Apache-2.0
   LICENSE-APACHE [954f335b8baf5e1a5748b3a1bf6eeb2ec0b28ae19813f02063d64be005765a76]
@@ -177,6 +177,10 @@ foldhash 0.1.5 — Zlib
 
 foldhash 0.2.0 — Zlib
   LICENSE [b1181a40b2a7b25cf66fd01481713bc1005df082c53ef73e851e55071b102744]
+
+form_urlencoded 1.2.3 — MIT OR Apache-2.0
+  LICENSE-APACHE [954f335b8baf5e1a5748b3a1bf6eeb2ec0b28ae19813f02063d64be005765a76]
+  LICENSE-MIT [33ed9a8ecf556f161ec5d7e8761712f404d082bf9eeb8f6085d43517b5938be4]
 
 fs-err 3.3.2 — MIT OR Apache-2.0
   LICENSE-APACHE [954f335b8baf5e1a5748b3a1bf6eeb2ec0b28ae19813f02063d64be005765a76]
@@ -272,6 +276,18 @@ icu_locale_fallback 2.4.0 — Unicode-3.0
 icu_locale_fallback_data 2.4.0 — Unicode-3.0
   LICENSE [cde87abe221f413fede55ded0f17985f37b8fdc23e5f6cba9a3955437facb3ae]
 
+icu_normalizer 2.4.0 — Unicode-3.0
+  LICENSE [cde87abe221f413fede55ded0f17985f37b8fdc23e5f6cba9a3955437facb3ae]
+
+icu_normalizer_data 2.4.0 — Unicode-3.0
+  LICENSE [cde87abe221f413fede55ded0f17985f37b8fdc23e5f6cba9a3955437facb3ae]
+
+icu_properties 2.4.0 — Unicode-3.0
+  LICENSE [cde87abe221f413fede55ded0f17985f37b8fdc23e5f6cba9a3955437facb3ae]
+
+icu_properties_data 2.4.0 — Unicode-3.0
+  LICENSE [cde87abe221f413fede55ded0f17985f37b8fdc23e5f6cba9a3955437facb3ae]
+
 icu_provider 2.4.0 — Unicode-3.0
   LICENSE [cde87abe221f413fede55ded0f17985f37b8fdc23e5f6cba9a3955437facb3ae]
 
@@ -280,6 +296,14 @@ icu_segmenter 2.4.0 — Unicode-3.0
 
 icu_segmenter_data 2.4.0 — Unicode-3.0
   LICENSE [cde87abe221f413fede55ded0f17985f37b8fdc23e5f6cba9a3955437facb3ae]
+
+idna 1.1.0 — MIT OR Apache-2.0
+  LICENSE-APACHE [954f335b8baf5e1a5748b3a1bf6eeb2ec0b28ae19813f02063d64be005765a76]
+  LICENSE-MIT [7a8093fb4a93f23e2bc9081b53b6187ea14a1c9303e513184726d8cdcbfa418a]
+
+idna_adapter 1.2.2 — Apache-2.0 OR MIT
+  LICENSE-APACHE [954f335b8baf5e1a5748b3a1bf6eeb2ec0b28ae19813f02063d64be005765a76]
+  LICENSE-MIT [0d8a0aecbcbaf0573dea8de966d252874fa4b99f3e1650976dc8a0a2fc062c71]
 
 indexmap 2.14.2 — Apache-2.0 OR MIT
   LICENSE-APACHE [954f335b8baf5e1a5748b3a1bf6eeb2ec0b28ae19813f02063d64be005765a76]
@@ -793,6 +817,10 @@ uniffi_pipeline 0.33.0 — MPL-2.0
 untrusted 0.9.0 — ISC
   LICENSE.txt [a1fff344297822d3e229f6943007694a29e6bede5b83349cb7c39117f4302e3c]
 
+url 2.5.9 — MIT OR Apache-2.0
+  LICENSE-APACHE [954f335b8baf5e1a5748b3a1bf6eeb2ec0b28ae19813f02063d64be005765a76]
+  LICENSE-MIT [7a8093fb4a93f23e2bc9081b53b6187ea14a1c9303e513184726d8cdcbfa418a]
+
 utf8_iter 1.1.0 — Apache-2.0 OR MIT
   COPYRIGHT [76c0e37c107dd35a99628d1c9817a685668b89d1c2a465d0d898bacd7eb94475]
   LICENSE-APACHE [283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b]
@@ -803,31 +831,34 @@ utf_types 1.0.0 — Apache-2.0 OR MIT
   LICENSE-APACHE [283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b]
   LICENSE-MIT [7dc2f64024477c92b147ae4a93bbcef90031b33ba0de6a84bd570d59e6c0688b]
 
-vapor-app-core 0.7.35 — FSL-1.1-MIT
+vapor-app-core 0.7.50 — FSL-1.1-MIT
   LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
-vapor-core 0.7.35 — FSL-1.1-MIT
+vapor-core 0.7.50 — FSL-1.1-MIT
   LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
-vapor-events 0.7.35 — FSL-1.1-MIT
+vapor-events 0.7.50 — FSL-1.1-MIT
   LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
-vapor-kernel 0.7.35 — FSL-1.1-MIT
+vapor-kernel 0.7.50 — FSL-1.1-MIT
   LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
-vapor-notify 0.7.35 — FSL-1.1-MIT
+vapor-library 0.7.50 — FSL-1.1-MIT
   LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
-vapor-os 0.7.35 — FSL-1.1-MIT
+vapor-notify 0.7.50 — FSL-1.1-MIT
   LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
-vapor-proto 0.7.35 — FSL-1.1-MIT
+vapor-os 0.7.50 — FSL-1.1-MIT
   LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
-vapor-store 0.7.35 — FSL-1.1-MIT
+vapor-proto 0.7.50 — FSL-1.1-MIT
   LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
-vapor-tls 0.7.35 — FSL-1.1-MIT
+vapor-store 0.7.50 — FSL-1.1-MIT
+  LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
+
+vapor-tls 0.7.50 — FSL-1.1-MIT
   LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
 vsimd 0.8.0 — MIT
@@ -971,6 +1002,33 @@ SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
 WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION
 OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
 CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+[0d8a0aecbcbaf0573dea8de966d252874fa4b99f3e1650976dc8a0a2fc062c71]
+Copyright (c) The rust-url developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 [0e3cbff251c122b9dc79d8193e04f631640c3dbaa90faaae9a439ebf8cda96cb]
 Apache License
@@ -3400,6 +3458,33 @@ DEALINGS IN THE SOFTWARE.
 
 [32979a7dea178015ea60de73d6824c1a15aaca8151a3cfb7627fd9cc85c0df9f]
 Copyright (c) 2020 Ashish Myles and contributors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+[33ed9a8ecf556f161ec5d7e8761712f404d082bf9eeb8f6085d43517b5938be4]
+Copyright (c) 2013-2016 The rust-url developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -10175,6 +10260,33 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+[e2a247f41faa684a9cbc2b0d0da2cc7170ec332370bc0abe2cde69fbb6f7b4a1]
+Copyright (c) 2024-2026 Eric Schorn <eschorn@integritychain.com>
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 [e4a834f94a6d3d5a70ba4bc7cdd0122110e9b795c3bfc840b2c202e6e7043682]
 # Vendored wasi-libc
