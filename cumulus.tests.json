@@ -586,6 +586,127 @@
       "expect": ["dispatch.diagram"],
       "expectBroken": ["dispatch.diagram"]
     },
+    "dispatch.bound.send-from-menu.start": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/send-from-menu/start",
+      "value": "A fresh iPhone simulator opens the real composer with an isolated pairing and an unsent draft.",
+      "expect": [
+        "dispatch.recovery"
+      ],
+      "expectBroken": [
+        "dispatch.recovery"
+      ]
+    },
+    "dispatch.bound.send-from-menu.0": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/send-from-menu/steps/0/expect",
+      "value": "The extension shows the link and offers Cancel or Save to Vapor.",
+      "expect": [
+        "dispatch.recovery"
+      ],
+      "expectBroken": [
+        "dispatch.recovery"
+      ]
+    },
+    "dispatch.bound.send-from-menu.1": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/send-from-menu/steps/1/expect",
+      "value": "The extension shows the link and offers Cancel or Save to Vapor.",
+      "expect": [
+        "dispatch.recovery"
+      ],
+      "expectBroken": [
+        "dispatch.recovery"
+      ]
+    },
+    "dispatch.bound.send-from-menu.2": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/send-from-menu/steps/2/expect",
+      "value": "The extension shows the link and offers Cancel or Save to Vapor.",
+      "expect": [
+        "dispatch.recovery"
+      ],
+      "expectBroken": [
+        "dispatch.recovery"
+      ]
+    },
+    "dispatch.bound.send-from-menu.3": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/send-from-menu/steps/3/expect",
+      "value": "The extension shows the link and offers Cancel or Save to Vapor.",
+      "expect": [
+        "dispatch.recovery"
+      ],
+      "expectBroken": [
+        "dispatch.recovery"
+      ]
+    },
+    "dispatch.bound.dispatch-failure-recovery.2": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/dispatch-failure-recovery/steps/2/expect",
+      "value": "The extension shows the link and offers Cancel or Save to Vapor.",
+      "expect": [
+        "dispatch.recovery"
+      ],
+      "expectBroken": [
+        "dispatch.recovery"
+      ]
+    },
+    "dispatch.bound.dispatch-failure-recovery.7": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/dispatch-failure-recovery/steps/7/expect",
+      "value": "The extension shows the link and offers Cancel or Save to Vapor.",
+      "expect": [
+        "dispatch.recovery"
+      ],
+      "expectBroken": [
+        "dispatch.recovery"
+      ]
+    },
+    "share.bound.ios-share-to-prompt.start": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-share-to-prompt/start",
+      "value": "On a Mac, exercise the menu and session window offscreen. The fixture answers for one local Mac. No provider runs.",
+      "expect": [
+        "share.draft"
+      ],
+      "expectBroken": [
+        "share.draft"
+      ]
+    },
+    "share.bound.ios-share-to-prompt.0": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-share-to-prompt/steps/0/expect",
+      "value": "The menu shows why the request failed. The editor keeps both lines and Astra stays selected. Recent prompts omits the duplicate copy.",
+      "expect": [
+        "share.draft"
+      ],
+      "expectBroken": [
+        "share.draft"
+      ]
+    },
+    "share.bound.ios-share-to-prompt.1": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-share-to-prompt/steps/1/expect",
+      "value": "The menu shows why the request failed. The editor keeps both lines and Astra stays selected. Recent prompts omits the duplicate copy.",
+      "expect": [
+        "share.draft"
+      ],
+      "expectBroken": [
+        "share.draft"
+      ]
+    },
+    "share.bound.ios-share-to-prompt.2": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-share-to-prompt/steps/2/expect",
+      "value": "The menu shows why the request failed. The editor keeps both lines and Astra stays selected. Recent prompts omits the duplicate copy.",
+      "expect": [
+        "share.draft"
+      ],
+      "expectBroken": [
+        "share.draft"
+      ]
+    },
     "shortcut.welcome": {
       "kind": "document",
       "path": "vlint.journeys.json",

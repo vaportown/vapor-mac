@@ -38,8 +38,8 @@
   "dispatch.recovery": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Reviewed the initial send and Check launch code against the original receipt path. The authorship marker travels only on a scoped prompt. ModelPickerTests, PendingDispatchStoreTests and the sequence, file, timeout, connection, queued and recovery suites passed. Offscreen dispatch-failure-recovery drew all 12 steps and the Worker contract fixture matches byte for byte.",
-    "fingerprint": "48c9253edae61652ae51c27f6ad73c1e9c0ec3c149008f30fbbbc14990fba53f"
+    "evidence": "Checked the two-line Astra draft and four menu checkpoints, including refusal, one unconfirmed launch, Check launch and one recovered row. The Mac CLI checks the same host and request ID with --check-receipt. In pinned host c05d61e6, state.rs serializes lookup before launch and only Start can reserve a missing ID. The Mac build passed 147 picker, pending, queue, file, identity, restart and timeout cases. Run 50162487952 also passed the Mac job. All seven changed lines match the same JSON values. Their independent field mutations break this claim.",
+    "fingerprint": "66b8a5cc693633e591f6ec25c852b681d6acfec18488bbe15800b422bfec273e"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -134,8 +134,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Compared the 7-way CI map with the dedicated access and share selections. The extra session-actions job only separates tabs and navigation. PromptShareTests retains ios-share-extension, ios-share-review and ios-share-restored. The inbox review still appears before the editor. All six previous simulator jobs passed at c34e36c6 including the unchanged share path. The additional job is checked in test-ci-scope.py.",
-    "fingerprint": "03f65ba29e0bfe713235bb99e9242df389b33b73e9bfd9654ee77eb2bb5bf10a"
+    "evidence": "Run 50162487952, iOS share job 154693066649, passed all three PromptShareTests. Inspected the extension, review and restored prompt checkpoints. On disk the inbox holds the shared item for review above the editor. Add to draft appended one copy after the original text. Both PromptShareInboxTests passed. Four exact field checks bind the same four complete lines to their original start and steps. Mutating each field breaks this claim.",
+    "fingerprint": "0cc1adbb6895a252860028dfb2fb0b35a93ff6d6bb0b6b4049b584e4e0bbdaed"
   },
   "shortcut.notation": {
     "assessment": "supported",
