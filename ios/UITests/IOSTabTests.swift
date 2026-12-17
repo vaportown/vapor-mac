@@ -660,13 +660,20 @@ private final class IOSTabStub: URLProtocol {
         XCTAssertTrue(app.staticTexts["Sharing stopped."].exists)
         capture("Shared tab stopped")
         let forget = app.buttons["Forget browser pairing"]
-        forget.tap()
-        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
-        cancel.tap()
-        XCTAssertTrue(open.waitForExistence(timeout: 5))
-        forget.tap()
-        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
-        forget.tap()
+        // The request and the confirmation share a label, but belong to
+        // different layouts inside the scroll view. Never replay either tap.
+        func requestForget() {
+            XCTAssertTrue(open.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            XCTAssertFalse(cancel.exists)
+            tapSheetTarget(forget, in: app, "Request pairing removal")
+            XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+            XCTAssertTrue(open.waitForNonExistence(timeout: 5))
+        }
+        requestForget()
+        tapSheetTarget(cancel, in: app, "Keep pairing")
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
+        requestForget()
+        tapSheetTarget(forget, in: app, "Confirm pairing removal")
         XCTAssertTrue(app.buttons["ios.browser.scan"].waitForExistence(timeout: 5))
         XCTAssertFalse(open.exists)
     }

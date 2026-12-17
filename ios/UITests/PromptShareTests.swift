@@ -37,6 +37,7 @@ final class PromptShareTests: XCTestCase {
         let deadline = ProcessInfo.processInfo.systemUptime + timeout
         var previous: CGRect?
         repeat {
+            guard container.exists else { return nil }
             let screen = window.frame
             let visible = container.frame.intersection(screen)
             let candidates = elements.allElementsBoundByIndex.compactMap { element -> (XCUIElement, CGRect)? in
@@ -62,6 +63,56 @@ final class PromptShareTests: XCTestCase {
         return nil
     }
 
+    // The simulator can drop a selection while the remote activity row is mounting.
+    // Spend one launch deadline. Only the unchanged row may be selected again.
+    private func waitForExtension<Point>(
+        directRow: Bool, timeout: TimeInterval, now: () -> TimeInterval,
+        waitForSave: (TimeInterval) -> Bool, stillChoosing: () -> Bool,
+        resolveRow: () -> Point?, select: (Point) -> Void
+    ) -> Bool {
+        guard directRow else { return waitForSave(timeout) }
+        let deadline = now() + timeout
+        if waitForSave(min(10, timeout)) { return true }
+        if deadline - now() > 2, stillChoosing(), let point = resolveRow(),
+           stillChoosing(), now() < deadline {
+            select(point)
+        }
+        return waitForSave(max(0, deadline - now()))
+    }
+
+    // spec[verify files.compose.system-share]
+    func testOnlyAnUnchangedActivityRowGetsOneMoreSelection() {
+        func check(direct: Bool = true, opensOnWait: Int? = nil, visible: [Bool] = [true, true],
+                   stable: Bool = true, delay: TimeInterval = 1, expected: Int = 0, line: UInt = #line) {
+            var time: TimeInterval = 0
+            var selections = 0
+            var waits = 0
+            var states = visible.makeIterator()
+            let found = waitForExtension(
+                directRow: direct, timeout: 40, now: { time },
+                waitForSave: { seconds in
+                    time += seconds
+                    waits += 1
+                    return opensOnWait == waits
+                },
+                stillChoosing: { states.next() ?? false },
+                resolveRow: { time += delay; return stable ? 1 : nil },
+                select: { _ in selections += 1 }
+            )
+            XCTAssertEqual(found, opensOnWait != nil, line: line)
+            XCTAssertEqual(selections, expected, line: line)
+            XCTAssertEqual(time, opensOnWait == 1 ? 10 : 40, line: line)
+        }
+        check(expected: 1)
+        check(opensOnWait: 2, expected: 1)
+        check(direct: false)
+        check(opensOnWait: 1)
+        check(visible: [false])
+        check(visible: [true, false])
+        check(stable: false)
+        check(delay: 30)
+    }
+
     @discardableResult
     private func chooseVapor(in app: XCUIApplication, phase: String) -> XCUIElement {
         // The system sheet and the extension each start a separate process.
@@ -72,13 +123,16 @@ final class PromptShareTests: XCTestCase {
         XCTAssertTrue(choices.waitForExistence(timeout: launchTimeout), "\(phase) share sheet missing. \(app.debugDescription)")
         let vapor = choices.cells.matching(NSPredicate(format: "label == %@", "Vapor"))
         let route: String
+        let original: CGPoint?
         if let point = activityPoint(vapor, in: choices, window: window, timeout: 6) {
+            original = point.screenPoint
             route = "the activity row at \(point.screenPoint)"
             point.tap()
         } else {
             let more = choices.cells.matching(NSPredicate(format: "label == %@", "More"))
             _ = more.firstMatch.waitForExistence(timeout: 10)
             if let late = activityPoint(vapor, in: choices, window: window, timeout: 1) {
+                original = late.screenPoint
                 route = "the activity row at \(late.screenPoint) after More appeared"
                 late.tap()
             } else {
@@ -92,11 +146,29 @@ final class PromptShareTests: XCTestCase {
                 let row = activityPoint(rows, in: window, window: window, timeout: 10)
                 XCTAssertNotNil(row, "\(phase) Vapor missing under More. \(app.debugDescription)")
                 route = "More"
+                original = nil
                 row?.tap()
             }
         }
         let save = app.buttons["vapor.share.save"]
-        XCTAssertTrue(save.waitForExistence(timeout: launchTimeout), "\(phase) extension did not open from \(route). \(app.debugDescription)")
+        let cancel = app.buttons["vapor.share.cancel"]
+        let found = waitForExtension(
+            directRow: original != nil, timeout: launchTimeout, now: { ProcessInfo.processInfo.systemUptime },
+            waitForSave: { save.waitForExistence(timeout: $0) },
+            stillChoosing: { choices.exists && !cancel.exists && !save.exists },
+            resolveRow: { () -> XCUICoordinate? in
+                guard let original,
+                      let point = activityPoint(vapor, in: choices, window: window, timeout: 2),
+                      abs(point.screenPoint.x - original.x) < 1,
+                      abs(point.screenPoint.y - original.y) < 1 else { return nil }
+                return point
+            },
+            select: { point in
+                print("\(phase) still on the original Vapor activity. Selecting it once more.")
+                point.tap()
+            }
+        )
+        XCTAssertTrue(found, "\(phase) extension did not open from \(route). \(app.debugDescription)")
         XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10),
                       "\(phase) extension did not load its selection. \(app.debugDescription)")
         return save
@@ -113,7 +185,7 @@ final class PromptShareTests: XCTestCase {
         let prompt = app.textViews["vapor.compose.prompt"]
         XCTAssertTrue(prompt.wait(for: \.isHittable, toEqual: false, timeout: 8),
                       "\(phase) did not cover the editor. \(app.debugDescription)")
-        button.tap()
+        tapSheetTarget(button, in: app, phase)
         // Save returns to the editor. Cancel can leave the system share sheet
         // open, ready to choose a different app. Both actions close the extension.
         if action == .save && !prompt.wait(for: \.isHittable, toEqual: true, timeout: 20) {

@@ -18,8 +18,9 @@ private func assertTapSize(_ size: CGSize, _ name: @autoclosure () -> String, fi
 // A sheet can already be hittable while its controls are moving.
 // Measure the screen target at rest, including the compact sheet's scale.
 @MainActor
+@discardableResult
 func assertSheetTarget(_ button: XCUIElement, _ name: String,
-                       file: StaticString = #filePath, line: UInt = #line) {
+                       file: StaticString = #filePath, line: UInt = #line) -> CGRect? {
     let result = measureSheetTarget(
         now: { ProcessInfo.processInfo.systemUptime },
         pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) },
@@ -28,9 +29,27 @@ func assertSheetTarget(_ button: XCUIElement, _ name: String,
     guard result.stable, let frame = result.frame else {
         XCTFail("\(name) did not settle as a hittable sheet control. Last frame \(String(describing: result.frame)).",
                 file: file, line: line)
-        return
+        return nil
     }
     assertTapSize(frame.size, name, file: file, line: line)
+    return frame
+}
+
+// A remote sheet or a scroll view can replace an accessibility element between
+// discovery and activation. Tap its settled, visible center once through the window.
+@MainActor
+func tapSheetTarget(_ button: XCUIElement, in app: XCUIApplication, _ name: String,
+                    file: StaticString = #filePath, line: UInt = #line) {
+    let window = app.windows.firstMatch
+    guard let frame = assertSheetTarget(button, name, file: file, line: line) else { return }
+    let bounds = window.frame
+    guard !bounds.isEmpty, bounds.contains(CGPoint(x: frame.midX, y: frame.midY)) else {
+        XCTFail("\(name) center outside the test window.", file: file, line: line)
+        return
+    }
+    let offset = CGVector(dx: (frame.midX - bounds.minX) / bounds.width,
+                          dy: (frame.midY - bounds.minY) / bounds.height)
+    window.coordinate(withNormalizedOffset: offset).tap()
 }
 
 func measureSheetTarget(now: () -> TimeInterval, pause: () -> Void, read: () -> CGRect?) -> (stable: Bool, frame: CGRect?) {

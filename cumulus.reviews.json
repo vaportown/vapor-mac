@@ -134,8 +134,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "On 1af78e91 the share extension still stages the link. Only Add to draft calls accept, which checks the displayed draft and passes the item ID to PromptShareTransfer. The writer encodes appliedShareID with the active body each time. A retry of the same ID flushes without appending the text twice. The isolated core suite passed the share replay, pairing and failed-write cases. A separate comparison of 8100 synthetic saves matched decoded content, byte count and pruning across the old and new formats. The iPhone share replay remains a CI gate.",
-    "fingerprint": "f9b7863c8b54b9723e28caac20aaa705d0f91882e799bf575580844d9bbaad57"
+    "evidence": "Compared the three simulator checkpoints, PromptShareTests, the runner and the journey map. Save stages a link. IOSSharedPromptReview appears before the editor, leaves the writing intact and appends only on Add to draft. The relaunch shows one copy. Both inbox tests and all 35 draft tests passed, including interrupted transfers before and after writing, failed-save retry and pairing isolation. The selection guard passed eight local timing cases. The full system share sheet requires the dedicated simulator runner.",
+    "fingerprint": "9c144cd3a9d7034afbf9164c9b1c19a88135520c4697115971968d50c8f5d094"
   },
   "shortcut.notation": {
     "assessment": "supported",
