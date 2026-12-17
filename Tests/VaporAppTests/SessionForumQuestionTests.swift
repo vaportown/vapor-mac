@@ -51,7 +51,7 @@ final class SessionForumQuestionTests: XCTestCase {
         let thread = ForumThread(id: "t", project: "docs", title: "Review", status: "open",
                                  authorLabel: "Owner", createdAt: 1, updatedAt: 13)
         let posts = (1...13).map { ForumPost(id: "p\($0)", threadId: thread.id, project: thread.project,
-                                           authorLabel: "Owner", bodyMd: "Reply", createdAt: UInt64($0)) }
+                                           authorLabel: "Author \($0)", bodyMd: "Reply", createdAt: UInt64($0)) }
         let snapshot = ForumSnapshot(threads: [thread], posts: posts)
         XCTAssertEqual(snapshot.postPages(for: thread).count, 2)
         let local = ForumReplyReceipt(thread: thread, id: posts[12].id)
@@ -67,8 +67,18 @@ final class SessionForumQuestionTests: XCTestCase {
             defer { window.contentView = nil }
             window.contentView = host
             host.frame = frame
-            _ = try SnapshotRenderer.element(in: host, text: "Page 1 of 2")
-            XCTAssertEqual(labels(in: host).intersection(["Reply posted", "Reply saved on this device"]), [expected])
+            let more = try SnapshotRenderer.element(in: host, text: "More posts", enabled: true)
+            let notices: Set<String> = ["Reply posted", "Reply saved on this device"]
+            let first = labels(in: host)
+            XCTAssertEqual(first.intersection(notices), [expected])
+            XCTAssertTrue(first.contains("Author 1"))
+            XCTAssertFalse(first.contains("Author 13"))
+            XCTAssertEqual(more.accessibilityPerformPress?(), true)
+            _ = try SnapshotRenderer.element(in: host, text: "Author 13")
+            let continued = labels(in: host)
+            XCTAssertTrue(continued.contains("Author 1"))
+            XCTAssertTrue(continued.intersection(notices).isEmpty)
+            XCTAssertFalse(continued.contains("More posts"))
         }
     }
 

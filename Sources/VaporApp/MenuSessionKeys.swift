@@ -27,12 +27,12 @@ enum MenuSessionTarget: Equatable {
         }
     }
 
-    static func shown(_ row: SessionListSection, expanded: Bool) -> [SessionListItem] {
-        row.section == .done && !expanded ? Array(row.items.prefix(TaskPresentation.recentLimit)) : row.items
+    static func shown(_ row: SessionListSection, recentLimit: Int) -> [SessionListItem] {
+        row.section == .done ? Array(row.items.prefix(recentLimit)) : row.items
     }
 
-    static func visible(_ rows: [SessionListSection], expanded: Bool) -> [Self] {
-        rows.flatMap { shown($0, expanded: expanded).map(Self.init) }
+    static func visible(_ rows: [SessionListSection], recentLimit: Int) -> [Self] {
+        rows.flatMap { shown($0, recentLimit: recentLimit).map(Self.init) }
     }
 
     static func move(_ key: KeyEquivalent, from selection: Self?, in items: [Self]) -> Self? {
@@ -50,10 +50,29 @@ enum MenuSessionTarget: Equatable {
         }
     }
 
-    @MainActor func open(in store: PoolStore, closed: Bool, expanded: Bool) {
+    static let pageSize = 12
+
+    /// Only grow the closed section when the next selection needs it.
+    static func advance(_ key: KeyEquivalent, from selection: Self?, in rows: [SessionListSection],
+                        recentLimit: inout Int) -> Self? {
+        let shown = visible(rows, recentLimit: recentLimit)
+        if let count = rows.first(where: { $0.section == .done })?.items.count, count > recentLimit {
+            if key == .end || (key == .upArrow && selection == nil) {
+                recentLimit = count
+            } else if key == .downArrow, selection == shown.last {
+                recentLimit += pageSize
+            } else {
+                return move(key, from: selection, in: shown)
+            }
+            return move(key, from: selection, in: visible(rows, recentLimit: recentLimit))
+        }
+        return move(key, from: selection, in: shown)
+    }
+
+    @MainActor func open(in store: PoolStore, closed: Bool, recentLimit: Int) {
         guard store.isConnected, !store.browsingPromptHistory else { return }
         let rows = TasksView.sections(in: store)
-        let current = Self.visible(closed ? rows.closed : rows.active, expanded: expanded)
+        let current = Self.visible(closed ? rows.closed : rows.active, recentLimit: recentLimit)
         guard current.contains(self) else { return }
         switch self {
         case .task(let target): store.openMainWindow(pane: .sessions, selecting: target.task.hostIdentity)
@@ -90,12 +109,13 @@ struct MenuSessionKeys: ViewModifier {
     let store: PoolStore
     let menus: VaporOverlayCoordinator
     let rows: [SessionListSection]
-    let expanded: Bool
+    @Binding var recentLimit: Int
+    @Binding var foldedRecent: Bool
     @Binding var selection: MenuSessionTarget?
     @Environment(MenuSessionFocus.self) private var focus: MenuSessionFocus?
     @FocusState private var focused: Bool
 
-    private var targets: [MenuSessionTarget] { MenuSessionTarget.visible(rows, expanded: expanded) }
+    private var targets: [MenuSessionTarget] { MenuSessionTarget.visible(rows, recentLimit: recentLimit) }
 
     func body(content: Content) -> some View {
         content
@@ -120,10 +140,16 @@ struct MenuSessionKeys: ViewModifier {
                       (NSApp.keyWindow?.firstResponder as? NSTextView)?.isEditable != true else { return .ignored }
                 switch press.key {
                 case .upArrow, .downArrow, .home, .end:
-                    selection = MenuSessionTarget.move(press.key, from: selection, in: targets)
+                    var limit = recentLimit
+                    let next = MenuSessionTarget.advance(press.key, from: selection, in: rows, recentLimit: &limit)
+                    if limit != recentLimit {
+                        foldedRecent = false
+                        recentLimit = limit
+                    }
+                    selection = next
                 case .return, .space:
                     if press.phase == .down {
-                        selection?.open(in: store, closed: rows.first?.section == .done, expanded: expanded)
+                        selection?.open(in: store, closed: rows.first?.section == .done, recentLimit: recentLimit)
                     }
                 default: return .ignored
                 }

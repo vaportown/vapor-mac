@@ -50,6 +50,14 @@ if journey in ("ci", "access", "host-access"):
     ))
 if journey in ("ci", "access", "session-details"):
     selected.append(("SessionRowActionTests/testOpenSessionTracksActivityAndRetiresOldRequests", ()))
+    selected.append((
+        "SessionRowActionTests/testReturningFromALaterSessionKeepsTheListPosition",
+        ("ios-list-start", "ios-list-end", "ios-list-back", "ios-list-swipe"),
+    ))
+    selected.append((
+        "SessionRowActionTests/testReturningFromAPushedSessionRevealsItsPageWithoutPriorScrolling",
+        ("ios-list-push",),
+    ))
     selected.append(("SessionRowActionTests/testIdleSessionShowsItsTitleAndOneCopyableRexPathWithoutADecision", ()))
     selected.append((
         "SessionRowActionTests/testBrowserRequestsPointToTheRightDeviceAndLeavePermissionsAlone",
@@ -64,6 +72,8 @@ if journey in ("ci", "access", "session-details"):
         )))
 suites = ["-only-testing:VaporIOSUITests/" + suite for suite, _ in selected]
 checkpoints = [name for _, names in selected for name in names]
+
+
 with tempfile.TemporaryDirectory() as temp:
     result = Path(temp, journey + ".xcresult")
     images = Path(temp, "attachments")
@@ -122,3 +132,8 @@ with tempfile.TemporaryDirectory() as temp:
             if f.read(8) != b"\x89PNG\r\n\x1a\n":
                 sys.exit("Expected a PNG screenshot for " + name)
         shutil.copyfile(source, output / (name + ".png"))
+        # This is an XCTest attachment. A later frame cannot stand in for it.
+        with (output / (name + ".png")).open("rb") as png:
+            check = subprocess.run([os.environ["VAPOR_IOS_FRAME_CHECK"]], stdin=png, timeout=10)
+        if check.returncode:
+            sys.exit(f"Blank or invalid iPhone screenshot for {name} (exit {check.returncode})")

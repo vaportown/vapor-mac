@@ -8,13 +8,10 @@ import UIKit
 #endif
 import QuartzCore
 import SwiftUI
+import VaporViewport
 
-/// Align the header, document, and footer. Apply the margin inside a
-/// scroller so its indicator and drag target stay against the window edge.
-public enum VaporPageMargin: CGFloat {
-    case compact = 12
-    case regular = 16
-}
+public typealias VaporPageMargin = VaporViewport.VaporPageMargin
+typealias VaporScrollThumb = VaporViewport.VaporScrollThumb
 
 public extension View {
     func vaporPageMargin(_ margin: VaporPageMargin = .regular) -> some View {
@@ -113,25 +110,6 @@ private struct VaporScrollDocument<Content: View>: View {
     }
 }
 
-/// Paint at the viewport edge, independently of AppKit's wider hit target.
-enum VaporScrollThumb {
-    static func frame(in bounds: CGRect, knob: CGRect) -> CGRect? {
-        guard bounds.width >= 4, knob.height > 4, !knob.isEmpty else { return nil }
-        let rail = CGRect(x: bounds.maxX - 4, y: knob.minY + 2, width: 4, height: knob.height - 4)
-        let clipped = rail.intersection(bounds)
-        return clipped.isEmpty ? nil : clipped
-    }
-
-    static func frame(in bounds: CGRect, document: CGFloat) -> CGRect? {
-        let height = bounds.height
-        guard bounds.width >= 4, height > 8, document.isFinite, document > height + 2 else { return nil }
-        let track = height - 8
-        let thumb = min(track, max(20, height / document * track))
-        let progress = min(1, max(0, bounds.minY / (document - height)))
-        return CGRect(x: bounds.maxX - 4, y: bounds.minY + 4 + progress * (track - thumb), width: 4, height: thumb)
-    }
-}
-
 /// A gesture extends one deadline. Only the first event schedules the wake-up.
 struct VaporScrollFade {
     private var deadline: TimeInterval?
@@ -154,70 +132,12 @@ struct VaporScrollFade {
 // MARK: - macOS Layer-Backed NSScrollView + Matte Overlay Scroller
 
 #if os(macOS)
-/// Flipped `NSClipView` with GPU-backed layer compositing (`layerContentsRedrawPolicy = .onSetNeedsDisplay`)
-/// so the compositor can reuse existing layers while scrolling on ProMotion displays.
-public final class VaporGPUClipView: NSClipView {
-    override public var isFlipped: Bool { true }
-    fileprivate var wheelTargetsViewport = false
-    fileprivate var hasNestedScroll = false
+public typealias VaporGPUClipView = VaporViewport.VaporGPUClipView
+public typealias VaporOverlayScroller = VaporViewport.VaporOverlayScroller
 
-    // spec[impl session.grid.scale]
-    // A document with no nested scroll areas has one wheel target. Leave the
-    // gesture, momentum, and elastic edges to the enclosing NSScrollView.
-    public override func hitTest(_ point: NSPoint) -> NSView? {
-        if wheelTargetsViewport, !hasNestedScroll, window?.currentEvent?.type == .scrollWheel,
-           frame.contains(point), !isHiddenOrHasHiddenAncestor {
-            return self
-        }
-        return super.hitTest(point)
-    }
-
-    override public init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        layerContentsRedrawPolicy = .onSetNeedsDisplay
-        drawsBackground = false
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-}
-
-/// The system retains the drag target and autohide behavior.
-public final class VaporOverlayScroller: NSScroller {
-    override public class var isCompatibleWithOverlayScrollers: Bool { true }
-
-    override public init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    // AppKit clips the paint and drag target to the native knob. Align
-    // both by moving the local origin, keeping the frame inside the pane.
-    override public func layout() {
-        super.layout()
-        let knob = rect(for: .knob)
-        guard !knob.isEmpty else { return }
-        let x = knob.maxX - bounds.width
-        if bounds.minX != x { bounds.origin.x = x }
-    }
-
-    override public func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {}
-
-    override public func drawKnob() {
-        guard let thumb = VaporScrollThumb.frame(in: bounds, knob: rect(for: .knob)) else { return }
-        let path = NSBezierPath(roundedRect: thumb, xRadius: 2, yRadius: 2)
-        let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        VaporTheme.inkNSColor.withAlphaComponent(contrast ? 0.8 : 0.42).setFill()
-        path.fill()
-    }
+/// Keep the app palette live when a person changes appearance.
+open class VaporOverlayScrollView: VaporViewport.VaporOverlayScrollView {
+    public override var indicatorInk: NSColor { VaporTheme.inkNSColor }
 }
 
 /// AppKit can give SwiftUI the previous document height for one frame as rows
@@ -244,44 +164,20 @@ private struct TopAlignedDocument: Layout {
     }
 }
 
-/// One viewport for hosted documents, editors, and selectable native text.
-/// AppKit can change the system scroller preference while a window is open.
-open class VaporOverlayScrollView: NSScrollView {
-    public override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        contentView = VaporGPUClipView(frame: .zero)
-        automaticallyAdjustsContentInsets = false
-        wantsLayer = true
-        layerContentsRedrawPolicy = .onSetNeedsDisplay
-        drawsBackground = false
-        borderType = .noBorder
-        hasVerticalScroller = true
-        hasHorizontalScroller = false
-        autohidesScrollers = true
-        scrollerStyle = .overlay
-        verticalScroller = VaporOverlayScroller()
-        verticalScrollElasticity = .automatic
-        horizontalScrollElasticity = .none
-        usesPredominantAxisScrolling = true
-    }
-
-    @available(*, unavailable)
-    public required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    public final override var scrollerStyle: NSScroller.Style {
-        get { .overlay }
-        set { super.scrollerStyle = .overlay }
-    }
-}
-
 @MainActor
 private protocol VaporDocumentLayout: AnyObject {
     var pendingReveal: (bottom: CGFloat, origin: CGPoint)? { get set }
 }
 
 final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView, VaporDocumentLayout {
+    fileprivate weak var motion: VaporScrollController?
+    fileprivate var initialOffsetY: CGFloat = 0
+
+    override func reflectScrolledClipView(_ clipView: NSClipView) {
+        super.reflectScrolledClipView(clipView)
+        motion?.moved(in: self, to: clipView.bounds, height: documentView?.frame.height ?? 0)
+    }
+
     private let hostingController: NSHostingController<VaporScrollDocument<Content>>
     private var hostingView: NSView { hostingController.view }
     // Only the document or its proposed width can change the fitted
@@ -341,6 +237,19 @@ final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView, Vapor
     override func layout() {
         super.layout()
         syncDocumentFrame()
+        if initialOffsetY > 0, measuredWidth != nil, contentView.bounds.height > 0 {
+            let end = max(0, hostingView.frame.height - contentView.bounds.height)
+            // A saved selection can arrive before the first measurement.
+            // Keep its reveal and the page's landing point in one movement.
+            let reveal = pendingReveal.map { $0.bottom - contentView.bounds.height } ?? 0
+            let target = min(max(initialOffsetY, contentView.bounds.minY, reveal), end)
+            initialOffsetY = 0
+            pendingReveal = nil
+            motion?.revealing = true
+            defer { motion?.revealing = false }
+            contentView.scroll(to: NSPoint(x: 0, y: target))
+            reflectScrolledClipView(contentView)
+        }
         guard pendingReveal != nil, measuredWidth != nil, !revealScheduled else { return }
         // AppKit can size the document and then resize the clip in separate
         // layout passes in this turn. Apply only the most recent request.
@@ -356,6 +265,8 @@ final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView, Vapor
         let visible = contentView.bounds
         guard visible.origin == pendingReveal.origin, pendingReveal.bottom > visible.maxY else { return }
         let end = max(0, hostingView.frame.height - visible.height)
+        motion?.revealing = true
+        defer { motion?.revealing = false }
         contentView.scroll(to: NSPoint(x: 0, y: min(pendingReveal.bottom - visible.height, end)))
         reflectScrolledClipView(contentView)
     }
@@ -392,6 +303,8 @@ final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView, Vapor
 
 #if os(iOS)
 private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UIScrollViewDelegate {
+    fileprivate weak var motion: VaporScrollController?
+    fileprivate var initialOffsetY: CGFloat = 0
     private let hostingController: UIHostingController<VaporScrollDocument<Content>>
     private var hostingView: UIView { hostingController.view }
     private var lastScrollResetToken: Int = 0
@@ -468,6 +381,13 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
     override func layoutSubviews() {
         super.layoutSubviews()
         syncDocumentFrame()
+        if initialOffsetY > 0, measuredWidth != nil, bounds.height > 0 {
+            let target = min(max(initialOffsetY, contentOffset.y), max(0, contentSize.height - bounds.height))
+            initialOffsetY = 0
+            motion?.revealing = true
+            defer { motion?.revealing = false }
+            setContentOffset(CGPoint(x: 0, y: target), animated: false)
+        }
         updateIndicatorGeometry()
     }
 
@@ -507,6 +427,7 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        motion?.moved(in: self, to: bounds, height: contentSize.height)
         guard window != nil, updateIndicatorGeometry() else { return }
         if indicatorThumbLayer.opacity < 1 { showIndicator(true) }
         guard fade.show(at: CACurrentMediaTime()) else { return }
@@ -543,6 +464,21 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
 /// Programmatic scroll controller shared by macOS (`NSScrollView`) and iOS (`UIScrollView`).
 @MainActor
 public final class VaporScrollController {
+    /// A restricted reader replaces its one authorized window as the person
+    /// scrolls. Revealing a selected row must not request another window.
+    var onScroll: ((CGRect, CGFloat, Bool) -> Void)?
+    fileprivate var revealing = false
+    private var lastY: CGFloat = 0
+
+    fileprivate func moved(in view: AnyObject, to bounds: CGRect, height: CGFloat) {
+        guard view === scrollView, bounds.height > 0, height > 0 else { return }
+        let y = min(max(0, bounds.minY), max(0, height - bounds.height))
+        let previous = lastY
+        lastY = y
+        guard !revealing, y != previous else { return }
+        onScroll?(bounds, height, y > previous)
+    }
+
     #if os(macOS)
     package private(set) weak var scrollView: NSScrollView?
     private let wheelTargetsViewport: Bool
@@ -557,11 +493,20 @@ public final class VaporScrollController {
     func attach(_ view: NSScrollView, wheelTargetsViewport: Bool = false) {
         (view.contentView as? VaporGPUClipView)?.wheelTargetsViewport = wheelTargetsViewport || self.wheelTargetsViewport
         guard view !== scrollView else { return }
+        lastY = view.contentView.bounds.minY
         scrollView = view
         didAttach?(view)
     }
     #elseif os(iOS)
-    fileprivate weak var scrollView: UIScrollView?
+    /// The visible offset survives detaching the hosted document. Read it when
+    /// recreating the viewport instead of publishing every scroll to SwiftUI.
+    public var verticalOffset: CGFloat { lastY }
+
+    fileprivate weak var scrollView: UIScrollView? {
+        didSet {
+            if scrollView !== oldValue { lastY = scrollView?.contentOffset.y ?? 0 }
+        }
+    }
     #endif
 
     public init() {
@@ -604,6 +549,8 @@ public final class VaporScrollController {
     }
 
     public func scrollTo(y: CGFloat, animated: Bool = true) {
+        revealing = true
+        defer { revealing = false }
         #if os(macOS)
         guard let scrollView else { return }
         (scrollView as? VaporDocumentLayout)?.pendingReveal = nil
@@ -645,6 +592,7 @@ public final class VaporScrollController {
 public struct VaporSmoothScrollView<Content: View>: NSViewRepresentable {
     public var scrollToTopTrigger: Int
     public var controller: VaporScrollController?
+    private let initialOffsetY: CGFloat
     private let keepsTopVisible: Bool
     private let wheelTargetsViewport: Bool
     @ViewBuilder public let content: () -> Content
@@ -653,12 +601,14 @@ public struct VaporSmoothScrollView<Content: View>: NSViewRepresentable {
         scrollToTopTrigger: Int = 0,
         controller: VaporScrollController? = nil,
         keepsTopVisible: Bool = true,
+        initialOffsetY: CGFloat = 0,
         wheelTargetsViewport: Bool = false,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.scrollToTopTrigger = scrollToTopTrigger
         self.controller = controller
         self.keepsTopVisible = keepsTopVisible
+        self.initialOffsetY = initialOffsetY
         self.wheelTargetsViewport = wheelTargetsViewport
         self.content = content
     }
@@ -676,6 +626,8 @@ public struct VaporSmoothScrollView<Content: View>: NSViewRepresentable {
     public func makeNSView(context: Context) -> NSScrollView {
         let root = content()
         let scrollView = VaporHostingScrollView(rootView: root, environment: context.environment, keepsTopVisible: keepsTopVisible)
+        scrollView.initialOffsetY = initialOffsetY
+        scrollView.motion = controller
         attach(scrollView)
         return scrollView
     }
@@ -690,6 +642,7 @@ public struct VaporSmoothScrollView<Content: View>: NSViewRepresentable {
 
     public func updateNSView(_ nsView: NSScrollView, context: Context) {
         guard let scrollView = nsView as? VaporHostingScrollView<Content> else { return }
+        scrollView.motion = controller
         attach(scrollView)
         scrollView.update(rootView: content(), scrollToTopTrigger: scrollToTopTrigger,
                           environment: context.environment, keepsTopVisible: keepsTopVisible)
@@ -699,28 +652,34 @@ public struct VaporSmoothScrollView<Content: View>: NSViewRepresentable {
 public struct VaporSmoothScrollView<Content: View>: UIViewRepresentable {
     public var scrollToTopTrigger: Int
     public var controller: VaporScrollController?
+    private let initialOffsetY: CGFloat
     @ViewBuilder public let content: () -> Content
 
     public init(
         scrollToTopTrigger: Int = 0,
         controller: VaporScrollController? = nil,
+        initialOffsetY: CGFloat = 0,
         wheelTargetsViewport: Bool = false,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.scrollToTopTrigger = scrollToTopTrigger
         self.controller = controller
+        self.initialOffsetY = initialOffsetY
         self.content = content
     }
 
     public func makeUIView(context: Context) -> UIScrollView {
         let root = content()
         let scrollView = VaporIOSHostingScrollView(rootView: root, environment: context.environment)
+        scrollView.initialOffsetY = initialOffsetY
+        scrollView.motion = controller
         controller?.scrollView = scrollView
         return scrollView
     }
 
     public func updateUIView(_ uiView: UIScrollView, context: Context) {
         guard let scrollView = uiView as? VaporIOSHostingScrollView<Content> else { return }
+        scrollView.motion = controller
         controller?.scrollView = scrollView
         scrollView.update(rootView: content(), scrollToTopTrigger: scrollToTopTrigger, environment: context.environment)
     }

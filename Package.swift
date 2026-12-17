@@ -55,7 +55,7 @@ products.append(.library(name: "VaporTabLink", targets: ["VaporTabLink"]))
 targets.append(.target(name: "VaporTabLink"))
 targets.append(.testTarget(name: "VaporTabLinkTests", dependencies: ["VaporTabLink"]))
 dependencies.append(.package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.6.4"))
-dependencies.append(.package(url: "https://github.com/vaportown/vapor-ui", exact: "0.1.12"))
+dependencies.append(.package(url: "https://github.com/vaportown/vapor-ui", exact: "0.1.13"))
 dependencies.append(.package(url: "https://github.com/FluidInference/FluidAudio.git", revision: "e396cf780c4abf8e395087467c0585d3b0d17f68", traits: []))
 dependencies.append(.package(url: "https://github.com/ml-explore/mlx-swift-lm", revision: "d8d2de27f4d5e8b90e28e1759af4489021f4154f"))
 dependencies.append(.package(url: "https://github.com/ml-explore/mlx-swift", .upToNextMinor(from: "0.33.0")))
@@ -90,7 +90,11 @@ targets.append(
 targets.append(
     .target(
         name: "VaporUI",
-        dependencies: ["VaporMacCore", "VaporML", .product(name: "VaporUITokens", package: "vapor-ui")],
+        dependencies: [
+            "VaporMacCore", "VaporML",
+            .product(name: "VaporUITokens", package: "vapor-ui"),
+            .product(name: "VaporViewport", package: "vapor-ui"),
+        ],
         resources: [.process("Resources")]
     )
 )
@@ -117,6 +121,7 @@ targets.append(
             "VaporMacCore",
             "VaporML",
             "VaporUI",
+            .product(name: "VaporViewport", package: "vapor-ui"),
             "VaporSpeechXPC",
             "VaporSpeech",
             "VaporPDFWire",

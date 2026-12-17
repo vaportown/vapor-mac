@@ -53,6 +53,7 @@ private struct MissionPermissionForm: View {
     let hosts: [HostSummary]
     let close: () -> Void
     @State private var page: MissionPage?
+    @State private var earlier: [VaporMission] = []
     @State private var selected: VaporMission?
     @State private var label = ""
     @State private var message: String?
@@ -67,8 +68,8 @@ private struct MissionPermissionForm: View {
                     Button("Choose another Mission") { self.selected = nil; message = nil; label = "" }
                         .buttonStyle(.ios(.ghost))
                 } else {
-                    let choices = page.missions.filter { $0.status != .ended }
-                    if choices.isEmpty { Text("No active or paused Missions on this page.").font(VaporFont.reading(14)) }
+                    let choices = earlier + page.missions.filter { $0.status != .ended }
+                    if choices.isEmpty { Text("No active or paused Missions found.").font(VaporFont.reading(14)) }
                     ForEach(choices) { mission in
                         Button { selected = mission } label: {
                             VaporMarkdownPreview(mission.brief.title, size: 14, role: .title,
@@ -78,15 +79,28 @@ private struct MissionPermissionForm: View {
                         .markdownRowActions()
                     }
                     if let cursor = page.nextCursor {
-                        Button("Next page") { load(host: page.host, after: cursor) }.buttonStyle(.ios(.secondary))
+                        VaporNextPage("More Missions", id: cursor, failure: "Couldn’t read more Missions.") {
+                            do {
+                                let result = try await client.missions(host: page.host, after: cursor)
+                                guard !Task.isCancelled, selected == nil, self.page?.nextCursor == cursor else { return }
+                                earlier = choices
+                                self.page = result
+                            } catch {
+                                guard !Task.isCancelled, selected == nil, self.page?.nextCursor == cursor else { return }
+                                if VaporClientError.canRetryRead(error) { throw error }
+                                self.page = nil
+                                earlier = []
+                                message = "Couldn’t verify access. Choose a host to try again."
+                            }
+                        }
                     }
-                    Button("Choose another host") { self.page = nil; message = nil }.buttonStyle(.ios(.ghost))
+                    Button("Choose another host") { self.page = nil; earlier = []; message = nil }.buttonStyle(.ios(.ghost))
                 }
             } else {
                 Text("Choose a connected host. For a briefing, choose a Mission whose brief asks for one.").font(VaporFont.reading(14))
                 if hosts.isEmpty { Text("Connect a host in Settings to load its Missions.").font(VaporFont.reading(14)) }
                 ForEach(hosts) { host in
-                    Button(host.name) { load(host: host.hostId, after: nil) }
+                    Button(host.name) { load(host: host.hostId) }
                         .buttonStyle(.ios(.secondary, fill: true)).disabled(!host.online)
                 }
             }
@@ -131,12 +145,12 @@ private struct MissionPermissionForm: View {
         .disabled(label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
-    private func load(host: String, after: String?) {
+    private func load(host: String) {
         loading = true
         message = nil
         Task {
             defer { loading = false }
-            do { page = try await client.missions(host: host, after: after) }
+            do { page = try await client.missions(host: host) }
             catch { message = "Could not load Missions. Check the host connection and try again." }
         }
     }

@@ -113,6 +113,14 @@ private final class HistoryResponseFixture: URLProtocol, @unchecked Sendable {
         if url.query?.contains("oversized") == true {
             let block = Data(repeating: 65, count: 64 * 1024)
             for _ in 0..<9 { client?.urlProtocol(self, didLoad: block) }
+        } else if url.query?.contains("spelling") == true {
+            let data = Data(#"""
+            {"tasks":[
+             {"id":"café","updated_at_secs":3,"title":"Build","project":"reader","prompt":"first"},
+             {"id":"cafe\u0301","updated_at_secs":2,"title":"Review","project":"reader","prompt":"second"}
+            ],"preview_ids":["cafe\u0301"]}
+            """#.utf8)
+            client?.urlProtocol(self, didLoad: data)
         } else {
             let data = Data(#"{"tasks":[{"id":"older","updated_at_secs":3,"title":"Archived build","project":"vapor","prompt":"earlier"}],"next_cursor":null,"preview_ids":["older"]}"#.utf8)
             client?.urlProtocol(self, didLoad: data)
@@ -123,6 +131,18 @@ private final class HistoryResponseFixture: URLProtocol, @unchecked Sendable {
 }
 
 extension SessionHistoryTests {
+    // spec[verify session.archive.list]
+    func testSessionHistoryReadPreservesByteDistinctIdentitiesAndPreviewLabels() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HistoryResponseFixture.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let client = VaporClient(mode: .cloudRelay(baseURL: URL(string: "https://example.test")!, token: "fixture"), session: session)
+        let page = try await client.fetchSessionHistory(hostId: "studio", query: "spelling", before: nil)
+        XCTAssertEqual(page.tasks.map(\.identityKey), ["café", "cafe\u{301}"].map(SessionIdentity.component))
+        XCTAssertEqual(page.previewIds.map(SessionIdentity.component), [SessionIdentity.component("cafe\u{301}")])
+    }
+
     func testUnknownLengthHistoryRejectsAnOversizedStreamAndCanRecover() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [HistoryResponseFixture.self]

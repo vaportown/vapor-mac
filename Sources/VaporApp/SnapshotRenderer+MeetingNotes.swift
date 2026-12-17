@@ -44,6 +44,7 @@ extension SnapshotRenderer {
         @MainActor final class Receipt {
             var note: MeetingNote?
             var attempts = 0
+            var offsets: [Int] = []
         }
         let receipt = Receipt()
         let service = MeetingNoteSource(device: .menu, sessions: { [destination] }, save: { note, selection in
@@ -60,7 +61,7 @@ extension SnapshotRenderer {
             return note
         }, forget: { _, _ in throw CancellationError() })
         let paths = ["review", "retry", "open", "retry-complete", "captured", "confirmation",
-                     "library", "recovered", "changed", "finishing"].map {
+                     "library", "recovered", "changed", "library-retry", "library-continued", "finishing"].map {
             folder.appendingPathComponent("notes-" + $0 + ".png")
         }
         let size = NSSize(width: 364, height: 332)
@@ -84,7 +85,7 @@ extension SnapshotRenderer {
             try press("stop")
             _ = try element(in: host, text: "Finishing meeting transcript…")
             try rejectChapterText(["Stop meeting", "Meeting · microphone"], in: host)
-            try writePNG(host, to: paths[9], size: size)
+            try writePNG(host, to: paths[11], size: size)
             draft.meeting.finish(MeetingControlFixture.began.addingTimeInterval(4209))
             _ = try element(in: host, id: "vapor.meeting.resume", enabled: true)
             guard prior == draft.body, draft.meeting.draft.body.text == "Discussed the release plan." else {
@@ -120,14 +121,26 @@ extension SnapshotRenderer {
         guard var saved = receipt.note else { throw CocoaError(.fileReadCorruptFile) }
         saved.created_at = 1_765_004_811
         let original = saved
+        let recent = (1...100).reversed().map { day in
+            var row = MeetingNote(subject: original.subject, id: UUID(), title: "Design review \(day)",
+                                  transcript: "Synthetic recording", source: .menu, timing: nil)
+            row.created_at = 1_765_004_811 + UInt64(day) * 3600
+            return row.indexEntry
+        }
+        struct Request: Decodable { let offset: Int }
         struct Page: Encodable { let notes: [MeetingNote] }
         var noSessions = MeetingNoteSource(device: .menu, sessions: { [] }, save: { _, _ in throw CancellationError() },
             list: { _ in throw CancellationError() }, read: { _, _ in throw CancellationError() },
             forget: { _, _ in throw CancellationError() })
         noSessions.library = MeetingNoteLibrary(connection: .init(host: "demo", generation: 1),
-                                                isCurrent: { true }, run: { action, _ in
+                                                isCurrent: { true }, run: { action, data in
             switch action {
-            case .library: return try JSONEncoder().encode(Page(notes: [original.indexEntry]))
+            case .library:
+                let offset = try JSONDecoder().decode(Request.self, from: data).offset
+                receipt.offsets.append(offset)
+                if receipt.offsets == [0, 100] { throw URLError(.networkConnectionLost) }
+                guard [0, 100].contains(offset) else { throw CocoaError(.fileReadCorruptFile) }
+                return try JSONEncoder().encode(Page(notes: offset == 0 ? recent : [original.indexEntry]))
             case .read:
                 guard receipt.note != nil else { throw CocoaError(.fileNoSuchFile) }
                 return try JSONEncoder().encode(original)
@@ -145,8 +158,18 @@ extension SnapshotRenderer {
                 guard control.accessibilityPerformPress?() == true else { throw CocoaError(.fileReadCorruptFile) }
             }
             try press("library")
-            _ = try element(in: host, id: "vapor.notes.open.debrief." + original.id, enabled: true)
+            _ = try element(in: host, id: "vapor.notes.open.debrief." + recent[0].id, inScroll: true, enabled: true)
             try writePNG(host, to: paths[6], size: narrow)
+            try scrollNoteLibrary(in: host, until: { receipt.offsets.count >= 2 })
+            let retry = try element(in: host, text: "Retry", inScroll: true, enabled: true)
+            try writePNG(host, to: paths[9], size: narrow)
+            guard receipt.offsets == [0, 100], retry.accessibilityPerformPress?() == true else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            try scrollNoteLibrary(in: host, until: { receipt.offsets.count >= 3 })
+            _ = try element(in: host, id: "vapor.notes.open.debrief." + original.id, inScroll: true, enabled: true)
+            guard receipt.offsets == [0, 100, 100] else { throw CocoaError(.fileReadCorruptFile) }
+            try writePNG(host, to: paths[10], size: narrow)
             try press("open.debrief." + original.id)
             _ = try element(in: host, text: "Forget…")
             try rejectChapterText(["Private instructions", "First recording"], in: host)
@@ -160,6 +183,36 @@ extension SnapshotRenderer {
             }
         }
         return paths.map(\.path)
+    }
+
+    // Scroll the real clip again as each local group expands. Stop after the
+    // requested offset arrives and the footer has settled in the viewport.
+    static func scrollNoteLibrary(in host: NSView, until loaded: () -> Bool) throws {
+        @MainActor func find(_ view: NSView) -> VaporOverlayScrollView? {
+            if let scroll = view as? VaporOverlayScrollView { return scroll }
+            for child in view.subviews {
+                if let match = find(child) { return match }
+            }
+            return nil
+        }
+        guard let list = find(host), let document = list.documentView else { throw CocoaError(.fileReadCorruptFile) }
+        let deadline = ContinuousClock.now + .seconds(4)
+        let clip = list.contentView
+        var settled = 0
+        while ContinuousClock.now < deadline {
+            host.layoutSubtreeIfNeeded()
+            let bottom = max(0, document.bounds.height - clip.bounds.height)
+            if loaded(), abs(clip.bounds.minY - bottom) < 1 {
+                settled += 1
+                if settled == 3 { return }
+            } else {
+                settled = 0
+                clip.scroll(to: NSPoint(x: 0, y: bottom))
+                list.reflectScrolledClipView(clip)
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        throw CocoaError(.fileReadCorruptFile)
     }
 }
 #endif

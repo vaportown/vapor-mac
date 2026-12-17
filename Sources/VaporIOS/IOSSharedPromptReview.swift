@@ -29,7 +29,7 @@ struct IOSSharedPromptReview: View {
                             MarkdownAddress(source: item.body, size: 14, compact: true).lineLimit(5)
                         } else {
                             // Review exactly what will be inserted in the editor.
-                            Text(verbatim: String(item.body.prefix(1200))).font(VaporFont.code(13)).lineLimit(5)
+                            IOSPlainTextPreview(text: item.body, lines: 5).id(item.id).privacySensitive()
                         }
                         if let email = store.accountEmail {
                             Text("Add to your draft for \(email).").font(IOSType.caption)
