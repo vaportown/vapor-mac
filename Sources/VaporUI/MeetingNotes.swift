@@ -396,12 +396,40 @@ public struct MeetingNotesPanel: View {
     }
 }
 
+/// The transcript can still be active after the audio tap closes.
+enum MeetingCaptureStatus: Equatable {
+    case preparing, listening, finishing
+
+    init?(recording: Bool, active: Bool, finishing: Bool) {
+        if finishing { self = .finishing }
+        else if recording { self = active ? .listening : .preparing }
+        else { return nil }
+    }
+
+    var heading: String {
+        switch self {
+        case .preparing: "Preparing meeting…"
+        case .listening: "Meeting · microphone"
+        case .finishing: "Finishing meeting transcript…"
+        }
+    }
+
+    var action: String? {
+        switch self {
+        case .preparing: "Cancel"
+        case .listening: "Stop meeting"
+        case .finishing: nil
+        }
+    }
+}
+
 /// The meeting has no send action. Ordinary dictation continues to belong to the prompt.
 public struct MeetingControls: View {
     @Environment(\.meetingNotes) private var source
     let meeting: MeetingRecording
     let busy: Bool
     let recording: Bool
+    let finishing: Bool
     let start: () -> Void
     let stop: () -> Void
     @State private var reviewing = false
@@ -411,23 +439,27 @@ public struct MeetingControls: View {
     @State private var copyStatus: String?
     @State private var expanded = false
 
-    public init(meeting: MeetingRecording, busy: Bool, recording: Bool,
+    public init(meeting: MeetingRecording, busy: Bool, recording: Bool, finishing: Bool = false,
                  start: @escaping () -> Void, stop: @escaping () -> Void) {
         self.meeting = meeting
         self.busy = busy
         self.recording = recording
+        self.finishing = finishing
         self.start = start
         self.stop = stop
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if recording {
+            if let status = MeetingCaptureStatus(recording: recording, active: meeting.active, finishing: finishing) {
                 HStack {
-                    Text("Meeting · microphone").font(VaporFont.bold(12))
+                    Text(verbatim: status.heading).font(VaporFont.bold(12))
+                        .accessibilityIdentifier("vapor.meeting.status")
                     Spacer()
-                    Button(meeting.active ? "Stop meeting" : "Cancel") { stop() }
-                        .accessibilityIdentifier("vapor.meeting.stop")
+                    if let action = status.action {
+                        Button(action) { stop() }
+                            .accessibilityIdentifier("vapor.meeting.stop")
+                    }
                 }
                 Text(verbatim: String(meeting.draft.body.text.suffix(160)))
                     .font(VaporFont.reading(12)).lineLimit(2)
