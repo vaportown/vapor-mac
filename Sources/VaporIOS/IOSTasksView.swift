@@ -504,7 +504,7 @@ struct IOSTasksView: View {
             }
         }
         let storage = DeviceMeetingNotes.shared
-        return MeetingNoteSource(device: .ios, sessions: sessions, save: { note, selected in
+        return MeetingNoteSource(device: .ios, visit: visit, sessions: sessions, save: { note, selected in
             guard showNewTaskSheet, note.subject == selected.subject, sessions().contains(where: { $0.matches(selected) })
             else { throw CancellationError() }
             try await storage.save(note, mode: mode)

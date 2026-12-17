@@ -1,9 +1,9 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import SwiftUI
 #if os(macOS)
 import Foundation
-import SwiftUI
 import VaporMacCore
 
 /// Only the selected local host may resolve a tab. Neither an agent's target
@@ -235,6 +235,7 @@ package struct PanelLibrary: Sendable {
 package extension EnvironmentValues {
     @Entry var panelLibrary: PanelLibrary?
 }
+#endif
 
 /// Keep the list's native clip behind the reader. Disabling the covered
 /// document also suspends automatic paging until the reader returns.
@@ -257,4 +258,3 @@ struct LibraryViewport<Rows: View, Detail: View>: View {
         }
     }
 }
-#endif

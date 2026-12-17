@@ -930,8 +930,18 @@
         },
         {
           "action": "Remove the debrief session, then choose All notes in the compact prompt.",
-          "expect": "Notes on this Mac lists the saved meeting without opening a session or changing an unsaved transcript.",
+          "expect": "Notes on this Mac lists newer meetings without opening a session or changing an unsaved transcript.",
           "image": "notes-library.png"
+        },
+        {
+          "action": "Scroll to the end of 100 newer meetings while the next request is interrupted.",
+          "expect": "The last meetings stay in view and the footer offers Retry.",
+          "image": "notes-library-retry.png"
+        },
+        {
+          "action": "Choose Retry and scroll to the saved meeting.",
+          "expect": "The saved meeting follows the previous rows in the same list. Its transcript stays closed.",
+          "image": "notes-library-continued.png"
         },
         {
           "action": "Select the saved meeting.",

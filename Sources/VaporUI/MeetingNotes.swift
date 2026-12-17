@@ -33,29 +33,59 @@ public struct MeetingNoteSource: Sendable {
 
     package var library: MeetingNoteLibrary?
     let device: MeetingNote.Source
+    let connection: MeetingNoteLibrary.Connection?
+    let visit: UUID?
     let sessions: @MainActor @Sendable () -> [Destination]
     let save: @MainActor @Sendable (MeetingNote, Destination) async throws -> Void
-    let list: @MainActor @Sendable (MeetingNote.Subject) async throws -> [MeetingNote]
+    private let page: @MainActor @Sendable (MeetingNote.Subject, Int) async throws -> [MeetingNote]
     let read: @MainActor @Sendable (MeetingNote.Subject, String) async throws -> MeetingNote
     let forget: @MainActor @Sendable (MeetingNote.Subject, String) async throws -> Void
 
-    public init(device: MeetingNote.Source, sessions: @escaping @MainActor @Sendable () -> [Destination],
+    public init(device: MeetingNote.Source, visit: UUID? = nil, sessions: @escaping @MainActor @Sendable () -> [Destination],
                  save: @escaping @MainActor @Sendable (MeetingNote, Destination) async throws -> Void,
                  list: @escaping @MainActor @Sendable (MeetingNote.Subject) async throws -> [MeetingNote],
                  read: @escaping @MainActor @Sendable (MeetingNote.Subject, String) async throws -> MeetingNote,
                  forget: @escaping @MainActor @Sendable (MeetingNote.Subject, String) async throws -> Void) {
+        self.init(device: device, connection: nil, visit: visit, sessions: sessions, save: save,
+                  page: { subject, _ in try await list(subject) }, read: read, forget: forget)
+    }
+
+    package init(device: MeetingNote.Source, connection: MeetingNoteLibrary.Connection?, visit: UUID? = nil,
+                 sessions: @escaping @MainActor @Sendable () -> [Destination],
+                 save: @escaping @MainActor @Sendable (MeetingNote, Destination) async throws -> Void,
+                 page: @escaping @MainActor @Sendable (MeetingNote.Subject, Int) async throws -> [MeetingNote],
+                 read: @escaping @MainActor @Sendable (MeetingNote.Subject, String) async throws -> MeetingNote,
+                 forget: @escaping @MainActor @Sendable (MeetingNote.Subject, String) async throws -> Void) {
         self.device = device
+        self.connection = connection
+        self.visit = visit
         self.sessions = sessions
         self.save = save
-        self.list = list
+        self.page = page
         self.read = read
         self.forget = forget
+    }
+
+    @MainActor func list(_ subject: MeetingNote.Subject, offset: Int = 0) async throws -> [MeetingNote] {
+        if let connection {
+            guard SessionIdentity.same(subject.host_id, connection.host),
+                  offset >= 0, offset <= Int.max - MeetingNoteLibrary.pageSize else { throw CocoaError(.coderInvalidValue) }
+        } else if offset != 0 { throw CocoaError(.coderInvalidValue) }
+        try Task.checkCancellation()
+        let rows = try await page(subject, offset)
+        try Task.checkCancellation()
+        guard connection == nil || rows.count <= MeetingNoteLibrary.pageSize,
+              rows.allSatisfy({ $0.valid(for: subject, hasText: false) && $0.created_at != nil }),
+              Set(rows.map(\.id)).count == rows.count else { throw CocoaError(.fileReadCorruptFile) }
+        return rows
     }
 }
 
 public extension EnvironmentValues {
     @Entry var meetingNotes: MeetingNoteSource?
 }
+
+private let noteRowStep = 32
 
 // spec[impl app.notes.save]
 struct SaveMeetingNote: View {
@@ -66,6 +96,7 @@ struct SaveMeetingNote: View {
     var saved: () -> Void = {}
     @State private var title = "Meeting"
     @State private var search = ""
+    @State private var limit = noteRowStep
     @State private var chosen: MeetingNoteSource.Destination?
     @State private var sending = false
     @State private var message: String?
@@ -136,6 +167,7 @@ struct SaveMeetingNote: View {
             } else {
                 TextField("Find a session or project", text: $search)
                     .textFieldStyle(.plain).padding(6).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5))
+                    .onChange(of: search) { _, _ in limit = noteRowStep }
                 let matches = destinations.filter { target in
                     search.isEmpty || target.task.project.localizedCaseInsensitiveContains(search) ||
                         SessionDisplay(target.task).title.localizedCaseInsensitiveContains(search)
@@ -143,13 +175,16 @@ struct SaveMeetingNote: View {
                 VaporSmoothScrollView {
                     VStack(alignment: .leading, spacing: 4) {
                         if matches.isEmpty { Text("No matching sessions.").font(VaporFont.reading(12)) }
-                        ForEach(matches) { destination in
+                        ForEach(matches.prefix(limit)) { destination in
                             Button { chosen = destination } label: { row(destination) }
                                 .markdownRowActions()
                                 .accessibilityIdentifier("vapor.notes.session." + destination.subject.id)
                         }
+                        if matches.count > limit {
+                            VaporPageFooter("More sessions", limit: $limit, step: noteRowStep)
+                        }
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                }.frame(height: 116)
+                }.id(search).frame(height: 116)
             }
         }
         .font(VaporFont.regular(12))
@@ -187,10 +222,29 @@ public struct MeetingNotesPanel: View {
     let source: MeetingNoteSource
     let subject: MeetingNote.Subject?
     let target: String?
+
+    private struct Scope: Hashable {
+        let connection: MeetingNoteLibrary.Connection?
+        let visit: UUID?
+        let subject: MeetingNote.Subject?
+        let target: String?
+    }
+
+    public var body: some View {
+        let connection = subject == nil ? source.library?.connection : source.connection
+        MeetingNoteReader(source: source, subject: subject, target: target)
+            .id(Scope(connection: connection, visit: source.visit, subject: subject, target: target))
+    }
+}
+
+private struct MeetingNoteReader: View {
+    let source: MeetingNoteSource
+    let subject: MeetingNote.Subject?
+    let target: String?
     private var library: MeetingNoteLibrary? { subject == nil ? source.library : nil }
-    @State private var offset = 0
+    private var active: String? { showIndex ? nil : (selection?.id ?? target) }
     @State private var opened: MeetingNote?
-    @State private var rows: [MeetingNote]?
+    @State private var index: MeetingNoteIndex?
     @State private var showIndex = false
     @State private var selection: MeetingNote?
     @State private var search = ""
@@ -198,15 +252,17 @@ public struct MeetingNotesPanel: View {
     @State private var busy = false
     @State private var failed = false
     @State private var revision = 0
-    @State private var limit = 32
+    @State private var limit = noteRowStep
+    @State private var loadingOffset: Int?
+    @State private var retryPage = false
     @State private var removalUnknown = false
 
-    public var body: some View {
-        let active = showIndex ? nil : (selection?.id ?? target)
+    var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 if active != nil {
-                    Button("All notes") { showIndex = true; reload() }
+                    Button("All notes") { choose(nil) }
+                        .accessibilityIdentifier("vapor.notes.back")
                 } else {
                     Text(source.device == .ios ? "Notes on this iPhone" : library == nil ? "Session notes" : "Notes on this Mac")
                         .font(VaporFont.bold(13))
@@ -223,53 +279,32 @@ public struct MeetingNotesPanel: View {
                     .font(VaporFont.reading(12))
                     .foregroundStyle(VaporTheme.warn).fixedSize(horizontal: false, vertical: true)
             }
-            if confirm, let opened {
-                Text("Delete this note? Its draft and other copies stay unchanged.").font(VaporFont.reading(12))
-                HStack {
-                    Button("Cancel") { confirm = false }
-                    Button("Delete note") { remove(opened) }
-                        .buttonStyle(VaporActionButtonStyle(variant: .destructive))
-                }.disabled(busy)
-            } else if failed {
-                Text(active == nil ? "Couldn’t load Notes. Refresh to try again."
-                     : "This note isn’t available. Check All notes or refresh.")
-                    .font(VaporFont.reading(12)).fixedSize(horizontal: false, vertical: true)
-            } else if let note = opened, let transcript = note.transcript {
-                VaporSmoothScrollView {
-                    VStack(alignment: .leading, spacing: 8) {
-                        heading(note)
-                        // The reader paginates after parsing so a page boundary cannot shorten a URL.
-                        VaporMarkdown(transcript, size: 14)
-                    }.frame(maxWidth: .infinity, alignment: .leading)
+            LibraryViewport(reading: active != nil, hasRows: index != nil) {
+                if let index {
+                    listing(index)
+                } else {
+                    status
                 }
-            } else if let rows {
-                TextField(library == nil ? "Find a note by title" : "Find a title on this page", text: $search)
-                    .textFieldStyle(.plain)
-                    .padding(6).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5))
-                    .onChange(of: search) { _, _ in limit = 32 }
-                let matches = rows.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) }
-                VaporSmoothScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        if matches.isEmpty {
-                            Text(rows.isEmpty && offset == 0 ? "No saved notes." : "No matching notes.").font(VaporFont.reading(12))
-                        }
-                        ForEach(Array(matches.prefix(limit)), id: \.libraryKey) { row in
-                            Button { selection = row; showIndex = false; reload() } label: { heading(row, preview: true) }
-                                .buttonStyle(.plain).markdownRowActions()
-                                .accessibilityIdentifier("vapor.notes.open." + row.subject.id + "." + row.id)
-                        }
-                        if matches.count > limit { VaporPageFooter("More meetings", limit: $limit, step: 32) }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                }
-            } else {
-                Text("Opening Notes…")
-            }
-            if active == nil, library != nil, offset > 0 || rows?.count == MeetingNoteLibrary.pageSize {
-                HStack {
-                    Button("Previous") { offset -= MeetingNoteLibrary.pageSize; changePage() }.disabled(offset == 0)
-                    Text("Page \(1 + offset / MeetingNoteLibrary.pageSize)")
-                    Button("Next") { offset += MeetingNoteLibrary.pageSize; changePage() }
-                        .disabled(rows?.count != MeetingNoteLibrary.pageSize)
+            } detail: {
+                if confirm, let opened {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Delete this note? Its draft and other copies stay unchanged.").font(VaporFont.reading(12))
+                        HStack {
+                            Button("Cancel") { confirm = false }
+                            Button("Delete note") { remove(opened) }
+                                .buttonStyle(VaporActionButtonStyle(variant: .destructive))
+                        }.disabled(busy)
+                    }
+                } else if let note = opened, let transcript = note.transcript {
+                    VaporSmoothScrollView {
+                        VStack(alignment: .leading, spacing: 8) {
+                            heading(note)
+                            // The reader paginates after parsing so a page boundary cannot shorten a URL.
+                            VaporMarkdown(transcript, size: 14)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                } else {
+                    status
                 }
             }
         }
@@ -278,39 +313,101 @@ public struct MeetingNotesPanel: View {
         .padding(10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .privacySensitive()
-        .task(id: revision) {
-            do {
-                if let active {
-                    guard MeetingNote.validID(active) else { throw CocoaError(.coderInvalidValue) }
-                    let note: MeetingNote
-                    let expected: MeetingNote.Subject
-                    if let subject {
-                        expected = subject
-                        note = try await source.read(subject, active)
-                    } else if let library, let selection {
-                        expected = selection.subject
-                        note = try await library.read(selection)
-                    } else { throw CancellationError() }
-                    try Task.checkCancellation()
-                    guard note.id == active, note.valid(for: expected, hasText: true), note.created_at != nil else {
-                        throw CocoaError(.fileReadCorruptFile)
-                    }
-                    opened = note
-                } else if let library {
-                    let values = try await library.page(offset: offset)
-                    try Task.checkCancellation()
-                    rows = values
-                } else if let subject {
-                    let values = try await source.list(subject)
-                    try Task.checkCancellation()
-                    guard Set(values.map(\.id)).count == values.count, values.allSatisfy({
-                        $0.valid(for: subject, hasText: false) && $0.created_at != nil
-                    }) else { throw CocoaError(.fileReadCorruptFile) }
-                    rows = values
+        .task(id: revision) { await load(revision) }
+    }
+
+    @ViewBuilder private var status: some View {
+        if failed {
+            Text(active == nil ? "Couldn’t load Notes. Refresh to try again."
+                 : "This note isn’t available. Check All notes or refresh.")
+                .font(VaporFont.reading(12)).fixedSize(horizontal: false, vertical: true)
+        } else {
+            Text("Opening Notes…")
+        }
+    }
+
+    private func listing(_ page: MeetingNoteIndex) -> some View {
+        let matches = page.matches(search)
+        let request = revision
+        return VStack(alignment: .leading, spacing: 6) {
+            TextField("Find a note by title", text: $search)
+                .textFieldStyle(.plain)
+                .padding(6).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5))
+                .onChange(of: search) { _, _ in
+                    limit = noteRowStep
+                    loadingOffset = nil
+                    revision &+= 1
                 }
-            } catch {
-                if !Task.isCancelled { failed = true }
+            VaporSmoothScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if matches.isEmpty {
+                        Text(page.rows.isEmpty ? "No saved notes." : page.nextOffset == nil ? "No matching notes." : "No matching notes yet.")
+                            .font(VaporFont.reading(12))
+                    }
+                    ForEach(matches.prefix(limit), id: \.libraryKey) { row in
+                        Button { choose(row) } label: { heading(row, preview: true) }
+                            .buttonStyle(.plain).markdownRowActions()
+                            .accessibilityIdentifier("vapor.notes.open." + row.subject.id + "." + row.id)
+                    }
+                    if matches.count > limit {
+                        VaporPageFooter("More meetings", limit: $limit, step: noteRowStep)
+                    } else if let offset = page.nextOffset {
+                        VaporPageFooter(search.isEmpty ? "Older notes" : "Search older notes",
+                                        id: page.canAdvance(search) ? offset : nil, loading: loadingOffset != nil,
+                                        error: retryPage ? "Couldn’t load older notes." : nil) {
+                            guard active == nil, revision == request, loadingOffset == nil, index?.nextOffset == offset else { return }
+                            loadingOffset = offset
+                            retryPage = false
+                            revision &+= 1
+                        }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.id(search)
+        }
+    }
+
+    private func load(_ request: Int) async {
+        guard !Task.isCancelled, !failed, request == revision else { return }
+        do {
+            if let active {
+                guard opened == nil else { return }
+                guard MeetingNote.validID(active) else { throw CocoaError(.coderInvalidValue) }
+                let note: MeetingNote
+                let expected: MeetingNote.Subject
+                if let subject {
+                    expected = subject
+                    note = try await source.read(subject, active)
+                } else if let library, let selection {
+                    expected = selection.subject
+                    note = try await library.read(selection)
+                } else { throw CancellationError() }
+                guard !Task.isCancelled, revision == request else { return }
+                guard note.id == active, note.valid(for: expected, hasText: true), note.created_at != nil else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                opened = note
+            } else if index == nil || loadingOffset != nil {
+                let offset = loadingOffset ?? 0
+                let values: [MeetingNote]
+                if let library { values = try await library.page(offset: offset) }
+                else if let subject { values = try await source.list(subject, offset: offset) }
+                else { throw CancellationError() }
+                guard !Task.isCancelled, revision == request else { return }
+                var page = index ?? MeetingNoteIndex()
+                try page.append(values, at: offset, paged: library != nil || source.connection != nil)
+                index = page
+                loadingOffset = nil
             }
+        } catch {
+            guard !Task.isCancelled, revision == request else { return }
+            let temporary = VaporClientError.canRetryRead(error)
+            if temporary, loadingOffset != nil {
+                retryPage = true
+            } else {
+                if !temporary { index = nil }
+                failed = true
+            }
+            loadingOffset = nil
         }
     }
 
@@ -359,17 +456,26 @@ public struct MeetingNotesPanel: View {
         }
     }
 
-    private func changePage() {
-        limit = 32
-        search = ""
-        reload()
+    private func choose(_ note: MeetingNote?) {
+        showIndex = note == nil
+        selection = note
+        opened = nil
+        confirm = false
+        loadingOffset = nil
+        removalUnknown = false
+        // If a read withdrew the list, only Refresh starts another request.
+        if index != nil { failed = false }
+        revision &+= 1
     }
 
     private func reload() {
         confirm = false
         opened = nil
-        rows = nil
+        index = nil
         failed = false
+        retryPage = false
+        limit = noteRowStep
+        loadingOffset = nil
         removalUnknown = false
         revision &+= 1
     }
@@ -377,6 +483,7 @@ public struct MeetingNotesPanel: View {
     private func remove(_ note: MeetingNote) {
         guard !busy else { return }
         busy = true
+        let request = revision
         Task {
             defer { busy = false }
             do {
@@ -385,11 +492,16 @@ public struct MeetingNotesPanel: View {
                 } else if let library {
                     try await library.forget(note)
                 } else { throw CancellationError() }
+                guard revision == request else { return }
                 showIndex = true
+                selection = nil
                 reload()
             } catch {
+                guard revision == request else { return }
                 showIndex = true
+                selection = nil
                 reload()
+                failed = true
                 removalUnknown = true
             }
         }

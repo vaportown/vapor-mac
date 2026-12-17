@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 #if os(macOS)
+import AppKit
 import Foundation
+import SwiftUI
 import XCTest
 @testable import VaporApp
 import VaporMacCore
@@ -19,6 +21,228 @@ import VaporMacCore
                                 source: .menu, timing: nil)
         value.created_at = 5_000
         return value
+    }
+
+    private func indexEntries(_ subject: MeetingNote.Subject) -> [MeetingNote] {
+        (0..<100).map { number in
+            var entry = MeetingNote(subject: subject, id: UUID(), title: "Debrief \(number)", transcript: "",
+                                    source: .ios, timing: nil)
+            entry.created_at = 5_000
+            return entry.indexEntry
+        }
+    }
+
+    func testSessionAndDeviceListingsKeepDifferentPageContracts() async throws {
+        let session = try note("one").subject
+        let entries = indexEntries(session)
+        @MainActor final class Calls { var offsets: [Int] = [] }
+        let calls = Calls()
+        let source = MeetingNoteSource(device: .mac, connection: connection, sessions: { [] },
+            save: { _, _ in throw CancellationError() }, page: { scope, offset in
+                XCTAssertEqual(scope, session)
+                calls.offsets.append(offset)
+                return offset == 0 ? entries : [entries[0]]
+            }, read: { _, _ in throw CancellationError() }, forget: { _, _ in throw CancellationError() })
+        var listing = MeetingNoteIndex()
+        try listing.append(try await source.list(session), at: 0, paged: true)
+        XCTAssertEqual(calls.offsets, [0])
+        XCTAssertEqual(listing.matches("DEBRIEF 99").count, 1)
+        XCTAssertFalse(listing.canAdvance("absent"))
+        XCTAssertTrue(listing.canAdvance("DEBRIEF 99"))
+        let next = try XCTUnwrap(listing.nextOffset)
+        let repeated = try await source.list(session, offset: next)
+        XCTAssertThrowsError(try listing.append(repeated, at: next, paged: true))
+        XCTAssertEqual(listing.rows, entries)
+        XCTAssertEqual(calls.offsets, [0, 100])
+        let elsewhere = try note("one", host: "west").subject
+        do {
+            _ = try await source.list(elsewhere)
+            XCTFail("Another host received the session read.")
+        } catch { XCTAssertEqual((error as? CocoaError)?.code, .coderInvalidValue) }
+        XCTAssertEqual(calls.offsets, [0, 100])
+
+        let local = MeetingNoteSource(device: .ios, visit: UUID(), sessions: { [] },
+            save: { _, _ in throw CancellationError() }, list: { _ in entries },
+            read: { _, _ in throw CancellationError() }, forget: { _, _ in throw CancellationError() })
+        var device = MeetingNoteIndex()
+        try device.append(try await local.list(session), at: 0, paged: false)
+        XCTAssertNil(device.nextOffset)
+        XCTAssertEqual(device.rows, entries)
+        do {
+            _ = try await local.list(session, offset: next)
+            XCTFail("A device-local index cannot ask for another page.")
+        } catch { XCTAssertEqual((error as? CocoaError)?.code, .coderInvalidValue) }
+    }
+
+    private func list(in view: NSView) -> VaporOverlayScrollView? {
+        if let scroll = view as? VaporOverlayScrollView { return scroll }
+        for child in view.subviews { if let scroll = list(in: child) { return scroll } }
+        return nil
+    }
+
+    private func show(_ panel: some View, test: @MainActor (NSWindow, NSView) throws -> Void) rethrows {
+        let host = NSHostingView(rootView: panel.environment(\.accessibilityEnabled, true))
+        host.sizingOptions = []
+        let frame = NSRect(x: 0, y: 0, width: 620, height: 340)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        host.frame = frame
+        defer { window.contentView = nil }
+        try test(window, host)
+    }
+
+    // spec[verify app.notes.save] spec[verify ui.surfaces.shared]
+    func testScrollingTheSaveChooserRevealsLaterSessionsWithoutSaving() throws {
+        let sessions = try (0..<64).map { n in
+            let session = TaskRecord(id: "session-\(n)", prompt: "Review the launch", title: "Debrief \(n)", provider: .codex,
+                cwd: "/example", project: "demo", rexSession: "shell", sessionId: "wrapper", state: .working,
+                headline: "Reading files", createdAtSecs: 1, updatedAtSecs: 2)
+            let scope = FieldSubject(kind: .session, id: session.id, host: "east", project: session.project)
+            return try XCTUnwrap(MeetingNoteSource.Destination(session, scope: scope))
+        }
+        let source = MeetingNoteSource(device: .menu, sessions: { sessions }, save: { _, _ in XCTFail("Unexpected save") },
+            list: { _ in throw CancellationError() }, read: { _, _ in throw CancellationError() },
+            forget: { _, _ in throw CancellationError() })
+        let draft = CurrentPromptDraft()
+        draft.appendSpeech("Next steps", id: uuid)
+        let item = try XCTUnwrap(draft.transcripts.first)
+        try show(SaveMeetingNote(source: source, draft: draft, item: item, cancel: {})) { _, host in
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.notes.session.session-0", inScroll: true)
+            let document = try XCTUnwrap(list(in: host)?.documentView)
+            let initial = document.bounds.height
+            try SnapshotRenderer.scrollNoteLibrary(in: host) { document.bounds.height > initial * 1.5 }
+            let last = try SnapshotRenderer.element(in: host, id: "vapor.notes.session.session-63", inScroll: true, enabled: true)
+            XCTAssertTrue(last.accessibilityPerformPress?() == true)
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.notes.save", enabled: true)
+            XCTAssertEqual(draft.body.text, "Next steps")
+        }
+    }
+
+    // spec[verify app.notes.open]
+    func testNoMatchesNeedsAPressAndDenialStopsSearch() throws {
+        @MainActor final class Calls { var offsets: [Int] = [] }
+        let calls = Calls()
+        let session = try note("one").subject
+        let entries = indexEntries(session)
+        let source = MeetingNoteSource(device: .mac, connection: connection, sessions: { [] },
+            save: { _, _ in throw CancellationError() }, page: { _, offset in
+                calls.offsets.append(offset)
+                if offset == 0 { return entries }
+                throw VaporClientError.httpError(statusCode: 403, message: "")
+            }, read: { _, _ in throw CancellationError() }, forget: { _, _ in throw CancellationError() })
+        try show(MeetingNotesPanel(source: source, subject: session, target: nil)) { window, host in
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.notes.open.one." + entries[0].id, inScroll: true)
+            let field = try XCTUnwrap(SnapshotRenderer.visibleTextField(in: host, placeholder: "Find a note by title"))
+            XCTAssertTrue(window.makeFirstResponder(field))
+            let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+            editor.insertText("absent", replacementRange: NSRange(location: 0, length: 0))
+            XCTAssertTrue(window.makeFirstResponder(nil))
+            let search = try SnapshotRenderer.element(in: host, text: "Search older notes", inScroll: true, enabled: true)
+            XCTAssertEqual(calls.offsets, [0])
+            XCTAssertTrue(search.accessibilityPerformPress?() == true)
+            _ = try SnapshotRenderer.element(in: host, text: "Couldn’t load Notes. Refresh to try again.")
+            XCTAssertNil(SnapshotRenderer.visibleTextField(in: host, placeholder: "Find a note by title"))
+            XCTAssertEqual(calls.offsets, [0, 100])
+        }
+    }
+
+    // spec[verify app.notes.open]
+    func testDeniedDetailWithdrawsTheIndexUntilExplicitRefresh() throws {
+        @MainActor final class Calls { var offsets: [Int] = [] }
+        let entry = try note("one").indexEntry
+        for status in [401, 403, 404] {
+            let calls = Calls()
+            let source = MeetingNoteSource(device: .mac, connection: connection, sessions: { [] },
+                save: { _, _ in throw CancellationError() }, page: { _, offset in
+                    calls.offsets.append(offset)
+                    return calls.offsets.count == 1 ? [entry] : []
+                }, read: { _, _ in throw VaporClientError.httpError(statusCode: status, message: "") },
+                forget: { _, _ in throw CancellationError() })
+            try show(MeetingNotesPanel(source: source, subject: entry.subject, target: nil)) { _, host in
+                @MainActor func press(_ id: String) throws {
+                    let control = try SnapshotRenderer.element(in: host, id: "vapor.notes." + id, enabled: true)
+                    XCTAssertTrue(control.accessibilityPerformPress?() == true)
+                }
+                try press("open.one." + entry.id)
+                _ = try SnapshotRenderer.element(in: host, text: "This note isn’t available. Check All notes or refresh.")
+                try press("back")
+                _ = try SnapshotRenderer.element(in: host, text: "Couldn’t load Notes. Refresh to try again.")
+                XCTAssertEqual(calls.offsets, [0])
+                try press("refresh")
+                _ = try SnapshotRenderer.element(in: host, text: "No saved notes.")
+                XCTAssertEqual(calls.offsets, [0, 0])
+            }
+        }
+    }
+
+    // spec[verify writing.meeting.recovery] spec[verify ui.surfaces.shared]
+    func testLibraryScrollRetriesTheSameOffsetAndBackKeepsTheOpenedRow() throws {
+        @MainActor final class Calls {
+            var offsets = [Int]()
+            var reads = 0
+        }
+        let calls = Calls()
+        let notes = try (0...100).map { try note("meeting-\($0)") }
+        let selected = try XCTUnwrap(notes.last)
+        var source = MeetingNoteSource(device: .menu, sessions: { [] }, save: { _, _ in throw CancellationError() },
+                                       list: { _ in throw CancellationError() }, read: { _, _ in throw CancellationError() },
+                                       forget: { _, _ in throw CancellationError() })
+        source.library = MeetingNoteLibrary(connection: connection, isCurrent: { true }) { action, bytes in
+            let body = try XCTUnwrap(try JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+            switch action {
+            case .library:
+                let offset = try XCTUnwrap(body["offset"] as? Int)
+                calls.offsets.append(offset)
+                if calls.offsets.count == 2 { throw URLError(.networkConnectionLost) }
+                let entries = notes.dropFirst(offset).prefix(100).map(\.indexEntry)
+                return try JSONEncoder().encode(Page(notes: entries))
+            case .read:
+                calls.reads += 1
+                XCTAssertEqual((body["subject"] as? [String: String])?["id"], selected.subject.id)
+                return try JSONEncoder().encode(selected)
+            case .forget:
+                XCTFail("Reading a list must not change a note.")
+                throw CancellationError()
+            }
+        }
+        let view = MeetingControls(meeting: CurrentPromptDraft().meeting, busy: false, recording: false,
+                                   start: { XCTFail("Unexpected recording") }, stop: {})
+            .environment(\.meetingNotes, source).environment(\.accessibilityEnabled, true)
+        let host = NSHostingView(rootView: view)
+        host.sizingOptions = []
+        let frame = NSRect(x: 0, y: 0, width: 334, height: 340)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        host.frame = frame
+        defer { window.contentView = nil }
+        func press(_ id: String, inScroll: Bool = false) throws {
+            let control = try SnapshotRenderer.element(in: host, id: "vapor.notes." + id, inScroll: inScroll, enabled: true)
+            XCTAssertTrue(control.accessibilityPerformPress?() == true)
+        }
+        try press("library")
+        _ = try SnapshotRenderer.element(in: host, id: "vapor.notes.open.meeting-0." + notes[0].id, inScroll: true)
+        let scroll = try XCTUnwrap(list(in: host))
+        let document = try XCTUnwrap(scroll.documentView)
+        let clip = scroll.contentView
+        let initialHeight = document.bounds.height
+        XCTAssertEqual(calls.offsets, [0])
+        try SnapshotRenderer.scrollNoteLibrary(in: host) { calls.offsets.count >= 2 }
+        XCTAssertGreaterThan(document.bounds.height, 2 * initialHeight)
+        let retry = try SnapshotRenderer.element(in: host, text: "Retry", inScroll: true, enabled: true)
+        XCTAssertEqual(calls.offsets, [0, 100])
+        XCTAssertEqual(calls.reads, 0)
+        XCTAssertTrue(retry.accessibilityPerformPress?() == true)
+        try SnapshotRenderer.scrollNoteLibrary(in: host) { calls.offsets.count >= 3 }
+        let id = "open." + selected.subject.id + "." + selected.id
+        let y = clip.bounds.minY
+        try press(id, inScroll: true)
+        _ = try SnapshotRenderer.element(in: host, text: "Forget…", enabled: true)
+        try press("back")
+        _ = try SnapshotRenderer.element(in: host, id: "vapor.notes." + id, inScroll: true, enabled: true)
+        XCTAssertTrue(list(in: host)?.contentView === clip)
+        XCTAssertEqual(clip.bounds.minY, y, accuracy: 1)
+        XCTAssertEqual(calls.offsets, [0, 100, 100])
+        XCTAssertEqual(calls.reads, 1)
     }
 
     // spec[verify writing.meeting.recovery]
