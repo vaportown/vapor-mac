@@ -113,11 +113,15 @@ class CIScopeTests(unittest.TestCase):
         cls.required_script = step_run_script(cls.workflow_text, "Check every build result")
         cls.ios_paths = parse_ios_paths(cls.check_script)
 
-    def test_only_a_missing_live_apps_checkpoint_can_relaunch_once(self):
-        from unittest.mock import patch
+    @staticmethod
+    def checkpoint_script():
         fixture = (ROOT / "scripts/replay-ios.sh").read_text(encoding="utf-8")
         start = fixture.index("from pathlib import Path", fixture.index('python3 -IB - "$CHECKPOINT"'))
-        replay = compile(fixture[start:fixture.index("\nPY\n", start)], "checkpoint", "exec")
+        return compile(fixture[start:fixture.index("\nPY\n", start)], "checkpoint", "exec")
+
+    def test_only_a_missing_live_apps_checkpoint_can_relaunch_once(self):
+        from unittest.mock import patch
+        replay = self.checkpoint_script()
         with tempfile.TemporaryDirectory() as folder:
             checkpoint = Path(folder, "source.json")
             args = ["-", str(checkpoint), str(Path(folder, "capture.json")), "apps-design", "device", "bundle"]
@@ -140,6 +144,46 @@ class CIScopeTests(unittest.TestCase):
                 with self.assertRaises(AssertionError):
                     exec(replay, {})
                 command.assert_not_called()
+
+    def test_screenshot_retries_are_bounded_and_never_repeat_the_action(self):
+        from unittest.mock import patch
+        replay = self.checkpoint_script()
+        for frames, error in [
+            (["timeout", "blank", "visible"], None),
+            (["timeout", "blank", "timeout"], "Simulator screenshot timed out"),
+            (["blank"] * 7 + ["timeout"], "Simulator screenshot timed out"),
+            (["blank"] * 8, "Blank iPhone screenshot"),
+            (["invalid"], "Could not verify"),
+        ]:
+            with self.subTest(frames=frames), tempfile.TemporaryDirectory() as folder:
+                source, dest = Path(folder, "source.json"), Path(folder, "capture.json")
+                source.write_text('{"scenario":"mission-detail","passed":true,"networkAttempts":0,'
+                                  '"keychainLoaded":false,"pushRegistrationRequested":false}', encoding="utf-8")
+                args = ["-", str(source), str(dest), "mission-detail", "device", "bundle"]
+                remaining = list(frames)
+
+                def run(command, *, timeout, **options):
+                    self.assertGreater(timeout, 0)
+                    if command == ["check-frame"]:
+                        result = {b"visible": 0, b"blank": 75, b"invalid": 1}[options["stdin"].read()]
+                        return subprocess.CompletedProcess(command, result)
+                    self.assertEqual(command[:-1], ["xcrun", "simctl", "io", "device", "screenshot"])
+                    self.assertFalse(command[-1].exists())
+                    frame = remaining.pop(0)
+                    command[-1].write_bytes(frame.encode())
+                    if frame == "timeout":
+                        raise subprocess.TimeoutExpired(command, timeout)
+                    return subprocess.CompletedProcess(command, 0)
+
+                with patch("sys.argv", args), patch.dict(os.environ, VAPOR_IOS_FRAME_CHECK="check-frame"), \
+                        patch("builtins.print"), patch("time.sleep"), patch("subprocess.run", run):
+                    if error:
+                        with self.assertRaisesRegex(SystemExit, error):
+                            exec(replay, {})
+                    else:
+                        exec(replay, {})
+                        self.assertEqual(dest.with_suffix(".png").read_bytes(), b"visible")
+                self.assertEqual(remaining, [])
 
     def test_access_shards_cover_the_full_journey_once_on_each_runtime(self):
         from unittest.mock import patch

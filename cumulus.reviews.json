@@ -20,8 +20,8 @@
   "browser.bundle": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Vapor Browser 0.12.2 build 43 is pinned to immutable source 9c1d3e27 and asset 893755757. I verified the digest, Developer ID, notarization and Sparkle signature. The wrapper preserves the nested signature and compares the bundle after signing. The 15 staging and 4 embedding tests passed along with 41 helper and core tests.",
-    "fingerprint": "3ae9707073d6f3f7290143b2730535ae1f41c9ab69b4285f57171c9521afbe36"
+    "evidence": "On 9b6918e the discovery fallback and release wrapper both select Browser 0.12.3 (44), source a0b732d and immutable asset 893830397. verify-repo.sh passed the staging, helper and provisioning cases. The wrapper preserves the admitted helper signature, uses ditto to copy Contents/Helpers/VaporBrowser.app and compares the shipped contents. Verified the download checksum, signature, team, Sparkle key, staple and Gatekeeper. The local standalone installation exactly matched the source. A private host and the signed binary preserved the project, title, reason and icon across restart without exposing the labels to agent search.",
+    "fingerprint": "484a399f960494f2f7c30d6bd18189cd37667c8ee78e42df52541cb2f1f84e14"
   },
   "browser.shortcut": {
     "assessment": "supported",
@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "vlint 0.9.3 lists 38 journeys with 242 steps and rejected version 2. Compared the map, VLINT_WALK_DIR destinations, iPhone checkpoint lists and compact composer. Offscreen system-settings-recovery shows login, microphone, staged update and insufficient fuel. Cumulus tests cover added, removed and unrelated steps and a changed allowance expectation. The host-access and session-details shards together cover the full access replay, with separate diagnostic images on failure. Inspected the compact Music copy confirmation and wide WAV recovery. The player link contains only the selected score and goes to a synthetic clipboard. The iPhone notification check still waits for the real foreground transition and validates the asking session and host.",
-    "fingerprint": "91a3c85012c65c519472185532cd5b5cef3c3332567aa55896c3945eab3ee646"
+    "evidence": "On 9b6918e the pinned map and summary covered 40 journeys. Version 2 and a missing action failed. An extra step and an added note parsed correctly. Followed VLINT_WALK_DIR through the Mac runners and matched the iOS capture lists to the six simulator groups, including the fifth session checkpoint for notification return. The previous access run 49954033828 showed the same closed row after Back and swipe. Script tests confirmed that blank frames and one stalled screenshot can recover without repeating a gesture. Invalid images, repeated stalls and failed assertions still fail. All 32 offscreen Mac journeys passed across 189 steps and 184 images. Dedicated display and iPhone replays stay in CI.",
+    "fingerprint": "a51a4804740c90c79217ecba1fad5fa09992c4704033cab12459f6fa97d84bdd"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -122,20 +122,20 @@
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "SessionGridAppTests and OlderSessionTests cover working and closed panes, filters, timestamp order, the first 24, host and connection changes, archive and restoration without launch. Inspected 76-grid-archive and 77-grid-archive-menu. At d47e089a vapord state/archive.rs rechecks the selected pane, stops work before it closes, and accepts an already closed pane only after rechecking its state and questions.",
-    "fingerprint": "8cea14e6e72acb8664aae77042d4440ae98a274328f1ff2d4074eb9cadce28f9"
+    "evidence": "Reviewed the grid, PoolStore, selected-host close path, and both archive captures on 9b6918e. SessionGridAppTests, SessionGridTests, MainWindowKeysTests, MenuKeyboardTests, SessionGridWheelTests, OlderSessionTests and ContinuousListTests passed. Stop requires a confirmed closure. A host change, unsupported host or lost reply leaves marks intact. Unarchive restores the row locally. The archive shows newest first in groups of 24. Checked the More archived sessions control, full keyboard order and filtered older preview, including an empty group, Retry with the same cursor, and a source change.",
+    "fingerprint": "fb83e6043238f7d4a8914271272c551cde8c290ef24f897b7761fc16631f4077"
   },
   "session.prompts": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "CurrentPromptDraftTests, ComposerHistoryTests, SessionGridAppTests and HomeComposerTests passed. Checked ordering, archive marks, pages of 24, filters and preview editing without sending. Compared both history captures. The offscreen keyboard journey preserves the selected text through Escape, grid navigation and Command-N.",
-    "fingerprint": "ca1a303528a5006fb1a8b4f0a4bee2b22250bb4143f069eb7f4a5df07d02bd8a"
+    "evidence": "On 9b6918e, inspected the grid and composer at compact and wide widths. Recent groups 24 rows by day, arrow movement reveals the next group, and the older reader advances without moving the draft. Preview opens the editor without sending. CurrentPromptDraftTests and the composer history suites passed for a changed filter, missing destination, unfinished edits, byte-distinct projects and repeated or interrupted cursors. Traced filter keys and marked sessions to the host and local readers.",
+    "fingerprint": "afad96ced455ceff89c0689351ebc64b494d079bee41d0e5adbb53cab1e8d3f1"
   },
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "The iPhone share replay passed in CI. Compared the extension, composer review and restored-draft captures with PromptShareTests and the map. IOSSharedPromptReview precedes the editor. PromptShareInboxTests and CurrentPromptDraftTests passed, including interrupted transfers at each write, retry after a failed save and changes of pairing. The CI split retains the share suite and all three captures.",
-    "fingerprint": "1728f3d098ca2a14a3d8cfb427a3b0b7a66b4bb88e719ab97ddff49c6cfe8b07"
+    "evidence": "Traced the renamed IOSSessionsView from the shared inbox to the draft, with sharedContent before editor(height:). Compared the three iOS share captures in 49954033828 with PromptShareTests and replay-ios-share.py. Save to Vapor leaves the existing draft untouched, Add to draft appends the shared item, and the third capture restores both. PromptShareInboxTests and CurrentPromptDraftTests passed, including interruption before and after writing, a failed save and changed pairing. Both arm64 iOS builds passed. The simulator runs in CI.",
+    "fingerprint": "429e704380692332b083287291db1e76078bc39be46c3c3bac8ed7f9eb22c5ce"
   },
   "shortcut.notation": {
     "assessment": "supported",

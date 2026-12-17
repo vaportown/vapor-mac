@@ -28,6 +28,50 @@ final class CompanionRecoveryTests: XCTestCase {
     }
 
     #if DEBUG && targetEnvironment(simulator)
+    private func sessionNotification(in home: XCUIApplication) -> XCUIElement? {
+        let title = "Session needs you"
+        let label = NSPredicate(format: "label CONTAINS %@", title)
+        func findCard() -> XCUIElement? {
+            let button = home.buttons.matching(label).firstMatch
+            _ = button.waitForExistence(timeout: 4)
+            // An offscreen title can exist before history is visible. A card
+            // can also expose a separate title instead of a button.
+            for item in [button, home.staticTexts.matching(label).firstMatch,
+                         home.cells.matching(label).firstMatch, home.otherElements.matching(label).firstMatch]
+                where item.exists && item.wait(for: \.isHittable, toEqual: true, timeout: 1.5) {
+                return item
+            }
+            return nil
+        }
+        // SpringBoard can report an offscreen icon first. Its hit target has
+        // no bearing on a system edge gesture. Wait for the Home transition,
+        // then verify the result by locating the actual notification.
+        for visit in 0..<2 {
+            if visit > 0 { XCUIDevice.shared.press(.home) }
+            _ = home.icons.firstMatch.waitForExistence(timeout: 6)
+            let x: CGFloat = visit == 0 ? 0.22 : 0.13
+            let edge = home.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0))
+            let bottom = home.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.82))
+            edge.press(forDuration: 0.1, thenDragTo: bottom)
+            if let card = findCard() { return card }
+            notificationCheckpoint("edge-\(visit)")
+            let search = home.searchFields.firstMatch
+            if search.exists && search.isHittable { continue }
+
+            // Quiet notifications can be below the fold in history. Reveal
+            // them before leaving the shade. Only the caller taps a card.
+            let start = home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.78))
+            let end = home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+            start.press(forDuration: 0.1, thenDragTo: end)
+            if let card = findCard() { return card }
+            notificationCheckpoint("history-\(visit)")
+        }
+        let matches = home.descendants(matching: .any).matching(label).count
+        notificationCheckpoint("missing")
+        XCTFail("Notification Center did not show \(title) in new notifications or history. Title matches=\(matches).")
+        return nil
+    }
+
     // spec[verify ui.settings.current]
     // spec[verify ui.settings.confirm]
     func testReturningFromNotificationSettingsKeepsSystemAndRelaySeparate() {
@@ -77,20 +121,7 @@ final class CompanionRecoveryTests: XCTestCase {
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: 6) || app.state == .runningBackgroundSuspended,
                       "Vapor did not enter the background.")
         let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let start = home.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0))
-        let end = home.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.8))
-        let alert = home.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Session needs you")).firstMatch
-        // SpringBoard can miss the first drag while the Home Screen settles.
-        for visit in 0..<2 {
-            if visit > 0 { XCUIDevice.shared.press(.home) }
-            XCTAssertTrue(home.icons.firstMatch.waitForExistence(timeout: 6), "The Home Screen did not appear.")
-            start.press(forDuration: 0.1, thenDragTo: end)
-            if alert.waitForExistence(timeout: 6) { break }
-        }
-        guard alert.exists else {
-            notificationCheckpoint("missing")
-            return XCTFail("Notification Center did not show Session needs you.")
-        }
+        guard let alert = sessionNotification(in: home) else { return }
         // A provisional alert can include Keep and Turn Off in its frame.
         // Tap the title once it has settled on screen, above those controls.
         // SpringBoard accessibility reads can each take a second on a busy

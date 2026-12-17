@@ -9,14 +9,14 @@ import XCTest
 @testable import VaporUI
 
 /// Both the hidden tests and the display run use the full menu, including
-/// the logins and the folded Closed section between the prompt and footer.
+/// the logins and the Closed section between the prompt and footer.
 @MainActor
 enum MenuScrollFixture {
     static let rect = NSRect(x: 0, y: 0, width: VaporTheme.panelWidth, height: VaporTheme.panelHeight)
 
-    static func store(linked: Bool = false) -> PoolStore {
+    static func store(linked: Bool = false, closed: Int = 20) -> PoolStore {
         let now: UInt64 = 1_799_222_400
-        let tasks = (0..<30).map { i in
+        let tasks = (0..<(10 + closed)).map { i in
             let text = linked ? "Read https://example.invalid/releases/\(i) for details." : "Reading files"
             let question = linked && i < 10 ? TaskAttention(kind: .question, message: text, sinceSecs: now) : nil
             return TaskRecord(id: "fixture-\(i)", prompt: "Build", title: "Session \(i)", provider: .codex,
@@ -32,8 +32,8 @@ enum MenuScrollFixture {
         return view.subviews.reduce(0) { $0 + linkCount(in: $1) }
     }
 
-    static func host(linked: Bool = false) -> NSView {
-        let host = NSHostingView(rootView: SnapshotRenderer.makeRoot(store: store(linked: linked)))
+    static func host(linked: Bool = false, closed: Int = 20) -> NSView {
+        let host = NSHostingView(rootView: SnapshotRenderer.makeRoot(store: store(linked: linked, closed: closed)))
         host.sizingOptions = []
         host.frame = rect
         return host
@@ -272,8 +272,17 @@ final class SessionGridWheelTests: XCTestCase {
 
     // spec[verify session.menu-bar.opens-app] spec[verify session.menu-bar.summaries]
     func testMenuScrollKeepsShortSectionsMountedAndTargetsTheViewport() async throws {
+        try await verifyMenuScroll(closed: TaskPresentation.recentLimit)
+    }
+
+    // spec[verify session.menu-bar.summaries]
+    func testMenuScrollAppendsClosedSessionsWithoutDisplacingTheFirstPage() async throws {
+        try await verifyMenuScroll(closed: 20)
+    }
+
+    private func verifyMenuScroll(closed: Int) async throws {
         _ = NSApplication.shared
-        let host = MenuScrollFixture.host()
+        let host = MenuScrollFixture.host(closed: closed)
         let rect = MenuScrollFixture.rect
         let window = FixtureWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -288,17 +297,30 @@ final class SessionGridWheelTests: XCTestCase {
         })
         let document = try XCTUnwrap(scroll.documentView)
         let clip = scroll.contentView
-        let height = document.frame.height
-        let end = height - clip.bounds.height
-
-        // The menu has two short session lists on either side of the logins.
-        // Both fit their row buffers. Moving across the logins must not tear
-        // down either list's controls or rebind them on the way back.
+        // Moving across the logins must not tear down either list's
+        // controls or rebind them when Closed grows near the bottom.
         func controls() -> [NSView] {
             views(document).filter { String(describing: type(of: $0)) == "RightClickCatcherView" }
         }
+        let first = controls()
+        XCTAssertEqual(first.count, 10 + TaskPresentation.recentLimit)
+        if closed > TaskPresentation.recentLimit {
+            for count in [10 + TaskPresentation.recentLimit + 12, 10 + closed] {
+                let before = document.frame.height
+                let edge = before - clip.bounds.height
+                clip.scroll(to: NSPoint(x: 0, y: edge))
+                scroll.reflectScrolledClipView(clip)
+                await settle(host)
+                XCTAssertTrue(first.allSatisfy { $0.isDescendant(of: document) })
+                XCTAssertEqual(controls().count, count)
+                XCTAssertEqual(clip.bounds.minY, edge, accuracy: 1)
+                XCTAssertGreaterThan(document.frame.height, before)
+            }
+        }
+        let height = document.frame.height
+        let end = height - clip.bounds.height
         let initial = controls()
-        XCTAssertGreaterThanOrEqual(initial.count, 10 + TaskPresentation.recentLimit)
+        XCTAssertEqual(initial.count, 10 + closed)
         for y in [end / 2, end, end / 2, 0] {
             clip.scroll(to: NSPoint(x: 0, y: y))
             scroll.reflectScrolledClipView(clip)

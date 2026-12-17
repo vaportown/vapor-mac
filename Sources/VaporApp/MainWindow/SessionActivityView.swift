@@ -19,7 +19,8 @@ struct SessionActivityView: View {
 
     /// Rows shown before "Show all", so a busy session does not push its details away.
     private static let foldedCount = 8
-    @State private var showsAll = false
+    @State private var shownCount = Self.foldedCount
+    @State private var folded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -30,19 +31,25 @@ struct SessionActivityView: View {
                     .foregroundStyle(VaporTheme.inkSubtle)
                 Spacer(minLength: 4)
                 if entries.count > Self.foldedCount {
-                    Button(showsAll ? "Show less" : "Show all \(entries.count)") { showsAll.toggle() }
-                        .buttonStyle(.plain)
-                        .font(VaporFont.regular(10.5))
-                        .foregroundStyle(VaporTheme.inkSubtle)
+                    Button(shownCount > Self.foldedCount ? "Show less" : "Show all \(entries.count)") {
+                        folded = shownCount > Self.foldedCount
+                        shownCount = folded ? Self.foldedCount : entries.count
+                    }
+                    .buttonStyle(.plain)
+                    .font(VaporFont.regular(10.5))
+                    .foregroundStyle(VaporTheme.inkSubtle)
                 }
             }
             VStack(alignment: .leading, spacing: 0) {
-                let shown = showsAll ? entries : Array(entries.prefix(Self.foldedCount))
+                let shown = Array(entries.prefix(shownCount))
                 ForEach(shown) { entry in
                     row(entry)
                     if entry.id != shown.last?.id {
                         VaporHairline(subtle: true)
                     }
+                }
+                if !folded, entries.count > shownCount {
+                    VaporPageFooter("More activity", limit: $shownCount, step: Self.foldedCount)
                 }
             }
         }

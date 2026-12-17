@@ -147,14 +147,14 @@ final class MenuKeyboardTests: XCTestCase {
         var opened: [String] = []
         store.onOpenMainWindow = { _, id in if let id { opened.append(id) } }
         let target = MenuSessionTarget(.task(original, key: "shared"))
-        target.open(in: store, closed: false, expanded: false)
+        target.open(in: store, closed: false, recentLimit: TaskPresentation.recentLimit)
         XCTAssertEqual(opened, [original.hostIdentity])
         for task in [row("shared", host: "other"), row("shared", created: 180)] {
             store.state.tasks = [task]
-            target.open(in: store, closed: false, expanded: false)
+            target.open(in: store, closed: false, recentLimit: TaskPresentation.recentLimit)
         }
         store.state.tasks = []
-        target.open(in: store, closed: false, expanded: false)
+        target.open(in: store, closed: false, recentLimit: TaskPresentation.recentLimit)
         XCTAssertEqual(opened, [original.hostIdentity])
         XCTAssertTrue(window.makeFirstResponder(prompt))
         XCTAssertFalse(navigation.leavePrompt(store, window: window))
@@ -163,13 +163,29 @@ final class MenuKeyboardTests: XCTestCase {
     func testMenuUsesOnlyUnfoldedRowsAndFollowsIdentityAfterReorder() {
         let items = (0..<12).map { SessionListItem.task(row(String($0)), key: String($0)) }
         let closed = [SessionListSection(section: .done, items: items)]
-        let shown = MenuSessionTarget.visible(closed, expanded: false)
+        let shown = MenuSessionTarget.visible(closed, recentLimit: TaskPresentation.recentLimit)
         XCTAssertEqual(shown.count, TaskPresentation.recentLimit)
         XCTAssertEqual(MenuSessionTarget.move(.end, from: nil, in: shown), shown.last)
         XCTAssertEqual(MenuSessionTarget.move(.downArrow, from: shown.last, in: shown), shown.last)
-        XCTAssertEqual(MenuSessionTarget.visible(closed, expanded: true).count, items.count)
+        XCTAssertEqual(MenuSessionTarget.visible(closed, recentLimit: .max).count, items.count)
         let reordered = [shown[1], shown[0], shown[2]]
         XCTAssertEqual(MenuSessionTarget.move(.downArrow, from: shown[0], in: reordered), shown[2])
         XCTAssertNil(MenuSessionTarget.move(.upArrow, from: shown[0], in: []))
+    }
+
+    func testMenuKeysOpenTheNextPageAndEndReachesTheFinalClosedSession() {
+        let items = (0..<40).map { SessionListItem.task(row(String($0)), key: String($0)) }
+        let closed = [SessionListSection(section: .done, items: items)]
+        var limit = TaskPresentation.recentLimit
+        let last = MenuSessionTarget(items[limit - 1])
+        let next = MenuSessionTarget.advance(.downArrow, from: last, in: closed, recentLimit: &limit)
+        XCTAssertEqual(limit, TaskPresentation.recentLimit + MenuSessionTarget.pageSize)
+        XCTAssertEqual(next, MenuSessionTarget(items[TaskPresentation.recentLimit]))
+        XCTAssertEqual(MenuSessionTarget.advance(.upArrow, from: next, in: closed, recentLimit: &limit), last)
+        XCTAssertEqual(limit, TaskPresentation.recentLimit + MenuSessionTarget.pageSize)
+        XCTAssertEqual(MenuSessionTarget.advance(.end, from: last, in: closed, recentLimit: &limit), MenuSessionTarget(items[39]))
+        XCTAssertEqual(limit, items.count)
+        XCTAssertEqual(MenuSessionTarget.advance(.home, from: nil, in: closed, recentLimit: &limit), MenuSessionTarget(items[0]))
+        XCTAssertEqual(limit, items.count)
     }
 }

@@ -60,15 +60,27 @@ public struct ForumThreadPreview: Sendable {
     public let next: Cursor?
     static let limit = 128 * 1024
 
-    static func decode(_ data: Data, thread: ForumThread, start: Cursor?) throws -> Self {
+    // A legacy relay may ignore the cursor. Only the exact first page is
+    // safe to leave on screen, and it must never be appended a second time.
+    package struct RepeatedFirstPage: Error {}
+
+    static func decode(_ data: Data, thread: ForumThread, start: Cursor?, firstPage: Self? = nil) throws -> Self {
         guard data.count <= limit else { throw VaporClientError.invalidResponse }
         var page = try JSONDecoder().decode(Page.self, from: data)
         guard page.kind == "thread_view", page.thread_id.utf8.elementsEqual(thread.id.utf8),
-              page.start == start, page.posts.count <= 200,
+              page.posts.count <= 200,
               page.posts.allSatisfy({ ForumPostReference.accepts($0.id) }),
-              Set(page.posts.map(\.id)).count == page.posts.count,
-              start == nil || page.posts.first?.id == start?.post
+              Set(page.posts.map(\.id)).count == page.posts.count
         else { throw VaporClientError.invalidResponse }
+        if let start, page.start == nil, let firstPage, firstPage.next == start, page.next == start,
+           page.posts.elementsEqual(firstPage.posts, by: {
+               $0.id == $1.id && $0.author.utf8.elementsEqual($1.author.utf8) && $0.body.utf8.elementsEqual($1.body.utf8)
+           }) {
+            throw RepeatedFirstPage()
+        }
+        guard page.start == start, start == nil || page.posts.first?.id == start?.post else {
+            throw VaporClientError.invalidResponse
+        }
         if let next = page.next {
             guard ForumPostReference.accepts(next.post), let last = page.posts.last else {
                 throw VaporClientError.invalidResponse
@@ -118,13 +130,13 @@ extension VaporClient {
     }
 
     #if os(macOS) || os(iOS)
-    public func readForumThread(_ thread: ForumThread, hostId: String?,
-                                start: ForumThreadPreview.Cursor?) async throws -> ForumThreadPreview {
+    public func readForumThread(_ thread: ForumThread, hostId: String?, start: ForumThreadPreview.Cursor?,
+                                firstPage: ForumThreadPreview? = nil) async throws -> ForumThreadPreview {
         let request = try buildForumThreadRequest(thread, hostId: hostId, start: start)
         try Task.checkCancellation()
         let data = try await executeRaw(request, responseLimit: ForumThreadPreview.limit)
         try Task.checkCancellation()
-        return try ForumThreadPreview.decode(data, thread: thread, start: start)
+        return try ForumThreadPreview.decode(data, thread: thread, start: start, firstPage: firstPage)
     }
     #endif
 }

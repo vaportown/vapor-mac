@@ -53,7 +53,7 @@ struct LinkCaptureControls: View {
                         .padding(6).frame(maxWidth: .infinity, alignment: .leading)
                         .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 6))
                     }
-                    if choices.count > limit { Button("Show more") { limit += 8 } }
+                    if choices.count > limit { VaporPageFooter("More links", limit: $limit, step: 8) }
                 }
             }
             if let notice {

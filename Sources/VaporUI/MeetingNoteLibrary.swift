@@ -90,3 +90,30 @@ package struct MeetingNoteLibrary: Sendable {
 extension MeetingNote {
     var libraryKey: MeetingNoteLibrary.Key { .init(subject: subject, id: id) }
 }
+
+/// A recording can be saved in more than one session. Keep the whole
+/// identity and stop if a changing index repeats a previously loaded row.
+struct MeetingNoteIndex {
+    private(set) var rows: [MeetingNote] = []
+    private(set) var nextOffset: Int? = 0
+    private var seen = Set<MeetingNoteLibrary.Key>()
+
+    mutating func append(_ entries: [MeetingNote], at offset: Int, paged: Bool) throws {
+        let keys = Set(entries.map(\.libraryKey))
+        guard offset == nextOffset, offset == rows.count, !paged || entries.count <= MeetingNoteLibrary.pageSize,
+              keys.count == entries.count, seen.isDisjoint(with: keys) else { throw CocoaError(.fileReadCorruptFile) }
+        rows += entries
+        seen.formUnion(keys)
+        nextOffset = paged && entries.count == MeetingNoteLibrary.pageSize ? rows.count : nil
+    }
+
+    func matches(_ query: String) -> [MeetingNote] {
+        query.isEmpty ? rows : rows.filter { $0.title.localizedCaseInsensitiveContains(query) }
+    }
+
+    /// A filter can leave the footer visible even after a full page arrives.
+    /// Require another press if that page had no matches.
+    func canAdvance(_ query: String) -> Bool {
+        query.isEmpty || rows.suffix(MeetingNoteLibrary.pageSize).contains { $0.title.localizedCaseInsensitiveContains(query) }
+    }
+}

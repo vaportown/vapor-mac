@@ -39,9 +39,9 @@ final class FieldReadingPositionTests: XCTestCase {
             defer { timeout.cancel() }
             return await withCheckedContinuation { replies[number] = $0 }
         }
-        func respond(_ items: [SavedForumQuote], to number: Int? = nil) throws {
-            struct Page: Encodable { let items: [SavedForumQuote] }
-            let data = try JSONEncoder().encode(Page(items: items))
+        func respond(_ items: [SavedForumQuote], to number: Int? = nil, next: Int64? = nil) throws {
+            struct Page: Encodable { let items: [SavedForumQuote]; let next_before: Int64? }
+            let data = try JSONEncoder().encode(Page(items: items, next_before: next))
             try XCTUnwrap(replies.removeValue(forKey: number ?? count)).resume(returning: data)
         }
     }
@@ -211,6 +211,48 @@ final class FieldReadingPositionTests: XCTestCase {
         try await reads.respond([passage("2", id: id)])
         try await wait(window) { self.find(host, "The saved passage is unavailable in this revision.") != nil }
         XCTAssertNil(text())
+    }
+
+    // spec[verify field.forum.discussions]
+    func testOlderPassagesRecheckEveryPageBeforeRestoringTheReadingPosition() async throws {
+        let reads = Reads()
+        let access = FieldQuoteAccess(host: "dêsk") { _, _ in await reads.request() }
+        let first = try (0..<12).map { _ in try passage() }
+        let older = try (0..<12).map { _ in try passage() }
+        let host = NSHostingView(rootView: FieldSavedPassages(subject: subject, access: access,
+            snapshot: ForumSnapshot(posts: [post]), fromSession: .constant(false), open: { _ in XCTFail("Unexpected open") })
+            .modifier(FieldQuoteVisibility()).frame(width: frame.width, height: frame.height))
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        defer { window.contentView = nil }
+        window.contentView = host
+        host.frame = frame
+        try await wait(window) { await reads.count == 1 }
+        try await reads.respond(first, next: 2)
+        try await wait(window) { (self.scroll(host)?.documentView?.frame.height ?? 0) > 500 }
+        let list = try XCTUnwrap(scroll(host))
+        let height = try XCTUnwrap(list.documentView?.frame.height)
+        list.contentView.scroll(to: NSPoint(x: 0, y: height - list.contentView.bounds.height - 10))
+        list.reflectScrolledClipView(list.contentView)
+        try await wait(window) { await reads.count == 2 }
+        try await reads.respond(older)
+        try await wait(window) { (list.documentView?.frame.height ?? 0) > height * 1.5 }
+        list.contentView.scroll(to: NSPoint(x: 0, y: height + 20))
+        let y = list.contentView.bounds.minY
+        advance()
+        try await wait(window) { await reads.count == 3 }
+        XCTAssertNil(scroll(host))
+        try await reads.respond(first, next: 2)
+        try await wait(window) { await reads.count == 4 }
+        XCTAssertNil(scroll(host), "Only the first page has been reauthorized")
+        try await reads.respond(older)
+        try await wait(window) { self.scroll(host)?.contentView.bounds.minY == y }
+        advance()
+        try await wait(window) { await reads.count == 5 }
+        try await reads.respond(first, next: 2)
+        try await wait(window) { await reads.count == 6 }
+        try await reads.respond(Array(older.reversed()))
+        try await wait(window) { (self.scroll(host)?.documentView?.frame.height ?? 0) > height * 1.5 }
+        XCTAssertEqual(scroll(host)?.contentView.bounds.minY, 0)
     }
 
     func testSavedListResumesOnlyForAnUnchangedPage() async throws {

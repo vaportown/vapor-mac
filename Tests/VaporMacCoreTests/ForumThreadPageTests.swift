@@ -115,6 +115,27 @@ final class ForumThreadPageTests: XCTestCase {
         XCTAssertThrowsError(try decode(tail.replacingOccurrences(of: #""id":"q""#, with: #""id":"p""#), from: cursor))
     }
 
+    // spec[verify forum.view.documents]
+    func testOnlyAnUnchangedFirstPageQualifiesAsALegacyReplay() throws {
+        let text = #"{"kind":"thread_view","thread_id":"t","posts":[{"id":"a","author":"Agent","body":"Café"}],"next":{"post":"b","offset":0}}"#
+        let first = try ForumThreadPreview.decode(Data(text.utf8), thread: thread, start: nil)
+        let next = try XCTUnwrap(first.next)
+        func replay(_ input: String) throws -> ForumThreadPreview {
+            try ForumThreadPreview.decode(Data(input.utf8), thread: thread, start: next, firstPage: first)
+        }
+        XCTAssertThrowsError(try replay(text)) { XCTAssertTrue($0 is ForumThreadPreview.RepeatedFirstPage) }
+        for changed in [
+            text.replacingOccurrences(of: "Agent", with: "Reviewer"),
+            text.replacingOccurrences(of: "Café", with: "Cafe\u{301}"),
+            text.replacingOccurrences(of: #""thread_id":"t""#, with: #""thread_id":"other""#),
+            text.replacingOccurrences(of: #""post":"b""#, with: #""post":"c""#)
+        ] {
+            XCTAssertThrowsError(try replay(changed)) {
+                guard case VaporClientError.invalidResponse = $0 else { return XCTFail("Expected an invalid response") }
+            }
+        }
+    }
+
     // spec[verify forum.page.search]
     func testForumSearchScopesTheWordsAndOpensTheExactMatchingPost() throws {
         let host = VaporClient(mode: .local(.defaultLocal))

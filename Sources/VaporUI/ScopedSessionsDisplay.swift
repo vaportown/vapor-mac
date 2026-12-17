@@ -34,6 +34,47 @@ final class ScopedSessionsDisplay {
         let total: UInt16?
     }
 
+    /// The SDK authorizes only one 50-row window at a time. Keep numeric
+    /// positions during a scroll, never row values from a previous grant.
+    struct Window: Equatable, Hashable {
+        /// Explicit jumps start a fresh viewport. Scrolling keeps the old one.
+        let navigation: Int
+        let range: Range<Int>
+        let extent: Int
+        let total: Int
+
+        /// The direction comes from a moving viewport. Only the incoming
+        /// edge can request a grant, even when both edges fit on screen.
+        func destination(visible: CGRect, height: CGFloat, forward: Bool, heights: [Int: CGFloat]) -> Int? {
+            let lead = min(100, visible.height / 3)
+            let overlap = Int(ceil((visible.height + lead) / 47)) + 1
+            let step = min(25, max(1, 50 - overlap))
+            let start = range.lowerBound, end = range.upperBound
+            if forward {
+                guard end < total, visible.maxY + lead >= height - Self.space(end..<extent, heights) else { return nil }
+                // A thumb drag can cross several windows between frames.
+                var row = extent, y = height
+                while row > end, y > visible.maxY {
+                    y -= (heights[row - 1] ?? 44) + 3
+                    row -= 1
+                }
+                return min(total - 50, max(start + step, row + 1 - 50))
+            }
+            guard start > 0, visible.minY <= Self.space(0..<start, heights) + lead else { return nil }
+            var row = 0, y: CGFloat = 0
+            while row < start, y + (heights[row] ?? 44) + 3 <= visible.minY {
+                y += (heights[row] ?? 44) + 3
+                row += 1
+            }
+            return max(0, min(start - step, row))
+        }
+
+        static func space(_ range: Range<Int>, _ heights: [Int: CGFloat]) -> CGFloat {
+            range.reduce(CGFloat(0)) { $0 + (heights[$1] ?? 44) + 3 }
+        }
+    }
+
+    private(set) var window: Window?
     private(set) var state = State.loading
     private(set) var rows: [ScopedSessionRow] = []
     private(set) var offset: UInt16 = 0
@@ -47,6 +88,15 @@ final class ScopedSessionsDisplay {
     @ObservationIgnored private var generation: UUID?
     @ObservationIgnored private var navigation = 0
     @ObservationIgnored private var locating: Reference?
+    private struct Motion {
+        let visible: CGRect
+        let height: CGFloat
+        let forward: Bool
+        let heights: [Int: CGFloat]
+        let extent: Int
+    }
+    @ObservationIgnored private var motion: Motion?
+    @ObservationIgnored private var scheduled = false
 
     init(scope: UUID) { self.scope = scope }
 
@@ -94,12 +144,14 @@ final class ScopedSessionsDisplay {
     }
 
     private func clear(_ next: State) {
+        if next != .loading || window == nil { motion = nil }
         rows = []
         offset = 0
         total = 0
         selected = nil
         state = next
         if next != .loading {
+            window = nil
             reference = nil
             locating = nil
             statusMessage = nil
@@ -121,17 +173,43 @@ final class ScopedSessionsDisplay {
         guard state == .page, let ref = reference, ref.scope == scope,
               reader?.locate(id: ref.rowID, revision: ref.revision) == true else { return }
         locating = ref
+        window = nil
         navigation += 1
         statusMessage = nil
         clear(.loading)
     }
 
-    func page(_ destination: UInt16) {
-        guard state == .page, reader?.page(offset: destination) == true else { return }
+    func page(_ destination: UInt16, scrolling: Bool = false) {
+        guard state == .page, destination < total, reader?.page(offset: destination) == true else { return }
+        if !scrolling { window = nil }
         navigation += 1
         locating = nil
         statusMessage = nil
         clear(.loading)
+    }
+
+    func moved(visible: CGRect, height: CGFloat, forward: Bool, heights: [Int: CGFloat]) {
+        guard let window else { return }
+        motion = Motion(visible: visible, height: height, forward: forward, heights: heights, extent: window.extent)
+        followMotion()
+    }
+
+    // Coalesce native bounds notifications. If the thumb moves during a
+    // read, follow its latest position after the new grant arrives.
+    private func followMotion() {
+        guard motion != nil, state == .page, !scheduled else { return }
+        scheduled = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            scheduled = false
+            guard state == .page, let window, let move = motion else { return }
+            motion = nil
+            let added = min(move.extent, window.extent)..<window.extent
+            let height = move.height + Window.space(added, move.heights)
+            if let next = window.destination(visible: move.visible, height: height, forward: move.forward, heights: move.heights) {
+                page(UInt16(next), scrolling: true)
+            }
+        }
     }
 
     private func consume(_ message: String) {
@@ -169,10 +247,14 @@ final class ScopedSessionsDisplay {
                     statusMessage = withdrawn ? "Saved row unavailable." : "Saved row changed."
                 }
             }
+            let range = Int(start)..<(Int(start) + items.count)
+            window = Window(navigation: window?.navigation ?? navigation, range: range,
+                            extent: min(Int(count), max(window?.extent ?? 0, range.upperBound)), total: Int(count))
             rows = items
             offset = start
             total = count
             state = .page
+            followMotion()
         }
     }
 }
