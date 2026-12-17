@@ -391,11 +391,9 @@ private final class IOSTabStub: URLProtocol {
     }
 
     func testAClosedLocalConnectionCanSwitchBetweenUpdatesWithoutRepeatingInput() async throws {
-        let fixture = try TabFixture(streaming: true)
-        let model = IOSTabSession(fixture.actions())
-        model.scan()
-        model.scanned(try fixture.invitation())
-        await waitUntil { model.linked }
+        // Keep the link idle between the first frame and the tap. A slow
+        // simulator must not insert a heartbeat while the test schedules input.
+        let (fixture, model) = try await paired(streaming: true)
         fixture.afterRequest = { [weak fixture] command in
             if case .tap = command { fixture?.localAvailable = false }
         }
@@ -486,8 +484,8 @@ private final class IOSTabStub: URLProtocol {
         XCTAssertEqual(fixture.proofs, [true, false])
     }
 
-    private func paired(allowSecondPoll: Bool = false) async throws -> (TabFixture, IOSTabSession) {
-        let fixture = try TabFixture()
+    private func paired(allowSecondPoll: Bool = false, streaming: Bool = false) async throws -> (TabFixture, IOSTabSession) {
+        let fixture = try TabFixture(streaming: streaming)
         var actions = fixture.actions()
         // Advance elapsed time per exchange and suspend idle polls until input cancels the wait.
         var now = Duration.zero
@@ -513,7 +511,7 @@ private final class IOSTabStub: URLProtocol {
     private func waitUntil(_ ready: @escaping @MainActor () -> Bool, line: UInt = #line) async {
         let deadline = ContinuousClock.now + .seconds(4)
         while !ready(), ContinuousClock.now < deadline { await Task.yield() }
-        XCTAssertTrue(ready(), line: line)
+        XCTAssertTrue(ready(), "Timed out waiting for the tab condition on line \(line).", line: line)
     }
 }
 

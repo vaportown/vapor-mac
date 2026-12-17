@@ -56,6 +56,26 @@ else:
             )))
 suites = ["-only-testing:VaporIOSUITests/" + suite for suite, _ in selected]
 checkpoints = [name for _, names in selected for name in names]
+
+
+def export_checkpoints(result, images, names, required=True):
+    subprocess.run(["xcrun", "xcresulttool", "export", "attachments", "--path", result,
+                    "--output-path", images], check=True, timeout=90)
+    records = [a for test in json.loads((images / "manifest.json").read_text()) for a in test["attachments"]]
+    for name in names:
+        matches = [a for a in records if a["suggestedHumanReadableName"].startswith(name)]
+        if not matches and not required:
+            continue
+        if len(matches) != 1:
+            raise ValueError("Expected one screenshot for " + name)
+        source = images / matches[0]["exportedFileName"]
+        with source.open("rb") as f:
+            if f.read(8) != b"\x89PNG\r\n\x1a\n":
+                raise ValueError("Expected a PNG screenshot for " + name)
+        shutil.copyfile(source, output / (name + ".png"))
+    return records
+
+
 with tempfile.TemporaryDirectory() as temp:
     result = Path(temp, journey + ".xcresult")
     images = Path(temp, "attachments")
@@ -81,22 +101,18 @@ with tempfile.TemporaryDirectory() as temp:
             if summary.returncode == 0:
                 for failure in json.loads(summary.stdout).get("testFailures", []):
                     print(failure.get("testName"), failure.get("failureText"), file=sys.stderr)
+            if draft_recovery in selected:
+                # Only the named synthetic failure checkpoint belongs in the
+                # CI artifact. Preserve the original exit code if export fails.
+                try:
+                    export_checkpoints(result, images, ["ios-send-missing"], required=False)
+                except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+                    print(f"Unable to export draft diagnostics: {error}", file=sys.stderr)
             shutil.move(result, output / f"failed-{journey}.xcresult")
         sys.exit(attempt.returncode)
-    subprocess.run(["xcrun", "xcresulttool", "export", "attachments", "--path", result,
-                    "--output-path", images], check=True)
-    records = [a for test in json.loads((images / "manifest.json").read_text()) for a in test["attachments"]]
+    records = export_checkpoints(result, images, checkpoints)
     if journey in ("ci", "writing", "draft-recovery"):
         for field in ("prompt", "title"):
             label = f"ios-{field}-first-read"
             delayed = sum(a["suggestedHumanReadableName"].startswith(label) for a in records)
             print(f"Draft recovery: {delayed} delayed {field} readings")
-    for name in checkpoints:
-        matches = [a for a in records if a["suggestedHumanReadableName"].startswith(name)]
-        if len(matches) != 1:
-            sys.exit("Expected one screenshot for " + name)
-        source = images / matches[0]["exportedFileName"]
-        with source.open("rb") as f:
-            if f.read(8) != b"\x89PNG\r\n\x1a\n":
-                sys.exit("Expected a PNG screenshot for " + name)
-        shutil.copyfile(source, output / (name + ".png"))
