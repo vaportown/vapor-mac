@@ -10,9 +10,9 @@ struct LinkCaptureControls: View {
     let source: PanelLibrary
     let scope: FieldSubject
     let open: (String) -> Void
-    @State private var enabled: Bool?
+    @State private var policy: PanelLibrary.Policy?
     @State private var expanded = false
-    @State private var choices: [String] = []
+    @State private var choices: [PanelLibrary.Choice] = []
     @State private var operation: Operation? = .check
     @State private var notice: String?
     @State private var limit = 8
@@ -20,35 +20,44 @@ struct LinkCaptureControls: View {
     private enum Operation: Equatable {
         case check
         case change(Bool)
-        case save(String)
+        case save(PanelLibrary.Choice)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             VaporActionRow(spacing: 6) {
                 Button(expanded ? "Hide settings" : "Automatic saving") { expanded.toggle() }
-                if let enabled { Text(enabled ? "On" : "Off").foregroundStyle(VaporTheme.inkMuted) }
+                if let policy {
+                    Text(policy.enabled ? (policy.scope == .writing ? "On" : "Replies only") : "Off")
+                        .foregroundStyle(VaporTheme.inkMuted)
+                }
                 if !choices.isEmpty {
                     Button("Choose links (\(choices.count))") { expanded = true }
                         .accessibilityIdentifier("vapor.links.choose")
                 }
             }
             if expanded {
-                Text("Save eligible addresses from your sent session replies on this Mac. Drafts and meeting transcripts stay out. Saved addresses remain when you turn this off.")
+                Text(source.writingPolicy
+                     ? "Save links on this Mac from prompts you send, replies, and personal notes you save. Drafts and meeting transcripts stay out. Turning this off keeps saved links."
+                     : "Save eligible addresses from your sent session replies on this Mac. Drafts and meeting transcripts stay out. Saved addresses remain when you turn this off.")
                     .font(VaporFont.reading(12))
                     .fixedSize(horizontal: false, vertical: true)
-                if let enabled {
-                    Button(enabled ? "Turn off automatic saving" : "Turn on automatic saving") {
-                        operation = .change(!enabled)
+                if let policy {
+                    if source.writingPolicy && policy.scope == .replies {
+                        Button("Include sent prompts and personal notes") { operation = .change(true) }
+                            .accessibilityIdentifier("vapor.links.includeWriting")
+                    }
+                    Button(policy.enabled ? "Turn off automatic saving" : "Turn on automatic saving") {
+                        operation = .change(!policy.enabled)
                     }
                     .accessibilityIdentifier("vapor.links.automatic")
                 }
                 if !choices.isEmpty {
-                    Text("More than five links in one reply. Pick the ones to keep.").font(VaporFont.reading(12))
-                    ForEach(Array(choices.prefix(limit)), id: \.self) { url in
+                    Text("More than five links. Pick the ones to keep.").font(VaporFont.reading(12))
+                    ForEach(Array(choices.prefix(limit)), id: \.self) { choice in
                         VStack(alignment: .leading, spacing: 4) {
-                            MarkdownAddress(source: url).fixedSize(horizontal: false, vertical: true)
-                            Button("Save address") { operation = .save(url) }
+                            MarkdownAddress(source: choice.url).fixedSize(horizontal: false, vertical: true)
+                            Button(choice.personal ? "Save privately" : "Save to session") { operation = .save(choice) }
                         }
                         .padding(6).frame(maxWidth: .infinity, alignment: .leading)
                         .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 6))
@@ -69,21 +78,21 @@ struct LinkCaptureControls: View {
             do {
                 var desired: Bool?
                 if case .change(let setting) = action { desired = setting }
-                let current = try await source.policy(scope, change: desired)
+                let current = try await source.policy(scope, change: desired, revision: desired == nil ? nil : policy?.revision)
                 try Task.checkCancellation()
-                enabled = current
-                let active = current && scope.kind == .session ? try await source.choices(scope) : []
+                policy = current
+                let active = current.enabled && scope.kind == .session ? try await source.choices(scope) : []
                 try Task.checkCancellation()
                 choices = active
-                if case .save(let url) = action {
-                    guard active.contains(where: { $0.utf8.elementsEqual(url.utf8) }) else { throw CancellationError() }
-                    let item = try await source.save(scope, url: url)
+                if case .save(let choice) = action {
+                    guard active.contains(choice) else { throw CancellationError() }
+                    let item = try await source.save(scope, choice: choice)
                     if !Task.isCancelled { open(item.id) }
                 }
             } catch {
                 guard !Task.isCancelled else { return }
                 choices = []
-                enabled = nil
+                policy = nil
                 notice = "Couldn’t confirm automatic saving or the selected link. Refresh before trying again."
             }
         }

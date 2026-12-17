@@ -2274,12 +2274,16 @@ final class PoolStore {
                 route: route
             )
             let resp: DispatchResponse
+            let personPrompt = !checking && pending.attachments.isEmpty
+                && pending.prompt.utf8.elementsEqual(pending.composerText.utf8)
             if case .local(let endpoint) = destination.mode, route != nil || receipt != nil {
+                let identify = personPrompt && daemonFeatures?.features.contains("links-writing-v1") == true
                 resp = try await NativeModelDispatch.start(req, endpoint: endpoint,
+                                                           personPrompt: identify,
                                                            receipt: receipt, run: runModelCLI)
             } else {
                 guard receipt == nil && !checking else { throw NativeModelDispatch.StartError.unconfirmed }
-                resp = try await destination.dispatchTask(req)
+                resp = try await destination.dispatchTask(req, personPrompt: personPrompt)
             }
             var task = resp.task
             if task.hostId == nil { task.hostId = target }

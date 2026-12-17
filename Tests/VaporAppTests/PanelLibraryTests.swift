@@ -350,15 +350,66 @@ import VaporMacCore
             }
         }
         let start = try await source.policy(scope)
-        XCTAssertFalse(start)
+        XCTAssertFalse(start.enabled)
         let on = try await source.policy(scope, change: true)
-        XCTAssertTrue(on)
+        XCTAssertTrue(on.enabled)
         let choices = try await source.choices(scope)
-        let receipt = try await source.save(scope, url: XCTUnwrap(choices.first))
+        let receipt = try await source.save(scope, choice: XCTUnwrap(choices.first))
         XCTAssertEqual(receipt.id, saved.id)
         let off = try await source.policy(scope, change: false)
-        XCTAssertFalse(off)
+        XCTAssertFalse(off.enabled)
         XCTAssertFalse(PanelLibrary.Item.validAddress("https://private@example.org"))
+    }
+
+    // spec[verify library.capture.prompt-links+2]
+    func testPrivateNoteAndSharedPromptKeepSeparateChoicesForTheSameURL() async throws {
+        let scope = FieldSubject(kind: .session, id: "draft", host: "east", project: "paper")
+        let saved = item(id: kept, revision: 7, kept: true)
+        let source = PanelLibrary(links: true, host: "east", writingPolicy: true) { _, action, _, bytes in
+            if action == .choices {
+                return try JSONSerialization.data(withJSONObject: ["urls": [saved.url], "private_urls": [saved.url]])
+            }
+            XCTAssertEqual(action, .save)
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+            XCTAssertEqual(body["private"] as? Bool, true)
+            return try JSONEncoder().encode(saved)
+        }
+        let choices = try await source.choices(scope)
+        XCTAssertEqual(choices.map(\.personal), [false, true])
+        _ = try await source.save(scope, choice: XCTUnwrap(choices.last))
+    }
+
+    func testRepliesOnlyPolicyRequiresAnExplicitUpgradeOnTheSameHost() async throws {
+        let source = PanelLibrary(links: true, host: "east", writingPolicy: true) { _, action, _, data in
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            XCTAssertEqual(body["host_id"] as? String, "east")
+            XCTAssertEqual(body["scope"] as? String, "writing")
+            switch action {
+            case .status:
+                XCTAssertNil(body["revision"])
+                return Data(#"{"enabled":true,"scope":"replies","host_id":"east","revision":3}"#.utf8)
+            case .on:
+                XCTAssertEqual(body["revision"] as? Int, 3)
+                return Data(#"{"enabled":true,"scope":"writing","host_id":"east","revision":4}"#.utf8)
+            case .off:
+                XCTAssertEqual(body["revision"] as? Int, 4)
+                return Data(#"{"enabled":false,"scope":"off","host_id":"east","revision":5}"#.utf8)
+            default: throw CancellationError()
+            }
+        }
+        let before = try await source.policy(subject)
+        XCTAssertEqual(before.scope, .replies)
+        let writing = try await source.policy(subject, change: true, revision: before.revision)
+        XCTAssertEqual(writing.scope, .writing)
+        let off = try await source.policy(subject, change: false, revision: writing.revision)
+        XCTAssertEqual(off.scope, .off)
+        let other = FieldSubject(kind: .session, id: "abc", host: "west", project: "paper")
+        for (target, revision) in [(subject, nil as UInt64?), (other, before.revision)] {
+            do {
+                _ = try await source.policy(target, change: true, revision: revision)
+                XCTFail("A change needs a matching host and a revision")
+            } catch { XCTAssertEqual((error as? CocoaError)?.code, .fileReadCorruptFile) }
+        }
     }
 
     // spec[verify library.reader.search]

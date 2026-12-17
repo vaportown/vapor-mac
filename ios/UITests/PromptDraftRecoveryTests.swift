@@ -185,6 +185,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
     }
 
     // spec[verify compose.send.observed-revision]
+    // spec[ref library.capture.prompt-links+2]
     func testUnreadableResponseRequiresConfirmationOnlyAfterDispatch() {
         let app = newSession(malformedReply: true)
         // Losing the capability GET does not start work. The next tap can make the first POST.

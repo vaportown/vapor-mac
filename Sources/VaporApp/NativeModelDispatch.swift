@@ -26,6 +26,7 @@ enum NativeModelDispatch {
     }
 
     static func start(_ request: DispatchRequest, endpoint: DaemonEndpoint,
+                      personPrompt: Bool = false,
                       receipt: Receipt? = nil, run: ForumSessionTarget.CLIRunner = CloudHostLinker.runModelCLI) async throws -> DispatchResponse {
         guard endpoint == .defaultLocal else {
             throw VaporClientError.httpError(statusCode: 422, message: "Connect directly to Vapor on this Mac to use the model picker.")
@@ -56,6 +57,9 @@ enum NativeModelDispatch {
             }
             args += ["--request-id", id]
             if case .check = receipt { args.append("--check-receipt") }
+        }
+        if personPrompt, request.hostId?.isEmpty == false, request.prompt.contains("://"), !args.contains("--check-receipt") {
+            args.append("--person-prompt")
         }
         let data = try await run(args, Data(request.prompt.utf8), endpoint)
         guard let result = try? JSONDecoder().decode(DispatchResponse.self, from: data),

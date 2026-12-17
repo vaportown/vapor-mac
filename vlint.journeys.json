@@ -991,11 +991,23 @@
           "action": "Move left and reopen the reading list.",
           "expect": "Reading list is selected again. The PDF suggestion returns without copying a link or loading audio.",
           "image": "panel-links-tab.png"
+        },
+        {
+          "action": "Open Automatic saving with an existing Replies only preference.",
+          "expect": "The Mac keeps Replies only until you choose to include sent prompts and personal notes.",
+          "image": "links-replies.png"
+        },
+        {
+          "action": "Include prompts and personal notes, check that the status changes to On, then turn automatic saving off.",
+          "expect": "The setting reads Off. The explanation says what happens to saved links.",
+          "image": "links-off.png"
         }
       ],
       "run": ["bash", "scripts/replay-home.sh"],
       "sources": [
         "Sources/VaporApp/SnapshotRenderer+Library.swift",
+        "Sources/VaporUI/LinkCaptureControls.swift",
+        "Sources/VaporUI/PanelLibrary.swift",
         "Sources/VaporUI/ConversationPanelSource.swift",
         "Sources/VaporUI/VaporSelectorKeys.swift",
         "Tests/VaporAppTests/MenuKeyboardTests.swift",

@@ -178,7 +178,52 @@ extension SnapshotRenderer {
             _ = try element(in: host, id: "vapor.links.item." + article, enabled: true)
             guard attempts == activity.attempts, copied == activity.copied else { throw CocoaError(.fileReadCorruptFile) }
         }
-        return (paths + [selected, restored]).map(\.path)
+        return (paths + [selected, restored]).map(\.path) + (try renderLinkSettings(in: folder, subject: subject))
+    }
+
+    private static func renderLinkSettings(in folder: URL, subject: FieldSubject) throws -> [String] {
+        @MainActor final class Consent {
+            var revision = 1
+            var scope = "replies"
+        }
+        let consent = Consent()
+        let source = PanelLibrary(links: true, host: "demo", writingPolicy: true) { _, action, _, data in
+            if action == .list { return Data(#"{"mode":"lexical","hits":[]}"#.utf8) }
+            let body = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+            guard body?["host_id"] as? String == "demo", body?["scope"] as? String == "writing" else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            if action != .status {
+                guard body?["revision"] as? Int == consent.revision, action == .on || action == .off else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                consent.revision += 1
+                consent.scope = action == .on ? "writing" : "off"
+            }
+            return try JSONSerialization.data(withJSONObject: ["enabled": consent.scope != "off", "host_id": "demo",
+                                                               "scope": consent.scope, "revision": consent.revision])
+        }
+        let size = NSSize(width: 330, height: 430)
+        let reader = LinksPanel(source: source, subject: subject, target: nil)
+            .frame(width: size.width, height: size.height).background(VaporTheme.panelBg)
+            .preferredColorScheme(.dark).environment(\.accessibilityEnabled, true)
+        let existing = folder.appendingPathComponent("links-replies.png")
+        let stopped = folder.appendingPathComponent("links-off.png")
+        try renderPNG(view: reader, to: stopped, size: size) { host in
+            let settings = try element(in: host, text: "Automatic saving", enabled: true)
+            guard settings.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
+            let include = try element(in: host, id: "vapor.links.includeWriting", enabled: true)
+            _ = try element(in: host, text: "Replies only")
+            guard consent.revision == 1 else { throw CocoaError(.fileReadCorruptFile) }
+            try writePNG(host, to: existing, size: size)
+            guard include.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
+            _ = try element(in: host, text: "On", excluding: "vapor.links.includeWriting")
+            let stop = try element(in: host, id: "vapor.links.automatic", enabled: true)
+            guard stop.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
+            _ = try element(in: host, text: "Off")
+            guard consent.revision == 3 else { throw CocoaError(.fileReadCorruptFile) }
+        }
+        return [existing.path, stopped.path]
     }
 }
 #endif

@@ -94,6 +94,16 @@ final class ModelPickerTests: XCTestCase {
             _ = try await NativeModelDispatch.start(request, endpoint: custom, run: run)
             XCTFail("The local credential belongs to a single endpoint.")
         } catch { XCTAssertEqual(calls, 1) }
+        var identified = false
+        do {
+            let writing = DispatchRequest(prompt: "Read https://example.org", hostId: "this-mac", route: preference)
+            _ = try await NativeModelDispatch.start(writing, endpoint: .defaultLocal, personPrompt: true) { args, input, _ in
+                identified = args.last == "--person-prompt"
+                XCTAssertEqual(input, Data(writing.prompt.utf8))
+                return Data()
+            }
+        } catch { XCTAssertEqual(error as? NativeModelDispatch.StartError, .unconfirmed) }
+        XCTAssertTrue(identified)
         XCTAssertEqual(NativeModelDispatch.refusal(in: Data(#"{"status":422,"error":"No parallel runner is available."}"#.utf8)),
                        .httpError(statusCode: 422, message: "No parallel runner is available."))
         XCTAssertNil(NativeModelDispatch.refusal(in: Data(#"{"status":504,"error":"Unknown"}"#.utf8)))
@@ -192,6 +202,7 @@ private final class ModelDispatchProtocol: URLProtocol, @unchecked Sendable {
         let path: String
         let host: String?
         let authenticated: Bool
+        let author: String?
         let body: Data
     }
     private static let lock = NSLock()
@@ -228,7 +239,10 @@ private final class ModelDispatchProtocol: URLProtocol, @unchecked Sendable {
         let method = request.httpMethod ?? "GET"
         let host = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "host_id" }?.value
         let record = Exchange(method: method, path: url.path, host: host,
-                              authenticated: request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture", body: bytes)
+                              authenticated: request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture",
+                              author: request.value(forHTTPHeaderField: "X-Vapor-Prompt-Author")
+                                ?? URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "prompt_author" }?.value,
+                              body: bytes)
         let meta = url.path.hasSuffix("/v2/meta")
         let status = Self.lock.withLock {
             Self.exchanges.append(record)
@@ -897,6 +911,29 @@ extension ModelPickerTests {
         }
     }
 
+    // spec[verify library.capture.prompt-links+2]
+    func testLinkCaptureSignalOnlyAccompaniesTextSentToOneMac() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ModelDispatchProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let client = VaporClient(mode: .cloudRelay(baseURL: RelayConnectionMode.defaultCloudRelayURL, token: "fixture"),
+                                 session: session, useNativeTransport: false)
+        let prompt = "Read https://example.org"
+        let route = SessionModelPreference(choice: .astra)
+        let file = try XCTUnwrap(ReviewedCapture(kind: .text, data: Data(prompt.utf8)))
+        let legacy = DispatchRequest(prompt: prompt, hostId: "paired-mac")
+        let routed = DispatchRequest(prompt: prompt, hostId: "paired-mac", route: route)
+        let share = DispatchRequest(prompt: prompt, hostId: "paired-mac", route: route, capture: file)
+        ModelDispatchProtocol.reset(meta: 200, write: 200, receipt: try receipt(id: "task", host: "paired-mac"))
+        _ = try await client.dispatchTask(legacy)
+        _ = try await client.dispatchTask(legacy, personPrompt: true)
+        _ = try await client.dispatchTask(routed, personPrompt: true)
+        _ = try await client.dispatchTask(share, personPrompt: true)
+        _ = try await client.dispatchTask(.init(prompt: prompt), personPrompt: true)
+        XCTAssertEqual(ModelDispatchProtocol.requests.map(\.author), [nil, "person", "person", nil, nil])
+    }
+
     func testLegacyReceiptMayOmitTheHostButCannotOverrideIt() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [ModelDispatchProtocol.self]
@@ -998,6 +1035,7 @@ extension ModelPickerTests {
             XCTAssertTrue(store.pendingDispatches.isEmpty)
             if status == 200 {
                 let sent = try XCTUnwrap(requests.last)
+                XCTAssertEqual(sent.author, "person")
                 let json = try XCTUnwrap(JSONSerialization.jsonObject(with: sent.body) as? [String: Any])
                 XCTAssertEqual(Set(json.keys), ["prompt", "host_id", "route"])
                 XCTAssertEqual(json["host_id"] as? String, "paired-mac")

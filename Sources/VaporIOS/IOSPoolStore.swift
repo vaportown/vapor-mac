@@ -971,7 +971,9 @@ final class IOSPoolStore {
                 return false
             }
             attemptedLaunch = true
-            let resp = try await target.dispatchTask(req)
+            // spec[impl library.capture.prompt-links+2]
+            // Phone context can contain copied text from a page or file.
+            let resp = try await target.dispatchTask(req, personPrompt: capture == nil && context == nil)
             // The host has accepted the prompt. Only the original visit can show its reply.
             if activeWorkspace() {
                 recordTaskMutation()

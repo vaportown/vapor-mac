@@ -586,6 +586,10 @@ final class IOSPreviewNetworkBlocker: URLProtocol, @unchecked Sendable {
         }
         if draft, let id = IOSPreviewScenario.draftTestID, request.httpMethod == "POST", let url = request.url,
            url.path == (malformed ? "/api/relay/v2/dispatch" : "/api/relay/v1/dispatch") {
+            if malformed && request.value(forHTTPHeaderField: "X-Vapor-Prompt-Author") != "person" {
+                client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+                return
+            }
             // Count POSTs across relaunches of this test's app without recording the request.
             let attempt = Self.counter.lock.withLock { () -> UInt8 in
                 Self.counter.value += 1

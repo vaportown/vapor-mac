@@ -1,0 +1,1 @@
+- In Links, open Automatic saving to include links from sent prompts and saved personal notes on a supported Mac. Existing Replies only settings stay in place until you change them. Drafts and meeting transcripts stay out.
