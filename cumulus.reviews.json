@@ -86,7 +86,7 @@
   "reset.recovery": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "On 40a9d1e8 with fd30cd57, verified that PoolStore checks the Claude sign-in reason and current local account before showing Open Sign-In and Retry. SnapshotRenderer uses the same resetSignInMessage with connections disabled and empty actions. The offscreen Home image showed both buttons and the shared warning. Edits to the title, setup and expected result each reopened this claim.",
+    "evidence": "On 40a9d1e8 with fd30cd57, verified that PoolStore checks the Claude sign-in reason and current local Claude sign-in before showing Open Sign-In and Retry. SnapshotRenderer uses the same resetSignInMessage with connections disabled and empty actions. The offscreen Home image showed both buttons and the shared warning. Edits to the title, setup and expected result each reopened this claim.",
     "fingerprint": "05e1d0f5bf2283e403b67f5458f7f81693069f2160c7aa40fd39c7e7731791d1"
   },
   "reset.request": {
