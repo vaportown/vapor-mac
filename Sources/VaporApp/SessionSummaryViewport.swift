@@ -385,13 +385,13 @@ final class SessionGridBand {
         // Let the viewport move within that buffer before recycling a card.
         // A small reversal should not rebuild the cells we just scrolled past.
         let length = min(count, (Int(ceil(height / d.step)) + 5) * per)
-        // Advance one cell at a time. The rest of a partial row can contain
-        // up to per - 1 cards. Keep at least another half row beyond it.
+        // Anchor to the top so small height changes never shift the recycle
+        // cadence. Keep a partial row and at least half a row above it.
+        // The next full row of travel is available for direction changes.
         let margin = per - 1 + (per + 1) / 2
         let top = Int(floor(clip.minY / d.step * CGFloat(per)))
-        let bottom = Int(ceil((clip.minY + height) / d.step * CGFloat(per)))
         let start = previous?.lowerBound ?? (top - 2 * per)
-        let adjusted = max(bottom + margin - length, min(start, top - margin))
+        let adjusted = max(top - margin - per, min(start, top - margin))
         let first = min(count - length, max(0, adjusted))
         let range = first..<(first + length)
         guard range != previous else { return }

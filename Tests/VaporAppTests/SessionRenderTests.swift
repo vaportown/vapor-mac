@@ -688,6 +688,22 @@ final class SessionRenderTests: XCTestCase {
         XCTAssertEqual(band.positions.count, 10)
     }
 
+    func testCompactGridKeepsItsPrefetchThroughAReversalAndHeightChanges() {
+        let band = SessionGridBand()
+        let ids = (0..<100).map(String.init)
+        band.set(.init(ids: ids, columns: 1, size: CGSize(width: 366, height: 52), gap: 8, keep: []))
+        func move(_ y: CGFloat, _ height: CGFloat) -> Set<String> {
+            let clip = CGRect(x: 0, y: y, width: 390, height: height)
+            band.update(clip: clip, keyboard: false, pressed: false)
+            return Set(band.positions.map(\.key))
+        }
+        let rows = move(1_200, 642)
+        XCTAssertEqual(rows, Set(ids[18..<34]))
+        XCTAssertEqual(move(1_140, 601), rows)
+        XCTAssertEqual(move(1_200, 660), rows)
+        XCTAssertEqual(move(1_260, 642), Set(ids[19..<35]))
+    }
+
     func testGridReusesPositionsAndKeepsSelectionMenusAndDragSource() throws {
         let band = SessionGridBand()
         let ids = (0..<113).map { "row-\($0)" }
