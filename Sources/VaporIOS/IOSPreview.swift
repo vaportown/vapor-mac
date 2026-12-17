@@ -210,7 +210,7 @@ enum IOSPreview {
             advanceActivity(&store.state, step: 2)
             advanceActivity(&store.state, step: 3)
         }
-        if scenario == .sessionRowActions, ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "paired-question" {
+        if isQuestionFixture {
             store.handlePushRoute(PushRoute(hostId: "studio", taskId: "studio-build"))
         }
         if scenario == .sessionRowActions, ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "session-push" {
@@ -341,6 +341,11 @@ enum IOSPreview {
             }
             .accessibilityIdentifier(blocked ? "ios.preview.restoreNotifications" : "ios.preview.disableNotifications")
         }
+    }
+
+    static var isQuestionFixture: Bool {
+        IOSPreviewScenario.current == .sessionRowActions &&
+            ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "paired-question"
     }
 
     static var copyOnlyMenu: Bool {

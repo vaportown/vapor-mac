@@ -50,8 +50,7 @@ struct IOSPairedQuestion: View {
 
     private var fixture: Bool {
         #if DEBUG && targetEnvironment(simulator)
-        return store.isPreview && IOSPreviewScenario.current == .sessionRowActions &&
-            ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "paired-question"
+        return store.isPreview && IOSPreview.isQuestionFixture
         #else
         return false
         #endif
