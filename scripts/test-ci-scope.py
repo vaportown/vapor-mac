@@ -386,7 +386,8 @@ class CIScopeTests(unittest.TestCase):
         script = ROOT / "scripts/replay-ios-share.py"
         text = script.read_text()
         plan = compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
-        for case in ("ready", "cold", "slow-setup", "exhausted", "combined", "wrong-device", "stale", "late", "crash", "wrong-screen", "signed-in",
+        for case in ("ready", "cold", "slow-setup", "cold-launch", "launch-timeout", "exhausted",
+                     "combined", "wrong-device", "stale", "late", "crash", "wrong-screen", "signed-in",
                      "network", "keychain", "push", "failed", "removal-error", "removal-timeout"):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
                 output = Path(folder)
@@ -404,8 +405,13 @@ class CIScopeTests(unittest.TestCase):
                 elapsed = 0
                 # Simulate a cold install or container lookup without spending wall time.
                 durations = {"cold": (32, 78, 2), "slow-setup": (108, 108, 23),
-                             "exhausted": (119, 119, 3), "late": (0, 0, 121)}
+                             "exhausted": (119, 119, 3), "cold-launch": (25, 12, 155),
+                             "launch-timeout": (25, 12, 204)}
                 install, lookup, launch_time = durations.get(case, (0, 0, 2))
+
+                def wait(seconds):
+                    nonlocal elapsed
+                    elapsed += seconds
 
                 def run(args, **options):
                     nonlocal elapsed
@@ -413,7 +419,8 @@ class CIScopeTests(unittest.TestCase):
                     self.assertEqual(args[3], "phone")
                     self.assertTrue(options["check"])
                     self.assertGreater(options["timeout"], 0)
-                    self.assertLessEqual(options["timeout"], 120)
+                    if args[2] != "launch":
+                        self.assertLessEqual(options["timeout"], 120)
                     if args[2] != "uninstall":
                         self.assertLessEqual(options["timeout"], 240 - elapsed)
                     if args[2] in ("install", "get_app_container"):
@@ -428,6 +435,11 @@ class CIScopeTests(unittest.TestCase):
                         if case == "removal-timeout":
                             raise subprocess.TimeoutExpired(args, options["timeout"])
                     if args[2] == "launch":
+                        if case == "launch-timeout":
+                            self.assertEqual(options["timeout"], 203)
+                            raise subprocess.TimeoutExpired(args, options["timeout"])
+                        if case != "exhausted":
+                            self.assertGreaterEqual(options["timeout"], launch_time)
                         elapsed += launch_time
                         self.assertEqual(options["env"]["SIMCTL_CHILD_VAPOR_IOS_PREVIEW_SCENARIO"], "onboarding")
                         if case == "crash":
@@ -441,14 +453,14 @@ class CIScopeTests(unittest.TestCase):
                             }))
                     return subprocess.CompletedProcess(args, 0, stdout=folder)
 
-                with patch("subprocess.run", run), patch("builtins.print"), \
+                with patch("subprocess.run", run), patch("builtins.print"), patch("time.sleep", side_effect=wait), \
                         patch("time.monotonic", side_effect=lambda: elapsed):
                     launch = scope["confirm_first_launch"]
                     if case == "combined":
                         launch("phone", output, "Vapor.app", "ci")
                         self.assertEqual(actions, [])
                         self.assertTrue(checkpoint.exists())
-                    elif case in ("ready", "cold", "slow-setup"):
+                    elif case in ("ready", "cold", "slow-setup", "cold-launch"):
                         launch("phone", output, "Vapor.app", "host-access")
                         self.assertEqual(actions, ["install", "get_app_container", "launch", "uninstall"])
                         self.assertEqual(json.loads(runner.read_text())["firstLaunchSeconds"], launch_time)
@@ -459,8 +471,11 @@ class CIScopeTests(unittest.TestCase):
                         self.assertEqual(actions, ["install", "get_app_container", "launch", "uninstall"])
                         self.assertNotIn("firstLaunchSeconds", json.loads(runner.read_text()))
                     else:
-                        with self.assertRaises(subprocess.CalledProcessError if case == "crash" else SystemExit):
+                        failure = {"crash": subprocess.CalledProcessError, "launch-timeout": subprocess.TimeoutExpired}
+                        with self.assertRaises(failure.get(case, SystemExit)):
                             launch("phone", output, "Vapor.app", "host-access")
+                        if case == "late":
+                            self.assertLessEqual(elapsed - launch_time, 120)
                         self.assertNotIn("uninstall", actions)
                         self.assertEqual(actions.count("launch"), int(case not in ("wrong-device", "stale")))
                         if case == "wrong-device":

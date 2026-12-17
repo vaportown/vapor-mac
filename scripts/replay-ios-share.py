@@ -32,7 +32,13 @@ def confirm_first_launch(device, output, app, journey):
 
     def control(action, *args, **options):
         before = time.monotonic()
-        remaining = 120 if action == "uninstall" else min(120, deadline - before)
+        # A booted simulator may still take more than two minutes to
+        # acknowledge the launch. Use the unused setup time for that one
+        # command. Never launch twice or extend the four-minute deadline.
+        if action == "launch":
+            remaining = deadline - before
+        else:
+            remaining = 120 if action == "uninstall" else min(120, deadline - before)
         if remaining <= 0:
             sys.exit(f"First launch ran out of time before {action}. XCTest has not started.")
         print(f"First launch: {action} (up to {remaining:.1f}s)", flush=True)
@@ -47,8 +53,8 @@ def confirm_first_launch(device, output, app, journey):
     if not Path(home).is_absolute() or checkpoint.exists():
         sys.exit("Expected a fresh app container before the first launch.")
     start = time.monotonic()
-    deadline = min(deadline, start + 120)
     control("launch", bundle, env=dict(os.environ, SIMCTL_CHILD_VAPOR_IOS_PREVIEW_SCENARIO="onboarding"))
+    deadline = min(deadline, time.monotonic() + 120)
     while True:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
