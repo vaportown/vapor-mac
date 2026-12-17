@@ -1,1 +1,0 @@
-- Send a short prompt faster when you have a long history of cleared drafts.
