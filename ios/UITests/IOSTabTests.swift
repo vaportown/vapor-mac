@@ -622,7 +622,9 @@ private final class IOSTabStub: URLProtocol {
         app.buttons["Zoom out"].tap()
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(stop.waitForExistence(timeout: 8))
-        app.buttons["Scroll down"].tap()
+        let scrollDown = app.buttons["Scroll down"]
+        assertSheetTarget(scrollDown, "Landscape Scroll down")
+        scrollDown.tap()
         XCTAssertTrue(review.wait(for: \.isEnabled, toEqual: true, timeout: 5))
         capture("Shared tab landscape")
         review.tap()
@@ -630,6 +632,7 @@ private final class IOSTabStub: URLProtocol {
         capture("Review handoff landscape")
         XCUIDevice.shared.orientation = .portrait
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        assertSheetTarget(confirm, "Portrait Return to agent")
         confirm.tap()
         XCTAssertTrue(open.waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["The agent has the tab."].exists)
