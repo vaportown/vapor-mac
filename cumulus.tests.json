@@ -1696,8 +1696,8 @@
     },
     "replay.ios-save": {
       "path": "scripts/replay-ios-share.py",
-      "before": "shutil.copyfile(source, output /",
-      "after": "shutil.copyfile(source, images /",
+      "before": "shutil.copyfile(source, output / (name",
+      "after": "shutil.copyfile(source, images / (name",
       "expect": ["journeys.replay"]
     },
     "replay.ios-suites": {

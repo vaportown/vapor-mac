@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Mapped 54 journeys and 345 steps with vlint 0.9.3. Inspected the iPhone checkpoint selection and the stalled onboarding trace from run 50088124066. Both 10 and 30 second validation attempts timed out. The new regression failed before the fix. All 13 scope tests passed with one bounded retry of the same PNG, including blank and invalid rejection and separate diagnostics after timeout. The 320 and 560 point session decision replay passed offscreen. Phone replay runs on the dedicated runner.",
-    "fingerprint": "1bea3c08f34402ee9c97f804c13cbe29734f7f4b4d31481e8003db3c6958b4dc"
+    "evidence": "Mapped 54 journeys and 345 steps with vlint 0.9.3. Reviewed the iPhone checkpoint selection and stalled onboarding trace in run 50088124066. The new tests reproduced a decoder outlasting the old retry and a failed frame receiving a normal filename. All 13 runner tests passed with one retry of the same PNG. Only validated captures receive checkpoint names. Blank, invalid and timed out captures fail. The 320 and 560 point session decision replay passed offscreen. Phone replay runs in CI.",
+    "fingerprint": "8d5ce165a8e50eb8c19b1273fde8ea7d5e26579a97c054d53b88e4874868b8ec"
   },
   "mac.minimum": {
     "assessment": "supported",

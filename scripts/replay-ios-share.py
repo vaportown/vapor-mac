@@ -138,6 +138,15 @@ def validate_attachment(path, name):
             return
 
 
+def save_attachment(source, name):
+    try:
+        validate_attachment(source, name)
+    except SystemExit:
+        shutil.copyfile(source, output / ("failed-" + name + ".png"))
+        raise
+    shutil.copyfile(source, output / (name + ".png"))
+
+
 with tempfile.TemporaryDirectory() as temp:
     result = Path(temp, journey + ".xcresult")
     images = Path(temp, "attachments")
@@ -201,5 +210,4 @@ with tempfile.TemporaryDirectory() as temp:
         with source.open("rb") as f:
             if f.read(8) != b"\x89PNG\r\n\x1a\n":
                 sys.exit("Expected a PNG screenshot for " + name)
-        shutil.copyfile(source, output / (name + ".png"))
-        validate_attachment(output / (name + ".png"), name)
+        save_attachment(source, name)

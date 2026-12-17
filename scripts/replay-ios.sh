@@ -233,11 +233,13 @@ with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
                     sys.exit(f"Frame validation timed out for {scenario} on capture {frame + 1} after {deadline}s")
                 retried_validation = True
                 print(f"::warning::Frame validation stalled for {scenario}. Checking the same capture again.", flush=True)
-        candidate.replace(image)
         if code == 0:
+            candidate.replace(image)
             if frame:
                 print(f"First visible frame for {scenario} on capture {frame + 1}")
             break
+        if code != 75 or frame == 7:
+            candidate.replace(image.with_name("failed-" + image.name))
         if code != 75:
             sys.exit(f"Could not verify the iPhone screenshot for {scenario} (exit {code})")
         if frame < 7:

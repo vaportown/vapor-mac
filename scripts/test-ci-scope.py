@@ -224,9 +224,14 @@ class CIScopeTests(unittest.TestCase):
                     if error:
                         with self.assertRaisesRegex(SystemExit, error):
                             exec(replay, {})
+                        self.assertFalse(dest.with_suffix(".png").exists())
+                        if frames[-1] in {"invalid", "blank"}:
+                            failed = Path(folder, "failed-capture.png")
+                            self.assertEqual(failed.read_bytes(), frames[-1].encode())
                     else:
                         exec(replay, {})
                         self.assertEqual(dest.with_suffix(".png").read_bytes(), b"visible")
+                        self.assertFalse(Path(folder, "failed-capture.png").exists())
                 self.assertEqual(remaining, [])
                 if frames[0] == "visible":
                     pause.assert_not_called()
@@ -312,7 +317,7 @@ class CIScopeTests(unittest.TestCase):
             scope = {"__file__": str(script)}
             with patch("sys.argv", [str(script), "phone", folder, "share"]):
                 exec(plan, scope)
-            path = Path(folder, "checked.png")
+            path = Path(folder, "exported.png")
             path.write_bytes(b"attachment")
             for results, error in [([0], None), ([1], "Blank"), ([None, 0], None),
                                    ([None, 1], "Blank"), ([None, 75], "Blank"), ([None, None], "timed out")]:
@@ -327,12 +332,16 @@ class CIScopeTests(unittest.TestCase):
                         raise subprocess.TimeoutExpired(command, timeout)
                     return subprocess.CompletedProcess(command, code)
 
-                with self.subTest(results=results), patch("subprocess.run", run):
+                with self.subTest(results=results), patch("subprocess.run", run), tempfile.TemporaryDirectory() as output:
+                    scope["output"] = Path(output)
                     if error:
                         with self.assertRaisesRegex(SystemExit, error):
-                            scope["validate_attachment"](path, "checked")
+                            scope["save_attachment"](path, "checked")
                     else:
-                        scope["validate_attachment"](path, "checked")
+                        scope["save_attachment"](path, "checked")
+                    expected = Path(output, "failed-checked.png" if error else "checked.png")
+                    self.assertEqual(list(Path(output).iterdir()), [expected])
+                    self.assertEqual(expected.read_bytes(), b"attachment")
                     self.assertEqual(calls, [10, 90][:len(results)])
 
     def test_failed_replay_exports_only_diagnostic_images_and_still_fails(self):
