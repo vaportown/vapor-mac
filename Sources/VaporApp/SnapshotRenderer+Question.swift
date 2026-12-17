@@ -23,7 +23,7 @@ extension SnapshotRenderer {
         let locator = #"{"version":1,"issuer":"https://vapor.town","audience":"vapor.notifications.answer.paired.v1","notification_id":"ntf_demo","seen_updated":"2026-12-17T09:00:00.000Z","host_id":"studio","device_id":"iphone","grant_id":"\#(grant)"}"#
         let devices = Data(#"{"ok":true,"devices":[{"kind":"mac","hostId":"studio","id":"desk","name":"Studio"},{"id":"iphone","kind":"ios","name":"Test phone"}]}"#.utf8)
         var calls: [String] = []
-        let sharing = QuestionSharing(item: item, access: access, phones: {
+        let sharing = QuestionSharing(item: item, access: access, phones: { _ in
             try QuestionPhone.candidates(devices, host: "studio")
         }, run: { operation, _ in
             calls.append(operation)

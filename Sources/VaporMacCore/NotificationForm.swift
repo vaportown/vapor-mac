@@ -217,6 +217,19 @@ public struct NotificationFormRecord: Decodable, Sendable {
         }
     }
 
+    /// One reviewed session decision. Require both alternatives, including
+    /// their literal labels. A generic approval or terminal hint is local.
+    public var isPairedDecision: Bool {
+        guard session_id?.isEmpty == false, mission_id == nil,
+              let request, request.answer?.kind == "approval",
+              request.answer?.options?.isEmpty != false,
+              request.actions.count == 2 else { return false }
+        let actions = actions(for: "ios")
+        return actions.count == 2
+            && actions.contains { $0.id == "allow_once" && $0.label == "Allow once" }
+            && actions.contains { $0.id == "reject_once" && $0.label == "Reject once" }
+    }
+
     public static func validID(_ id: String) -> Bool {
         id.hasPrefix("ntf_") && (5...64).contains(id.utf8.count) && id.utf8.dropFirst(4).allSatisfy { byte in
             (48...57).contains(byte) || (65...90).contains(byte) || (97...122).contains(byte) || byte == 95

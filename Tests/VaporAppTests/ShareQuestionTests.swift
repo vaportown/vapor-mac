@@ -26,7 +26,7 @@ final class ShareQuestionTests: XCTestCase {
                 return try JSONDecoder().decode(NotificationFormRecord.self, from: local)
             },
             answer: { _, _ in throw CocoaError(.userCancelled) })
-        return QuestionSharing(item: item, access: access, phones: {
+        return QuestionSharing(item: item, access: access, phones: { _ in
             try await onPhones()
             return try QuestionPhone.candidates(Data(Self.devices.utf8), host: "studio")
         }, run: run)

@@ -39,7 +39,7 @@ public struct QuestionPhone: Identifiable, Equatable, Sendable {
 
 #if os(macOS) || os(iOS)
 extension VaporClient {
-    public func questionPhones(token: String, host: String) async throws -> [QuestionPhone] {
+    public func questionPhones(token: String, host: String, decision: Bool = false) async throws -> [QuestionPhone] {
         guard !token.isEmpty, cloudBaseURL == RelayConnectionMode.defaultCloudBaseURL else { return [] }
         let request = try buildCloudRequest(method: "GET", path: "/api/devices", bearerToken: token)
         let phones = try QuestionPhone.candidates(await executeRaw(request, responseLimit: 256 * 1024), host: host)
@@ -50,6 +50,7 @@ extension VaporClient {
                                           bearerToken: token)
         guard let base = check.url, var url = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return [] }
         url.queryItems = [URLQueryItem(name: "host_id", value: host), URLQueryItem(name: "device_id", value: first.id)]
+        if decision { url.queryItems?.append(URLQueryItem(name: "decisions", value: "once")) }
         guard let destination = url.url else { return [] }
         check.url = destination
         let pair = try JSONSerialization.jsonObject(with: await executeRaw(check, responseLimit: 4096)) as? [String: String]
