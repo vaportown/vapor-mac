@@ -697,121 +697,29 @@
       "title": "Read, find, and open sessions in the main window",
       "start": "macOS 14+ and full Xcode. The real main window views render offscreen with synthetic sessions; nothing is ordered on screen and no daemon is contacted. SessionBrowserTests, SessionGridTests and MainWindowKeysTests cover filtering, the grid's order, selection and the keyboard; clicks, typing and the hand-off to Rex need the scenario harness or a live run.",
       "steps": [
-        {
-          "action": "Open the main window from the panel's Open App button (or Command-O, an Option-click on the menu bar icon, or opening the app again) while two sessions wait on the person.",
-          "expect": "The prompt sits above six cells under Sessions. An amber rim highlights each of the two requests. Recent counts two finished sessions. No session is selected.",
-          "image": "30-main-needs-you.png"
-        },
-        {
-          "action": "Select a waiting session.",
-          "expect": "The grid narrows to the left and the session panel opens on the right with the request in an amber card, Answer in Rex, and where it runs. Its header has the Rex button and a close button.",
-          "image": "30a-main-needs-you-open.png"
-        },
-        {
-          "action": "Select a running session with a long prompt.",
-          "expect": "The header shows the automatic title, Open in Rex, notifications, project, menu, and Close. The panel shows the current activity above the prompt and details. Copy preserves the original prompt. The title is read-only.",
-          "image": "31-main-working-session.png"
-        },
-        {
-          "action": "Type mac into the filter.",
-          "expect": "Only sessions whose name, prompt, project, folder or last report contain the word remain, still in their sections, and no panel opens until one is chosen.",
-          "image": "32-main-filter.png"
-        },
-        {
-          "action": "Choose the first match.",
-          "expect": "The panel opens for it beside the filtered grid.",
-          "image": "32a-main-filter-open.png"
-        },
-        {
-          "action": "Open the menu in the panel header.",
-          "expect": "Open in Rex with Command-Shift-R, Pin, Copy prompt, Reuse prompt, Show in Finder, Stop and Archive, in a custom menu that stays inside the window.",
-          "image": "40-main-session-menu.png"
-        },
-        {
-          "action": "Open a session with a completed chapter and a new turn in progress.",
-          "expect": "The header and cell share the chapter title. The latest turn appears beneath the longer chapter summary, with Editing files visible separately.",
-          "image": "41-main-summary.png"
-        },
-        {
-          "action": "Press Command-N and write a prompt for @vapor.",
-          "expect": "One prompt field above the grid holds the reconnect request and its @vapor project.",
-          "image": "33-main-new-session.png"
-        },
-        {
-          "action": "Expand the prompt, dictate twice, and type between the recordings.",
-          "expect": "The prompt fills the window. The recording selector shows the second transcript with Clean up and Summarize, and the typed notes stay in the document.",
-          "image": "33a-main-transcripts.png"
-        },
-        {
-          "action": "Open the window with no sessions at all.",
-          "expect": "The prompt offers dictation. The empty grid explains how to start a session and how a leading @project chooses where it runs.",
-          "image": "34-main-empty.png"
-        },
-        {
-          "action": "Open the window before any harness has been added.",
-          "expect": "The prompt offers login setup before the first session. Find on this Mac opens Logins and looks for Claude Code, Codex, and Antigravity logins on this Mac.",
-          "image": "43-main-no-accounts.png"
-        },
-        {
-          "action": "Open the Logins tab in Settings.",
-          "expect": "Logins shows Claim reset for the Claude harness, remaining allowances, reset times, and Add login. Tools and General follow. The title strip shows the app version. Trail shows a weekly estimate in hours, a quota that should reset first, and a third harness without an estimate.",
-          "image": "35-main-settings-accounts.png"
-        },
-        {
-          "action": "Choose Tools.",
-          "expect": "Open Apps on this Mac and browser controls appear above Extensions. Choose Customize to edit a built-in extension. A failed extension shows its last error. Open folder and Reload sit beside Extensions.",
-          "image": "36-main-settings-extensions.png"
-        },
-        {
-          "action": "Open General in Settings.",
-          "expect": "The selected section stays visible beside the connection and startup controls.",
-          "image": "37-main-settings-general.png"
-        },
-        {
-          "action": "Lose the daemon while the window is open.",
-          "expect": "The window offers the same options to start or install the daemon as the menu bar panel.",
-          "image": "38-main-offline.png"
-        },
-        {
-          "action": "Shrink the window to its minimum size.",
-          "expect": "At 360 pt the prompt sits above a single column. The footer offers Sessions, Archived, Forum, and a separate Settings button.",
-          "image": "39-main-narrow.png"
-        },
-        {
-          "action": "Select the session in the narrow window.",
-          "expect": "Its prompt and status fill the column, with a back button returning to the sessions list.",
-          "image": "44-main-narrow-detail.png"
-        },
-        {
-          "action": "Open the selected session at the 390 × 780 compact reference size.",
-          "expect": "The session prompt, attention state and Back to sessions action remain readable in one column.",
-          "image": "47-main-compact-session.png"
-        },
-        {
-          "action": "Open Forum and search for a thread that is absent.",
-          "expect": "The empty state names the query and the clear button restores the thread list.",
-          "image": "45-main-forum-recovery.png"
-        },
-        {
-          "action": "Review an update to an installed extension on this device before approving its added image generation access.",
-          "expect": "The exact publisher and package digest are visible. Image generation is marked New, existing session-row access is listed separately, and Cancel remains available.",
-          "image": "46-device-extension-approval.png"
-        },
-        {
-          "action": "Choose Archived in the footer and filter for build.",
-          "expect": "The archived build appears in a session card. The Archived tab is selected.",
-          "image": "48-archived-build.png"
-        },
-        {
-          "action": "Open Forum from Archived, then choose Sessions.",
-          "expect": "Sessions is selected and the prompt appears above the active grid.",
-          "image": "49-sessions-after-archive.png"
-        },
-        {
-          "action": "Draw the real window with its title bar.",
-          "expect": "The window buttons fit beside the session controls and Filter. The text file records the title bar height and whether clicks reach the controls or the space for dragging the window.",
-          "image": "42-main-window-chrome.png"
-        }
+        {"action": "Open the main window from the panel's Open App button (or Command-O, an Option-click on the menu bar icon, or opening the app again) while two sessions wait on the person.", "expect": "The prompt sits above six cells under Sessions. An amber rim highlights each of the two requests. Recent counts two finished sessions. No session is selected.", "image": "30-main-needs-you.png"},
+        {"action": "Select a waiting session.", "expect": "The grid narrows to the left and the session panel opens on the right with the request in an amber card, Answer in Rex, and where it runs. Its header has the Rex button and a close button.", "image": "30a-main-needs-you-open.png"},
+        {"action": "Select a running session with a long prompt.", "expect": "The header shows the automatic title, Open in Rex, notifications, project, menu, and Close. The panel shows the current activity above the prompt and details. Copy preserves the original prompt. The title is read-only.", "image": "31-main-working-session.png"},
+        {"action": "Type mac into the filter.", "expect": "Only sessions whose name, prompt, project, folder or last report contain the word remain, still in their sections, and no panel opens until one is chosen.", "image": "32-main-filter.png"},
+        {"action": "Choose the first match.", "expect": "The panel opens for it beside the filtered grid.", "image": "32a-main-filter-open.png"},
+        {"action": "Open the menu in the panel header.", "expect": "Open in Rex with Command-Shift-R, Pin, Copy prompt, Reuse prompt, Show in Finder, Stop and Archive, in a custom menu that stays inside the window.", "image": "40-main-session-menu.png"},
+        {"action": "Open a session with a completed chapter and a new turn in progress.", "expect": "The header and cell share the chapter title. The latest turn appears beneath the longer chapter summary, with Editing files visible separately.", "image": "41-main-summary.png"},
+        {"action": "Press Command-N and write a prompt for @vapor.", "expect": "One prompt field above the grid holds the reconnect request and its @vapor project.", "image": "33-main-new-session.png"},
+        {"action": "Expand the prompt, dictate twice, and type between the recordings.", "expect": "The prompt fills the window. The recording selector shows the second transcript with Clean up and Summarize, and the typed notes stay in the document.", "image": "33a-main-transcripts.png"},
+        {"action": "Open the window with no sessions at all.", "expect": "The prompt offers dictation. The empty grid explains how to start a session and how a leading @project chooses where it runs.", "image": "34-main-empty.png"},
+        {"action": "Open the window before any harness has been added.", "expect": "The prompt offers login setup before the first session. Find on this Mac opens Logins and looks for Claude Code, Codex, and Antigravity logins on this Mac.", "image": "43-main-no-accounts.png"},
+        {"action": "Open the Logins tab in Settings.", "expect": "Logins shows Claim reset for the Claude harness, remaining allowances, reset times, and Add login. Tools and General follow. The title strip shows the app version. Trail shows a weekly estimate in hours, a quota that should reset first, and a third harness without an estimate.", "image": "35-main-settings-accounts.png"},
+        {"action": "Choose Tools.", "expect": "Open Apps on this Mac and browser controls appear above Extensions. Choose Customize to edit a built-in extension. A failed extension shows its last error. Open folder and Reload sit beside Extensions.", "image": "36-main-settings-extensions.png"},
+        {"action": "Open General in Settings.", "expect": "The selected section stays visible beside the connection and startup controls.", "image": "37-main-settings-general.png"},
+        {"action": "Lose the daemon while the window is open.", "expect": "The window offers the same options to start or install the daemon as the menu bar panel.", "image": "38-main-offline.png"},
+        {"action": "Shrink the window to its minimum size.", "expect": "At 360 pt the prompt sits above a single column. The footer offers Sessions, Archived, Forum, and a separate Settings button.", "image": "39-main-narrow.png"},
+        {"action": "Select the session in the narrow window.", "expect": "Its prompt and status fill the column, with a back button returning to the sessions list.", "image": "44-main-narrow-detail.png"},
+        {"action": "Open the selected session at the 390 × 780 compact reference size.", "expect": "The session prompt, attention state and Back to sessions action remain readable in one column.", "image": "47-main-compact-session.png"},
+        {"action": "Open Forum and search for a thread that is absent.", "expect": "The empty state names the query and the clear button restores the thread list.", "image": "45-main-forum-recovery.png"},
+        {"action": "Review an update to an installed extension on this device before approving its added image generation access.", "expect": "The exact publisher and package digest are visible. Image generation is marked New, existing session-row access is listed separately, and Cancel remains available.", "image": "46-device-extension-approval.png"},
+        {"action": "Choose Archived in the footer and filter for build.", "expect": "The archived build appears in a session card. The Archived tab is selected.", "image": "48-archived-build.png"},
+        {"action": "Open Forum from Archived, then choose Sessions.", "expect": "Sessions is selected and the prompt appears above the active grid.", "image": "49-sessions-after-archive.png"},
+        {"action": "Draw the real window with its title bar.", "expect": "The window buttons fit beside the session controls and Filter. The text file records the title bar height and whether clicks reach the controls or the space for dragging the window.", "image": "42-main-window-chrome.png"}
       ],
       "run": [
         "bash",
@@ -1313,81 +1221,21 @@
       "title": "Pin, move, archive, and resize session cells",
       "start": "macOS 14+ and full Xcode. The real main window views render offscreen with synthetic sessions and marks held in memory; nothing is ordered on screen, no daemon is contacted, and no marks file is read or written. SessionGridTests covers sections and ordering. SessionGridMoveTests, SessionProjectPaletteTests and SessionMarksFileTests cover moves, colours and the marks file. MainWindowKeysTests covers the keys. Dragging, clicks and VoiceOver need a live run.",
       "steps": [
-        {
-          "action": "Open the main window before any session exists.",
-          "expect": "No sessions yet appears below the prompt with a hint for starting a session.",
-          "image": "70-grid-empty.png"
-        },
-        {
-          "action": "Start one session.",
-          "expect": "One cell under Sessions with its mark, name, project chip, model and last report. No panel opens by itself.",
-          "image": "71-grid-one.png"
-        },
-        {
-          "action": "Open the window with twelve sessions in twelve projects, two of them pinned, one archived pair, and three with chapter summaries.",
-          "expect": "Pinned holds the two pinned cells in the person's order. Map groups the other sessions by subject and keeps the one moved by hand in its place. Each project chip has its own colour beside its written name. The archived pair is absent.",
-          "image": "72-grid-twelve.png"
-        },
-        {
-          "action": "Open the window with two hundred sessions.",
-          "expect": "The grid fits its columns to the window. Recent groups the first 24 ended sessions by day. Scroll down to see the next group or choose More recent sessions.",
-          "image": "73-grid-two-hundred.png"
-        },
-        {
-          "action": "Click a cell, or move to it with the arrow keys and press Return.",
-          "expect": "The session panel opens on the right with today's detail: status, prompt, and details. Arrow keys open it once the selection rests for 150 ms; Return opens it at once and moves keyboard focus into it, and nothing outside Vapor comes forward. The header has the Rex button with the tooltip Open in Rex (Command-Shift-R), or disabled with Started outside Rex when no Rex pane exists.",
-          "image": "74-grid-panel.png"
-        },
-        {
-          "action": "Right-click a cell.",
-          "expect": "The menu fits without scrolling and offers Open in Rex (Command-Shift-R), Pin, Archive, Move earlier, Move later, and Copy prompt.",
-          "image": "75-grid-context-menu.png"
-        },
-        {
-          "action": "Choose Archived in the footer.",
-          "expect": "The grid lists archived sessions, newest first. Scroll down to see the next 24 sessions or choose More archived sessions. Sessions returns to the live list. Command-Delete restores the selection.",
-          "image": "76-grid-archive.png"
-        },
-        {
-          "action": "Right-click an archived cell.",
-          "expect": "Unarchive is the only item.",
-          "image": "77-grid-archive-menu.png"
-        },
-        {
-          "action": "With the grid focused at the standard cell size, press Command-minus once.",
-          "expect": "Compact cells show the session mark and title above the project chip and latest report.",
-          "image": "78-grid-compact-cells.png"
-        },
-        {
-          "action": "Press Command-plus until the largest cells appear.",
-          "expect": "The release session has an automatic chapter title, Reading files, and its last result. Preview an import shows the original answer while it is being summarized.",
-          "image": "79-grid-large-summary.png"
-        },
-        {
-          "action": "Open the menu bar with the same sessions.",
-          "expect": "The menu and grid use the same chapter titles and turn summaries. An active summary keeps the preview readable.",
-          "image": "79-menu-session-summaries.png"
-        },
-        {
-          "action": "Hover over each session in the compact menu.",
-          "expect": "The working pane offers Stop, the idle pane offers Close in Rex, and the terminal session offers Archive. Each action has a visible label beside its row.",
-          "image": "79-menu-session-actions.png"
-        },
-        {
-          "action": "Narrow the composer with Antigravity selected.",
-          "expect": "Antigravity fits above the controls. Expand prompt, Recent prompts, + for attachments, and dictation sit on the left, with Send on the right.",
-          "image": "79-grid-narrow-composer.png"
-        },
-        {
-          "action": "Shrink the window to its minimum size.",
-          "expect": "The grid becomes one list column with the bottom bar below.",
-          "image": "80-grid-narrow.png"
-        },
-        {
-          "action": "Open the window after the marks file was damaged.",
-          "expect": "A notice explains that Vapor couldn’t read the pins and session order. It shows the old file’s location and offers Dismiss. All 12 sessions appear in the default order without pins.",
-          "image": "83-grid-marks-set-aside.png"
-        }
+        {"action": "Open the main window before any session exists.", "expect": "No sessions yet appears below the prompt with a hint for starting a session.", "image": "70-grid-empty.png"},
+        {"action": "Start one session.", "expect": "One cell under Sessions with its mark, name, project chip, model and last report. No panel opens by itself.", "image": "71-grid-one.png"},
+        {"action": "Open the window with twelve sessions in twelve projects, two of them pinned, one archived pair, and three with chapter summaries.", "expect": "Pinned holds the two pinned cells in the person's order. Map groups the other sessions by subject and keeps the one moved by hand in its place. Each project chip has its own colour beside its written name. The archived pair is absent.", "image": "72-grid-twelve.png"},
+        {"action": "Open the window with two hundred sessions.", "expect": "The grid fits its columns to the window. Recent groups the first 24 ended sessions by day. Scroll down to see the next group or choose More recent sessions.", "image": "73-grid-two-hundred.png"},
+        {"action": "Click a cell, or move to it with the arrow keys and press Return.", "expect": "The session panel opens on the right with today's detail: status, prompt, and details. Arrow keys open it once the selection rests for 150 ms; Return opens it at once and moves keyboard focus into it, and nothing outside Vapor comes forward. The header has the Rex button with the tooltip Open in Rex (Command-Shift-R), or disabled with Started outside Rex when no Rex pane exists.", "image": "74-grid-panel.png"},
+        {"action": "Right-click a cell.", "expect": "The menu fits without scrolling and offers Open in Rex (Command-Shift-R), Pin, Archive, Move earlier, Move later, and Copy prompt.", "image": "75-grid-context-menu.png"},
+        {"action": "Choose Archived in the footer.", "expect": "The grid lists archived sessions, newest first. Scroll down to see the next 24 sessions or choose More archived sessions. Sessions returns to the live list. Command-Delete restores the selection.", "image": "76-grid-archive.png"},
+        {"action": "Right-click an archived cell.", "expect": "Unarchive is the only item.", "image": "77-grid-archive-menu.png"},
+        {"action": "With the grid focused at the standard cell size, press Command-minus once.", "expect": "Compact cells show the session mark and title above the project chip and latest report.", "image": "78-grid-compact-cells.png"},
+        {"action": "Press Command-plus until the largest cells appear.", "expect": "The release session has an automatic chapter title, Reading files, and its last result. Preview an import shows the original answer while it is being summarized.", "image": "79-grid-large-summary.png"},
+        {"action": "Open the menu bar with the same sessions.", "expect": "The menu and grid use the same chapter titles and turn summaries. An active summary keeps the preview readable.", "image": "79-menu-session-summaries.png"},
+        {"action": "Hover over each session in the compact menu.", "expect": "The working pane offers Stop, the idle pane offers Close in Rex, and the terminal session offers Archive. Each action has a visible label beside its row.", "image": "79-menu-session-actions.png"},
+        {"action": "Narrow the composer with Antigravity selected.", "expect": "Antigravity fits above the controls. Expand prompt, Recent prompts, + for attachments, and dictation sit on the left, with Send on the right.", "image": "79-grid-narrow-composer.png"},
+        {"action": "Shrink the window to its minimum size.", "expect": "The grid becomes one list column with the bottom bar below.", "image": "80-grid-narrow.png"},
+        {"action": "Open the window after the marks file was damaged.", "expect": "A notice explains that Vapor couldn’t read the pins and session order. It shows the old file’s location and offers Dismiss. All 12 sessions appear in the default order without pins.", "image": "83-grid-marks-set-aside.png"}
       ],
       "run": [
         "bash",
