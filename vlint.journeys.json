@@ -1102,7 +1102,7 @@
         {"action": "Return to portrait. Scan again, choose Use damaged image and tap Open image.", "expect": "The phone explains that the PNG could not open and removes the summary and image.", "image": "ios-turn-image-unavailable.png"},
         {"action": "Scan a new test code and confirm Open image again.", "expect": "The chart returns under PNG from turn 5 after a fresh confirmation.", "image": "ios-turn-image-recovered.png"}
       ],
-      "run": ["bash", "scripts/replay-ios.sh", "session-details"],
+      "run": ["bash", "scripts/replay-ios.sh", "session-media"],
       "sources": ["Sources/VaporIOS/IOSTurnImage.swift", "Sources/VaporIOS/IOSChapterHistory.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/Tab/IOSTabScanner.swift", "Sources/VaporUI/NearbyTurnImage.swift", "Sources/VaporTabLink/NearbyHistory.swift", "Tests/VaporAppTests/NearbyTurnImageTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
     },
     "ios-live-summaries": {
@@ -1115,7 +1115,7 @@
         {"action": "Disconnect and reconnect the Mac.", "expect": "The previous summaries and file disappear. The phone offers Read summaries again.", "image": "ios-history-reconnect.png"},
         {"action": "Choose Read summaries again.", "expect": "Latest turn 5 returns with Uploaded the release. The earlier turns stay closed and the PNG stays unavailable.", "image": "ios-history-restored.png"}
       ],
-      "run": ["bash", "scripts/replay-ios.sh", "session-details"],
+      "run": ["bash", "scripts/replay-ios.sh", "session-media"],
       "sources": ["Sources/VaporIOS/IOSChapterHistory.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSReadingTab.swift", "Sources/VaporIOS/IOSFilePreview.swift", "Sources/VaporIOS/IOSSessionActivity.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporMacCore/SharedChapterHistory.swift", "Tests/VaporMacCoreTests/SharedChapterHistoryTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
     },
     "ios-session-activity": {

@@ -92,8 +92,8 @@ struct IOSChapterHistory: View {
             if phase == .background || (phase != .active && !scanning) { stop() }
         }
         .onDisappear { stop() }
-        .task(id: attempt) {
-            guard let attempt, let code else { return }
+        .task(id: attempt) { [attempt, code] in
+            guard let attempt, let code, self.attempt == attempt, !Task.isCancelled else { return }
             self.code = nil
             await read(attempt, code: code)
         }

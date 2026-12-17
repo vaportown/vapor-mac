@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "vlint 0.9.3 map and map --summary at 64314b97 listed 60 journeys, 18 commands, 389 steps and 385 image references. All 38 documented names, runner paths, source paths and output locations matched. Version 2 and a missing first action both failed on isolated copies. After the Swift binding repair, the offscreen prompt-to-mission replay on 76f0dabc rendered all five images, including the 320-point unconfirmed prompt and 780-point wait for capacity. The home runner rendered 196 images. The 13 Mission checkpoints matched the prior verified frames.",
-    "fingerprint": "dbee13b6c2a175ed598fb61c040d6be6bfb48acf748dcfd5104a65ad4a1be317"
+    "evidence": "On the phone branch after beeef760 the pinned vlint 0.9.3 map and map --summary listed 60 journeys, 18 commands, 389 steps and 385 image references. All 38 documented names, sources and runner paths resolve. The share, turn image and live summaries checkpoints match the attachment exporter. The two media journeys select session-media. The runner tests cover the ordered partition of both iOS matrices. Isolated copies rejected version 2 and a missing action, accepted a note and counted the added step. The prior offscreen run captured all five prompt-to-Mission images, including 320 and 780 points.",
+    "fingerprint": "6f44ab2c1845c2d3deb64cc7bc7c563dd22b6770eadafad5c3d7b844a031d1a9"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -134,8 +134,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Run 50162487952, iOS share job 154693066649, passed all three PromptShareTests. Inspected the extension, review and restored prompt checkpoints. On disk the inbox holds the shared item for review above the editor. Add to draft appended one copy after the original text. Both PromptShareInboxTests passed. Four exact field checks bind the same four complete lines to their original start and steps. Mutating each field breaks this claim.",
-    "fingerprint": "0cc1adbb6895a252860028dfb2fb0b35a93ff6d6bb0b6b4049b584e4e0bbdaed"
+    "evidence": "Inspected the three ordered PromptShareTests images from hosted iOS run 50172648154. The extension stages the link, the inbox shows a review above the original writing and the restored draft contains that writing and one link. IOSSessionsView puts IOSSharedPromptReview before the editor. Both PromptShareInboxTests and 17 CurrentPromptDraftTests passed on the offscreen build after beeef760, including every interrupted transfer step, a failed write and retry, edits during recovery and isolation across pairings.",
+    "fingerprint": "5d3445f79191ccf2f3c6a5e24cf4554ee16dfd513fb7e407a9ba51ec929d8f8d"
   },
   "shortcut.notation": {
     "assessment": "supported",

@@ -133,11 +133,14 @@ struct IOSPairedInput: View {
                 scanning = true
                 if !DataScannerViewController.isSupported { cameraFailed() }
             }
-            .task(id: session.map(ObjectIdentifier.init)) {
-                if let session { await session.observe() }
+            // A task for the previous view can start after a scan. Cancelling
+            // its observer must never stop the reader for the new code.
+            .task(id: session.map(ObjectIdentifier.init)) { [session] in
+                guard let session, !Task.isCancelled else { return }
+                await session.observe()
             }
-            .task(id: session?.editor?.expiresAt) {
-                guard let session, let stamp = session.editor?.expiresAt else { return }
+            .task(id: session?.editor?.expiresAt) { [session, stamp = session?.editor?.expiresAt] in
+                guard let session, let stamp else { return }
                 let end = Date(timeIntervalSince1970: TimeInterval(stamp))
                 do { try await Task.sleep(for: .seconds(max(0, min(300, end.timeIntervalSinceNow)))) }
                 catch { return }

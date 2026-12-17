@@ -42,7 +42,10 @@ final class CompanionRecoveryTests: XCTestCase {
         }
         tap("ios.input.scan.studio")
         let prompt = app.textFields["ios.input.text"]
-        XCTAssertTrue(prompt.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        guard prompt.wait(for: \.isHittable, toEqual: true, timeout: 10) else {
+            capture("ios-input-open-failed")
+            return XCTFail("The approved session did not open an editable message field.")
+        }
         XCTAssertFalse(button("ios.input.queue").isEnabled)
         XCTAssertFalse(app.buttons["ios.input.reply"].exists)
         prompt.tap()

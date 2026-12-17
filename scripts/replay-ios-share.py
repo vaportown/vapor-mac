@@ -123,21 +123,22 @@ elif journey == "draft-recovery":
     selected = [draft_recovery]
 elif journey == "host-access":
     selected = [journeys["access"]]
-elif journey in ("session-details", "session-actions"):
+elif journey in ("session-media", "session-details", "session-actions"):
     selected = []
 else:
     selected = list(journeys.values()) if journey == "ci" else [journeys[journey]]
     if journey in ("ci", "writing"):
         selected.append(draft_recovery)
 # The dedicated runner replays all of access. CI uses fresh simulators
-# for host settings, in-session readers and reviews, and navigation and tabs.
+# for host settings, media, session reviews, and navigation. Keep the full
+# replay in the same order and run each checkpoint in exactly one group.
 if journey in ("ci", "access", "host-access"):
     selected.append((
         "ForumInlinePanelTests/testSwipeFromThreadReturnsToForumThenOpenAppsFromSettings",
         ("ios-forum-threads", "ios-forum-later", "ios-forum-return", "ios-apps-settings", "ios-apps-library",
          "ios-apps-later", "ios-apps-editor", "ios-apps-return"),
     ))
-if journey in ("ci", "access", "session-details"):
+if journey in ("ci", "access", "session-media"):
     selected.append(("SessionRowActionTests/testNearbyFilePreviewReplacesTextWithPNGAndDisconnects",
                      ("ios-files-text", "ios-files-unreadable", "ios-files-image", "ios-files-withdrawn")))
     selected.append(("SessionRowActionTests/testNewTabFindsAppsAndTheExactSharedItemAfterClosingEveryTab",
@@ -149,6 +150,7 @@ if journey in ("ci", "access", "session-details"):
     selected.append(("SessionRowActionTests/testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage",
                      ("ios-turn-image-confirm", "ios-turn-image-open", "ios-turn-image-wide",
                       "ios-turn-image-withdrawn", "ios-turn-image-unavailable", "ios-turn-image-recovered")))
+if journey in ("ci", "access", "session-details"):
     selected.append(("SessionRowActionTests/testSummaryHistoryClosesWhenUpdatesPause", ("ios-summary-turns", "ios-history-reply")))
     selected.append(("SessionRowActionTests/testHarnessSwitchRetainsOneSessionButRequiresFreshSummaryAccess",
                      ("ios-activity-thinking", "ios-activity-switched", "ios-activity-continued")))

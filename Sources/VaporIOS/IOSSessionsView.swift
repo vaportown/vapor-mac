@@ -169,21 +169,8 @@ struct IOSSessionsView: View {
                 } else if store.sessionSelection.reader == .history {
                     VaporSessionHistoryView(client: store.client, hosts: store.state.hosts, hostID: store.state.selectedHostId) { store.sessionSelection.reader = nil }
                         .id(SessionHistoryScope(client: store.client, hostID: store.state.selectedHostId, hosts: store.state.hosts))
-                } else if regular {
-                    regularLayout(width: width)
-                } else if showNewTaskSheet {
-                    newSessionSheet(wide: false)
-                } else if let task = inspectedTask {
-                    // The hosted list has its own accessibility tree. Detach it
-                    // while reading so only the open session can be found.
-                    detailPane(task, wide: false)
-                        .vaporBackSwipe(width: width) {
-                            if store.sessionSelection.detail?.matches(task) == true {
-                                closeDetail()
-                            }
-                        }
                 } else {
-                    sessionList(width: width)
+                    sessionLayout(width: width, wide: regular)
                 }
             }
             .frame(width: width, height: geometry.size.height, alignment: .topLeading)
@@ -285,7 +272,7 @@ struct IOSSessionsView: View {
         }
     }
 
-    // MARK: - Regular width (iPad, a wide window): the Mac window's layout
+    // MARK: - Session list and detail
 
     /// What the right side shows. With nothing open the session grid fills the width.
     private enum RegularPanel: Equatable {
@@ -314,19 +301,32 @@ struct IOSSessionsView: View {
         }
     }
 
-    private func regularLayout(width: CGFloat) -> some View {
+    // Keep the detail and its presentation at the same structural position
+    // across rotation. Replacing the detail closes its one-use reader.
+    // spec[impl ui.navigation.compact-detail] spec[impl summary.media.context]
+    private func sessionLayout(width: CGFloat, wide: Bool) -> some View {
         let panel = regularPanel
-        let list = listWidth(panel, in: width)
         return HStack(spacing: 0) {
-            sessionList(width: list).frame(width: list)
+            // Detach the list's accessibility tree while a compact detail is open.
+            if wide || panel == .none {
+                let list = listWidth(panel, in: width)
+                sessionList(width: list).frame(width: list)
+            }
+            if wide && panel != .none { Rectangle().fill(VaporTheme.rule).frame(width: 1) }
             if panel != .none {
-                Rectangle().fill(VaporTheme.rule).frame(width: 1)
                 Group {
                     switch panel {
                     case .none: EmptyView()
-                    case .newSession: newSessionSheet(wide: true)
+                    case .newSession: newSessionSheet(wide: wide)
                     case .session:
-                        if let task = inspectedTask { detailPane(task, wide: true) }
+                        if let task = inspectedTask {
+                            detailPane(task, wide: wide)
+                                .vaporBackSwipe(width: width) {
+                                    if !wide, store.sessionSelection.detail?.matches(task) == true {
+                                        closeDetail()
+                                    }
+                                }
+                        }
                     case .pane(let tab): otherPane(tab)
                     }
                 }
@@ -334,7 +334,7 @@ struct IOSSessionsView: View {
                 .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
             }
         }
-        .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: panel)
+        .animation(wide && !reduceMotion ? .snappy(duration: 0.28) : nil, value: panel)
     }
 
     private var missionsPane: some View {

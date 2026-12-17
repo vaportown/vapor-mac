@@ -198,7 +198,7 @@ extension PairedInputTests {
         XCTAssertEqual(editor.items.first?.phase, .queued)
     }
 
-    @MainActor func testRequireExactLiveRowAndUniquePage() throws {
+    @MainActor func testRequireExactLiveRowAndUniquePage() async throws {
         let locator = try PairedInputLocator(Data(inputLocator.utf8))
         let row = #"{"id":"\#(locator.row_id)","revision":"v-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","mode":"live","status":"working","name":"Build"}"#
         func resolve(_ lines: [String]) -> PairedInputSession.Match {

@@ -82,6 +82,13 @@ if not daemon_pin or not script_pin or daemon_pin[1] != script_pin[1]:
     errors.append("scripts/install.sh VAPOR_PINNED_RELEASE must equal LocalDaemonDiscovery.pinnedRelease")
 if "vaportown/vapor/main/scripts" in (root / "scripts" / "install.sh").read_text(encoding="utf-8"):
     errors.append("scripts/install.sh installs vapor from the mutable main branch; use a release tag")
+# SwiftPM's Linux discovery table cannot reference synchronous main-actor
+# methods. Catch these before building the generated discovery module in CI.
+isolated_test = re.compile(r"@MainActor\s+func\s+(test\w+)\s*\(\s*\)\s*(?:throws\s*)?\{")
+for swift_file in sorted((root / "Tests/VaporMacCoreTests").rglob("*.swift")):
+    for method in isolated_test.finditer(swift_file.read_text(encoding="utf-8")):
+        errors.append(f"{swift_file}: mark @MainActor {method[1]} async for Linux test discovery")
+
 # Swift 6.3.3 crashes in IRGen when it converts a method directly into an
 # isolated setter, including a text field's editor method. Typechecking passes.
 binding_method = re.compile(

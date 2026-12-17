@@ -292,19 +292,23 @@ class CIScopeTests(unittest.TestCase):
             for runtime in (17, 26):
                 Path(folder, "runner.json").write_text('{"runtimeVersion":"%d.0"}' % runtime)
                 access = selected("host-access")
+                media = selected("session-media")
                 details = selected("session-details")
                 actions = selected("session-actions")
-                combined = access + details + actions
+                combined = access + media + details + actions
                 self.assertEqual(combined, selected("access"))
                 self.assertEqual(len(dict(combined)), len(combined))
                 frames = [frame for _, checkpoints in combined for frame in checkpoints]
                 self.assertEqual(len(set(frames)), len(frames))
                 self.assertEqual("IOSTabTests" in dict(actions), runtime >= 26)
                 self.assertIn("CompanionRecoveryTests", dict(access))
+                self.assertIn("SessionRowActionTests/testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage", dict(media))
+                self.assertIn("SessionRowActionTests/testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect", dict(media))
+                self.assertIn("SessionRowActionTests/testSummaryHistoryClosesWhenUpdatesPause", dict(details))
                 self.assertIn("SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse", dict(details))
                 self.assertIn("SessionRowActionTests/testReturningFromALaterSessionKeepsTheListPosition", dict(actions))
         matrix = next(line for line in self.jobs["ios-journey"].splitlines() if "journey: [" in line)
-        for shard in ("host-access", "session-details", "session-actions"):
+        for shard in ("host-access", "session-media", "session-details", "session-actions"):
             self.assertIn(shard, matrix)
             self.assertIn('== "' + shard + '"', (ROOT / "scripts/replay-ios.sh").read_text())
 

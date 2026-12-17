@@ -205,7 +205,7 @@ struct TurnImageConsent: View {
             switch phase {
             case .idle, .unavailable:
                 if case .unavailable = phase {
-                    Text("Sharing ended. Check the latest turn and both devices’ accounts before trying again.")
+                    Text("Sharing ended. Check the latest turn and sign in to the same vapor.town account on both devices, then try again.")
                 }
                 Button("Share image with iPhone…", action: review)
                     .accessibilityIdentifier("vapor.turnImage.review")
@@ -214,7 +214,7 @@ struct TurnImageConsent: View {
             case .review:
                 Text("Turn \(turn) · PNG preview and summary").font(VaporFont.bold(12))
                 Text(verbatim: summary).foregroundStyle(VaporTheme.inkMuted)
-                Text("One iPhone on your account can open this preview once over Wi-Fi. Sharing lasts up to two minutes, including after scanning. It replaces nearby summary sharing. Leaving this preview or switching apps ends sharing.")
+                Text("One iPhone signed in to your vapor.town account can open this preview once over Wi-Fi. Sharing lasts up to two minutes, including after scanning. It replaces nearby summary sharing. Leaving this preview or switching apps ends sharing.")
                 Button("Allow and show code", action: allow)
                     .accessibilityIdentifier("vapor.turnImage.allow")
                 Button("Cancel", action: stop).accessibilityIdentifier("vapor.turnImage.cancel")

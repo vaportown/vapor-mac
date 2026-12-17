@@ -418,7 +418,15 @@ final class SessionRowActionTests: XCTestCase {
                 previous = frame
                 try await ContinuousClock().sleep(for: .milliseconds(100))
             } while ContinuousClock.now < until
-            XCTFail("Turn image view did not rotate.")
+            struct RotationFailure: Error {
+                let window: CGRect
+                let imageVisible, lostAccess: Bool
+            }
+            let failure = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            failure.name = "Turn image rotation failed"
+            failure.lifetime = .keepAlways
+            add(failure)
+            throw RotationFailure(window: window.frame, imageVisible: image.exists, lostAccess: problem.exists)
         }
         func tap(_ id: String) {
             let button = app.buttons["ios.turnImage." + id]

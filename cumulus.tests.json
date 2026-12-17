@@ -3866,8 +3866,8 @@
     },
     "share.ci-select": {
       "path": ".github/workflows/ci.yml",
-      "before": "journey: [preview, composer-history, draft-recovery, host-access, session-details, session-actions, share]",
-      "after": "journey: [preview, composer-history, draft-recovery, host-access, session-details, session-actions]",
+      "before": "journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-actions, share]",
+      "after": "journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-actions]",
       "expect": ["share.draft"],
       "expectBroken": ["share.draft"]
     },
