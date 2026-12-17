@@ -57,6 +57,7 @@ struct MissionChatFooter: View {
     let mission: VaporMission
     let source: MissionConversation
     @Bindable var model: MissionWorkspaceModel
+    @FocusState private var editing: Bool
     @State private var supported = false
     @State private var sending = false
     @State private var waiting = false
@@ -66,31 +67,40 @@ struct MissionChatFooter: View {
         VStack(alignment: .leading, spacing: 6) {
             if supported {
                 VaporHairline(subtle: true)
-                if let receipt {
-                    Button("Continue Mission chat") { waiting = !source.open(receipt) }
-                    if waiting { Text("Waiting for the new session to appear. Try again after the list updates.").font(VaporFont.reading(12)) }
-                } else {
+                HStack(spacing: 6) {
                     Text(mission.status == .ended ? "Ask about this ended Mission" : "Ask about or edit this Mission")
                         .font(VaporFont.bold(12))
-                    HStack(spacing: 6) {
-                        TextField("Ask the agent about this Mission", text: $model.chatDraft, axis: .vertical)
-                            .font(VaporFont.code(12))
-                            .lineLimit(1...3).textFieldStyle(.plain)
-                            .padding(8).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 6))
-                            .accessibilityIdentifier("vapor.mission.chat")
+                    if let receipt {
+                        Spacer(minLength: 0)
+                        Button("Open last chat") { waiting = !source.open(receipt) }
                             .disabled(sending)
-                        Button(sending ? "Starting…" : "Chat") { submit() }
-                            .buttonStyle(VaporActionButtonStyle(variant: .accent, compact: true))
-                            .disabled(!canSend)
+                            .accessibilityIdentifier("vapor.mission.chat.previous")
                     }
-                    if model.chatUnconfirmed && !sending {
-                        Text("Couldn’t confirm delivery. Check Sessions before sending again.").font(VaporFont.reading(12))
-                        Button("I checked Sessions") { model.chatUnconfirmed = false }
-                    } else if !model.chatDraft.isEmpty && !MissionConversation.valid(model.chatDraft) {
-                        Text("Enter a message of up to 4,096 bytes without control characters.").font(VaporFont.reading(12))
-                    } else {
-                        Text("Starts a separate chat without waking the Mission.").font(VaporFont.reading(12))
-                    }
+                }
+                if waiting {
+                    Text("Waiting for the new session to appear. Try again after the list updates.").font(VaporFont.reading(12))
+                }
+                HStack(spacing: 6) {
+                    TextField("Ask the agent about this Mission", text: $model.chatDraft, axis: .vertical)
+                        .font(VaporFont.code(12))
+                        .lineLimit(1...3).textFieldStyle(.plain)
+                        .padding(8).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 6))
+                        .accessibilityIdentifier("vapor.mission.chat")
+                        .focused($editing)
+                        .onKeyPress(.escape) { editing = false; return .handled }
+                        .disabled(sending)
+                    Button(sending ? "Starting…" : (receipt == nil ? "Chat" : "New chat")) { submit() }
+                        .buttonStyle(VaporActionButtonStyle(variant: .accent, compact: true))
+                        .disabled(!canSend)
+                        .accessibilityIdentifier("vapor.mission.chat.send")
+                }
+                if model.chatUnconfirmed && !sending {
+                    Text("Couldn’t confirm delivery. Check Sessions before sending again.").font(VaporFont.reading(12))
+                    Button("I checked Sessions") { model.chatUnconfirmed = false }
+                } else if !model.chatDraft.isEmpty && !MissionConversation.valid(model.chatDraft) {
+                    Text("Enter a message of up to 4,096 bytes without control characters.").font(VaporFont.reading(12))
+                } else {
+                    Text("Starts a separate chat without waking the Mission.").font(VaporFont.reading(12))
                 }
             }
         }
@@ -114,6 +124,7 @@ struct MissionChatFooter: View {
     private func submit() {
         guard canSend else { return }
         let text = model.chatDraft
+        waiting = false
         model.chatUnconfirmed = true
         sending = true
         Task {
@@ -124,6 +135,7 @@ struct MissionChatFooter: View {
                   current.revision == mission.revision, SessionIdentity.same(model.chatDraft, text) else { return }
             model.chatUnconfirmed = false
             model.chatDraft = ""
+            editing = false
             receipt = result
         }
     }

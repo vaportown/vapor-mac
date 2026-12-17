@@ -7,7 +7,7 @@ import VaporMacCore
 
 /// Shared synthetic ledger projection for the real Mac and iPhone Mission detail views.
 public struct MissionJourneyView: View {
-    public enum Scene { case detail, recovery, poolUpdate, answerReceived, passFuel, longBrief, phoneQuestion, phoneUnconfirmed }
+    public enum Scene { case detail, recovery, poolUpdate, answerReceived, passFuel, longBrief, phoneQuestion, phoneUnconfirmed, phoneNextQuestion }
     let scene: Scene
     let report: (Bool) -> Void
     @State private var model: MissionWorkspaceModel
@@ -49,6 +49,11 @@ public struct MissionJourneyView: View {
                 model.question = try JSONDecoder().decode(ForumQuestion.self, from: Data(question.utf8))
             }
             switch scene {
+            case .phoneNextQuestion:
+                model.chatSession = TaskRecord(id: "chat", prompt: "Can we change the schedule?", title: "Mission schedule",
+                    provider: .codex, cwd: "/work/app", project: "app", rexSession: "app", state: .working,
+                    headline: "", createdAtSecs: 1, updatedAtSecs: 2, hostId: "studio")
+                model.chatDraft = "How much fuel is left for this week?"
             case .longBrief: break
             case .phoneQuestion, .phoneUnconfirmed:
                 model.chatDraft = "Could the review run on Tuesday?"
@@ -99,7 +104,7 @@ public struct MissionJourneyView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     MissionPassHistory(model: model, mission: mission)
                 }.font(VaporFont.regular(13)).vaporPageMargin().padding(.vertical, 12)
-            } else if scene == .phoneQuestion || scene == .phoneUnconfirmed {
+            } else if scene == .phoneQuestion || scene == .phoneUnconfirmed || scene == .phoneNextQuestion {
                 MissionPageView(journey: model, fromGrid: true)
                     .environment(\.phoneMissionAccess, PhoneMissionAccess { $0 == "studio" })
             } else {
@@ -116,6 +121,8 @@ public struct MissionJourneyView: View {
                 let consistent = model.current?.brief.wake.questionId == model.question?.id && model.question?.project == model.current?.brief.project
                 let valid: Bool
                 switch scene {
+                case .phoneNextQuestion:
+                    valid = model.chatSession?.id == "chat" && model.current.map { model.canAskFromPhone($0) } == true
                 case .phoneQuestion, .phoneUnconfirmed:
                     valid = !model.chatDraft.isEmpty && model.chatUnconfirmed == (scene == .phoneUnconfirmed)
                 case .longBrief:

@@ -1102,7 +1102,8 @@
         {"action": "Expand Last result.", "expect": "The original contains the full Release check and a Collapse result control.", "image": "mission-original.png"},
         {"action": "Withdraw the summary and collapse the same original.", "expect": "An excerpt replaces the summary. The summary marker and old wording disappear.", "image": "mission-withdrawn.png"},
         {"action": "Read the iPhone Mission question at 320 points wide in the shared offscreen view.", "expect": "The question about Tuesday stays in the bottom prompt. Chat names the Mission as its target and explains that a separate chat leaves the Mission asleep.", "image": "mission-phone-question.png"},
-        {"action": "Return to the question after the Mac loses its delivery receipt.", "expect": "The same draft remains visible. Chat is disabled until the person checks Sessions. The Forum answer stays separate.", "image": "mission-phone-unconfirmed.png"}
+        {"action": "Return to the question after the Mac loses its delivery receipt.", "expect": "The same draft remains visible. Chat is disabled until the person checks Sessions. The Forum answer stays separate.", "image": "mission-phone-unconfirmed.png"},
+        {"action": "After the first confirmed question, draft another about fuel.", "expect": "At 320 points the last chat remains reachable. The bottom prompt offers a new chat with this Mission, separate from the previous conversation and the Forum answer.", "image": "mission-phone-next.png"}
       ],
       "run": [
         "bash",
