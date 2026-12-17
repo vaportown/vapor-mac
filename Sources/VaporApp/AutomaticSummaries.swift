@@ -35,7 +35,7 @@ final class AutomaticSummaries {
 
         /// Policy explains eligibility, not the state of a particular model call.
         func guidance(for provider: ProviderKind) -> String {
-            guard enabled else { return "Off on this Mac. Turning summaries on applies to new conversations." }
+            guard enabled else { return "Off on this Mac. Start a new conversation after turning summaries on." }
             if source == "claude" && provider != .claude {
                 return "Claude Code only. To include \(provider.displayName), turn summaries off and review the new scope."
             }
@@ -318,8 +318,9 @@ struct AutomaticSummaryForm: View {
             }
             .disabled(model.busy)
         } else {
-            Toggle("Include Codex and Antigravity alongside Claude Code", isOn: $model.includeOthers)
+            Toggle("Include Codex and Antigravity", isOn: $model.includeOthers)
                 .toggleStyle(VaporToggleStyle())
+                .accessibilityHint("Adds these two agents to Claude Code for new conversations on this Mac.")
             VStack(alignment: .leading, spacing: 6) {
                 limit("Fuel per day (UTC)", value: $model.daily)
                 limit("Fuel per turn", value: $model.perTurn)
