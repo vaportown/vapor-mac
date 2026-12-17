@@ -221,6 +221,32 @@ final class DisplayScrollTests: XCTestCase {
     }
 
 #if DEBUG
+    private static let managerCount = 16
+    private static let trackedSessions = PoolState.maxTrackedTasks - managerCount
+
+    func testMixedScrollEditsTheSameRowsAtTheTrackedLimit() throws {
+        let missions = Self.managerCount
+        XCTAssertGreaterThan(Self.trackedSessions, 0)
+        XCTAssertLessThan(Self.trackedSessions, 100)
+        let stride = CGFloat(GridDensity.list.cellHeight + GridDensity.gap)
+        for hz in [60, 90, 120, 144] {
+            let cadence = try XCTUnwrap(ScrollCadence(maximum: hz))
+            let trace = ScrollTrace(frames: cadence.framesPerPass, shift: 0)
+            let selections = try [100, Self.trackedSessions].map { sessions in
+                let count = sessions + missions
+                let height = CGFloat(count) * stride - CGFloat(GridDensity.gap) + 96
+                return try trace.edits.sorted().map { i in
+                    let clip = CGRect(x: 0, y: CGFloat(i + 1) * cadence.step, width: 390, height: 642)
+                    return try XCTUnwrap(trace.matchedRow(at: i, in: clip, documentHeight: height, count: count))
+                }
+            }
+            XCTAssertEqual(selections[0], selections[1])
+            XCTAssertEqual(Set(selections[1]).count, ScrollCadence.headlineUpdates)
+            XCTAssertTrue(selections[1].contains { $0 < missions })
+            XCTAssertTrue(selections[1].contains { $0 >= missions })
+        }
+    }
+
     func testPairedScrollUsesTheSameEditsOneTickApart() throws {
         for hz in [60, 90, 120, 144] {
             let cadence = try XCTUnwrap(ScrollCadence(maximum: hz))
@@ -429,13 +455,19 @@ final class DisplayScrollTests: XCTestCase {
         // downward passes inside the same time budget. Both replay the same
         // edits to the same rows, shifted by one callback.
         var passes: [[String: Any]] = []
-        // Cross the Mission/session boundary with the same 100 session rows.
-        // Each extra manager appears only on its Mission card.
-        for (shift, missionCount) in [(0, 0), (1, 0), (0, 16)] {
+        // Keep the original 116-record stress pass. In a live window each
+        // Mission manager consumes one of the 100 tracked session slots.
+        // Drop only offscreen rows so both passes edit the same identities.
+        var mixedEdits: [String]?
+        let count = Self.managerCount
+        let workloads = [(0, 0, tasks.count), (1, 0, tasks.count),
+                         (0, count, tasks.count), (0, count, Self.trackedSessions)]
+        for (shift, missionCount, sessionCount) in workloads {
             guard samples.count == cadence.total, cadence.framesPerPass >= 3 * ScrollCadence.headlineUpdates,
                   SessionGridMeasurement.active == nil, ContinuousClock.now - start < .seconds(30) else { break }
             let managers = (0..<missionCount).map { task(tasks.count + $0, headline: initial) }
-            store.state.tasks = tasks + managers
+            let sessionIDs = Array(ids.prefix(sessionCount))
+            store.state.tasks = Array(tasks.prefix(sessionCount)) + managers
             let keyboard = app.isFullKeyboardAccessEnabled
             if missionCount > 0 {
                 let managerIDs = managers.map(\.id)
@@ -447,16 +479,21 @@ final class DisplayScrollTests: XCTestCase {
             }
             let missions = model.missionGrid.rows.map(\.gridKey.subject)
             guard missions.count == missionCount else { break }
-            let rows = missions + ids
+            let rows = missions + sessionIDs
             scroll.contentView.scroll(to: .zero)
             scroll.reflectScrolledClipView(scroll.contentView)
             let trace = ScrollTrace(frames: cadence.framesPerPass, shift: shift)
+            var retained = 0
             let trial = ScrollDisplayProbe(scroll: scroll, cadence: cadence, ids: rows) { index, tick in
+                let before = store.sessionArrangement
+                defer {
+                    if let before, before === store.sessionArrangement { retained += 1 }
+                }
                 if index >= missionCount {
                     trace.work.lastEdited = rows[index]
                     return probe.changeHeadline(index - missionCount, tick)
                 }
-                let offset = tasks.count + index
+                let offset = sessionCount + index
                 let manager = managers[index]
                 guard store.state.tasks[offset] == manager else { return nil }
                 trace.work.lastEdited = manager.hostIdentity
@@ -482,7 +519,7 @@ final class DisplayScrollTests: XCTestCase {
             guard trace.valid, trial.visible, window.screen == display, host.bounds.size == size,
                   abs(trial.distance - 1_920) <= 1,
                   Set(trial.updatedRows).count == ScrollCadence.headlineUpdates,
-                  model.layout(store).sessions.map(\.hostIdentity) == ids,
+                  model.layout(store).sessions.map(\.hostIdentity) == sessionIDs,
                   var pass = trace.report(intervals: trial.intervals, edits: trial.updateSamples, rows: indices) else { break }
             if missionCount == 0 {
                 guard passes.isEmpty || passes.first?["rowIndices"] as? [Int] == indices else { break }
@@ -499,11 +536,18 @@ final class DisplayScrollTests: XCTestCase {
                       model.gridColumns == 1, model.gridHasMissions(store), keyboard == app.isFullKeyboardAccessEnabled,
                       model.missionGrid.rows.map(\.gridKey.subject) == missions else { break }
                 pass["missionRows"] = missionCount
-                pass["sessionRows"] = ids.count
+                pass["sessionRows"] = sessionIDs.count
+                pass["retainedEdits"] = retained
                 pass["attentionUpdates"] = changed.count
                 pass["headlineUpdates"] = indices.count - changed.count
                 pass["fullKeyboardAccess"] = keyboard
-                receipt["mixed"] = pass
+                if sessionCount == tasks.count {
+                    mixedEdits = trial.updatedRows
+                    receipt["mixed"] = pass
+                } else {
+                    guard mixedEdits == trial.updatedRows, rows.count == PoolState.maxTrackedTasks else { break }
+                    receipt["trackedMixed"] = pass
+                }
             }
             if let data = try? JSONSerialization.data(withJSONObject: receipt, options: [.prettyPrinted, .sortedKeys]) {
                 try? data.write(to: output, options: .atomic)
