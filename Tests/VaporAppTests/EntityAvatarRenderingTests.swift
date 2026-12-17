@@ -14,7 +14,7 @@ final class EntityAvatarRenderingTests: XCTestCase {
         for kind in [EntityAvatar.Kind.session, .mission] {
             for (size, topic) in [(16, nil), (18, 0), (20, 3), (22, 2), (24, 7), (32, 1)] as [(Int, Int?)] {
                 let seed = EntityAvatar(kind: kind, id: "guide", topic: topic)
-                // A project colour on a session takes precedence over its topic.
+                // The avatar uses an explicit tint when its caller supplies one.
                 let project = kind == .session && size == 22
                 let tint = project ? Color(.sRGB, red: 0.2, green: 0.6, blue: 0.8) : nil
                 let ink: UInt32 = project ? 0x3399CC : seed.accent
