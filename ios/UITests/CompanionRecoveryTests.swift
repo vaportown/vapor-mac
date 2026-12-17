@@ -59,6 +59,16 @@ final class CompanionRecoveryTests: XCTestCase {
         capture("ios-notifications-restored")
     }
 
+    // System UI snapshots and the screen recording are not PNG attachments.
+    // Include SpringBoard in the failure images while Vapor is backgrounded.
+    private func notificationCheckpoint(_ phase: String) {
+        let image = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation,
+                                  uniformTypeIdentifier: "public.png")
+        image.name = "ios-alert-" + phase
+        image.lifetime = .deleteOnSuccess
+        add(image)
+    }
+
     // spec[verify notification.reach.interfaces-and-triggers]
     func testOpeningNotificationReturnsToAskingSession() {
         launch("session-alert")
@@ -78,6 +88,7 @@ final class CompanionRecoveryTests: XCTestCase {
             if alert.waitForExistence(timeout: 6) { break }
         }
         guard alert.exists else {
+            notificationCheckpoint("missing")
             return XCTFail("Notification Center did not show Session needs you.")
         }
         // A provisional alert can include Keep and Turn Off in its frame.
@@ -109,23 +120,43 @@ final class CompanionRecoveryTests: XCTestCase {
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
         } while ProcessInfo.processInfo.systemUptime < settleBy
         guard let titleOffset else {
+            notificationCheckpoint("moving")
             return XCTFail("The session notification did not settle on screen. Hittable observations: \(observations).")
         }
+        notificationCheckpoint("title")
         alert.coordinate(withNormalizedOffset: titleOffset).tap()
         let open = home.buttons["Open"]
-        // The system can return directly or reveal Open after the swipe settles.
-        // Stop looking for the system action once Vapor has returned.
-        let deadline = ProcessInfo.processInfo.systemUptime + 9
-        var tappedOpen = false
-        while app.state != .runningForeground && ProcessInfo.processInfo.systemUptime < deadline {
-            if !tappedOpen && open.exists && open.isHittable && app.state != .runningForeground {
-                open.tap()
-                tappedOpen = true
+        // The title can open Vapor directly or slide out a system action.
+        // Require two visible positions for that button too, then use it once.
+        let actionDeadline = ProcessInfo.processInfo.systemUptime + 12
+        var lastOpen: CGPoint?
+        var openDuration: TimeInterval?
+        while app.state != .runningForeground && ProcessInfo.processInfo.systemUptime < actionDeadline {
+            var point: CGPoint?
+            if open.exists && open.isHittable {
+                let frame = open.frame
+                let center = CGPoint(x: frame.midX, y: frame.midY)
+                if !frame.isEmpty, screen.contains(center) { point = center }
             }
+            if let point, let lastOpen, abs(point.x - lastOpen.x) < 1, abs(point.y - lastOpen.y) < 1 {
+                notificationCheckpoint("open")
+                guard app.state != .runningForeground else { break }
+                let start = ProcessInfo.processInfo.systemUptime
+                open.tap()
+                openDuration = ProcessInfo.processInfo.systemUptime - start
+                break
+            }
+            lastOpen = point
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
         }
-        XCTAssertEqual(app.state, .runningForeground,
-                       tappedOpen ? "Vapor did not return after tapping Open." : "Neither Vapor nor a usable Open button appeared.")
+        // XCTest waits for SpringBoard to idle inside tap(), sometimes for
+        // longer than the entire action search. Give the app its own deadline
+        // after that call returns. Never activate Vapor or tap a second time.
+        guard app.state == .runningForeground || app.wait(for: .runningForeground, timeout: 20) else {
+            notificationCheckpoint("return-failed")
+            let action = openDuration.map { "Open.tap() took \($0)s." } ?? "No settled Open action."
+            return XCTFail("Vapor did not return. \(action) State \(app.state), title \(String(describing: lastTitle)), Open \(String(describing: lastOpen)).")
+        }
         // The offline preview cannot refresh a question after entering the background.
         button("vapor.field.toggle")
         XCTAssertTrue(app.staticTexts["Review relay changes"].waitForExistence(timeout: 8),
