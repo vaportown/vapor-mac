@@ -282,14 +282,20 @@ class CIScopeTests(unittest.TestCase):
 
             for runtime in (17, 26):
                 Path(folder, "runner.json").write_text('{"runtimeVersion":"%d.0"}' % runtime)
-                access, sessions = selected("host-access"), selected("session-details")
-                self.assertTrue(access and sessions)
-                self.assertEqual(access + sessions, selected("access"))
-                self.assertEqual("IOSTabTests" in dict(sessions), runtime >= 26)
+                access = selected("host-access")
+                details = selected("session-details")
+                actions = selected("session-actions")
+                combined = access + details + actions
+                self.assertEqual(combined, selected("access"))
+                self.assertEqual(len(dict(combined)), len(combined))
+                frames = [frame for _, checkpoints in combined for frame in checkpoints]
+                self.assertEqual(len(set(frames)), len(frames))
+                self.assertEqual("IOSTabTests" in dict(actions), runtime >= 26)
                 self.assertIn("CompanionRecoveryTests", dict(access))
-                self.assertTrue(any(name.startswith("SessionRowActionTests/") for name, _ in sessions))
+                self.assertIn("SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse", dict(details))
+                self.assertIn("SessionRowActionTests/testReturningFromALaterSessionKeepsTheListPosition", dict(actions))
         matrix = next(line for line in self.jobs["ios-journey"].splitlines() if "journey: [" in line)
-        for shard in ("host-access", "session-details"):
+        for shard in ("host-access", "session-details", "session-actions"):
             self.assertIn(shard, matrix)
             self.assertIn('== "' + shard + '"', (ROOT / "scripts/replay-ios.sh").read_text())
 

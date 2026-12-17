@@ -63,14 +63,14 @@ elif journey == "draft-recovery":
     selected = [draft_recovery]
 elif journey == "host-access":
     selected = [journeys["access"]]
-elif journey == "session-details":
+elif journey in ("session-details", "session-actions"):
     selected = []
 else:
     selected = list(journeys.values()) if journey == "ci" else [journeys[journey]]
     if journey in ("ci", "writing"):
         selected.append(draft_recovery)
-# The dedicated runner replays all of access. CI uses two fresh simulators
-# so the browser and pairing checks fit alongside the settings returns.
+# The dedicated runner replays all of access. CI uses fresh simulators
+# for host settings, in-session readers and reviews, and navigation and tabs.
 if journey in ("ci", "access", "host-access"):
     selected.append((
         "ForumInlinePanelTests/testSwipeFromThreadReturnsToForumThenOpenAppsFromSettings",
@@ -96,6 +96,7 @@ if journey in ("ci", "access", "session-details"):
         "SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse",
         ("ios-question-review", "ios-question-check", "ios-question-received"),
     ))
+if journey in ("ci", "access", "session-actions"):
     selected.append((
         "SessionRowActionTests/testReturningFromALaterSessionKeepsTheListPosition",
         ("ios-list-start", "ios-list-end", "ios-list-back", "ios-list-swipe"),
