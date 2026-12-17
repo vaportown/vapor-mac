@@ -20,8 +20,8 @@
   "browser.bundle": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "On 9b6918e the discovery fallback and release wrapper both select Browser 0.12.3 (44), source a0b732d and immutable asset 893830397. verify-repo.sh passed the staging, helper and provisioning cases. The wrapper preserves the admitted helper signature, uses ditto to copy Contents/Helpers/VaporBrowser.app and compares the shipped contents. Verified the download checksum, signature, team, Sparkle key, staple and Gatekeeper. The local standalone installation exactly matched the source. A private host and the signed binary preserved the project, title, reason and icon across restart without exposing the labels to agent search.",
-    "fingerprint": "484a399f960494f2f7c30d6bd18189cd37667c8ee78e42df52541cb2f1f84e14"
+    "evidence": "LocalBrowserDiscovery and the reviewed release pin agree on Browser 0.12.8 (49), source 7ff255b and asset 894549488. The live staging check admitted the matching tag, digest, Developer ID signature, notarization and Gatekeeper assessment. All 15 staging and four helper tests passed. release-bundle-app.sh passes the staged app with --preserve-browser-signature. bundle-app.sh copies it to Contents/Helpers, skips signing that helper and verifies the file hashes, modes and link targets against the admitted app.",
+    "fingerprint": "3f785232c5bdc058bc5d931ad41770da65fe9d04e18bef31069dfb8736144dfb"
   },
   "browser.shortcut": {
     "assessment": "supported",
