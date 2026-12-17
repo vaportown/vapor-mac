@@ -5,20 +5,20 @@ import Foundation
 import XCTest
 @testable import VaporMacCore
 
-final class SessionPushTests: XCTestCase {
-    private func row(_ host: String?, _ id: String = "same") -> TaskRecord {
-        TaskRecord(id: id, prompt: "", title: "", provider: .codex, cwd: "", project: "", rexSession: "",
-                   state: .waiting, headline: "", createdAtSecs: 1, updatedAtSecs: 2, hostId: host)
-    }
+private func row(_ host: String?, _ id: String = "same") -> TaskRecord {
+    TaskRecord(id: id, prompt: "", title: "", provider: .codex, cwd: "", project: "", rexSession: "",
+               state: .waiting, headline: "", createdAtSecs: 1, updatedAtSecs: 2, hostId: host)
+}
 
-    private func route(_ host: String?, _ id: String? = "same", type: String = "task_updated") throws -> PushRoute {
-        var metadata = ["eventType": type]
-        metadata["hostId"] = host
-        metadata["taskId"] = id
-        let data = try JSONEncoder().encode(["vapor": metadata])
-        return try JSONDecoder().decode(PushRoute.self, from: data)
-    }
+private func route(_ host: String?, _ id: String? = "same", type: String = "task_updated") throws -> PushRoute {
+    var metadata = ["eventType": type]
+    metadata["hostId"] = host
+    metadata["taskId"] = id
+    let data = try JSONEncoder().encode(["vapor": metadata])
+    return try JSONDecoder().decode(PushRoute.self, from: data)
+}
 
+final class SessionPushPresentationTests: XCTestCase {
     func testAReaderCannotHideAnIncomingSession() throws {
         let target = row("Studio")
         for pane in [CompanionSessionSelection.Reader.history, .archive] {
@@ -65,7 +65,9 @@ final class SessionPushTests: XCTestCase {
             XCTAssertFalse(navigation.deferWhileEditing(next))
         }
     }
+}
 
+final class SessionPushTests: XCTestCase {
     func testMissionStaysWithItsMacWhenTheListChanges() {
         var navigation = CompanionNavigation()
         var state = PoolState()
@@ -137,7 +139,9 @@ final class SessionPushTests: XCTestCase {
         selection.reset()
         XCTAssertNil(selection.inspected(in: [row("studio")]))
     }
+}
 
+final class SessionPushIdentityTests: XCTestCase {
     func testRouteRequiresBothIDsAndAnExplicitSessionEvent() throws {
         var selection = CompanionSessionSelection()
         for bad in [try route(nil), try route(""), try route("studio", nil), try route("studio", ""),

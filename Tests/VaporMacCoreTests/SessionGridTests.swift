@@ -5,7 +5,16 @@ import Foundation
 import XCTest
 @testable import VaporMacCore
 
-final class SessionGridTests: XCTestCase {
+private func task(_ id: String, created: UInt64 = 100, updated: UInt64? = nil, project: String = "vapor",
+                  state: TaskState = .working, host: String? = nil) -> TaskRecord {
+    var record = TaskRecord(id: id, prompt: "", title: id, provider: .claude, cwd: "/w", project: project,
+                            rexSession: "", state: state, headline: "", createdAtSecs: created,
+                            updatedAtSecs: updated ?? created)
+    record.hostId = host
+    return record
+}
+
+final class SessionRowMenuTests: XCTestCase {
     func testRowMenuSwipeLeavesBackAndVerticalScrollingAlone() {
         XCTAssertTrue(SessionRowGesture.opensActions(startX: 160, horizontal: -70, vertical: 11))
         XCTAssertFalse(SessionRowGesture.opensActions(startX: 10, horizontal: -80, vertical: 0))
@@ -25,18 +34,9 @@ final class SessionGridTests: XCTestCase {
         XCTAssertNil(target.record(in: [east], mode: .cloudRelay(baseURL: relay, token: "account-b")))
         XCTAssertNil(target.record(in: [], mode: mode))
     }
+}
 
-    private func task(_ id: String, created: UInt64 = 100, updated: UInt64? = nil, project: String = "vapor",
-                      state: TaskState = .working, host: String? = nil) -> TaskRecord {
-        var record = TaskRecord(id: id, prompt: "", title: id, provider: .claude, cwd: "/w", project: project,
-                                rexSession: "", state: state, headline: "", createdAtSecs: created,
-                                updatedAtSecs: updated ?? created)
-        record.hostId = host
-        return record
-    }
-
-    // MARK: - Fractional keys
-
+final class SessionGridKeyTests: XCTestCase {
     func testKeysSortBetweenTheirNeighboursAndStayValid() {
         var rng = SplitMix(seed: 0x5EED)
         for _ in 0..<200 {
@@ -74,9 +74,9 @@ final class SessionGridTests: XCTestCase {
         XCTAssertFalse(FractionalKey.isValid(""))
         XCTAssertFalse(FractionalKey.isValid("a-b"))
     }
+}
 
-    // MARK: - Sections and order
-
+final class SessionGridTests: XCTestCase {
     // spec[verify session.archive.reversible+2]
     func testSectionsPinnedThenOpenThenRecentAndArchiveHidesFromTheLiveGrid() {
         let open = [task("a", created: 10), task("b", created: 30), task("c", created: 20)]
@@ -160,7 +160,9 @@ final class SessionGridTests: XCTestCase {
         XCTAssertEqual(SessionGrid.pageLimit(for: id, in: Array(rows.dropLast()), shown: SessionGrid.recentPage),
                        SessionGrid.recentPage)
     }
+}
 
+final class SessionGridIdentityTests: XCTestCase {
     func testHostQualifiedIdsKeepTwoMacsApart() {
         let one = task("t1", host: "studio"), two = task("t1", host: "laptop")
         var marks = SessionMarks()
@@ -229,7 +231,9 @@ final class SessionGridTests: XCTestCase {
         let layout = SessionGrid.arrange(open: [local], ended: [], marks: marks, archived: false)
         XCTAssertEqual(layout.pinned.map(\.id), ["t1"])
     }
+}
 
+final class SessionGridMoveTests: XCTestCase {
     func testTheWalkOrderHoldsEveryCellDrawnWithPromptsAtTheHeadOfSessions() {
         var marks = SessionMarks()
         marks.update(task("p", created: 5), nowMs: 1) { $0.pinned = true }
@@ -244,8 +248,6 @@ final class SessionGridTests: XCTestCase {
         XCTAssertEqual(SessionGrid.walkOrder(layout, archived: true, recentShown: 10, pending: ["dispatch-1"], hidden: []), [],
                        "the archive draws no prompts")
     }
-
-    // MARK: - Arranging
 
     /// Sessions a (newest) to d, with e finished and p pinned.
     private func arranged(_ marks: SessionMarks = SessionMarks()) -> ([TaskRecord], [TaskRecord], SessionGridLayout) {
@@ -352,19 +354,9 @@ final class SessionGridTests: XCTestCase {
         XCTAssertEqual(SessionGrid.filter(tasks, query: "hash release", matched: ["c"], chapterTitle: title).map(\.id), ["b", "c"])
         XCTAssertEqual(SessionGrid.filter(tasks, query: "  ", matched: [], chapterTitle: title).count, 3)
     }
+}
 
-    func testOldLocalNamesRoundTripWithoutOverridingTheSession() throws {
-        let data = Data(#"{"version":1,"sessions":{"a":{"task_id":"a","pinned":true,"title":{"text":"Manual","set_at_ms":5}}}}"#.utf8)
-        var marks = try SessionMarksFile.decode(data)
-        let t = task("a")
-        XCTAssertTrue(marks.isPinned(t))
-        marks.update(t, nowMs: 6) { $0.gridKey = "V" }
-        XCTAssertTrue(String(decoding: try SessionMarksFile.encode(marks), as: UTF8.self).contains("Manual"))
-        XCTAssertNotEqual(SessionDisplay(t).title, "Manual")
-    }
-
-    // MARK: - Where the marks file lives
-
+final class SessionMarksLocationTests: XCTestCase {
     func testRendersJourneysAndTestsNeverGetAMarksFile() {
         let real = { () -> URL in XCTFail("the real folder was asked for"); return URL(fileURLWithPath: "/nowhere") }
         let env = ["VAPOR_MAC_MARKS_PATH": "/tmp/m.json", "VAPOR_MAC_STATE_PATH": "/tmp/s/state.json"]
@@ -396,9 +388,9 @@ final class SessionGridTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path), [SessionMarksFile.fileName],
                        "no temporary file is left behind")
     }
+}
 
-    // MARK: - Project colours
-
+final class SessionProjectPaletteTests: XCTestCase {
     // spec[verify ui.chip.first-seen-order]
     func testProjectsTakeSlotsInFirstSeenOrderAndKeepThem() {
         let now: Int64 = 100 * 86_400_000
@@ -456,8 +448,18 @@ final class SessionGridTests: XCTestCase {
         ProjectPalette.repair(&other, nowMs: now)
         XCTAssertEqual(rows, other)
     }
+}
 
-    // MARK: - The file
+final class SessionMarksFileTests: XCTestCase {
+    func testOldLocalNamesRoundTripWithoutOverridingTheSession() throws {
+        let data = Data(#"{"version":1,"sessions":{"a":{"task_id":"a","pinned":true,"title":{"text":"Manual","set_at_ms":5}}}}"#.utf8)
+        var marks = try SessionMarksFile.decode(data)
+        let t = task("a")
+        XCTAssertTrue(marks.isPinned(t))
+        marks.update(t, nowMs: 6) { $0.gridKey = "V" }
+        XCTAssertTrue(String(decoding: try SessionMarksFile.encode(marks), as: UTF8.self).contains("Manual"))
+        XCTAssertNotEqual(SessionDisplay(t).title, "Manual")
+    }
 
     func testMarksRoundTripThroughTheFile() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("marks-\(UUID().uuidString)")
