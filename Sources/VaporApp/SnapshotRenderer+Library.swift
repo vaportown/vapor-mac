@@ -185,6 +185,7 @@ extension SnapshotRenderer {
         @MainActor final class Consent {
             var revision = 1
             var scope = "replies"
+            var attempts = 0
         }
         let consent = Consent()
         let source = PanelLibrary(links: true, host: "demo", writingPolicy: true) { _, action, _, data in
@@ -194,6 +195,7 @@ extension SnapshotRenderer {
                 throw CocoaError(.fileReadCorruptFile)
             }
             if action != .status {
+                consent.attempts += 1
                 guard body?["revision"] as? Int == consent.revision, action == .on || action == .off else {
                     throw CocoaError(.fileReadCorruptFile)
                 }
@@ -230,7 +232,9 @@ extension SnapshotRenderer {
                     NSLocalizedDescriptionKey: "Link settings at revision \(consent.revision), \(consent.scope). \(error.localizedDescription)"
                 ])
             }
-            guard consent.revision == 3, consent.scope == "off" else { throw CocoaError(.fileReadCorruptFile) }
+            guard consent.attempts == 2, consent.revision == 3, consent.scope == "off" else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
         }
         return [existing.path, stopped.path]
     }

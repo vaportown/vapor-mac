@@ -24,6 +24,9 @@ struct LinkCaptureControls: View {
     }
 
     var body: some View {
+        // Capture the intent that scheduled this task. A delayed task from the
+        // idle frame must not pick up a later button press and send it twice.
+        let intent = operation
         VStack(alignment: .leading, spacing: 6) {
             VaporActionRow(spacing: 6) {
                 Button(expanded ? "Hide settings" : "Automatic saving") { expanded.toggle() }
@@ -71,9 +74,9 @@ struct LinkCaptureControls: View {
             }
         }
         .disabled(operation != nil)
-        .task(id: operation) {
-            guard let action = operation else { return }
-            defer { operation = nil }
+        .task(id: intent) {
+            guard let action = intent, !Task.isCancelled, operation == action else { return }
+            defer { if !Task.isCancelled && operation == action { operation = nil } }
             notice = nil
             do {
                 var desired: Bool?
