@@ -208,7 +208,56 @@ extension SnapshotRenderer {
             _ = try element(in: host, text: "Signature verification log")
             try rejectChapterText(["Original reply", "Both copies"], in: host)
         }
-        return [opened.path, closed.path]
+        return [opened.path, closed.path] + (try renderSteering(in: folder, subject: subject))
+    }
+
+    // spec[verify session.live.steer]
+    private static func renderSteering(in folder: URL, subject: SessionApprovalSubject) throws -> [String] {
+        let token = String(repeating: "c", count: 32)
+        let draft = "Check both mirrors"
+        var paths = [String]()
+        for width in [320, 560] {
+            var sends = 0
+            let editor = SessionInput(subject: subject) { args, input, _ in
+                let request = try JSONSerialization.jsonObject(with: input)
+                if args[2] == "read" {
+                    let target: [String: Any] = ["subject": request, "instance": String(repeating: "a", count: 32),
+                                                 "generation": String(repeating: "b", count: 32)]
+                    var offer: [String: Any] = ["target": target, "idle": false, "prompt_revision": 7]
+                    if sends == 0 { offer["steer_turn"] = token }
+                    return try JSONSerialization.data(withJSONObject: offer)
+                }
+                guard args[2] == "send", let body = request as? [String: Any],
+                      body["timing"] as? String == "steer", body["steer_turn"] as? String == token,
+                      body["text"] as? String == draft, let id = body["request_id"] as? String else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                sends += 1
+                return try JSONSerialization.data(withJSONObject: ["request_id": id, "phase": "refused"])
+            }
+            editor.draft = draft
+            let size = NSSize(width: width, height: 194)
+            let view = SessionInputControl(editor: editor, boundedFeedback: width > 320,
+                                           accepting: true, visible: true, state: .working, current: { true })
+                .padding(12).frame(width: size.width, height: size.height, alignment: .bottomLeading)
+                .background(VaporTheme.panelBg).preferredColorScheme(.dark).environment(\.accessibilityEnabled, true)
+            let ready = folder.appendingPathComponent("session-steer-\(width).png")
+            let retry = folder.appendingPathComponent("session-steer-retry-\(width).png")
+            try renderPNG(view: view, to: retry, size: size) { host in
+                let steer = try element(in: host, id: "vapor.session.input.steer", text: "Steer now", enabled: true)
+                _ = try element(in: host, id: "vapor.session.input.send", text: "Queue", enabled: true)
+                try writePNG(host, to: ready, size: size)
+                guard steer.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
+                _ = try element(in: host, text: "Steer refused. Nothing queued.")
+                let check = try element(in: host, id: "vapor.session.input.retry", enabled: true)
+                guard check.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
+                _ = try element(in: host, id: "vapor.session.input.send", text: "Queue", enabled: true,
+                                excluding: "vapor.session.input.steer")
+                guard sends == 1, editor.draft == draft else { throw CocoaError(.fileReadCorruptFile) }
+            }
+            paths += [ready.path, retry.path]
+        }
+        return paths
     }
 
     static func rejectChapterText(_ forbidden: [String], in host: NSView) throws {

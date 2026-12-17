@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "With pinned vlint 0.9.3, share-session-question and review-mission-answer passed offscreen. The renderer checks the two question images and the approval call count. The lost confirmation leads to a grant read, not another approval. Five Mac service tests passed, including offline withdrawal and replacement during device selection or approval.",
-    "fingerprint": "b4fc0af671cef4f1765c3c631c1d5580877168b13ab6fd5d78e0f81219a80bd3"
+    "evidence": "Reviewed both sides of the same session question with vlint 0.9.3. Five Mac service tests passed including withdrawal while offline and replacement before approval. Both Mac checkpoints passed offscreen. The iPhone session-details check passed on #486 with a lost reply and recovery.",
+    "fingerprint": "4753de2de07015cb93c6a4d07f0e726371c4368976f0362b3b0609333bc55786"
   },
   "mac.minimum": {
     "assessment": "supported",
