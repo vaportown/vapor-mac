@@ -376,6 +376,67 @@ class CIScopeTests(unittest.TestCase):
             self.assertEqual({p.name for p in Path(folder).iterdir()},
                              {"failed-failure.jpg", "failed-screen.png", "failed-writing.xcresult"})
 
+    def test_first_launch_proves_offline_readiness_before_xctest_without_retrying(self):
+        import json
+        from unittest.mock import patch
+        script = ROOT / "scripts/replay-ios-share.py"
+        text = script.read_text()
+        plan = compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
+        for case in ("ready", "combined", "wrong-device", "stale", "late", "crash", "wrong-screen", "signed-in",
+                     "network", "keychain", "push", "failed"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                output = Path(folder)
+                scope = {"__file__": str(script)}
+                with patch("sys.argv", [str(script), "phone", folder, "share"]):
+                    exec(plan, scope)
+                runner = output / "runner.json"
+                runner.write_text(json.dumps({"ownedSimulator": "other" if case == "wrong-device" else "phone",
+                                              "previewBuild": "Debug"}))
+                checkpoint = output / "Documents/preview-checkpoint.json"
+                checkpoint.parent.mkdir()
+                if case in ("stale", "combined"):
+                    checkpoint.write_text("{}")
+                actions = []
+
+                def run(args, **options):
+                    self.assertEqual(args[:2], ["xcrun", "simctl"])
+                    self.assertEqual(args[3], "phone")
+                    self.assertTrue(options["check"])
+                    self.assertLessEqual(options["timeout"], 60)
+                    actions.append(args[2])
+                    if args[2] == "launch":
+                        self.assertEqual(options["env"]["SIMCTL_CHILD_VAPOR_IOS_PREVIEW_SCENARIO"], "onboarding")
+                        if case == "crash":
+                            raise subprocess.CalledProcessError(1, args)
+                        if case != "late":
+                            checkpoint.write_text(json.dumps({
+                                "scenario": "tasks" if case == "wrong-screen" else "onboarding",
+                                "passed": case != "failed", "signedIn": case == "signed-in",
+                                "networkAttempts": int(case == "network"), "keychainLoaded": case == "keychain",
+                                "pushRegistrationRequested": case == "push",
+                            }))
+                    return subprocess.CompletedProcess(args, 0, stdout=folder)
+
+                with patch("subprocess.run", run), patch("builtins.print"), \
+                        patch("time.monotonic", side_effect=[0, 121 if case == "late" else 2]):
+                    launch = scope["confirm_first_launch"]
+                    if case == "combined":
+                        launch("phone", output, "Vapor.app", "ci")
+                        self.assertEqual(actions, [])
+                        self.assertTrue(checkpoint.exists())
+                    elif case == "ready":
+                        launch("phone", output, "Vapor.app", "host-access")
+                        self.assertEqual(actions, ["install", "get_app_container", "launch", "terminate", "uninstall"])
+                        self.assertEqual(json.loads(runner.read_text())["firstLaunchSeconds"], 2)
+                    else:
+                        with self.assertRaises(subprocess.CalledProcessError if case == "crash" else SystemExit):
+                            launch("phone", output, "Vapor.app", "host-access")
+                        self.assertNotIn("uninstall", actions)
+                        self.assertEqual(actions.count("launch"), int(case not in ("wrong-device", "stale")))
+                        if case == "wrong-device":
+                            self.assertEqual(actions, [])
+                        self.assertNotIn("firstLaunchSeconds", json.loads(runner.read_text()))
+
     def test_prebuilt_destination_retries_only_a_missing_booted_phone_once(self):
         from unittest.mock import patch
         import json

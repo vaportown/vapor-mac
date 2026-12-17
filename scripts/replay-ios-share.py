@@ -11,6 +11,47 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
+
+
+def confirm_first_launch(device, output, app, journey):
+    # The combined run has already validated onboarding on this simulator.
+    if journey == "ci":
+        return
+    # bootstatus can finish while the first launch is still too slow for
+    # XCTest's 60-second deadline. Use the signed-out fixture on the fresh
+    # simulator, then remove its container before any UI test starts.
+    record = json.loads((output / "runner.json").read_text())
+    if record.get("ownedSimulator") != device or record.get("previewBuild") != "Debug":
+        sys.exit("First launch needs the owned Debug simulator.")
+    bundle = "town.vapor.ios"
+
+    def control(action, *args, **options):
+        return subprocess.run(["xcrun", "simctl", action, device, *args],
+                              check=True, timeout=60, **options)
+
+    control("install", str(app))
+    home = control("get_app_container", bundle, "data", capture_output=True, text=True).stdout.strip()
+    checkpoint = Path(home) / "Documents/preview-checkpoint.json"
+    if not Path(home).is_absolute() or checkpoint.exists():
+        sys.exit("Expected a fresh app container before the first launch.")
+    start = time.monotonic()
+    control("launch", bundle, env=dict(os.environ, SIMCTL_CHILD_VAPOR_IOS_PREVIEW_SCENARIO="onboarding"))
+    while not checkpoint.is_file():
+        if time.monotonic() - start >= 120:
+            sys.exit("No signed-out checkpoint after 120 seconds. XCTest has not started.")
+        time.sleep(0.25)
+    result = json.loads(checkpoint.read_bytes())
+    if not (result.get("scenario") == "onboarding" and result.get("passed") is True
+            and result.get("signedIn") is False and result.get("networkAttempts") == 0
+            and result.get("keychainLoaded") is False and result.get("pushRegistrationRequested") is False):
+        sys.exit("First launch did not confirm the offline signed-out screen.")
+    elapsed = round(time.monotonic() - start, 2)
+    control("terminate", bundle)
+    control("uninstall", bundle)
+    record["firstLaunchSeconds"] = elapsed
+    (output / "runner.json").write_text(json.dumps(record, indent=2) + "\n")
+    print(f"Signed-out screen ready in {elapsed}s. Starting XCTest with a clean install.", flush=True)
 
 
 def run_prebuilt(cmd, result, device):
@@ -154,6 +195,7 @@ with tempfile.TemporaryDirectory() as temp:
         xctestruns = sorted((root / "dist/ios-Debug/Build/Products").glob("*.xctestrun"))
         if len(xctestruns) != 1:
             sys.exit(f"Expected one prebuilt .xctestrun in dist/ios-Debug/Build/Products, found {len(xctestruns)}")
+        confirm_first_launch(phone, output, xctestruns[0].parent / "Debug-iphonesimulator/Vapor.app", journey)
         # XCTest prints the failing source location only in the regular log.
         cmd = ["xcodebuild", "-xctestrun", str(xctestruns[0]),
                "-destination", "platform=iOS Simulator,id=" + phone, "-resultBundlePath", str(result),
