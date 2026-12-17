@@ -257,6 +257,7 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertEqual(status.label, "Running commands")
         XCTAssertFalse(pending.exists)
         XCTAssertLessThan(newChapter.frame.midY, latest.frame.midY)
+        XCTAssertTrue(current.waitForExistence(timeout: 6))
         XCTAssertLessThan(latest.frame.midY, current.frame.midY)
         reveal(first)
         XCTAssertTrue(app.staticTexts["ios.history.turn.4"].waitForExistence(timeout: 6))
