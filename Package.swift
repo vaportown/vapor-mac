@@ -91,7 +91,7 @@ targets.append(
     .target(
         name: "VaporUI",
         dependencies: [
-            "VaporMacCore", "VaporML",
+            "VaporMacCore", "VaporML", "VaporTabLink",
             .product(name: "VaporUITokens", package: "vapor-ui"),
             .product(name: "VaporViewport", package: "vapor-ui"),
         ],
