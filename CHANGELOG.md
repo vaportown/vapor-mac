@@ -2,6 +2,14 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.74
+
+- Vapor now bundles Vapor Browser 0.12.16. Go back to a long History search faster and keep the latest passkey request when a site changes sign-in steps.
+- Scroll the session grid more smoothly while sessions update, even when you have archived sessions or are viewing a single Mac.
+- When an iPhone meeting saves but its tab fails to open, retrying opens that exact transcript even if a newer meeting arrived. The unsent prompt stays separate.
+- On a compatible Mac, share a selected text document or PNG with the nearby iPhone reading your session. Closing the file on the Mac ends the preview.
+- Share one saved article or PDF with the iPhone reading your session. Tap its title on the phone to read it. Closing the article on the Mac ends the share.
+
 ## 0.14.73
 
 - Share one session’s generated summaries with a nearby iPhone for up to 10 minutes. Open an earlier chapter to read its turn summaries. Leaving the session ends sharing.

@@ -1,1 +1,0 @@
-- Vapor now bundles Vapor Browser 0.12.16. Go back to a long History search faster and keep the latest passkey request when a site changes sign-in steps.

@@ -1,1 +1,0 @@
-- Scroll the session grid more smoothly while sessions update, even when you have archived sessions or are viewing a single Mac.
