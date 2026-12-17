@@ -6,6 +6,12 @@ import Foundation
 import Observation
 import VaporMacCore
 
+private extension ForumQuestion {
+    func matchesReference(_ id: String?, project: String) -> Bool {
+        SessionIdentity.same(self.id, id) && SessionIdentity.same(self.project, project)
+    }
+}
+
 extension MissionCommand {
     var retryTitle: String {
         switch action.kind {
@@ -418,7 +424,8 @@ final class MissionWorkspaceModel {
         } else if current?.nextWorkClass != mission.nextWorkClass || current?.brief.workClass != mission.brief.workClass {
             preview = nil
         }
-        if current?.brief.wake.kind != mission.brief.wake.kind || current?.brief.wake.questionId != mission.brief.wake.questionId {
+        if current?.brief.wake.kind != mission.brief.wake.kind
+            || !SessionIdentity.same(current?.brief.wake.questionId, mission.brief.wake.questionId) {
             question = nil
             clearAnswer()
         }
@@ -439,7 +446,7 @@ final class MissionWorkspaceModel {
 
     var linkedQuestion: ForumQuestion? {
         guard let current, SessionIdentity.same(current.host, host), current.brief.wake.kind == .question,
-              let question, SessionIdentity.same(question.project, current.brief.project), question.id == current.brief.wake.questionId else { return nil }
+              let question, question.matchesReference(current.brief.wake.questionId, project: current.brief.project) else { return nil }
         if let answerReview, !answerReview.matches(current, mode: client.mode) || !answerReview.matches(question) { return nil }
         return question
     }
@@ -450,8 +457,8 @@ final class MissionWorkspaceModel {
         if mission.pendingWake { return mission.balanceMicrofuel < mission.brief.estimateMicrofuel ? "Waiting for fuel" : "Ready for a pass" }
         switch mission.brief.wake.kind {
         case .question:
-            guard let question, question.id == mission.brief.wake.questionId,
-                  SessionIdentity.same(question.project, mission.brief.project) else { return "Linked Forum question" }
+            guard let question, question.matchesReference(mission.brief.wake.questionId, project: mission.brief.project)
+            else { return "Linked Forum question" }
             // Older ledgers omit an answered wake until admission. A later pass can also reuse a consumed question.
             return question.answer == nil ? "Waiting for a Forum answer" : "Forum answer received"
         case .event: return mission.brief.wake.waitsForReply ? "Waiting for a reply" : "Waiting for an event"
@@ -657,7 +664,7 @@ final class MissionWorkspaceModel {
     private func readDetail(_ mission: VaporMission, cached: ForumQuestion? = nil, strict: Bool = false) async throws -> Detail {
         var detail = Detail()
         if let questionId = mission.brief.wake.questionId, mission.brief.wake.kind == .question {
-            if let cached, cached.answer != nil, cached.id == questionId, SessionIdentity.same(cached.project, mission.brief.project) {
+            if let cached, cached.answer != nil, cached.matchesReference(questionId, project: mission.brief.project) {
                 detail.question = cached
             } else {
                 do {
@@ -731,8 +738,12 @@ final class MissionWorkspaceModel {
     }
 
     private func apply(_ page: MissionPassPage) {
-        recentPassFuel = RecentPassFuel(page.passes)
-        passes = page.passes
+        // A checkpoint, route, or fuel settlement can change under the same pass ID.
+        // Keep the recent comparison group in sync when returning from older pages.
+        if passCursor != nil || passes != page.passes {
+            recentPassFuel = RecentPassFuel(page.passes)
+            passes = page.passes
+        }
         nextPass = page.nextCursor
         passCursor = nil
     }
@@ -956,6 +967,11 @@ final class MissionWorkspaceModel {
                   SessionIdentity.same(response.task.project, project), SessionIdentity.same(response.task.cwd, cwd) else { throw VaporClientError.invalidResponse }
             self.interview = response.task
         }
+    }
+
+    func pastQuestion(_ id: String, project: String) -> ForumQuestion? {
+        guard let historicQuestion, historicQuestion.matchesReference(id, project: project) else { return nil }
+        return historicQuestion
     }
 
     func openPastQuestion(_ id: String, project: String) {

@@ -38,10 +38,10 @@ final class SessionMapControllerTests: XCTestCase {
         var onEmbed: (() -> Void)?
         var errors: [URLError.Code] = []
 
-        init(lowPower: Bool = false) {
+        init(lowPower: Bool = false, titles: [String: String] = [:]) {
             let tasks = ["a", "b", "c", "d", "e", "f"].enumerated().map { i, id in
                 let native = String(format: "11111111-1111-1111-1111-%012d", i)
-                return TaskRecord(id: id, prompt: "Private prompt", title: "Draft \(id)", provider: .codex,
+                return TaskRecord(id: id, prompt: "Private prompt", title: titles[id] ?? "Draft \(id)", provider: .codex,
                                   cwd: "", project: "work", rexSession: "", sessionId: "wrapper-\(id)",
                                   state: .working, headline: "", createdAtSecs: UInt64(100 - i), updatedAtSecs: UInt64(110 + i),
                                   facets: ["vapor.native_session": .object(["provider": .string("codex"), "id": .string(native)])])
@@ -356,6 +356,61 @@ final class SessionMapControllerTests: XCTestCase {
         XCTAssertEqual(window.basis, .local)
     }
 
+    // spec[verify session.grid.topics] spec[verify session.grid.private]
+    func testKeyCountsDisplayedMembersAndRejectsCommandsFromAnOldTopic() async throws {
+        let window = Window(titles: ["c": "Draft currency"])
+        let model = window.model, store = window.store, controller = window.controller
+        func key() -> SessionMapController.Key? { controller.key(store: store, model: model) }
+        XCTAssertNil(key())
+        controller.setForeground(true)
+        await window.refresh()
+        let first = try XCTUnwrap(key())
+        XCTAssertEqual(first.entries.map(\.first), ["a", "b"])
+        XCTAssertEqual(first.entries.map(\.count), [3, 3])
+        XCTAssertTrue(first.entries[0].topic.name.lowercased().contains("invoices"))
+        XCTAssertFalse(first.entries.contains { $0.topic.name.lowercased().contains("private") })
+        controller.point(at: "a", topic: first.entries[0].id)
+        controller.point(at: "b", topic: first.entries[1].id)
+        controller.clearPointer(leaving: "a")
+        XCTAssertEqual(controller.pointedTopic, first.entries[1].id)
+        controller.clearPointer(leaving: "b")
+        XCTAssertNil(controller.pointedTopic)
+        model.select("c", store: store)
+        controller.show(first.entries[1], in: first, store: store, model: model)
+        let jumped = try XCTUnwrap(controller.spotlight)
+        XCTAssertEqual(jumped.first, "b")
+        XCTAssertEqual(model.selection, "c")
+        XCTAssertTrue(model.filter.isEmpty)
+        controller.show(first.entries[0], in: first, store: store, model: model)
+        let second = try XCTUnwrap(controller.spotlight)
+        controller.endSpotlight(jumped)
+        XCTAssertEqual(controller.spotlight, second)
+        controller.endSpotlight(second)
+        model.filter = "currency"
+        let found = try XCTUnwrap(key())
+        XCTAssertEqual(found.entries.count, 1)
+        XCTAssertEqual(found.entries.first?.topic, first.entries.first?.topic)
+        XCTAssertEqual(found.entries.first?.count, 1)
+        controller.show(first.entries[0], in: first, store: store, model: model)
+        XCTAssertNil(controller.spotlight)
+        model.filter = ""
+        model.chooseOrder(.latest)
+        XCTAssertNil(key())
+        model.chooseOrder(.map)
+        XCTAssertEqual(key(), first)
+        model.showForum()
+        XCTAssertEqual(key(), first, "The grid stays beside Forum in a wide window")
+        model.showsArchive = true
+        XCTAssertNil(key())
+        model.showsArchive = false
+        XCTAssertEqual(key(), first)
+        window.withdrawn.insert("a")
+        try window.republish()
+        XCTAssertNil(key())
+        controller.show(first.entries[0], in: first, store: store, model: model)
+        XCTAssertNil(controller.spotlight)
+    }
+
     // spec[verify session.grid.embeddings] spec[verify session.grid.basis] spec[verify session.grid.avatar]
     func testHiddenGridRetriesTheSameMapAndPublishesItsOwnOrderAndTopicLabels() throws {
         _ = NSApplication.shared
@@ -406,8 +461,8 @@ final class SessionMapControllerTests: XCTestCase {
             XCTAssertEqual(displayed, window.order)
             for id in window.order {
                 let cell = try SnapshotRenderer.element(in: host, id: "vapor.grid.cell." + id)
-                let topic = try XCTUnwrap(map.topic(for: id))
-                XCTAssertTrue(cell.accessibilityLabel?()?.contains("topic \(topic + 1)") == true)
+                let subject = try XCTUnwrap(map.subject(for: id))
+                XCTAssertTrue(cell.accessibilityLabel?()?.contains("topic \(subject.name)") == true)
             }
             XCTAssertFalse(window.store.allowConnections)
             XCTAssertFalse(host.window?.isVisible ?? true)

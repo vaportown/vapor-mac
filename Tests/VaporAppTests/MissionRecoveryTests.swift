@@ -34,6 +34,8 @@ final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
         enum QuestionRead { case unanswered, answered, lostReceipt, conflict, changedWake, expired, otherHost, otherProject, otherQuestion, changedBody }
         private var questionRead: QuestionRead?
         private var passReads = 0
+        private var historyPage: Data?
+        func history(_ page: Data) { lock.withLock { historyPage = page } }
         func passReadCount() -> Int { lock.withLock { passReads } }
         private var questionReads = 0
         private var answers = 0
@@ -48,7 +50,7 @@ final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
         func seenLimits() -> [Int] { lock.withLock { requests.map(\.0) } }
         func seenCursors() -> [String?] { lock.withLock { requests.map(\.1) } }
 
-        func reset() { lock.withLock { chats = []; writes = []; revision = 2; eventKey = nil; grants = 0; pageLimit = nil; listPages = []; requests = []; reportedHost = "studio"; poolNeedsUpdate = false; questionRead = nil; questionReads = 0; passReads = 0; answers = 0; outage = nil } }
+        func reset() { lock.withLock { chats = []; writes = []; revision = 2; eventKey = nil; grants = 0; pageLimit = nil; listPages = []; requests = []; reportedHost = "studio"; poolNeedsUpdate = false; questionRead = nil; questionReads = 0; passReads = 0; historyPage = nil; answers = 0; outage = nil } }
         func evidence() -> ([Data], Int) { lock.withLock { (writes, grants) } }
 
         private var chats: [DispatchRequest] = []
@@ -188,7 +190,10 @@ final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
                     brief["cwd"] = "/work/docs"
                     other["brief"] = brief
                     result = other
-                case "passes": passReads += 1; result = ["host":"studio", "passes":[]]
+                case "passes":
+                    passReads += 1
+                    if let historyPage { return (200, historyPage) }
+                    result = ["host":"studio", "passes":[]]
                 case "commands":
                     let body = try payload(request)
                     let input = try JSONSerialization.jsonObject(with: body) as? [String: Any]

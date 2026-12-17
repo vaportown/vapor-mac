@@ -82,6 +82,9 @@ final class SessionMapController {
 
     private var result: (request: Request, map: SessionMap)?
     private var progress: (request: Request, basis: Basis)?
+    private(set) var spotlight: Spotlight?
+    @ObservationIgnored private var pointedSession: String?
+    private(set) var pointedTopic: Int?
     @ObservationIgnored private var provider: SessionMapEmbeddings?
     @ObservationIgnored private var watch: SessionSummaryCache.MapWatch?
     @ObservationIgnored private var visit: Access?
@@ -143,6 +146,8 @@ final class SessionMapController {
         foreground = false
         revision &+= 1
         progress = nil
+        spotlight = nil
+        clearPointer()
         recheck = result != nil
     }
 
@@ -186,11 +191,75 @@ final class SessionMapController {
         return result.map
     }
 
+    struct Key: Equatable {
+        struct Entry: Equatable, Identifiable {
+            let topic: SessionMap.Topic
+            let first: String
+            var count: Int
+            var id: Int { topic.id }
+        }
+
+        fileprivate let request: Request
+        let entries: [Entry]
+    }
+
+    struct Spotlight: Equatable {
+        let id = UUID()
+        let first: String
+        let topic: Int
+    }
+
+    // spec[impl session.grid.topics] spec[impl session.grid.private]
+    // Follow the displayed order, including mission membership and search.
+    // Do not give a hidden, manually placed or unembedded row a topic.
+    func key(store: PoolStore, model: MainWindowModel) -> Key? {
+        guard order == .map, let result, !model.showsArchive else { return nil }
+        let sections = model.gridSections(store, rows: model.gridDocument(store))
+        guard let map = sections.sessionMap else { return nil }
+        var entries: [Key.Entry] = []
+        for task in sections.layout.sessions {
+            guard let topic = map.subject(for: task.hostIdentity), !store.pendingDispatches.hides(task) else { continue }
+            if let index = entries.firstIndex(where: { $0.id == topic.id }) {
+                entries[index].count += 1
+            } else {
+                entries.append(.init(topic: topic, first: task.hostIdentity, count: 1))
+            }
+        }
+        return entries.isEmpty ? nil : Key(request: result.request, entries: entries)
+    }
+
+    func show(_ entry: Key.Entry, in displayed: Key, store: PoolStore, model: MainWindowModel) {
+        guard let current = key(store: store, model: model), current == displayed, current.entries.contains(entry) else { return }
+        spotlight = Spotlight(first: entry.first, topic: entry.id)
+    }
+
+    func endSpotlight(_ expected: Spotlight) {
+        if spotlight == expected { spotlight = nil }
+    }
+
+    // Only the key follows the pointer. Recycled cells can receive an exit
+    // after a new cell has already reported its entry.
+    func point(at id: String, topic: Int) {
+        guard order == .map, result?.map.topic(for: id) == topic else { return }
+        pointedSession = id
+        if pointedTopic != topic { pointedTopic = topic }
+    }
+
+    func clearPointer(leaving id: String? = nil) {
+        guard let pointedSession, id == nil || id == pointedSession else { return }
+        self.pointedSession = nil
+        pointedTopic = nil
+    }
+
     /// A reader or hover card can outlive the cell that opened it. Match
     /// its session binding and the current grid before reusing a colour.
     func topic(for task: TaskRecord, store: PoolStore, model: MainWindowModel) -> Int? {
+        subject(for: task, store: store, model: model)?.id
+    }
+
+    func subject(for task: TaskRecord, store: PoolStore, model: MainWindowModel) -> SessionMap.Topic? {
         guard order == .map, !model.showsArchive, let result,
-              let topic = result.map.topic(for: task.hostIdentity),
+              let topic = result.map.subject(for: task.hostIdentity),
               let host = store.daemonFeatures?.host, let member = Member(task, host: host),
               member == result.request.members[task.hostIdentity],
               matches(result.request, store: store, rows: model.gridDocument(store)) else { return nil }
@@ -207,6 +276,8 @@ final class SessionMapController {
 
     func clear() {
         revision &+= 1
+        spotlight = nil
+        clearPointer()
         if result != nil { result = nil }
         if progress != nil { progress = nil }
         provider = nil
@@ -300,9 +371,9 @@ final class SessionMapController {
             var retriedTimeout = false
             while current() {
                 do {
-                    let vectors = try await engine.vectors(for: live, features: store.daemonFeatures, isCurrent: current)
+                    let snapshot = try await engine.snapshot(for: live, features: store.daemonFeatures, isCurrent: current)
                     guard current() else { return }
-                    let map = try await Self.project(live.map(\.hostIdentity), vectors: vectors)
+                    let map = try await Self.project(live.map(\.hostIdentity), snapshot: snapshot)
                     guard current() else { return }
                     // spec[impl session.grid.embeddings] spec[impl session.grid.avatar]
                     // Freeze fallback slots before filtering, retaining the same
@@ -319,7 +390,7 @@ final class SessionMapController {
                         progress = nil
                         if !reuse, model.selection != nil { model.revealsSelection = true }
                         #if DEBUG
-                        if isReplay(store) { replay?.measure?(vectors) }
+                        if isReplay(store) { replay?.measure?(snapshot.vectors) }
                         #endif
                         if store.allowConnections && !reuse {
                             let counts = "embedded=\(map.embeddingCount) topics=\(map.topicCount)"
@@ -349,7 +420,7 @@ final class SessionMapController {
         }
     }
 
-    @concurrent private static func project(_ ids: [String], vectors: [String: [Float]]) async throws -> SessionMap? {
-        try SessionMap.semanticOrder(ids, vectors: vectors)
+    @concurrent private static func project(_ ids: [String], snapshot: SessionMapEmbeddings.Snapshot) async throws -> SessionMap? {
+        try SessionMap.semanticOrder(ids, vectors: snapshot.vectors)?.named(with: snapshot.documents)
     }
 }

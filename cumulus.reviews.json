@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "On 69fac70b plus be9ac052, vlint 0.9.3 map and map --summary listed 54 journeys, 346 steps and 16 commands. Checked the named commands, VLINT_WALK_DIR and iPhone capture lists. The isolated invalid version and absent action were rejected. All 534 Cumulus cases passed, including checkpoint length, action and note probes. All seven simulator groups and the offscreen Mac job passed in 50121364135. Reviewed onboarding, the retained Mission question and one-time decision images. The Linux timing fix keeps both capture checks and the timing limits in place.",
-    "fingerprint": "7121df07be8ce6e177cd8e317163db96a63ac60cf5512fa33f488ea2667c8151"
+    "evidence": "Merged the Mission reader and session topic changes from e9f7fc07 into the candidate. vlint 0.9.3 map and map --summary counted 55 journeys, 351 steps, 347 image references and 17 commands. Verified all 36 documented walk names, source files and runner output paths. In private copies, version 2 and a missing first action in read-session-chapters each failed with the expected diagnostic. The iPhone question, shared tab and session XCTest sources typechecked with the iOS 17 simulator target.",
+    "fingerprint": "85b66b2d33de2662702055b699f22c954aa9f467622c9adfb29362551e08d84c"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -122,8 +122,8 @@
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "On the 69fac70b grid with the Archive refresh, four activity cases, ten focused SessionGridAppTests and all seven OlderSessionTests passed. They covered Stop before closing, a changed host, the confirmed close, Unarchive, keyboard paging, exact host and filter selection, empty results and interrupted reads. Checked the pinned v0.7.50 host ownership and closure rules, the command shortcuts while editing and the two-card Archive replay with only Unarchive on its menu. The grid still orders by the archive mark and pages in groups of 24. The older reader excludes tracked identities, offers Show older and Retry, and opens previews without session actions. On an M4 Max with 100 synthetic sessions, edits to open sessions left the grid intact in eight scrolls each with 24 and 60 archived cards.",
-    "fingerprint": "f49ccf2d6782edd5c1c951ed545000ac95564c8eba2b24c5ed622313cf7bf341"
+    "evidence": "All 40 SessionGridAppTests and 7 OlderSessionTests passed. Command-Delete leaves text editing alone. A running session offers Stop. Only the selected host can confirm a close, and changing hosts, losing the connection, or receiving no confirmation leaves the mark unset. In vapord v0.7.49 at c05d61e6, archive_selected verifies ownership before close_selected or confirming an ended pane. Unarchive changes the mark locally. Checked archive time order, the 24-row boundary and More, and checkpoints 76 and 77 with only Unarchive in the menu. Older results keep their host, filter and cursor. An empty scan offers Show older, an interrupted read offers Retry, and a marked preview stays read-only. Both edited expectations reopened the claim.",
+    "fingerprint": "9f9769474989f03f396bb2b7923be243b11ed81e6edfe0c55df0f8c38016fe73"
   },
   "session.prompts": {
     "assessment": "supported",
@@ -146,7 +146,7 @@
   "spec.pin": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Cumulus 0.16.0 showed field.panel.above-title from vapor-spec 6a87e063af55c8fb2594cce6b5c650d3a26d8d34. Both pin checks passed and the Git index bytes matched SHA-256 14b23db421c4a66961ef178bb710981e63f5348f500477c270313037ea038508. Both checks rejected an isolated conflicting rule after the digest was recomputed. The panel rule probe affected only spec.pin. The date probe affected no claims.",
-    "fingerprint": "910b57192255e709786d5ec179d7fdf9fd0c9931b2a9372e44bae96d059e4ceb"
+    "evidence": "Cumulus 0.16.0 showed the panel and topic rules at vapor-spec 4c5298400ad78ac8fe7a5f8b5e0de940190d4e1c. Both pin checks passed. The checked-in index matches Git at SHA-256 9f6241987e68caac4073e0d8b5f0df7e713a8d64ecdf77568609e986fa5ad178. In a disposable copy both rejected a different panel rule even with a recomputed digest. The rule probe selected only spec.pin and the date probe selected nothing.",
+    "fingerprint": "614850bd242bb23204f123ae60efc500314cb67e0fc29e828097465701d0eef9"
   }
 }

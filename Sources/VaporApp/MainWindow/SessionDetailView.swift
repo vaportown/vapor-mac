@@ -474,7 +474,8 @@ struct SessionHeaderView: View {
         HStack(spacing: 8) {
             if case let .sessionAvatar(id, size, status) = slots.node(.sessionDetailHeaderVisual, task: task) {
                 let topic = model.sessionMap.topic(for: task, store: store, model: model)
-                VaporSlotRenderer.sessionAvatar(id: id, size: size, status: status, topic: topic)
+                VaporSlotRenderer.sessionAvatar(id: id, size: size, status: status, topic: topic,
+                                                projectSlot: store.marks.slot(for: task.project))
             } else {
                 VaporSessionSlot(.sessionDetailHeaderVisual, task: task)
             }
