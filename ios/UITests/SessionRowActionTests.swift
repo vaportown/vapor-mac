@@ -199,6 +199,7 @@ final class SessionRowActionTests: XCTestCase {
     }
 
     // spec[verify session.live.revocation] spec[verify session.timeline.chapter-reader]
+    // spec[verify session.summary.generated+2] spec[verify session.timeline.live-history]
     func testSummaryHistoryClosesWhenUpdatesPause() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -214,28 +215,79 @@ final class SessionRowActionTests: XCTestCase {
             assertTapTarget(control)
             control.tap()
         }
-        tap("read")
+        let heading = app.staticTexts["ios.activity.heading"]
+        let activity = app.staticTexts["ios.activity.message"]
+        let next = app.buttons["ios.preview.next"]
         let current = app.staticTexts["ios.history.chapter.3"]
+        let chapter = app.staticTexts["Started release checks."]
         let latest = app.staticTexts["ios.history.latest"]
-        XCTAssertTrue(latest.waitForExistence(timeout: 5))
-        XCTAssertLessThan(current.frame.midY, latest.frame.midY)
-        tap("earlier")
-        tap("turns.1")
+        let turn = app.staticTexts["Verified the signature."]
+        let earlier = app.staticTexts["Prepared the build."]
         let first = app.staticTexts["ios.history.turn.1"]
+        let firstText = app.staticTexts["Built the app."]
+        let secondText = app.staticTexts["Signed the archive."]
+        func checkSummaries() {
+            XCTAssertTrue(current.wait(for: \.label, toEqual: "Current chapter summary", timeout: 5))
+            XCTAssertTrue(latest.wait(for: \.label, toEqual: "Latest turn summary", timeout: 5))
+            XCTAssertTrue(chapter.waitForExistence(timeout: 5))
+            XCTAssertTrue(turn.waitForExistence(timeout: 5))
+            XCTAssertLessThan(current.frame.midY, chapter.frame.midY)
+            XCTAssertLessThan(chapter.frame.midY, latest.frame.midY)
+            XCTAssertLessThan(latest.frame.midY, turn.frame.midY)
+        }
+        func checkClosed() {
+            XCTAssertTrue(latest.waitForNonExistence(timeout: 5))
+            for element in [current, chapter, turn, earlier, first, firstText, secondText] {
+                XCTAssertFalse(element.exists)
+            }
+        }
+        XCTAssertTrue(activity.wait(for: \.label, toEqual: "Running commands", timeout: 5))
+        checkClosed()
+        tap("read")
+        checkSummaries()
+        XCTAssertFalse(earlier.exists)
+        tap("earlier")
+        XCTAssertTrue(earlier.waitForExistence(timeout: 5))
+        XCTAssertFalse(firstText.exists)
+        tap("turns.1")
         XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertTrue(firstText.waitForExistence(timeout: 5))
+        XCTAssertTrue(secondText.waitForExistence(timeout: 5))
+        XCTAssertLessThan(firstText.frame.midY, secondText.frame.midY)
         let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         image.name = "ios-summary-turns"
         image.lifetime = .keepAlways
         add(image)
         tap("turns.1")
         XCTAssertTrue(first.waitForNonExistence(timeout: 4))
-        let next = app.buttons["ios.preview.next"]
-        for _ in 0..<3 { next.tap() }
-        XCTAssertTrue(latest.waitForNonExistence(timeout: 5))
-        XCTAssertFalse(current.exists)
+        XCTAssertFalse(firstText.exists)
+        next.tap()
+        XCTAssertTrue(heading.wait(for: \.label, toEqual: "Question", timeout: 5))
+        checkSummaries()
+        XCTAssertTrue(earlier.exists)
+        next.tap()
+        XCTAssertTrue(heading.wait(for: \.label, toEqual: "Permission", timeout: 5))
+        XCTAssertTrue(earlier.exists)
+        next.tap()
+        XCTAssertTrue(heading.wait(for: \.label, toEqual: "Updates paused", timeout: 5))
+        checkClosed()
+        XCTAssertFalse(app.buttons["ios.history.read"].exists)
         next.tap()
         XCTAssertTrue(app.buttons["ios.history.read"].waitForExistence(timeout: 5))
-        XCTAssertFalse(latest.exists)
+        checkClosed()
+        tap("read")
+        XCTAssertTrue(activity.wait(for: \.label, toEqual: "Working", timeout: 5))
+        checkSummaries()
+        XCTAssertFalse(earlier.exists)
+        tap("earlier")
+        tap("turns.1")
+        XCTAssertTrue(firstText.waitForExistence(timeout: 5))
+        next.tap()
+        XCTAssertTrue(activity.wait(for: \.label, toEqual: "Editing files", timeout: 5))
+        checkSummaries()
+        for _ in 0..<3 where !firstText.isHittable { app.swipeUp() }
+        XCTAssertTrue(firstText.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(secondText.exists)
     }
 
     // spec[verify session.live.freshness]

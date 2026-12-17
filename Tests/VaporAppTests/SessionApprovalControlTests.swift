@@ -641,22 +641,37 @@ final class SessionApprovalControlTests: XCTestCase {
         XCTAssertFalse(window.isVisible)
     }
 
+    private struct SentInput: Decodable {
+        let target: SessionInput.Target
+        let prompt_revision: UInt64
+        let request_id, timing, text: String
+        let steer_turn: String?
+    }
+
+    // spec[verify session.live.reply]
     func testMenuCanReachTheSelectedConversationWithoutOpeningTheWindow() async throws {
         var calls: [String] = []
-        let inputs = SessionInputs { args, body, _ in
-            calls.append(args[2])
-            let data = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
-            if args[2] == "read" {
-                let token = String(repeating: "a", count: 32)
+        let token = String(repeating: "a", count: 32)
+        let expected = SessionInput.Target(subject: subject, instance: token, generation: token)
+        let inputs = SessionInputs { args, body, endpoint in
+            XCTAssertEqual(endpoint, .defaultLocal)
+            if args == ["sessions", "input", "read", "--stdin"] {
+                calls.append("read")
+                let data = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
                 return try JSONSerialization.data(withJSONObject: [
                     "idle": !calls.contains("send"), "prompt_revision": calls.contains("send") ? 8 : 7,
                     "target": ["subject": data, "generation": token, "instance": token]
                 ])
             }
-            XCTAssertEqual(args[2], "send")
-            XCTAssertEqual(data["text"] as? String, "Check this session")
-            let key = try XCTUnwrap(data["request_id"] as? String)
-            return try JSONSerialization.data(withJSONObject: ["request_id": key, "phase": "submitted"])
+            XCTAssertEqual(args, ["sessions", "input", "send", "--stdin"])
+            calls.append("send")
+            let sent = try JSONDecoder().decode(SentInput.self, from: body)
+            XCTAssertEqual(sent.text, "Check this session")
+            XCTAssertEqual(sent.timing, "reply")
+            XCTAssertNil(sent.steer_turn)
+            XCTAssertEqual(sent.prompt_revision, 7)
+            XCTAssertEqual(sent.target, expected)
+            return try JSONSerialization.data(withJSONObject: ["request_id": sent.request_id, "phase": "submitted"])
         }
         let detail = try approvalDetail(inputs: inputs), store = detail.store
         store.state.tasks = [detail.task]
@@ -751,6 +766,96 @@ final class SessionApprovalControlTests: XCTestCase {
         XCTAssertEqual(inside.terminalDirection, "Answer in Rex")
     }
 
+    private func menuRow(_ task: TaskRecord, store: PoolStore, window: NSWindow) -> NSView {
+        let row = TaskRowView(task: task, store: store, showHostBadge: false, overlayCoordinator: VaporOverlayCoordinator())
+        let view = NSHostingView(rootView: row.environment(\.scenePhase, .active).environment(\.accessibilityEnabled, true))
+        view.sizingOptions = []
+        window.contentView = view
+        view.frame = window.contentLayoutRect
+        return view
+    }
+
+    // spec[verify session.live.steer]
+    func testMenuSteeringWaitsForANewChoiceAfterAPermissionRequest() async throws {
+        let oldTurn = String(repeating: "a", count: 32)
+        let newTurn = String(repeating: "b", count: 32)
+        let instance = String(repeating: "c", count: 32)
+        let generation = String(repeating: "d", count: 32)
+        var reads = 0
+        var sends: [SentInput] = []
+        let inputs = SessionInputs { args, body, endpoint in
+            XCTAssertEqual(endpoint, .defaultLocal)
+            if args == ["sessions", "input", "read", "--stdin"] {
+                let data = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+                reads += 1
+                return try JSONSerialization.data(withJSONObject: [
+                    "idle": false, "prompt_revision": reads == 1 ? 7 : 8,
+                    "steer_turn": reads == 1 ? oldTurn : newTurn,
+                    "target": ["subject": data, "generation": generation, "instance": instance]
+                ])
+            }
+            XCTAssertEqual(args, ["sessions", "input", "send", "--stdin"])
+            let sent = try JSONDecoder().decode(SentInput.self, from: body)
+            sends.append(sent)
+            return try JSONSerialization.data(withJSONObject: ["request_id": sent.request_id, "phase": "submitted"])
+        }
+        let store = try approvalDetail(inputs: inputs).store
+        let working = session(state: .working, headline: "Reading files")
+        store.state.tasks = [working]
+        store.state.hosts = [host()]
+        store.sessionsLoaded = true
+        store.daemonFeatures = .init(version: "fixture", features: [SessionApprovalMount.feature, SessionInput.feature], host: "desk")
+        let mount = try XCTUnwrap(store.inputMount(working))
+        let editor = inputs.editor(mount)
+        let text = "Use the smaller example"
+        editor.draft = text
+        let frame = NSRect(x: 0, y: 0, width: 360, height: 245)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.contentView = nil }
+        let view = menuRow(working, store: store, window: window)
+        let expand = try await element("vapor.session.input.expand", in: view)
+        XCTAssertTrue(expand.accessibilityPerformPress?() == true)
+        let stale = try await element("vapor.session.input.steer", in: view)
+        XCTAssertEqual(editor.steerIntent?.steerTurn, oldTurn)
+
+        // The host reports a permission request before the visible button is replaced.
+        let waiting = session(state: .waiting, attention: .init(kind: .permission, message: "Review changes", sinceSecs: 18))
+        store.state.tasks = [waiting]
+        XCTAssertNil(store.inputMount(working))
+        XCTAssertTrue(stale.accessibilityPerformPress?() == true)
+        let prompt = menuRow(waiting, store: store, window: window)
+        _ = try await element("vapor.task.task-3", in: prompt)
+        XCTAssertNil(findElement("vapor.session.input.steer", in: prompt))
+        XCTAssertNil(findElement("vapor.session.input.send", in: prompt))
+        XCTAssertTrue(sends.isEmpty)
+        XCTAssertTrue(editor.items.isEmpty)
+        XCTAssertEqual(editor.draft, text)
+
+        inputs.expanded = nil
+        store.state.tasks = [working]
+        let resumed = menuRow(working, store: store, window: window)
+        let reopen = try await element("vapor.session.input.expand", in: resumed)
+        XCTAssertTrue(reopen.accessibilityPerformPress?() == true)
+        // The reused editor can still show the previous offer until the new row reads.
+        let steer = try await element("vapor.session.input.steer", in: resumed) {
+            editor.steerIntent?.steerTurn == newTurn
+        }
+        XCTAssertTrue(sends.isEmpty)
+        XCTAssertTrue(steer.accessibilityPerformPress?() == true)
+        _ = try await element("vapor.session.input.status", in: resumed, text: "Submitted")
+        XCTAssertEqual(sends.count, 1)
+        let sent = try XCTUnwrap(sends.first)
+        XCTAssertEqual(sent.timing, "steer")
+        XCTAssertEqual(sent.steer_turn, newTurn)
+        XCTAssertEqual(sent.prompt_revision, 8)
+        XCTAssertEqual(sent.text, text)
+        XCTAssertEqual(sent.target, SessionInput.Target(subject: subject, instance: instance, generation: generation))
+        XCTAssertEqual(editor.items.map(\.id), [sent.request_id])
+        XCTAssertTrue(editor.draft.isEmpty)
+        XCTAssertNil(store.lastDispatch)
+        XCTAssertFalse(window.isVisible)
+    }
+
     func testMenuQueuesBehindLiveWorkAndCanCancelAtAQuestion() async throws {
         var sent: [String] = []
         var cancelled: [String] = []
@@ -787,15 +892,7 @@ final class SessionApprovalControlTests: XCTestCase {
         let frame = NSRect(x: 0, y: 0, width: 300, height: 245)
         let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
         defer { window.contentView = nil }
-        func show(_ task: TaskRecord) -> NSView {
-            let row = TaskRowView(task: task, store: store, showHostBadge: false, overlayCoordinator: VaporOverlayCoordinator())
-            let view = NSHostingView(rootView: row.environment(\.scenePhase, .active).environment(\.accessibilityEnabled, true))
-            view.sizingOptions = []
-            window.contentView = view
-            view.frame = frame
-            return view
-        }
-        let view = show(working)
+        let view = menuRow(working, store: store, window: window)
         let row = try await element("vapor.task.task-3", in: view)
         XCTAssertTrue(try XCTUnwrap(row.accessibilityLabel?()).contains("Reading files"))
         let expand = try await element("vapor.session.input.expand", in: view)
@@ -811,7 +908,7 @@ final class SessionApprovalControlTests: XCTestCase {
         let waiting = session(state: .waiting, attention: .init(kind: .question, message: "Which example?", sinceSecs: 10))
         store.state.tasks = [waiting]
         inputs.expanded = nil
-        let question = show(waiting)
+        let question = menuRow(waiting, store: store, window: window)
         let replies = try await element("vapor.session.input.expand", in: question)
         XCTAssertTrue(replies.accessibilityPerformPress?() == true)
         let cancel = try await element("vapor.session.input.cancel", in: question)
@@ -941,14 +1038,15 @@ final class SessionApprovalControlTests: XCTestCase {
         return find(host)
     }
 
-    private func element(_ id: String, in host: NSView, text: String? = nil) async throws -> AnyObject {
+    private func element(_ id: String, in host: NSView, text: String? = nil,
+                         ready: () -> Bool = { true }) async throws -> AnyObject {
         let clock = ContinuousClock()
         let timeout = clock.now + .seconds(3)
         while clock.now < timeout {
             host.layoutSubtreeIfNeeded()
-            if let found = findElement(id, in: host, text: text) { return found }
+            if ready(), let found = findElement(id, in: host, text: text) { return found }
             try await Task.sleep(for: .milliseconds(20))
         }
-        return try XCTUnwrap(findElement(id, in: host, text: text), id)
+        return try XCTUnwrap(ready() ? findElement(id, in: host, text: text) : nil, id)
     }
 }
