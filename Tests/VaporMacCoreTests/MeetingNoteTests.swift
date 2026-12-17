@@ -128,7 +128,8 @@ final class MeetingNoteTests: XCTestCase, @unchecked Sendable {
         XCTAssertThrowsError(try note(" \t   \n").saveBody())
         XCTAssertThrowsError(try note("words", title: "one\ntwo").saveBody())
         XCTAssertThrowsError(try note("words", title: String(repeating: "a", count: 129)).saveBody())
-        XCTAssertThrowsError(try note(String(repeating: "a", count: 1_048_577)).saveBody())
+        let oversized = String(decoding: Data(repeating: 0x61, count: 1_048_577), as: UTF8.self)
+        XCTAssertThrowsError(try note(oversized).saveBody())
         XCTAssertNil(MeetingNote.Timing(start: Date(timeIntervalSince1970: 4), end: Date(timeIntervalSince1970: 1)))
         XCTAssertNil(MeetingNote.Timing(start: Date(timeIntervalSince1970: 1), end: Date(timeIntervalSince1970: 604802)))
     }

@@ -225,11 +225,11 @@ def budget_rows(budgets, measured, suite=DEFAULT_SUITE):
     return rows, failed
 
 
-def class_table(per_class):
-    """Markdown: each class's time in every run and the fastest, slowest classes first."""
-    lines = ["| Class | " + " | ".join(f"Run {i + 1}" for i in range(RUNS)) + " | Fastest |",
+def timing_table(label, timings, limit=None):
+    """Rank classes or tests by their fastest run so a single stall can't lead the table."""
+    lines = [f"| {label} | " + " | ".join(f"Run {i + 1}" for i in range(RUNS)) + " | Fastest |",
              "| :--- |" + " ---: |" * (RUNS + 1)]
-    for name, values in sorted(per_class.items(), key=lambda kv: -min(kv[1])):
+    for name, values in sorted(timings.items(), key=lambda kv: -min(kv[1]))[:limit]:
         lines.append(f"| {name} | " + " | ".join(f"{v:.0f}" for v in values) + f" | {min(values):.0f} |")
     return lines
 
@@ -240,7 +240,8 @@ def main(argv):
         return 2
     budgets_path, binary = argv[1], argv[2]
     suite, key = (argv[3], argv[4]) if len(argv) == 5 else (DEFAULT_SUITE, DEFAULT_BUDGET)
-    budgets = json.load(open(budgets_path, encoding="utf-8"))
+    with open(budgets_path, encoding="utf-8") as stream:
+        budgets = json.load(stream)
     mine = suite_budgets(budgets, suite)
     if key not in mine and overhead_key(key) not in mine:
         print(f"budgets.json has neither {key} nor {overhead_key(key)} for {suite}.", file=sys.stderr)
@@ -304,11 +305,22 @@ def main(argv):
             "",
             "<details><summary>Per-class times (ms)</summary>",
             "",
-            *class_table(per_class),
+            *timing_table("Class", per_class),
             "",
             "</details>",
             "",
         ]
+        # Surface persistent setup costs before the class budget fails. A rotating
+        # stall can raise every class time even when each test has one fast run.
+        goal = mine.get(key, {}).get("goal")
+        if suite == DEFAULT_SUITE and key == DEFAULT_BUDGET and not by_test and goal is not None and class_sum > goal:
+            total, times, missing = test_sum(runs, classes)
+            if not per_test_problems(times, missing, listing, suite):
+                lines += [
+                    "### Slowest core tests (ms)", "",
+                    f"Individual test minima total {total} ms. The budget uses the {class_sum} ms class sum.", "",
+                    *timing_table("Test", times, limit=5), "",
+                ]
     md = "\n".join(lines)
     print(md)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
