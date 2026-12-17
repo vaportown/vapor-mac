@@ -5,9 +5,10 @@ import Foundation
 
 extension TaskRecord {
     /// Rebuild the base groups only if their sorting inputs changed.
-    package func canRefreshSubject(with other: TaskRecord) -> Bool {
+    package func canRefreshSubject(with other: TaskRecord, order: SessionMap.Order) -> Bool {
         createdAtSecs == other.createdAtSecs
-            && SessionIdentity.same(project, other.project) && SessionIdentity.same(title, other.title)
+            && SessionIdentity.same(project, other.project)
+            && (order == .latest || SessionIdentity.same(title, other.title))
     }
 }
 

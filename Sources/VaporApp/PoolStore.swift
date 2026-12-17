@@ -97,7 +97,7 @@ final class PoolStore {
             sessionArrangement = nil
             return
         }
-        let current = MainWindowModel.GridInputs(revision: state.sessionListRevision, host: inputs.host,
+        let current = MainWindowModel.GridInputs(revision: state.sessionListRevision, order: inputs.order, host: inputs.host,
                                                 marksRevision: inputs.marksRevision, archived: false,
                                                 query: inputs.query, titleRevision: inputs.titleRevision)
         arrangement.refresh(inputs: current, layout: refreshed)

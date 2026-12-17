@@ -27,6 +27,37 @@ final class SessionMapNavigationTests: XCTestCase {
         XCTAssertNotEqual(first, SessionMapController.Member(row("one", 1, 60, "park", wrapper: "next"), host: "desk"))
     }
 
+    // spec[verify session.grid.recent] spec[verify session.grid.fallback]
+    func testLatestKeepsLiveTitlesWhileMapRegroupsAndSearchRechecksMembership() throws {
+        let a = row("a", 50, 60, "park", title: "Bridges")
+        let b = row("b", 40, 50, "park", title: "Trails")
+        let c = row("c", 30, 40, "park", title: "Gardens")
+        let renamed = row("c", 30, 90, "park", title: "Bridges again")
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [a, b, c])
+        let model = MainWindowModel(defaults: nil)
+        XCTAssertEqual(model.walkOrder(store), ["a", "b", "c"])
+        model.chooseOrder(.latest)
+        let rows = model.gridDocument(store)
+        let scroll = SessionScrollActivity()
+        XCTAssertEqual(model.walkOrder(store), ["a", "b", "c"])
+        scroll.begin(grid: rows)
+        store.state.tasks[2] = renamed
+        XCTAssertEqual(model.walkOrder(store), ["a", "b", "c"])
+        XCTAssertTrue(rows === model.gridDocument(store))
+        XCTAssertEqual(rows["c"]?.title, renamed.title)
+        scroll.finish()
+        XCTAssertEqual(model.walkOrder(store), ["c", "a", "b"])
+        model.chooseOrder(.map)
+        XCTAssertEqual(model.walkOrder(store), ["a", "c", "b"])
+        model.chooseOrder(.latest)
+        model.filter = "bridges"
+        XCTAssertEqual(model.walkOrder(store), ["c", "a"])
+        store.state.tasks[2] = c
+        XCTAssertEqual(model.walkOrder(store), ["a"])
+        store.state.tasks[2] = renamed
+        XCTAssertEqual(model.walkOrder(store), ["c", "a"])
+    }
+
     // spec[verify session.grid.recent] spec[verify session.grid.identity] spec[verify session.grid.keep-finished]
     func testReturnToTheSameSessionPreservesSavedOrderAndKeepsFinishedTurnsOpen() throws {
         let a = row("one", 50, 60, "park"), b = row("two", 40, 80, "desk"), c = row("three", 30, 70, "park")
