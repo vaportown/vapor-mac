@@ -955,6 +955,13 @@
       "scope": "The local menu, session window, and host release selected by the Mac installer. The replay uses synthetic requests.",
       "dependsOn": ["host.release"],
       "sources": [
+        {"path": "vlint.journeys.json", "pointer": "/journeys/send-from-menu/start", "equals": "On a Mac, exercise the menu and session window offscreen. The fixture answers for one local Mac. No provider runs."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/send-from-menu/steps/0/expect", "equals": "The menu shows why the request failed. The editor keeps both lines and Astra stays selected. Recent prompts omits the duplicate copy."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/send-from-menu/steps/1/expect", "equals": "The editor clears. One unanswered launch appears in the menu."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/send-from-menu/steps/2/expect", "equals": "The session window shows the prompt and offers Check launch."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/send-from-menu/steps/3/expect", "equals": "Vapor checks the original request on the same Mac. One session replaces the unanswered launch without another send. The row says Requested Astra and the picker keeps Astra selected."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/dispatch-failure-recovery/steps/2/expect", "equals": "The selected cell leaves the actions to the panel. Edit draft comes first and is prominent. The warning beside Send again names this Mac and explains that another session can spend more fuel. The panel also offers Copy error, Dismiss, Open settings, and Copy diagnostics."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/dispatch-failure-recovery/steps/7/expect", "equals": "Check launch looks up the request without opening another pane. The panel warns that sending an edited prompt can open another session."},
         {"path": "Sources/VaporMacCore/PendingDispatch.swift", "line": "public var mayStillStart: Bool { self == .timedOut || self == .interrupted || self == .unconfirmed }"},
         {"path": "Sources/VaporMacCore/PendingDispatch.swift", "range": {"start": "case checkLaunch = \"Check launch\"", "end": "public var retryLabel: String { recovery.rawValue }"}},
         {"path": "Sources/VaporMacCore/PendingDispatch.swift", "range": {"start": "public static func isValidLaunchID(_ id: String, on host: String?) -> Bool {", "end": ": \"Vapor is waiting for this Mac to confirm the launch.\""}},
@@ -985,16 +992,16 @@
       "targets": [
         {"path": "README.md", "quote": "If a launch is unconfirmed,", "context": "line"},
         {"path": "README.md", "quote": "If you lost the launch reply,", "context": "line"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/send-from-menu/start", "quote": "On a Mac"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/send-from-menu/steps/0/expect", "quote": "The menu shows why"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/send-from-menu/steps/1/expect", "quote": "The editor clears."},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/send-from-menu/steps/2/expect", "quote": "The session window shows"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/send-from-menu/steps/3/expect", "quote": "Vapor checks the original request"},
+        {"path": "vlint.journeys.json", "quote": "\"start\": \"On a Mac, exercise the menu and session window", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"The menu shows why", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"The editor clears.", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"The session window shows", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"Vapor checks the original request", "context": "line"},
         {"path": "README.md", "quote": "If the host supports launch receipts", "context": "line"},
         {"path": "AGENTS.md", "quote": "Check launch reads the original receipt", "context": "line"},
         {"path": "AGENTS.md", "quote": "Check launch reads the saved receipt", "context": "line"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/dispatch-failure-recovery/steps/2/expect", "quote": "The selected cell leaves"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/dispatch-failure-recovery/steps/7/expect", "quote": "Check launch looks up"}
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"The selected cell leaves", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"Check launch looks up", "context": "line"}
       ],
       "terms": ["Check launch", "Send again", "unanswered launch", "lost the launch reply"],
       "maxAgeDays": 180,
@@ -1004,6 +1011,10 @@
       "statement": "Save to Vapor stages a web link. The iPhone app waits for Add to draft before it appends the link. Reopening the prompt after a relaunch keeps the original writing and one copy of the link.",
       "scope": "The share extension and one paired draft in the dedicated simulator replay.",
       "sources": [
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-share-to-prompt/start", "equals": "A fresh iPhone simulator opens the real composer with an isolated pairing and an unsent draft."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-share-to-prompt/steps/0/expect", "equals": "The extension shows the link and offers Cancel or Save to Vapor."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-share-to-prompt/steps/1/expect", "equals": "The link awaits Add to draft above the original writing."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-share-to-prompt/steps/2/expect", "equals": "The same prompt contains the original writing followed by one copy of the link."},
         {"path": "ios/Share/ShareViewController.swift"},
         {"path": "Sources/VaporIOS/IOSSharedPromptReview.swift"},
         {"path": "Sources/VaporMacCore/PromptShareTransfer.swift"},
@@ -1025,10 +1036,10 @@
         {"path": ".github/workflows/ci.yml", "line": "run: bash scripts/replay-ios.sh \"${{ matrix.journey }}\""}
       ],
       "targets": [
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-share-to-prompt/start", "quote": "A fresh iPhone simulator"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-share-to-prompt/steps/0/expect", "quote": "The extension shows"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-share-to-prompt/steps/1/expect", "quote": "The link awaits"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-share-to-prompt/steps/2/expect", "quote": "The same prompt contains"}
+        {"path": "vlint.journeys.json", "quote": "\"start\": \"A fresh iPhone simulator", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"The extension shows", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"The link awaits", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"The same prompt contains", "context": "line"}
       ],
       "terms": ["Save to Vapor", "Add to draft", "one copy of the link", "ios-share-to-prompt"],
       "maxAgeDays": 180,
