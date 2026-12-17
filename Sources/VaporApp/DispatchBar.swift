@@ -53,6 +53,7 @@ struct DispatchBar: View {
     var toggleHistory: (() -> Void)?
     var toggleExpansion: (() -> Void)?
     var onCompose: (() -> Void)?
+    var browseSessions: (() -> Void)?
     @State private var isPromptFocused = false
     /// This bar's composer, so the speech control acts on the prompt beside it.
     @State var composerID = UUID()
@@ -89,6 +90,7 @@ struct DispatchBar: View {
         let route = route ?? store.promptRoute
         guard route.connected else { return "Connect to a Mac to send this prompt." }
         if store.isBusy { return "Wait for the current request to finish." }
+        if store.finishingMeeting { return "Wait for the meeting transcript to finish." }
         if store.meetingCapture != nil { return "Stop the meeting before sending a prompt." }
         if store.speechInsertion != nil || store.currentDraft.hasUnfinishedSpeech { return "Finish dictation to send this prompt." }
         if store.currentDraft.hasMarkedText { return "Finish editing the current word." }
@@ -129,7 +131,8 @@ struct DispatchBar: View {
             let notes = store.meetingNotes(style == .flush ? .menu : .mac)
             if notes != nil || store.currentDraft.meeting.hasWords || store.meetingCapture != nil {
                 MeetingControls(meeting: store.currentDraft.meeting, busy: store.speech.isRecordingOpen,
-                                recording: store.meetingCapture != nil,
+                                recording: store.meetingCapture != nil && !store.finishingMeeting,
+                                finishing: store.finishingMeeting,
                                 start: { store.recordMeeting(from: composerID) },
                                 stop: { store.finishSpeech() })
                     .environment(\.meetingNotes, notes)
@@ -191,6 +194,7 @@ struct DispatchBar: View {
                 placeholder: placeholder,
                 isEnabled: true,
                 focusRequest: store.promptFocusRequest,
+                takeFocus: { store.takePromptFocus($0, menu: style == .flush) },
                 onFocusChange: { isPromptFocused = $0 },
                 onSubmit: submitDispatch,
                 onNotice: { store.showNotice(VaporNotice(tone: .warning, message: $0)) },
@@ -240,6 +244,19 @@ struct DispatchBar: View {
             HStack(spacing: 1) {
                 destination
                 Spacer(minLength: 4)
+                if let browseSessions, isPromptFocused, !expanded, !speech.isRecordingOpen {
+                    ViewThatFits(in: .horizontal) {
+                        Button(action: browseSessions) {
+                            VaporShortcutHint(VaporShortcut.escape, label: "Browse sessions")
+                                .fixedSize().frame(height: Self.controlHeight).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Browse sessions")
+                        .accessibilityHint("Leave the prompt and keep the draft.")
+                        .accessibilityIdentifier("vapor.prompt.browse")
+                        Color.clear.frame(width: 0, height: 0)
+                    }
+                }
                 promptTools
                 speechControl(speech)
                 sendButton
@@ -375,6 +392,7 @@ struct DispatchBar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .vaporMenuKeys(overlayCoordinator) { store.openModelPicker(in: overlayCoordinator) }
         .accessibilityLabel("Model, " + label)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("vaporPanel")) } action: { overlayCoordinator.modelPickerAnchor = $0 }
         .accessibilityIdentifier("vapor.dispatch.model")

@@ -403,6 +403,8 @@ enum SnapshotRenderer {
             writtenPaths.append(url.path)
         }
         writtenPaths.append(contentsOf: try renderCompact(to: dirURL, baseNow: baseNow))
+        writtenPaths.append(contentsOf: try renderKeyboard(in: dirURL, baseNow: baseNow))
+        writtenPaths.append(contentsOf: try renderSystemSettings(in: dirURL))
         writtenPaths.append(contentsOf: try renderChapterChanges(to: dirURL))
         writtenPaths.append(contentsOf: try renderMeetingNotes(in: dirURL))
         writtenPaths.append(contentsOf: try renderForumSketch(in: dirURL))
@@ -429,6 +431,62 @@ enum SnapshotRenderer {
 
     /// The welcome window's pages on a new Mac: Rex missing, no harness yet, and one
     /// permission of each kind of state.
+    #if DEBUG
+    static func renderSystemSettings(in folder: URL) throws -> [String] {
+        let permissions = PermissionCenter()
+        let before = folder.appendingPathComponent("settings-check.png")
+        let after = folder.appendingPathComponent("settings-confirmed.png")
+        let card = VStack(alignment: .leading, spacing: 12) {
+            LoginItemSetting(permissions: permissions, isTranslocated: false)
+            PermissionRow(kind: .microphone, permissions: permissions)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(VaporTheme.panelBg)
+        .environment(\.accessibilityEnabled, true)
+        let size = CGSize(width: 420, height: 280)
+        permissions.freeze([.loginItem: .needsApproval, .microphone: .denied])
+        try renderPNG(view: card, to: before, size: size) { host in
+            _ = try element(in: host, id: "vapor.permission.loginItem")
+            _ = try element(in: host, id: "vapor.permission.microphone")
+        }
+        permissions.freeze([.loginItem: .granted, .microphone: .granted])
+        try renderPNG(view: card, to: after, size: size) { host in
+            _ = try element(in: host, id: "vapor.settings.loginItem")
+            _ = try element(in: host, id: "vapor.permission.microphone")
+        }
+        let staged = folder.appendingPathComponent("settings-summary-update.png")
+        let allowance = folder.appendingPathComponent("settings-summary-allowance.png")
+        let old = DaemonFeatures(version: "0.7.35", features: [],
+                                 updatePending: .init(version: String(LocalDaemonDiscovery.pinnedRelease.dropFirst())),
+                                 liveSessions: 2)
+        let pending = SummaryHostNotice(capabilities: .init(healthVersion: old.version, features: old))
+            .padding(16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(VaporTheme.panelBg)
+            .environment(\.accessibilityEnabled, true)
+        try renderPNG(view: pending, to: staged, size: CGSize(width: 344, height: 148)) { host in
+            _ = try element(in: host, id: "vapor.settings.summaries.unavailable")
+        }
+        let form = AutomaticSummaryForm { arguments in
+            guard arguments == ["history", "auto-summaries", "status"] else { throw CocoaError(.userCancelled) }
+            return Data(#"{"enabled":true,"source":"claude","daily_microfuel":20000000,"per_turn_microfuel":2000000,"used_microfuel":19000000,"since":1}"#.utf8)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(VaporTheme.panelBg)
+        .environment(\.accessibilityEnabled, true)
+        try renderPNG(view: form, to: allowance, size: CGSize(width: 394, height: 364)) { host in
+            let toggle = try element(in: host, id: "vapor.settings.summaries")
+            guard toggle.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
+            _ = try element(in: host, id: "vapor.settings.summaries.fuel")
+            _ = try element(in: host, text: "Turn off summaries", enabled: true)
+        }
+        return [before.path, after.path, staged.path, allowance.path]
+    }
+
+    #endif
+
     private static func renderOnboarding(to dirURL: URL, baseNow: UInt64) throws -> [String] {
         var paths: [String] = []
         for page in OnboardingPage.allCases {

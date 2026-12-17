@@ -415,6 +415,18 @@ final class PoolStore {
 
     /// Bumped to ask the prompt field to take keyboard focus.
     var promptFocusRequest = 0
+    @ObservationIgnored private var handledPromptFocus = 0
+
+    /// Home and the main window share one draft. A remount, including a return
+    /// from compact detail, must not replay another editor's request.
+    func takePromptFocus(_ request: Int, menu: Bool) -> Bool {
+        guard request == promptFocusRequest, request != handledPromptFocus, menu == isPopoverOpen else { return false }
+        handledPromptFocus = request
+        return true
+    }
+
+    func cancelPromptFocus() { handledPromptFocus = promptFocusRequest }
+
     /// A system file chooser is open: the panel must stay up while the person uses it.
     var attachmentChooser: NSOpenPanel?
     var isChoosingFiles: Bool { attachmentChooser != nil }
@@ -710,6 +722,11 @@ final class PoolStore {
     @ObservationIgnored private var capturedTime: MeetingNote.Timing?
     private(set) var meetingCapture: MeetingRecording?
 
+    /// The input can close before the recognizer returns the last words.
+    var finishingMeeting: Bool {
+        meetingCapture != nil && speech.phase == .processing && !isMicrophoneOpen
+    }
+
     func recordMeeting(from composer: UUID) {
         guard meetingCapture == nil, !speech.isRecordingOpen, speechInsertion == nil,
               !currentDraft.hasUnfinishedSpeech, !currentDraft.meeting.draft.storageUnavailable,
@@ -727,6 +744,8 @@ final class PoolStore {
     /// Shown in the control after a microphone grant whose start was refused because the
     /// prompt's window had lost the keyboard. Cleared on the next start.
     private(set) var speechHint: String?
+    @ObservationIgnored private var speechAccessRead: UUID?
+    @ObservationIgnored private var speechAccessFailure: String?
     /// The microphone, model, and permission. Tests replace them.
     @ObservationIgnored var speechServices = SpeechServices.live
     /// The connection to the speech service. While the switch is off (every shipped build) it
@@ -4611,6 +4630,44 @@ final class PoolStore {
         }
     }
 
+    /// A notice in either composer can outlive the visit to System Settings.
+    /// This check never requests access or resumes a recording.
+    func refreshSpeechAccessMessage() {
+        if let previous = speechAccessFailure, speech.failure != previous, notice?.message != previous {
+            speechAccessFailure = nil
+        }
+        guard speechAccessFailure != nil || speechHint == SpeechControlWords.accessGranted else { return }
+        let id = UUID()
+        speechAccessRead = id
+        speechServices.checkAuthorization { [weak self] status in
+            guard let self, speechAccessRead == id else { return }
+            speechAccessRead = nil
+            reconcileSpeechAccessMessage(status)
+        }
+    }
+
+    private func reconcileSpeechAccessMessage(_ status: PermissionStatus) {
+        if !status.isGranted, speechHint == SpeechControlWords.accessGranted { speechHint = nil }
+        guard let previous = speechAccessFailure else { return }
+        if case .unavailable(let reason) = status, previous == reason { return }
+        if status == .denied, previous == SpeechControlWords.microphoneOff { return }
+        speechAccessFailure = nil
+        if speech.failure == previous { dismissSpeechFailure() }
+        if notice?.message == previous { dismissNotice() }
+    }
+
+    private func reportSpeechAccessFailure(_ status: PermissionStatus) {
+        let message: String
+        if case .unavailable(let reason) = status { message = reason }
+        else { message = SpeechControlWords.microphoneOff }
+        speechAccessFailure = message
+        startFailed(message)
+        let settings = status.opensSettings ? VaporNoticeAction(label: "Open Settings") {
+            NSWorkspace.shared.open(PermissionKind.microphone.settingsURL)
+        } : nil
+        showNotice(VaporNotice(tone: .warning, message: message, primaryAction: settings))
+    }
+
     /// The composer applied the request, or found nothing to insert.
     /// Idempotent: a second report of the same id does nothing.
     func speechInserted(_ id: UUID) {
@@ -4720,6 +4777,7 @@ final class PoolStore {
         case .none:
             break
         case .startEngine:
+            speechAccessRead = nil
             startSpeech()
         case .cancelStart:
             dictationPending = nil
@@ -4886,11 +4944,13 @@ final class PoolStore {
         }
         let request = UUID()
         dictationPending = .checking(request)
-        speechServices.checkAuthorization { [weak self] authorized in
+        speechServices.checkAuthorization { [weak self] status in
             guard let self, dictationPending == .checking(request), speech.phase == .arming else { return }
-            if authorized {
+            reconcileSpeechAccessMessage(status)
+            guard status == .notDetermined else {
                 dictationPending = nil
-                openMicrophone()
+                if status.isGranted { openMicrophone() }
+                else { reportSpeechAccessFailure(status) }
                 return
             }
             Task {
@@ -4903,6 +4963,7 @@ final class PoolStore {
                 let granted = await speechServices.requestAccess()
                 guard dictationPending == .asking(request), speech.phase == .arming else { return }
                 dictationPending = nil
+                reconcileSpeechAccessMessage(granted ? .granted : .denied)
                 if granted {
                     openMicrophone()
                     // After Allow the system alert usually leaves the panel without the
@@ -4911,11 +4972,7 @@ final class PoolStore {
                         speechHint = SpeechControlWords.accessGranted
                     }
                 } else {
-                    startFailed(SpeechControlWords.microphoneOff)
-                    showNotice(VaporNotice(tone: .warning, message: SpeechControlWords.microphoneOff,
-                        primaryAction: VaporNoticeAction(label: "Open Settings") {
-                            NSWorkspace.shared.open(PermissionKind.microphone.settingsURL)
-                        }))
+                    reportSpeechAccessFailure(.denied)
                 }
             }
         }

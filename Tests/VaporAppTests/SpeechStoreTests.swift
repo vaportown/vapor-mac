@@ -44,7 +44,7 @@ final class SpeechStoreTests: XCTestCase {
                 return capture
             },
             modelAvailable: { true },
-            checkAuthorization: { [unowned self] reply in reply(self.authorized) },
+            checkAuthorization: { [unowned self] reply in reply(self.authorized ? .granted : .notDetermined) },
             requestAccess: { [unowned self] in
                 await withCheckedContinuation { self.accessRequest = $0 }
             }
@@ -81,6 +81,42 @@ final class SpeechStoreTests: XCTestCase {
         store.toggleSpeech(from: composer ?? first)
         XCTAssertEqual(store.speech.phase, .listening)
         XCTAssertTrue(capture?.isCapturing == true)
+    }
+
+    // spec[verify app.notes.transcribe]
+    func testFinishingMeetingReleasesTheMicBeforeTheDraftBecomesAvailable() async throws {
+        store.dispatchPrompt = "Unsent"
+        store.recordMeeting(from: first)
+        let microphone = try XCTUnwrap(capture)
+        microphone.say("Discussed release")
+        XCTAssertTrue(store.isMicrophoneOpen)
+        XCTAssertFalse(store.finishingMeeting)
+        store.finishSpeech()
+        XCTAssertFalse(store.isMicrophoneOpen)
+        XCTAssertTrue(store.finishingMeeting)
+        XCTAssertFalse(store.speechSend())
+        XCTAssertEqual(DispatchBar.sendDisabledReason(store), "Wait for the meeting transcript to finish.")
+        store.recordMeeting(from: first)
+        XCTAssertEqual(captures.count, 1)
+        await settle()
+        XCTAssertFalse(store.finishingMeeting)
+        XCTAssertNil(store.meetingCapture)
+        XCTAssertEqual(store.currentDraft.meeting.draft.body.text, "Discussed release")
+        XCTAssertEqual(store.dispatchPrompt, "Unsent")
+    }
+
+    func testMeetingKeepsTheMicIndicatorWhileTheDeviceStillHoldsInput() async throws {
+        store.recordMeeting(from: first)
+        let microphone = try XCTUnwrap(capture)
+        microphone.holdsInputAfterFinish = true
+        store.finishSpeech()
+        XCTAssertTrue(store.isMicrophoneOpen)
+        XCTAssertFalse(store.finishingMeeting)
+        microphone.releaseInput()
+        XCTAssertTrue(store.finishingMeeting)
+        await settle()
+        XCTAssertFalse(store.isMicrophoneOpen)
+        XCTAssertFalse(store.finishingMeeting)
     }
 
     // spec[verify app.notes.transcribe]
@@ -374,27 +410,27 @@ final class SpeechStoreTests: XCTestCase {
     // MARK: B2: arming and the permission alert
 
     func testAuthorizationProbeRunsOffTheMainThread() async {
-        let granted = await withCheckedContinuation { result in
+        let permission = await withCheckedContinuation { result in
             SpeechServices.readAuthorization({
                 XCTAssertFalse(Thread.isMainThread)
-                return true
+                return .granted
             }) { status in
                 XCTAssertTrue(Thread.isMainThread)
                 result.resume(returning: status)
             }
         }
-        XCTAssertTrue(granted)
+        XCTAssertEqual(permission, .granted)
     }
 
     func testADeferredCheckCannotAskOrRecordAfterAStartIsCancelled() async throws {
-        var replies: [@MainActor (Bool) -> Void] = []
+        var replies: [@MainActor (PermissionStatus) -> Void] = []
         store.speechServices.checkAuthorization = { replies.append($0) }
         store.speechServices.requestAccess = { XCTFail("Requested after cancellation"); return false }
         store.speechHoldBegan(from: first)
         XCTAssertEqual(store.speech.phase, .arming)
         store.speechHoldEnded(send: false)
         store.toggleSpeech(from: first)
-        try XCTUnwrap(replies.first)(true)
+        try XCTUnwrap(replies.first)(.granted)
         XCTAssertEqual(store.speech.phase, .arming)
         XCTAssertTrue(captures.isEmpty)
         keys[first] = false
@@ -403,11 +439,11 @@ final class SpeechStoreTests: XCTestCase {
         keys[first] = true
         store.toggleSpeech(from: first)
         XCTAssertEqual(replies.count, 3)
-        try XCTUnwrap(replies.dropFirst().first)(false)
+        try XCTUnwrap(replies.dropFirst().first)(.notDetermined)
         await settle()
         XCTAssertEqual(store.speech.phase, .arming)
         XCTAssertTrue(captures.isEmpty)
-        try XCTUnwrap(replies.last)(true)
+        try XCTUnwrap(replies.last)(.granted)
         XCTAssertEqual(store.speech.phase, .listening)
         XCTAssertEqual(captures.count, 1)
     }
@@ -446,6 +482,70 @@ final class SpeechStoreTests: XCTestCase {
         XCTAssertEqual(requests, 1)
         XCTAssertEqual(store.speech.phase, .failed)
         XCTAssertEqual(store.notice?.message, SpeechControlWords.microphoneOff)
+        XCTAssertTrue(captures.isEmpty)
+    }
+
+    func testManagedMicrophoneDoesNotOfferSettingsOrAskAgain() async {
+        let reason = "Microphone access is restricted"
+        store.speechServices.checkAuthorization = { $0(.unavailable(reason)) }
+        store.speechServices.requestAccess = { XCTFail("Requested restricted access"); return false }
+        store.recordMeeting(from: first)
+        await settle()
+        XCTAssertEqual(store.speech.failure, reason)
+        XCTAssertEqual(store.notice?.message, reason)
+        XCTAssertNil(store.notice?.primaryAction)
+        store.speechServices.checkAuthorization = { $0(.denied) }
+        store.refreshSpeechAccessMessage()
+        XCTAssertNil(store.notice)
+        store.toggleSpeech(from: first)
+        await settle()
+        XCTAssertEqual(store.notice?.message, SpeechControlWords.microphoneOff)
+        XCTAssertNotNil(store.notice?.primaryAction)
+        store.speechServices.checkAuthorization = { $0(.granted) }
+        store.refreshSpeechAccessMessage()
+        XCTAssertNil(store.notice)
+        XCTAssertEqual(store.speech.phase, .idle)
+        XCTAssertTrue(captures.isEmpty)
+    }
+
+    func testGrantOnReturnClearsTheOldDenialWithoutStartingOrAskingAgain() async {
+        authorized = false
+        var requests = 0
+        store.speechServices.requestAccess = { requests += 1; return false }
+        store.recordMeeting(from: first)
+        await settle()
+        XCTAssertEqual(store.speech.phase, .failed)
+        XCTAssertEqual(store.notice?.message, SpeechControlWords.microphoneOff)
+        store.speechServices.checkAuthorization = { $0(.denied) }
+        store.refreshSpeechAccessMessage()
+        XCTAssertEqual(store.speech.phase, .failed)
+        store.speechServices.checkAuthorization = { $0(.granted) }
+        store.refreshSpeechAccessMessage()
+        XCTAssertEqual(store.speech.phase, .idle)
+        XCTAssertNil(store.notice)
+        XCTAssertTrue(captures.isEmpty)
+        XCTAssertNil(store.meetingCapture)
+        XCTAssertEqual(requests, 1)
+    }
+
+    func testLatePermissionCheckCannotClearANewerDenialOrAnUnrelatedNotice() async {
+        authorized = false
+        store.speechServices.requestAccess = { false }
+        store.toggleSpeech(from: first)
+        await settle()
+        var replies: [@MainActor (PermissionStatus) -> Void] = []
+        store.speechServices.checkAuthorization = { replies.append($0) }
+        store.refreshSpeechAccessMessage()
+        store.refreshSpeechAccessMessage()
+        guard replies.count == 2 else { return XCTFail("Expected two read-only checks") }
+        replies[1](.denied)
+        replies[0](.granted)
+        XCTAssertEqual(store.notice?.message, SpeechControlWords.microphoneOff)
+        store.refreshSpeechAccessMessage()
+        store.showNotice(VaporNotice(tone: .info, message: "Another update"))
+        replies.last?(.granted)
+        XCTAssertEqual(store.notice?.message, "Another update")
+        XCTAssertEqual(store.speech.phase, .idle)
         XCTAssertTrue(captures.isEmpty)
     }
 
@@ -759,7 +859,7 @@ final class SpeechStoreTests: XCTestCase {
                 self.captures.append(capture)
                 return capture
             },
-            modelAvailable: { true }, checkAuthorization: { $0(true) }, requestAccess: { true })
+            modelAvailable: { true }, checkAuthorization: { $0(.granted) }, requestAccess: { true })
         store.speechServices.clock = clock.speechClock
         register(self.first)
         store.dispatchPrompt = "typed"

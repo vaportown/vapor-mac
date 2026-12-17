@@ -233,6 +233,10 @@ public enum VaporTheme {
               green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
     }
 
+    /// Compact iPhone sheets can scale 393 layout points to 377 screen points.
+    /// Allow for scaling and pixel rounding so each target retains 44 points.
+    public static let sheetTouch: CGFloat = 48
+
     // MARK: - Surface Palette
     // The person's vapor.town palette (`VaporAppearanceModel`), named after the site's tokens.
     // Each color resolves to the palette's light or dark value when drawn.
@@ -263,6 +267,8 @@ public enum VaporTheme {
     public static var panelRim: Color { ink.opacity(0.12) }
     public static var menuRim: Color { ink.opacity(0.14) }
     public static var focusRing: Color { ink.opacity(0.24) }
+    /// Keep the cursor distinct from a warning rim and from a hovered row.
+    public static var selectionRing: Color { ink.opacity(0.85) }
     public static var keycapStroke: Color { ink.opacity(0.13) }
 
     /// Crisp horizontal section divider (ink @ 10%)
@@ -889,6 +895,7 @@ public struct VaporMiniSegmented<ID: Hashable>: View {
     public init(selection: Binding<ID>, options: [VaporMiniSegmentedOption<ID>]) { self._selection = selection; self.options = options }
     @Binding var selection: ID
     public let options: [VaporMiniSegmentedOption<ID>]
+    @Environment(\.layoutDirection) private var direction
 
     public var body: some View {
         // Keep the label and the gap between controls. Give space back
@@ -897,6 +904,19 @@ public struct VaporMiniSegmented<ID: Hashable>: View {
             strip(inset: 8)
             strip(inset: 5)
         }
+        .modifier(VaporSelectorFocus { key in
+            let current = options.firstIndex { $0.id == selection }
+            guard let next = VaporSelectorKeys.index(key, from: current, count: options.count,
+                                                     rtl: direction == .rightToLeft) else { return false }
+            if next != current { select(options[next].id) }
+            return true
+        })
+    }
+
+    private func select(_ id: ID) {
+        let previous = selection
+        selection = id
+        VaporHaptics.selectionChanged(from: previous, to: id)
     }
 
     private func strip(inset: CGFloat) -> some View {
@@ -907,9 +927,7 @@ public struct VaporMiniSegmented<ID: Hashable>: View {
                     inset: inset,
                     isSelected: selection == option.id
                 ) {
-                    let previous = selection
-                    selection = option.id
-                    VaporHaptics.selectionChanged(from: previous, to: option.id)
+                    select(option.id)
                 }
             }
         }
@@ -945,6 +963,9 @@ public struct VaporMiniSegmented<ID: Hashable>: View {
                 }
                 .padding(.horizontal, inset)
                 .padding(.vertical, 3.5)
+                #if os(iOS)
+                .frame(minWidth: 44, minHeight: 44)
+                #endif
                 .background(
                     isSelected ? VaporTheme.tabActiveBg : (isHovered ? VaporTheme.hoverFill : Color.clear),
                     in: RoundedRectangle(cornerRadius: 4.5, style: .continuous)
@@ -992,6 +1013,21 @@ public struct VaporToggleStyle: ToggleStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public func makeBody(configuration: Configuration) -> some View {
+        #if os(iOS)
+        // The compact track is a status indicator. The label and the space
+        // between it and the track are part of the same touch target.
+        Button { configuration.isOn.toggle() } label: {
+            HStack(spacing: 8) {
+                configuration.label
+                if expands { Spacer(minLength: 0) }
+                track(configuration.isOn)
+            }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityRepresentation { Toggle(configuration).toggleStyle(.switch) }
+        #else
         HStack(spacing: 8) {
             configuration.label
             if expands {
@@ -1000,26 +1036,25 @@ public struct VaporToggleStyle: ToggleStyle {
             Button {
                 configuration.isOn.toggle()
             } label: {
-                ZStack(alignment: configuration.isOn ? .trailing : .leading) {
-                    Capsule()
-                        .fill(trackFill(isOn: configuration.isOn))
-                        .frame(width: 30, height: 16)
-                        .overlay(
-                            Capsule()
-                                .strokeBorder(
-                                    configuration.isOn ? VaporTheme.accent.opacity(0.50) : VaporTheme.rule,
-                                    lineWidth: 0.5
-                                )
-                        )
-                    Circle()
-                        .fill(isEnabled ? VaporTheme.ink : VaporTheme.inactiveInk)
-                        .frame(width: 12, height: 12)
-                        .padding(2)
-                }
-                .animation(VaporMotion.animation(VaporMotion.toggle, reduceMotion: reduceMotion), value: configuration.isOn)
+                track(configuration.isOn)
             }
             .buttonStyle(.plain)
         }
+        #endif
+    }
+
+    private func track(_ isOn: Bool) -> some View {
+        ZStack(alignment: isOn ? .trailing : .leading) {
+            Capsule()
+                .fill(trackFill(isOn: isOn))
+                .frame(width: 30, height: 16)
+                .overlay(Capsule().strokeBorder(isOn ? VaporTheme.accent.opacity(0.50) : VaporTheme.rule, lineWidth: 0.5))
+            Circle()
+                .fill(isEnabled ? VaporTheme.ink : VaporTheme.inactiveInk)
+                .frame(width: 12, height: 12)
+                .padding(2)
+        }
+        .animation(VaporMotion.animation(VaporMotion.toggle, reduceMotion: reduceMotion), value: isOn)
     }
 
     private func trackFill(isOn: Bool) -> Color {

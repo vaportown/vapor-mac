@@ -292,9 +292,10 @@ public struct SpeechControl: Sendable, Equatable {
         return words > 0 ? .insert(text) : .none
     }
 
-    /// The person dismissed a failure.
+    /// Clear a resolved failure without losing a paused recording.
     public mutating func dismiss() {
         if phase == .failed { reset() }
+        else if phase == .paused { failure = nil }
     }
 
     /// Clears the send request once the app has sent or said why not.

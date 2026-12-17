@@ -140,6 +140,10 @@ final class SpeechControlTests: XCTestCase {
         XCTAssertEqual(control.phase, .paused, "a recording with text never fails as a whole")
         control.started(at: at(7))
         XCTAssertEqual(control.phase, .paused, "a late start after a failure is ignored")
+        control.dismiss()
+        XCTAssertNil(control.failure)
+        XCTAssertEqual(control.phase, .paused)
+        XCTAssertEqual(control.elapsed(at: at(8)), 5)
 
         var later = listening()
         _ = later.press(at: at(1))

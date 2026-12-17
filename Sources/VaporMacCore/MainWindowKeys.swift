@@ -117,6 +117,13 @@ public enum MainWindowKeys {
         let plain = !command && !shift && !option && !control
         let commandOnly = command && !shift && !option && !control
 
+        // The platform editor owns caret motion even if a shared key map
+        // acquires a new binding. A result filter delegates only Up and Down.
+        if plain, context.isTyping, let arrow = direction(keyCode),
+           !context.isFilterFocused || context.isComposerFocused || arrow == .left || arrow == .right {
+            return nil
+        }
+
         // These AppKit actions belong to the editor/window and have no TUI equivalent.
         if command, shift, !option, !control, key == "b" { return .openBrowser }
         let gridKeys = context.pane == .sessions && context.hasSelection && !context.isTyping

@@ -324,7 +324,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        journey: [preview, composer-history, draft-recovery, access, share]
+        journey: [preview, composer-history, draft-recovery, host-access, session-details, share]
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
@@ -354,6 +354,7 @@ jobs:
           name: ${{ matrix.journey == 'preview' && 'ios-preview' || format('ios-preview-{0}', matrix.journey) }}
           path: |
             ${{ runner.temp }}/${{ matrix.journey == 'preview' && 'ios-preview' || format('ios-preview-{0}', matrix.journey) }}/*.png
+            ${{ runner.temp }}/${{ matrix.journey == 'preview' && 'ios-preview' || format('ios-preview-{0}', matrix.journey) }}/failed-*.jp*g
             ${{ runner.temp }}/${{ matrix.journey == 'preview' && 'ios-preview' || format('ios-preview-{0}', matrix.journey) }}/*.json
           if-no-files-found: error
           retention-days: ${{ github.event_name == 'pull_request' && 1 || 7 }}

@@ -21,6 +21,7 @@ import VaporUI
 enum IOSMetric {
     static let gutter: CGFloat = 16
     static let touch: CGFloat = 44
+    static let sheetTouch = VaporTheme.sheetTouch
     static let controlRadius: CGFloat = 8
     static let groupRadius: CGFloat = 10
     static let headerHeight: CGFloat = 52
@@ -49,6 +50,14 @@ enum IOSType {
     static var micro: Font { VaporFont.regular(11.5) }
 }
 
+extension View {
+    /// Apply inside the label so the entire visible target receives the tap.
+    func iosTouchTarget(minHeight: CGFloat = IOSMetric.touch, minWidth: CGFloat = IOSMetric.touch) -> some View {
+        frame(minWidth: max(minWidth, IOSMetric.touch), minHeight: max(minHeight, IOSMetric.touch))
+            .contentShape(Rectangle())
+    }
+}
+
 // MARK: Buttons
 
 enum IOSButtonVariant { case primary, secondary, ghost, destructive }
@@ -58,6 +67,7 @@ struct IOSButtonStyle: ButtonStyle {
     /// Compact rows keep the same touch area around the smaller button.
     var compact = false
     var fill = false
+    var minimumTouch: CGFloat = IOSMetric.touch
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -70,8 +80,7 @@ struct IOSButtonStyle: ButtonStyle {
             .frame(maxWidth: fill ? .infinity : nil)
             .background(shape.fill(isEnabled ? background(configuration.isPressed) : VaporTheme.calloutBg))
             .overlay(shape.strokeBorder(isEnabled ? stroke : VaporTheme.ruleSubtle, lineWidth: 0.75))
-            .frame(minWidth: IOSMetric.touch, minHeight: IOSMetric.touch)
-            .contentShape(Rectangle())
+            .iosTouchTarget(minHeight: minimumTouch, minWidth: minimumTouch)
     }
 
     private var foreground: Color {
@@ -224,6 +233,7 @@ struct IOSSheetHeader<Action: View>: View {
     let title: String
     let cancelTitle: String
     let onCancel: () -> Void
+    var minimumTouch: CGFloat = IOSMetric.touch
     @ViewBuilder var action: () -> Action
 
     var body: some View {
@@ -232,7 +242,8 @@ struct IOSSheetHeader<Action: View>: View {
                 if cancelTitle == "Back" {
                     IOSBackButton(action: onCancel)
                 } else {
-                    Button(cancelTitle, action: onCancel).buttonStyle(.ios(.ghost))
+                    Button(cancelTitle, action: onCancel)
+                        .buttonStyle(IOSButtonStyle(variant: .ghost, minimumTouch: minimumTouch))
                 }
                 Spacer(minLength: 0)
                 Text(title)
@@ -258,10 +269,13 @@ struct IOSSearchField: View {
     let prompt: String
     @Binding var text: String
     var focus: FocusState<Bool>.Binding
+    let onFinish: () -> Void
+    @State private var composing = false
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 0) {
             VaporGlyphIcon(glyph: .search, size: 13).foregroundStyle(VaporTheme.inkSubtle).accessibilityHidden(true)
+                .padding(.trailing, 8)
             TextField("", text: $text, prompt: Text(prompt).foregroundStyle(VaporTheme.inkSubtle))
                 .font(IOSType.body)
                 .foregroundStyle(VaporTheme.ink)
@@ -270,18 +284,96 @@ struct IOSSearchField: View {
                 .submitLabel(.search)
                 .accessibilityLabel(prompt)
                 .focused(focus)
+                .onSubmit(onFinish)
+                .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidChangeNotification)) { event in
+                    guard focus.wrappedValue, let field = event.object as? UITextField, field.isFirstResponder else { return }
+                    composing = field.markedTextRange != nil
+                }
+                .onChange(of: focus.wrappedValue) { _, _ in composing = false }
+                .onKeyPress(.escape, phases: .down) { key in
+                    guard focus.wrappedValue, !composing, key.modifiers.isEmpty else { return .ignored }
+                    onFinish()
+                    return .handled
+                }
+                .accessibilityAction(.escape, onFinish)
+                .iosTouchTarget()
+                .onTapGesture { focus.wrappedValue = true }
+                .accessibilityIdentifier("ios.sessions.search")
             if !text.isEmpty {
                 IOSIconButton(glyph: .close, label: "Clear search", tint: VaporTheme.inkMuted) { text = "" }
             }
+            if focus.wrappedValue {
+                IOSIconButton(glyph: .chevronDown, label: "Show results", action: onFinish)
+                    .accessibilityHint("Hide the keyboard and keep the search.")
+                    .accessibilityIdentifier("ios.sessions.results")
+            }
         }
         .padding(.leading, 12)
-        .padding(.trailing, text.isEmpty ? 12 : 0)
+        .padding(.trailing, text.isEmpty && !focus.wrappedValue ? 12 : 0)
         .frame(minHeight: IOSMetric.touch)
         .background(RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous).fill(VaporTheme.fieldBg))
         .overlay(RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous)
             .strokeBorder(focus.wrappedValue ? VaporTheme.focusRing : VaporTheme.rule, lineWidth: 0.75))
         .padding(.horizontal, IOSMetric.gutter)
         .padding(.vertical, 8)
+    }
+}
+
+/// The sheet uses the same live actions for keys, VoiceOver, and taps.
+/// A removed command cannot transfer Return to a different command.
+struct IOSActionList: View {
+    let items: [VaporMenuItem]
+    let close: () -> Void
+    @State private var selection: String?
+    @FocusState private var focused: Bool
+
+    @State private var scroll = VaporScrollController()
+
+    var body: some View {
+        VaporSmoothScrollView(controller: scroll) {
+            VStack(spacing: 0) {
+                ForEach(items) { item in
+                    IOSActionRow(title: item.title, tint: item.isDestructive ? VaporTheme.err : VaporTheme.ink,
+                                 minimumHeight: IOSMetric.sheetTouch, action: item.action)
+                        .background {
+                            if selection == item.id {
+                                GeometryReader { bounds in
+                                    VaporTheme.pressFill.preference(key: SelectedSessionFrameKey.self,
+                                                                    value: bounds.frame(in: .named("iosActions")))
+                                }
+                            }
+                        }
+                        .accessibilityAddTraits(selection == item.id ? .isSelected : [])
+                }
+            }
+            .coordinateSpace(name: "iosActions")
+            .onPreferenceChange(SelectedSessionFrameKey.self) { frame in
+                if !frame.isEmpty { scroll.reveal(top: frame.minY, bottom: frame.maxY) }
+            }
+        }
+        .focusable()
+        .focused($focused)
+        .onAppear { focused = true }
+        .onChange(of: items.map(\.id), initial: true) { _, ids in
+            guard !ids.isEmpty else { close(); return }
+            if let selection, !ids.contains(selection) { self.selection = nil }
+        }
+        .onKeyPress { key in
+            guard focused, key.modifiers.intersection([.shift, .command, .control, .option]).isEmpty else { return .ignored }
+            switch key.key {
+            case .escape: close()
+            case .upArrow, .downArrow:
+                let next = SpatialNavigation.move(rows: items.map { [$0.id] }, current: selection,
+                                                  direction: key.key == .upArrow ? .up : .down, preferredColumn: nil)
+                selection = next?.id
+            case .return:
+                guard let item = items.first(where: { $0.id == selection }) else { return .ignored }
+                item.action()
+            default: return .ignored
+            }
+            return .handled
+        }
+        .accessibilityAction(.escape, close)
     }
 }
 
@@ -300,6 +392,7 @@ struct IOSGroup<Content: View>: View {
                     .tracking(1.2)
                     .foregroundStyle(VaporTheme.inkSubtle)
                     .padding(.horizontal, 4)
+                    .accessibilityAddTraits(.isHeader)
             }
             VStack(alignment: .leading, spacing: 0, content: content)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -337,6 +430,7 @@ struct IOSActionRow: View {
     var tint: Color = VaporTheme.ink
     var detail: String?
     var chevron = false
+    var minimumHeight: CGFloat = IOSMetric.touch
     let action: () -> Void
 
     var body: some View {
@@ -345,11 +439,14 @@ struct IOSActionRow: View {
                 Text(title).font(IOSType.bodyBold).foregroundStyle(tint)
                 Spacer(minLength: 8)
                 if let detail { Text(detail).font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted) }
-                if chevron { VaporGlyphIcon(glyph: .chevronRight, size: 12).foregroundStyle(VaporTheme.inkSubtle) }
+                if chevron {
+                    VaporGlyphIcon(glyph: .chevronRight, size: 12)
+                        .foregroundStyle(VaporTheme.inkSubtle)
+                        .accessibilityHidden(true)
+                }
             }
             .padding(.horizontal, 14)
-            .frame(minHeight: IOSMetric.touch)
-            .contentShape(Rectangle())
+            .iosTouchTarget(minHeight: minimumHeight)
         }
         .buttonStyle(.plain)
     }

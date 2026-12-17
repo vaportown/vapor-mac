@@ -46,6 +46,131 @@ final class ComposerHistoryTests: XCTestCase {
         history.tap()
     }
 
+    // spec[verify ui.focus.navigation] spec[verify ui.focus.touch]
+    func testSessionSearchAndVisibleActionsKeepTheFilter() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launch()
+        let search = app.textFields["ios.sessions.search"]
+        XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        // UIKit can report only the text's frame. Exercise the hit area
+        // above the text and inside the 44-point control directly.
+        search.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .withOffset(CGVector(dx: 0, dy: -19)).tap()
+        let intro = app.otherElements["UIContinuousPathIntroductionView"]
+        if intro.waitForExistence(timeout: 2) { intro.buttons["Continue"].tap() }
+        search.typeText("relay")
+        let results = app.buttons["ios.sessions.results"]
+        XCTAssertTrue(results.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        assertTapTarget(results)
+        results.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        let row = app.buttons["vapor.sessions.row.studio:studio-review"]
+        let actions = app.buttons["ios.sessions.actions.studio:studio-review"]
+        XCTAssertTrue(row.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertTrue(actions.isHittable)
+        XCTAssertEqual(actions.label, "Session actions")
+        XCTAssertEqual(actions.value as? String, "Review relay changes")
+        assertTapTarget(row)
+        assertTapTarget(actions)
+        XCTAssertLessThanOrEqual(row.frame.maxX, actions.frame.minX + 0.5)
+        actions.tap()
+        let open = app.buttons["Open session"]
+        let copy = app.buttons["Copy prompt"]
+        assertSheetTarget(open, "Open session")
+        assertSheetTarget(copy, "Copy prompt")
+        assertSheetTarget(app.buttons["Close"], "Close")
+        XCTAssertLessThanOrEqual(open.frame.maxY, copy.frame.minY + 0.5)
+        capture("ios-session-actions", in: app)
+        open.tap()
+        let back = app.buttons["Back"]
+        XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        back.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertEqual(search.value as? String, "relay")
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+    }
+
+    // spec[verify ui.focus.touch]
+    func testWithdrawingTheOnlySessionActionDismissesItsSheetAndKeepsTheRow() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "copy-only"
+        app.launch()
+        let actions = app.buttons["ios.sessions.actions.studio:studio-review"]
+        XCTAssertTrue(actions.wait(for: \.isHittable, toEqual: true, timeout: 10), "Missing review actions before withdrawal.")
+        actions.tap()
+        let copy = app.buttons["Copy prompt"]
+        assertSheetTarget(copy, "The sole Copy prompt action")
+        XCTAssertFalse(app.buttons["Open session"].exists)
+        let refresh = app.buttons["ios.preview.withdrawPrompt"]
+        assertSheetTarget(refresh, "Withdraw prompt")
+        let close = app.buttons["Close"]
+        assertSheetTarget(close, "Close")
+        refresh.tap()
+        XCTAssertTrue(refresh.waitForNonExistence(timeout: 5), "The refresh control stayed visible after withdrawal.")
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5), "An empty session sheet stayed open.")
+        XCTAssertFalse(copy.exists, "Copy prompt survived withdrawal.")
+        let row = app.buttons["vapor.sessions.row.studio:studio-review"]
+        XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 5), "The original session row is unavailable.")
+        XCTAssertTrue(actions.waitForNonExistence(timeout: 5), "The empty actions trigger stayed on the review row.")
+        XCTAssertTrue(app.buttons["ios.sessions.actions.studio:studio-build"].exists, "Another session lost its actions.")
+        row.tap()
+        XCTAssertTrue(app.buttons["Back"].wait(for: \.isHittable, toEqual: true, timeout: 5), "The surviving session did not open.")
+    }
+
+    // spec[verify ui.focus.prompt] spec[verify compose.draft.recover]
+    func testEscapeLeavesTheUnsentPromptAndPreservesBothLines() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_DRAFT_TEST_ID"] = UUID().uuidString
+        app.launch()
+        let compose = app.buttons["New session"]
+        XCTAssertTrue(compose.wait(for: \.isHittable, toEqual: true, timeout: 10), "Missing New session.")
+        compose.tap()
+        let prompt = app.textViews["vapor.compose.prompt"]
+        XCTAssertTrue(prompt.wait(for: \.isHittable, toEqual: true, timeout: 8), "Prompt did not open.")
+        prompt.tap()
+        let intro = app.otherElements["UIContinuousPathIntroductionView"]
+        if intro.waitForExistence(timeout: 2) { intro.buttons["Continue"].tap() }
+        let text = "Review the meeting\nKeep the draft"
+        enterDraft(text, in: prompt)
+        let hide = app.buttons["Hide keyboard"]
+        XCTAssertTrue(hide.wait(for: \.isHittable, toEqual: true, timeout: 5), "No touch equivalent for Escape.")
+        assertTapTarget(hide)
+        // The software keyboard simulator can log typeKey without delivering a
+        // key press. The accessory dispatches the editor's registered Escape
+        // UIKeyCommand, including its focus and composition guards.
+        app.buttons["Move up one line"].tap()
+        XCTAssertTrue(hide.exists, "The arrow left the prompt.")
+        hide.tap()
+        XCTAssertTrue(hide.waitForNonExistence(timeout: 5), "Escape left the prompt accessory visible.")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "Escape left the keyboard visible.")
+        XCTAssertTrue(prompt.exists, "Escape closed the whole composer.")
+        XCTAssertEqual(prompt.value as? String, text)
+        XCTAssertTrue(app.buttons["ios.prompt.send"].wait(for: \.isEnabled, toEqual: true, timeout: 5),
+                      "Send stayed disabled after Escape.")
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        capture("ios-prompt-unfocused", in: app)
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(compose.wait(for: \.isHittable, toEqual: true, timeout: 5), "Cancel did not return to Sessions.")
+        compose.tap()
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5), "Prompt did not reopen.")
+        XCTAssertEqual(prompt.value as? String, text)
+    }
+
+    private func enterDraft(_ text: String, in editor: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        editor.typeText(text)
+        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: editor)
+        guard XCTWaiter.wait(for: [typed], timeout: 5) == .completed else {
+            return XCTFail("Expected \(text), saw \(editor.value as? String ?? "<missing>").", file: file, line: line)
+        }
+        XCTAssertEqual(editor.value as? String, text, file: file, line: line)
+    }
+
     func testSearchingPastPromptsPreservesTheNewDraft() {
         let app = XCUIApplication()
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
@@ -98,22 +223,36 @@ final class ComposerHistoryTests: XCTestCase {
         if intro.waitForExistence(timeout: 2) { intro.buttons["Continue"].tap() }
         let original = "One"
         let later = "Two"
-        func enter(_ text: String) {
-            editor.typeText(text)
-            let typed = expectation(for: NSPredicate(format: "value == %@", text), evaluatedWith: editor)
-            wait(for: [typed], timeout: 5)
+        func expectPrompt(_ expected: String, after step: String, line: UInt = #line) {
+            // UIKit can finish an edit before the accessibility value updates.
+            // Wait for that edit without typing or applying the draft again.
+            let first = editor.value as? String
+            if first != expected {
+                let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: editor)
+                guard XCTWaiter.wait(for: [changed], timeout: 10) == .completed else {
+                    capture("ios-history-\(step)", in: app)
+                    let last = editor.value as? String
+                    return XCTFail("After \(step), expected \(expected). First value \(first ?? "<missing>"), last value \(last ?? "<missing>").", line: line)
+                }
+            }
+            XCTAssertEqual(editor.value as? String, expected, step, line: line)
         }
-        enter(original)
-        editor.tap(withNumberOfTaps: 3, numberOfTouches: 1)
-        enter(later)
+        editor.typeText(original)
+        expectPrompt(original, after: "typing-original")
+        // The editor is 100 points tall. Its default tap point can land on
+        // blank space. Double-tap inside the only word on the first line.
+        editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 16, dy: 16)).doubleTap()
+        editor.typeText(later)
+        expectPrompt(later, after: "replacing-original")
         app.buttons["Hide keyboard"].tap()
         app.buttons["Cancel"].tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 8), "The composer did not close before relaunch.")
         app.terminate()
         app.launch()
         XCTAssertTrue(compose.waitForExistence(timeout: 10))
         compose.tap()
         XCTAssertTrue(editor.waitForExistence(timeout: 8))
-        XCTAssertEqual(editor.value as? String, later)
+        expectPrompt(later, after: "relaunch")
         let use = app.buttons["vapor.composer.history.useDraft"]
         XCTAssertFalse(use.exists)
         XCTAssertFalse(app.buttons["Recover previous draft"].exists)
@@ -124,13 +263,13 @@ final class ComposerHistoryTests: XCTestCase {
             assertTapTarget(preview)
             XCTAssertFalse(use.exists)
             preview.tap()
-            XCTAssertNotEqual(editor.value as? String, expected)
+            XCTAssertEqual(editor.value as? String, expected == original ? later : original)
             assertVisible(use, in: app)
             assertTapTarget(use)
+            XCTAssertTrue(use.wait(for: \.isEnabled, toEqual: true, timeout: 5))
             if expected == original { capture("ios-recent-preview", in: app) }
             use.tap()
-            let changed = expectation(for: NSPredicate(format: "value == %@", expected), evaluatedWith: editor)
-            wait(for: [changed], timeout: 5)
+            expectPrompt(expected, after: "recovering-\(expected)")
             XCTAssertTrue(use.waitForNonExistence(timeout: 5))
             XCTAssertFalse(app.alerts.firstMatch.exists)
             XCTAssertTrue(app.buttons["ios.prompt.send"].isEnabled)

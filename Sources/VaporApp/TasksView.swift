@@ -13,6 +13,7 @@ struct TasksView: View {
     let rows: [SessionListSection]
 
     @State private var showsAllRecent = false
+    @State private var selection: MenuSessionTarget?
     @State private var renderWindow = SessionRenderWindow()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Rows moving between Needs you, Working and Ready fly to their new place.
@@ -76,6 +77,8 @@ struct TasksView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .summaryDocument(store, renderWindow: renderWindow)
+        .modifier(MenuSessionKeys(store: store, menus: overlayCoordinator, rows: rows,
+                                  expanded: showsAllRecent, selection: $selection))
         // Every arrival, departure, reorder and state change animates on one spring,
         // whether it came from ⌘↩, the daemon's reply, an event or a refresh.
         .animation(reduceMotion ? nil : SessionListMotion.spring, value: rows.flatMap { $0.items.map(\.motionSignature) })
@@ -86,7 +89,7 @@ struct TasksView: View {
     private func sectionView(_ row: SessionListSection) -> some View {
         let items = row.items
         let folds = row.section == .done && items.count > TaskPresentation.recentLimit
-        let shown = folds && !showsAllRecent ? Array(items.prefix(TaskPresentation.recentLimit)) : items
+        let shown = MenuSessionTarget.shown(row, expanded: showsAllRecent)
 
         VaporSectionHeader(row.title, dotColor: row.section == .needsYou ? VaporTheme.warn : nil) {
             if folds {
@@ -113,7 +116,8 @@ struct TasksView: View {
                             .matchedGeometryEffect(id: item.id, in: rowSpace)
                     case .task(let task, _):
                         SessionRenderSlot(window: renderWindow, id: task.hostIdentity,
-                                          keep: overlayCoordinator.keyboardContextMenuID == "task." + task.hostIdentity
+                                          keep: selection == MenuSessionTarget(item)
+                                              || overlayCoordinator.keyboardContextMenuID == "task." + task.hostIdentity
                                               || store.sessionInputs.expanded?.subject.taskID == task.id) {
                             TaskRowView(task: task, store: store, showHostBadge: showHostBadges, overlayCoordinator: overlayCoordinator)
                                 .matchedGeometryEffect(id: item.id, in: rowSpace)
@@ -121,6 +125,7 @@ struct TasksView: View {
                         .summaryRow(task)
                     }
                 }
+                .overlay { if selection == MenuSessionTarget(item) { MenuSessionOutline() } }
                 // The queued row and the session it becomes share this identity: the
                 // content crossfades in place while the row itself stays put.
                 .transition(.opacity)

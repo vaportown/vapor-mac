@@ -28,6 +28,47 @@ final class CompanionRecoveryTests: XCTestCase {
     }
 
     #if DEBUG && targetEnvironment(simulator)
+    // spec[verify ui.settings.current]
+    // spec[verify ui.settings.confirm]
+    func testReturningFromNotificationSettingsKeepsSystemAndRelaySeparate() {
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "notification-return"
+        launch("session-row-actions")
+        button("vapor.compact.tab.settings").tap()
+        let disable = button("ios.preview.disableNotifications")
+        for _ in 0..<3 where !disable.isHittable { app.swipeUp() }
+        XCTAssertTrue(disable.isHittable)
+        let system = app.descendants(matching: .any)["ios.notifications.system"]
+        let relay = app.descendants(matching: .any)["ios.notifications.relay"]
+        XCTAssertEqual(system.value as? String, "Allowed")
+        XCTAssertEqual(relay.value as? String, "Registered")
+        disable.tap()
+        let restore = button("ios.preview.restoreNotifications")
+        XCTAssertEqual(system.value as? String, "Off")
+        XCTAssertEqual(relay.value as? String, "Registered")
+        XCTAssertFalse(app.buttons["ios.notifications.register"].exists)
+        let settings = button("ios.notifications.settings")
+        assertTapTarget(settings)
+        XCTAssertFalse(settings.isEnabled, "The preview cannot leave Vapor.")
+        capture("ios-notifications-off")
+        restore.tap()
+        XCTAssertTrue(disable.waitForExistence(timeout: 5))
+        XCTAssertEqual(system.value as? String, "Allowed")
+        XCTAssertEqual(relay.value as? String, "Registered")
+        XCTAssertFalse(settings.exists)
+        assertTapTarget(button("ios.notifications.register"))
+        capture("ios-notifications-restored")
+    }
+
+    // System UI snapshots and the screen recording are not PNG attachments.
+    // Include SpringBoard in the failure images while Vapor is backgrounded.
+    private func notificationCheckpoint(_ phase: String) {
+        let image = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation,
+                                  uniformTypeIdentifier: "public.png")
+        image.name = "ios-alert-" + phase
+        image.lifetime = .deleteOnSuccess
+        add(image)
+    }
+
     // spec[verify notification.reach.interfaces-and-triggers]
     func testOpeningNotificationReturnsToAskingSession() {
         launch("session-alert")
@@ -47,6 +88,7 @@ final class CompanionRecoveryTests: XCTestCase {
             if alert.waitForExistence(timeout: 6) { break }
         }
         guard alert.exists else {
+            notificationCheckpoint("missing")
             return XCTFail("Notification Center did not show Session needs you.")
         }
         // A provisional alert can include Keep and Turn Off in its frame.
@@ -78,23 +120,43 @@ final class CompanionRecoveryTests: XCTestCase {
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
         } while ProcessInfo.processInfo.systemUptime < settleBy
         guard let titleOffset else {
+            notificationCheckpoint("moving")
             return XCTFail("The session notification did not settle on screen. Hittable observations: \(observations).")
         }
+        notificationCheckpoint("title")
         alert.coordinate(withNormalizedOffset: titleOffset).tap()
         let open = home.buttons["Open"]
-        // The system can return directly or reveal Open after the swipe settles.
-        // Stop looking for the system action once Vapor has returned.
-        let deadline = ProcessInfo.processInfo.systemUptime + 9
-        var tappedOpen = false
-        while app.state != .runningForeground && ProcessInfo.processInfo.systemUptime < deadline {
-            if !tappedOpen && open.exists && open.isHittable && app.state != .runningForeground {
-                open.tap()
-                tappedOpen = true
+        // The title can open Vapor directly or slide out a system action.
+        // Require two visible positions for that button too, then use it once.
+        let actionDeadline = ProcessInfo.processInfo.systemUptime + 12
+        var lastOpen: CGPoint?
+        var openDuration: TimeInterval?
+        while app.state != .runningForeground && ProcessInfo.processInfo.systemUptime < actionDeadline {
+            var point: CGPoint?
+            if open.exists && open.isHittable {
+                let frame = open.frame
+                let center = CGPoint(x: frame.midX, y: frame.midY)
+                if !frame.isEmpty, screen.contains(center) { point = center }
             }
+            if let point, let lastOpen, abs(point.x - lastOpen.x) < 1, abs(point.y - lastOpen.y) < 1 {
+                notificationCheckpoint("open")
+                guard app.state != .runningForeground else { break }
+                let start = ProcessInfo.processInfo.systemUptime
+                open.tap()
+                openDuration = ProcessInfo.processInfo.systemUptime - start
+                break
+            }
+            lastOpen = point
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
         }
-        XCTAssertEqual(app.state, .runningForeground,
-                       tappedOpen ? "Vapor did not return after tapping Open." : "Neither Vapor nor a usable Open button appeared.")
+        // XCTest waits for SpringBoard to idle inside tap(), sometimes for
+        // longer than the entire action search. Give the app its own deadline
+        // after that call returns. Never activate Vapor or tap a second time.
+        guard app.state == .runningForeground || app.wait(for: .runningForeground, timeout: 20) else {
+            notificationCheckpoint("return-failed")
+            let action = openDuration.map { "Open.tap() took \($0)s." } ?? "No settled Open action."
+            return XCTFail("Vapor did not return. \(action) State \(app.state), title \(String(describing: lastTitle)), Open \(String(describing: lastOpen)).")
+        }
         // The offline preview cannot refresh a question after entering the background.
         button("vapor.field.toggle")
         XCTAssertTrue(app.staticTexts["Review relay changes"].waitForExistence(timeout: 8),
@@ -160,6 +222,7 @@ final class CompanionRecoveryTests: XCTestCase {
     // spec[verify ui.empty.next-action]
     func testAccessRetryThenSwitchMacAndChooseADifferentDestinationForTheDraft() {
         launch("access-retry")
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "Access recovery did not reach the foreground.")
         button("ios.access.refresh").tap()
         XCTAssertTrue(app.descendants(matching: .any)["ios.access.unavailable"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["vapor.sessions.row.studio:studio-review"].exists)
@@ -196,14 +259,19 @@ final class CompanionRecoveryTests: XCTestCase {
         let chooser = button("ios.target.mac")
         if !chooser.isHittable { app.swipeUp() }
         // This saved prompt came from a version without draft destinations.
+        assertTapTarget(chooser)
+        XCTAssertEqual(chooser.label, "Mac")
+        XCTAssertEqual(chooser.value as? String, "Choose a Mac")
         chooser.tap()
         let offline = button("ios.target.host.laptop")
+        assertTapTarget(offline)
         XCTAssertFalse(offline.isSelected)
         XCTAssertFalse(button("ios.target.host.studio").isSelected)
         offline.tap()
         XCTAssertFalse(send.isEnabled)
         chooser.tap()
         let studio = button("ios.target.host.studio")
+        assertTapTarget(studio)
         XCTAssertTrue(button("ios.target.host.laptop").isSelected)
         capture("ios-session-mac-picker")
         studio.tap()
@@ -213,9 +281,35 @@ final class CompanionRecoveryTests: XCTestCase {
         XCTAssertTrue(send.isEnabled)
         let model = button("vapor.dispatch.model")
         if !model.isHittable { app.swipeUp() }
+        XCTAssertTrue(model.wait(for: \.isHittable, toEqual: true, timeout: 5), "Model selector is out of reach.")
+        assertTapTarget(model)
+        XCTAssertEqual(model.label, "Model")
+        XCTAssertEqual(model.value as? String, "Auto")
+        capture("ios-model-closed")
+        func modelButton(_ id: String) -> XCUIElement {
+            XCTAssertEqual(app.state, .runningForeground, "Vapor left the foreground before showing \(id).")
+            let control = button("vapor.model." + id)
+            assertSheetTarget(control, "Model picker \(id)")
+            return control
+        }
         model.tap()
-        button("vapor.model.frontier").tap()
+        _ = modelButton("done")
+        let expand = modelButton("expand.frontier")
+        let frontier = modelButton("frontier")
+        XCTAssertLessThanOrEqual(frontier.frame.maxX, expand.frame.minX + 0.5)
+        capture("ios-model-tiers")
+        expand.tap()
+        let back = modelButton("back")
+        XCTAssertTrue(modelButton("fable").isEnabled, "Expanding Frontier must expose a selectable model.")
+        capture("ios-model-frontier")
+        back.tap()
+        XCTAssertTrue(frontier.wait(for: \.isHittable, toEqual: true, timeout: 5), "Back did not restore the model tiers.")
+        XCTAssertTrue(modelButton("auto").isSelected, "Browsing the models changed the draft's selection.")
+        frontier.tap()
+        XCTAssertTrue(frontier.waitForNonExistence(timeout: 5), "Selecting Frontier did not close the picker.")
+        XCTAssertEqual(model.value as? String, "Frontier")
         XCTAssertFalse(send.isEnabled, "A model tier needs a specific Mac.")
+        capture("ios-model-selected")
         chooser.tap()
         studio.tap()
         XCTAssertTrue(send.isEnabled)
