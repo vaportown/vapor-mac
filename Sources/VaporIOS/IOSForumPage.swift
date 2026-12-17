@@ -169,7 +169,8 @@ struct IOSForumPage: View {
                     IOSPreview.writeCheckpoint(store, forumReady: selection != nil && snapshot.posts.count == 1)
                     return
                 }
-                if let scenario = IOSPreviewScenario.current, [.offlineForumEdit, .offlineForumReopened].contains(scenario) {
+                if let scenario = IOSPreviewScenario.current,
+                   [.offlineForumPrepare, .offlineForumEdit, .offlineForumReopened].contains(scenario) {
                     await replayOfflineForum(scenario)
                 }
                 return
@@ -229,6 +230,11 @@ struct IOSForumPage: View {
         let text = "The signed build is ready for the next device."
         do {
             let fixture = try PairedOfflineWorkspace.openJourneyFixture()
+            if scenario == .offlineForumPrepare {
+                let status = try await fixture.status()
+                IOSPreview.writeCheckpoint(store, forumReady: status.confirmedAt == nil && status.pending == 0)
+                return
+            }
             if scenario == .offlineForumEdit {
                 let initial = try await fixture.forum()
                 guard initial.posts.isEmpty else { throw VaporClientError.invalidResponse }

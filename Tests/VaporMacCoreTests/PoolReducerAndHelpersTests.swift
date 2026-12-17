@@ -397,6 +397,39 @@ final class PoolReducerAndHelpersTests: XCTestCase {
         XCTAssertEqual(state.tasks.last?.id, "t-060")
     }
 
+    func testLiveEditsKeepTheSameOrderAndCapAsASortedSnapshot() {
+        var state = PoolState()
+        // A caller may supply unordered rows or edit the public list between events.
+        state.tasks = (0..<PoolState.maxTrackedTasks).map {
+            makeTask(id: "row-\($0)", state: .working, updatedAt: UInt64($0 % 9))
+        }
+        func check(_ edit: TaskRecord, line: UInt = #line) {
+            var full = state.tasks
+            if let index = full.firstIndex(where: { $0.hostIdentity == edit.hostIdentity }) {
+                full[index] = edit
+            } else {
+                full.append(edit)
+            }
+            let revision = state.sessionListRevision
+            _ = PoolReducer.reduce(state: &state, event: .taskUpdated(edit), nowSecs: 100)
+            XCTAssertEqual(state.tasks, PoolReducer.sortAndCapTasks(full), line: line)
+            XCTAssertNotEqual(state.sessionListRevision, revision, line: line)
+        }
+        check(makeTask(id: "row-0", state: .working, updatedAt: 15))
+        check(makeTask(id: "row-8", state: .exited, updatedAt: 16))
+        check(makeTask(id: "row-8", state: .working, updatedAt: 16))
+        check(makeTask(id: "row-8", state: .idle, updatedAt: 16))
+        check(makeTask(id: "too-old", state: .failed, updatedAt: 1))
+        check(makeTask(id: "first", state: .working, updatedAt: 20))
+        let untouched = state
+        state.tasks.swapAt(1, 7)
+        check(makeTask(id: "new", state: .working, updatedAt: 8))
+        XCTAssertEqual(untouched.tasks.first?.id, "first")
+        state.tasks = []
+        check(makeTask(id: "only", state: .idle, updatedAt: 1))
+        check(makeTask(id: "second", state: .working, updatedAt: 2))
+    }
+
     func testTaskUpdatedRemovedAndProjectsReducer() {
         var state = PoolState()
         _ = PoolReducer.reduce(

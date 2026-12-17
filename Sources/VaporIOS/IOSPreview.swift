@@ -42,6 +42,7 @@ enum IOSPreviewScenario: String, CaseIterable {
     case pool
     case forumInlinePanel = "forum-inline-panel"
     case forumWorkflow = "forum-workflow"
+    case offlineForumPrepare = "offline-forum-prepare"
     case offlineForumEdit = "offline-forum-edit"
     case offlineForumReopened = "offline-forum-reopened"
     case subscriptionExpired = "subscription-expired"
@@ -231,7 +232,7 @@ enum IOSPreview {
             store.handlePushRoute(PushRoute(hostId: "studio", taskId: "studio-review"))
         case .terminalDetail:
             store.handlePushRoute(PushRoute(hostId: "studio", taskId: "studio-build"))
-        case .forumInlinePanel, .forumWorkflow, .offlineForumEdit, .offlineForumReopened:
+        case .forumInlinePanel, .forumWorkflow, .offlineForumPrepare, .offlineForumEdit, .offlineForumReopened:
             store.state.selectedHostId = nil
             store.navigate(.tab(.forum))
         case .pool:
@@ -490,7 +491,7 @@ enum IOSPreview {
              .missionQuestion, .missionChatUnconfirmed:
             guard let missionReady else { return }
             valid = missionReady && store.selectedTab == .tasks && store.state.selectedHostId == "studio"
-        case .forumInlinePanel, .forumWorkflow, .offlineForumEdit, .offlineForumReopened:
+        case .forumInlinePanel, .forumWorkflow, .offlineForumPrepare, .offlineForumEdit, .offlineForumReopened:
             guard let forumReady else { return }
             valid = forumReady && store.selectedTab == .forum && store.isSignedIn
         case .composerKeyboard:

@@ -345,7 +345,7 @@ public struct PoolState: Equatable, Sendable {
     public var connection: ConnectionState
     public var accounts: [AccountRecord]
     public var leases: [Lease]
-    private var sessionSource: SessionProjectionSource
+    fileprivate var sessionSource: SessionProjectionSource
     public var tasks: [TaskRecord] {
         get { sessionSource.rows }
         set { sessionSource.rows = newValue }
@@ -614,7 +614,7 @@ public enum PoolReducer {
         state.upgradeURL = nil
     }
 
-    private static func precedes(_ lhs: TaskRecord, _ rhs: TaskRecord) -> Bool {
+    static func precedes(_ lhs: TaskRecord, _ rhs: TaskRecord) -> Bool {
         let lhsActive = lhs.state.isActive
         let rhsActive = rhs.state.isActive
         if lhsActive != rhsActive {
@@ -704,14 +704,13 @@ public enum PoolReducer {
                 }
                 previousTask = state.tasks[idx]
                 task.hostId = eventHost ?? state.tasks[idx].hostId
-                state.tasks[idx] = task
+                state.sessionSource.update(task, replacing: idx)
             case .missing:
                 previousTask = nil
-                state.tasks.append(task)
+                state.sessionSource.update(task, replacing: nil)
             case .ambiguous:
                 return []
             }
-            state.tasks = sortAndCapTasks(state.tasks)
             let needsYouIntent = state.notificationPolicy.evaluateNeedsYou(
                 task: task,
                 previous: previousTask,

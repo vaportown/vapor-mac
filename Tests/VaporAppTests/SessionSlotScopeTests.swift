@@ -286,6 +286,37 @@ final class SessionSlotScopeTests: XCTestCase {
     }
 
     // spec[verify session.grid.activity]
+    func testDeviceRowsMatchIndividualSlotsForStockAndLegacyArt() async throws {
+        let runtime = VaporAppCoreBridge()
+        let digest = String(repeating: "a5", count: 32)
+        var saved = task("studio", id: "saved")
+        saved.facets["session-art"] = .object([
+            "icon_sha256": .string(digest), "fallback_glyph": .string("V"), "accent_hex": .string("#33aacc")
+        ])
+        var legacy = task("studio", id: "legacy")
+        legacy.facets["icon_sha256"] = .string("sha256:" + digest)
+        var custom = task("studio", id: "custom")
+        custom.facets["session-art"] = .object(["fallback_glyph": .string("F"), "accent_hex": .string("#44bbcc")])
+        var malformed = task("studio", id: "malformed")
+        malformed.facets["session-art"] = .object([
+            "icon_sha256": .string(digest), "fallback_glyph": .string("two"), "accent_hex": .string("#123456")
+        ])
+        let ordinary = task("studio", id: "cafe\u{301}")
+        let tasks = [ordinary, saved, legacy, custom, malformed]
+        let result = await VaporSessionSlotProjection.batch(tasks: tasks, hostId: "studio", remote: true,
+                                                           runtime: runtime, previous: .init()) { _, _, _ in nil }
+        for record in tasks {
+            for slot in VaporSlotId.allCases where slot != .workspacePages {
+                let expected = runtime.evaluateTaskSlot(slot, task: record).sessionVisual(slot, record: record)
+                XCTAssertEqual(result.projection.node(slot, task: record), expected, "\(record.id) \(slot.rawValue)")
+            }
+        }
+        // A stock avatar should leave no tile in the cache to render again.
+        for record in [ordinary, saved] {
+            XCTAssertTrue(try XCTUnwrap(result.fallback.rows[record.hostIdentity]).slots.isEmpty)
+        }
+    }
+
     func testNativeAvatarUsesTheCurrentRecordWhileTheNextSlotReadIsPending() async {
         let runtime = VaporAppCoreBridge()
         let slot = VaporSlotId.sessionRowLeadingVisual

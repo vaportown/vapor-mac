@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Reviewed ios-session-activity with vlint 0.9.3. Its first checkpoint maps to the synthetic chapter disclosure and disconnect test in the dedicated session-details runner. Cumulus passed all 524 mutations, including the expected image order. Simulator playback requires the dedicated CI runner.",
-    "fingerprint": "e38c02788c4ced732ff21fd4b9eec88cee74413a053e66f06dd8ef679246547d"
+    "evidence": "Checked ios-session-activity and ios-cloud-state-recovery after combining the two runner updates. The former requires the synthetic chapter disclosure checkpoint and verifies withdrawal when the connection pauses in session-details. The latter still initializes the SQLite replica before the edit and reopen checkpoints in replay-ios.sh. Simulator playback requires the dedicated CI runner.",
+    "fingerprint": "1d064cf968fc5d0ec3c692253e5fd113e3655d4e559de5bfc47679f1dc8550dd"
   },
   "mac.minimum": {
     "assessment": "supported",
