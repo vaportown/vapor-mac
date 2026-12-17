@@ -15,10 +15,12 @@
       {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-prompt-history"}
     ],
     "ui.settings.current": [
-      {"kind": "journey", "file": "vlint.journeys.json", "key": "system-settings-recovery"}
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "system-settings-recovery"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-access-and-hosts"}
     ],
     "ui.settings.confirm": [
-      {"kind": "journey", "file": "vlint.journeys.json", "key": "system-settings-recovery"}
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "system-settings-recovery"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-access-and-hosts"}
     ]
   },
   "exceptions": [
