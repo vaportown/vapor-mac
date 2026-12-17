@@ -976,7 +976,7 @@
         },
         {
           "action": "Open All notes in the shared iPhone prompt controls at 320 points with no sessions.",
-          "expect": "The selected Mac’s meeting appears from the encrypted device library. The transcript stays closed.",
+          "expect": "Notes lists the meeting for the selected Mac from the encrypted device library. The transcript stays closed.",
           "image": "notes-phone-library.png"
         },
         {
