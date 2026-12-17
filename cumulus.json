@@ -241,8 +241,9 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/keyboard-sessions/steps", "each": "/image", "equals": ["keyboard-edit.png", "keyboard-grid.png", "keyboard-resume.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/keyboard-sessions/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/system-settings-recovery/run", "equals": ["bash", "scripts/replay-home.sh"]},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/system-settings-recovery/steps", "each": "/image", "equals": ["settings-check.png", "settings-confirmed.png"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/system-settings-recovery/steps", "each": "/image", "equals": ["settings-check.png", "settings-confirmed.png", "settings-summary-update.png", "settings-summary-allowance.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/system-settings-recovery/steps", "each": "/action"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/system-settings-recovery/steps", "each": "/expect"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/session-grid/run", "equals": ["bash", "scripts/replay-home.sh"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/dispatch-failure-recovery/run", "equals": ["bash", "scripts/replay-home.sh"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/menu-bar-opens-app/run", "equals": ["bash", "scripts/replay-home.sh"]},
@@ -716,7 +717,7 @@
         {"path": "README.md", "quote": "- **[vapor](https://github.com/vaportown/vapor)", "context": "line"},
         {"path": "AGENTS.md", "quote": "Keep README claims to what ships", "context": "line"}
       ],
-      "terms": ["last 20 turns", "initial harness", "transcript path"],
+      "terms": ["last 20 turns", "Individual quota reached", "transcript path"],
       "maxAgeDays": 180,
       "review": "At the selected Vapor tag, read the replacement and original checks in swap.rs. Inspect the Claude Code and Codex turn filters and optional transcript paths. Distinguish a reported Antigravity quota error from the conditions that trigger a switch."
     },

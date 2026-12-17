@@ -260,7 +260,7 @@ Choose a Mission in the grid to see its latest result and fuel balance. Find end
 When Claude Code or Codex reaches a quota limit, Vapor checks that a replacement is ready, then checks the original session again. If the original has resumed work, Vapor cancels the switch. Otherwise, it can connect the replacement to the same pane.
 
 <!-- claim[rotation.handoff] -->
-The handoff can include up to 20 recent public turns, terminal output, and the original transcript path. Treat it as private. Vapor keeps Antigravity on its initial harness at a quota limit. See the [in-place rotation guide](https://vapor.town/docs/in-place-rotation).
+The handoff can include up to 20 recent public turns, terminal output, and the original transcript path. Treat it as private. For Antigravity, a switch requires the “Individual quota reached” notice, a reset time, and an error ID above an empty editor. A log entry alone cannot trigger a switch. See the [in-place rotation guide](https://vapor.town/docs/in-place-rotation).
 
 ## Multiple Macs and iOS companion (Vapor Pro)
 

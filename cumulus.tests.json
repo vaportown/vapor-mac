@@ -1027,6 +1027,13 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.summary-allowance": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/system-settings-recovery/steps/3/expect",
+      "value": "The host can afford another turn.",
+      "expect": ["journeys.replay"],
+      "expectBroken": []
+    },
     "replay.ios-writing-action": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-prompt-history/steps/2/action",
@@ -1770,8 +1777,15 @@
     "docs.rotation.exclusion": {
       "kind": "document",
       "path": "AGENTS.md",
-      "before": "Antigravity sessions do not switch at a limit",
-      "after": "Antigravity sessions switch at a limit",
+      "before": "An Antigravity quota error in a log alone cannot trigger a switch",
+      "after": "A log entry can trigger a switch",
+      "expect": ["rotation.handoff"]
+    },
+    "docs.rotation.antigravity": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "above an empty editor",
+      "after": "anywhere in the output",
       "expect": ["rotation.handoff"]
     },
     "docs.rotation.scope": {
