@@ -430,11 +430,14 @@ struct IOSActionRow: View {
                 Text(title).font(IOSType.bodyBold).foregroundStyle(tint)
                 Spacer(minLength: 8)
                 if let detail { Text(detail).font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted) }
-                if chevron { VaporGlyphIcon(glyph: .chevronRight, size: 12).foregroundStyle(VaporTheme.inkSubtle) }
+                if chevron {
+                    VaporGlyphIcon(glyph: .chevronRight, size: 12)
+                        .foregroundStyle(VaporTheme.inkSubtle)
+                        .accessibilityHidden(true)
+                }
             }
             .padding(.horizontal, 14)
-            .frame(minHeight: IOSMetric.touch)
-            .contentShape(Rectangle())
+            .iosTouchTarget()
         }
         .buttonStyle(.plain)
     }

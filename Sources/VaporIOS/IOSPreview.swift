@@ -270,6 +270,26 @@ enum IOSPreview {
         assertionFailure("The simulator did not deliver the session notification.")
     }
 
+    static var copyOnlyMenu: Bool {
+        IOSPreviewScenario.current == .sessionRowActions
+            && ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "copy-only"
+    }
+
+    /// Withdraw just the prompt while the current sheet is on screen. The
+    /// session, host and wrapper must stay identical across the refresh.
+    @ViewBuilder static func menuRefreshControl(in store: IOSPoolStore, target: SessionRowMenuTarget) -> some View {
+        if store.isPreview, copyOnlyMenu {
+            Button("Next") {
+                guard let row = target.record(in: store.state.tasks, mode: store.client.mode),
+                      let index = store.state.tasks.firstIndex(of: row), let host = row.hostId else { return }
+                store.state.tasks[index] = task(id: row.id, host: host, title: row.title, state: row.state,
+                                                headline: row.headline, prompt: "")
+            }
+            .buttonStyle(.ios(.ghost))
+            .accessibilityIdentifier("ios.preview.withdrawPrompt")
+        }
+    }
+
     /// Hold each synthetic update until the test has inspected the open session.
     @ViewBuilder static func activityControl(in store: IOSPoolStore, for task: TaskRecord) -> some View {
         if store.isPreview, IOSPreviewScenario.current == .sessionRowActions,

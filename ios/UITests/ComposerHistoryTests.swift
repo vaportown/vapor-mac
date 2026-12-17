@@ -54,8 +54,10 @@ final class ComposerHistoryTests: XCTestCase {
         app.launch()
         let search = app.textFields["ios.sessions.search"]
         XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 10))
-        assertTapTarget(search)
-        search.tap()
+        // UIKit can report only the text's frame. Exercise the hit area
+        // above the text and inside the 44-point control directly.
+        search.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .withOffset(CGVector(dx: 0, dy: -19)).tap()
         let intro = app.otherElements["UIContinuousPathIntroductionView"]
         if intro.waitForExistence(timeout: 2) { intro.buttons["Continue"].tap() }
         search.typeText("relay")
@@ -88,6 +90,32 @@ final class ComposerHistoryTests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         XCTAssertEqual(search.value as? String, "relay")
         XCTAssertFalse(app.keyboards.firstMatch.exists)
+    }
+
+    // spec[verify ui.focus.touch]
+    func testWithdrawingTheOnlySessionActionDismissesItsSheetAndKeepsTheRow() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "copy-only"
+        app.launch()
+        let actions = app.buttons["ios.sessions.actions.studio:studio-review"]
+        XCTAssertTrue(actions.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        actions.tap()
+        let copy = app.buttons["Copy prompt"]
+        XCTAssertTrue(copy.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertFalse(app.buttons["Open session"].exists)
+        let refresh = app.buttons["ios.preview.withdrawPrompt"]
+        XCTAssertTrue(refresh.isHittable)
+        refresh.tap()
+        XCTAssertTrue(refresh.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(copy.exists)
+        let row = app.buttons["vapor.sessions.row.studio:studio-review"]
+        XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertFalse(actions.exists)
+        XCTAssertTrue(app.buttons["ios.sessions.actions.studio:studio-build"].exists)
+        row.tap()
+        XCTAssertTrue(app.buttons["Back"].wait(for: \.isHittable, toEqual: true, timeout: 5))
     }
 
     // spec[verify ui.focus.prompt] spec[verify compose.draft.recover]

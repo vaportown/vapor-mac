@@ -188,8 +188,8 @@ struct IOSTasksView: View {
                 .presentationDetents([.height(240), .medium])
                 .presentationDragIndicator(.visible)
         }
-        .onChange(of: rowMenu?.record(in: visibleTasks, mode: store.client.mode)?.hostIdentity) { _, current in
-            if current == nil { rowMenu = nil }
+        .onChange(of: unavailableRowMenu) { _, target in
+            if let target, rowMenu == target { rowMenu = nil }
         }
         .onChange(of: store.selectedTab) { _, _ in
             rowMenu = nil
@@ -728,7 +728,7 @@ struct IOSTasksView: View {
         case .focusPanel, .openSelected:
             if let selected { open(selected) }
         case .openSessionMenu:
-            if let selected { showRowMenu(SessionRowMenuTarget(selected, mode: store.client.mode)) }
+            guard let selected, showRowMenu(SessionRowMenuTarget(selected, mode: store.client.mode)) else { return .ignored }
         case .focusFilter:
             guard !visibleTasks.isEmpty || !query.isEmpty else { return .ignored }
             searching = true
@@ -772,6 +772,24 @@ struct IOSTasksView: View {
         Task { await archive.perform(task, action: .archive, in: store, mode: mode) }
     }
 
+    // A lens may replace the default menu entirely. For example, its only
+    // command may need a prompt that disappeared in the latest snapshot.
+    private var unavailableRowMenu: SessionRowMenuTarget? {
+        guard let rowMenu else { return nil }
+        guard let task = rowMenu.record(in: visibleTasks, mode: store.client.mode),
+              !menuItems(task, target: rowMenu).isEmpty else { return rowMenu }
+        return nil
+    }
+
+    private func menuNode(_ task: TaskRecord) -> VaporViewNode {
+        #if DEBUG && targetEnvironment(simulator)
+        if store.isPreview, IOSPreview.copyOnlyMenu {
+            return .actionButton(id: "session.copy_prompt", label: "Copy prompt")
+        }
+        #endif
+        return slots.node(.sessionRowContextMenu, task: task)
+    }
+
     private func menuItems(_ task: TaskRecord, target: SessionRowMenuTarget) -> [VaporMenuItem] {
         func choose(_ action: String) {
             guard let current = target.record(in: visibleTasks, mode: store.client.mode) else { return }
@@ -791,13 +809,19 @@ struct IOSTasksView: View {
                 rowMenu = nil
             })
         }
-        return VaporSessionMenu.items(node: slots.node(.sessionRowContextMenu, task: task), defaults: defaults,
+        return VaporSessionMenu.items(node: menuNode(task), defaults: defaults,
                                       hasPrompt: !task.prompt.isEmpty, onAction: choose)
     }
 
     private func rowActionSheet(_ target: SessionRowMenuTarget) -> some View {
         VStack(spacing: 0) {
-            IOSSheetHeader(title: "Session actions", cancelTitle: "Close", onCancel: { rowMenu = nil }) { EmptyView() }
+            IOSSheetHeader(title: "Session actions", cancelTitle: "Close", onCancel: { rowMenu = nil }) {
+                #if DEBUG && targetEnvironment(simulator)
+                IOSPreview.menuRefreshControl(in: store, target: target)
+                #else
+                EmptyView()
+                #endif
+            }
             if let task = target.record(in: visibleTasks, mode: store.client.mode) {
                 IOSActionList(items: menuItems(task, target: target)) { rowMenu = nil }
             }
@@ -806,12 +830,14 @@ struct IOSTasksView: View {
         .accessibilityIdentifier("vapor.sessions.actions")
     }
 
-    private func showRowMenu(_ target: SessionRowMenuTarget) {
+    @discardableResult
+    private func showRowMenu(_ target: SessionRowMenuTarget) -> Bool {
         guard let current = target.record(in: visibleTasks, mode: store.client.mode),
-              !menuItems(current, target: target).isEmpty else { return }
+              !menuItems(current, target: target).isEmpty else { return false }
         searching = false
         selectSession(current.hostIdentity)
         rowMenu = target
+        return true
     }
 
     // spec[impl ui.focus.touch]
@@ -820,37 +846,21 @@ struct IOSTasksView: View {
         let cursor = keyboardSelection == task.hostIdentity
         let highlighted = cursor || (card && open)
         let target = SessionRowMenuTarget(task, mode: store.client.mode)
+        let actions = menuItems(task, target: target)
+        let session = sessionButton(task, card: card, cursor: cursor)
         return HStack(alignment: .top, spacing: 0) {
-            Button {
-                guard rowMenu == nil else { return }
-                self.open(task)
-            } label: {
-                VaporTaskRowContent(
-                    task: task,
-                    clock: { [store] in store.nowSecs },
-                    hostName: store.state.showsSessionHost ? store.state.hostName(for: task.hostId) : nil,
-                    activityIsCurrent: store.sessionActivity.isCurrent(task),
-                    showProject: true, projectSlot: projectSlot(task.project),
-                    onAction: { perform($0, task: task) }
-                )
-                .padding(.vertical, 4)
-                .padding(.leading, card ? 10 : 0)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                .iosTouchTarget(minHeight: card ? 88 : IOSMetric.touch)
+            if actions.isEmpty {
+                session
+            } else {
+                session
+                    .vaporContextMenu(id: task.hostIdentity, coordinator: menus, touchActions: { showRowMenu(target) }) { actions }
+                    .accessibilityAction(named: "Session actions") { showRowMenu(target) }
+                IOSIconButton(glyph: .ellipsis, label: "Session actions", tint: VaporTheme.inkMuted) {
+                    showRowMenu(target)
+                }
+                .accessibilityIdentifier("ios.sessions.actions." + task.hostIdentity)
+                .accessibilityValue(Text(verbatim: SessionDisplay(task).title))
             }
-            .buttonStyle(.plain)
-            .vaporContextMenu(id: task.hostIdentity, coordinator: menus, touchActions: { showRowMenu(target) }) {
-                menuItems(task, target: target)
-            }
-            .markdownRowActions()
-            .accessibilityIdentifier("vapor.sessions.row." + task.hostIdentity)
-            .accessibilityAction(named: "Session actions") { showRowMenu(target) }
-            .accessibilityAddTraits(cursor ? .isSelected : [])
-            IOSIconButton(glyph: .ellipsis, label: "Session actions", tint: VaporTheme.inkMuted) {
-                showRowMenu(target)
-            }
-            .accessibilityIdentifier("ios.sessions.actions." + task.hostIdentity)
-            .accessibilityValue(Text(verbatim: SessionDisplay(task).title))
         }
         .background {
             if card {
@@ -877,6 +887,31 @@ struct IOSTasksView: View {
                     .accessibilityHidden(true)
             }
         }
+    }
+
+    private func sessionButton(_ task: TaskRecord, card: Bool, cursor: Bool) -> some View {
+        Button {
+            guard rowMenu == nil else { return }
+            open(task)
+        } label: {
+            VaporTaskRowContent(
+                task: task,
+                clock: { [store] in store.nowSecs },
+                hostName: store.state.showsSessionHost ? store.state.hostName(for: task.hostId) : nil,
+                activityIsCurrent: store.sessionActivity.isCurrent(task),
+                showProject: true, projectSlot: projectSlot(task.project),
+                onAction: { perform($0, task: task) }
+            )
+            .padding(.vertical, 4)
+            .padding(.leading, card ? 10 : 0)
+            .padding(.trailing, card ? 4 : 0)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .iosTouchTarget(minHeight: card ? 88 : IOSMetric.touch)
+        }
+        .buttonStyle(.plain)
+        .markdownRowActions()
+        .accessibilityIdentifier("vapor.sessions.row." + task.hostIdentity)
+        .accessibilityAddTraits(cursor ? .isSelected : [])
     }
 
     private var connectionPill: some View {
@@ -1309,32 +1344,36 @@ private struct IOSNewTaskSheet: View {
         }
     }
 
+    private func openModelPicker() {
+        guard sheetActive, !menus.isMenuOpen, pendingReview == nil, pendingRepeat == nil,
+              !store.currentDraft.hasMarkedText else { return }
+        let destination = store.client
+        let host = self.destination
+        menus.showModelPicker(preference: Binding(get: { store.modelPreference }, set: { store.modelPreference = $0 })) {
+            guard !store.isPreview, let host, store.macChoices.permits(host) else { return nil }
+            do {
+                let meta = try await destination.fetchFeatures(hostId: host)
+                guard SessionIdentity.same(host, self.destination), store.macChoices.permits(host),
+                      destination.mode == store.client.mode else { return nil }
+                return meta?.features.contains("dispatch-model-selection") == true
+            } catch { return nil }
+        }
+    }
+
     private var modelChooser: some View {
-        Button {
-            let destination = store.client
-            let host = self.destination
-            menus.showModelPicker(preference: Binding(get: { store.modelPreference }, set: { store.modelPreference = $0 })) {
-                guard !store.isPreview, let host, store.macChoices.permits(host) else { return nil }
-                do {
-                    let meta = try await destination.fetchFeatures(hostId: host)
-                    guard SessionIdentity.same(host, self.destination), store.macChoices.permits(host),
-                          destination.mode == store.client.mode else { return nil }
-                    return meta?.features.contains("dispatch-model-selection") == true
-                } catch { return nil }
-            }
-        } label: {
-            HStack {
-                Text("Model")
-                Spacer()
+        Button(action: openModelPicker) {
+            chooserLabel("Model", value: store.modelPreference.label) {
                 if let provider = store.modelPreference.choice.provider {
                     VaporProviderIcon(provider: provider, size: 16, tint: VaporTheme.providerColor(provider))
+                        .accessibilityHidden(true)
                 }
-                Text(store.modelPreference.label).foregroundStyle(VaporTheme.inkMuted)
-                VaporGlyphIcon(glyph: .chevronDown, size: IOSMetric.iconSize(.chevronDown)).accessibilityHidden(true)
-            }.font(IOSType.body).frame(minHeight: IOSMetric.touch).contentShape(Rectangle())
+            }
         }
         .buttonStyle(.plain)
+        .vaporMenuKeys(menus, open: openModelPicker)
         .keyboardShortcut("/", modifiers: .command)
+        .accessibilityLabel("Model")
+        .accessibilityValue(Text(verbatim: store.modelPreference.label))
         .accessibilityIdentifier("vapor.dispatch.model")
     }
 
@@ -1503,13 +1542,25 @@ private struct IOSNewTaskSheet: View {
     private func chooser(_ title: String, value: String, accessibilityId: String? = nil, search: VaporMenuSearch? = nil,
                          items: @escaping () -> [VaporMenuItem]) -> some View {
         VaporMenuTrigger(id: title, coordinator: menus, accessibilityId: accessibilityId, search: search, items: items) { _, _ in
-            HStack {
-                Text(title)
-                Spacer()
-                Text(value).foregroundStyle(VaporTheme.inkMuted)
-                VaporGlyphIcon(glyph: .chevronDown, size: IOSMetric.iconSize(.chevronDown)).accessibilityHidden(true)
-            }.font(IOSType.body).frame(minHeight: IOSMetric.touch).contentShape(Rectangle())
+            chooserLabel(title, value: value) { EmptyView() }
         }
+        .accessibilityLabel(Text(verbatim: title))
+        .accessibilityValue(Text(verbatim: value))
+    }
+
+    private func chooserLabel<Icon: View>(_ title: String, value: String, @ViewBuilder icon: () -> Icon) -> some View {
+        HStack(spacing: 8) {
+            Text(verbatim: title).fixedSize(horizontal: true, vertical: false)
+            Spacer(minLength: 0)
+            icon()
+            Text(verbatim: value)
+                .foregroundStyle(VaporTheme.inkMuted)
+                .lineLimit(2).truncationMode(.middle).multilineTextAlignment(.trailing)
+            VaporGlyphIcon(glyph: .chevronDown, size: IOSMetric.iconSize(.chevronDown))
+                .fixedSize().accessibilityHidden(true)
+        }
+        .font(IOSType.body)
+        .iosTouchTarget()
     }
 
     private func installSpeech() async {
