@@ -74,6 +74,11 @@ struct LinkCaptureControls: View {
             }
         }
         .disabled(operation != nil)
+        .onDisappear {
+            // Losing the view can interrupt a response after the host applied
+            // a change. Returning reads the policy and never repeats a write.
+            operation = .check
+        }
         .task(id: intent) {
             guard let action = intent, !Task.isCancelled, operation == action else { return }
             defer { if !Task.isCancelled && operation == action { operation = nil } }
