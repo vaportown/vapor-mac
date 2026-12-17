@@ -368,12 +368,42 @@ enum IOSPreview {
         }
     }
 
+    @ViewBuilder static func summaryHistory(for task: TaskRecord) -> some View {
+        if IOSPreviewScenario.current == .sessionRowActions, task.id == "studio-build",
+           ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "history" {
+            SummaryPreview()
+        }
+    }
+
+    private struct SummaryPreview: View {
+        @State private var expand: Int?
+        @State private var opened = false
+
+        var body: some View {
+            if opened {
+                let turns = expand == 1 ? #","turns":["Built the app.","Signed the archive."]"# : ""
+                let data = Data("""
+                {"chapters":[{"first":1,"last":2,"summary":"Prepared the build."\(turns)},
+                  {"first":3,"last":3,"summary":"Started release checks."}],
+                 "latest":"Verified the signature.","pending":false}
+                """.utf8)
+                if let page = try? SharedChapterHistory.read(data, expand: expand) {
+                    IOSChapterHistoryCard(page: page, expand: $expand)
+                }
+            } else {
+                Button("Read summaries") { opened = true }
+                    .buttonStyle(.ios(.secondary, fill: true))
+                    .accessibilityIdentifier("ios.history.read")
+            }
+        }
+    }
+
     /// Hold each synthetic update until the test has inspected the open session.
     @ViewBuilder static func activityControl(in store: IOSPoolStore, for task: TaskRecord) -> some View {
         let mode = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? ""
         let limit: UInt64 = mode == "1" ? 7 : 5
         if store.isPreview, IOSPreviewScenario.current == .sessionRowActions,
-           ["1", "scrolled", "browser"].contains(mode),
+           ["1", "scrolled", "browser", "history"].contains(mode),
            task.hostId == "studio", task.id == "studio-build", (now..<(now + limit)).contains(store.nowSecs) {
             let tick = store.nowSecs
             Button("Next") {
@@ -595,6 +625,10 @@ final class IOSPreviewNetworkBlocker: URLProtocol, @unchecked Sendable {
         }
         if draft, let id = IOSPreviewScenario.draftTestID, request.httpMethod == "POST", let url = request.url,
            url.path == (malformed ? "/api/relay/v2/dispatch" : "/api/relay/v1/dispatch") {
+            if malformed && request.value(forHTTPHeaderField: "X-Vapor-Prompt-Author") != "person" {
+                client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+                return
+            }
             // Count POSTs across relaunches of this test's app without recording the request.
             let attempt = Self.counter.lock.withLock { () -> UInt8 in
                 Self.counter.value += 1

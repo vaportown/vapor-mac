@@ -222,6 +222,8 @@ bunx --package "$vlint_package" vlint walk read-session-chapters
 bunx --package "$vlint_package" vlint walk session-grid session-work-windows
 bunx --package "$vlint_package" vlint walk review-mission-answer compose-above-sessions meeting-notes panel-library panel-files read-sketch
 bunx --package "$vlint_package" vlint walk share-session-question
+
+# For panel-library, check Replies only, explicit inclusion of writing, and turning saving off in the offscreen Mac replay.
 ```
 
 The keyboard replay sends synthetic events to the main window handler with activation prohibited. Keep marked text, menus, editors, and lists in that order when routing keys. Escape leaves one layer per press. Check arrows against displayed rows after filtering and resizing. Verify a visible touch action on a dedicated iOS runner with `ios-prompt-history`. Check menu handoff with `bash scripts/check-apple.sh debug VaporAppTests.MenuKeyboardTests`.
@@ -307,6 +309,10 @@ The last two `vlint walk missions` checkpoints render the shared phone question 
 The shared Mission views render a synthetic host ledger, an unconfirmed command, and a Forum answer received while an older host waits for fuel. Check the fuel-share upgrade notice on both platforms. A failed request for shares must clear the previous allocation weights.
 
 `MissionWireTests` covers exact fuel units, host and cursor validation, and stable retry identities. `VaporAppTests.MissionRecoveryTests` checks that a grant with a lost acknowledgement is applied once and that an authenticated refresh recovers an exact Forum answer without a Mission revision change.
+
+## Nearby summary reader
+
+On a dedicated iPhone runner, replay `ios-session-activity` with the pinned vlint command above. The simulator uses synthetic summaries. Open an earlier chapter and check that the page disappears when updates pause. Reconnecting requires another grant. Run `bash scripts/check-apple.sh debug VaporTabLinkTests.NearbyHistoryTests` for headless loopback checks. Physical scanning requires two devices using the same vapor.town sign-in and local network. Use a synthetic session. In its Mac detail, choose Share summaries with iPhone, then Allow summary sharing. In the iPhone session, choose Read summaries and tap the code. Choose Stop sharing on the Mac and check that the phone clears its page.
 
 ## Session history journey
 

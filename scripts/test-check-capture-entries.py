@@ -383,7 +383,7 @@ class CaptureEntryTests(unittest.TestCase):
             info = entries.plistlib.loads(phone.read_bytes())
             info["NSBonjourServices"].append("_other._tcp")
             phone.write_bytes(entries.plistlib.dumps(info))
-            self.assertIn("phone discovery: expected only the shared tab service", entries.scan_plists(root))
+            self.assertIn("phone discovery: expected only the shared tab and session summary services", entries.scan_plists(root))
             phone.write_bytes((ROOT / "ios/Info.plist").read_bytes())
             share = root / "ios/Share/Info.plist"
             info = entries.plistlib.loads(share.read_bytes())

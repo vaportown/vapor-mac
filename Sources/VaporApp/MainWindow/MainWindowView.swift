@@ -633,7 +633,8 @@ struct MainWindowView: View {
               store.daemonFeatures?.features.contains("conversation-panel-v1") == true else { return nil }
         let generation = store.connectionGeneration
         let links = store.daemonFeatures?.features.contains("links-v1") == true
-        return PanelLibrary(links: links, host: host, generation: generation, pdf: {
+        let writing = store.daemonFeatures?.features.contains("links-writing-v1") == true
+        return PanelLibrary(links: links, host: host, generation: generation, writingPolicy: writing, pdf: {
             SelectedPDFPreview.read(data: $0, size: .regular, executable: nil)
         }) { subject, action, file, data in
             @MainActor func allowed() -> Bool {
@@ -655,8 +656,11 @@ struct MainWindowView: View {
                 guard let file, PanelFile.validID(file), data.isEmpty else { throw CancellationError() }
                 args = ["files", action.rawValue, file]
             case .status, .on, .off:
-                guard file == nil, data.isEmpty, links else { throw CancellationError() }
-                args = ["links", action.rawValue]
+                guard file == nil, data.isEmpty == !writing, links,
+                      writing == (store.daemonFeatures?.features.contains("links-writing-v1") == true) else {
+                    throw CancellationError()
+                }
+                args = ["links", action.rawValue] + (writing ? ["--json-stdin"] : [])
             case .read, .search, .list, .forget, .keep, .choices, .save:
                 guard file == nil, links else { throw CancellationError() }
                 args = ["links", action.rawValue, "--json-stdin"]

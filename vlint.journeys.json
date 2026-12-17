@@ -1035,11 +1035,23 @@
           "action": "Move left and reopen the reading list.",
           "expect": "Reading list is selected again. The PDF suggestion returns without copying a link or loading audio.",
           "image": "panel-links-tab.png"
+        },
+        {
+          "action": "Open Automatic saving with an existing Replies only preference.",
+          "expect": "The Mac keeps Replies only until you choose to include sent prompts and personal notes.",
+          "image": "links-replies.png"
+        },
+        {
+          "action": "Include prompts and personal notes, check that the status changes to On, then turn automatic saving off.",
+          "expect": "The setting reads Off. The explanation says what happens to saved links.",
+          "image": "links-off.png"
         }
       ],
       "run": ["bash", "scripts/replay-home.sh"],
       "sources": [
         "Sources/VaporApp/SnapshotRenderer+Library.swift",
+        "Sources/VaporUI/LinkCaptureControls.swift",
+        "Sources/VaporUI/PanelLibrary.swift",
         "Sources/VaporUI/ConversationPanelSource.swift",
         "Sources/VaporUI/VaporSelectorKeys.swift",
         "Tests/VaporAppTests/MenuKeyboardTests.swift",
@@ -1773,13 +1785,14 @@
       "title": "Follow a session through a reconnect on iPhone",
       "start": "Open Build iOS companion on the synthetic Mac Studio and watch its current turn.",
       "steps": [
+        {"action": "Read summaries. Expand the first chapter, then hide its turns and disconnect.", "expect": "The current chapter appears above the latest turn. Disconnecting clears the page, and reconnecting leaves it closed.", "image": "ios-summary-turns.png"},
         {"action": "Advance from a command to a question, a permission request and a lost connection.", "expect": "Updates pause. The previous request, response instructions and timestamp disappear.", "image": "ios-activity-paused.png"},
         {"action": "Reconnect and advance past Working.", "expect": "Editing files appears in the same session. The previous request stays hidden.", "image": "ios-activity-resumed.png"},
         {"action": "Have the Mac report a wait without changing the tool label or timestamp. Go back to Sessions.", "expect": "Waiting for client status replaces Editing files in the open session and its row.", "image": "ios-activity-waiting.png"},
         {"action": "Reopen the same session and return to idle in the same second.", "expect": "The phone shows Waiting for your next message with no instruction to answer the previous request.", "image": "ios-activity-ready.png"}
       ],
       "run": ["bash", "scripts/replay-ios.sh", "access"],
-      "sources": ["Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSSessionActivity.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporMacCore/SessionSummary.swift", "Sources/VaporUI/VaporComponents.swift", "Tests/VaporAppTests/CompanionSessionRowTests.swift", "Tests/VaporMacCoreTests/SessionSummaryTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
+      "sources": ["Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSChapterHistory.swift", "Sources/VaporMacCore/SharedChapterHistory.swift", "Sources/VaporTabLink/NearbyHistory.swift", "Sources/VaporIOS/IOSSessionActivity.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporMacCore/SessionSummary.swift", "Sources/VaporUI/VaporComponents.swift", "Tests/VaporAppTests/CompanionSessionRowTests.swift", "Tests/VaporMacCoreTests/SessionSummaryTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
     },
     "ios-session-question": {
       "title": "Answer a shared question on iPhone and check its receipt",

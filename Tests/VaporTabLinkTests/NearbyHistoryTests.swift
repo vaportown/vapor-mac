@@ -1,0 +1,101 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+#if compiler(>=6.2) && canImport(Network) && canImport(CryptoKit)
+import Foundation
+import XCTest
+@testable import VaporTabLink
+
+final class NearbyHistoryTests: XCTestCase {
+    func testScopeCodeExpiryAndIndependentKeys() throws {
+        let binding = random32()
+        let now = Date(timeIntervalSince1970: 333)
+        let offered = try HistoryInvitation(binding: binding, now: now)
+        let scanned = try HistoryInvitation(binding: binding, now: now, code: offered.code)
+        let unrelated = try HistoryInvitation(binding: random32(), now: now, code: offered.code)
+        XCTAssertEqual(offered.transport.name, scanned.transport.name)
+        XCTAssertNotEqual(offered.transport.name, unrelated.transport.name)
+        XCTAssertNotEqual(offered.transport.name, try HistoryInvitation(binding: binding, now: now).transport.name)
+        XCTAssertThrowsError(try HistoryInvitation(binding: binding, now: now, code: offered.code + " "))
+        XCTAssertThrowsError(try HistoryInvitation(binding: binding, now: now.addingTimeInterval(121), code: offered.code))
+        XCTAssertThrowsError(try HistoryInvitation(binding: binding, now: now.addingTimeInterval(-10), code: offered.code))
+        let nonce = random32()
+        let reply = try offered.keys(challenge: nonce).reply.seal(Data([42]), sequence: 1, header: Data())
+        func read(_ key: RecordKey, _ sequence: UInt64 = 1) throws -> Data {
+            var reader = Reader(reply)
+            return try key.open(&reader, sequence: sequence, header: Data(), limit: 1)
+        }
+        XCTAssertEqual(try read(scanned.keys(challenge: nonce).reply), Data([42]))
+        XCTAssertThrowsError(try read(scanned.keys(challenge: nonce).request))
+        XCTAssertThrowsError(try read(scanned.keys(challenge: nonce).reply, 2))
+        XCTAssertThrowsError(try read(scanned.keys(challenge: random32()).reply))
+        XCTAssertThrowsError(try read(unrelated.keys(challenge: nonce).reply))
+    }
+
+    @MainActor private func connect(_ binding: Data, to host: NearbyHistoryHost) async throws -> NearbyHistoryViewer {
+        let deadline = ContinuousClock.now + .seconds(4)
+        while host.port == nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        return try NearbyHistoryViewer(binding: binding, code: XCTUnwrap(host.code), loopback: XCTUnwrap(host.port))
+    }
+
+    // spec[verify digest.sealed+2] spec[verify session.live.revocation]
+    @MainActor func testOneUseHistoryReadsThenRevocationWhileIdle() async throws {
+        let binding = random32()
+        let host = try NearbyHistoryHost(binding: binding, loopback: true) { chapter in
+            Data([UInt8(chapter ?? 0)])
+        }
+        defer { host.close() }
+        let viewer = try await connect(binding, to: host)
+        defer { viewer.close() }
+        var closed = false
+        viewer.onClose = { closed = true }
+        let overview = try await viewer.update(expand: nil)
+        XCTAssertEqual(overview, Data([0]))
+        XCTAssertNil(host.code)
+        let expanded = try await viewer.update(expand: 2)
+        XCTAssertEqual(expanded, Data([2]))
+        host.close()
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !closed && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(closed)
+        do {
+            _ = try await viewer.update(expand: nil)
+            XCTFail("A revoked grant returned a page")
+        } catch {}
+    }
+
+    @MainActor func testWrongAccountCannotCauseARead() async throws {
+        let host = try NearbyHistoryHost(binding: random32(), loopback: true) { _ in
+            XCTFail("An unverified client reached the local reader")
+            return Data([1])
+        }
+        defer { host.close() }
+        let viewer = try await connect(random32(), to: host)
+        defer { viewer.close() }
+        do {
+            _ = try await viewer.update(expand: nil)
+            XCTFail("An unrelated session could read")
+        } catch {}
+    }
+
+    @MainActor func testRevocationBetweenReadAndReplyDiscardsTheLatePage() async throws {
+        let binding = random32()
+        var opened = false
+        var stop: (() -> Void)?
+        let host = try NearbyHistoryHost(binding: binding, loopback: true) { _ in
+            opened = true
+            stop?()
+            return Data([99])
+        }
+        defer { host.close() }
+        stop = { [weak host] in host?.close() }
+        let viewer = try await connect(binding, to: host)
+        defer { viewer.close() }
+        do {
+            _ = try await viewer.update(expand: nil)
+            XCTFail("A late page escaped")
+        } catch {}
+        XCTAssertTrue(opened)
+    }
+}
+#endif
