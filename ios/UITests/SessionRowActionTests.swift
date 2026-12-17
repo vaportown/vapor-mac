@@ -110,6 +110,94 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 5))
     }
 
+    // spec[verify session.live.revocation]
+    func testNearbyFilePreviewReplacesTextWithPNGAndDisconnects() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "files"
+        app.launch()
+        openBuildSession(in: app)
+        func tap(_ id: String) {
+            let control = app.buttons["ios.files." + id]
+            XCTAssertTrue(control.waitForExistence(timeout: 6), id)
+            if id == "offerImage" {
+                for _ in 0..<3 where !control.isHittable { app.swipeUp() }
+            }
+            XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 6), id)
+            assertTapTarget(control)
+            control.tap()
+        }
+        func capture(_ id: String) {
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = id
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        tap("open")
+        let text = app.staticTexts["ios.files.text"]
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        XCTAssertEqual(text.label, "Build verified on Mac Studio.")
+        capture("ios-files-text")
+        tap("done")
+        tap("offerImage")
+        let tab = app.buttons["ios.files.open"]
+        let imageOffered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'PNG'"), object: tab)
+        XCTAssertEqual(XCTWaiter.wait(for: [imageOffered], timeout: 5), .completed)
+        tap("open")
+        let png = app.images["ios.files.image"]
+        XCTAssertTrue(png.waitForExistence(timeout: 5))
+        XCTAssertFalse(text.exists)
+        capture("ios-files-image")
+        let next = app.buttons["ios.preview.next"]
+        for _ in 0..<3 { next.tap() }
+        XCTAssertTrue(png.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(tab.exists)
+        XCTAssertFalse(text.exists)
+        capture("ios-files-withdrawn")
+    }
+
+    // spec[verify library.reader.chip] spec[verify session.live.revocation]
+    func testReadOneSharedPDFAndClearItOnDisconnect() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "reading"
+        app.launch()
+        openBuildSession(in: app)
+        func tap(_ id: String) {
+            let control = app.buttons["ios.links." + id]
+            XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 6), id)
+            assertTapTarget(control)
+            control.tap()
+        }
+        let page = app.staticTexts["ios.links.page"]
+        let tab = app.buttons["ios.links.open"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 6))
+        XCTAssertEqual(tab.label, "Test flight, example.org")
+        XCTAssertFalse(page.exists)
+        tap("open")
+        XCTAssertTrue(page.wait(for: \.label, toEqual: "Page 1 of 2", timeout: 5))
+        tap("summary")
+        tap("next")
+        XCTAssertTrue(page.wait(for: \.label, toEqual: "Page 2 of 2", timeout: 5))
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = "ios-links-page"
+        image.lifetime = .keepAlways
+        add(image)
+        tap("done")
+        XCTAssertTrue(page.waitForNonExistence(timeout: 5))
+        let next = app.buttons["ios.preview.next"]
+        XCTAssertTrue(next.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        for _ in 0..<3 { next.tap() }
+        XCTAssertTrue(tab.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(page.exists)
+        let cleared = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        cleared.name = "ios-links-cleared"
+        cleared.lifetime = .keepAlways
+        add(cleared)
+    }
+
     // spec[verify session.live.revocation] spec[verify session.timeline.chapter-reader]
     func testSummaryHistoryClosesWhenUpdatesPause() {
         continueAfterFailure = false

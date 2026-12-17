@@ -4,6 +4,9 @@
     "exclude": ["STYLE.md", "WRITING.md", "Vendor/**"]
   },
   "evidence": {
+    "library.reader.chip": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-nearby-reading"}
+    ],
     "app.notes.open": [
       {"kind": "journey", "file": "vlint.journeys.json", "key": "meeting-notes"},
       {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-meeting-notes"}

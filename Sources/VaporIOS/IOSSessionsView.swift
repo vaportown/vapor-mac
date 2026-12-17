@@ -2082,6 +2082,8 @@ private struct IOSSessionDetail: View {
 
     @State private var copiedSession: String?
     @State private var revealRequest = 0
+    @State private var reading = NearbyReading.Reader()
+    @State private var files = NearbyFilePreview.Reader()
 
     private var mac: String {
         guard let hostName, !hostName.isEmpty, hostName != task.hostId else { return "your Mac" }
@@ -2104,6 +2106,12 @@ private struct IOSSessionDetail: View {
     }
 
     var body: some View {
+        IOSReadingTab(reader: reading, files: files, current: store.sessionActivity.isCurrent(task)) {
+            conversation
+        }
+    }
+
+    private var conversation: some View {
         let display = SessionDisplay(task)
         let current = store.sessionActivity.isCurrent(task)
         let activity = IOSSessionActivity(task, display: display, current: current, mac: mac)
@@ -2160,11 +2168,11 @@ private struct IOSSessionDetail: View {
                     if !requestFirst { card }
                 }
                 if current, !store.isPreview, let scope = SharedChapterScope(task) {
-                    IOSChapterHistory(store: store, task: task, scope: scope, visit: store.accountVisit)
+                    IOSChapterHistory(store: store, task: task, scope: scope, visit: store.accountVisit, reading: reading, files: files)
                         .id(scope).id(store.accountVisit)
                 }
                 #if DEBUG && targetEnvironment(simulator)
-                if current, store.isPreview { IOSPreview.summaryHistory(for: task) }
+                if current, store.isPreview { IOSPreview.summaryHistory(for: task, reading: reading, files: files) }
                 #endif
                 if current { VaporSessionSlot(.sessionDetailAttentionCard, task: task) }
                 if #available(iOS 26, *), !store.isPreview, current, activity.needsYou,

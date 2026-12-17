@@ -60,7 +60,7 @@ public struct SharedChapterScope: Hashable, Sendable {
     }
 }
 
-/// This is the entire read grant. There is no slot for the pending request,
+/// The chapter projection has no slot for the pending request,
 /// an excerpt, the original reply, a path, a title, or a local identifier.
 /// spec[impl session.summary.relay-form] spec[impl session.timeline.not-stored]
 public struct SharedChapterHistory: Codable, Equatable, Sendable {
@@ -75,6 +75,10 @@ public struct SharedChapterHistory: Codable, Equatable, Sendable {
     public let chapters: [Chapter]
     public let latest: String?
     public let pending: Bool
+    /// Only set by a separate, per-article action on the Mac.
+    public var reading: NearbyReading.Offer?
+    /// Only after a separate, person-approved preview check on the host.
+    public var preview: NearbyFilePreview.Offer?
 
     private static let limit = 384 * 1024
     private static let chapterLimit = 24
@@ -115,7 +119,18 @@ public struct SharedChapterHistory: Codable, Equatable, Sendable {
         pending = page.pendingFrom != nil
     }
 
+    /// Older peers can send any UInt32 chapter index. Preserve those
+    /// sessions and withhold additional tabs if the ranges would overlap.
+    public var acceptsTabs: Bool { chapters.allSatisfy { $0.last < 1 << 31 } }
+
+    private var validTab: Bool {
+        guard reading != nil || preview != nil else { return true }
+        return acceptsTabs && (reading == nil || preview == nil) &&
+            reading?.valid != false && preview?.valid != false
+    }
+
     public func encode() throws -> Data {
+        guard validTab else { throw CocoaError(.coderInvalidValue) }
         let data = try JSONEncoder().encode(self)
         guard data.count <= Self.limit else { throw CocoaError(.fileWriteOutOfSpace) }
         return data
@@ -124,7 +139,7 @@ public struct SharedChapterHistory: Codable, Equatable, Sendable {
     public static func read(_ data: Data, expand: Int?) throws -> Self {
         guard data.count <= limit else { throw CocoaError(.fileReadTooLarge) }
         let page = try JSONDecoder().decode(Self.self, from: data)
-        guard (1...chapterLimit).contains(page.chapters.count),
+        guard (1...chapterLimit).contains(page.chapters.count), page.validTab,
               page.latest.map({ permitted($0, limit: 512) }) ?? true,
               page.chapters.filter({ $0.turns != nil }).map(\.first) == expand.map({ [$0] }) ?? []
         else { throw CocoaError(.fileReadCorruptFile) }
