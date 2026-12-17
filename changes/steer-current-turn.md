@@ -1,0 +1,1 @@
+- Choose Steer now in the window or menu bar to update a supported running turn. Return still queues a follow-up. If the host refuses the change, your draft stays in place.
