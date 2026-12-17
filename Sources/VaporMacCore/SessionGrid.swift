@@ -399,6 +399,14 @@ public enum SessionGrid {
     /// Finished sessions shown before "Show more", and how many each press adds.
     public static let recentPage = 24
 
+    /// Keys can move ahead of the scroll view's next layout. Reveal whole
+    /// pages through the destination without shrinking an already open list.
+    public static func pageLimit(for id: String, in rows: [TaskRecord], shown: Int) -> Int {
+        guard shown < rows.count,
+              let index = rows.dropFirst(shown).firstIndex(where: { $0.hostIdentity == id }) else { return shown }
+        return (index / recentPage + 1) * recentPage
+    }
+
     /// spec[impl session.grid.pin] spec[impl session.archive.list]
     /// Places every session. `open` are sessions whose native session is open (needs
     /// you, working, ready, launching) and `ended` those that ended, as the session list

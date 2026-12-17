@@ -1,6 +1,64 @@
 {
   "version": 1,
   "journeys": {
+    "continuous-session-history": {
+      "title": "Scroll through session history and retry an interrupted read",
+      "start": "Open session history on a connected Mac. The synthetic host offers 40 sessions and loses the first request for older rows.",
+      "steps": [
+        {
+          "action": "Open the narrow view.",
+          "expect": "The first session and search field are visible. The host received one request.",
+          "image": "history-start-360.png"
+        },
+        {
+          "action": "Scroll to the end of the first 20 sessions.",
+          "expect": "The last rows remain readable. The interruption offers Retry and does not repeat the request.",
+          "image": "history-retry-360.png"
+        },
+        {
+          "action": "Retry the interrupted read and scroll past session 20.",
+          "expect": "Sessions from both reads share one list. Session 21 appears after session 20.",
+          "image": "history-continued-360.png"
+        },
+        {
+          "action": "Open session 21, then go back to results.",
+          "expect": "The same rows stay in view. Scroll to the last session and return to the top without another read.",
+          "image": "history-return-360.png"
+        },
+        {
+          "action": "Open the wide view.",
+          "expect": "The first session and search field are visible. The host received one request.",
+          "image": "history-start-760.png"
+        },
+        {
+          "action": "Scroll to the end of the first 20 sessions.",
+          "expect": "The last rows remain readable. The interruption offers Retry and does not repeat the request.",
+          "image": "history-retry-760.png"
+        },
+        {
+          "action": "Retry the interrupted read and scroll past session 20.",
+          "expect": "Sessions from both reads share one list. Session 21 appears after session 20.",
+          "image": "history-continued-760.png"
+        },
+        {
+          "action": "Open session 21, then go back to results.",
+          "expect": "The same rows stay in view. Scroll to the last session and return to the top without another read.",
+          "image": "history-return-760.png"
+        }
+      ],
+      "run": [
+        "bash",
+        "scripts/check-apple.sh",
+        "debug",
+        "VaporAppTests.ContinuousListTests"
+      ],
+      "sources": [
+        "Sources/VaporMacCore/SessionHistory.swift",
+        "Sources/VaporUI/VaporSessionHistoryView.swift",
+        "Sources/VaporUI/VaporPageBoundary.swift",
+        "Tests/VaporAppTests/ContinuousListTests.swift"
+      ]
+    },
     "public-workflow-reference": {
       "title": "Read the Summarize step of a published workflow",
       "start": "The offscreen Mac renderer opens the published software handoff package at its pinned revision.",
@@ -882,8 +940,18 @@
         },
         {
           "action": "Remove the debrief session, then choose All notes in the compact prompt.",
-          "expect": "Notes on this Mac lists the saved meeting without opening a session or changing an unsaved transcript.",
+          "expect": "Notes on this Mac lists newer meetings without opening a session or changing an unsaved transcript.",
           "image": "notes-library.png"
+        },
+        {
+          "action": "Scroll to the end of 100 newer meetings while the next request is interrupted.",
+          "expect": "The last meetings stay in view and the footer offers Retry.",
+          "image": "notes-library-retry.png"
+        },
+        {
+          "action": "Choose Retry and scroll to the saved meeting.",
+          "expect": "The saved meeting follows the previous rows in the same list. Its transcript stays closed.",
+          "image": "notes-library-continued.png"
         },
         {
           "action": "Select the saved meeting.",
@@ -991,7 +1059,7 @@
         },
         {
           "action": "Open the window with two hundred sessions.",
-          "expect": "The grid shows as many columns as fit and scrolls; Recent shows 24 ended sessions under day headings with Show more below.",
+          "expect": "The grid fits its columns to the window. Recent groups the first 24 ended sessions by day. Scroll down to see the next group or choose More recent sessions.",
           "image": "73-grid-two-hundred.png"
         },
         {
@@ -1006,7 +1074,7 @@
         },
         {
           "action": "Choose Archived in the footer.",
-          "expect": "The grid lists archived sessions, newest first, 24 at a time. Sessions returns to the live list. Command-Delete restores the selection.",
+          "expect": "The grid lists archived sessions, newest first. Scroll down to see the next 24 sessions or choose More archived sessions. Sessions returns to the live list. Command-Delete restores the selection.",
           "image": "76-grid-archive.png"
         },
         {
@@ -1366,6 +1434,19 @@
       "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.SessionBrowserPanelTests"],
       "sources": ["Sources/VaporMacCore/BrowserReactContext.swift", "Sources/VaporMacCore/SessionBrowserTab.swift", "Sources/VaporApp/MainWindow/SessionBrowserPanel.swift", "Sources/VaporApp/MainWindow/SessionInputControl.swift", "Sources/VaporApp/MainWindow/SessionBrowserAttachment.swift", "Tests/VaporAppTests/SessionBrowserPanelTests.swift"]
     },
+    "ios-session-return": {
+      "title": "Return to a later session on iPhone",
+      "start": "Use the dedicated iPhone simulator with a synthetic Mac Studio and more than one page of sessions.",
+      "steps": [
+        {"action": "Open Sessions.", "expect": "Build iOS companion is visible. The last session has yet to load.", "image": "ios-list-start.png"},
+        {"action": "Swipe up through the first group of sessions.", "expect": "The closed session Check release appears automatically.", "image": "ios-list-end.png"},
+        {"action": "Open Check release and tap Back.", "expect": "Only the detail is accessible while it is open. Back restores the row at its previous height on the screen.", "image": "ios-list-back.png"},
+        {"action": "Reopen Check release and swipe right from the left edge.", "expect": "The same row returns to the same place and the first page remains above the screen.", "image": "ios-list-swipe.png"},
+        {"action": "On a fresh launch, follow a notification to Check release and tap Back without scrolling first.", "expect": "Check release is visible on the later page. Tap it to reopen the session.", "image": "ios-list-push.png"}
+      ],
+      "run": ["bash", "scripts/replay-ios.sh", "access"],
+      "sources": ["Sources/VaporMacCore/CompanionAppStore.swift", "Sources/VaporMacCore/SessionGrid.swift", "Sources/VaporUI/VaporSmoothScrollView.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporIOS/IOSPreview.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
+    },
     "ios-session-browser": {
       "title": "Find where to answer a Browser request on iPhone",
       "start": "Open the session for Mac Studio on a dedicated iPhone simulator.",
@@ -1508,7 +1589,7 @@
         "Sources/VaporIOS/IOSPoolStore.swift",
         "Sources/VaporIOS/IOSPreview.swift",
         "Sources/VaporIOS/OnboardingSignInView.swift",
-        "Sources/VaporIOS/IOSTasksView.swift",
+        "Sources/VaporIOS/IOSSessionsView.swift",
         "Sources/VaporIOS/IOSPoolView.swift",
         "scripts/replay-ios.sh",
         "Sources/VaporIOS/IOSPromptEditor.swift",

@@ -175,7 +175,7 @@ struct PinnedNativeApp: View {
                             .textSelection(.enabled)
                         }
                         if rows.count > limit {
-                            Button("Show more") { limit += 40 }.buttonStyle(VaporActionButtonStyle(compact: true))
+                            VaporPageFooter("More items", limit: $limit, step: 40)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

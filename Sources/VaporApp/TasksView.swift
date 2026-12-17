@@ -12,7 +12,8 @@ struct TasksView: View {
     let overlayCoordinator: VaporOverlayCoordinator
     let rows: [SessionListSection]
 
-    @State private var showsAllRecent = false
+    @State private var shownRecent = TaskPresentation.recentLimit
+    @State private var foldedRecent = false
     @State private var selection: MenuSessionTarget?
     @State private var renderWindow = SessionRenderWindow()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -78,23 +79,23 @@ struct TasksView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .summaryDocument(store, renderWindow: renderWindow)
         .modifier(MenuSessionKeys(store: store, menus: overlayCoordinator, rows: rows,
-                                  expanded: showsAllRecent, selection: $selection))
+                                  recentLimit: $shownRecent, foldedRecent: $foldedRecent, selection: $selection))
         // Every arrival, departure, reorder and state change animates on one spring,
         // whether it came from ⌘↩, the daemon's reply, an event or a refresh.
         .animation(reduceMotion ? nil : SessionListMotion.spring, value: rows.flatMap { $0.items.map(\.motionSignature) })
-        .animation(reduceMotion ? nil : SessionListMotion.spring, value: showsAllRecent)
     }
 
     @ViewBuilder
     private func sectionView(_ row: SessionListSection) -> some View {
         let items = row.items
         let folds = row.section == .done && items.count > TaskPresentation.recentLimit
-        let shown = MenuSessionTarget.shown(row, expanded: showsAllRecent)
+        let shown = MenuSessionTarget.shown(row, recentLimit: shownRecent)
 
         VaporSectionHeader(row.title, dotColor: row.section == .needsYou ? VaporTheme.warn : nil) {
             if folds {
-                Button(showsAllRecent ? "Show fewer" : "Show all") {
-                    showsAllRecent.toggle()
+                Button(shownRecent > TaskPresentation.recentLimit ? "Show fewer" : "Show all") {
+                    foldedRecent = shownRecent > TaskPresentation.recentLimit
+                    shownRecent = foldedRecent ? TaskPresentation.recentLimit : items.count
                 }
                 .buttonStyle(.plain)
                 .font(VaporFont.regular(10.5))
@@ -130,6 +131,9 @@ struct TasksView: View {
                 // content crossfades in place while the row itself stays put.
                 .transition(.opacity)
                 .transition(SessionListMotion.row)
+            }
+            if folds, !foldedRecent, shownRecent < items.count {
+                VaporPageFooter("More closed sessions", limit: $shownRecent, step: MenuSessionTarget.pageSize)
             }
         }
         .padding(.horizontal, 6)

@@ -336,7 +336,7 @@ final class NotificationFormTests: XCTestCase {
         }
     }
 
-    func testMountedListOpensOlderHostPageWithItsStableCursor() async throws {
+    func testShortListFillsTheViewportWithOlderRequestsWithoutOpeningOrAnsweringThem() async throws {
         let access = NotificationFormAccess(host: "fixture", mountID: "mac", surface: "mac",
             receiptKey: { _ in String(repeating: "d", count: 32) }, list: { before in
                 let id = before == nil ? "ntf_newest" : "ntf_oldest"
@@ -353,9 +353,8 @@ final class NotificationFormTests: XCTestCase {
         hosted.frame = rect
         defer { window.contentView = nil }
         _ = try await control("notification-row-ntf_newest", in: hosted)
-        let older = try await control("notification-forms-older", in: hosted)
-        XCTAssertTrue((older as AnyObject).accessibilityPerformPress?() == true)
         _ = try await control("notification-row-ntf_oldest", in: hosted)
+        _ = try await control("notification-row-ntf_newest", in: hosted)
     }
 
     private func mountForm(_ fixture: FormFixtureHost, width: CGFloat, access: NotificationFormAccess? = nil) -> (NSWindow, NSView) {

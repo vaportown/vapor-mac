@@ -85,6 +85,37 @@ public struct SessionHistoryPage: Codable, Equatable, Sendable {
         self.nextCursor = nextCursor
         self.previewIds = previewIds
     }
+
+    fileprivate struct SourceChanged: LocalizedError {
+        var errorDescription: String? { "The source of this history changed. Retry to read from the start." }
+    }
+
+    /// One gesture may skip a bounded number of empty windows. Even an
+    /// empty page owns its cursor. A paired phone and a Mac do not
+    /// necessarily have the same records before it.
+    @MainActor package static func scan(
+        before: SessionHistoryCursor?, fromDevice: Bool?, skips: Int,
+        read: (SessionHistoryCursor?) async throws -> Self,
+        shouldSkip: (Self) -> Bool
+    ) async throws -> Self {
+        var cursor = before
+        var expected = fromDevice
+        var remaining = skips
+        while true {
+            try Task.checkCancellation()
+            let page = try await read(cursor)
+            try Task.checkCancellation()
+            if let expected, page.fromDevice != expected { throw SourceChanged() }
+            expected = page.fromDevice
+            guard let next = page.nextCursor else { return page }
+            guard next.isValid, cursor.map({ next.precedes($0) }) != false else {
+                throw VaporClientError.invalidResponse
+            }
+            guard remaining > 0, shouldSkip(page) else { return page }
+            remaining -= 1
+            cursor = next
+        }
+    }
 }
 
 /// Changing account, endpoint or selected host disposes the in-memory historical page.
@@ -112,7 +143,13 @@ public struct SessionHistoryBrowser: Sendable {
     public private(set) var error: String?
     public private(set) var revision = UUID()
 
-    public init(hostID: String?) { self.hostID = hostID }
+    public private(set) var loading: Bool
+    public private(set) var madeProgress = true
+
+    public init(hostID: String?, autoStart: Bool = true) {
+        self.hostID = hostID
+        loading = autoStart
+    }
 
     public mutating func selectHost(_ hostID: String?) {
         self = Self(hostID: hostID)
@@ -129,14 +166,59 @@ public struct SessionHistoryBrowser: Sendable {
         error = nil
         page = nil
         displayed = nil
+        loading = true
+        madeProgress = true
+        revision = UUID()
+    }
+
+    /// An interrupted read retries its own cursor. A new search or connection
+    /// gets a different revision, so its predecessor cannot append late rows.
+    public mutating func requestOlder() {
+        guard !loading, page == nil || page?.nextCursor != nil else { return }
+        if let cursor = page?.nextCursor, error == nil { cursors.append(cursor) }
+        error = nil
+        loading = true
         revision = UUID()
     }
 
     public mutating func complete(_ result: Result<SessionHistoryPage, Error>, revision expected: UUID) {
-        guard revision == expected else { return }
+        guard revision == expected, loading else { return }
+        loading = false
         switch result {
-        case .success(let result): page = result
-        case .failure(let failure): error = failure.localizedDescription
+        case .success(let incoming):
+            guard let previous = page else {
+                page = incoming
+                madeProgress = !incoming.tasks.isEmpty
+                return
+            }
+            guard incoming.fromDevice == previous.fromDevice else {
+                // The iPhone's saved records can have a different cut of history.
+                // A cursor from the Mac must not splice the two sources together.
+                clearResults()
+                error = SessionHistoryPage.SourceChanged().localizedDescription
+                return
+            }
+            if let next = incoming.nextCursor, let before = previous.nextCursor, !next.precedes(before) {
+                error = "Couldn’t advance through session history. Retry or start a new search."
+                return
+            }
+            var ids = Set(previous.tasks.map(\.identityKey))
+            let additions = incoming.tasks.filter { ids.insert($0.identityKey).inserted }
+            let added = Set(additions.map(\.identityKey))
+            let previews = incoming.previewIds.filter { added.contains(SessionIdentity.component($0)) }
+            let combined = SessionHistoryPage(tasks: previous.tasks + additions, nextCursor: incoming.nextCursor,
+                                              previewIds: previous.previewIds + previews)
+            page = previous.fromDevice ? combined.markedDeviceCopy() : combined
+            madeProgress = !additions.isEmpty
+        case .failure(let failure):
+            if !VaporClientError.canRetryRead(failure) { clearResults() }
+            error = page == nil ? failure.localizedDescription : "Couldn’t load older sessions. Check your connection."
         }
+    }
+
+    private mutating func clearResults() {
+        page = nil
+        displayed = nil
+        cursors = []
     }
 }

@@ -527,7 +527,7 @@ struct FieldSavedPassages: View {
         let host_id: String
         let project: String
         let q: String
-        let before: Int64?
+        var before: Int64?
         let origin_session_id: String?
         let supported: Bool
         let refresh: Int
@@ -550,8 +550,14 @@ struct FieldSavedPassages: View {
     let open: (SavedForumQuote) -> Void
     @Environment(\.fieldQuoteReadEpoch) private var epoch
     @State private var searchBytes = Data()
-    @State private var cursors: [Int64] = []
-    @State private var page: FieldQuotePage?
+    private struct Results {
+        let items: [SavedForumQuote]
+        let nextBefore: Int64?
+        let digest: SHA256Digest
+        let depth: Int
+        let madeProgress: Bool
+    }
+    @State private var page: Results?
     @State private var displayed: Query?
     @State private var position: FieldReadingPosition?
     @State private var refresh = 0
@@ -563,7 +569,7 @@ struct FieldSavedPassages: View {
     var body: some View {
         let term = String(decoding: searchBytes, as: UTF8.self)
         let origin = fromSession && subject.kind == .session ? subject.id : nil
-        let query = Query(host_id: access.host, project: subject.project, q: term, before: cursors.last,
+        let query = Query(host_id: access.host, project: subject.project, q: term, before: nil,
                           origin_session_id: origin, supported: origin == nil || access.supportsOriginSession,
                           refresh: refresh, owner: FieldReaderScope(subject, access), epoch: epoch)
         VStack(alignment: .leading, spacing: 7) {
@@ -571,14 +577,12 @@ struct FieldSavedPassages: View {
                 let bytes = Data(text.utf8)
                 if bytes != searchBytes {
                     searchBytes = bytes
-                    cursors = []
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
             .vaporPageMargin(.compact)
             if subject.kind == .session, access.supportsOriginSession || fromSession {
                 Toggle("Saved from this session’s Field", isOn: Binding(get: { fromSession }, set: {
-                    cursors = []
                     fromSession = $0
                 }))
                 .toggleStyle(VaporToggleStyle())
@@ -611,14 +615,29 @@ struct FieldSavedPassages: View {
                             VaporHairline(subtle: true)
                         }
                         if page.items.isEmpty {
-                            Text(page.nextBefore == nil && cursors.isEmpty ? "No saved passages match." : "No matches on this page.").font(VaporFont.reading(12))
+                            Text(page.nextBefore == nil ? "No saved passages match." : "No matches on this page.").font(VaporFont.reading(12))
+                        }
+                        if let next = page.nextBefore {
+                            VaporNextPage("Older passages", id: next, failure: "Couldn’t read older passages.",
+                                          automatic: page.madeProgress) {
+                                do {
+                                    let result = try await read(query, after: page)
+                                    guard !Task.isCancelled, query == displayed,
+                                          self.page?.nextBefore == next else { return }
+                                    position.mark.page = result.digest
+                                    self.page = result
+                                } catch {
+                                    guard !Task.isCancelled, query == displayed else { return }
+                                    if VaporClientError.canRetryRead(error) { throw error }
+                                    self.page = nil
+                                    displayed = nil
+                                    self.position = nil
+                                    failed = true
+                                }
+                            }.disabled(removing != nil)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).vaporPageMargin(.compact)
                 }.id(ObjectIdentifier(position))
-                HStack {
-                    if !cursors.isEmpty { Button("Previous") { cursors.removeLast() } }
-                    if let next = page.nextBefore { Button("Older passages") { cursors.append(next) } }
-                }.vaporPageMargin(.compact)
             } else if term.utf8.count > 256 {
                 Text("Use a shorter search.").font(VaporFont.reading(12)).vaporPageMargin(.compact)
             } else if failed {
@@ -630,18 +649,19 @@ struct FieldSavedPassages: View {
         .foregroundStyle(VaporTheme.ink)
         .task(id: query) {
             let previous = query.follows(displayed) ? position?.mark : nil
+            let depth = previous == nil ? 1 : page?.depth ?? 1
             page = nil; displayed = nil; position = nil; failed = false; confirming = nil
             guard query.owner != nil, query.supported, query.epoch != nil, query.q.utf8.count <= 256 else { return }
             do {
                 if !query.q.isEmpty { try await Task.sleep(for: .milliseconds(150)) }
-                let data = try await access.run(.search, JSONEncoder().encode(query))
-                try Task.checkCancellation()
-                let result = try FieldQuotePage.read(data, subject: subject, before: query.before, fromThisSession: query.origin_session_id != nil)
-                struct Page: Encodable { let items: [SavedForumQuote]; let next: Int64? }
-                let encoder = JSONEncoder()
-                encoder.outputFormatting = .sortedKeys
-                let digest = SHA256.hash(data: try encoder.encode(Page(items: result.items, next: result.nextBefore)))
-                position = FieldReadingPosition(.init(y: previous?.page == digest ? previous?.y : nil, page: digest))
+                // A permission refresh must reauthorize every page. Only
+                // restore the offset for an identical, freshly read sequence.
+                var result = try await read(query)
+                while result.depth < depth, result.nextBefore != nil {
+                    result = try await read(query, after: result)
+                }
+                let y = previous?.page == result.digest ? previous?.y : nil
+                position = FieldReadingPosition(.init(y: y, page: result.digest))
                 page = result
                 displayed = query
             } catch { if !Task.isCancelled { failed = true } }
@@ -660,6 +680,26 @@ struct FieldSavedPassages: View {
             }
             self.removing = nil; refresh += 1
         }
+    }
+
+    private func read(_ query: Query, after previous: Results? = nil) async throws -> Results {
+        var request = query
+        request.before = previous?.nextBefore
+        let data = try await access.run(.search, JSONEncoder().encode(request))
+        try Task.checkCancellation()
+        let page = try FieldQuotePage.read(data, subject: subject, before: request.before,
+                                           fromThisSession: request.origin_session_id != nil)
+        let items = previous?.items ?? []
+        let ids = Set(items.map(\.id))
+        guard page.items.allSatisfy({ !ids.contains($0.id) }) else { throw VaporClientError.invalidResponse }
+        struct Page: Encodable { let items: [SavedForumQuote]; let next: Int64? }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        var digest = SHA256()
+        if let previous { digest.update(data: Data(previous.digest)) }
+        digest.update(data: try encoder.encode(Page(items: page.items, next: page.nextBefore)))
+        return Results(items: items + page.items, nextBefore: page.nextBefore, digest: digest.finalize(),
+                       depth: (previous?.depth ?? 0) + 1, madeProgress: !page.items.isEmpty)
     }
 }
 #endif

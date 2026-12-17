@@ -104,6 +104,12 @@ public enum VaporClientError: Error, Equatable, LocalizedError, Sendable {
     /// An interrupted editor may keep edits hidden and ask for fresh evidence.
     /// A denial, a changed record, or an invalid response ends recovery.
     package static func canRetryDraftRead(_ error: any Error) -> Bool {
+        canRetryRead(error)
+    }
+
+    /// A transport interruption can be retried on the same cursor. An access
+    /// denial or malformed response must invalidate the loaded rows.
+    public static func canRetryRead(_ error: any Error) -> Bool {
         switch error {
         case let failure as VaporClientError where failure.isTemporaryTransportFailure: true
         case VaporClientError.httpError(let code, _): [408, 429, 502, 503, 504].contains(code)
@@ -573,8 +579,9 @@ public struct VaporClient: Sendable {
         let request = try buildSessionHistoryRequest(hostId: hostId, query: query, before: before)
         let data = try await executeRaw(request, responseLimit: 512 * 1024)
         let page = try JSONDecoder().decode(SessionHistoryPage.self, from: data)
-        let ids = Set(page.tasks.map(\.id))
-        guard page.tasks.count <= 25, ids.count == page.tasks.count, Set(page.previewIds).isSubset(of: ids),
+        let ids = Set(page.tasks.map(\.identityKey))
+        guard page.tasks.count <= 25, ids.count == page.tasks.count,
+              Set(page.previewIds.map(SessionIdentity.component)).isSubset(of: ids),
               page.nextCursor?.isValid != false else { throw VaporClientError.invalidResponse }
         if let next = page.nextCursor, let before, !next.precedes(before) { throw VaporClientError.invalidResponse }
         return page
