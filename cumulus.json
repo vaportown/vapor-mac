@@ -784,14 +784,8 @@
         {"path": "Tests/VaporAppTests/SetupServiceTests.swift"}
       ],
       "targets": [
-        {"path": "README.md", "quote": "Open `Vapor.app`. If the service", "context": "line"},
         {"path": "README.md", "quote": "On **Logins**, pick Claude Code", "context": "line"},
-        {"path": "README.md", "quote": "One ready login is enough.", "context": "line"},
-        {"path": "README.md", "quote": "Text search works without a download.", "context": "line"},
-        {"path": "README.md", "quote": "Dictation uses the speech engine", "context": "line"},
-        {"path": "README.md", "quote": "to stop a download. For a speech helper", "context": "line"},
-        {"path": "README.md", "quote": "Install one provider’s CLI", "context": "line"},
-        {"path": "AGENTS.md", "quote": "For first launch and Settings", "context": "line"}
+        {"path": "README.md", "quote": "Install one provider’s CLI", "context": "line"}
       ],
       "mentions": [
         "10-onboarding-no-daemon.png",

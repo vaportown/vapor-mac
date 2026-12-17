@@ -75,10 +75,13 @@ Leave the service, Rex, sign-ins, and permissions to me.
 
 ### Local search model
 
+<!-- watch[setup.guided] -->
 Text search works without a download. To find prompts with similar wording or group sessions by topic, open **Settings → General → Optional downloads** and choose **Download** beside **Search by meaning** (1.13 GB). In **Recent prompts**, turn on **Include similar wording** and choose **Prepare local search**. Vapor uses the four-bit EmbeddingGemma 2 model on this Mac to embed search queries, prompts, and summaries.
 
+<!-- watch[setup.guided] -->
 Dictation uses the speech engine bundled with Vapor when available. On an unmetered connection, Vapor can download up to 150 MB of speech helpers per launch. Low Data Mode prevents automatic downloads. If your Mac needs the 632 MB dictation model, choose **Download** beside **Dictation on this Mac**. You can send typed prompts without these files.
 
+<!-- watch[setup.guided] -->
 In **Settings → General → Optional downloads**, choose **Cancel** to stop a download. For a speech helper, this also stops automatic retries. Choose **Download** when you’re ready. If a file goes missing after installation, **Repair** downloads a verified copy and keeps the old files.
 
 For unattended search setup, run the installed app’s model installer. It verifies the model files and exits without opening a window. Sessions can keep running.
@@ -91,6 +94,7 @@ If you or your agent installed the app in your home folder, change the leading `
 
 ## Quickstart
 
+<!-- watch[setup.guided] -->
 Open `Vapor.app`. If the service is missing on a new Mac, choose **Install and start**. If you installed the Vapor commands first, **Install service** can use them without another download. If the service is stopped, choose **Start service**. To return to the welcome window, open **Settings → General → Review setup**.
 
 **From the menu bar on macOS 15 or later**
@@ -100,6 +104,7 @@ Open `Vapor.app`. If the service is missing on a new Mac, choose **Install and s
 3. Click Vapor in the menu bar, type a prompt such as `@api Which test covers a duplicate order?`, and press `⌘↩`. Replace `api` with your project name. You can also choose **Open as draft** on the last setup page to edit a sample question before sending it.
 4. Click **Open App** (`⌘O`) in the menu footer to filter sessions with `⌘K`. Select the session to read its reply. To jump to its pane in Rex, press `⌘⇧R`.
 
+<!-- watch[setup.guided] -->
 One ready login is enough. In **Settings → Logins**, choose **Add login** to install another provider or add another Claude Code or Codex login. Antigravity keeps one login on this Mac. Signing in again replaces it. If you install a command yourself, return to Vapor to check for it again.
 
 **From Terminal on macOS 14 or later**

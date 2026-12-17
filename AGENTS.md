@@ -209,6 +209,7 @@ bunx --package "$vlint_package" vlint map
 
 Replay the SwiftUI Home and main window views offscreen with synthetic data. In the same shell, pass several names to share one render. Pick the command for the views you changed.
 
+<!-- watch[setup.guided] -->
 For first launch and Settings, run `bunx --package "$vlint_package" vlint walk onboarding-first-run` on macOS with full Xcode. This journey uses offscreen windows and synthetic service, provider, and model states. It needs no dedicated display runner, service, credentials, or provider downloads. Inspect the Install, Cancel, and Retry controls at both widths. Run `bash scripts/check-apple.sh debug VaporAppTests.ClientSetupTests` to check the path back to a skipped login or Rex installation.
 
 Compare session layouts with [windows of work](docs/session-windows.md). The `session-work-windows` journey needs macOS with full Xcode. It runs entirely offscreen without the dedicated display runner. Review `index.html` beside the checkpoints to compare the same sessions in Map, Latest, and Cards. Check the selected session, question, and unsent draft through zoom and Fit to window. Keep reports from personal observations local.
