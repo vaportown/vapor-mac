@@ -169,7 +169,8 @@ final class SessionWindowModelTests: XCTestCase {
                 // only the computed permutation, without changing any marks.
                 layout.sessions = map.applying(to: layout.sessions)
                 store.sessionArrangement = MainWindowModel.GridArrangement(
-                    inputs: base.inputs, layout: layout, openCount: base.openCount, unplaced: base.unplaced)
+                    inputs: base.inputs, layout: layout, openCount: base.openCount,
+                    unplaced: base.unplaced, groupsBySubject: base.groupsBySubject)
             }
             expected = layout.sessions.map(\.hostIdentity)
         }

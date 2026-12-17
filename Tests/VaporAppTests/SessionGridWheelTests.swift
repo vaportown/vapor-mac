@@ -155,7 +155,8 @@ final class SessionGridWheelTests: XCTestCase {
         _ = NSApplication.shared
         let now: UInt64 = 1_799_222_400
         func task(_ i: Int, edited: UInt64? = nil) -> TaskRecord {
-            TaskRecord(id: "fixture-\(i)", prompt: "Build", title: "Session \(i)", provider: .codex,
+            let title = edited == nil || i != 2 ? "Session \(i)" : "Generated title"
+            return TaskRecord(id: "fixture-\(i)", prompt: "Build", title: title, provider: .codex,
                        cwd: "/work/app", project: "app", rexSession: "fixture", state: .working,
                        headline: edited == nil ? "Reading" : "Edited \(i)", createdAtSecs: now - 200,
                        updatedAtSecs: edited ?? now - UInt64(i))
@@ -197,6 +198,7 @@ final class SessionGridWheelTests: XCTestCase {
             await settle(host)
             XCTAssertEqual(model.walkOrder(store), initial)
             XCTAssertEqual(rows[initial[i]]?.headline, "Edited \(i)")
+            if i == 2 { XCTAssertEqual(rows[initial[i]]?.title, "Generated title") }
         }
         center.post(name: NSScrollView.didEndLiveScrollNotification, object: NSScrollView())
         XCTAssertEqual(rows.activityRevision, revision)

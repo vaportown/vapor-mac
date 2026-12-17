@@ -273,6 +273,7 @@ final class MainWindowModel {
     // the key or result. Evaluate every input even on hits for Observation.
     struct GridInputs: Equatable {
         let revision: SessionListRevision
+        let order: SessionMap.Order
         let host: Data?
         let marksRevision: UUID
         let archived: Bool
@@ -289,6 +290,7 @@ final class MainWindowModel {
         @ObservationIgnored private(set) var layout: SessionGridLayout
         let openCount: Int
         let unplaced: Set<String>
+        let groupsBySubject: Bool
         private(set) var activityRevision = 0
         @ObservationIgnored private var latest: (map: SessionMap, indices: [Int])?
         @ObservationIgnored private var scrollingLatest = false
@@ -333,11 +335,12 @@ final class MainWindowModel {
             }
         }
 
-        init(inputs: GridInputs, layout: SessionGridLayout, openCount: Int, unplaced: Set<String>) {
+        init(inputs: GridInputs, layout: SessionGridLayout, openCount: Int, unplaced: Set<String>, groupsBySubject: Bool) {
             self.inputs = inputs
             self.layout = layout
             self.openCount = openCount
             self.unplaced = unplaced
+            self.groupsBySubject = groupsBySubject
             requests = Set(layout.sessions.lazy.filter(\.needsYou).map(\.hostIdentity))
             var positions: [String: (GridSection, Int)] = [:]
             for section in GridSection.allCases {
@@ -388,8 +391,7 @@ final class MainWindowModel {
                 if visible { shown.append(task) }
                 if !task.sameSurfaceRecord(as: old) {
                     // A hidden row can still affect sizing and grouping.
-                    guard old.createdAtSecs == task.createdAtSecs,
-                          SessionIdentity.same(old.project, task.project), SessionIdentity.same(old.title, task.title),
+                    guard old.canRefreshSubject(with: task, groupsBySubject: groupsBySubject),
                           old.state.isActive == task.state.isActive else { return nil }
                     changed.append(task)
                     hiddenChanged = hiddenChanged || !visible
@@ -423,12 +425,12 @@ final class MainWindowModel {
                layout.pinned.isEmpty, layout.recent.isEmpty, layout.archived.isEmpty,
                tasks.count == positions.count, tasks.count == layout.sessions.count,
                layout.sessions.elementsEqual(tasks, by: { old, next in
-                   old.canRefreshSubject(with: next) && old.state.isActive && next.state.isActive
+                   old.canRefreshSubject(with: next, groupsBySubject: groupsBySubject) && old.state.isActive && next.state.isActive
                        && SessionIdentity.same(old.id, next.id) && SessionIdentity.same(old.hostId, next.hostId)
                }) {
                 return SessionGridLayout(sessions: tasks)
             }
-            return layout.refreshingActivity(tasks, lookup: lookup)
+            return layout.refreshingActivity(tasks, lookup: lookup, groupsBySubject: groupsBySubject)
         }
 
         // refreshingActivity proved membership and order. Compare only
@@ -498,7 +500,8 @@ final class MainWindowModel {
 
     private func arrangement(_ store: PoolStore, state: PoolState) -> GridArrangement {
         let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
-        let inputs = GridInputs(revision: state.sessionListRevision, host: state.selectedHostId.map { Data($0.utf8) },
+        let inputs = GridInputs(revision: state.sessionListRevision, order: sessionMap.order,
+                                host: state.selectedHostId.map { Data($0.utf8) },
                                 marksRevision: store.marks.revision, archived: showsArchive, query: Data(filter.utf8),
                                 titleRevision: query.isEmpty ? nil : store.summaries.titleRevision)
         if let arrangement = store.sessionArrangement, arrangement.inputs == inputs { return arrangement }
@@ -515,7 +518,11 @@ final class MainWindowModel {
         let floating = layout.sessions.filter { lookup.mark(for: $0)?.hasManualPosition != true }
         let unplaced = Set(floating.map(\.hostIdentity))
         let openCount = layout.pinned.count + layout.sessions.count
-        if floating.count > 2 {
+        // Latest ranks every movable card by activity. With manual slots,
+        // preserve Map's groups before a filter or Mission removes rows:
+        // which cards disappear on either side of a fixed slot matters.
+        let groupsBySubject = inputs.order == .map || floating.count != layout.sessions.count
+        if groupsBySubject, floating.count > 2 {
             let fallback = SessionMap(order: SessionMap.localOrder(floating))
             layout.sessions = fallback.applying(to: layout.sessions)
         }
@@ -530,7 +537,8 @@ final class MainWindowModel {
             layout.archived = matching(layout.archived)
             layout.pinnedEnded.formIntersection(layout.pinned.map(\.hostIdentity))
         }
-        let arrangement = GridArrangement(inputs: inputs, layout: layout, openCount: openCount, unplaced: unplaced)
+        let arrangement = GridArrangement(inputs: inputs, layout: layout, openCount: openCount,
+                                          unplaced: unplaced, groupsBySubject: groupsBySubject)
         store.sessionArrangement = arrangement
         if !query.isEmpty, !showsArchive { arrangement.rememberSearch(state.filteredTasks) }
         return arrangement
