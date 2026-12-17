@@ -32,14 +32,14 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Compared light and dark diagrams, labels and text alternative with the menu, main window, setup and signature paths. Offscreen setup and dispatch fixtures and model picker tests passed. At d47e089a dispatch.rs prefers space in a matching split before reusing an exited pane, capped at four by default. The CLI accepts interactive Claude Code and Codex without Rex.",
-    "fingerprint": "45e4b93944f1fe498a1de677920d2d853445e64aeda1f14276c97444ab9f3b27"
+    "evidence": "Compared both diagram themes and the alternative text with menu and window dispatch, direct CLI sessions, login choice and setup captures. Checked Rex signature and Finder actions, Sparkle configuration and picker tests. At c05d61e6 pane selection still favors room in a matching split before an exited pane and the default limit is four.",
+    "fingerprint": "07c9ab1a2e3959c12615576bac04d18308adbb0dea79b6a5c63b92251ced492b"
   },
   "dispatch.recovery": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "ModelPickerTests, PendingDispatchTests, sequence, file, store, queued and timeout suites passed with offscreen dispatch-failure-recovery. Inspected slow, missing, rejected and queued captures. Compared the two draft lines, model, host, request ID and attempt count after reopening, refusal and connection changes. At d47e089a the receipt key includes the local caller. Under the dispatch lock, only a missing receipt with Start can launch.",
-    "fingerprint": "fd9e9e2f163668726ba8f57a46ca2893df71ff3c6a81137e00b1c97f2785b618"
+    "evidence": "At c05d61e6 the host checks the original key under the dispatch lock and only starts on Missing with Start. Compared recovery captures against the draft, model, host, request ID and send count. Picker, pending dispatch, store, sequence, file, queue and timeout tests cover refusal, interrupted connection, missing support, mismatched receipt and restoration.",
+    "fingerprint": "9c432854b14fd905ea932ac75fdb6cc24c6b42412a706829903a4264fdd70cf0"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -50,26 +50,26 @@
   "host.install": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Ran the disposable host installer suite and the onboarding tests for v0.7.46. Compared app-only, host-only, with-vapor and explicit start-new-host paths. Managed installs refuse a new host start and startup never runs implicitly.",
-    "fingerprint": "9a4f2ae6972ac000f3a8cece2d80816d890ddc18f6de9e13854081200d57d911"
+    "evidence": "Checked the packaged v0.7.49 shell and Swift install arguments, isolated host installer cases and onboarding tests. App-only, host-only, and combined installs preserve existing hosts. Starting a new host requires the explicit option and an unmanaged install.",
+    "fingerprint": "ca69a88c77af37ba94d15608c63412c24dc590722a6194d48374f52fc55b0f31"
   },
   "host.release": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Both pins select v0.7.46, d47e089a. Verified the immutable release, matching source commit and SHA256SUMS for the Mac archive. The onboarding tests, DaemonFeaturesTests and 19 installer cases cover equal fresh and update arguments, automatic summary support, and the current host floor.",
-    "fingerprint": "a0f928c49616fbf3e3c5bdaf4510d2040d11d1903c1c557820ddd8c03d035fcc"
+    "evidence": "The signed v0.7.49 release matches c05d61e686dde3c1c45a6d868af06978b2bc9566. Verified the Ed25519 signature, archive manifest, Mac SHA-256, packaged binaries and isolated daemon health. Both installers select that release. All 19 shell installer cases and 47 Swift tests passed.",
+    "fingerprint": "448995814fde3816ab8d07bf11b8eca766b58b36256840071233b443341a20b9"
   },
   "host.update": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "All 19 installer fixtures passed. Checked the Terminal and copy actions against the packaged install-vapor.sh and the v0.7.46 arguments. A loaded service, process, occupied port, or unknown probe blocks replacement. Matching current and newer pairs stay untouched. Pending, unsupported and backported hosts have distinct guidance.",
-    "fingerprint": "5761b204c8afdc689fa9595810d8b9bc557d635484725c788e33f4f9b5ecdd7f"
+    "evidence": "19 installer cases passed for v0.7.49. Checked both launch modes, bundled install-vapor.sh, the Terminal and copy actions, newer and matching pairs, running service, port and probe errors. The daemon feature tests cover pending sessions, jobs, unknown hosts, backports and protocol mismatch.",
+    "fingerprint": "01a7798836c1441a1ad6ba44fbf93d79626aef435c5047cedbff9ad2016584b9"
   },
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "On 40a9d1e8 with fd30cd57 and the iOS capture retry, vlint 0.9.3 listed 42 journeys and 284 steps. Version 2 and a missing action failed. A note and extra step parsed. Verified 12 output paths and 61 iOS capture names. Eight runner tests passed. The capture loop sleeps only after verified blank frames, up to 18 seconds total over eight attempts. Thirteen offscreen Home journeys matched 114 images. At 320 points Draft opened Music and Reading list restored the PDF suggestion without audio or copying. All six panel probes and 506 Cumulus cases passed.",
-    "fingerprint": "223b963a0565e2c3c8ce91cef4c22b0c74445bf2ec56dd9c87a81e5cb76ce265"
+    "evidence": "Mapped 43 journeys with 295 steps using vlint 0.9.3. A version change and a missing action failed. An extra step and note succeeded. Checked VLINT_WALK_DIR and matched all four iPhone activity checkpoint names to their XCTest captures and exports. The access shards agree for both runtimes. CI scope tests cover a stalled decoder, a rejected image and a successful retry on the same attachment. Native playback runs on the dedicated simulator.",
+    "fingerprint": "1d4f0391597ae40b247c04731efe722faf2ac8e83f09bcd1655c9c7229bfe35a"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -116,14 +116,14 @@
   "rotation.handoff": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Inspected d47e089a swap.rs replacement and original progress, writer and frame checks, quota renewal in rotation.rs, both providers’ 20-turn filters and optional transcript paths. The Antigravity screen classifier and e2e_pty_rotation require the notice, reset, error ID and empty editor. A log alone cannot trigger a switch.",
-    "fingerprint": "610c758350917340ba43ede390fa912aa8ac80a29d4844437703dd5a23b1b934"
+    "evidence": "At c05d61e6 checked replacement readiness and the original writer, drained frames, progress and current limit identity in swap.rs. Both Claude public_history and CodexHistory bound recent public turns to 20 and conditionally stage transcripts. Checked quota renewal and the Antigravity PTY cases against its current screen and matching limit ID. A quota report alone cannot switch.",
+    "fingerprint": "6c725845bf0060234eef870ae15418fe12096ca7440f096bb49ab3d3dc4903e5"
   },
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Reviewed the grid, PoolStore, selected-host close path, and both archive captures on 9b6918e. SessionGridAppTests, SessionGridTests, MainWindowKeysTests, MenuKeyboardTests, SessionGridWheelTests, OlderSessionTests and ContinuousListTests passed. Stop requires a confirmed closure. A host change, unsupported host or lost reply leaves marks intact. Unarchive restores the row locally. The archive shows newest first in groups of 24. Checked the More archived sessions control, full keyboard order and filtered older preview, including an empty group, Retry with the same cursor, and a source change.",
-    "fingerprint": "fb83e6043238f7d4a8914271272c551cde8c290ef24f897b7761fc16631f4077"
+    "evidence": "At c05d61e6 checked wrapper and original pane ownership and closure in state/archive.rs. Compared both archive captures. App and core grid, menu, keyboard, wheel, older session and continuous list tests cover selection, host changes, confirmation, closed panes, local restore, sorting, pagination, filtering and retry.",
+    "fingerprint": "45c2caa0284d07533ebe04a18d47629461f2efcc78a79303bc1e8e8f734c5460"
   },
   "session.prompts": {
     "assessment": "supported",
@@ -134,8 +134,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Traced the renamed IOSSessionsView from the shared inbox to the draft, with sharedContent before editor(height:). Compared the three iOS share captures in 49954033828 with PromptShareTests and replay-ios-share.py. Save to Vapor leaves the existing draft untouched, Add to draft appends the shared item, and the third capture restores both. PromptShareInboxTests and CurrentPromptDraftTests passed, including interruption before and after writing, a failed save and changed pairing. Both arm64 iOS builds passed. The simulator runs in CI.",
-    "fingerprint": "429e704380692332b083287291db1e76078bc39be46c3c3bac8ed7f9eb22c5ce"
+    "evidence": "Compared the three iPhone Share frames from CI 49989288138 with the journey, runner and composer. Save stages a link above the unchanged draft. Add to draft restores the writing and one link after relaunch. Traced interruption before and after the draft write, retry on failure and custody across pairings through PromptShareTransfer. PromptShareInboxTests and CurrentPromptDraftTests passed three times in job 154109568118. In job 154112602949 the extension appeared just after its 20 s wait. Both cold launches now allow 40 s without repeating a tap. Swift 6 type checking passed for the changed test. CI replays the dedicated simulator.",
+    "fingerprint": "d09ac594bae314cc2409e08fd9c5cd647f29170b1d9e752784392d16b8263b99"
   },
   "shortcut.notation": {
     "assessment": "supported",

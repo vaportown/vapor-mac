@@ -76,7 +76,10 @@ if journey in ("ci", "access", "host-access"):
         ("ios-forum-threads", "ios-apps-settings", "ios-apps-library"),
     ))
 if journey in ("ci", "access", "session-details"):
-    selected.append(("SessionRowActionTests/testOpenSessionTracksActivityAndRetiresOldRequests", ()))
+    selected.append((
+        "SessionRowActionTests/testOpenSessionTracksActivityAndRetiresOldRequests",
+        ("ios-activity-paused", "ios-activity-resumed", "ios-activity-waiting", "ios-activity-ready"),
+    ))
     selected.append((
         "SessionRowActionTests/testReturningFromALaterSessionKeepsTheListPosition",
         ("ios-list-start", "ios-list-end", "ios-list-back", "ios-list-swipe"),
@@ -99,6 +102,23 @@ if journey in ("ci", "access", "session-details"):
         )))
 suites = ["-only-testing:VaporIOSUITests/" + suite for suite, _ in selected]
 checkpoints = [name for _, names in selected for name in names]
+
+
+def validate_attachment(path, name):
+    # XCTest already performed the user action. On decoder timeout only,
+    # reopen the same saved screenshot at byte zero for one bounded retry.
+    for seconds in (10, 30):
+        try:
+            with path.open("rb") as png:
+                check = subprocess.run([os.environ["VAPOR_IOS_FRAME_CHECK"]], stdin=png, timeout=seconds)
+        except subprocess.TimeoutExpired:
+            if seconds == 30:
+                sys.exit(f"Frame validation timed out for {name} after a second attempt")
+            print(f"::warning::Frame validation stalled for {name}. Checking the same attachment again.", flush=True)
+        else:
+            if check.returncode:
+                sys.exit(f"Blank or invalid iPhone screenshot for {name} (exit {check.returncode})")
+            return
 
 
 with tempfile.TemporaryDirectory() as temp:
@@ -160,8 +180,4 @@ with tempfile.TemporaryDirectory() as temp:
             if f.read(8) != b"\x89PNG\r\n\x1a\n":
                 sys.exit("Expected a PNG screenshot for " + name)
         shutil.copyfile(source, output / (name + ".png"))
-        # This is an XCTest attachment. A later frame cannot stand in for it.
-        with (output / (name + ".png")).open("rb") as png:
-            check = subprocess.run([os.environ["VAPOR_IOS_FRAME_CHECK"]], stdin=png, timeout=10)
-        if check.returncode:
-            sys.exit(f"Blank or invalid iPhone screenshot for {name} (exit {check.returncode})")
+        validate_attachment(output / (name + ".png"), name)

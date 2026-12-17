@@ -4,6 +4,13 @@
     "exclude": ["STYLE.md", "WRITING.md", "Vendor/**"]
   },
   "evidence": {
+    "session.live.freshness": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "read-session-chapters"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-session-activity"}
+    ],
+    "session.timeline.live-history": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "read-session-chapters"}
+    ],
     "ui.focus.prompt": [
       {"kind": "journey", "file": "vlint.journeys.json", "key": "keyboard-sessions"},
       {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-prompt-history"}

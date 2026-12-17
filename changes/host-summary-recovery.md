@@ -1,0 +1,2 @@
+- Open Automatic summaries on this Mac from a session without a summary. Check the host version, included agents and fuel before choosing whether to turn summaries on.
+- New Mac host installs keep summarizing after an oversized reply. The large turn stays in place with an explanation, and the next eligible reply can get a summary.

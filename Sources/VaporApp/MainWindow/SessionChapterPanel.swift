@@ -48,7 +48,7 @@ struct SessionChapterPanel: View {
         SessionChapterDisplay(summary: summary, history: page, displayedHead: head, request: request)
     }
 
-    // spec[impl session.timeline.chapter-reader]
+    // spec[impl session.timeline.chapter-reader] spec[impl session.timeline.live-history]
     // A verified batch puts the title in the session header. When only
     // the detail read can verify the conversation, keep its title here.
     private func currentTitle(in page: SessionChapters) -> String? {
@@ -68,10 +68,17 @@ struct SessionChapterPanel: View {
                 CurrentChapterText(display: display, request: request, reply: summary?.replyExcerpt)
             }
             if failed || unavailable {
-                Text(failed ? "Couldn’t load chapter history." : "Chapter history is unavailable for this session.")
+                let unavailableText = expanded == nil
+                    ? "Chapter history is unavailable for this session."
+                    : "Earlier chapters are catching up."
+                Text(failed ? "Couldn’t load chapter history." : unavailableText)
                     .font(VaporFont.reading(11)).foregroundStyle(VaporTheme.inkMuted)
-                Button("Retry chapter history") { expanded = nil; retry += 1 }
-                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                Button("Retry chapter history") {
+                    // A malformed page or a replaced conversation needs a fresh overview.
+                    if failed { expanded = nil }
+                    retry += 1
+                }
+                .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
             }
         }
         .foregroundStyle(VaporTheme.ink)
@@ -123,8 +130,10 @@ struct SessionChapterPanel: View {
                 result = page
                 displayedHead = read.head
                 unavailable = page == nil
-                if let expanded, page?.chapters.contains(where: { $0.first == expanded }) != true {
-                    self.expanded = nil
+                if page == nil {
+                    // The compact batch can arrive before the corresponding history.
+                    // Retain the requested number only. Retry still reads all text anew.
+                    expanded = summary?.earlierChapterToRetry(read.request.expand, from: reply)
                 }
             } catch {
                 if !Task.isCancelled, key == read {
@@ -210,6 +219,7 @@ struct SessionChapterList: View {
                 .buttonStyle(.plain)
                 .markdownRowActions()
                 .help(open ? "Hide turn summaries" : "Show turn summaries")
+                .accessibilityIdentifier("vapor.chapter.\(chapter.first)")
                 .accessibilityValue(open ? "Expanded" : "Collapsed")
             } else {
                 VaporMarkdownPreview(chapterLabel(chapter, current: current), size: 11, role: .title, ink: VaporTheme.inkMuted)
