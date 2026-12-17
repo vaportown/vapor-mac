@@ -260,7 +260,7 @@ Use the dedicated simulator runner to replay the companion screens, access recov
 
 ```bash
 bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-cloud-state-recovery
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-share-to-prompt ios-access-and-hosts ios-prompt-history ios-session-return
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-share-to-prompt ios-access-and-hosts ios-prompt-history ios-session-return ios-session-activity
 ```
 
 The writing replay searches Recent prompts, reopens a draft after relaunch, and checks that pressing and holding Add attachment shows a hint without opening the picker. It also checks the guidance above the keyboard when the phone is offline or a launch reply times out. After a timeout, only Send again can repeat the unchanged prompt. The Mission check opens a prompt as a brief on an online Mac and returns to the original draft.

@@ -4,6 +4,7 @@
 import VaporMacCore
 
 /// Show the activity and request the paired host reports for this session.
+/// spec[impl session.live.freshness]
 /// spec[impl session.grid.activity] spec[impl approval-request.left-needs-you]
 struct IOSSessionActivity {
     let heading: String
