@@ -244,7 +244,7 @@ struct DispatchBar: View {
             HStack(spacing: 1) {
                 destination
                 Spacer(minLength: 4)
-                if isPromptFocused, !expanded, !speech.isRecordingOpen, let browseSessions {
+                if let browseSessions, isPromptFocused, !expanded, !speech.isRecordingOpen {
                     ViewThatFits(in: .horizontal) {
                         Button(action: browseSessions) {
                             VaporShortcutHint(VaporShortcut.escape, label: "Browse sessions")
