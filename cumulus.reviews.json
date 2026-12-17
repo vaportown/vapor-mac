@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Mapped ios-meeting-notes with pinned vlint 0.9.3. Reviewed both checkpoint assertions for the lost save and exact retry against the simulator fixture. All ten shared meeting tests and all 527 Cumulus cases passed. The iOS replay requires a dedicated simulator. Speech and elapsed time are synthetic.",
-    "fingerprint": "611f1c92ed56dac0366ecad6584d9e4b5ca9be39d198ccf62d819fad75043e47"
+    "evidence": "Replayed read-session-chapters with pinned vlint 0.9.3. Checked the live and recovered controls at 320 and 560 points and inspected the narrow review and wide receipt images. The isolated mailbox stays empty before confirmation, then records one decision. The 14 native request and 33 input tests passed. Mission replay keeps a second prompt beside the answer.",
+    "fingerprint": "622e4b615f5a54ff63d503e1db6e0cb469509bd2b84208b5de55298b49d56961"
   },
   "mac.minimum": {
     "assessment": "supported",

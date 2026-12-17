@@ -193,15 +193,15 @@ if scenario == "offline-forum-prepare":
     sys.exit(0)  # Database setup only. Capture the actual edit and reopen below.
 
 # SwiftUI can publish the checkpoint before the simulator draws its first frame.
-# A simulator that already needed tens of seconds for a valid checkpoint
-# can spend more than 40s capturing it. Give only its single retry more time.
+# A first capture timeout is the signal to extend the single retry. Time to
+# the app checkpoint does not predict whether simctl can read the display.
 # Never repeat the action or accept an unfinished file from the timed out call.
 image = dest.with_suffix(".png")
 with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
     stalled = False
     retried_validation = False
     capture_timeout = 20
-    retry_timeout = 90 if elapsed >= 20 else 40
+    retry_timeout = 90
     blank_delay = 0.4
     for frame in range(8):
         candidate = Path(scratch, f"screen-{frame}.png")
