@@ -213,21 +213,29 @@ final class SessionWindowReplayTests: XCTestCase {
         }
         let prefix = "follow-\(order.rawValue)-"
         func file(_ state: String) -> URL { output.appendingPathComponent(prefix + state + ".png") }
-        try SnapshotRenderer.renderPNG(view: view.environment(\.accessibilityEnabled, true), to: file("finished"), size: size) { host in
-            @MainActor func settle() {
-                RunLoop.main.run(until: Date().addingTimeInterval(0.35))
-                host.layoutSubtreeIfNeeded()
-            }
+        // Compare the resting layouts. A fixed delay can capture the panel
+        // mid-slide or two overlapping rows on a busy Mac.
+        let resting = view.environment(\.accessibilityEnabled, true)
+            .transaction { $0.disablesAnimations = true }
+        try SnapshotRenderer.renderPNG(view: resting, to: file("finished"), size: size) { host in
             @MainActor func press(_ id: String) throws {
                 let control = try SnapshotRenderer.element(in: host, id: id)
                 XCTAssertEqual(control.accessibilityPerformPress?(), true, id)
-                settle()
+                host.layoutSubtreeIfNeeded()
+            }
+            @MainActor func checkPanel(_ frame: Observation) throws {
+                _ = try SnapshotRenderer.element(in: host, id: "vapor.panel")
+                _ = try SnapshotRenderer.element(in: host, id: "vapor.panel.close")
+                _ = try SnapshotRenderer.element(in: host, id: "vapor.grid.cell." + target, inScroll: true)
+                let latest = try XCTUnwrap(frame.summaries[target]?.latest)
+                _ = try SnapshotRenderer.element(in: host, text: latest, inScroll: true)
             }
             let ids = model.walkOrder(store)
             try press("vapor.grid.cell." + target)
             XCTAssertEqual(model.panelTask(store)?.id, target)
             frames[1].install(in: store)
-            settle()
+            try checkPanel(frames[1])
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.main.detail.attention", inScroll: true)
             XCTAssertEqual(model.panelTask(store)?.needsYou, true)
             XCTAssertEqual(model.panelTask(store)?.id, target)
             if order == .map { XCTAssertEqual(ids, model.walkOrder(store)) }
@@ -238,7 +246,7 @@ final class SessionWindowReplayTests: XCTestCase {
             XCTAssertEqual(model.panelTask(store)?.id, target)
             try press("vapor.grid.order." + order.rawValue)
             frames[2].install(in: store)
-            settle()
+            try checkPanel(frames[2])
             let selected = try XCTUnwrap(model.panelTask(store))
             XCTAssertEqual(selected.id, target)
             XCTAssertEqual(selected.state, .idle)
