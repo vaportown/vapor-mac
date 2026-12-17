@@ -329,6 +329,64 @@ final class MainWindowModel {
             return row
         }
 
+        // A query also depends on rows outside the results. Keep just the
+        // current bounded input, so an edit to a hidden row can add it back.
+        @ObservationIgnored private var searchRows: [String: TaskRecord]?
+        @ObservationIgnored private(set) var stableSearchCount: Int?
+
+        func rememberSearch(_ tasks: [TaskRecord]) {
+            guard !tasks.isEmpty, tasks.count <= PoolState.maxTrackedTasks else { return }
+            let rows = Dictionary(tasks.map { ($0.hostIdentity, $0) }, uniquingKeysWith: { first, _ in first })
+            if rows.count == tasks.count { searchRows = rows }
+        }
+
+        /// The SDK matches each session independently. Ask it about just the
+        /// edited records, then apply the same local chapter rule as a new
+        /// search. A change of membership goes through the full presenter.
+        func refreshingSearch(_ tasks: [TaskRecord], lookup: SessionMarks.Lookup,
+                              summaries: SessionSummaryCache) -> SessionGridLayout? {
+            guard let searchRows, searchRows.count == tasks.count,
+                  inputs.titleRevision == summaries.titleRevision else { return nil }
+            var next: [String: TaskRecord] = [:]
+            next.reserveCapacity(tasks.count)
+            var changed: [TaskRecord] = []
+            var shown: [TaskRecord] = []
+            var hiddenChanged = false
+            for task in tasks {
+                let key = task.hostIdentity
+                guard let old = searchRows[key], next[key] == nil else { return nil }
+                next[key] = task
+                let visible = positions[key] != nil
+                if visible { shown.append(task) }
+                if !task.sameSurfaceRecord(as: old) {
+                    // A hidden row can still affect sizing and grouping.
+                    guard old.createdAtSecs == task.createdAtSecs,
+                          SessionIdentity.same(old.project, task.project), SessionIdentity.same(old.title, task.title),
+                          old.state.isActive == task.state.isActive else { return nil }
+                    changed.append(task)
+                    hiddenChanged = hiddenChanged || !visible
+                }
+            }
+            if !changed.isEmpty {
+                let query = String(decoding: inputs.query, as: UTF8.self)
+                let groups = VaporAppCoreBridge.shared.sessionGroups(changed, query: query)
+                let matched = Set(SessionBrowser.ordered(groups).map(\.hostIdentity))
+                let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                let matches = SessionGrid.filter(changed, query: trimmed, matched: matched) { summaries.chapterTitle($0) }
+                let keys = Set(matches.map(\.hostIdentity))
+                for task in changed {
+                    let key = task.hostIdentity
+                    let matches = keys.contains(key) && !lookup.isArchived(task)
+                    guard matches == (positions[key] != nil) else { return nil }
+                }
+            }
+            guard let refreshed = shown.isEmpty ? layout : refreshingActivity(shown, lookup: lookup) else { return nil }
+            self.searchRows = next
+            // Hidden sessions can still own a visible Mission outside the filter.
+            stableSearchCount = hiddenChanged ? nil : tasks.count
+            return refreshed
+        }
+
         // The position index already proves uniqueness. When every task is
         // open and in grid order, keep the incoming array instead of indexing
         // and copying the same records. A moved row uses the normal join.
@@ -443,6 +501,7 @@ final class MainWindowModel {
         }
         let arrangement = GridArrangement(inputs: inputs, layout: layout, openCount: openCount, unplaced: unplaced)
         store.sessionArrangement = arrangement
+        if !query.isEmpty, !showsArchive { arrangement.rememberSearch(state.filteredTasks) }
         return arrangement
     }
 

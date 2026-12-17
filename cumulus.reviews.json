@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "With c2ef25e5 and 2023cfb8 combined, vlint 0.9.3 listed 42 journeys and 274 steps. Version 2 and a missing action failed. An extra step and a note parsed. Traced VLINT_WALK_DIR through 12 commands and matched 61 iOS image names to their runners. Offscreen replays matched 11 session windows, 8 history and 86 Home checkpoints, plus 6 model checkpoints after a SwiftPM retry. Fit showed all 17 sessions where Cards showed 16. All 10 edited results reopened this claim. All 506 Cumulus cases passed.",
-    "fingerprint": "e90ca172eb6f1db416006a4725c117c1df39ec050ce672ca6a8bace3ec568253"
+    "evidence": "On 062a04fd with 355f16fa, vlint 0.9.3 listed 42 journeys and 279 steps. The parser rejected version 2 and a missing action and accepted a note and an extra step. All 12 commands kept their VLINT_WALK_DIR paths, including the 11 session and 6 model checkpoints. Matched 61 iOS image names to their runners. Ten offscreen Home journeys passed with 94 images. Inspected the three phone library frames and both sketch attachments at 320 points. The transcript disappeared on withdrawal. All 15 new probes and 506 Cumulus cases passed.",
+    "fingerprint": "df120324cd397ca4c58778e07c85e4c5b939a37ca251af0e5c75675bb0e19dae"
   },
   "mac.minimum": {
     "assessment": "supported",
