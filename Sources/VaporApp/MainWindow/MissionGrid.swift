@@ -161,12 +161,12 @@ final class MissionGridItem {
         return (value.brief.title, value.brief.project)
     }
 
-    func contains(_ query: String) -> Bool {
+    fileprivate func contains(_ query: String) -> Bool {
         let text = searchText
         return text.title.localizedCaseInsensitiveContains(query) || text.project.localizedCaseInsensitiveContains(query)
     }
 
-    func update(_ next: VaporMission) {
+    fileprivate func update(_ next: VaporMission) {
         // A filter can match a combining mark even when Swift compares the
         // two spellings as equal. Notify both readers from one stored record.
         let renamed = !SessionIdentity.same(value.brief.title, next.brief.title)
@@ -181,7 +181,7 @@ final class MissionGridItem {
         }
     }
 
-    func matches(_ next: VaporMission) -> Bool {
+    fileprivate func matches(_ next: VaporMission) -> Bool {
         gridKey == next.gridKey && status == next.status && SessionIdentity.same(activeRunId, next.activeRunId)
     }
 }
