@@ -163,6 +163,7 @@ final class SessionSummaryTests: XCTestCase {
     func testMissingSummaryStaysAStatusBesideANewQuestionAndInTheRow() throws {
         let request = try XCTUnwrap(SessionSummaryRequest(tasks: [task()], features: features, local: true))
         for message in ["Summary unavailable. Turn failed.", "Summary unavailable. Turn interrupted.",
+                        "Summary unavailable. Turn exceeds the size limit.",
                         "Summary unavailable. Open the original reply."] {
             var finished = row
             finished["pending_from"] = nil

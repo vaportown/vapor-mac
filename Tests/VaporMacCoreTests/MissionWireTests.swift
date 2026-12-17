@@ -5,6 +5,52 @@ import XCTest
 @testable import VaporMacCore
 
 final class MissionWireTests: XCTestCase, @unchecked Sendable {
+    // spec[verify summary.mission.replies] spec[verify summary.reader.recovery]
+    func testLastSummaryIsReadOnlyLocalAndWithdrawnWithNoLedgerChange() throws {
+        let full = String(repeating: "Step verifies migration.\n", count: 1_710) + "Can we publish now?"
+        let summary = "Migration verified. Can we publish now?"
+        var row: [String: Any] = [
+            "id": "publish", "host": "studio", "revision": 8, "status": "active", "pending_wake": false,
+            "balance_microfuel": 25, "goals": [], "last_result": full, "last_summary": summary,
+            "brief": [
+                "title": "Release", "project": "demo", "cwd": "/demo", "instructions": "Review the release",
+                "work_class": "routine", "daily_microfuel": 20, "capacity_microfuel": 30,
+                "estimate_microfuel": 1, "wake": ["kind": "manual"]
+            ] as [String: Any]
+        ]
+        func read() throws -> VaporMission {
+            let bytes = try JSONSerialization.data(withJSONObject: row)
+            return try MissionWire.decode(VaporMission.self, from: bytes, localSummaries: true)
+        }
+        let current = try read()
+        XCTAssertEqual(current.lastSummary, summary)
+        XCTAssertEqual(current.lastResult, full)
+        let encoded = try MissionWire.encode(current)
+        XCTAssertNil((try JSONSerialization.jsonObject(with: encoded) as? [String: Any])?["last_summary"])
+        let bytes = try JSONSerialization.data(withJSONObject: ["host": "studio", "missions": [row]] as [String: Any])
+        let page = try MissionWire.decode(MissionPage.self, from: bytes, localSummaries: true)
+        XCTAssertEqual(page.missions.first, current)
+        XCTAssertNil(try MissionWire.decode(MissionPage.self, from: bytes).missions.first?.lastSummary)
+        row.removeValue(forKey: "last_summary")
+        let withdrawn = try read()
+        XCTAssertNil(withdrawn.lastSummary)
+        XCTAssertEqual(withdrawn.revision, current.revision)
+        XCTAssertNotEqual(withdrawn, current)
+        XCTAssertEqual(withdrawn.lastResult, full)
+        for invalid: Any in [NSNull(), 4, "", "first\nsecond", "one\u{2028}two", "Excerpt · Old",
+                             "Summary unavailable. Turn exceeds the size limit.", String(repeating: "é", count: 257)] {
+            row["last_summary"] = invalid
+            XCTAssertEqual(try read(), withdrawn)
+        }
+        row["last_summary"] = String(repeating: "é", count: 256)
+        XCTAssertEqual(try read().lastSummary?.utf8.count, 512)
+        row["last_result"] = summary
+        row["last_summary"] = summary
+        XCTAssertNil(try read().lastSummary)
+        row.removeValue(forKey: "last_result")
+        XCTAssertNil(try read().lastSummary)
+    }
+
     func testExactFuelFractionsAndLimits() {
         XCTAssertEqual(MissionFuel.parse("1.000001"), 1_000_001)
         XCTAssertEqual(MissionFuel.parse("0"), 0)

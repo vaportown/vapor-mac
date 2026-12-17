@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.64
+
+- Keep scrolling through filtered sessions as their status changes. A session enters or leaves the results as soon as it starts or stops matching.
+
 ## 0.14.63
 
 - Scroll to older sessions, prompts, meeting notes, files, links, Forum replies, and Mission passes on Mac and iPhone. When a read is interrupted, retry it without losing the rows you were reading.

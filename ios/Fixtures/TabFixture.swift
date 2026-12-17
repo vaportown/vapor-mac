@@ -15,6 +15,7 @@ import VaporTabLink
     private let phone = P256.Signing.PrivateKey()
     private let offer = UUID()
     private var revision: UInt64 = 0
+    private var firstFrame: TabFrame?
     private(set) var selectedSlot: Int?
     private(set) var pin: IOSTabPin?
     private(set) var commands: [TabCommand] = []
@@ -116,7 +117,12 @@ import VaporTabLink
                     response = .acknowledged
                 } else {
                     revision += 1
-                    response = .frame(try page(revision))
+                    if revision == 1, selectedSlot == nil, let firstFrame {
+                        self.firstFrame = nil
+                        response = .frame(firstFrame)
+                    } else {
+                        response = .frame(try page(revision))
+                    }
                 }
             }
             let reply = try host.respond(response, now: Date())
@@ -130,6 +136,14 @@ import VaporTabLink
 
     static func slotRect(_ index: Int) -> CGRect {
         CGRect(x: 72, y: CGFloat(310 + 110 * index), width: 816, height: 88)
+    }
+
+    func prepareFirstFrame() async throws {
+        let frame = try page(1)
+        // Load the simulator's JPEG decoder on the same path as the session.
+        // The session still receives the encoded bytes and decodes them itself.
+        _ = try await Task.detached(priority: .userInitiated) { try TabImage(frame) }.value
+        firstFrame = frame
     }
 
     func page(_ revision: UInt64) throws -> TabFrame {
