@@ -70,6 +70,7 @@ final class PermissionRefreshTests: XCTestCase {
         XCTAssertFalse(restricted.opensSettings)
     }
 
+    // spec[verify ui.settings.current]
     func testReturningFromPrivacyRechecksOneStaleReadAndHandlesRevocation() async throws {
         let microphone = PermissionProbe([.denied, .granted, .denied], block: 1)
         let center = PermissionCenter(microphone: { microphone.read() })
@@ -135,6 +136,7 @@ final class PermissionRefreshTests: XCTestCase {
         XCTAssertEqual(completions, 1)
     }
 
+    // spec[verify ui.settings.confirm]
     func testLoginSwitchDoesNotBounceDuringDelayedConfirmation() async {
         for enabled in [true, false] {
             let before: PermissionStatus = enabled ? .notDetermined : .granted

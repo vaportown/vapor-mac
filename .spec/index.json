@@ -205,7 +205,7 @@
       ],
       "file": "behaviour/launch.md",
       "hash": "sha256:62aa4a7e1845a7c7b864abd9ce30b7a3dff70817701296b40ced387d09f00f8b",
-      "line": 394,
+      "line": 412,
       "note": [],
       "replaced-by": null,
       "source": "decisions/2700-conversations-and-apps.md",
@@ -5405,7 +5405,7 @@
       ],
       "file": "behaviour/launch.md",
       "hash": "sha256:f9a5c125f2b6069a33c6cd3ecd0be2795efafe132b236d15c09b005bbe1bf393",
-      "line": 386,
+      "line": 404,
       "note": [],
       "replaced-by": null,
       "source": "decisions/2700-conversations-and-apps.md",
@@ -13649,7 +13649,7 @@
       ],
       "file": "behaviour/launch.md",
       "hash": "sha256:ddad77cf31aab8d0421268b97b51e43444a94c8f8a60f875b50b839c126741e7",
-      "line": 379,
+      "line": 397,
       "note": [],
       "replaced-by": null,
       "source": "decisions/2700-conversations-and-apps.md",
@@ -26560,7 +26560,7 @@
       ],
       "file": "behaviour/launch.md",
       "hash": "sha256:3f933c8eac8f6a5aeaf349357b49a47eef0b1393c7cf17e5c1ff2b9fd975ea95",
-      "line": 372,
+      "line": 390,
       "note": [],
       "replaced-by": null,
       "source": "decisions/2700-conversations-and-apps.md",
@@ -32338,6 +32338,56 @@
       "version": 2,
       "was": []
     },
+    "ui.settings.confirm": {
+      "applies": [
+        "ui",
+        "mac",
+        "ios"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test",
+        "journey"
+      ],
+      "file": "behaviour/launch.md",
+      "hash": "sha256:3b3528812de228539d60085a4bf0fb5eec4379c072b9a6869e95dccbf57d359d",
+      "line": 373,
+      "note": [
+        "Milestone MVP"
+      ],
+      "replaced-by": null,
+      "source": "owner 2026-12-16",
+      "status": "accepted",
+      "text": "While a system change is pending, Vapor MUST identify the pending choice and prevent duplicate requests. On completion it MUST show the confirmed state or explain beside the control what still needs approval, failed, or could not be checked. Refreshing the display MUST NOT change a setting or ask for permission.",
+      "version": 1,
+      "was": []
+    },
+    "ui.settings.current": {
+      "applies": [
+        "ui",
+        "mac",
+        "ios"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test",
+        "journey"
+      ],
+      "file": "behaviour/launch.md",
+      "hash": "sha256:e23abcad20db4658c1354bec640e2c49c8186b2a71b14a8757428644873cc849",
+      "line": 365,
+      "note": [
+        "Milestone MVP"
+      ],
+      "replaced-by": null,
+      "source": "owner 2026-12-16",
+      "status": "accepted",
+      "text": "When Vapor displays a system permission or registration, it MUST check the current system state on opening the view, on return from system settings, and after a request. An older reply MUST NOT override a more recent check. The display MUST distinguish system access from a saved preference or service registration.",
+      "version": 1,
+      "was": []
+    },
     "ui.settings.findability": {
       "applies": [
         "ui",
@@ -32477,7 +32527,7 @@
       ],
       "file": "behaviour/launch.md",
       "hash": "sha256:daa54789c62ae87a7208b9729f47b32944eebfe29562e2001aa0648f973dfbe0",
-      "line": 365,
+      "line": 383,
       "note": [],
       "replaced-by": null,
       "source": "decisions/2700-conversations-and-apps.md",

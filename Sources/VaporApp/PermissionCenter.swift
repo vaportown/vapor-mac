@@ -89,6 +89,7 @@ final class PermissionCenter {
 
     func waiting(_ kind: PermissionKind) -> Bool { !frozen && statuses[kind] == nil }
 
+    /// spec[impl ui.settings.current]
     /// An answer already on its way can predate a change in System Settings.
     /// Queue one fresh read per busy service. Timer ticks never queue more work.
     func refreshAfterActivation(_ kinds: [PermissionKind] = PermissionKind.allCases) {
@@ -183,6 +184,7 @@ final class PermissionCenter {
         }
     }
 
+    /// spec[impl ui.settings.confirm]
     /// The login service can acknowledge registration before its status changes.
     /// Ask once, then confirm with bounded reads. Never retry a write.
     func setLaunchAtLogin(_ enabled: Bool, completion: @escaping (String?) -> Void) {
