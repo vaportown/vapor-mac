@@ -60,6 +60,35 @@ final class NearbyReadingTests: XCTestCase, @unchecked Sendable {
         XCTAssertNil(reader.offer)
     }
 
+    @MainActor func testBothEndsEnforceThePageLimitInTheBodyOnly() async throws {
+        let publisher = NearbyReading.Publisher()
+        let reader = NearbyReading.Reader()
+        publisher.attach(visit, subject: subject)
+        let pages = String(repeating: "\u{c}", count: 1023) + "x"
+        func share(_ body: String, pdf: Bool) throws -> NearbyReading.Offer {
+            try publisher.share(visit: visit, subject: subject, title: "Rainfall", site: "example.org",
+                                pdf: pdf, summary: "🍎\u{c}", markdown: body)
+        }
+
+        for (pdf, body) in [(true, pages), (false, "x")] {
+            let offer = try share(body, pdf: pdf)
+            XCTAssertThrowsError(try share(body + "\u{c}", pdf: pdf))
+            XCTAssertEqual(publisher.offer, offer)
+            reader.update(offer)
+            reader.open()
+            let request = try XCTUnwrap(reader.request)
+            var data = publisher.frame(request, visit: visit)
+            try reader.receive(data, for: request)
+            XCTAssertEqual(reader.article?.markdown, body)
+            reader.collapse()
+            reader.open()
+            data[data.endIndex - 1] = 12
+            XCTAssertThrowsError(try reader.receive(data, for: request))
+            XCTAssertNil(reader.offer)
+            XCTAssertNil(reader.article)
+        }
+    }
+
     @MainActor func testReplacingTheOfferOrTheConnectionRetiresAnInFlightRead() async throws {
         let publisher = NearbyReading.Publisher()
         let reader = NearbyReading.Reader()
@@ -110,7 +139,7 @@ final class NearbyReadingTests: XCTestCase, @unchecked Sendable {
         for (visit, target, site, text) in [
             (UUID(), subject, "example.org", "Text"), (visit, other, "example.org", "Text"),
             (visit, subject, "example.org/private", "Text"), (visit, subject, "example.org", "One\u{c}Two"),
-            (visit, subject, "example.org", String(repeating: "a", count: 1_048_577))
+            (visit, subject, "example.org", String(decoding: Data(repeating: 97, count: 1_048_577), as: UTF8.self))
         ] {
             XCTAssertThrowsError(try publisher.share(visit: visit, subject: target, title: "Title", site: site,
                                                      pdf: false, summary: "", markdown: text))
