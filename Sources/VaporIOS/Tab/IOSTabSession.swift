@@ -34,6 +34,17 @@ struct IOSTabActions {
     private static let origin = ContinuousClock.now
     var now: () -> Duration = { IOSTabActions.origin.duration(to: .now) }
     var sleep: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+
+    #if DEBUG && targetEnvironment(simulator)
+    var previewTimestamp: (() -> Date)?
+    #endif
+
+    var timestamp: Date {
+        #if DEBUG && targetEnvironment(simulator)
+        if let previewTimestamp { return previewTimestamp() }
+        #endif
+        return Date()
+    }
 }
 
 /// Keep a single outstanding request. Give input priority over an idle poll without ever
@@ -157,11 +168,11 @@ final class IOSTabSession {
             let start = actions.now()
             guard qr.utf8.count <= 256, qr.hasPrefix("vapor-tab-v1:") else { throw IOSTabError.pairing }
             let key = try actions.generate()
-            let pairing = try TabPairing(qr: qr, hostID: actions.hostID, viewerPublicKey: key.publicKey, now: Date())
+            let pairing = try TabPairing(qr: qr, hostID: actions.hostID, viewerPublicKey: key.publicKey, now: actions.timestamp)
             let signature = try await sign(key, bytes: pairing.statement, pairing: true)
             guard actions.now() - start < .seconds(120) else { throw IOSTabError.pairing }
             let reply = try await send(pairing.request(signature: signature))
-            let hostKey = try pairing.accept(reply, now: Date())
+            let hostKey = try pairing.accept(reply, now: actions.timestamp)
             try actions.save(IOSTabPin(hostKey: hostKey, key: key))
             linked = true
             end(nil)
@@ -188,11 +199,11 @@ final class IOSTabSession {
             defer { viewer.stop() }
             let start = actions.now()
             let answer = try await send(viewer.challenge())
-            let statement = try viewer.prepare(answer, now: Date(), expectedRequest: actions.expectedRequest)
+            let statement = try viewer.prepare(answer, now: actions.timestamp, expectedRequest: actions.expectedRequest)
             let signature = try await sign(pin.key, bytes: statement, pairing: false)
             guard actions.now() - start < .seconds(60) else { throw IOSTabError.expired }
-            let reply = try await send(viewer.open(signature: signature, now: Date()))
-            try viewer.accept(reply, now: Date())
+            let reply = try await send(viewer.open(signature: signature, now: actions.timestamp))
+            try viewer.accept(reply, now: actions.timestamp)
             pacing.started(at: actions.now())
             try await stream(viewer)
         }
@@ -373,7 +384,7 @@ final class IOSTabSession {
     }
 
     private func request(_ input: TabCommand, viewer: TabViewer) async throws -> TabReply {
-        let request = try viewer.request(input, now: Date())
+        let request = try viewer.request(input, now: actions.timestamp)
         let response: Data
         if input == .localUpdate {
             guard let local else { throw IOSTabError.interrupted }
@@ -383,7 +394,7 @@ final class IOSTabSession {
         } else {
             response = try await send(request)
         }
-        return try viewer.receive(response, now: Date())
+        return try viewer.receive(response, now: actions.timestamp)
     }
 
     private func stream(_ viewer: TabViewer) async throws {
