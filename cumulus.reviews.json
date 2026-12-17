@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "The pinned map lists 40 journeys and 257 steps. All 34 named iOS captures match the runner. The writing test deletes A before Two. With a synthetic 750 ms focus callback delay on 9b55dc31 the last two Mac PNGs were identical. Waiting for Browse sessions to appear and disappear produced the three distinct control PNGs byte for byte, with and without the delay.",
-    "fingerprint": "4d102878b61507e263d17770870401ac24eb6d45e5953b62df764e0e27df081a"
+    "evidence": "The pinned map lists 40 journeys and 257 steps. All 34 named iOS captures match the runner. CI 49977701021 passed the five interaction jobs, including deleting A before Two. A simulated 30s preview capture failed twice at 20s, then passed with a single longer retry. Eight runner tests include partial, blank and invalid captures. With a 750 ms focus delay, waiting for Browse sessions to appear and disappear restored three distinct Mac PNGs identical to the controls.",
+    "fingerprint": "88a09cbfc67d6bb74b0b2432da1b5d923d16e6c998f974ec2a3028011558ecfe"
   },
   "mac.minimum": {
     "assessment": "supported",
