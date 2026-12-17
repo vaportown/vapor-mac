@@ -1,0 +1,1 @@
+- Scroll through a Mission or the session grid more smoothly while other sessions update. Cards keep showing live changes. Their timers and hover actions catch up when you stop scrolling.

@@ -444,11 +444,12 @@ final class SessionRenderTests: XCTestCase {
     func testExplicitRepeatRevealFindsTheSameRowAfterScrollingAway() async throws {
         _ = NSApplication.shared
         let now: UInt64 = 1_799_222_400
-        let tasks = (0..<100).map { index in
+        func task(_ index: Int, headline: String = "") -> TaskRecord {
             TaskRecord(id: "row-\(index)", prompt: "Sample", title: "Verify \(index)", provider: .codex, cwd: "/w",
-                       project: "p", rexSession: "", state: .working, headline: "", createdAtSecs: now - 100,
+                       project: "p", rexSession: "", state: .working, headline: headline, createdAtSecs: now - 100,
                        updatedAtSecs: now - UInt64(index))
         }
+        let tasks = (0..<100).map { task($0) }
         let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
         let model = MainWindowModel(defaults: nil)
         model.compactLayout = true
@@ -486,6 +487,15 @@ final class SessionRenderTests: XCTestCase {
         let id = model.layout(store).sessions[68].hostIdentity
         let scroll = try XCTUnwrap(scrollView(host))
         let clip = scroll.contentView
+#if DEBUG
+        let placements = measurement.placements
+        XCTAssertGreaterThan(placements, 0)
+        measurement.lastEdited = tasks[0].hostIdentity
+        store.state.tasks[0] = task(0, headline: "An update while reading the grid")
+        await layout()
+        XCTAssertGreaterThan(measurement.lastEditedBodies, 0)
+        XCTAssertEqual(measurement.placements, placements, "A headline edit must leave the mounted cells in place")
+#endif
         model.select(id, store: store, reveal: true)
         await layout()
         let initial = clip.bounds.minY
@@ -706,6 +716,13 @@ final class SessionRenderTests: XCTestCase {
             move(CGFloat(y))
             XCTAssertEqual(Set(band.positions.map(ObjectIdentifier.init)), positions)
         }
+        move(2_000)
+        let retained = band.positions.map(\.key)
+        // Reversing by one row is inside the buffer on this side of the grid.
+        for y in [2_064, 2_128, 2_064, 2_000] {
+            move(CGFloat(y))
+            XCTAssertEqual(band.positions.map(\.key), retained)
+        }
         move(0)
         let source = try XCTUnwrap(band.positions.first { $0.key == ids[0] })
         let keep: Set<String> = [ids[43], ids[44]]
@@ -902,6 +919,21 @@ final class SessionRenderTests: XCTestCase {
         XCTAssertEqual(model.selection, first.hostIdentity)
         XCTAssertFalse(window.isVisible)
         XCTAssertFalse(store.allowConnections)
+    }
+
+    // spec[verify session.grid.activity]
+    func testFirstGridLayoutDoesNotSubscribeToEverySubsequentEdit() {
+        let now: UInt64 = 1_799_222_400
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: SnapshotRenderer.gridTasks(count: 6, nowSecs: now))
+        let model = MainWindowModel(defaults: nil)
+        nonisolated(unsafe) var changed = false
+        withObservationTracking {
+            _ = model.gridDocument(store)
+        } onChange: { changed = true }
+        store.state.metadata["status"] = "available"
+        XCTAssertFalse(changed)
+        store.state.tasks.removeLast()
+        XCTAssertTrue(changed)
     }
 
     // spec[verify session.grid.activity]
