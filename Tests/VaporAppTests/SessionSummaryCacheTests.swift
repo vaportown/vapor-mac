@@ -47,17 +47,25 @@ final class SessionSummaryCacheTests: XCTestCase {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: folder) }
         let paths = try SnapshotRenderer.renderChapterChanges(to: folder)
-        XCTAssertEqual(paths, ["pending", "complete", "withdrawn", "rebound", "waiting", "delayed"].map {
-            folder.appendingPathComponent("session-chapters-" + $0 + ".png").path
-        } + ["expanded", "folded"].map { folder.appendingPathComponent("session-original-" + $0 + ".png").path })
+        var expected: [(name: String, width: Int, height: Int)] = []
+        for state in ["pending", "complete", "withdrawn", "rebound", "waiting", "delayed"] {
+            expected.append(("session-chapters-\(state)", 640, 1280))
+        }
+        for state in ["expanded", "folded"] {
+            expected.append(("session-original-\(state)", 640, 800))
+        }
+        for width in [320, 560] {
+            expected.append(("session-steer-\(width)", width * 2, 388))
+            expected.append(("session-steer-retry-\(width)", width * 2, 388))
+        }
+        XCTAssertEqual(paths, expected.map { folder.appendingPathComponent($0.name + ".png").path })
         var screens = Set<Data>()
-        for path in paths {
+        for (path, screen) in zip(paths, expected) {
             let bytes = try Data(contentsOf: URL(fileURLWithPath: path))
             XCTAssertTrue(screens.insert(bytes).inserted, "The reader did not change at " + path)
             let image = try XCTUnwrap(NSBitmapImageRep(data: bytes))
-            XCTAssertEqual(image.pixelsWide, 640)
-            let chapter = URL(fileURLWithPath: path).lastPathComponent.hasPrefix("session-chapters-")
-            XCTAssertEqual(image.pixelsHigh, chapter ? 1280 : 800)
+            XCTAssertEqual(image.pixelsWide, screen.width, screen.name)
+            XCTAssertEqual(image.pixelsHigh, screen.height, screen.name)
         }
     }
 
