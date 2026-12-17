@@ -343,6 +343,35 @@ enum IOSPreview {
         }
     }
 
+    /// Use an isolated encrypted store, the real draft and Notes reader. The
+    /// simulator supplies speech and a lost handoff without opening a mic.
+    static let meetingStorage: DeviceMeetingNotes? = {
+        guard IOSPreviewScenario.current == .sessionRowActions, let id = IOSPreviewScenario.draftTestID,
+              ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "meeting-note" else { return nil }
+        return DeviceMeetingNotes(root: FileManager.default.temporaryDirectory
+            .appendingPathComponent("meetings-" + id.uuidString, isDirectory: true))
+    }()
+
+    static func meetingControls(_ meeting: MeetingRecording) -> some View {
+        let start = Date(timeIntervalSince1970: TimeInterval(now) - 3750)
+        return MeetingControls(meeting: meeting, busy: meeting.active, recording: meeting.active, start: {
+            meeting.begin(start)
+            meeting.receive("Launch review")
+            meeting.receive("Launch review confirmed for Friday.")
+        }, stop: {
+            meeting.finish(start.addingTimeInterval(3750))
+        })
+    }
+
+    static func interruptMeetingSave(_ storage: DeviceMeetingNotes, note: MeetingNote, mode: RelayConnectionMode) async throws {
+        guard storage === meetingStorage else { throw CancellationError() }
+        guard try await storage.list(note.subject, mode: mode).count == 1 else { return }
+        let newer = MeetingNote(subject: note.subject, id: UUID(), title: "Later meeting",
+                                transcript: "A different meeting.", source: .ios, timing: nil)
+        try await storage.save(newer, mode: mode)
+        throw MeetingNoteSource.Failure.savedWithoutTab
+    }
+
     static var isQuestionFixture: Bool {
         IOSPreviewScenario.current == .sessionRowActions &&
             ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "paired-question"

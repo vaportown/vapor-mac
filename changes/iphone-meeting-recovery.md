@@ -1,0 +1,1 @@
+- When an iPhone meeting saves but its tab fails to open, retrying opens that exact transcript even if a newer meeting arrived. The unsent prompt stays separate.

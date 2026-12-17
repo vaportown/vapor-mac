@@ -909,6 +909,16 @@
       "run": ["bash", "scripts/replay-ios.sh", "share"],
       "sources": ["ios/Share/ShareViewController.swift", "Sources/VaporIOS/IOSSharedPromptReview.swift", "Sources/VaporMacCore/PromptShareTransfer.swift", "ios/UITests/PromptShareTests.swift"]
     },
+    "ios-meeting-notes": {
+      "title": "Save a meeting separately from a prompt on iPhone",
+      "start": "The dedicated simulator supplies recognized speech, a clock and a fresh encrypted store. Leave an unsent prompt in the composer.",
+      "steps": [
+        {"action": "Confirm Transcribe a meeting, stop, save to Build iOS companion and lose the handoff.", "expect": "The original prompt remains. A message confirms the local save and offers a retry.", "image": "ios-notes-interrupted.png"},
+        {"action": "Retry after another meeting arrived. Open All notes, then return to the composer.", "expect": "The selected session shows the original iPhone meeting lasting 1 hour, 2 minutes and 30 seconds. All notes lists two meetings. The prompt is unchanged.", "image": "ios-notes-opened.png"}
+      ],
+      "run": ["bash", "scripts/replay-ios.sh", "writing"],
+      "sources": ["Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporUI/MeetingNotes.swift", "Sources/VaporUI/VaporFieldDetail.swift", "Sources/VaporMacCore/MeetingNote.swift", "Tests/VaporMacCoreTests/MeetingNoteTests.swift", "ios/UITests/PromptDraftRecoveryTests.swift", "scripts/replay-ios-share.py"]
+    },
     "ios-prompt-history": {
       "title": "Find earlier writing and recover from a failed send on iPhone",
       "start": "On a dedicated iPhone simulator, open a new session with synthetic prompts. Each check starts with its own draft.",

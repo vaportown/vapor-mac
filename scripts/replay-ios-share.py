@@ -54,7 +54,8 @@ journeys = {
 # prevent the other suites from running and reporting their own failures.
 draft_recovery = (
     "PromptDraftRecoveryTests",
-    ("ios-send-failure", "ios-send-unconfirmed", "ios-send-repeat", "ios-mission-action", "ios-prompt-brief"),
+    ("ios-send-failure", "ios-send-unconfirmed", "ios-send-repeat", "ios-mission-action", "ios-prompt-brief",
+     "ios-notes-interrupted", "ios-notes-opened"),
 )
 if journey == "composer-history":
     selected = [journeys["writing"]]
