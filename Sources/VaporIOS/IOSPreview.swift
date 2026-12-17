@@ -321,7 +321,7 @@ enum IOSPreview {
                 store.state.tasks[index] = task(id: row.id, host: host, title: row.title, state: row.state,
                                                 headline: row.headline, prompt: "")
             }
-            .buttonStyle(.ios(.ghost))
+            .buttonStyle(IOSButtonStyle(variant: .ghost, minimumTouch: IOSMetric.sheetTouch))
             .accessibilityIdentifier("ios.preview.withdrawPrompt")
         }
     }

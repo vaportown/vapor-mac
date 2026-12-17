@@ -790,9 +790,17 @@ struct IOSTasksView: View {
         return slots.node(.sessionRowContextMenu, task: task)
     }
 
+    // A tap or Return can arrive during dismissal, after a live command was withdrawn.
+    private func currentRow(for action: String, target: SessionRowMenuTarget) -> TaskRecord? {
+        guard rowMenu == target, store.selectedTab == .tasks,
+              let current = target.record(in: visibleTasks, mode: store.client.mode),
+              menuItems(current, target: target).contains(where: { $0.id == action }) else { return nil }
+        return current
+    }
+
     private func menuItems(_ task: TaskRecord, target: SessionRowMenuTarget) -> [VaporMenuItem] {
         func choose(_ action: String) {
-            guard let current = target.record(in: visibleTasks, mode: store.client.mode) else { return }
+            guard let current = currentRow(for: action, target: target) else { return }
             rowMenu = nil
             perform(action, task: current)
         }
@@ -804,7 +812,8 @@ struct IOSTasksView: View {
         if store.canControlArchive {
             let label = VaporActionLabel(.archive, target: "session")
             defaults.append(VaporMenuItem(id: "session.archive", title: label.name) {
-                guard let current = target.record(in: visibleTasks, mode: store.client.mode), current.hasSameArchiveBinding(as: task) else { return }
+                guard let current = currentRow(for: "session.archive", target: target),
+                      current.hasSameArchiveBinding(as: task) else { return }
                 archiveAfterMenu = (current, store.client.mode)
                 rowMenu = nil
             })
@@ -814,20 +823,21 @@ struct IOSTasksView: View {
     }
 
     private func rowActionSheet(_ target: SessionRowMenuTarget) -> some View {
-        VStack(spacing: 0) {
-            IOSSheetHeader(title: "Session actions", cancelTitle: "Close", onCancel: { rowMenu = nil }) {
+        let items = target.record(in: visibleTasks, mode: store.client.mode).map { menuItems($0, target: target) } ?? []
+        func close() { if rowMenu == target { rowMenu = nil } }
+        return VStack(spacing: 0) {
+            IOSSheetHeader(title: "Session actions", cancelTitle: "Close", onCancel: close, minimumTouch: IOSMetric.sheetTouch) {
                 #if DEBUG && targetEnvironment(simulator)
                 IOSPreview.menuRefreshControl(in: store, target: target)
                 #else
                 EmptyView()
                 #endif
             }
-            if let task = target.record(in: visibleTasks, mode: store.client.mode) {
-                IOSActionList(items: menuItems(task, target: target)) { rowMenu = nil }
-            }
+            IOSActionList(items: items, close: close)
         }
         .padding(.top, 10).background(VaporTheme.panelBg)
-        .accessibilityIdentifier("vapor.sessions.actions")
+        // A stack identifier can replace the individual header controls' identifiers.
+        .accessibilityElement(children: .contain)
     }
 
     @discardableResult

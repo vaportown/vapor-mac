@@ -46,6 +46,29 @@ final class ComposerHistoryTests: XCTestCase {
         history.tap()
     }
 
+    // A sheet can already be hittable while its controls are moving.
+    // Measure the screen target at rest, including the compact sheet's scale.
+    private func assertSheetTarget(_ button: XCUIElement, _ name: String,
+                                   file: StaticString = #filePath, line: UInt = #line) {
+        let until = ProcessInfo.processInfo.systemUptime + 5
+        var last: CGRect?
+        repeat {
+            if button.exists && button.isHittable {
+                let frame = button.frame
+                if let last, !frame.isEmpty, abs(last.midX - frame.midX) < 0.5, abs(last.midY - frame.midY) < 0.5,
+                   abs(last.height - frame.height) < 0.5, abs(last.width - frame.width) < 0.5 {
+                    assertTapTarget(button, file: file, line: line)
+                    return
+                }
+                last = frame
+            } else {
+                last = nil
+            }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+        } while ProcessInfo.processInfo.systemUptime < until
+        XCTFail("\(name) did not settle as a hittable sheet control. Last frame \(String(describing: last)).", file: file, line: line)
+    }
+
     // spec[verify ui.focus.navigation] spec[verify ui.focus.touch]
     func testSessionSearchAndVisibleActionsKeepTheFilter() {
         continueAfterFailure = false
@@ -78,10 +101,10 @@ final class ComposerHistoryTests: XCTestCase {
         actions.tap()
         let open = app.buttons["Open session"]
         let copy = app.buttons["Copy prompt"]
-        XCTAssertTrue(open.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        XCTAssertTrue(copy.isHittable)
-        assertTapTarget(open)
-        assertTapTarget(copy)
+        assertSheetTarget(open, "Open session")
+        assertSheetTarget(copy, "Copy prompt")
+        assertSheetTarget(app.buttons["Close"], "Close")
+        XCTAssertLessThanOrEqual(open.frame.maxY, copy.frame.minY + 0.5)
         capture("ios-session-actions", in: app)
         open.tap()
         let back = app.buttons["Back"]
@@ -100,22 +123,25 @@ final class ComposerHistoryTests: XCTestCase {
         app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "copy-only"
         app.launch()
         let actions = app.buttons["ios.sessions.actions.studio:studio-review"]
-        XCTAssertTrue(actions.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        XCTAssertTrue(actions.wait(for: \.isHittable, toEqual: true, timeout: 10), "Missing review actions before withdrawal.")
         actions.tap()
         let copy = app.buttons["Copy prompt"]
-        XCTAssertTrue(copy.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        assertSheetTarget(copy, "The sole Copy prompt action")
         XCTAssertFalse(app.buttons["Open session"].exists)
         let refresh = app.buttons["ios.preview.withdrawPrompt"]
-        XCTAssertTrue(refresh.isHittable)
+        assertSheetTarget(refresh, "Withdraw prompt")
+        let close = app.buttons["Close"]
+        assertSheetTarget(close, "Close")
         refresh.tap()
-        XCTAssertTrue(refresh.waitForNonExistence(timeout: 5))
-        XCTAssertFalse(copy.exists)
+        XCTAssertTrue(refresh.waitForNonExistence(timeout: 5), "The refresh control stayed visible after withdrawal.")
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5), "An empty session sheet stayed open.")
+        XCTAssertFalse(copy.exists, "Copy prompt survived withdrawal.")
         let row = app.buttons["vapor.sessions.row.studio:studio-review"]
-        XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        XCTAssertFalse(actions.exists)
-        XCTAssertTrue(app.buttons["ios.sessions.actions.studio:studio-build"].exists)
+        XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 5), "The original session row is unavailable.")
+        XCTAssertTrue(actions.waitForNonExistence(timeout: 5), "The empty actions trigger stayed on the review row.")
+        XCTAssertTrue(app.buttons["ios.sessions.actions.studio:studio-build"].exists, "Another session lost its actions.")
         row.tap()
-        XCTAssertTrue(app.buttons["Back"].wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(app.buttons["Back"].wait(for: \.isHittable, toEqual: true, timeout: 5), "The surviving session did not open.")
     }
 
     // spec[verify ui.focus.prompt] spec[verify compose.draft.recover]

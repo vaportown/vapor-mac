@@ -21,6 +21,9 @@ import VaporUI
 enum IOSMetric {
     static let gutter: CGFloat = 16
     static let touch: CGFloat = 44
+    // A compact sheet can scale 393 layout points to 377 screen points.
+    // Give its controls room to stay above 44 points after presentation.
+    static let sheetTouch: CGFloat = 48
     static let controlRadius: CGFloat = 8
     static let groupRadius: CGFloat = 10
     static let headerHeight: CGFloat = 52
@@ -51,8 +54,8 @@ enum IOSType {
 
 extension View {
     /// Apply inside the label so the entire visible target receives the tap.
-    func iosTouchTarget(minHeight: CGFloat = IOSMetric.touch) -> some View {
-        frame(minWidth: IOSMetric.touch, minHeight: max(minHeight, IOSMetric.touch))
+    func iosTouchTarget(minHeight: CGFloat = IOSMetric.touch, minWidth: CGFloat = IOSMetric.touch) -> some View {
+        frame(minWidth: max(minWidth, IOSMetric.touch), minHeight: max(minHeight, IOSMetric.touch))
             .contentShape(Rectangle())
     }
 }
@@ -66,6 +69,7 @@ struct IOSButtonStyle: ButtonStyle {
     /// Compact rows keep the same touch area around the smaller button.
     var compact = false
     var fill = false
+    var minimumTouch: CGFloat = IOSMetric.touch
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -78,7 +82,7 @@ struct IOSButtonStyle: ButtonStyle {
             .frame(maxWidth: fill ? .infinity : nil)
             .background(shape.fill(isEnabled ? background(configuration.isPressed) : VaporTheme.calloutBg))
             .overlay(shape.strokeBorder(isEnabled ? stroke : VaporTheme.ruleSubtle, lineWidth: 0.75))
-            .iosTouchTarget()
+            .iosTouchTarget(minHeight: minimumTouch, minWidth: minimumTouch)
     }
 
     private var foreground: Color {
@@ -231,6 +235,7 @@ struct IOSSheetHeader<Action: View>: View {
     let title: String
     let cancelTitle: String
     let onCancel: () -> Void
+    var minimumTouch: CGFloat = IOSMetric.touch
     @ViewBuilder var action: () -> Action
 
     var body: some View {
@@ -239,7 +244,8 @@ struct IOSSheetHeader<Action: View>: View {
                 if cancelTitle == "Back" {
                     IOSBackButton(action: onCancel)
                 } else {
-                    Button(cancelTitle, action: onCancel).buttonStyle(.ios(.ghost))
+                    Button(cancelTitle, action: onCancel)
+                        .buttonStyle(IOSButtonStyle(variant: .ghost, minimumTouch: minimumTouch))
                 }
                 Spacer(minLength: 0)
                 Text(title)
@@ -330,7 +336,7 @@ struct IOSActionList: View {
             VStack(spacing: 0) {
                 ForEach(items) { item in
                     IOSActionRow(title: item.title, tint: item.isDestructive ? VaporTheme.err : VaporTheme.ink,
-                                 action: item.action)
+                                 minimumHeight: IOSMetric.sheetTouch, action: item.action)
                         .background {
                             if selection == item.id {
                                 GeometryReader { bounds in
@@ -350,6 +356,10 @@ struct IOSActionList: View {
         .focusable()
         .focused($focused)
         .onAppear { focused = true }
+        .onChange(of: items.map(\.id), initial: true) { _, ids in
+            guard !ids.isEmpty else { close(); return }
+            if let selection, !ids.contains(selection) { self.selection = nil }
+        }
         .onKeyPress { key in
             guard focused, key.modifiers.intersection([.shift, .command, .control, .option]).isEmpty else { return .ignored }
             switch key.key {
@@ -422,6 +432,7 @@ struct IOSActionRow: View {
     var tint: Color = VaporTheme.ink
     var detail: String?
     var chevron = false
+    var minimumHeight: CGFloat = IOSMetric.touch
     let action: () -> Void
 
     var body: some View {
@@ -437,7 +448,7 @@ struct IOSActionRow: View {
                 }
             }
             .padding(.horizontal, 14)
-            .iosTouchTarget()
+            .iosTouchTarget(minHeight: minimumHeight)
         }
         .buttonStyle(.plain)
     }
