@@ -181,12 +181,21 @@ if elapsed > 5:
 print('Verified iOS projection:', d['scenario'])
 
 # SwiftUI can publish the checkpoint before the simulator draws its first frame.
-# Only a decoded but empty frame permits another screenshot. Never replay the action.
+# Allow one stalled simulator capture within the same budget as blank frames.
+# Never repeat the action or accept an unfinished file from the timed out call.
 image = dest.with_suffix(".png")
 with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
+    stalled = False
     for frame in range(8):
-        candidate = Path(scratch, "screen.png")
-        subprocess.run(["xcrun", "simctl", "io", device, "screenshot", candidate], check=True, timeout=20)
+        candidate = Path(scratch, f"screen-{frame}.png")
+        try:
+            subprocess.run(["xcrun", "simctl", "io", device, "screenshot", candidate], check=True, timeout=20)
+        except subprocess.TimeoutExpired:
+            if stalled or frame == 7:
+                sys.exit(f"Simulator screenshot timed out for {scenario} on capture {frame + 1}")
+            print(f"::warning::Simulator screenshot timed out for {scenario}. Retrying only the capture.")
+            stalled = True
+            continue
         with candidate.open("rb") as png:
             code = subprocess.run([os.environ["VAPOR_IOS_FRAME_CHECK"]], stdin=png, timeout=10).returncode
         candidate.replace(image)
