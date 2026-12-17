@@ -3321,21 +3321,21 @@
       "expectBroken": []
     },
     "share.review-view": {
-      "path": "Sources/VaporIOS/IOSTasksView.swift",
+      "path": "Sources/VaporIOS/IOSSessionsView.swift",
       "before": "IOSSharedPromptReview(store: store, draft: store.currentDraft, inbox: inbox)",
       "after": "EmptyView()",
       "expect": ["share.draft"],
       "expectBroken": ["share.draft"]
     },
     "share.review-position": {
-      "path": "Sources/VaporIOS/IOSTasksView.swift",
+      "path": "Sources/VaporIOS/IOSSessionsView.swift",
       "before": "            sharedContent\n            editor(height: height)",
       "after": "            editor(height: height)\n            sharedContent",
       "expect": ["share.draft"],
       "expectBroken": ["share.draft"]
     },
     "share.preview-neighbor": {
-      "path": "Sources/VaporIOS/IOSTasksView.swift",
+      "path": "Sources/VaporIOS/IOSSessionsView.swift",
       "before": "A note from the share sheet.",
       "after": "A shared note.",
       "expect": [],

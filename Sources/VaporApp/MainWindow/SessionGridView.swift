@@ -297,13 +297,13 @@ private struct SessionGridDocument: View {
     }
 
     @ViewBuilder
-    private func recentSection(_ tasks: [TaskRecord]) -> some View {
+    private func recentSection(_ sessions: [TaskRecord]) -> some View {
         // A failed session drawn as its failed prompt has no second cell here.
-        let shown = tasks.prefix(model.recentShown).filter { !store.pendingDispatches.hides($0) }
+        let shown = sessions.prefix(model.recentShown).filter { !store.pendingDispatches.hides($0) }
         let startOfToday = store.startOfTodaySecs
         let days = Dictionary(grouping: shown) { RecentDay.of($0.updatedAtSecs, startOfTodaySecs: startOfToday) }
         VStack(alignment: .leading, spacing: 6) {
-            VaporSectionHeader(header(GridSection.recent.title, count: tasks.count))
+            VaporSectionHeader(header(GridSection.recent.title, count: sessions.count))
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("vapor.grid.section.recent")
             ForEach([RecentDay.today, .yesterday, .earlier], id: \.self) { day in
@@ -316,7 +316,7 @@ private struct SessionGridDocument: View {
                     cells(items: group.map { GridItem.task($0.hostIdentity) }, section: .recent)
                 }
             }
-            if tasks.count > model.recentShown {
+            if sessions.count > model.recentShown {
                 let count = model.recentShown
                 VaporPageFooter("More recent sessions", id: count) {
                     if count == model.recentShown { model.recentShown += SessionGrid.recentPage }

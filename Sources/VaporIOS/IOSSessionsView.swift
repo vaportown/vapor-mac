@@ -8,7 +8,7 @@ import VaporML
 import VaporMacCore
 import VaporUI
 
-struct IOSTasksView: View {
+struct IOSSessionsView: View {
     let store: IOSPoolStore
     @State private var colours: (mode: RelayConnectionMode, slots: [String: Int])?
     private struct ColourScope: Equatable {

@@ -1445,7 +1445,7 @@
         {"action": "On a fresh launch, follow a notification to Check release and tap Back without scrolling first.", "expect": "Check release is visible on the later page. Tap it to reopen the session.", "image": "ios-list-push.png"}
       ],
       "run": ["bash", "scripts/replay-ios.sh", "access"],
-      "sources": ["Sources/VaporMacCore/CompanionAppStore.swift", "Sources/VaporMacCore/SessionGrid.swift", "Sources/VaporUI/VaporSmoothScrollView.swift", "Sources/VaporIOS/IOSTasksView.swift", "Sources/VaporIOS/IOSPreview.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
+      "sources": ["Sources/VaporMacCore/CompanionAppStore.swift", "Sources/VaporMacCore/SessionGrid.swift", "Sources/VaporUI/VaporSmoothScrollView.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporIOS/IOSPreview.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
     },
     "ios-session-browser": {
       "title": "Find where to answer a Browser request on iPhone",
@@ -1589,7 +1589,7 @@
         "Sources/VaporIOS/IOSPoolStore.swift",
         "Sources/VaporIOS/IOSPreview.swift",
         "Sources/VaporIOS/OnboardingSignInView.swift",
-        "Sources/VaporIOS/IOSTasksView.swift",
+        "Sources/VaporIOS/IOSSessionsView.swift",
         "Sources/VaporIOS/IOSPoolView.swift",
         "scripts/replay-ios.sh",
         "Sources/VaporIOS/IOSPromptEditor.swift",
