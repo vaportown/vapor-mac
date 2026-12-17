@@ -1274,7 +1274,7 @@
     },
     "session-grid": {
       "title": "Pin, move, archive, and resize session cells",
-      "start": "macOS 14+ and full Xcode. The real main window views render offscreen with synthetic sessions and marks held in memory; nothing is ordered on screen, no daemon is contacted, and no marks file is read or written. SessionGridTests covers order, moves, sections, colours and the marks file; MainWindowKeysTests covers the keys. Dragging, clicks and VoiceOver need a live run.",
+      "start": "macOS 14+ and full Xcode. The real main window views render offscreen with synthetic sessions and marks held in memory; nothing is ordered on screen, no daemon is contacted, and no marks file is read or written. SessionGridTests covers sections and ordering. SessionGridMoveTests, SessionProjectPaletteTests and SessionMarksFileTests cover moves, colours and the marks file. MainWindowKeysTests covers the keys. Dragging, clicks and VoiceOver need a live run.",
       "steps": [
         {
           "action": "Open the main window before any session exists.",
