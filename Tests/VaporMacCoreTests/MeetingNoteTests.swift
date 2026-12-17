@@ -181,10 +181,70 @@ final class MeetingNoteTests: XCTestCase, @unchecked Sendable {
             XCTAssertNil(data.range(of: Data("Call customer".utf8)))
             inspected += 1
         }
-        XCTAssertEqual(inspected, 1)
+        XCTAssertEqual(inspected, 2, "A sealed session and a sealed directory of session IDs")
         try await storage.forget(value.subject, id: value.id, mode: mode)
         let after = try await storage.list(value.subject, mode: mode)
         XCTAssertTrue(after.isEmpty)
+    }
+
+    // spec[verify writing.meeting.recovery]
+    @MainActor func testReturningToAnOlderPhoneSessionMakesItsExistingNotesRecoverable() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let mode = RelayConnectionMode.cloudRelay(baseURL: URL(string: "https://relay.example")!, token: "fixture")
+        let store = DeviceMeetingNotes(root: folder)
+        let old = try XCTUnwrap(PairedDeviceCache(mode: mode,
+            directory: folder.appendingPathComponent("Vapor/MeetingNotes", isDirectory: true),
+            domain: "town.vapor.device-notes.v1"))
+        var saved = try note("Keep the original transcript")
+        saved.created_at = 1_765_004_811
+        try old.writeDraft(JSONEncoder().encode([saved]), name: "east/session-a")
+        let before = try await store.library(host: "east", offset: 0, limit: 100, mode: mode)
+        XCTAssertTrue(before.isEmpty)
+        _ = try await store.list(saved.subject, mode: mode)
+        let recovered = try await store.library(host: "east", offset: 0, limit: 100, mode: mode)
+        XCTAssertEqual(recovered, [saved.indexEntry])
+        let opened = try await store.read(saved.subject, id: saved.id, mode: mode)
+        XCTAssertEqual(opened, saved)
+    }
+
+    // spec[verify writing.meeting.recovery]
+    @MainActor func testPhoneLibraryRecoversRemovedSessionByPairingAndHost() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let mode = RelayConnectionMode.cloudRelay(baseURL: URL(string: "https://relay.example")!, token: "fixture")
+        let other = RelayConnectionMode.cloudRelay(baseURL: URL(string: "https://relay.example")!, token: "other")
+        let take = UUID()
+        let first = try note("First call", id: take)
+        func second(_ host: String) throws -> MeetingNote {
+            let scope = FieldSubject(kind: .session, id: "session-b", host: host, project: "paper")
+            return MeetingNote(subject: try .init(scope), id: take, title: "Roadmap", transcript: "Other call", source: .ios, timing: nil)
+        }
+        let storage = DeviceMeetingNotes(root: folder)
+        try await storage.save(first, mode: mode)
+        try await storage.save(second("east"), mode: mode)
+        try await storage.save(second("west"), mode: mode)
+        let reopened = DeviceMeetingNotes(root: folder)
+        let latest = try await reopened.library(host: "east", offset: 0, limit: 1, mode: mode)
+        let older = try await reopened.library(host: "east", offset: 1, limit: 1, mode: mode)
+        let denied = try await reopened.library(host: "east", offset: 0, limit: 100, mode: other)
+        XCTAssertTrue(denied.isEmpty)
+        XCTAssertEqual(latest.map(\.subject.id), ["session-b"])
+        XCTAssertEqual(older.map(\.subject), [first.subject])
+        XCTAssertNil(older.first?.transcript)
+        let original = try await reopened.read(first.subject, id: first.id, mode: mode)
+        XCTAssertTrue(original.confirms(first))
+        var stale = original
+        stale.transcript = "Replaced"
+        do {
+            try await reopened.forget(stale, mode: mode)
+            XCTFail("A different note must not be removed.")
+        } catch {}
+        try await reopened.forget(original, mode: mode)
+        let remaining = try await reopened.library(host: "east", offset: 0, limit: 100, mode: mode)
+        XCTAssertEqual(remaining, latest)
+        let west = try await reopened.library(host: "west", offset: 0, limit: 100, mode: mode)
+        XCTAssertEqual(west.map(\.subject.host_id), ["west"])
     }
     #endif
 }

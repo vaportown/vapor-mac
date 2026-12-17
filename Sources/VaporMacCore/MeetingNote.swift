@@ -142,7 +142,51 @@ public actor DeviceMeetingNotes {
 
     private func key(_ subject: MeetingNote.Subject) -> String { subject.host_id + "/" + subject.id }
 
+    // The per-session file names are opaque. Remember only which sessions have
+    // notes, sealed for this pairing and host. An interrupted save can leave an
+    // empty slot, never an unlisted transcript or a second copy of its text.
+    private func indexKey(_ host: String) -> String { "library:" + host }
+
+    private func sessions(on host: String, in cache: PairedDeviceCache) throws -> [MeetingNote.Subject] {
+        guard let data = try cache.readDraft(name: indexKey(host)) else { return [] }
+        let ids = try JSONDecoder().decode([String].self, from: data)
+        guard Set(ids).count == ids.count else { throw CocoaError(.fileReadCorruptFile) }
+        return try ids.map {
+            try MeetingNote.Subject(FieldSubject(kind: .session, id: $0, host: host, project: ""))
+        }
+    }
+
+    private func register(_ subject: MeetingNote.Subject, mode: RelayConnectionMode, recent: Bool) throws {
+        let cache = try store(mode)
+        let host = subject.host_id
+        var rows = try sessions(on: host, in: cache)
+        if let index = rows.firstIndex(of: subject) {
+            guard recent && index != 0 else { return }
+            rows.remove(at: index)
+        }
+        rows.insert(subject, at: recent ? 0 : rows.count)
+        try cache.writeDraft(JSONEncoder().encode(rows.map(\.id)), name: indexKey(host))
+    }
+
+    // spec[impl writing.meeting.recovery]
+    package func library(host: String, offset: Int, limit: Int, mode: RelayConnectionMode) throws -> [MeetingNote] {
+        guard offset >= 0, (1...100).contains(limit) else { throw CocoaError(.coderInvalidValue) }
+        var entries: [MeetingNote] = []
+        var skip = offset
+        for subject in try sessions(on: host, in: store(mode)) {
+            try Task.checkCancellation()
+            let values = try notes(subject, mode: mode)
+            if skip >= values.count { skip -= values.count; continue }
+            entries += values.dropFirst(skip).prefix(limit - entries.count).map(\.indexEntry)
+            if entries.count == limit { break }
+            skip = 0
+        }
+        return entries
+    }
+
     private func notes(_ subject: MeetingNote.Subject, mode: RelayConnectionMode) throws -> [MeetingNote] {
+        let scope = FieldSubject(kind: .session, id: subject.id, host: subject.host_id, project: "")
+        guard try MeetingNote.Subject(scope) == subject else { throw CocoaError(.coderInvalidValue) }
         let cache = try store(mode)
         guard let data = try cache.readDraft(name: key(subject)) else { return [] }
         let values = try JSONDecoder().decode([MeetingNote].self, from: data)
@@ -153,7 +197,10 @@ public actor DeviceMeetingNotes {
     }
 
     public func list(_ subject: MeetingNote.Subject, mode: RelayConnectionMode) throws -> [MeetingNote] {
-        try notes(subject, mode: mode).map(\.indexEntry)
+        let rows = try notes(subject, mode: mode).map(\.indexEntry)
+        // Include older saves the first time the person revisits their session.
+        if !rows.isEmpty { try register(subject, mode: mode, recent: false) }
+        return rows
     }
 
     public func read(_ subject: MeetingNote.Subject, id: String, mode: RelayConnectionMode) throws -> MeetingNote {
@@ -169,6 +216,7 @@ public actor DeviceMeetingNotes {
         var values = try notes(note.subject, mode: mode)
         if let existing = values.first(where: { $0.id == note.id }) {
             guard existing.confirms(note) else { throw CocoaError(.fileWriteFileExists) }
+            try register(note.subject, mode: mode, recent: false)
             return
         }
         var saved = note
@@ -177,7 +225,16 @@ public actor DeviceMeetingNotes {
         let data = try JSONEncoder().encode(values)
         guard data.count <= 16 * 1024 * 1024, values.count <= 256 else { throw CocoaError(.fileWriteOutOfSpace) }
         try Task.checkCancellation()
+        try register(note.subject, mode: mode, recent: true)
         try store(mode).writeDraft(data, name: key(note.subject))
+    }
+
+    package func forget(_ displayed: MeetingNote, mode: RelayConnectionMode) throws {
+        let current = try read(displayed.subject, id: displayed.id, mode: mode)
+        guard current.confirms(displayed), current.created_at == displayed.created_at else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        try forget(displayed.subject, id: displayed.id, mode: mode)
     }
 
     public func forget(_ subject: MeetingNote.Subject, id: String, mode: RelayConnectionMode) throws {
@@ -185,7 +242,13 @@ public actor DeviceMeetingNotes {
         values.removeAll { $0.id == id }
         let cache = try store(mode)
         try Task.checkCancellation()
-        if values.isEmpty { try cache.remove(key(subject)) }
+        if values.isEmpty {
+            try cache.remove(key(subject))
+            let host = subject.host_id
+            let remaining = try sessions(on: host, in: cache).filter { $0 != subject }
+            if remaining.isEmpty { try cache.remove(indexKey(host)) }
+            else { try cache.writeDraft(JSONEncoder().encode(remaining.map(\.id)), name: indexKey(host)) }
+        }
         else { try cache.writeDraft(JSONEncoder().encode(values), name: key(subject)) }
     }
 
