@@ -45,9 +45,13 @@ final class PromptDraftRecoveryTests: XCTestCase {
         if first != expected {
             capture("ios-\(name)-first-read", in: app)
             let complete = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: field)
-            guard XCTWaiter.wait(for: [complete], timeout: 5) == .completed else {
+            // Accessibility can finish the snapshot after the last predicate
+            // poll. Check the actual final text even if the waiter timed out.
+            _ = XCTWaiter.wait(for: [complete], timeout: 5)
+            let last = field.value as? String
+            guard last == expected else {
                 capture("ios-\(name)-after-wait", in: app)
-                return XCTFail("Expected \(expected). First read \(first ?? "<missing>"), last read \(field.value as? String ?? "<missing>").")
+                return XCTFail("Expected \(expected). First read \(first ?? "<missing>"), last read \(last ?? "<missing>").")
             }
         }
         XCTAssertEqual(field.value as? String, expected)

@@ -397,8 +397,16 @@ private final class IOSTabStub: URLProtocol {
         fixture.afterRequest = { [weak fixture] command in
             if case .tap = command { fixture?.localAvailable = false }
         }
+        // The simulator's first font load and JPEG render can take longer
+        // than the link deadline. Prepare the synthetic calendar before opening.
+        try fixture.prepareFirstFrame()
         model.open(local: true)
-        await waitUntil { model.canInteract }
+        await waitUntil { model.canInteract || model.phase == .setup }
+        guard model.canInteract else {
+            return XCTFail("Missing local frame before tap: \(model.phase), \(model.message ?? "no message"), \(fixture.commands)")
+        }
+        XCTAssertEqual(model.image?.revision, 1)
+        XCTAssertTrue(model.localUpdates)
         model.tap(CGPoint(x: 0.5, y: 0.5), revision: 1)
         await waitUntil { model.image?.revision == 2 && model.canInteract }
         XCTAssertEqual(fixture.selectedSlot, 0)
@@ -510,7 +518,8 @@ private final class IOSTabStub: URLProtocol {
 
     private func waitUntil(_ ready: @escaping @MainActor () -> Bool, line: UInt = #line) async {
         let deadline = ContinuousClock.now + .seconds(4)
-        while !ready(), ContinuousClock.now < deadline { await Task.yield() }
+        // Leave room for the detached decoder on a busy simulator.
+        while !ready(), ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(10)) }
         XCTAssertTrue(ready(), "Timed out waiting for the tab condition on line \(line).", line: line)
     }
 }

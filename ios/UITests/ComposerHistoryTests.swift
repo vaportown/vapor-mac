@@ -229,9 +229,10 @@ final class ComposerHistoryTests: XCTestCase {
             let first = editor.value as? String
             if first != expected {
                 let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: editor)
-                guard XCTWaiter.wait(for: [changed], timeout: 10) == .completed else {
+                _ = XCTWaiter.wait(for: [changed], timeout: 10)
+                let last = editor.value as? String
+                guard last == expected else {
                     capture("ios-history-\(step)", in: app)
-                    let last = editor.value as? String
                     return XCTFail("After \(step), expected \(expected). First value \(first ?? "<missing>"), last value \(last ?? "<missing>").", line: line)
                 }
             }
@@ -239,9 +240,10 @@ final class ComposerHistoryTests: XCTestCase {
         }
         editor.typeText(original)
         expectPrompt(original, after: "typing-original")
-        // The editor is 100 points tall. Its default tap point can land on
-        // blank space. Double-tap inside the only word on the first line.
-        editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 16, dy: 16)).doubleTap()
+        // Delete from the insertion point. A double tap can move the caret
+        // without selecting the word, leaving "TwoOne" in the editor.
+        editor.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: original.count))
+        XCTAssertTrue(app.buttons["ios.prompt.send"].wait(for: \.isEnabled, toEqual: false, timeout: 5))
         editor.typeText(later)
         expectPrompt(later, after: "replacing-original")
         app.buttons["Hide keyboard"].tap()
