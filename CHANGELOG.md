@@ -2,6 +2,15 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.76
+
+- Scroll through Archived without rebuilding the grid each time an open session posts an update.
+- Vapor now bundles Vapor Browser 0.12.18. A stalled website request times out so other work can continue. If a write may have reached the site, check its result before trying again.
+- Type in a Mission while its history stays in place. A refresh updates corrected passes and their fuel comparisons without rebuilding unchanged rows.
+- In Latest, keep cards still while scrolling and put recent activity in order as soon as scrolling ends. Returning to Map checks for new chapters without redrawing unchanged groups.
+- Find related sessions by name in the key below the grid. Choose a topic to bring its sessions into view. Their outlines and avatars match the key.
+- Read linked titles in Recent without cards overlapping the next row.
+
 ## 0.14.75
 
 - Find related open sessions by their matching avatar colors. Map shows when it uses EmbeddingGemma 2 on your Mac, including in Low Power Mode. Pinch or use Command-Minus and Command-Plus to change the grid size. Command-0 fits the grid to the window.
