@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "At d906e228 the pinned map and summary covered 40 journeys. Version 2 and a missing action failed. A note and extra step parsed. Verified the Mac and iOS runners pass VLINT_WALK_DIR, the compact prompt and iOS checkpoint lists remain unchanged, and all five new phone library and sketch attachment frames were written by the offscreen Mac renderer. Inspected the 320 point results after a session disappears, the visit closes and an unsupported diagram opens. Native touch replays stay on dedicated runners.",
-    "fingerprint": "689f3b57920c77e359899b79f1ef357562a1eee872378b4b6053d2c73a9e9da7"
+    "evidence": "Verified the 40 journeys at 1021fd2 with vlint 0.9.3 map and map --summary. Version 2 and a missing panel action failed. An added step and note succeeded. Traced VLINT_WALK_DIR through the runners, checked the compact composer images against the offscreen replay, and matched the iOS image names to the runner and UI tests. The two panel steps use the same Home renderer.",
+    "fingerprint": "22a6becac89ea904be56ca7ec48b4a5bb742ac315749e3b4a2a17512362d538c"
   },
   "mac.minimum": {
     "assessment": "supported",
