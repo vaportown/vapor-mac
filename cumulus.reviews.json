@@ -134,8 +134,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Traced the renamed IOSSessionsView from the shared inbox to the draft, with sharedContent before editor(height:). Compared the three iOS share captures in 49954033828 with PromptShareTests and replay-ios-share.py. Save to Vapor leaves the existing draft untouched, Add to draft appends the shared item, and the third capture restores both. PromptShareInboxTests and CurrentPromptDraftTests passed, including interruption before and after writing, a failed save and changed pairing. Both arm64 iOS builds passed. The simulator runs in CI.",
-    "fingerprint": "429e704380692332b083287291db1e76078bc39be46c3c3bac8ed7f9eb22c5ce"
+    "evidence": "Compared the three iPhone Share frames from CI 49989288138 with the journey, runner and composer. Save stages a link above the unchanged draft. Add to draft restores the writing and one link after relaunch. Traced interruption before and after the draft write, retry on failure and custody across pairings through PromptShareTransfer. PromptShareInboxTests and CurrentPromptDraftTests passed three times in job 154109568118. In job 154112602949 the extension appeared just after its 20 s wait. Both cold launches now allow 40 s without repeating a tap. Swift 6 type checking passed for the changed test. CI replays the dedicated simulator.",
+    "fingerprint": "d09ac594bae314cc2409e08fd9c5cd647f29170b1d9e752784392d16b8263b99"
   },
   "shortcut.notation": {
     "assessment": "supported",

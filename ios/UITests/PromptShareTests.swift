@@ -64,9 +64,12 @@ final class PromptShareTests: XCTestCase {
 
     @discardableResult
     private func chooseVapor(in app: XCUIApplication, phase: String) -> XCUIElement {
+        // The system sheet and the extension each start a separate process.
+        // Allow a cold launch for either without repeating the share action.
+        let launchTimeout: TimeInterval = 40
         let window = app.windows.firstMatch
         let choices = app.collectionViews["activityCollectionView"]
-        XCTAssertTrue(choices.waitForExistence(timeout: 40), "\(phase) share sheet missing. \(app.debugDescription)")
+        XCTAssertTrue(choices.waitForExistence(timeout: launchTimeout), "\(phase) share sheet missing. \(app.debugDescription)")
         let vapor = choices.cells.matching(NSPredicate(format: "label == %@", "Vapor"))
         let route: String
         if let point = activityPoint(vapor, in: choices, window: window, timeout: 6) {
@@ -93,7 +96,7 @@ final class PromptShareTests: XCTestCase {
             }
         }
         let save = app.buttons["vapor.share.save"]
-        XCTAssertTrue(save.waitForExistence(timeout: 20), "\(phase) extension did not open from \(route). \(app.debugDescription)")
+        XCTAssertTrue(save.waitForExistence(timeout: launchTimeout), "\(phase) extension did not open from \(route). \(app.debugDescription)")
         XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10),
                       "\(phase) extension did not load its selection. \(app.debugDescription)")
         return save
