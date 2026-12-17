@@ -78,6 +78,38 @@ struct SessionGridView: View {
     }
 }
 
+/// A return to the foreground asks for fresh chapters. Observe that
+/// transition here so the grid keeps its cells while the reader checks.
+private struct SessionMapRefresh: View {
+    let store: PoolStore
+    let model: MainWindowModel
+    let rows: MainWindowModel.GridArrangement
+
+    var body: some View {
+        let sections = model.gridMembers(store, rows: rows)
+        let request = model.sessionMap.request(store: store, sessions: sections.layout.sessions, rows: rows, model: model)
+        ForegroundVisibility { model.sessionMap.visibilityChanged($0, store: store) }
+            .onChange(of: model.sessionMap.accessToken(store: store), initial: true) { _, _ in
+                model.sessionMap.invalidateAccess(store: store)
+            }
+            .task(id: request) { await model.sessionMap.resolve(request, store: store, model: model) }
+            .onDisappear { model.sessionMap.suspend() }
+    }
+}
+
+// spec[impl session.grid.activity] spec[impl session.grid.stable-order]
+/// Only this section observes changes in activity order. Keep the document,
+/// its scroll position and the panel beside it independent of the ranking.
+private struct SessionActivityOrder<Content: View>: View {
+    let sessions: [TaskRecord]
+    let latest: MainWindowModel.GridArrangement?
+    let content: ([TaskRecord]) -> Content
+
+    var body: some View {
+        content(latest?.latestOrder.applying(to: sessions) ?? sessions)
+    }
+}
+
 private struct SessionGridDocument: View {
     let store: PoolStore
     let model: MainWindowModel
@@ -101,18 +133,13 @@ private struct SessionGridDocument: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let sections = model.gridSections(store, rows: rows)
-        let request = model.sessionMap.request(store: store, sessions: sections.layout.sessions, rows: rows, model: model)
+        let latest = model.sessionMap.order == .latest && rows.unplaced.count > 1
+        let sections = latest ? model.gridMembers(store, rows: rows) : model.gridSections(store, rows: rows)
         VStack(spacing: 0) {
             if let path = store.marks.setAsidePath { setAsideNotice(path) }
-            content(sections)
+            content(sections, latest: latest ? rows : nil)
         }
-        .background(ForegroundVisibility { model.sessionMap.visibilityChanged($0, store: store) })
-        .onChange(of: model.sessionMap.accessToken(store: store), initial: true) { _, _ in
-            model.sessionMap.invalidateAccess(store: store)
-        }
-        .task(id: request) { await model.sessionMap.resolve(request, store: store, model: model) }
-        .onDisappear { model.sessionMap.suspend() }
+        .background(SessionMapRefresh(store: store, model: model, rows: rows))
     }
 
     private var cellSize: CGSize {
@@ -121,7 +148,7 @@ private struct SessionGridDocument: View {
     }
 
     @ViewBuilder
-    private func content(_ sections: MissionGridSections) -> some View {
+    private func content(_ sections: MissionGridSections, latest: MainWindowModel.GridArrangement?) -> some View {
         let layout = sections.layout
         let readers = model.showsArchive ? OlderSessionSource.targets(store, model: model) : []
         let empty = layout.isEmpty && pending.isEmpty && !sections.showsMissions && readers.isEmpty
@@ -150,8 +177,10 @@ private struct SessionGridDocument: View {
                             section(.pinned, tasks: layout.pinned, total: layout.pinned.count, pending: [])
                         }
                         if !layout.sessions.isEmpty || !pending.isEmpty {
-                            section(.sessions, tasks: layout.sessions, total: layout.sessions.count, pending: pending,
-                                    map: sections.sessionMap)
+                            SessionActivityOrder(sessions: layout.sessions, latest: latest) { ordered in
+                                section(.sessions, tasks: ordered, total: ordered.count, pending: pending,
+                                        map: sections.sessionMap)
+                            }
                         }
                         if !layout.recent.isEmpty {
                             recentSection(layout.recent)

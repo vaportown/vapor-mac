@@ -1,0 +1,1 @@
+- In Latest, keep cards still while scrolling and put recent activity in order as soon as scrolling ends. Returning to Map checks for new chapters without redrawing unchanged groups.

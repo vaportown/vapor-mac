@@ -218,7 +218,7 @@ struct MainWindowView: View {
         .onChange(of: store.wakeHosts == nil) { _, finished in
             if finished { model.syncSelection(store) }
         }
-        .onChange(of: model.selectionOrder(store)) { _, _ in
+        .onChange(of: model.selectionMembership(store)) { _, _ in
             model.syncSelection(store)
         }
         .onChange(of: model.filter) { _, _ in

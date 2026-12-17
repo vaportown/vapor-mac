@@ -74,7 +74,7 @@ final class SessionActivityProjectionTests: XCTestCase {
         XCTAssertEqual(rows.layout.pinned, [pinned])
         XCTAssertEqual(rows.layout.recent, recent)
         nonisolated(unsafe) var document = 0, changed = 0, unrelated = 0
-        withObservationTracking { _ = model.selectionOrder(store) } onChange: { document += 1 }
+        withObservationTracking { _ = model.selectionMembership(store) } onChange: { document += 1 }
         withObservationTracking { _ = rows[open.hostIdentity] } onChange: { changed += 1 }
         withObservationTracking {
             _ = rows[pinned.hostIdentity]
@@ -102,7 +102,7 @@ final class SessionActivityProjectionTests: XCTestCase {
         let model = MainWindowModel(defaults: nil)
         func updates(_ next: TaskRecord, expected: Int, file: StaticString = #filePath, line: UInt = #line) {
             nonisolated(unsafe) var document = 0
-            withObservationTracking { _ = model.selectionOrder(store) } onChange: { document += 1 }
+            withObservationTracking { _ = model.selectionMembership(store) } onChange: { document += 1 }
             store.state.tasks[0] = next
             XCTAssertEqual(document, expected, file: file, line: line)
         }
@@ -405,7 +405,7 @@ final class SessionActivityProjectionTests: XCTestCase {
         XCTAssertEqual(grid.layout.sessions.count, 99)
         XCTAssertNil(grid[other.hostIdentity])
         nonisolated(unsafe) var document = 0, card = 0
-        withObservationTracking { _ = model.selectionOrder(store) } onChange: { document += 1 }
+        withObservationTracking { _ = model.selectionMembership(store) } onChange: { document += 1 }
         withObservationTracking { _ = grid[first.hostIdentity] } onChange: { card += 1 }
         let edit = row(first.id, host: first.hostId, updated: 222, headline: "Verify a different build")
         store.state.tasks = [other, edit] + rows.dropFirst(2)
@@ -615,11 +615,11 @@ final class SessionActivityProjectionTests: XCTestCase {
         let model = MainWindowModel(defaults: nil)
         model.showsArchive = true
         let rows = model.gridDocument(store)
-        let order = model.selectionOrder(store)
-        XCTAssertEqual(Set(order), [first.hostIdentity, second.hostIdentity])
+        let members = model.selectionMembership(store)
+        XCTAssertEqual(members, [first.hostIdentity, second.hostIdentity])
 
         nonisolated(unsafe) var documents = 0, changed = 0, unchanged = 0
-        withObservationTracking { _ = model.selectionOrder(store) } onChange: { documents += 1 }
+        withObservationTracking { _ = model.selectionMembership(store) } onChange: { documents += 1 }
         withObservationTracking { _ = rows[second.hostIdentity] } onChange: { changed += 1 }
         withObservationTracking { _ = rows[first.hostIdentity] } onChange: { unchanged += 1 }
         let hidden = row(open.id, host: open.hostId, updated: 270, headline: "Reading files")
@@ -633,7 +633,7 @@ final class SessionActivityProjectionTests: XCTestCase {
         XCTAssertEqual(unchanged, 0)
         XCTAssertTrue(rows === model.gridDocument(store))
         XCTAssertEqual(rows[edit.hostIdentity], edit)
-        XCTAssertEqual(model.selectionOrder(store), order)
+        XCTAssertEqual(model.selectionMembership(store), members)
         XCTAssertEqual(rows.layout, fresh(model, store))
     }
 
