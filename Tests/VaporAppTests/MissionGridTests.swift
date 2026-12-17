@@ -14,10 +14,12 @@ func missionPage(_ host: String, id: String, next: String? = nil) throws -> Miss
 }
 
 func missionPage(_ host: String, ids: [String], next: String? = nil, running: Bool = false,
-                 result: String? = nil, status: MissionStatus = .active, runID: String? = nil) throws -> MissionPage {
+                 result: String? = nil, status: MissionStatus = .active, runID: String? = nil,
+                 summary: String? = nil) throws -> MissionPage {
     let rows: [[String: Any]] = ids.map { id in [
         "id": id, "host": host, "revision": 1, "status": status.rawValue, "balance_microfuel": 12,
-        "last_result": result as Any, "active_run_id": (running ? (runID ?? id) : nil) as Any,
+        "last_result": result as Any, "last_summary": summary as Any,
+        "active_run_id": (running ? (runID ?? id) : nil) as Any,
         "pending_wake": false, "goals": [], "brief": [
             "title": "Review " + id, "project": "fixture", "cwd": "/fixture", "instructions": "Review",
             "work_class": "routine", "daily_microfuel": 20, "capacity_microfuel": 30,
@@ -26,7 +28,7 @@ func missionPage(_ host: String, ids: [String], next: String? = nil, running: Bo
     ] }
     return try MissionWire.decode(MissionPage.self, from: JSONSerialization.data(withJSONObject: [
         "host": host, "missions": rows, "next_cursor": next as Any
-    ]))
+    ]), localSummaries: summary != nil)
 }
 
 private actor DeferredMissionPage {
@@ -405,8 +407,8 @@ private actor DeferredMissionPage {
 
     // spec[verify markdown.rich.shared] spec[verify mission.grid.section]
     func testGridReadsTheFormattedMissionResultAndUpdatesTheSameCell() throws {
-        func cell(_ result: String) throws -> some View {
-            let mission = try XCTUnwrap(missionPage("desk", ids: ["run"], result: result).missions.first)
+        func cell(_ result: String, summary: String? = nil) throws -> some View {
+            let mission = try XCTUnwrap(missionPage("desk", ids: ["run"], result: result, summary: summary).missions.first)
             return VaporMissionCell(mission, host: nil, density: .standard, selected: false, needsYou: false) {}
                 .environment(\.accessibilityEnabled, true)
         }
@@ -421,8 +423,14 @@ private actor DeferredMissionPage {
         let row = try SnapshotRenderer.element(in: host, id: id)
         let reference = try XCTUnwrap(row.accessibilityLabel?())
         XCTAssertTrue(reference.contains("Review tests"))
-        host.rootView = try cell("## Result\n\n- Review **tests**")
-        let expected = reference.replacingOccurrences(of: "Review tests", with: "Result • Review tests")
+        let result = "## Result\n\n- Review **tests**"
+        host.rootView = try cell(result)
+        let expected = reference.replacingOccurrences(of: "Review tests", with: "Excerpt · Result • Review tests")
+        _ = try SnapshotRenderer.element(in: host, id: id, text: expected)
+        host.rootView = try cell(result, summary: "Check tests")
+        let summarized = reference.replacingOccurrences(of: "Review tests", with: "Summary. Check tests")
+        _ = try SnapshotRenderer.element(in: host, id: id, text: summarized)
+        host.rootView = try cell(result)
         _ = try SnapshotRenderer.element(in: host, id: id, text: expected)
     }
 

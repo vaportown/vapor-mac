@@ -149,6 +149,8 @@ class CIScopeTests(unittest.TestCase):
         from unittest.mock import patch
         replay = self.checkpoint_script()
         for frames, error in [
+            (["slow", "slow"], None),
+            (["timeout", "timeout"], "Simulator screenshot timed out"),
             (["timeout", "blank", "visible"], None),
             (["timeout", "blank", "timeout"], "Simulator screenshot timed out"),
             (["blank"] * 7 + ["timeout"], "Simulator screenshot timed out"),
@@ -170,6 +172,10 @@ class CIScopeTests(unittest.TestCase):
                     self.assertEqual(command[:-1], ["xcrun", "simctl", "io", "device", "screenshot"])
                     self.assertFalse(command[-1].exists())
                     frame = remaining.pop(0)
+                    if frame == "slow":
+                        # A busy device needs 30 seconds for either invocation.
+                        self.assertLessEqual(timeout, 40)
+                        frame = "visible" if timeout >= 30 else "timeout"
                     command[-1].write_bytes(frame.encode())
                     if frame == "timeout":
                         raise subprocess.TimeoutExpired(command, timeout)

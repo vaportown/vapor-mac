@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Verified the 40 journeys at 1021fd2 with vlint 0.9.3 map and map --summary. Version 2 and a missing panel action failed. An added step and note succeeded. Traced VLINT_WALK_DIR through the runners, checked the compact composer images against the offscreen replay, and matched the iOS image names to the runner and UI tests. The two panel steps use the same Home renderer.",
-    "fingerprint": "22a6becac89ea904be56ca7ec48b4a5bb742ac315749e3b4a2a17512362d538c"
+    "evidence": "Reconciled the panel steps with afd93e98, including the revised iOS prompt history. The pinned vlint 0.9.3 map and summary list 40 journeys and 267 steps. A copy with version 2 or a missing action failed. An extra step and note passed. Matched both iPhone lists to the runner and traced VLINT_WALK_DIR through Home, iPhone and the four test runners. Inspected the compact composer and both 320 point Music and Links checkpoints.",
+    "fingerprint": "76eb400b67b658d25e4092a5b7b30f9caa50d661f86fcfe23186957e7a81ea03"
   },
   "mac.minimum": {
     "assessment": "supported",

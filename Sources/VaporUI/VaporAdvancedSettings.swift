@@ -25,7 +25,7 @@ public struct VaporAdvancedSettings<Content: View>: View {
 /// A compact summary stays visible when its controls are collapsed.
 public struct VaporDisclosure<Content: View>: View {
     let title: String
-    public enum DetailRole { case label, description, identifier, excerpt }
+    public enum DetailRole { case label, description, identifier, excerpt, summary }
     let detail: String?
     let role: DetailRole
     @Binding var expanded: Bool
@@ -68,6 +68,9 @@ public struct VaporDisclosure<Content: View>: View {
                             case .label: Text(verbatim: detail).font(VaporFont.regular(12))
                             case .description: Text(verbatim: detail).font(VaporFont.reading(12))
                             case .identifier: Text(verbatim: detail).font(VaporFont.code(12))
+                            case .summary:
+                                VaporSummaryPreview(text: detail, size: 12)
+                                    .multilineTextAlignment(.leading)
                             case .excerpt:
                                 VaporMarkdownPreview(detail, size: 12, ink: VaporTheme.secondaryInk, prefix: SessionChapters.excerptPrefix)
                                     .lineLimit(3).multilineTextAlignment(.leading)
@@ -91,5 +94,16 @@ public struct VaporDisclosure<Content: View>: View {
         .buttonStyle(.plain)
         .markdownRowActions()
         .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+    }
+}
+
+// spec[impl summary.reader.disclosure]
+struct VaporSummaryPreview: View {
+    let text: String
+    let size: CGFloat
+
+    var body: some View {
+        VaporMarkdownPreview(text, size: size, ink: VaporTheme.secondaryInk, prefix: "✦ ")
+            .accessibilityLabel(Text(verbatim: "Summary. " + text))
     }
 }

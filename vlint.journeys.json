@@ -1422,7 +1422,7 @@
       "start": "On a dedicated iPhone simulator, open a new session with synthetic prompts. Each check starts with its own draft.",
       "steps": [
         {"action": "Enter a draft, open Recent prompts, and search with the typo \"realy\".", "expect": "Review relay changes appears and the draft keeps its text.", "image": "ios-recent-search.png"},
-        {"action": "Replace One with Two, relaunch, and preview the earlier draft.", "expect": "The editor keeps Two while the preview offers Use draft for One.", "image": "ios-recent-preview.png"},
+        {"action": "Type A, delete it, enter Two, relaunch, and preview the earlier draft.", "expect": "The editor keeps Two while the preview offers Use draft for A.", "image": "ios-recent-preview.png"},
         {"action": "Touch and hold the attachment button.", "expect": "Add attachment appears as a hint. The picker stays closed.", "image": "ios-attach-hint.png"},
         {"action": "Find a session, finish searching, and tap its actions button.", "expect": "The filter keeps its text. Open session and Copy prompt appear without a long press.", "image": "ios-session-actions.png"},
         {"action": "Start a new session, enter a draft, and press Escape.", "expect": "The keyboard hides. Reopening New session recovers the same unsent draft.", "image": "ios-prompt-unfocused.png"},
@@ -1701,6 +1701,21 @@
           "action": "Read the brief for the weekly build log.",
           "expect": "The last result opens as an excerpt. The Mission names the trigger and offers Wake, Pause, and Edit brief above the Markdown instructions.",
           "image": "57-mission-brief.png"
+        },
+        {
+          "action": "Open the local Mission’s latest summary at 320 points.",
+          "expect": "The summary marker and the release question appear together with the original folded.",
+          "image": "mission-summary.png"
+        },
+        {
+          "action": "Expand Last result.",
+          "expect": "The original contains the full Release check and a Collapse result control.",
+          "image": "mission-original.png"
+        },
+        {
+          "action": "Withdraw the summary and collapse the same original.",
+          "expect": "An excerpt replaces the summary. The summary marker and old wording disappear.",
+          "image": "mission-withdrawn.png"
         }
       ],
       "run": [
@@ -1709,6 +1724,8 @@
       ],
       "sources": [
         "Sources/VaporUI/VaporMissionWorkspace.swift",
+        "Sources/VaporApp/SnapshotRenderer+MissionSummary.swift",
+        "Sources/VaporUI/VaporAdvancedSettings.swift",
         "Sources/VaporUI/MissionWorkspaceModel.swift",
         "Sources/VaporUI/MissionJourneyView.swift",
         "Sources/VaporMacCore/Missions.swift",
