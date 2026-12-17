@@ -7,7 +7,7 @@ import SwiftUI
 import VaporUI
 
 extension SnapshotRenderer {
-    @MainActor @Observable private final class MissionResultFixture {
+    @MainActor @Observable fileprivate final class MissionResultFixture {
         let original = """
         The migration finished on both test Macs. The build opens normally and the saved draft is intact.
 
