@@ -96,6 +96,8 @@ private struct SessionGridDocument: View {
     /// Lets a cell slide between sections (pin, unpin) instead of fading.
     @Namespace private var cellSpace
     @State private var canDropMission = false
+    @State private var lastMissionRead: (next: MissionBoundary, displayed: Int)?
+    @State private var settledMissionFilter = ""
     @Environment(\.layoutDirection) private var direction
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -194,6 +196,19 @@ private struct SessionGridDocument: View {
         }
     }
 
+    private struct MissionBoundary: Hashable {
+        let connection: UInt64
+        let archived: Bool
+        let filter: String
+        var cursors: [Data: String]
+    }
+
+    private var missionBoundary: MissionBoundary {
+        MissionBoundary(connection: store.connectionGeneration, archived: model.showsArchive,
+                        filter: model.filter.trimmingCharacters(in: .whitespacesAndNewlines),
+                        cursors: model.missionGrid.more)
+    }
+
     /// spec[impl mission.grid.section]
     private func missionSection(_ sections: MissionGridSections) -> some View {
         let density = missionDensity
@@ -236,17 +251,35 @@ private struct SessionGridDocument: View {
             }
             .onChange(of: layout) { _, _ in canDropMission = false }
             if !grid.more.isEmpty, model.canPageSessionGrid(store), let source = grid.scope {
-                let requested = grid.more
-                VaporNextPage("Show more Missions", id: requested, failure: "Couldn’t read more Missions.",
-                              automatic: store.isMainWindowOpen && store.allowConnections && !grid.failed && !missions.isEmpty) {
-                    guard store.allowConnections, model.canPageSessionGrid(store), !Task.isCancelled,
-                          source == MissionGridScope(store), requested == grid.more else { return }
+                // The host pages all Missions. Try one page even if none are
+                // visible, then wait for a click if that page added no cards.
+                let page = missionBoundary
+                let displayed = missions.count
+                let paused = lastMissionRead?.next == page && lastMissionRead?.displayed == displayed
+                let automatic = store.isMainWindowOpen && store.allowConnections && !grid.failed
+                    && !paused && page.filter == settledMissionFilter
+                VaporNextPage("Show more Missions", id: page, failure: "Couldn’t read more Missions.",
+                              automatic: automatic) {
+                    guard store.isMainWindowOpen, store.allowConnections, model.canPageSessionGrid(store),
+                          !grid.busy, !Task.isCancelled, source == MissionGridScope(store),
+                          page == missionBoundary else { return }
                     let client = store.client
                     await grid.load(source, nextPage: true) { try await client.missions(host: $0, after: $1) }
-                    if grid.failed, requested == grid.more { throw MissionPageUnavailable() }
+                    guard !Task.isCancelled, source == grid.scope else { return }
+                    if grid.failed, page.cursors == grid.more { throw MissionPageUnavailable() }
+                    if page.cursors != grid.more {
+                        var next = page
+                        next.cursors = grid.more
+                        lastMissionRead = (next, displayed)
+                    }
                 }
-                .id(store.connectionGeneration)
+                .id(store.isMainWindowOpen)
                 .modifier(MissionReadAvailability(grid: grid))
+                .task(id: page.filter) {
+                    // Match the archive's delay instead of reading on each keystroke.
+                    if !page.filter.isEmpty { try? await Task.sleep(for: .milliseconds(180)) }
+                    if !Task.isCancelled { settledMissionFilter = page.filter }
+                }
             }
         }
         .accessibilityElement(children: .contain)

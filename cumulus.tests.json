@@ -153,6 +153,13 @@
       "expect": ["session.archive"],
       "expectBroken": []
     },
+    "archive.compact-detail": {
+      "path": "Tests/VaporAppTests/ContinuousListTests.swift",
+      "before": "XCTAssertEqual(readers(), pane == .newSession || pane == .sessions ? initial : [])",
+      "after": "XCTAssertEqual(readers(), initial)",
+      "expect": ["session.archive"],
+      "expectBroken": []
+    },
     "archive.record": {
       "path": "Sources/VaporApp/MainWindow/SessionMarksStore.swift",
       "before": "$0.archivedAtMs = nil",
@@ -1279,6 +1286,20 @@
       "path": "vlint.journeys.json",
       "pointer": "/journeys/scroll-beside-detail/steps/2/expect",
       "value": "Review onboarding replaces the earlier cards.",
+      "expect": ["journeys.replay"],
+      "expectBroken": []
+    },
+    "replay.sidebar-filtered": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/scroll-beside-detail/steps/3/image",
+      "value": "history-sidebar-start.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.sidebar-filtered-outcome": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/scroll-beside-detail/steps/3/expect",
+      "value": "Show more Missions is the only way to see Review onboarding.",
       "expect": ["journeys.replay"],
       "expectBroken": []
     },
