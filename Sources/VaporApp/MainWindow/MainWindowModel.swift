@@ -277,10 +277,20 @@ final class MainWindowModel {
         let openCount: Int
         let unplaced: Set<String>
         private(set) var activityRevision = 0
+        @ObservationIgnored private var latest: SessionMap?
         private(set) var bindingRevision = 0
         private(set) var requests: Set<String>
         private let positions: [String: (section: GridSection, offset: Int)]
         @ObservationIgnored private var drawn: [String: TaskRecord] = [:]
+
+        // A held arrow key must not sort thousands of records for each step.
+        var latestOrder: SessionMap {
+            _ = activityRevision
+            if let latest { return latest }
+            let map = SessionMap.latest(layout.sessions.filter { unplaced.contains($0.hostIdentity) })
+            latest = map
+            return map
+        }
 
         init(inputs: GridInputs, layout: SessionGridLayout, openCount: Int, unplaced: Set<String>) {
             self.inputs = inputs
@@ -348,7 +358,10 @@ final class MainWindowModel {
             if attention {
                 requests = Set(layout.sessions.lazy.filter(\.needsYou).map(\.hostIdentity))
             }
-            if activity { activityRevision &+= 1 }
+            if activity {
+                latest = nil
+                activityRevision &+= 1
+            }
             if binding { bindingRevision &+= 1 }
             for (id, old) in drawn {
                 guard let position = positions[id] else { continue }

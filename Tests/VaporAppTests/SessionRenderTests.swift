@@ -850,6 +850,9 @@ final class SessionRenderTests: XCTestCase {
         let model = MainWindowModel(defaults: nil)
         let menus = VaporOverlayCoordinator()
         model.compactLayout = true
+        // The adjacent prompt is above the first session in the list. In
+        // the tile grid it is to the left (SessionMapNavigationTests).
+        model.chooseDensity(.list)
         let content = ZStack(alignment: .topLeading) {
             SessionGridView(store: store, model: model, overlayCoordinator: menus)
             VaporMenuOverlayHost(coordinator: menus)

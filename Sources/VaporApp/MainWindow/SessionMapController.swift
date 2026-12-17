@@ -24,9 +24,23 @@ final class SessionMapController {
         }
     }
 
+    /// A generated title may replace an initial placeholder on the same
+    /// conversation. Keep a process-local change token for the bounded label.
+    /// Only the exact selection is used to authorize a chapter read.
+    struct Member: Equatable {
+        private let selection: SessionSummaryRequest.Selection
+        private let label: Int
+
+        init?(_ task: TaskRecord, host: String) {
+            guard let selection = SessionSummaryRequest.Selection(task, host: host) else { return nil }
+            self.selection = selection
+            label = task.title.prefix(160).hashValue
+        }
+    }
+
     struct Request: Equatable {
         let access: Access
-        let members: [String: SessionSummaryRequest.Selection]
+        let members: [String: Member]
         let digests: UUID
 
         @MainActor init?(_ store: PoolStore, sessions: [TaskRecord], rows: MainWindowModel.GridArrangement) {
@@ -35,9 +49,9 @@ final class SessionMapController {
             _ = rows.bindingRevision
             self.access = access
             digests = store.summaries.digestRevision
-            var members: [String: SessionSummaryRequest.Selection] = [:]
+            var members: [String: Member] = [:]
             for row in sessions where rows.unplaced.contains(row.hostIdentity) {
-                members[row.hostIdentity] = SessionSummaryRequest.Selection(row, host: host)
+                members[row.hostIdentity] = Member(row, host: host)
             }
             guard members.count > 2 else { return nil }
             self.members = members
@@ -54,8 +68,7 @@ final class SessionMapController {
     func projection(store: PoolStore, rows: MainWindowModel.GridArrangement) -> SessionMap? {
         guard rows.unplaced.count > 1 else { return nil }
         if order == .latest {
-            _ = rows.activityRevision
-            return .latest(rows.layout.sessions.filter { rows.unplaced.contains($0.hostIdentity) })
+            return rows.latestOrder
         }
         guard let result, result.request.access == Access(store),
               result.request.digests == store.summaries.digestRevision, let host = store.daemonFeatures?.host,
@@ -63,7 +76,7 @@ final class SessionMapController {
         _ = rows.bindingRevision
         for row in rows.layout.sessions {
             if let expected = result.request.members[row.hostIdentity],
-               SessionSummaryRequest.Selection(row, host: host) != expected {
+               Member(row, host: host) != expected {
                 return nil
             }
         }
@@ -105,7 +118,7 @@ final class SessionMapController {
                 let active = store.gridPresentation.filteredTasks.filter { request.members[$0.hostIdentity] != nil }
                 return active.count == request.members.count && active.allSatisfy {
                     $0.state.isActive && !store.marks.isArchived($0) && !store.marks.isPinned($0)
-                        && request.members[$0.hostIdentity] == SessionSummaryRequest.Selection($0, host: host)
+                        && request.members[$0.hostIdentity] == Member($0, host: host)
                 }
             }
             guard current() else { return }

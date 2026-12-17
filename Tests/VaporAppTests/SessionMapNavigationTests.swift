@@ -13,11 +13,18 @@ final class SessionMapNavigationTests: XCTestCase {
     private let now: UInt64 = 1_765_000_600
 
     private func row(_ id: String, _ start: UInt64, _ update: UInt64, _ project: String,
-                     state: TaskState = .working, wrapper: String? = nil) -> TaskRecord {
+                     state: TaskState = .working, wrapper: String? = nil, title: String? = nil) -> TaskRecord {
         let question = state == .waiting ? TaskAttention(kind: .question, message: "Which edition?", sinceSecs: update) : nil
-        return TaskRecord(id: id, prompt: "OK", title: "Check \(project) \(id)", provider: .codex, cwd: "",
+        return TaskRecord(id: id, prompt: "OK", title: title ?? "Check \(project) \(id)", provider: .codex, cwd: "",
                           project: project, rexSession: "", sessionId: wrapper, state: state, headline: "",
                           createdAtSecs: start, updatedAtSecs: update, attention: question)
+    }
+
+    func testMapTracksReplacedTitlesAndBindingsWithoutReorderingForStateAlone() throws {
+        let first = try XCTUnwrap(SessionMapController.Member(row("one", 1, 50, "park"), host: "desk"))
+        XCTAssertEqual(first, SessionMapController.Member(row("one", 1, 60, "park", state: .idle), host: "desk"))
+        XCTAssertNotEqual(first, SessionMapController.Member(row("one", 1, 60, "park", title: "Read trails"), host: "desk"))
+        XCTAssertNotEqual(first, SessionMapController.Member(row("one", 1, 60, "park", wrapper: "next"), host: "desk"))
     }
 
     // spec[verify session.grid.recent] spec[verify session.grid.identity] spec[verify session.grid.keep-finished]
@@ -110,6 +117,13 @@ final class SessionMapNavigationTests: XCTestCase {
                 host.layoutSubtreeIfNeeded()
             }
             XCTAssertEqual(model.density, .tile)
+            try press("size")
+            try press("size.standard")
+            XCTAssertEqual(model.chosenDensity, .standard)
+            try press("size")
+            try press("size.fit")
+            XCTAssertNil(model.chosenDensity)
+            XCTAssertEqual(model.density, .tile)
             try press("order.latest")
             XCTAssertEqual(model.sessionMap.order, .latest)
             try press("order.map")
@@ -121,6 +135,38 @@ final class SessionMapNavigationTests: XCTestCase {
             XCTAssertEqual(model.filter, "")
             XCTAssertEqual(model.walkOrder(store).count, 32)
             XCTAssertFalse(host.window?.isVisible ?? true)
+        }
+    }
+
+    // spec[verify session.grid.identity]
+    func testNarrowMapKeepsItsScaleWhenAPromptNeedsRecovery() throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        let items = (1...40).map { row("r\($0)", UInt64($0), 60, "park") }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: items)
+        let failed = PendingDispatch(id: "draft", prompt: "Check this map", composerText: "Check this map", project: nil,
+                                     provider: nil, hostId: nil, connection: store.connectionMode.connectionKey,
+                                     createdAtSecs: now, phase: .failed("The Mac was busy.", .refused))
+        var model: MainWindowModel!
+        let view = SnapshotRenderer.makeMainWindow(store: store) { current, _ in model = current }
+        try SnapshotRenderer.renderPNG(view: view.environment(\.accessibilityEnabled, true), to: temporarySnapshotURL(),
+                                       size: CGSize(width: 390, height: 780)) { host in
+            let order = model.walkOrder(store)
+            let first = try XCTUnwrap(order.first)
+            XCTAssertEqual(model.gridColumns, 3)
+            store.pendingDispatches.enqueue(failed)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+            host.layoutSubtreeIfNeeded()
+            XCTAssertEqual(model.density, .tile)
+            XCTAssertEqual(model.gridColumns, 3)
+            XCTAssertEqual(model.walkOrder(store), [failed.id] + order)
+            model.select(first, store: store)
+            model.moveSelection(by: -1, store: store, across: true)
+            XCTAssertEqual(model.pendingSelection, failed.id)
+            model.moveSelection(by: 1, store: store, across: true)
+            XCTAssertEqual(model.selection, first)
+            XCTAssertFalse(host.window?.isVisible ?? true)
+            XCTAssertFalse(store.allowConnections)
         }
     }
     #endif

@@ -25,7 +25,7 @@ struct SessionGridView: View {
             let fitted = model.showsArchive ? GridDensity.standard :
                 GridDensity.fitting(count: rows.openCount, width: width, height: geo.size.height)
             let requested = model.chosenDensity ?? fitted
-            let canTile = !model.showsArchive && pending.isEmpty
+            let canTile = !model.showsArchive
             let narrow = model.compactLayout && (requested != .tile || !canTile)
             let density = narrow ? GridDensity.list :
                 (requested == .tile && !canTile ? .compact : requested).effective(width: width)
@@ -293,10 +293,11 @@ private struct SessionGridDocument: View {
             // A prompt that did not start is listed, and is not a session to count.
             VaporSectionHeader(header(section.title, count: shown.count + pending.filter { !$0.isFailed }.count + hidden),
                                dotColor: section == .pinned ? VaporTheme.inkMuted : nil) {
-                if section == .sessions && rows.openCount > 1 {
+                if (section == .sessions || (section == .pinned && rows.layout.sessions.isEmpty)),
+                   rows.openCount > 1 || model.chosenDensity != nil {
                     SessionMapControls(store: store, model: model, overlay: overlayCoordinator, width: width,
-                                       canOrder: rows.unplaced.count > 1, canTile: pending.isEmpty,
-                                       rows: rows, sessions: shown)
+                                       canOrder: section == .sessions && rows.unplaced.count > 1,
+                                       rows: rows, sessions: section == .sessions ? shown : [])
                 }
                 // The archive pages like Recent, so the grid never draws more than a page
                 // of cells it does not need.
@@ -401,8 +402,8 @@ private struct SessionGridDocument: View {
                     ForEach(items.prefix(fixed)) { item in
                         switch item {
                         case .queued(let pending):
-                            QueuedDispatchRow(pending: pending, store: store, verticalPadding: 8,
-                                              metaLines: Self.pendingLines(density), isCell: true,
+                            QueuedDispatchRow(pending: pending, store: store, verticalPadding: density == .tile ? 6 : 8,
+                                              metaLines: Self.pendingLines(density), isCell: true, tile: density == .tile,
                                               isSelected: model.pane == .sessions && model.pendingSelection == pending.id,
                                               onEditDraft: { model.request(.editFailed(pending), store: store) },
                                               onSelect: { model.request(.row(.pending(pending), fromMenu: false, reveal: false), store: store) })
@@ -855,23 +856,34 @@ struct SessionCell: View {
         }
     }
 
-    // spec[impl session.grid.identity] spec[impl session.grid.cell-content+3]
-    private func tile(_ display: SessionDisplay) -> some View {
-        let state = display.progress ?? SessionMarkView.spokenState(mark)
-        let result: SessionDisplay.Supplement? = display.latestTurn.map {
+    // spec[impl session.grid.cell-content+3]
+    // Give a finished result the remaining line while a newer turn is
+    // summarizing or waiting for an answer. Its state stays above the result.
+    private func lastResult(_ display: SessionDisplay) -> SessionDisplay.Supplement? {
+        display.latestTurn.map {
             SessionChapters.isStatus($0) ? .report($0) : .turn($0)
         } ?? display.replyExcerpt.map(SessionDisplay.Supplement.reply)
+    }
+
+    // spec[impl session.grid.identity]
+    private func tile(_ display: SessionDisplay) -> some View {
+        let state = display.progress ?? SessionMarkView.spokenState(mark)
+        let result = lastResult(display)
         return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
                 markView.frame(width: 18, height: 18)
                 let label = Text(verbatim: state)
-                if model.sessionMap.order == .latest && !showsHoverActions {
+                if (display.progress == nil || model.sessionMap.order == .latest) && !showsHoverActions {
                     LiveClock(store: store) { now in
+                        #if DEBUG
+                        let _ = SessionGridMeasurement.active?.recordClock(now)
+                        #endif
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 3) {
                                 label
                                 Spacer(minLength: 0)
-                                Text(VaporTheme.relativeTime(since: task.updatedAtSecs, nowSecs: now))
+                                Text(VaporTheme.relativeTime(since: model.sessionMap.order == .latest ? task.updatedAtSecs : since,
+                                                             nowSecs: now))
                                     .foregroundStyle(VaporTheme.inkSubtle)
                             }
                             label
@@ -930,8 +942,10 @@ struct SessionCell: View {
             if store.marks.isPinned(task), section != .pinned {
                 VaporGlyphIcon(glyph: .pin, size: 10).foregroundStyle(VaporTheme.inkSubtle)
             }
-            if (density == .compact || density == .list), let progress = display.progress {
-                progressText(progress).frame(minWidth: 24, alignment: .trailing).opacity(showsHoverActions ? 0 : 1)
+            if (density == .compact || density == .list),
+               display.progress != nil || (task.needsYou && lastResult(display) != nil) {
+                progressText(display.progress ?? SessionMarkView.spokenState(mark))
+                    .frame(minWidth: 24, alignment: .trailing).opacity(showsHoverActions ? 0 : 1)
             } else {
                 LiveClock(store: store) { now in
                     #if DEBUG
@@ -951,7 +965,7 @@ struct SessionCell: View {
     private func progressText(_ label: String) -> some View {
         Text(verbatim: label)
             .font(VaporFont.regular(10.5))
-            .foregroundStyle(mark == .working ? VaporTheme.rexBlue : VaporTheme.inkMuted)
+            .foregroundStyle(mark == .working ? VaporTheme.rexBlue : mark == .needsYou ? VaporTheme.warn : VaporTheme.inkMuted)
             .lineLimit(1)
             .layoutPriority(1)
     }
@@ -982,7 +996,9 @@ struct SessionCell: View {
     private func lineText(_ display: SessionDisplay, lines: Int) -> some View {
         let small = density == .compact || density == .list
         let shownState = display.progress ?? (small ? nil : SessionMarkView.spokenState(mark))
-        if let line = display.status, !line.isEmpty, line != shownState {
+        if small, let result = lastResult(display) {
+            SessionSummaryNote(note: result, lines: 1)
+        } else if let line = display.status, !line.isEmpty, line != shownState {
             let ink = mark == .needsYou ? VaporTheme.ink.opacity(0.88) : (mark == .failed ? VaporTheme.err.opacity(0.9) : VaporTheme.inkMuted)
             display.rowText(line, task: task, ink: ink)
                 .foregroundStyle(ink)

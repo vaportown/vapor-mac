@@ -21,6 +21,8 @@ final class SessionMapTests: XCTestCase {
         let map = SessionMap(order: SessionMap.localOrder(items))
         XCTAssertEqual(map.applying(to: items), [a, c, b, e, d])
         XCTAssertEqual(map.applying(to: [b, d, c]), [c, b, d])
+        let sparse = SessionMap(order: [c.hostIdentity, c.hostIdentity, a.hostIdentity, "missing", b.hostIdentity])
+        XCTAssertEqual(sparse.applying(to: [b, d, a, c]), [c, d, a, b])
         XCTAssertEqual(SessionMap.localOrder([]), [])
         XCTAssertEqual(SessionMap.localOrder([a, b]), [a.hostIdentity, b.hostIdentity])
     }

@@ -12,14 +12,14 @@ struct SessionMapControls: View {
     let overlay: VaporOverlayCoordinator
     let width: CGFloat
     let canOrder: Bool
-    let canTile: Bool
     let rows: MainWindowModel.GridArrangement
     let sessions: [TaskRecord]
 
     var body: some View {
         // One direct action in a crowded grid. It never changes the filter.
         if width >= 364, sessions.count > 12, !rows.requests.isEmpty {
-            let count = sessions.lazy.filter { rows.requests.contains($0.hostIdentity) }.count
+            let requests = rows.requests
+            let count = sessions.lazy.filter { requests.contains($0.hostIdentity) }.count
             if count > 0 {
                 Button {
                     model.openNextRequest(store)
@@ -66,7 +66,7 @@ struct SessionMapControls: View {
 
     private func sizes() -> [VaporMenuItem] {
         var options: [(GridDensity?, String)] = [(nil, "Fit to window")]
-        if canTile && width >= GridDensity.listBelowWidth { options.append((.tile, "Tiles")) }
+        if width >= GridDensity.listBelowWidth { options.append((.tile, "Tiles")) }
         if !model.compactLayout {
             options += [(.compact, "Compact cards"), (.standard, "Cards"), (.large, "Large cards")]
         }

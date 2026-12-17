@@ -23,8 +23,9 @@ public struct SessionMap: Equatable, Sendable {
     private let positions: [String: Int]
 
     public init(order: [String]) {
-        positions = Dictionary(order.enumerated().map { ($0.element, $0.offset) },
-                               uniquingKeysWith: { first, _ in first })
+        var ranks = [String: Int](minimumCapacity: order.count)
+        for id in order where ranks[id] == nil { ranks[id] = ranks.count }
+        positions = ranks
     }
 
     /// spec[impl session.grid.fallback]
@@ -105,14 +106,20 @@ public struct SessionMap: Equatable, Sendable {
     /// filtered grid is a subsequence, never an independently trained map.
     public func applying(to rows: [TaskRecord]) -> [TaskRecord] {
         guard !positions.isEmpty else { return rows }
-        let movable = rows.indices.compactMap { i in
-            positions[rows[i].hostIdentity].map { (index: i, rank: $0) }
+        // The ranks are dense. Collect the present indices once, including
+        // for filtered grids that skip some ranks. Never sort on a key press.
+        var ranked = [Int](repeating: -1, count: positions.count)
+        var targets: [Int] = []
+        targets.reserveCapacity(min(positions.count, rows.count))
+        for i in rows.indices {
+            guard let rank = positions[rows[i].hostIdentity], ranked[rank] == -1 else { continue }
+            ranked[rank] = i
+            targets.append(i)
         }
-        guard movable.count > 1 else { return rows }
-        let order = movable.sorted { $0.rank < $1.rank }
+        guard targets.count > 1 else { return rows }
         var result = rows
-        for (before, after) in zip(movable, order) where before.index != after.index {
-            result[before.index] = rows[after.index]
+        for (destination, source) in zip(targets, ranked.lazy.filter { $0 >= 0 }) where destination != source {
+            result[destination] = rows[source]
         }
         return result
     }
