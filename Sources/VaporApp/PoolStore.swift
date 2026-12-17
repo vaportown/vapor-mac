@@ -81,6 +81,7 @@ final class PoolStore {
     #endif
 
     let summaries = SessionSummaryCache()
+    @ObservationIgnored weak var chapterAccess: SharedChapterAccess?
     let sessionRequests = SessionRequestList()
     let sessionInputs: SessionInputs
     let sessionBrowser = SessionBrowserStore()
@@ -288,6 +289,13 @@ final class PoolStore {
     }
 
     private func refreshSessionApprovalHost() {
+        if let chapterAccess {
+            if confirmedApprovalHost == nil || daemonFeatures?.features.contains("history-chapters-v1") != true {
+                chapterAccess.revoke()
+            } else {
+                chapterAccess.observe(state)
+            }
+        }
         let notesHost = !state.subscriptionRequired && daemonFeatures?.features.contains("notes-v1") == true
             && daemonFeatures?.features.contains("conversation-panel-v1") == true ? confirmedApprovalHost : nil
         if !SessionIdentity.same(confirmedNotesHost, notesHost) { confirmedNotesHost = notesHost }
@@ -624,6 +632,7 @@ final class PoolStore {
     var isMainWindowOpen = false {
         didSet {
             guard isMainWindowOpen != oldValue else { return }
+            if !isMainWindowOpen { chapterAccess?.revoke() }
             surfaceVisibilityChanged(opened: isMainWindowOpen)
         }
     }
@@ -3065,7 +3074,10 @@ final class PoolStore {
     /// A reply for the previous connection can arrive after the person switches back.
     /// An automatic socket retry during a local reset repair keeps the same connection.
     @ObservationIgnored private(set) var connectionGeneration: UInt64 = 0 {
-        didSet { if confirmedNoteLibrary != nil { confirmedNoteLibrary = nil } }
+        didSet {
+            chapterAccess?.revoke()
+            if confirmedNoteLibrary != nil { confirmedNoteLibrary = nil }
+        }
     }
 
     func harnessReplyCheck(_ selection: HarnessSelection?) -> @MainActor () -> Bool {

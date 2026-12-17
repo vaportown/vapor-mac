@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Checked the combined vlint 0.9.3 map for Mac steering, iOS question recovery and Links. All 24 panel-library and dispatch-failure-recovery checkpoints passed offscreen including two confirmed revisions. iOS question review and lost reply recovery ran on the dedicated session-details runner for #486.",
-    "fingerprint": "953c989e28ff83bf54cd66822e3664d95fb08ddc4c7d5102b701d24d17c0eaf7"
+    "evidence": "Checked the combined vlint 0.9.3 map for Mac steering, iOS question recovery and Links. All 24 panel-library and dispatch-failure-recovery checkpoints passed offscreen including two confirmed revisions. iOS question review and lost reply recovery ran on the dedicated session-details runner for #486. Verified that the nearby history map includes the short-lived encrypted pairing and the read-only recovery flow.",
+    "fingerprint": "9b74242230d96b86066ee112deb9e5010dd88d6e0424ca0a003e7b9ed6e7a3d5"
   },
   "mac.minimum": {
     "assessment": "supported",

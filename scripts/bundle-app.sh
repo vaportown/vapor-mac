@@ -309,6 +309,10 @@ cat > "$OUT_PATH/Contents/Info.plist" <<EOF
   <string>14.0</string>
   <key>NSAppleEventsUsageDescription</key>
   <string>Show the session you open in Rex.</string>
+  <key>NSBonjourServices</key>
+  <array><string>_vapor-reads._tcp</string></array>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Share encrypted session summaries with your nearby iPhone when you allow it.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>Vapor turns your speech into text on this device. Audio is not sent to any speech service.</string>
   <key>LSUIElement</key>

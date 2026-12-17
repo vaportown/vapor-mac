@@ -13,14 +13,23 @@ import Security
 @available(macOS 26, iOS 26, *)
 extension TabStream {
     static let service = "_vapor-tab._tcp"
-    static let maxReply = 524_288
+    static let maxReply = LocalPipe.limit
     // Packet header, sequence, fixed-size command, and authentication tag.
     static let requestBytes = Packet.request.header.count + 8 + 25 + 16
 
     fileprivate func parameters(loopback: Bool) throws -> NWParameters {
+        try LocalTransport(name: name, key: key).parameters(loopback: loopback)
+    }
+}
+
+/// Both nearby readers use local-only TLS. Each has its own service,
+/// per-opening key schedule, frame format, and authorization.
+struct LocalTransport {
+    let name: String
+    let key: SymmetricKey
+
+    func parameters(loopback: Bool) throws -> NWParameters {
         // Apple TN3213 limits Network.framework TLS-PSK to TLS 1.2.
-        // This outer link is local only. Its per-view PSK comes from the
-        // same hybrid handshake as the independently sealed inner records.
         // Remote relay connections keep their separate TLS 1.3 requirement.
         let tls = NWProtocolTLS.Options()
         let options = tls.securityProtocolOptions
@@ -46,9 +55,9 @@ extension TabStream {
 
 /// Deadlines cancel the connection itself. A failed write can have reached
 /// its peer, so neither side retries a record or changes carriers mid-request.
-@available(macOS 26, iOS 26, *)
 @MainActor
-private final class TabPipe {
+final class LocalPipe {
+    nonisolated static let limit = 524_288
     private let connection: NWConnection
     private var timer: Task<Void, Never>?
     private(set) var ready = false
@@ -103,7 +112,7 @@ private final class TabPipe {
     }
 
     func read(_ length: Int) async throws -> Data {
-        guard !closed, !Task.isCancelled, (1...TabStream.maxReply).contains(length)
+        guard !closed, !Task.isCancelled, (1...LocalPipe.limit).contains(length)
         else { throw TabLinkError.invalid }
         let data: Data = try await withCheckedThrowingContinuation { pending in
             connection.receive(minimumIncompleteLength: length, maximumLength: length) { data, _, _, error in
@@ -121,7 +130,7 @@ private final class TabPipe {
 
 @available(macOS 26, iOS 26, *)
 @MainActor public final class TabLocalViewer {
-    private let pipe: TabPipe
+    private let pipe: LocalPipe
     private var header: Task<Data, Error>?
     private var pending = false
     public var connected: Bool { pipe.ready }
@@ -137,7 +146,7 @@ private final class TabPipe {
         } else {
             .service(name: stream.name, type: TabStream.service, domain: "local.", interface: nil)
         }
-        pipe = try TabPipe(NWConnection(to: endpoint, using: stream.parameters(loopback: loopback != nil)))
+        pipe = try LocalPipe(NWConnection(to: endpoint, using: stream.parameters(loopback: loopback != nil)))
         startHeaderRead()
     }
 
@@ -193,7 +202,7 @@ private final class TabPipe {
 @MainActor public final class TabLocalHost {
     public typealias Receive = @MainActor @Sendable (Data) async throws -> Data
     private let listener: NWListener
-    private var pipes: [TabPipe] = []
+    private var pipes: [LocalPipe] = []
     private var expiry: Task<Void, Never>?
     private var closed = false
     var port: NWEndpoint.Port? { listener.port == .any ? nil : listener.port }
@@ -212,7 +221,7 @@ private final class TabPipe {
         listener.newConnectionHandler = { [weak self] connection in
             Task { @MainActor in
                 guard let self, !self.closed, self.pipes.count < 2 else { connection.cancel(); return }
-                let pipe = TabPipe(connection)
+                let pipe = LocalPipe(connection)
                 self.pipes.append(pipe)
                 pipe.onClose = { [weak self] in self?.pipes.removeAll { $0.closed } }
                 do {

@@ -110,6 +110,46 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 5))
     }
 
+    // spec[verify session.live.revocation] spec[verify session.timeline.chapter-reader]
+    func testSummaryHistoryClosesWhenUpdatesPause() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "history"
+        app.launch()
+        openBuildSession(in: app)
+        func tap(_ id: String) {
+            let control = app.buttons["ios.history." + id]
+            XCTAssertTrue(control.waitForExistence(timeout: 6))
+            for _ in 0..<3 where !control.isHittable { app.swipeUp() }
+            XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 4))
+            assertTapTarget(control)
+            control.tap()
+        }
+        tap("read")
+        let current = app.staticTexts["ios.history.chapter.3"]
+        let latest = app.staticTexts["ios.history.latest"]
+        XCTAssertTrue(latest.waitForExistence(timeout: 5))
+        XCTAssertLessThan(current.frame.midY, latest.frame.midY)
+        tap("earlier")
+        tap("turns.1")
+        let first = app.staticTexts["ios.history.turn.1"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = "ios-summary-turns"
+        image.lifetime = .keepAlways
+        add(image)
+        tap("turns.1")
+        XCTAssertTrue(first.waitForNonExistence(timeout: 4))
+        let next = app.buttons["ios.preview.next"]
+        for _ in 0..<3 { next.tap() }
+        XCTAssertTrue(latest.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(current.exists)
+        next.tap()
+        XCTAssertTrue(app.buttons["ios.history.read"].waitForExistence(timeout: 5))
+        XCTAssertFalse(latest.exists)
+    }
+
     // spec[verify session.live.freshness]
     // spec[verify session.grid.activity] spec[verify approval-request.left-needs-you]
     // spec[verify markdown.rich.shared]

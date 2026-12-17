@@ -65,6 +65,10 @@ struct SessionDetailView: View {
                     SessionChapterPanel(request: scope, updatedAt: revision, summary: summary, check: check,
                                         fallbackTitle: scope.tracksSummary ? nil : TaskPresentation.title(task))
                         .id(scope)
+                    if active, showingSession, store.isSignedInToCloud, let shared = SharedChapterScope(task) {
+                        ShareChapterHistory(store: store, model: model, scope: shared, request: scope, current: { showingSession })
+                            .id(scope)
+                    }
                 } else if let summary {
                     CurrentChapterText(display: SessionChapterDisplay(summary: summary), reply: summary.replyExcerpt)
                 }
