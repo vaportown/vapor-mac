@@ -43,7 +43,7 @@ struct IOSPromptEditor: UIViewRepresentable {
             promptUndo.observeSystemManager(editor.undoManager) { [weak self, weak editor] displayed in
                 // Leave in-progress keyboard edits and marked text to UIKit.
                 guard let self, let editor, !self.isInstalling,
-                      editor.text.utf8.elementsEqual(displayed.utf8) else { return }
+                      SessionIdentity.same(editor.text, displayed) else { return }
                 self.updateText(in: editor)
             }
         }
@@ -52,7 +52,7 @@ struct IOSPromptEditor: UIViewRepresentable {
             if isInstalling { return true }
             pendingEdit = range
             if textView.textStorage.length > 0, range == NSRange(location: 0, length: textView.textStorage.length),
-               !text.utf8.elementsEqual(textView.text.utf8) { parent.beforeReplacingDraft() }
+               !SessionIdentity.same(text, textView.text) { parent.beforeReplacingDraft() }
             if textView.markedTextRange == nil,
                let edit = promptUndo.pendingEdit(textView.text, replacing: range, with: text, in: parent.draft,
                                                  manager: textView.undoManager) {
@@ -70,7 +70,7 @@ struct IOSPromptEditor: UIViewRepresentable {
             if isInstalling { return }
             shimmer.clear()
             promptUndo.nativeEdit(textView.text, replacing: pendingEdit, in: parent.draft, manager: textView.undoManager)
-            if textView.markedTextRange == nil, !textView.text.utf8.elementsEqual(parent.text.utf8) {
+            if textView.markedTextRange == nil, !SessionIdentity.same(textView.text, parent.text) {
                 let before = PromptEditorUndo.Snapshot(textView.text, selection: textView.selectedRange)
                 _ = promptUndo.prepare(before, draft: parent.draft, manager: textView.undoManager)
                 install(parent.text, in: textView)
@@ -83,7 +83,7 @@ struct IOSPromptEditor: UIViewRepresentable {
         func textViewDidChangeSelection(_ textView: UITextView) {
             parent.selection.range = textView.selectedRange
             if textView.markedTextRange != nil { parent.draft.compositionChanged(composition, active: true) }
-            else if textView.text.utf8.elementsEqual(parent.text.utf8) { parent.draft.compositionChanged(composition, active: false) }
+            else if SessionIdentity.same(textView.text, parent.text) { parent.draft.compositionChanged(composition, active: false) }
         }
 
         @objc func undoEdit() { commandManager?.undo() }
@@ -102,7 +102,7 @@ struct IOSPromptEditor: UIViewRepresentable {
             guard !isInstalling, editor.markedTextRange == nil else { return }
             observeHistory(in: editor)
             let before = PromptEditorUndo.Snapshot(editor.text, selection: editor.selectedRange)
-            let changed = !before.text.utf8.elementsEqual(parent.text.utf8)
+            let changed = !SessionIdentity.same(before.text, parent.text)
             if changed, promptUndo.hasUncommittedChange(before.text, in: parent.draft) { return }
             let outgoing = promptUndo.prepare(before, draft: parent.draft, manager: editor.undoManager)
             guard changed else { return }
