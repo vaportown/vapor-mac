@@ -1013,8 +1013,8 @@
     },
     "replay.writing-append": {
       "path": "vlint.journeys.json",
-      "before": "\"image\": \"compact-prompt-history.png\"\n        }",
-      "after": "\"image\": \"compact-prompt-history.png\"\n        },\n        {\"action\": \"Close the history.\", \"expect\": \"The draft keeps its text.\", \"image\": \"compact-prompt-restored.png\"}",
+      "before": "\"image\": \"compact-prompt-history.png\"}",
+      "after": "\"image\": \"compact-prompt-history.png\"},\n        {\"action\": \"Close the history.\", \"expect\": \"The draft keeps its text.\", \"image\": \"compact-prompt-restored.png\"}",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
@@ -2050,8 +2050,8 @@
     "docs.fuel.neighbor": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "before": "The last confirmed ledger revision stays visible.\",\n          \"image\": \"51-mission-retry.png\"",
-      "after": "The last saved revision stays visible.\",\n          \"image\": \"51-mission-retry.png\"",
+      "before": "The last confirmed ledger revision stays visible.\", \"image\": \"51-mission-retry.png\"",
+      "after": "The last saved revision stays visible.\", \"image\": \"51-mission-retry.png\"",
       "expect": []
     },
     "docs.replay.agent": {

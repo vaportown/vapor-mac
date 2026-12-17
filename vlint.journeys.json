@@ -5,46 +5,14 @@
       "title": "Scroll through session history and retry an interrupted read",
       "start": "Open session history on a connected Mac. The synthetic host offers 40 sessions and loses the first request for older rows.",
       "steps": [
-        {
-          "action": "Open the narrow view.",
-          "expect": "The first session and search field are visible. The host received one request.",
-          "image": "history-start-360.png"
-        },
-        {
-          "action": "Scroll to the end of the first 20 sessions.",
-          "expect": "The last rows remain readable. The interruption offers Retry and does not repeat the request.",
-          "image": "history-retry-360.png"
-        },
-        {
-          "action": "Retry the interrupted read and scroll past session 20.",
-          "expect": "Sessions from both reads share one list. Session 21 appears after session 20.",
-          "image": "history-continued-360.png"
-        },
-        {
-          "action": "Open session 21, then go back to results.",
-          "expect": "The same rows stay in view. Scroll to the last session and return to the top without another read.",
-          "image": "history-return-360.png"
-        },
-        {
-          "action": "Open the wide view.",
-          "expect": "The first session and search field are visible. The host received one request.",
-          "image": "history-start-760.png"
-        },
-        {
-          "action": "Scroll to the end of the first 20 sessions.",
-          "expect": "The last rows remain readable. The interruption offers Retry and does not repeat the request.",
-          "image": "history-retry-760.png"
-        },
-        {
-          "action": "Retry the interrupted read and scroll past session 20.",
-          "expect": "Sessions from both reads share one list. Session 21 appears after session 20.",
-          "image": "history-continued-760.png"
-        },
-        {
-          "action": "Open session 21, then go back to results.",
-          "expect": "The same rows stay in view. Scroll to the last session and return to the top without another read.",
-          "image": "history-return-760.png"
-        }
+        {"action": "Open the narrow view.", "expect": "The first session and search field are visible. The host received one request.", "image": "history-start-360.png"},
+        {"action": "Scroll to the end of the first 20 sessions.", "expect": "The last rows remain readable. The interruption offers Retry and does not repeat the request.", "image": "history-retry-360.png"},
+        {"action": "Retry the interrupted read and scroll past session 20.", "expect": "Sessions from both reads share one list. Session 21 appears after session 20.", "image": "history-continued-360.png"},
+        {"action": "Open session 21, then go back to results.", "expect": "The same rows stay in view. Scroll to the last session and return to the top without another read.", "image": "history-return-360.png"},
+        {"action": "Open the wide view.", "expect": "The first session and search field are visible. The host received one request.", "image": "history-start-760.png"},
+        {"action": "Scroll to the end of the first 20 sessions.", "expect": "The last rows remain readable. The interruption offers Retry and does not repeat the request.", "image": "history-retry-760.png"},
+        {"action": "Retry the interrupted read and scroll past session 20.", "expect": "Sessions from both reads share one list. Session 21 appears after session 20.", "image": "history-continued-760.png"},
+        {"action": "Open session 21, then go back to results.", "expect": "The same rows stay in view. Scroll to the last session and return to the top without another read.", "image": "history-return-760.png"}
       ],
       "run": [
         "bash",
@@ -63,26 +31,10 @@
       "title": "Keep scrolling through Missions beside an open detail",
       "start": "The Mac window has room for both panes. The replay shows the 360-point sidebar. The synthetic host has nine Missions.",
       "steps": [
-        {
-          "action": "Open Review alerts in the detail pane.",
-          "expect": "The sidebar highlights Review alerts. The next group has not been requested.",
-          "image": "history-sidebar-start.png"
-        },
-        {
-          "action": "Scroll down to Review imports while the host is unavailable.",
-          "expect": "The earlier cards stay on screen. Retry appears under Review imports.",
-          "image": "history-sidebar-retry.png"
-        },
-        {
-          "action": "Choose Retry once the host is back and scroll to the end.",
-          "expect": "Review onboarding follows Review imports. The detail pane still shows Review alerts.",
-          "image": "history-sidebar-continued.png"
-        },
-        {
-          "action": "Start again with Review alerts open. Filter the sidebar for onboarding.",
-          "expect": "The first group has no matches. Review onboarding appears from the next group without a click, and Review alerts stays open.",
-          "image": "history-sidebar-filtered.png"
-        }
+        {"action": "Open Review alerts in the detail pane.", "expect": "The sidebar highlights Review alerts. The next group has not been requested.", "image": "history-sidebar-start.png"},
+        {"action": "Scroll down to Review imports while the host is unavailable.", "expect": "The earlier cards stay on screen. Retry appears under Review imports.", "image": "history-sidebar-retry.png"},
+        {"action": "Choose Retry once the host is back and scroll to the end.", "expect": "Review onboarding follows Review imports. The detail pane still shows Review alerts.", "image": "history-sidebar-continued.png"},
+        {"action": "Start again with Review alerts open. Filter the sidebar for onboarding.", "expect": "The first group has no matches. Review onboarding appears from the next group without a click, and Review alerts stays open.", "image": "history-sidebar-filtered.png"}
       ],
       "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.ContinuousListTests"],
       "sources": [
@@ -100,21 +52,9 @@
       "title": "Return to the same part of a long Forum list",
       "start": "A 360-point Mac window shows a project with a long list of synthetic threads.",
       "steps": [
-        {
-          "action": "Scroll to the bottom of the thread list.",
-          "expect": "Verify the release build is visible near the end of the list.",
-          "image": "forum-list-later.png"
-        },
-        {
-          "action": "Open Verify the release build.",
-          "expect": "The thread opens at the top.",
-          "image": "forum-detail-top.png"
-        },
-        {
-          "action": "Go back after the host refreshes Forum.",
-          "expect": "The list shows the same group of threads, including Verify the release build.",
-          "image": "forum-list-restored.png"
-        }
+        {"action": "Scroll to the bottom of the thread list.", "expect": "Verify the release build is visible near the end of the list.", "image": "forum-list-later.png"},
+        {"action": "Open Verify the release build.", "expect": "The thread opens at the top.", "image": "forum-detail-top.png"},
+        {"action": "Go back after the host refreshes Forum.", "expect": "The list shows the same group of threads, including Verify the release build.", "image": "forum-list-restored.png"}
       ],
       "run": [
         "bash",
@@ -133,11 +73,7 @@
       "title": "Read the Summarize step of a published workflow",
       "start": "The offscreen Mac renderer opens the published software handoff package at its pinned revision.",
       "steps": [
-        {
-          "action": "Open Review a change at Summarize.",
-          "expect": "The view shows Review a change, the Summarize heading, and the Test and Review prerequisites.",
-          "image": "public-workflow-summary.png"
-        }
+        {"action": "Open Review a change at Summarize.", "expect": "The view shows Review a change, the Summarize heading, and the Test and Review prerequisites.", "image": "public-workflow-summary.png"}
       ],
       "run": ["bash", "scripts/replay-home.sh"],
       "sources": [
@@ -150,41 +86,13 @@
       "title": "See sessions that need you, running work and quotas on Home",
       "start": "macOS 14+ and Swift 6. Uses real SwiftUI views with synthetic state. The scenario harness separately dispatches a session, verifies its row and the Needs you section on Home, and expands Add login.",
       "steps": [
-        {
-          "action": "Open Home with no sessions.",
-          "expect": "The prompt sits flush with the top and sides of the panel. Its controls are the model picker, Expand prompt, Recent prompts, + for attachments, dictation, and Send. Provider logins appear below with the 5h and 7d allowances left where available. The panel has no project picker or Settings button.",
-          "image": "01-home-accounts-first.png"
-        },
-        {
-          "action": "Open the menu while sessions are active.",
-          "expect": "The prompt stays above the session list, and the footer stays within the panel.",
-          "image": "02-home-with-active-sessions.png"
-        },
-        {
-          "action": "Compare sessions using different models.",
-          "expect": "The model and project appear beside each session when space permits.",
-          "image": "16-active-sessions-model-tiers.png"
-        },
-        {
-          "action": "Inspect the details for each harness.",
-          "expect": "Each card identifies its harness and shows the available usage information.",
-          "image": "23-harness-hover-cards.png"
-        },
-        {
-          "action": "Show two sessions waiting on the person, two running and one ready.",
-          "expect": "Needs you is the first section. It shows the oldest request first. Working and Ready follow. Open App stays in the footer. The empty prompt offers Set shortcut until you choose keys or turn the shortcut off. It shows the active shortcut when it fits. Typing hides both.",
-          "image": "17-home-needs-you.png"
-        },
-        {
-          "action": "Show eight sessions under Working with a three-line prompt.",
-          "expect": "All three lines fit above the controls. Typing hides the shortcut or Set shortcut button. At least seven two-line rows are visible above the footer.",
-          "image": "08-home-busy-multiline.png"
-        },
-        {
-          "action": "Finish all sessions and return to Home.",
-          "expect": "Provider logins lead again. Closed follows the logins and any open browser tabs.",
-          "image": "06-home-completed-tasks.png"
-        }
+        {"action": "Open Home with no sessions.", "expect": "The prompt sits flush with the top and sides of the panel. Its controls are the model picker, Expand prompt, Recent prompts, + for attachments, dictation, and Send. Provider logins appear below with the 5h and 7d allowances left where available. The panel has no project picker or Settings button.", "image": "01-home-accounts-first.png"},
+        {"action": "Open the menu while sessions are active.", "expect": "The prompt stays above the session list, and the footer stays within the panel.", "image": "02-home-with-active-sessions.png"},
+        {"action": "Compare sessions using different models.", "expect": "The model and project appear beside each session when space permits.", "image": "16-active-sessions-model-tiers.png"},
+        {"action": "Inspect the details for each harness.", "expect": "Each card identifies its harness and shows the available usage information.", "image": "23-harness-hover-cards.png"},
+        {"action": "Show two sessions waiting on the person, two running and one ready.", "expect": "Needs you is the first section. It shows the oldest request first. Working and Ready follow. Open App stays in the footer. The empty prompt offers Set shortcut until you choose keys or turn the shortcut off. It shows the active shortcut when it fits. Typing hides both.", "image": "17-home-needs-you.png"},
+        {"action": "Show eight sessions under Working with a three-line prompt.", "expect": "All three lines fit above the controls. Typing hides the shortcut or Set shortcut button. At least seven two-line rows are visible above the footer.", "image": "08-home-busy-multiline.png"},
+        {"action": "Finish all sessions and return to Home.", "expect": "Provider logins lead again. Closed follows the logins and any open browser tabs.", "image": "06-home-completed-tasks.png"}
       ],
       "run": [
         "bash",
@@ -200,71 +108,19 @@
       "title": "Read chapters and the latest turn",
       "start": "The offscreen reader shows two chapters at 440 points. A second synthetic session stays open at 320 points as the host updates turn 4.",
       "steps": [
-        {
-          "action": "Expand the earlier chapter in session details.",
-          "expect": "The current chapter appears above the latest turn. Summarizing turn 4 keeps both the original request and response visible. The earlier chapter expands to show its two turns.",
-          "image": "session-chapters-expanded.png"
-        },
-        {
-          "action": "Change Reading files to Thinking while the narrow reader waits for turn 4.",
-          "expect": "Thinking replaces Reading files. The last chapter and completed turn stay above the original request and response.",
-          "image": "session-chapters-pending.png"
-        },
-        {
-          "action": "Expand Baseline, then report a wait before the client sends its next headline.",
-          "expect": "Waiting replaces Thinking. Turn 1 is still open below the completed turn and pending preview.",
-          "image": "session-chapters-waiting.png"
-        },
-        {
-          "action": "Finish turn 4 while chapter history still ends at turn 3.",
-          "expect": "Searching and the new summary appear. The previous page and pending original disappear. You can retry history.",
-          "image": "session-chapters-delayed.png"
-        },
-        {
-          "action": "Retry after the history catches up.",
-          "expect": "The fresh page opens Baseline at turn 1 below the completed turn 4 without another tap.",
-          "image": "session-chapters-complete.png"
-        },
-        {
-          "action": "Withdraw the summary while the history reader returns its last page.",
-          "expect": "The old chapter and turn disappear. You can retry the chapter read.",
-          "image": "session-chapters-withdrawn.png"
-        },
-        {
-          "action": "Restore the pending preview, then switch conversations in the same session row.",
-          "expect": "The new conversation shows its outcome and activity counts once. No text from the previous conversation remains.",
-          "image": "session-chapters-rebound.png"
-        },
-        {
-          "action": "Expand the summary of turn 4.",
-          "expect": "The original reply appears below the marked summary. Media opens separately. Reply stays at the bottom of the session.",
-          "image": "session-original-expanded.png"
-        },
-        {
-          "action": "Collapse the original and open Media.",
-          "expect": "The attachment label appears while the original stays folded. The summary and reply field remain available.",
-          "image": "session-original-folded.png"
-        },
-        {
-          "action": "Type a correction in the 320-point reply editor during a supported turn.",
-          "expect": "Steer now and Queue are separate. Return still queues the next turn.",
-          "image": "session-steer-320.png"
-        },
-        {
-          "action": "Choose Steer now. The turn ends before delivery. Choose Check session.",
-          "expect": "The host refuses the correction. The draft remains editable, Queue stays available, and the old turn disappears.",
-          "image": "session-steer-retry-320.png"
-        },
-        {
-          "action": "Open the same running turn in the wider session footer.",
-          "expect": "Both actions appear beside the draft.",
-          "image": "session-steer-560.png"
-        },
-        {
-          "action": "Repeat the refusal and check the session in the wide footer.",
-          "expect": "The field keeps the draft and the host receives exactly one request.",
-          "image": "session-steer-retry-560.png"
-        }
+        {"action": "Expand the earlier chapter in session details.", "expect": "The current chapter appears above the latest turn. Summarizing turn 4 keeps both the original request and response visible. The earlier chapter expands to show its two turns.", "image": "session-chapters-expanded.png"},
+        {"action": "Change Reading files to Thinking while the narrow reader waits for turn 4.", "expect": "Thinking replaces Reading files. The last chapter and completed turn stay above the original request and response.", "image": "session-chapters-pending.png"},
+        {"action": "Expand Baseline, then report a wait before the client sends its next headline.", "expect": "Waiting replaces Thinking. Turn 1 is still open below the completed turn and pending preview.", "image": "session-chapters-waiting.png"},
+        {"action": "Finish turn 4 while chapter history still ends at turn 3.", "expect": "Searching and the new summary appear. The previous page and pending original disappear. You can retry history.", "image": "session-chapters-delayed.png"},
+        {"action": "Retry after the history catches up.", "expect": "The fresh page opens Baseline at turn 1 below the completed turn 4 without another tap.", "image": "session-chapters-complete.png"},
+        {"action": "Withdraw the summary while the history reader returns its last page.", "expect": "The old chapter and turn disappear. You can retry the chapter read.", "image": "session-chapters-withdrawn.png"},
+        {"action": "Restore the pending preview, then switch conversations in the same session row.", "expect": "The new conversation shows its outcome and activity counts once. No text from the previous conversation remains.", "image": "session-chapters-rebound.png"},
+        {"action": "Expand the summary of turn 4.", "expect": "The original reply appears below the marked summary. Media opens separately. Reply stays at the bottom of the session.", "image": "session-original-expanded.png"},
+        {"action": "Collapse the original and open Media.", "expect": "The attachment label appears while the original stays folded. The summary and reply field remain available.", "image": "session-original-folded.png"},
+        {"action": "Type a correction in the 320-point reply editor during a supported turn.", "expect": "Steer now and Queue are separate. Return still queues the next turn.", "image": "session-steer-320.png"},
+        {"action": "Choose Steer now. The turn ends before delivery. Choose Check session.", "expect": "The host refuses the correction. The draft remains editable, Queue stays available, and the old turn disappears.", "image": "session-steer-retry-320.png"},
+        {"action": "Open the same running turn in the wider session footer.", "expect": "Both actions appear beside the draft.", "image": "session-steer-560.png"},
+        {"action": "Repeat the refusal and check the session in the wide footer.", "expect": "The field keeps the draft and the host receives exactly one request.", "image": "session-steer-retry-560.png"}
       ],
       "run": [
         "bash",
@@ -293,11 +149,7 @@
       "title": "Find an earlier prompt while writing",
       "start": "The offscreen Mac composer opens with two fixture prompts and an empty search field.",
       "steps": [
-        {
-          "action": "Open recent prompts from the composer.",
-          "expect": "Available prompts show their excerpts, project chips and submission dates below an independent search field. Project and date filters and Close are visible.",
-          "image": "composer-prompt-history.png"
-        }
+        {"action": "Open recent prompts from the composer.", "expect": "Available prompts show their excerpts, project chips and submission dates below an independent search field. Project and date filters and Close are visible.", "image": "composer-prompt-history.png"}
       ],
       "run": ["bash", "scripts/replay-home.sh"],
       "sources": [
@@ -310,16 +162,8 @@
       "title": "Preview an attached file",
       "start": "The offscreen Mac composer uses a temporary Swift file selected through its attachment store.",
       "steps": [
-        {
-          "action": "Open the preview for a selected Swift file.",
-          "expect": "The sheet shows the filename and read-only source. Close and Remove attachment are separate actions.",
-          "image": "attachment-code-preview.png"
-        },
-        {
-          "action": "Replace the selected file on disk and reopen its preview.",
-          "expect": "The sheet asks you to choose the file again.",
-          "image": "attachment-replaced.png"
-        }
+        {"action": "Open the preview for a selected Swift file.", "expect": "The sheet shows the filename and read-only source. Close and Remove attachment are separate actions.", "image": "attachment-code-preview.png"},
+        {"action": "Replace the selected file on disk and reopen its preview.", "expect": "The sheet asks you to choose the file again.", "image": "attachment-replaced.png"}
       ],
       "run": ["bash", "scripts/replay-home.sh"],
       "sources": ["Sources/VaporApp/SelectedAttachmentPreview.swift", "Tests/VaporAppTests/SelectedAttachmentPreviewTests.swift"]
@@ -328,16 +172,8 @@
       "title": "Recover when the local daemon is unavailable",
       "start": "Same offscreen runner as home-harnesses-and-sessions. These checkpoints inspect connection recovery affordances; the separate scenario harness exercises clicks.",
       "steps": [
-        {
-          "action": "Open Home while vapord is disconnected.",
-          "expect": "Send is disabled. Home explains the connection problem and offers to start the local service.",
-          "image": "07-home-offline.png"
-        },
-        {
-          "action": "Restore the daemon connection and its initial snapshot.",
-          "expect": "Home shows harness quotas and the enabled composer again, with the same panel geometry.",
-          "image": "01-home-accounts-first.png"
-        }
+        {"action": "Open Home while vapord is disconnected.", "expect": "Send is disabled. Home explains the connection problem and offers to start the local service.", "image": "07-home-offline.png"},
+        {"action": "Restore the daemon connection and its initial snapshot.", "expect": "Home shows harness quotas and the enabled composer again, with the same panel geometry.", "image": "01-home-accounts-first.png"}
       ],
       "run": [
         "bash",
@@ -353,30 +189,11 @@
       "title": "Open Vapor from the menu bar after a hidden launch",
       "start": "macOS with a logged-in WindowServer, never the owner's active screen. Uses the registered AppKit status button with a disconnected local fixture.",
       "steps": [
-        {
-          "action": "Press the menu bar icon while Vapor is hidden and the daemon is offline.",
-          "expect": "Home appears below the menu bar and stays visible on the same display.",
-          "image": "01-open-hidden-app.png"
-        },
-        {
-          "action": "Press the icon again, reopen it, and press Escape.",
-          "expect": "Both dismissals leave the panel closed."
-        },
-        {
-          "action": "Press the icon and interrupt panel ordering through both presentation attempts.",
-          "expect": "The main Vapor window opens and shows its contents.",
-          "image": "02-recovered-main-window.png"
-        },
-        {
-          "action": "Close the recovery window, make the panel transparent, and press the menu bar icon again.",
-          "expect": "Vapor opens a visible main window even though the transparent panel was ordered in.",
-          "image": "03-transparent-panel-recovery.png"
-        },
-        {
-          "action": "Report the microphone open, then closed, to the menu bar item.",
-          "expect": "A small red dot appears beside the icon while the microphone is open and goes as soon as it closes.",
-          "image": "04-recording-mark.png"
-        }
+        {"action": "Press the menu bar icon while Vapor is hidden and the daemon is offline.", "expect": "Home appears below the menu bar and stays visible on the same display.", "image": "01-open-hidden-app.png"},
+        {"action": "Press the icon again, reopen it, and press Escape.", "expect": "Both dismissals leave the panel closed."},
+        {"action": "Press the icon and interrupt panel ordering through both presentation attempts.", "expect": "The main Vapor window opens and shows its contents.", "image": "02-recovered-main-window.png"},
+        {"action": "Close the recovery window, make the panel transparent, and press the menu bar icon again.", "expect": "Vapor opens a visible main window even though the transparent panel was ordered in.", "image": "03-transparent-panel-recovery.png"},
+        {"action": "Report the microphone open, then closed, to the menu bar item.", "expect": "A small red dot appears beside the icon while the microphone is open and goes as soon as it closes.", "image": "04-recording-mark.png"}
       ],
       "run": [
         "bash",
@@ -393,16 +210,8 @@
       "title": "Notice from the menu bar that a session needs you",
       "start": "Same offscreen runner. The badge is drawn only for sessions the daemon reports as waiting on a named request (permission, question, sign-in, limit or error).",
       "steps": [
-        {
-          "action": "Look at the menu bar item with zero, one, three and twelve sessions waiting, on dark and light menu bars.",
-          "expect": "With none waiting the item is the plain icon. Otherwise an amber capsule with the count sits beside it, legible on both bars, capped at 9+.",
-          "image": "20-menu-bar-badge.png"
-        },
-        {
-          "action": "Open the panel while sessions are waiting.",
-          "expect": "The same sessions are at the top of Home under Needs you, with the request text; answering one in its terminal removes it from the section and lowers the count.",
-          "image": "17-home-needs-you.png"
-        }
+        {"action": "Look at the menu bar item with zero, one, three and twelve sessions waiting, on dark and light menu bars.", "expect": "With none waiting the item is the plain icon. Otherwise an amber capsule with the count sits beside it, legible on both bars, capped at 9+.", "image": "20-menu-bar-badge.png"},
+        {"action": "Open the panel while sessions are waiting.", "expect": "The same sessions are at the top of Home under Needs you, with the request text; answering one in its terminal removes it from the section and lowers the count.", "image": "17-home-needs-you.png"}
       ],
       "run": [
         "bash",
@@ -420,41 +229,13 @@
       "title": "Write a prompt with several lines and attached files",
       "start": "Same offscreen runner as home-harnesses-and-sessions. Typing, Return, paste and drop are exercised by the scenario harness, which types two lines, checks the field holds both and grew, and dispatches with Command-Return.",
       "steps": [
-        {
-          "action": "Write a three-line prompt while eight sessions are running.",
-          "expect": "All three lines fit above the controls. Typing hides the shortcut or Set shortcut button. The session list starts below the box.",
-          "image": "08-home-busy-multiline.png"
-        },
-        {
-          "action": "Use + to attach a screenshot, a source file, and a folder to a two-line prompt. Paste 84 lines of text.",
-          "expect": "Four labeled attachments fit below the text, each with a remove button. The long filename shortens. The + button and Send sit on the next line.",
-          "image": "21-composer-attachments.png"
-        },
-        {
-          "action": "Add an image to a long prompt.",
-          "expect": "The scroll indicator sits against the right edge of the prompt box. Text wraps before the indicator. The image, model, and Send stay below the scrolling text.",
-          "image": "22-composer-long-prompt-attachment.png"
-        },
-        {
-          "action": "Open the model picker beside the prompt.",
-          "expect": "The menu marks the current choice, groups models by tier, and offers Done.",
-          "image": "09-custom-provider-menu-open.png"
-        },
-        {
-          "action": "Paste three screenshots.",
-          "expect": "Three attachments labeled Image appear on one line above the controls. Each has a preview icon and a remove button.",
-          "image": "24-composer-three-images.png"
-        },
-        {
-          "action": "Paste three more.",
-          "expect": "Six picture icons on one line. The field is the same height as with three.",
-          "image": "25-composer-six-images.png"
-        },
-        {
-          "action": "Paste until there are fourteen.",
-          "expect": "Seven image icons and +7 share one line above the controls.",
-          "image": "26-composer-fourteen-images.png"
-        }
+        {"action": "Write a three-line prompt while eight sessions are running.", "expect": "All three lines fit above the controls. Typing hides the shortcut or Set shortcut button. The session list starts below the box.", "image": "08-home-busy-multiline.png"},
+        {"action": "Use + to attach a screenshot, a source file, and a folder to a two-line prompt. Paste 84 lines of text.", "expect": "Four labeled attachments fit below the text, each with a remove button. The long filename shortens. The + button and Send sit on the next line.", "image": "21-composer-attachments.png"},
+        {"action": "Add an image to a long prompt.", "expect": "The scroll indicator sits against the right edge of the prompt box. Text wraps before the indicator. The image, model, and Send stay below the scrolling text.", "image": "22-composer-long-prompt-attachment.png"},
+        {"action": "Open the model picker beside the prompt.", "expect": "The menu marks the current choice, groups models by tier, and offers Done.", "image": "09-custom-provider-menu-open.png"},
+        {"action": "Paste three screenshots.", "expect": "Three attachments labeled Image appear on one line above the controls. Each has a preview icon and a remove button.", "image": "24-composer-three-images.png"},
+        {"action": "Paste three more.", "expect": "Six picture icons on one line. The field is the same height as with three.", "image": "25-composer-six-images.png"},
+        {"action": "Paste until there are fourteen.", "expect": "Seven image icons and +7 share one line above the controls.", "image": "26-composer-fourteen-images.png"}
       ],
       "run": [
         "bash",
@@ -473,76 +254,20 @@
       "title": "Set up the first provider login on this Mac",
       "start": "Render setup offline before and after the service connects. Use synthetic provider logins and sign-in errors.",
       "steps": [
-        {
-          "action": "Launch Vapor on a Mac without vapord installed.",
-          "expect": "Home offers a 1-click Install in Terminal button, Copy, and Recheck without dead-end text.",
-          "image": "10-onboarding-no-daemon.png"
-        },
-        {
-          "action": "Connect to a daemon that predates managed harness import.",
-          "expect": "Home offers Update daemon and asks you to finish sessions and jobs, then stop the local host before updating.",
-          "image": "52-onboarding-update-daemon.png"
-        },
-        {
-          "action": "Connect to a prerelease host newer than the Mac installer.",
-          "expect": "Home explains how to manage shared fuel on the host. The Update daemon action stays hidden.",
-          "image": "54-onboarding-prerelease-host.png"
-        },
-        {
-          "action": "Connect to a fresh vapord with zero harnesses.",
-          "expect": "The setup card offers Find on this Mac and Add login. There is no second empty harness list.",
-          "image": "11-onboarding-empty-pool.png"
-        },
-        {
-          "action": "Choose Add login in setup.",
-          "expect": "The inline form offers a client picker and Sign in. The setup card does not repeat the actions.",
-          "image": "11a-first-harness-setup.png"
-        },
-        {
-          "action": "Close the form and hide setup before adding the first harness.",
-          "expect": "Provider logins offers Find on this Mac and Add login.",
-          "image": "11b-first-harness-hidden.png"
-        },
-        {
-          "action": "Open Add login and simulate cancelling Claude sign-in.",
-          "expect": "The inline form keeps the picker, shows the Claude error, and offers one Sign in action.",
-          "image": "04-add-harness.png"
-        },
-        {
-          "action": "Open the welcome window.",
-          "expect": "The welcome page introduces sending prompts, monitoring usage, and seeing when a session needs you.",
-          "image": "60-onboarding-0-welcome.png"
-        },
-        {
-          "action": "Continue to setup.",
-          "expect": "The page shows which components are available and how to finish setup.",
-          "image": "60-onboarding-1-install.png"
-        },
-        {
-          "action": "Review permissions.",
-          "expect": "The page explains each permission. Allow and Open Settings fit beside the descriptions without clipping.",
-          "image": "60-onboarding-2-permissions.png"
-        },
-        {
-          "action": "Finish setup.",
-          "expect": "The page explains how to open the menu and send a first prompt. It offers Option-Space, Choose shortcut, and Use menu bar only. Open Vapor works without a shortcut.",
-          "image": "60-onboarding-3-try-it.png"
-        },
-        {
-          "action": "Choose Add login below the provider logins.",
-          "expect": "The card offers isolated Claude Code or Codex sign-in, and the native Antigravity login on the selected Mac.",
-          "image": "15-inline-add-account-open.png"
-        },
-        {
-          "action": "Open the menu for a ready Claude harness with Vapor Browser installed.",
-          "expect": "The menu shows a pencil beside Use any Claude login, then Claim reset, Sign in to claude.ai…, Pause routing, and a divider above Remove login. All five labels fit and align.",
-          "image": "14-account-menu-open.png"
-        },
-        {
-          "action": "Open Logins after finding a native Antigravity login and a managed Codex harness that needs verification.",
-          "expect": "The local Antigravity email, Google AI Ultra tier, and quota group count appear. The expired harness offers Verify login.",
-          "image": "51-account-discovery-and-recovery.png"
-        }
+        {"action": "Launch Vapor on a Mac without vapord installed.", "expect": "Home offers a 1-click Install in Terminal button, Copy, and Recheck without dead-end text.", "image": "10-onboarding-no-daemon.png"},
+        {"action": "Connect to a daemon that predates managed harness import.", "expect": "Home offers Update daemon and asks you to finish sessions and jobs, then stop the local host before updating.", "image": "52-onboarding-update-daemon.png"},
+        {"action": "Connect to a prerelease host newer than the Mac installer.", "expect": "Home explains how to manage shared fuel on the host. The Update daemon action stays hidden.", "image": "54-onboarding-prerelease-host.png"},
+        {"action": "Connect to a fresh vapord with zero harnesses.", "expect": "The setup card offers Find on this Mac and Add login. There is no second empty harness list.", "image": "11-onboarding-empty-pool.png"},
+        {"action": "Choose Add login in setup.", "expect": "The inline form offers a client picker and Sign in. The setup card does not repeat the actions.", "image": "11a-first-harness-setup.png"},
+        {"action": "Close the form and hide setup before adding the first harness.", "expect": "Provider logins offers Find on this Mac and Add login.", "image": "11b-first-harness-hidden.png"},
+        {"action": "Open Add login and simulate cancelling Claude sign-in.", "expect": "The inline form keeps the picker, shows the Claude error, and offers one Sign in action.", "image": "04-add-harness.png"},
+        {"action": "Open the welcome window.", "expect": "The welcome page introduces sending prompts, monitoring usage, and seeing when a session needs you.", "image": "60-onboarding-0-welcome.png"},
+        {"action": "Continue to setup.", "expect": "The page shows which components are available and how to finish setup.", "image": "60-onboarding-1-install.png"},
+        {"action": "Review permissions.", "expect": "The page explains each permission. Allow and Open Settings fit beside the descriptions without clipping.", "image": "60-onboarding-2-permissions.png"},
+        {"action": "Finish setup.", "expect": "The page explains how to open the menu and send a first prompt. It offers Option-Space, Choose shortcut, and Use menu bar only. Open Vapor works without a shortcut.", "image": "60-onboarding-3-try-it.png"},
+        {"action": "Choose Add login below the provider logins.", "expect": "The card offers isolated Claude Code or Codex sign-in, and the native Antigravity login on the selected Mac.", "image": "15-inline-add-account-open.png"},
+        {"action": "Open the menu for a ready Claude harness with Vapor Browser installed.", "expect": "The menu shows a pencil beside Use any Claude login, then Claim reset, Sign in to claude.ai…, Pause routing, and a divider above Remove login. All five labels fit and align.", "image": "14-account-menu-open.png"},
+        {"action": "Open Logins after finding a native Antigravity login and a managed Codex harness that needs verification.", "expect": "The local Antigravity email, Google AI Ultra tier, and quota group count appear. The expired harness offers Verify login.", "image": "51-account-discovery-and-recovery.png"}
       ],
       "run": [
         "bash",
@@ -572,16 +297,8 @@
       "title": "Recover from a Claude sign-in request or an unreachable host",
       "start": "Render the Home panel offscreen with a simulated sign-in notice and a disconnected host. The replay shows the controls without using a live sign-in or requesting a reset.",
       "steps": [
-        {
-          "action": "Show the warning for a Claude reset that needs sign-in.",
-          "expect": "The warning above the harnesses asks you to sign in to Claude in Vapor Browser, then retry. It offers Open Sign-In and Retry.",
-          "image": "12-recovery-claim-reset-signin.png"
-        },
-        {
-          "action": "Open Home while configured for an unreachable remote daemon.",
-          "expect": "Home shows the remote daemon URL with Reconnect, Settings, and Use Local recovery buttons.",
-          "image": "13-recovery-remote-offline.png"
-        }
+        {"action": "Show the warning for a Claude reset that needs sign-in.", "expect": "The warning above the harnesses asks you to sign in to Claude in Vapor Browser, then retry. It offers Open Sign-In and Retry.", "image": "12-recovery-claim-reset-signin.png"},
+        {"action": "Open Home while configured for an unreachable remote daemon.", "expect": "Home shows the remote daemon URL with Reconnect, Settings, and Use Local recovery buttons.", "image": "13-recovery-remote-offline.png"}
       ],
       "run": [
         "bash",
@@ -597,36 +314,12 @@
       "title": "Control a selected Mac and recover cloud access",
       "start": "Offscreen real Mac views with synthetic two-host state, no live provider login or network. Worker/Swift contract tests separately exercise device approval, dispatch and revocation.",
       "steps": [
-        {
-          "action": "Select Mac Studio with the same profile name on another Mac.",
-          "expect": "The selected host, its session and only its harness appear together.",
-          "image": "08-cloud-host-control.png"
-        },
-        {
-          "action": "Expand harness setup while Cloud Relay is active and a local endpoint remains saved.",
-          "expect": "The inline card offers a host-side CLI command; local sign-in and Sync local actions are absent.",
-          "image": "18-cloud-account-setup.png"
-        },
-        {
-          "action": "Disconnect Cloud Relay while a local loopback endpoint remains saved.",
-          "expect": "Cloud retry and sign-in actions appear; local daemon start or install is not offered for the remote failure.",
-          "image": "17-cloud-offline-recovery.png"
-        },
-        {
-          "action": "Remove the active subscription.",
-          "expect": "The Pro upgrade affordance and Check Subscription action appear; disconnected cloud state contains no previous sessions or local daemon recovery action.",
-          "image": "09-cloud-subscription.png"
-        },
-        {
-          "action": "Expire the sign-in token and open Settings in the app window.",
-          "expect": "The vapor.town account header offers Sign in above the scrolling section.",
-          "image": "10-cloud-sign-in-recovery.png"
-        },
-        {
-          "action": "Begin a fresh device approval.",
-          "expect": "The sign-in header shows the short code and Cancel above the scrolling section. The access token and device credential stay private.",
-          "image": "11-cloud-device-approval.png"
-        }
+        {"action": "Select Mac Studio with the same profile name on another Mac.", "expect": "The selected host, its session and only its harness appear together.", "image": "08-cloud-host-control.png"},
+        {"action": "Expand harness setup while Cloud Relay is active and a local endpoint remains saved.", "expect": "The inline card offers a host-side CLI command; local sign-in and Sync local actions are absent.", "image": "18-cloud-account-setup.png"},
+        {"action": "Disconnect Cloud Relay while a local loopback endpoint remains saved.", "expect": "Cloud retry and sign-in actions appear; local daemon start or install is not offered for the remote failure.", "image": "17-cloud-offline-recovery.png"},
+        {"action": "Remove the active subscription.", "expect": "The Pro upgrade affordance and Check Subscription action appear; disconnected cloud state contains no previous sessions or local daemon recovery action.", "image": "09-cloud-subscription.png"},
+        {"action": "Expire the sign-in token and open Settings in the app window.", "expect": "The vapor.town account header offers Sign in above the scrolling section.", "image": "10-cloud-sign-in-recovery.png"},
+        {"action": "Begin a fresh device approval.", "expect": "The sign-in header shows the short code and Cancel above the scrolling section. The access token and device credential stay private.", "image": "11-cloud-device-approval.png"}
       ],
       "run": [
         "bash",
@@ -648,36 +341,12 @@
       "title": "Open Vapor Browser from the menu bar and recover its local service",
       "start": "macOS 14+ and full Xcode. Home and Settings use synthetic browser and harness state without Keychain, network, service installation or ordered windows. BrowserOpenTests separately verify the actual typed RPC and recovery behavior.",
       "steps": [
-        {
-          "action": "Open the Vapor menu with existing browser tabs.",
-          "expect": "Each tab has a button to show it and a close button named for its title and profile. Command-Shift-B opens Vapor Browser.",
-          "image": "12-browser-existing-tabs.png"
-        },
-        {
-          "action": "Close the last browser tab, then open Tools in Settings.",
-          "expect": "The section header shows 0 tabs. Command-Shift-B creates and shows https://vapor.town.",
-          "image": "13-browser-empty.png"
-        },
-        {
-          "action": "Stop an installed local browser daemon, then open Tools in Settings.",
-          "expect": "The stopped state offers Start Vapor Browser while Command-Shift-B can start the installed service and show its window.",
-          "image": "14-browser-stopped.png"
-        },
-        {
-          "action": "Open Tools in Settings on a Mac without Vapor Browser installed.",
-          "expect": "Install Vapor Browser appears beside Copy install command. Command-Shift-B opens the same installer.",
-          "image": "15-browser-missing.png"
-        },
-        {
-          "action": "Choose a tab that closed before its show request completed.",
-          "expect": "The notice explains how to choose another tab. Dismiss notice leaves the browser controls available.",
-          "image": "16-browser-open-error.png"
-        },
-        {
-          "action": "Open Vapor while the separate vapord daemon is unavailable.",
-          "expect": "Open App stays enabled in the footer. The prompt shows vapord offline in place of the model picker. Home offers Start Daemon and Retry.",
-          "image": "07-home-offline.png"
-        }
+        {"action": "Open the Vapor menu with existing browser tabs.", "expect": "Each tab has a button to show it and a close button named for its title and profile. Command-Shift-B opens Vapor Browser.", "image": "12-browser-existing-tabs.png"},
+        {"action": "Close the last browser tab, then open Tools in Settings.", "expect": "The section header shows 0 tabs. Command-Shift-B creates and shows https://vapor.town.", "image": "13-browser-empty.png"},
+        {"action": "Stop an installed local browser daemon, then open Tools in Settings.", "expect": "The stopped state offers Start Vapor Browser while Command-Shift-B can start the installed service and show its window.", "image": "14-browser-stopped.png"},
+        {"action": "Open Tools in Settings on a Mac without Vapor Browser installed.", "expect": "Install Vapor Browser appears beside Copy install command. Command-Shift-B opens the same installer.", "image": "15-browser-missing.png"},
+        {"action": "Choose a tab that closed before its show request completed.", "expect": "The notice explains how to choose another tab. Dismiss notice leaves the browser controls available.", "image": "16-browser-open-error.png"},
+        {"action": "Open Vapor while the separate vapord daemon is unavailable.", "expect": "Open App stays enabled in the footer. The prompt shows vapord offline in place of the model picker. Home offers Start Daemon and Retry.", "image": "07-home-offline.png"}
       ],
       "run": [
         "bash",
@@ -697,121 +366,29 @@
       "title": "Read, find, and open sessions in the main window",
       "start": "macOS 14+ and full Xcode. The real main window views render offscreen with synthetic sessions; nothing is ordered on screen and no daemon is contacted. SessionBrowserTests, SessionGridTests and MainWindowKeysTests cover filtering, the grid's order, selection and the keyboard; clicks, typing and the hand-off to Rex need the scenario harness or a live run.",
       "steps": [
-        {
-          "action": "Open the main window from the panel's Open App button (or Command-O, an Option-click on the menu bar icon, or opening the app again) while two sessions wait on the person.",
-          "expect": "The prompt sits above six cells under Sessions. An amber rim highlights each of the two requests. Recent counts two finished sessions. No session is selected.",
-          "image": "30-main-needs-you.png"
-        },
-        {
-          "action": "Select a waiting session.",
-          "expect": "The grid narrows to the left and the session panel opens on the right with the request in an amber card, Answer in Rex, and where it runs. Its header has the Rex button and a close button.",
-          "image": "30a-main-needs-you-open.png"
-        },
-        {
-          "action": "Select a running session with a long prompt.",
-          "expect": "The header shows the automatic title, Open in Rex, notifications, project, menu, and Close. The panel shows the current activity above the prompt and details. Copy preserves the original prompt. The title is read-only.",
-          "image": "31-main-working-session.png"
-        },
-        {
-          "action": "Type mac into the filter.",
-          "expect": "Only sessions whose name, prompt, project, folder or last report contain the word remain, still in their sections, and no panel opens until one is chosen.",
-          "image": "32-main-filter.png"
-        },
-        {
-          "action": "Choose the first match.",
-          "expect": "The panel opens for it beside the filtered grid.",
-          "image": "32a-main-filter-open.png"
-        },
-        {
-          "action": "Open the menu in the panel header.",
-          "expect": "Open in Rex with Command-Shift-R, Pin, Copy prompt, Reuse prompt, Show in Finder, Stop and Archive, in a custom menu that stays inside the window.",
-          "image": "40-main-session-menu.png"
-        },
-        {
-          "action": "Open a session with a completed chapter and a new turn in progress.",
-          "expect": "The header and cell share the chapter title. The latest turn appears beneath the longer chapter summary, with Editing files visible separately.",
-          "image": "41-main-summary.png"
-        },
-        {
-          "action": "Press Command-N and write a prompt for @vapor.",
-          "expect": "One prompt field above the grid holds the reconnect request and its @vapor project.",
-          "image": "33-main-new-session.png"
-        },
-        {
-          "action": "Expand the prompt, dictate twice, and type between the recordings.",
-          "expect": "The prompt fills the window. The recording selector shows the second transcript with Clean up and Summarize, and the typed notes stay in the document.",
-          "image": "33a-main-transcripts.png"
-        },
-        {
-          "action": "Open the window with no sessions at all.",
-          "expect": "The prompt offers dictation. The empty grid explains how to start a session and how a leading @project chooses where it runs.",
-          "image": "34-main-empty.png"
-        },
-        {
-          "action": "Open the window before any harness has been added.",
-          "expect": "The prompt offers login setup before the first session. Find on this Mac opens Logins and looks for Claude Code, Codex, and Antigravity logins on this Mac.",
-          "image": "43-main-no-accounts.png"
-        },
-        {
-          "action": "Open the Logins tab in Settings.",
-          "expect": "Logins shows Claim reset for the Claude harness, remaining allowances, reset times, and Add login. Tools and General follow. The title strip shows the app version. Trail shows a weekly estimate in hours, a quota that should reset first, and a third harness without an estimate.",
-          "image": "35-main-settings-accounts.png"
-        },
-        {
-          "action": "Choose Tools.",
-          "expect": "Open Apps on this Mac and browser controls appear above Extensions. Choose Customize to edit a built-in extension. A failed extension shows its last error. Open folder and Reload sit beside Extensions.",
-          "image": "36-main-settings-extensions.png"
-        },
-        {
-          "action": "Open General in Settings.",
-          "expect": "The selected section stays visible beside the connection and startup controls.",
-          "image": "37-main-settings-general.png"
-        },
-        {
-          "action": "Lose the daemon while the window is open.",
-          "expect": "The window offers the same options to start or install the daemon as the menu bar panel.",
-          "image": "38-main-offline.png"
-        },
-        {
-          "action": "Shrink the window to its minimum size.",
-          "expect": "At 360 pt the prompt sits above a single column. The footer offers Sessions, Archived, Forum, and a separate Settings button.",
-          "image": "39-main-narrow.png"
-        },
-        {
-          "action": "Select the session in the narrow window.",
-          "expect": "Its prompt and status fill the column, with a back button returning to the sessions list.",
-          "image": "44-main-narrow-detail.png"
-        },
-        {
-          "action": "Open the selected session at the 390 × 780 compact reference size.",
-          "expect": "The session prompt, attention state and Back to sessions action remain readable in one column.",
-          "image": "47-main-compact-session.png"
-        },
-        {
-          "action": "Open Forum and search for a thread that is absent.",
-          "expect": "The empty state names the query and the clear button restores the thread list.",
-          "image": "45-main-forum-recovery.png"
-        },
-        {
-          "action": "Review an update to an installed extension on this device before approving its added image generation access.",
-          "expect": "The exact publisher and package digest are visible. Image generation is marked New, existing session-row access is listed separately, and Cancel remains available.",
-          "image": "46-device-extension-approval.png"
-        },
-        {
-          "action": "Choose Archived in the footer and filter for build.",
-          "expect": "The archived build appears in a session card. The Archived tab is selected.",
-          "image": "48-archived-build.png"
-        },
-        {
-          "action": "Open Forum from Archived, then choose Sessions.",
-          "expect": "Sessions is selected and the prompt appears above the active grid.",
-          "image": "49-sessions-after-archive.png"
-        },
-        {
-          "action": "Draw the real window with its title bar.",
-          "expect": "The window buttons fit beside the session controls and Filter. The text file records the title bar height and whether clicks reach the controls or the space for dragging the window.",
-          "image": "42-main-window-chrome.png"
-        }
+        {"action": "Open the main window from the panel's Open App button (or Command-O, an Option-click on the menu bar icon, or opening the app again) while two sessions wait on the person.", "expect": "The prompt sits above six cells under Sessions. An amber rim highlights each of the two requests. Recent counts two finished sessions. No session is selected.", "image": "30-main-needs-you.png"},
+        {"action": "Select a waiting session.", "expect": "The grid narrows to the left and the session panel opens on the right with the request in an amber card, Answer in Rex, and where it runs. Its header has the Rex button and a close button.", "image": "30a-main-needs-you-open.png"},
+        {"action": "Select a running session with a long prompt.", "expect": "The header shows the automatic title, Open in Rex, notifications, project, menu, and Close. The panel shows the current activity above the prompt and details. Copy preserves the original prompt. The title is read-only.", "image": "31-main-working-session.png"},
+        {"action": "Type mac into the filter.", "expect": "Only sessions whose name, prompt, project, folder or last report contain the word remain, still in their sections, and no panel opens until one is chosen.", "image": "32-main-filter.png"},
+        {"action": "Choose the first match.", "expect": "The panel opens for it beside the filtered grid.", "image": "32a-main-filter-open.png"},
+        {"action": "Open the menu in the panel header.", "expect": "Open in Rex with Command-Shift-R, Pin, Copy prompt, Reuse prompt, Show in Finder, Stop and Archive, in a custom menu that stays inside the window.", "image": "40-main-session-menu.png"},
+        {"action": "Open a session with a completed chapter and a new turn in progress.", "expect": "The header and cell share the chapter title. The latest turn appears beneath the longer chapter summary, with Editing files visible separately.", "image": "41-main-summary.png"},
+        {"action": "Press Command-N and write a prompt for @vapor.", "expect": "One prompt field above the grid holds the reconnect request and its @vapor project.", "image": "33-main-new-session.png"},
+        {"action": "Expand the prompt, dictate twice, and type between the recordings.", "expect": "The prompt fills the window. The recording selector shows the second transcript with Clean up and Summarize, and the typed notes stay in the document.", "image": "33a-main-transcripts.png"},
+        {"action": "Open the window with no sessions at all.", "expect": "The prompt offers dictation. The empty grid explains how to start a session and how a leading @project chooses where it runs.", "image": "34-main-empty.png"},
+        {"action": "Open the window before any harness has been added.", "expect": "The prompt offers login setup before the first session. Find on this Mac opens Logins and looks for Claude Code, Codex, and Antigravity logins on this Mac.", "image": "43-main-no-accounts.png"},
+        {"action": "Open the Logins tab in Settings.", "expect": "Logins shows Claim reset for the Claude harness, remaining allowances, reset times, and Add login. Tools and General follow. The title strip shows the app version. Trail shows a weekly estimate in hours, a quota that should reset first, and a third harness without an estimate.", "image": "35-main-settings-accounts.png"},
+        {"action": "Choose Tools.", "expect": "Open Apps on this Mac and browser controls appear above Extensions. Choose Customize to edit a built-in extension. A failed extension shows its last error. Open folder and Reload sit beside Extensions.", "image": "36-main-settings-extensions.png"},
+        {"action": "Open General in Settings.", "expect": "The selected section stays visible beside the connection and startup controls.", "image": "37-main-settings-general.png"},
+        {"action": "Lose the daemon while the window is open.", "expect": "The window offers the same options to start or install the daemon as the menu bar panel.", "image": "38-main-offline.png"},
+        {"action": "Shrink the window to its minimum size.", "expect": "At 360 pt the prompt sits above a single column. The footer offers Sessions, Archived, Forum, and a separate Settings button.", "image": "39-main-narrow.png"},
+        {"action": "Select the session in the narrow window.", "expect": "Its prompt and status fill the column, with a back button returning to the sessions list.", "image": "44-main-narrow-detail.png"},
+        {"action": "Open the selected session at the 390 × 780 compact reference size.", "expect": "The session prompt, attention state and Back to sessions action remain readable in one column.", "image": "47-main-compact-session.png"},
+        {"action": "Open Forum and search for a thread that is absent.", "expect": "The empty state names the query and the clear button restores the thread list.", "image": "45-main-forum-recovery.png"},
+        {"action": "Review an update to an installed extension on this device before approving its added image generation access.", "expect": "The exact publisher and package digest are visible. Image generation is marked New, existing session-row access is listed separately, and Cancel remains available.", "image": "46-device-extension-approval.png"},
+        {"action": "Choose Archived in the footer and filter for build.", "expect": "The archived build appears in a session card. The Archived tab is selected.", "image": "48-archived-build.png"},
+        {"action": "Open Forum from Archived, then choose Sessions.", "expect": "Sessions is selected and the prompt appears above the active grid.", "image": "49-sessions-after-archive.png"},
+        {"action": "Draw the real window with its title bar.", "expect": "The window buttons fit beside the session controls and Filter. The text file records the title bar height and whether clicks reach the controls or the space for dragging the window.", "image": "42-main-window-chrome.png"}
       ],
       "run": [
         "bash",
@@ -838,16 +415,8 @@
       "title": "Manage local measurements in Advanced settings",
       "start": "The Mac renderer uses synthetic settings. It never reads or changes the setting on this Mac.",
       "steps": [
-        {
-          "action": "Open Advanced in General settings with local measurements off.",
-          "expect": "The control explains local retention and offers Turn on measurements.",
-          "image": "health-setup.png"
-        },
-        {
-          "action": "Inspect the same setting with local measurements on.",
-          "expect": "Stop measurements opens a confirmation. The control shows no report or draft.",
-          "image": "health-enabled.png"
-        }
+        {"action": "Open Advanced in General settings with local measurements off.", "expect": "The control explains local retention and offers Turn on measurements.", "image": "health-setup.png"},
+        {"action": "Inspect the same setting with local measurements on.", "expect": "Stop measurements opens a confirmation. The control shows no report or draft.", "image": "health-enabled.png"}
       ],
       "run": ["bash", "scripts/replay-home.sh"],
       "sources": [
@@ -865,16 +434,8 @@
       "title": "Send one session question to a selected iPhone",
       "start": "An offscreen Mac session has a synthetic question, two choices and one registered iPhone. No real grant is created.",
       "steps": [
-        {
-          "action": "Open Answer on iPhone and choose Test phone.",
-          "expect": "The review shows this phone, the whole question, both choices and Allow this iPhone. No approval has run.",
-          "image": "question-phone-review.png"
-        },
-        {
-          "action": "Choose Allow this iPhone, lose its response and choose Check sharing.",
-          "expect": "The Mac finds the active grant and offers Stop sharing without approving twice.",
-          "image": "question-phone-recovery.png"
-        }
+        {"action": "Open Answer on iPhone and choose Test phone.", "expect": "The review shows this phone, the whole question, both choices and Allow this iPhone. No approval has run.", "image": "question-phone-review.png"},
+        {"action": "Choose Allow this iPhone, lose its response and choose Check sharing.", "expect": "The Mac finds the active grant and offers Stop sharing without approving twice.", "image": "question-phone-recovery.png"}
       ],
       "run": ["bash", "scripts/replay-home.sh"],
       "sources": [
@@ -887,15 +448,8 @@
       "title": "Review an answer to a Mission",
       "start": "A compact Mac window lists a synthetic Mission request. The replay stops before sending an answer.",
       "steps": [
-        {
-          "action": "Open the request to publish the preview build in Needs you.",
-          "expect": "The request offers Approve."
-        },
-        {
-          "action": "Choose Approve.",
-          "expect": "Review answer names Mission preview-build as the recipient. Send answer and Cancel are visible. No answer has been sent.",
-          "image": "compact-answer-review.png"
-        }
+        {"action": "Open the request to publish the preview build in Needs you.", "expect": "The request offers Approve."},
+        {"action": "Choose Approve.", "expect": "Review answer names Mission preview-build as the recipient. Send answer and Cancel are visible. No answer has been sent.", "image": "compact-answer-review.png"}
       ],
       "run": ["bash", "scripts/replay-home.sh"],
       "sources": [
@@ -913,31 +467,11 @@
       "title": "Read an illustrated Forum post",
       "start": "A synthetic page opens in the shared Markdown reader on Mac.",
       "steps": [
-        {
-          "action": "Read the drawing in Meeting notes.",
-          "expect": "An arrow leads from the draft stack to Notes. The review step and its description are visible.",
-          "image": "sketch-drawing.png"
-        },
-        {
-          "action": "Choose Source.",
-          "expect": "The original sketch JSON appears with the Drawing control.",
-          "image": "sketch-source.png"
-        },
-        {
-          "action": "Return to Drawing.",
-          "expect": "The same drawing reopens with its description and Enlarge control.",
-          "image": "sketch-recovered.png"
-        },
-        {
-          "action": "Open the same diagram as an attachment at 320 points.",
-          "expect": "The drawing, description, Enlarge and Source fit below the attachment label.",
-          "image": "sketch-attachment.png"
-        },
-        {
-          "action": "Read an attachment in a different diagram format.",
-          "expect": "The source remains selectable with its label. No embedded markup runs.",
-          "image": "sketch-attachment-source.png"
-        }
+        {"action": "Read the drawing in Meeting notes.", "expect": "An arrow leads from the draft stack to Notes. The review step and its description are visible.", "image": "sketch-drawing.png"},
+        {"action": "Choose Source.", "expect": "The original sketch JSON appears with the Drawing control.", "image": "sketch-source.png"},
+        {"action": "Return to Drawing.", "expect": "The same drawing reopens with its description and Enlarge control.", "image": "sketch-recovered.png"},
+        {"action": "Open the same diagram as an attachment at 320 points.", "expect": "The drawing, description, Enlarge and Source fit below the attachment label.", "image": "sketch-attachment.png"},
+        {"action": "Read an attachment in a different diagram format.", "expect": "The source remains selectable with its label. No embedded markup runs.", "image": "sketch-attachment-source.png"}
       ],
       "run": ["bash", "scripts/replay-home.sh"],
       "sources": [
@@ -953,26 +487,10 @@
       "title": "Preview a local File and recover when a second file disappears",
       "start": "A narrow Mac panel shows two synthetic local Files. All bytes come from an in-memory host fixture.",
       "steps": [
-        {
-          "action": "Open Files on this Mac.",
-          "expect": "The list shows both file names, their types and sizes.",
-          "image": "files-library.png"
-        },
-        {
-          "action": "Choose Field notes.txt.",
-          "expect": "The verified text preview shows a Thursday walkthrough with a reminder about the bridge.",
-          "image": "files-text.png"
-        },
-        {
-          "action": "Return to All files and choose Route.pdf after it disappears.",
-          "expect": "The previous preview disappears. The panel explains that the file is unavailable.",
-          "image": "files-unavailable.png"
-        },
-        {
-          "action": "Go back to All files.",
-          "expect": "The user can return to the notes without reopening the session.",
-          "image": "files-return.png"
-        }
+        {"action": "Open Files on this Mac.", "expect": "The list shows both file names, their types and sizes.", "image": "files-library.png"},
+        {"action": "Choose Field notes.txt.", "expect": "The verified text preview shows a Thursday walkthrough with a reminder about the bridge.", "image": "files-text.png"},
+        {"action": "Return to All files and choose Route.pdf after it disappears.", "expect": "The previous preview disappears. The panel explains that the file is unavailable.", "image": "files-unavailable.png"},
+        {"action": "Go back to All files.", "expect": "The user can return to the notes without reopening the session.", "image": "files-return.png"}
       ],
       "run": ["bash", "scripts/replay-home.sh"],
       "sources": [
@@ -986,66 +504,18 @@
       "title": "Review a PDF suggestion and open a local Music project",
       "start": "A synthetic Mission has one PDF suggestion and one Music take. The app renders offscreen. No website, audio device, or file dialog opens.",
       "steps": [
-        {
-          "action": "Open Links in a narrow panel.",
-          "expect": "The row shows a suggestion, its source, the matching heading and excerpt, and the second page of the PDF.",
-          "image": "links-library.png"
-        },
-        {
-          "action": "Open the matching result.",
-          "expect": "The reader labels quoted sentences as an excerpt, shows page two, and includes Follow the creek.",
-          "image": "links-page.png"
-        },
-        {
-          "action": "Choose Review.",
-          "expect": "Review keeps page two visible and shows the Markdown before saving or cancelling.",
-          "image": "links-review.png"
-        },
-        {
-          "action": "Cancel the review and return to All links.",
-          "expect": "The suggestion remains in the list. No write was sent.",
-          "image": "links-return.png"
-        },
-        {
-          "action": "Open Music in a wider panel.",
-          "expect": "Night Bus shows the title, credits and who can read the score from a player link. No audio request or copy has occurred.",
-          "image": "music-project.png"
-        },
-        {
-          "action": "Load audio after the WAV becomes unavailable.",
-          "expect": "Audio verification fails. Save project and Load audio remain available.",
-          "image": "music-unavailable.png"
-        },
-        {
-          "action": "Open the same take in the compact panel and choose Copy player link.",
-          "expect": "The panel confirms the copy. The test clipboard receives only the selected score in the web player URL, with no new audio request.",
-          "image": "music-copied.png"
-        },
-        {
-          "action": "Find Forum posts by meaning while the host can return only some text matches.",
-          "expect": "The reader labels the fallback, reports partial results, and shows the matching post.",
-          "image": "forum-post-search.png"
-        },
-        {
-          "action": "At 320 points, move right from Reading list and open the next pinned tab.",
-          "expect": "Draft opens the Music project. The tab strip stays visible and no audio plays.",
-          "image": "panel-music-tab.png"
-        },
-        {
-          "action": "Move left and reopen the reading list.",
-          "expect": "Reading list is selected again. The PDF suggestion returns without copying a link or loading audio.",
-          "image": "panel-links-tab.png"
-        },
-        {
-          "action": "Open Automatic saving with an existing Replies only preference.",
-          "expect": "The Mac keeps Replies only until you choose to include sent prompts and personal notes.",
-          "image": "links-replies.png"
-        },
-        {
-          "action": "Include prompts and personal notes, check that the status changes to On, then turn automatic saving off.",
-          "expect": "The setting reads Off. The explanation says what happens to saved links.",
-          "image": "links-off.png"
-        }
+        {"action": "Open Links in a narrow panel.", "expect": "The row shows a suggestion, its source, the matching heading and excerpt, and the second page of the PDF.", "image": "links-library.png"},
+        {"action": "Open the matching result.", "expect": "The reader labels quoted sentences as an excerpt, shows page two, and includes Follow the creek.", "image": "links-page.png"},
+        {"action": "Choose Review.", "expect": "Review keeps page two visible and shows the Markdown before saving or cancelling.", "image": "links-review.png"},
+        {"action": "Cancel the review and return to All links.", "expect": "The suggestion remains in the list. No write was sent.", "image": "links-return.png"},
+        {"action": "Open Music in a wider panel.", "expect": "Night Bus shows the title, credits and who can read the score from a player link. No audio request or copy has occurred.", "image": "music-project.png"},
+        {"action": "Load audio after the WAV becomes unavailable.", "expect": "Audio verification fails. Save project and Load audio remain available.", "image": "music-unavailable.png"},
+        {"action": "Open the same take in the compact panel and choose Copy player link.", "expect": "The panel confirms the copy. The test clipboard receives only the selected score in the web player URL, with no new audio request.", "image": "music-copied.png"},
+        {"action": "Find Forum posts by meaning while the host can return only some text matches.", "expect": "The reader labels the fallback, reports partial results, and shows the matching post.", "image": "forum-post-search.png"},
+        {"action": "At 320 points, move right from Reading list and open the next pinned tab.", "expect": "Draft opens the Music project. The tab strip stays visible and no audio plays.", "image": "panel-music-tab.png"},
+        {"action": "Move left and reopen the reading list.", "expect": "Reading list is selected again. The PDF suggestion returns without copying a link or loading audio.", "image": "panel-links-tab.png"},
+        {"action": "Open Automatic saving with an existing Replies only preference.", "expect": "The Mac keeps Replies only until you choose to include sent prompts and personal notes.", "image": "links-replies.png"},
+        {"action": "Include prompts and personal notes, check that the status changes to On, then turn automatic saving off.", "expect": "The setting reads Off. The explanation says what happens to saved links.", "image": "links-off.png"}
       ],
       "run": ["bash", "scripts/replay-home.sh"],
       "sources": [
@@ -1064,81 +534,21 @@
       "title": "Save a recording and open it in a session",
       "start": "The compact Mac prompt has two synthetic recordings separated by private instructions. The microphone stays off.",
       "steps": [
-        {
-          "action": "Choose Transcribe a meeting in the compact prompt.",
-          "expect": "A separate confirmation explains microphone use in other apps and asks for consent before capture starts.",
-          "image": "notes-confirmation.png"
-        },
-        {
-          "action": "Use the synthetic microphone for two updates and stop the meeting.",
-          "expect": "Finishing meeting transcript appears. The microphone label and Stop meeting disappear while the last words are being processed.",
-          "image": "notes-finishing.png"
-        },
-        {
-          "action": "Wait for the final words to arrive.",
-          "expect": "The separate transcript contains the words once, with Resume, Save to Notes, and Discard. The prompt stays untouched.",
-          "image": "notes-captured.png"
-        },
-        {
-          "action": "Choose Save to Notes for the second recording, then choose the debrief session.",
-          "expect": "The review shows the meeting title and the chosen session. Saving sends no prompt or audio.",
-          "image": "notes-review.png"
-        },
-        {
-          "action": "Save while the host cannot confirm opening the tab.",
-          "expect": "The transcript stays available. The message confirms the save and offers a retry for opening it.",
-          "image": "notes-retry.png"
-        },
-        {
-          "action": "Retry the same save.",
-          "expect": "The selector returns to the second recording and the saved copy keeps its original identity.",
-          "image": "notes-retry-complete.png"
-        },
-        {
-          "action": "Open Notes in the debrief session.",
-          "expect": "The session note shows the selected recording with its title and duration. The surrounding draft and first recording stay out.",
-          "image": "notes-open.png"
-        },
-        {
-          "action": "Remove the debrief session, then choose All notes in the compact prompt.",
-          "expect": "Notes on this Mac lists newer meetings without opening a session or changing an unsaved transcript.",
-          "image": "notes-library.png"
-        },
-        {
-          "action": "Scroll to the end of 100 newer meetings while the next request is interrupted.",
-          "expect": "The last meetings stay in view and the footer offers Retry.",
-          "image": "notes-library-retry.png"
-        },
-        {
-          "action": "Choose Retry and scroll to the saved meeting.",
-          "expect": "The saved meeting follows the previous rows in the same list. Its transcript stays closed.",
-          "image": "notes-library-continued.png"
-        },
-        {
-          "action": "Select the saved meeting.",
-          "expect": "The original title, date, duration, and transcript are available after the session has gone.",
-          "image": "notes-recovered.png"
-        },
-        {
-          "action": "Remove the saved note elsewhere and choose Refresh.",
-          "expect": "The transcript disappears. Return to All notes, refresh, or go back to the prompt.",
-          "image": "notes-changed.png"
-        },
-        {
-          "action": "Open All notes in the shared iPhone prompt controls at 320 points with no sessions.",
-          "expect": "Notes lists the meeting for the selected Mac from the encrypted device library. The transcript stays closed.",
-          "image": "notes-phone-library.png"
-        },
-        {
-          "action": "Open Planning call.",
-          "expect": "The reader shows its duration and original transcript even though the session was removed.",
-          "image": "notes-phone-recovered.png"
-        },
-        {
-          "action": "Withdraw access while the reader is open and refresh.",
-          "expect": "The old transcript disappears and the reader offers a way back.",
-          "image": "notes-phone-withdrawn.png"
-        }
+        {"action": "Choose Transcribe a meeting in the compact prompt.", "expect": "A separate confirmation explains microphone use in other apps and asks for consent before capture starts.", "image": "notes-confirmation.png"},
+        {"action": "Use the synthetic microphone for two updates and stop the meeting.", "expect": "Finishing meeting transcript appears. The microphone label and Stop meeting disappear while the last words are being processed.", "image": "notes-finishing.png"},
+        {"action": "Wait for the final words to arrive.", "expect": "The separate transcript contains the words once, with Resume, Save to Notes, and Discard. The prompt stays untouched.", "image": "notes-captured.png"},
+        {"action": "Choose Save to Notes for the second recording, then choose the debrief session.", "expect": "The review shows the meeting title and the chosen session. Saving sends no prompt or audio.", "image": "notes-review.png"},
+        {"action": "Save while the host cannot confirm opening the tab.", "expect": "The transcript stays available. The message confirms the save and offers a retry for opening it.", "image": "notes-retry.png"},
+        {"action": "Retry the same save.", "expect": "The selector returns to the second recording and the saved copy keeps its original identity.", "image": "notes-retry-complete.png"},
+        {"action": "Open Notes in the debrief session.", "expect": "The session note shows the selected recording with its title and duration. The surrounding draft and first recording stay out.", "image": "notes-open.png"},
+        {"action": "Remove the debrief session, then choose All notes in the compact prompt.", "expect": "Notes on this Mac lists newer meetings without opening a session or changing an unsaved transcript.", "image": "notes-library.png"},
+        {"action": "Scroll to the end of 100 newer meetings while the next request is interrupted.", "expect": "The last meetings stay in view and the footer offers Retry.", "image": "notes-library-retry.png"},
+        {"action": "Choose Retry and scroll to the saved meeting.", "expect": "The saved meeting follows the previous rows in the same list. Its transcript stays closed.", "image": "notes-library-continued.png"},
+        {"action": "Select the saved meeting.", "expect": "The original title, date, duration, and transcript are available after the session has gone.", "image": "notes-recovered.png"},
+        {"action": "Remove the saved note elsewhere and choose Refresh.", "expect": "The transcript disappears. Return to All notes, refresh, or go back to the prompt.", "image": "notes-changed.png"},
+        {"action": "Open All notes in the shared iPhone prompt controls at 320 points with no sessions.", "expect": "Notes lists the meeting for the selected Mac from the encrypted device library. The transcript stays closed.", "image": "notes-phone-library.png"},
+        {"action": "Open Planning call.", "expect": "The reader shows its duration and original transcript even though the session was removed.", "image": "notes-phone-recovered.png"},
+        {"action": "Withdraw access while the reader is open and refresh.", "expect": "The old transcript disappears and the reader offers a way back.", "image": "notes-phone-withdrawn.png"}
       ],
       "run": ["bash", "scripts/replay-home.sh"],
       "sources": [
@@ -1158,21 +568,9 @@
       "title": "Expand a prompt and review an earlier draft",
       "start": "The Mac window opens at its minimum size with twelve synthetic sessions and an earlier draft.",
       "steps": [
-        {
-          "action": "Type a two-line prompt and select the words first failure.",
-          "expect": "The prompt sits above the session grid. Send and the selected text fit in the window.",
-          "image": "compact-prompt-sessions.png"
-        },
-        {
-          "action": "Choose Expand prompt.",
-          "expect": "The editor grows and keeps the selection. Collapse prompt and Send stay in view.",
-          "image": "compact-prompt-expanded.png"
-        },
-        {
-          "action": "Open Recent prompts and preview the earlier draft.",
-          "expect": "Search and Use draft appear below the editor. History names sessions available on this device as its source. The current prompt and its selection stay intact. Nothing has been sent.",
-          "image": "compact-prompt-history.png"
-        }
+        {"action": "Type a two-line prompt and select the words first failure.", "expect": "The prompt sits above the session grid. Send and the selected text fit in the window.", "image": "compact-prompt-sessions.png"},
+        {"action": "Choose Expand prompt.", "expect": "The editor grows and keeps the selection. Collapse prompt and Send stay in view.", "image": "compact-prompt-expanded.png"},
+        {"action": "Open Recent prompts and preview the earlier draft.", "expect": "Search and Use draft appear below the editor. History names sessions available on this device as its source. The current prompt and its selection stay intact. Nothing has been sent.", "image": "compact-prompt-history.png"}
       ],
       "run": ["bash", "scripts/replay-home.sh"],
       "sources": [
@@ -1220,61 +618,17 @@
       "title": "Return to the same session by subject or time",
       "start": "Full Xcode on macOS. The app draws hidden windows from synthetic observations. Map uses project and title groups without a model. Both views receive the same updates. The replay runs without a daemon, login, or visible window.",
       "steps": [
-        {
-          "action": "Open four sessions at 1180 by 780 points.",
-          "expect": "Cards show the project, current activity and latest report. A question stands out without moving to another section.",
-          "image": "sessions-4.png"
-        },
-        {
-          "action": "Grow the same window to 17 open sessions.",
-          "expect": "Fit shows all 17 sessions in five columns. Long titles wrap to a second line above the project and result.",
-          "image": "sessions-17.png"
-        },
-        {
-          "action": "Open 75 sessions without setting a filter.",
-          "expect": "Map puts related sessions together. The tiles keep the same marks as the cards. Each session has a title and a state.",
-          "image": "sessions-75.png"
-        },
-        {
-          "action": "Choose Latest on the same set.",
-          "expect": "Sessions with the newest activity appear first. Their marks still identify them.",
-          "image": "sessions-75-latest.png"
-        },
-        {
-          "action": "Choose Cards with the same 75 sessions.",
-          "expect": "Cards leave more room for individual reports. The automatic grid fits at least twice as many whole sessions in the same window.",
-          "image": "sessions-75-cards.png"
-        },
-        {
-          "action": "Return to Fit to window and narrow the window to 390 points.",
-          "expect": "The grid fits three tiles across. The size menu and both orders remain available.",
-          "image": "sessions-75-narrow.png"
-        },
-        {
-          "action": "Choose Offline trail notes while a draft is open. Let a question arrive.",
-          "expect": "The same session shows the question in its reader and a waiting mark in its original Map position. The unsent draft is still present.",
-          "image": "follow-map-question.png"
-        },
-        {
-          "action": "Switch to Latest and back. Let the turn finish.",
-          "expect": "Offline trail notes remains open. Its latest result replaces the question, and the reader and draft stay in place.",
-          "image": "follow-map-finished.png"
-        },
-        {
-          "action": "Repeat the interruption starting in Latest.",
-          "expect": "The reader follows the same session even when its activity changes its position.",
-          "image": "follow-latest-finished.png"
-        },
-        {
-          "action": "Restore a window of 75 sessions with only 11 clients still open.",
-          "expect": "The open sessions have room for reports. The 64 ended sessions are available in Recent.",
-          "image": "sessions-history.png"
-        },
-        {
-          "action": "Open 2000 sessions in the same window.",
-          "expect": "The first rows still have readable tiles. More rows continue below the viewport.",
-          "image": "sessions-2000.png"
-        }
+        {"action": "Open four sessions at 1180 by 780 points.", "expect": "Cards show the project, current activity and latest report. A question stands out without moving to another section.", "image": "sessions-4.png"},
+        {"action": "Grow the same window to 17 open sessions.", "expect": "Fit shows all 17 sessions in five columns. Long titles wrap to a second line above the project and result.", "image": "sessions-17.png"},
+        {"action": "Open 75 sessions without setting a filter.", "expect": "Map puts related sessions together. The tiles keep the same marks as the cards. Each session has a title and a state.", "image": "sessions-75.png"},
+        {"action": "Choose Latest on the same set.", "expect": "Sessions with the newest activity appear first. Their marks still identify them.", "image": "sessions-75-latest.png"},
+        {"action": "Choose Cards with the same 75 sessions.", "expect": "Cards leave more room for individual reports. The automatic grid fits at least twice as many whole sessions in the same window.", "image": "sessions-75-cards.png"},
+        {"action": "Return to Fit to window and narrow the window to 390 points.", "expect": "The grid fits three tiles across. The size menu and both orders remain available.", "image": "sessions-75-narrow.png"},
+        {"action": "Choose Offline trail notes while a draft is open. Let a question arrive.", "expect": "The same session shows the question in its reader and a waiting mark in its original Map position. The unsent draft is still present.", "image": "follow-map-question.png"},
+        {"action": "Switch to Latest and back. Let the turn finish.", "expect": "Offline trail notes remains open. Its latest result replaces the question, and the reader and draft stay in place.", "image": "follow-map-finished.png"},
+        {"action": "Repeat the interruption starting in Latest.", "expect": "The reader follows the same session even when its activity changes its position.", "image": "follow-latest-finished.png"},
+        {"action": "Restore a window of 75 sessions with only 11 clients still open.", "expect": "The open sessions have room for reports. The 64 ended sessions are available in Recent.", "image": "sessions-history.png"},
+        {"action": "Open 2000 sessions in the same window.", "expect": "The first rows still have readable tiles. More rows continue below the viewport.", "image": "sessions-2000.png"}
       ],
       "run": ["bash", "scripts/replay-session-windows.sh"],
       "sources": [
@@ -1291,36 +645,12 @@
       "title": "Compare related sessions at two window widths",
       "start": "Full Xcode on an Apple silicon Mac. Set VAPOR_MODELS_DIR to an absolute path to a test store containing the installed EmbeddingGemma 2 and its receipt. The replay runs offscreen using generated sessions. Open lookup.html to try finding sessions before comparing the orders. Without a model, run session-work-windows.",
       "steps": [
-        {
-          "action": "Open the model comparison and choose 12 sessions in a wide window.",
-          "expect": "The cards keep their marks, activity, and latest summaries. All three orders use the same 12 sessions.",
-          "image": "12-1180-model.png"
-        },
-        {
-          "action": "Choose 75 sessions and look for neighbors that share a subject.",
-          "expect": "The model column shows the learned order. The table counts direct neighbors across the entire grid.",
-          "image": "75-1180-model.png"
-        },
-        {
-          "action": "Compare the same window with Project and title.",
-          "expect": "The comparison uses local project and title groups with the same titles and marks.",
-          "image": "75-1180-project.png"
-        },
-        {
-          "action": "Switch to Latest when you remember when the work happened.",
-          "expect": "The comparison puts the most recent activity first. The learned order remains beside it.",
-          "image": "75-1180-latest.png"
-        },
-        {
-          "action": "Choose 158 sessions and Narrow.",
-          "expect": "The same order reflows to three columns. The counts use the new neighbors without wrapping across rows.",
-          "image": "158-390-model.png"
-        },
-        {
-          "action": "Return to Wide to see more of the same sessions.",
-          "expect": "The model keeps its reading order while the window fits more columns.",
-          "image": "158-1180-model.png"
-        }
+        {"action": "Open the model comparison and choose 12 sessions in a wide window.", "expect": "The cards keep their marks, activity, and latest summaries. All three orders use the same 12 sessions.", "image": "12-1180-model.png"},
+        {"action": "Choose 75 sessions and look for neighbors that share a subject.", "expect": "The model column shows the learned order. The table counts direct neighbors across the entire grid.", "image": "75-1180-model.png"},
+        {"action": "Compare the same window with Project and title.", "expect": "The comparison uses local project and title groups with the same titles and marks.", "image": "75-1180-project.png"},
+        {"action": "Switch to Latest when you remember when the work happened.", "expect": "The comparison puts the most recent activity first. The learned order remains beside it.", "image": "75-1180-latest.png"},
+        {"action": "Choose 158 sessions and Narrow.", "expect": "The same order reflows to three columns. The counts use the new neighbors without wrapping across rows.", "image": "158-390-model.png"},
+        {"action": "Return to Wide to see more of the same sessions.", "expect": "The model keeps its reading order while the window fits more columns.", "image": "158-1180-model.png"}
       ],
       "run": ["bash", "scripts/replay-session-windows.sh", "--model"],
       "sources": [
@@ -1337,81 +667,21 @@
       "title": "Pin, move, archive, and resize session cells",
       "start": "macOS 14+ and full Xcode. The real main window views render offscreen with synthetic sessions and marks held in memory; nothing is ordered on screen, no daemon is contacted, and no marks file is read or written. SessionGridTests covers sections and ordering. SessionGridMoveTests, SessionProjectPaletteTests and SessionMarksFileTests cover moves, colours and the marks file. MainWindowKeysTests covers the keys. Dragging, clicks and VoiceOver need a live run.",
       "steps": [
-        {
-          "action": "Open the main window before any session exists.",
-          "expect": "No sessions yet appears below the prompt with a hint for starting a session.",
-          "image": "70-grid-empty.png"
-        },
-        {
-          "action": "Start one session.",
-          "expect": "One cell under Sessions with its mark, name, project chip, model and last report. No panel opens by itself.",
-          "image": "71-grid-one.png"
-        },
-        {
-          "action": "Open the window with twelve sessions in twelve projects, two of them pinned, one archived pair, and three with chapter summaries.",
-          "expect": "Pinned holds the two pinned cells in the person's order. Map groups the other sessions by subject and keeps the one moved by hand in its place. Each project chip has its own colour beside its written name. The archived pair is absent.",
-          "image": "72-grid-twelve.png"
-        },
-        {
-          "action": "Open the window with two hundred sessions.",
-          "expect": "The grid fits its columns to the window. Recent groups the first 24 ended sessions by day. Scroll down to see the next group or choose More recent sessions.",
-          "image": "73-grid-two-hundred.png"
-        },
-        {
-          "action": "Click a cell, or move to it with the arrow keys and press Return.",
-          "expect": "The session panel opens on the right with today's detail: status, prompt, and details. Arrow keys open it once the selection rests for 150 ms; Return opens it at once and moves keyboard focus into it, and nothing outside Vapor comes forward. The header has the Rex button with the tooltip Open in Rex (Command-Shift-R), or disabled with Started outside Rex when no Rex pane exists.",
-          "image": "74-grid-panel.png"
-        },
-        {
-          "action": "Right-click a cell.",
-          "expect": "The menu fits without scrolling and offers Open in Rex (Command-Shift-R), Pin, Archive, Move earlier, Move later, and Copy prompt.",
-          "image": "75-grid-context-menu.png"
-        },
-        {
-          "action": "Choose Archived in the footer.",
-          "expect": "The grid lists archived sessions, newest first. Scroll down to see the next 24 sessions or choose More archived sessions. Sessions returns to the live list. Command-Delete restores the selection.",
-          "image": "76-grid-archive.png"
-        },
-        {
-          "action": "Right-click an archived cell.",
-          "expect": "Unarchive is the only item.",
-          "image": "77-grid-archive-menu.png"
-        },
-        {
-          "action": "With the grid focused at the standard cell size, press Command-minus once.",
-          "expect": "Compact cells show the session mark and title above the project chip and latest report.",
-          "image": "78-grid-compact-cells.png"
-        },
-        {
-          "action": "Press Command-plus until the largest cells appear.",
-          "expect": "The release session has an automatic chapter title, Reading files, and its last result. Preview an import shows the original answer while it is being summarized.",
-          "image": "79-grid-large-summary.png"
-        },
-        {
-          "action": "Open the menu bar with the same sessions.",
-          "expect": "The menu and grid use the same chapter titles and turn summaries. An active summary keeps the preview readable.",
-          "image": "79-menu-session-summaries.png"
-        },
-        {
-          "action": "Hover over each session in the compact menu.",
-          "expect": "The working pane offers Stop, the idle pane offers Close in Rex, and the terminal session offers Archive. Each action has a visible label beside its row.",
-          "image": "79-menu-session-actions.png"
-        },
-        {
-          "action": "Narrow the composer with Antigravity selected.",
-          "expect": "Antigravity fits above the controls. Expand prompt, Recent prompts, + for attachments, and dictation sit on the left, with Send on the right.",
-          "image": "79-grid-narrow-composer.png"
-        },
-        {
-          "action": "Shrink the window to its minimum size.",
-          "expect": "The grid becomes one list column with the bottom bar below.",
-          "image": "80-grid-narrow.png"
-        },
-        {
-          "action": "Open the window after the marks file was damaged.",
-          "expect": "A notice explains that Vapor couldn’t read the pins and session order. It shows the old file’s location and offers Dismiss. All 12 sessions appear in the default order without pins.",
-          "image": "83-grid-marks-set-aside.png"
-        }
+        {"action": "Open the main window before any session exists.", "expect": "No sessions yet appears below the prompt with a hint for starting a session.", "image": "70-grid-empty.png"},
+        {"action": "Start one session.", "expect": "One cell under Sessions with its mark, name, project chip, model and last report. No panel opens by itself.", "image": "71-grid-one.png"},
+        {"action": "Open the window with twelve sessions in twelve projects, two of them pinned, one archived pair, and three with chapter summaries.", "expect": "Pinned holds the two pinned cells in the person's order. Map groups the other sessions by subject and keeps the one moved by hand in its place. Each project chip has its own colour beside its written name. The archived pair is absent.", "image": "72-grid-twelve.png"},
+        {"action": "Open the window with two hundred sessions.", "expect": "The grid fits its columns to the window. Recent groups the first 24 ended sessions by day. Scroll down to see the next group or choose More recent sessions.", "image": "73-grid-two-hundred.png"},
+        {"action": "Click a cell, or move to it with the arrow keys and press Return.", "expect": "The session panel opens on the right with today's detail: status, prompt, and details. Arrow keys open it once the selection rests for 150 ms; Return opens it at once and moves keyboard focus into it, and nothing outside Vapor comes forward. The header has the Rex button with the tooltip Open in Rex (Command-Shift-R), or disabled with Started outside Rex when no Rex pane exists.", "image": "74-grid-panel.png"},
+        {"action": "Right-click a cell.", "expect": "The menu fits without scrolling and offers Open in Rex (Command-Shift-R), Pin, Archive, Move earlier, Move later, and Copy prompt.", "image": "75-grid-context-menu.png"},
+        {"action": "Choose Archived in the footer.", "expect": "The grid lists archived sessions, newest first. Scroll down to see the next 24 sessions or choose More archived sessions. Sessions returns to the live list. Command-Delete restores the selection.", "image": "76-grid-archive.png"},
+        {"action": "Right-click an archived cell.", "expect": "Unarchive is the only item.", "image": "77-grid-archive-menu.png"},
+        {"action": "With the grid focused at the standard cell size, press Command-minus once.", "expect": "Compact cells show the session mark and title above the project chip and latest report.", "image": "78-grid-compact-cells.png"},
+        {"action": "Press Command-plus until the largest cells appear.", "expect": "The release session has an automatic chapter title, Reading files, and its last result. Preview an import shows the original answer while it is being summarized.", "image": "79-grid-large-summary.png"},
+        {"action": "Open the menu bar with the same sessions.", "expect": "The menu and grid use the same chapter titles and turn summaries. An active summary keeps the preview readable.", "image": "79-menu-session-summaries.png"},
+        {"action": "Hover over each session in the compact menu.", "expect": "The working pane offers Stop, the idle pane offers Close in Rex, and the terminal session offers Archive. Each action has a visible label beside its row.", "image": "79-menu-session-actions.png"},
+        {"action": "Narrow the composer with Antigravity selected.", "expect": "Antigravity fits above the controls. Expand prompt, Recent prompts, + for attachments, and dictation sit on the left, with Send on the right.", "image": "79-grid-narrow-composer.png"},
+        {"action": "Shrink the window to its minimum size.", "expect": "The grid becomes one list column with the bottom bar below.", "image": "80-grid-narrow.png"},
+        {"action": "Open the window after the marks file was damaged.", "expect": "A notice explains that Vapor couldn’t read the pins and session order. It shows the old file’s location and offers Dismiss. All 12 sessions appear in the default order without pins.", "image": "83-grid-marks-set-aside.png"}
       ],
       "run": [
         "bash",
@@ -1434,26 +704,10 @@
       "title": "Send from the menu bar and check a launch after a lost reply",
       "start": "On a Mac, exercise the menu and session window offscreen. The fixture answers for one local Mac. No provider runs.",
       "steps": [
-        {
-          "action": "Write a two-line prompt, pick Astra under Frontier, and press Send. The Mac refuses the request.",
-          "expect": "The menu shows why the request failed. The editor keeps both lines and Astra stays selected. Recent prompts omits the duplicate copy.",
-          "image": "menu-model-refused.png"
-        },
-        {
-          "action": "Dismiss the notice and press Send again. The Mac accepts the request, but its reply times out.",
-          "expect": "The editor clears. One unanswered launch appears in the menu.",
-          "image": "menu-launch-unconfirmed.png"
-        },
-        {
-          "action": "Open the unanswered launch.",
-          "expect": "The session window shows the prompt and offers Check launch.",
-          "image": "menu-check-launch.png"
-        },
-        {
-          "action": "Press Check launch and return to the menu.",
-          "expect": "Vapor checks the original request on the same Mac. One session replaces the unanswered launch without another send. The row says Requested Astra and the picker keeps Astra selected.",
-          "image": "menu-launch-found.png"
-        }
+        {"action": "Write a two-line prompt, pick Astra under Frontier, and press Send. The Mac refuses the request.", "expect": "The menu shows why the request failed. The editor keeps both lines and Astra stays selected. Recent prompts omits the duplicate copy.", "image": "menu-model-refused.png"},
+        {"action": "Dismiss the notice and press Send again. The Mac accepts the request, but its reply times out.", "expect": "The editor clears. One unanswered launch appears in the menu.", "image": "menu-launch-unconfirmed.png"},
+        {"action": "Open the unanswered launch.", "expect": "The session window shows the prompt and offers Check launch.", "image": "menu-check-launch.png"},
+        {"action": "Press Check launch and return to the menu.", "expect": "Vapor checks the original request on the same Mac. One session replaces the unanswered launch without another send. The row says Requested Astra and the picker keeps Astra selected.", "image": "menu-launch-found.png"}
       ],
       "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.ModelPickerTests/testMenuSendChecksOriginalLaunch"],
       "sources": [
@@ -1471,66 +725,18 @@
       "title": "Recover a prompt the daemon was slow to answer, and resize the session column",
       "start": "macOS 14+ and full Xcode. The real menu bar and main window views render offscreen with synthetic sessions and prompts held in memory; nothing is ordered on screen, no daemon is contacted, and no pending-dispatches file is read or written. PendingDispatchTests, PendingDispatchFileTests, TransportFailureTests, and PaneSplitTests cover the row's states, the late session, which session a prompt may take, the file's fields, the error wording, and the divider's limits. DispatchTimeoutTests, PendingDispatchStoreTests, CloudExpiryTests, and SessionGridAppTests run a timed-out dispatch, a relaunch, an unreadable file, a 401 from the relay, and the arrow keys over prompt cells against a mock URLSession. Hover, clicks, the drag itself, and the resize cursor need a live run.",
       "steps": [
-        {
-          "action": "Send two prompts while vapord is slow, and look at the grid 42 seconds after the first.",
-          "expect": "Both are cells in Sessions with a spinner and their elapsed time, 42s and 3s, where a session shows its age. The older one reads Queued, taking longer than usual on its second line; the newer one reads Queued. The section count includes both.",
-          "image": "84-dispatch-queued-slow.png"
-        },
-        {
-          "action": "Wait until the first request times out, beside a prompt that Rex refused.",
-          "expect": "The timed-out cell is amber with a clock mark and reads No answer yet, the session may open late. The refused cell is red and its reason wraps over four lines instead of being cut after a few words. Neither counts as a session in the section header. The footer says vapord is answering slowly with an amber dot, and nothing says the daemon is offline or unreachable.",
-          "image": "85-dispatch-no-answer.png"
-        },
-        {
-          "action": "Click the timed-out cell.",
-          "expect": "The selected cell leaves the actions to the panel. Edit draft comes first and is prominent. The warning beside Send again names this Mac and explains that another session can spend more fuel. The panel also offers Copy error, Dismiss, Open settings, and Copy diagnostics.",
-          "image": "86-dispatch-no-answer-panel.png"
-        },
-        {
-          "action": "Click the refused cell.",
-          "expect": "The panel gives the reason and offers Edit draft, Retry, and Dismiss. Retry sends the original prompt.",
-          "image": "87-dispatch-refused-panel.png"
-        },
-        {
-          "action": "Quit Vapor with a queued prompt and reopen it four minutes later. With the grid focused at standard size, press Command-minus twice. Send another prompt and select it after 42 seconds.",
-          "expect": "The recovered prompt warns that a session may open late. The newer prompt shows Queued and explains the delay without offering another send.",
-          "image": "88-dispatch-queued-panel.png"
-        },
-        {
-          "action": "Leave an unanswered prompt for 20 minutes with Vapor connected, then click it.",
-          "expect": "The panel says Launch unconfirmed. It explains that Vapor found no match and warns the person to check Rex before sending again.",
-          "image": "92-dispatch-no-session-opened.png"
-        },
-        {
-          "action": "Send the same prompt twice, let both requests time out, and click the newer one once a single session with that prompt is listed.",
-          "expect": "Both prompts stay beside the possible match. The panel advises reviewing the listed session to avoid starting a second one.",
-          "image": "93-dispatch-may-be-listed.png"
-        },
-        {
-          "action": "Open an unconfirmed prompt with a saved launch request.",
-          "expect": "Check launch looks up the request without opening another pane. The panel warns that sending an edited prompt can open another session.",
-          "image": "98-dispatch-check-launch.png"
-        },
-        {
-          "action": "Open a recovered prompt whose original connection is unknown.",
-          "expect": "The panel offers Edit draft and Dismiss. The person can recover the prompt without sending it on a different connection.",
-          "image": "99-dispatch-unknown-connection.png"
-        },
-        {
-          "action": "Drag the line between the grid and the panel left to 420 points, then click a session.",
-          "expect": "The grid column is one cell wide and the session panel takes the rest. The same width applies to every panel until the line is dragged again or double-clicked, which restores half the window. The handle lies on the panel's side of the line, so the grid's scroller keeps its clicks, and the width is stored when the drag ends.",
-          "image": "89-grid-divider-resized.png"
-        },
-        {
-          "action": "Open the menu bar panel in the same state, with one more prompt sent 14 seconds ago.",
-          "expect": "Prompts to review contains the two failed requests. Working counts the queued prompt and two working sessions. The footer reports the slow response.",
-          "image": "90-menu-bar-dispatch-no-answer.png"
-        },
-        {
-          "action": "Shrink the main window to its minimum size and open the timed-out prompt.",
-          "expect": "The header shows Back and the first line of the prompt. Back returns to sessions. The error, the paragraph, and the five buttons fit the window. The prompt scrolls below them.",
-          "image": "91-dispatch-narrow-detail.png"
-        }
+        {"action": "Send two prompts while vapord is slow, and look at the grid 42 seconds after the first.", "expect": "Both are cells in Sessions with a spinner and their elapsed time, 42s and 3s, where a session shows its age. The older one reads Queued, taking longer than usual on its second line; the newer one reads Queued. The section count includes both.", "image": "84-dispatch-queued-slow.png"},
+        {"action": "Wait until the first request times out, beside a prompt that Rex refused.", "expect": "The timed-out cell is amber with a clock mark and reads No answer yet, the session may open late. The refused cell is red and its reason wraps over four lines instead of being cut after a few words. Neither counts as a session in the section header. The footer says vapord is answering slowly with an amber dot, and nothing says the daemon is offline or unreachable.", "image": "85-dispatch-no-answer.png"},
+        {"action": "Click the timed-out cell.", "expect": "The selected cell leaves the actions to the panel. Edit draft comes first and is prominent. The warning beside Send again names this Mac and explains that another session can spend more fuel. The panel also offers Copy error, Dismiss, Open settings, and Copy diagnostics.", "image": "86-dispatch-no-answer-panel.png"},
+        {"action": "Click the refused cell.", "expect": "The panel gives the reason and offers Edit draft, Retry, and Dismiss. Retry sends the original prompt.", "image": "87-dispatch-refused-panel.png"},
+        {"action": "Quit Vapor with a queued prompt and reopen it four minutes later. With the grid focused at standard size, press Command-minus twice. Send another prompt and select it after 42 seconds.", "expect": "The recovered prompt warns that a session may open late. The newer prompt shows Queued and explains the delay without offering another send.", "image": "88-dispatch-queued-panel.png"},
+        {"action": "Leave an unanswered prompt for 20 minutes with Vapor connected, then click it.", "expect": "The panel says Launch unconfirmed. It explains that Vapor found no match and warns the person to check Rex before sending again.", "image": "92-dispatch-no-session-opened.png"},
+        {"action": "Send the same prompt twice, let both requests time out, and click the newer one once a single session with that prompt is listed.", "expect": "Both prompts stay beside the possible match. The panel advises reviewing the listed session to avoid starting a second one.", "image": "93-dispatch-may-be-listed.png"},
+        {"action": "Open an unconfirmed prompt with a saved launch request.", "expect": "Check launch looks up the request without opening another pane. The panel warns that sending an edited prompt can open another session.", "image": "98-dispatch-check-launch.png"},
+        {"action": "Open a recovered prompt whose original connection is unknown.", "expect": "The panel offers Edit draft and Dismiss. The person can recover the prompt without sending it on a different connection.", "image": "99-dispatch-unknown-connection.png"},
+        {"action": "Drag the line between the grid and the panel left to 420 points, then click a session.", "expect": "The grid column is one cell wide and the session panel takes the rest. The same width applies to every panel until the line is dragged again or double-clicked, which restores half the window. The handle lies on the panel's side of the line, so the grid's scroller keeps its clicks, and the width is stored when the drag ends.", "image": "89-grid-divider-resized.png"},
+        {"action": "Open the menu bar panel in the same state, with one more prompt sent 14 seconds ago.", "expect": "Prompts to review contains the two failed requests. Working counts the queued prompt and two working sessions. The footer reports the slow response.", "image": "90-menu-bar-dispatch-no-answer.png"},
+        {"action": "Shrink the main window to its minimum size and open the timed-out prompt.", "expect": "The header shows Back and the first line of the prompt. Back returns to sessions. The error, the paragraph, and the five buttons fit the window. The prompt scrolls below them.", "image": "91-dispatch-narrow-detail.png"}
       ],
       "run": [
         "bash",
@@ -1569,16 +775,8 @@
       "title": "Open a session in the app from the menu bar",
       "start": "macOS 14+ and full Xcode. The menu bar list and the main window render offscreen with synthetic sessions; nothing is ordered on screen and no daemon or Rex is contacted. The click itself needs a live run.",
       "steps": [
-        {
-          "action": "Right-click a row in the menu bar list.",
-          "expect": "Open in Rex with the hint Option-click, Copy prompt, and Archive.",
-          "image": "82-menu-bar-row-menu.png"
-        },
-        {
-          "action": "Click the row without Option.",
-          "expect": "The main window opens with that session selected, scrolled into view in the grid, and its panel open. Option-click still opens the session in Rex.",
-          "image": "81-menu-bar-opens-session.png"
-        }
+        {"action": "Right-click a row in the menu bar list.", "expect": "Open in Rex with the hint Option-click, Copy prompt, and Archive.", "image": "82-menu-bar-row-menu.png"},
+        {"action": "Click the row without Option.", "expect": "The main window opens with that session selected, scrolled into view in the grid, and its panel open. Option-click still opens the session in Rex.", "image": "81-menu-bar-opens-session.png"}
       ],
       "run": [
         "bash",
@@ -1605,21 +803,9 @@
       "title": "Return to a book beyond the first 60 items",
       "start": "A hidden Mac window opens Reading list with 68 books in a temporary library.",
       "steps": [
-        {
-          "action": "Scroll past the first 60 books.",
-          "expect": "The last book, Inside a tide pool, scrolls into view without pressing More items.",
-          "image": "apps-list-later.png"
-        },
-        {
-          "action": "Open Inside a tide pool.",
-          "expect": "The editor starts at the top with the book title in view.",
-          "image": "apps-item-top.png"
-        },
-        {
-          "action": "Go back to Reading list.",
-          "expect": "The book stays within one point of its previous position.",
-          "image": "apps-list-restored.png"
-        }
+        {"action": "Scroll past the first 60 books.", "expect": "The last book, Inside a tide pool, scrolls into view without pressing More items.", "image": "apps-list-later.png"},
+        {"action": "Open Inside a tide pool.", "expect": "The editor starts at the top with the book title in view.", "image": "apps-item-top.png"},
+        {"action": "Go back to Reading list.", "expect": "The book stays within one point of its previous position.", "image": "apps-list-restored.png"}
       ],
       "run": [
         "bash",
@@ -1641,26 +827,10 @@
       "title": "Edit an app and review what a friend can reuse",
       "start": "A hidden Mac window opens Apps with a temporary library. The replay presses controls in the window and stops before exporting a file.",
       "steps": [
-        {
-          "action": "Open Apps at the minimum window size.",
-          "expect": "New app and Open app fit side by side. The empty library explains where items stay.",
-          "image": "apps-empty.png"
-        },
-        {
-          "action": "Create Reading list, add two books, reload the library, and open its row in the wider window.",
-          "expect": "The books appear under Next and Read with their notes. Add item, Edit app, and Share are visible.",
-          "image": "apps-items.png"
-        },
-        {
-          "action": "Press Edit app in the compact window.",
-          "expect": "Reading list uses Book as its item name. By tag is selected.",
-          "image": "apps-design.png"
-        },
-        {
-          "action": "Go back and press Share.",
-          "expect": "The review shows the design, version, and reuse terms. The books and their notes stay out of the review. Share app awaits confirmation.",
-          "image": "apps-share.png"
-        }
+        {"action": "Open Apps at the minimum window size.", "expect": "New app and Open app fit side by side. The empty library explains where items stay.", "image": "apps-empty.png"},
+        {"action": "Create Reading list, add two books, reload the library, and open its row in the wider window.", "expect": "The books appear under Next and Read with their notes. Add item, Edit app, and Share are visible.", "image": "apps-items.png"},
+        {"action": "Press Edit app in the compact window.", "expect": "Reading list uses Book as its item name. By tag is selected.", "image": "apps-design.png"},
+        {"action": "Go back and press Share.", "expect": "The review shows the design, version, and reuse terms. The books and their notes stay out of the review. Share app awaits confirmation.", "image": "apps-share.png"}
       ],
       "run": ["bash", "scripts/replay-home.sh"],
       "sources": [
@@ -1675,26 +845,10 @@
       "title": "Use Apps on iOS without a paired computer",
       "start": "The simulator opens Apps before sign-in, then opens the library again after a simulated sign-in. Each screen uses a fresh library with no paired computer, harnesses, or sessions.",
       "steps": [
-        {
-          "action": "Open Apps before signing in.",
-          "expect": "The empty library offers New app and Open app. Back appears beside the Apps heading.",
-          "image": "ios-apps-empty.png"
-        },
-        {
-          "action": "View Reading list after reopening the saved books.",
-          "expect": "Night trains appears under Next. Inside a tide pool appears under Read.",
-          "image": "ios-apps-items.png"
-        },
-        {
-          "action": "Show the design editor for Reading list.",
-          "expect": "The name, item name, and layout choices fit the phone. By tag is selected.",
-          "image": "ios-apps-design.png"
-        },
-        {
-          "action": "Preview the design for sharing.",
-          "expect": "The review identifies the design and explains that items stay on the phone. Share app and Details fit on one row.",
-          "image": "ios-apps-share.png"
-        }
+        {"action": "Open Apps before signing in.", "expect": "The empty library offers New app and Open app. Back appears beside the Apps heading.", "image": "ios-apps-empty.png"},
+        {"action": "View Reading list after reopening the saved books.", "expect": "Night trains appears under Next. Inside a tide pool appears under Read.", "image": "ios-apps-items.png"},
+        {"action": "Show the design editor for Reading list.", "expect": "The name, item name, and layout choices fit the phone. By tag is selected.", "image": "ios-apps-design.png"},
+        {"action": "Preview the design for sharing.", "expect": "The review identifies the design and explains that items stay on the phone. Share app and Details fit on one row.", "image": "ios-apps-share.png"}
       ],
       "run": ["bash", "scripts/replay-ios.sh"],
       "sources": [
@@ -1835,131 +989,31 @@
       "title": "Inspect iPhone cloud control and access recovery",
       "start": "Debug-only synthetic state in the real iOS SwiftUI app on a fresh run-owned iPhone simulator. Requires Xcode, XcodeGen, and an installed iOS runtime. No Keychain, network or push registration is used; this previews state and layout rather than replaying real sign-in or APNs delivery.",
       "steps": [
-        {
-          "action": "Open the companion before signing in.",
-          "expect": "Open Apps is available before sign-in. The setup note for sessions, sign-in button, and reminder to use the same sign-in fit above the bottom edge.",
-          "image": "01-ios-onboarding.png"
-        },
-        {
-          "action": "Show work on the selected Mac Studio with another host offline.",
-          "expect": "One Studio session needs a reply. The other shows Running commands. The offline Mac remains available in the picker.",
-          "image": "02-ios-multi-host-tasks.png"
-        },
-        {
-          "action": "Sign in with no Macs connected.",
-          "expect": "Sessions explains how to sign in on a Mac to connect it.",
-          "image": "02a-ios-no-macs.png"
-        },
-        {
-          "action": "Choose an offline Mac while another Mac is online.",
-          "expect": "The page points to the Mac filter and keeps the selected Mac until the person changes it.",
-          "image": "02b-ios-offline-mac.png"
-        },
-        {
-          "action": "Choose an online Mac with no sessions.",
-          "expect": "A single New session action appears next to an explanation of how to follow work.",
-          "image": "02c-ios-empty-sessions.png"
-        },
-        {
-          "action": "Open the Mac Studio session from a notification.",
-          "expect": "The question, prompt, selected Mac, Rex session, and Back action fit the compact detail page.",
-          "image": "07-ios-session-detail.png"
-        },
-        {
-          "action": "Open a terminal session whose short prompt is its automatic title.",
-          "expect": "The title appears once. Running commands and the Mac are visible. A terminal note replaces the Rex instructions and copy action.",
-          "image": "07a-ios-terminal-detail.png"
-        },
-        {
-          "action": "Open New session on the selected Mac with an empty prompt and a fresh speech cache.",
-          "expect": "Hold to dictate is available before downloading a model. The microphone stays idle, the selected Mac is visible, and Send stays disabled until a prompt is ready.",
-          "image": "08-ios-voice-composer.png"
-        },
-        {
-          "action": "Focus the empty prompt on an iPhone.",
-          "expect": "The keyboard offers Esc, Undo, Redo, vertical caret movement, Voice, and Send. Both Send controls stay disabled on the empty prompt. VoiceOver names the action and explains that the prompt needs text.",
-          "image": "09-ios-composer-keyboard.png"
-        },
-        {
-          "action": "Expand the prompt and type below a second recording while it gets a summary.",
-          "expect": "The summary replaces only the second recording. The first recording and the instructions between and after them stay editable. Restore original is available.",
-          "image": "09a-ios-transcript-document.png"
-        },
-        {
-          "action": "Save a new Forum thread while the paired iPhone is offline.",
-          "expect": "The new thread is visible, and the pending change indicator says the edit was saved on this device.",
-          "image": "10-ios-offline-forum-edit.png"
-        },
-        {
-          "action": "Terminate the app, reopen it offline and open the saved thread.",
-          "expect": "The original post opens from local SQLite with both changes still queued. The network remains idle.",
-          "image": "11-ios-offline-forum-reopened.png"
-        },
-        {
-          "action": "Open Logins for Mac Studio when both hosts share a profile name.",
-          "expect": "Only the selected host's harness and its quota windows appear.",
-          "image": "03-ios-selected-host-pool.png"
-        },
-        {
-          "action": "Open Logins with an online Mac and no harnesses.",
-          "expect": "The page explains that adding a harness on the Mac makes usage and quota visible here.",
-          "image": "03a-ios-empty-pool.png"
-        },
-        {
-          "action": "Expire the subscription using the production reducer transition.",
-          "expect": "The Cloud Relay notice offers Refresh to check access and Settings to switch sign-ins. No price or purchase link appears. Prior cloud harnesses, leases, and sessions are cleared.",
-          "image": "04-ios-subscription-recovery.png"
-        },
-        {
-          "action": "Expire the fixture login.",
-          "expect": "Sign-in is offered again with recovery guidance and no previous harness state.",
-          "image": "05-ios-sign-in-recovery.png"
-        },
-        {
-          "action": "Begin a new synthetic device approval.",
-          "expect": "The short confirmation code, browser action and Cancel fit the phone.",
-          "image": "06-ios-device-approval.png"
-        },
-        {
-          "action": "Inspect the onboarding Mission on Mac Studio.",
-          "expect": "The linked Forum question and answer field appear above the budget. The onboarding Mission has two shares and the guides Mission has one.",
-          "image": "12-ios-mission-detail.png"
-        },
-        {
-          "action": "Return to the same Mission after the host disconnects before acknowledging Pause.",
-          "expect": "The pending change offers Retry the same change. The last confirmed ledger revision stays visible.",
-          "image": "13-ios-mission-recovery.png"
-        },
-        {
-          "action": "Choose View shares on the phone while the selected Mac runs Vapor 0.7.0.",
-          "expect": "The Mission stays open. The notice names the required host update and both commands you can run on the Mac. Earlier allocation weights are cleared.",
-          "image": "14-ios-mission-pool-update.png"
-        },
-        {
-          "action": "Reopen the synth guide Mission after answering its Forum question on another device.",
-          "expect": "The phone shows Forum answer received, the preset Lantern and the negative fuel balance returned by the older host.",
-          "image": "15-ios-mission-answer-received.png"
-        },
-        {
-          "action": "Read the Fuel gauges beside the six Mission passes.",
-          "expect": "The high, tied, and low measurements draw different arcs. The legacy measurement retains its amount. A dash marks missing comparisons for that measurement, the estimate, and the reservation.",
-          "image": "19-ios-mission-pass-fuel.png"
-        },
-        {
-          "action": "Read the brief for the weekly build log.",
-          "expect": "The last result opens as an excerpt. The Mission names the trigger and offers Wake, Pause, and Edit brief above the Markdown instructions.",
-          "image": "20-ios-mission-brief.png"
-        },
-        {
-          "action": "Review a question about Tuesday in the iPhone Mission prompt.",
-          "expect": "The Mission prompt and Chat control appear below the record. The Forum answer field stays separate.",
-          "image": "ios-mission-question.png"
-        },
-        {
-          "action": "Reopen the same page after losing the chat receipt.",
-          "expect": "The prompt retains the question. The notice asks the person to check Sessions before another send.",
-          "image": "ios-mission-unconfirmed.png"
-        }
+        {"action": "Open the companion before signing in.", "expect": "Open Apps is available before sign-in. The setup note for sessions, sign-in button, and reminder to use the same sign-in fit above the bottom edge.", "image": "01-ios-onboarding.png"},
+        {"action": "Show work on the selected Mac Studio with another host offline.", "expect": "One Studio session needs a reply. The other shows Running commands. The offline Mac remains available in the picker.", "image": "02-ios-multi-host-tasks.png"},
+        {"action": "Sign in with no Macs connected.", "expect": "Sessions explains how to sign in on a Mac to connect it.", "image": "02a-ios-no-macs.png"},
+        {"action": "Choose an offline Mac while another Mac is online.", "expect": "The page points to the Mac filter and keeps the selected Mac until the person changes it.", "image": "02b-ios-offline-mac.png"},
+        {"action": "Choose an online Mac with no sessions.", "expect": "A single New session action appears next to an explanation of how to follow work.", "image": "02c-ios-empty-sessions.png"},
+        {"action": "Open the Mac Studio session from a notification.", "expect": "The question, prompt, selected Mac, Rex session, and Back action fit the compact detail page.", "image": "07-ios-session-detail.png"},
+        {"action": "Open a terminal session whose short prompt is its automatic title.", "expect": "The title appears once. Running commands and the Mac are visible. A terminal note replaces the Rex instructions and copy action.", "image": "07a-ios-terminal-detail.png"},
+        {"action": "Open New session on the selected Mac with an empty prompt and a fresh speech cache.", "expect": "Hold to dictate is available before downloading a model. The microphone stays idle, the selected Mac is visible, and Send stays disabled until a prompt is ready.", "image": "08-ios-voice-composer.png"},
+        {"action": "Focus the empty prompt on an iPhone.", "expect": "The keyboard offers Esc, Undo, Redo, vertical caret movement, Voice, and Send. Both Send controls stay disabled on the empty prompt. VoiceOver names the action and explains that the prompt needs text.", "image": "09-ios-composer-keyboard.png"},
+        {"action": "Expand the prompt and type below a second recording while it gets a summary.", "expect": "The summary replaces only the second recording. The first recording and the instructions between and after them stay editable. Restore original is available.", "image": "09a-ios-transcript-document.png"},
+        {"action": "Save a new Forum thread while the paired iPhone is offline.", "expect": "The new thread is visible, and the pending change indicator says the edit was saved on this device.", "image": "10-ios-offline-forum-edit.png"},
+        {"action": "Terminate the app, reopen it offline and open the saved thread.", "expect": "The original post opens from local SQLite with both changes still queued. The network remains idle.", "image": "11-ios-offline-forum-reopened.png"},
+        {"action": "Open Logins for Mac Studio when both hosts share a profile name.", "expect": "Only the selected host's harness and its quota windows appear.", "image": "03-ios-selected-host-pool.png"},
+        {"action": "Open Logins with an online Mac and no harnesses.", "expect": "The page explains that adding a harness on the Mac makes usage and quota visible here.", "image": "03a-ios-empty-pool.png"},
+        {"action": "Expire the subscription using the production reducer transition.", "expect": "The Cloud Relay notice offers Refresh to check access and Settings to switch sign-ins. No price or purchase link appears. Prior cloud harnesses, leases, and sessions are cleared.", "image": "04-ios-subscription-recovery.png"},
+        {"action": "Expire the fixture login.", "expect": "Sign-in is offered again with recovery guidance and no previous harness state.", "image": "05-ios-sign-in-recovery.png"},
+        {"action": "Begin a new synthetic device approval.", "expect": "The short confirmation code, browser action and Cancel fit the phone.", "image": "06-ios-device-approval.png"},
+        {"action": "Inspect the onboarding Mission on Mac Studio.", "expect": "The linked Forum question and answer field appear above the budget. The onboarding Mission has two shares and the guides Mission has one.", "image": "12-ios-mission-detail.png"},
+        {"action": "Return to the same Mission after the host disconnects before acknowledging Pause.", "expect": "The pending change offers Retry the same change. The last confirmed ledger revision stays visible.", "image": "13-ios-mission-recovery.png"},
+        {"action": "Choose View shares on the phone while the selected Mac runs Vapor 0.7.0.", "expect": "The Mission stays open. The notice names the required host update and both commands you can run on the Mac. Earlier allocation weights are cleared.", "image": "14-ios-mission-pool-update.png"},
+        {"action": "Reopen the synth guide Mission after answering its Forum question on another device.", "expect": "The phone shows Forum answer received, the preset Lantern and the negative fuel balance returned by the older host.", "image": "15-ios-mission-answer-received.png"},
+        {"action": "Read the Fuel gauges beside the six Mission passes.", "expect": "The high, tied, and low measurements draw different arcs. The legacy measurement retains its amount. A dash marks missing comparisons for that measurement, the estimate, and the reservation.", "image": "19-ios-mission-pass-fuel.png"},
+        {"action": "Read the brief for the weekly build log.", "expect": "The last result opens as an excerpt. The Mission names the trigger and offers Wake, Pause, and Edit brief above the Markdown instructions.", "image": "20-ios-mission-brief.png"},
+        {"action": "Review a question about Tuesday in the iPhone Mission prompt.", "expect": "The Mission prompt and Chat control appear below the record. The Forum answer field stays separate.", "image": "ios-mission-question.png"},
+        {"action": "Reopen the same page after losing the chat receipt.", "expect": "The prompt retains the question. The notice asks the person to check Sessions before another send.", "image": "ios-mission-unconfirmed.png"}
       ],
       "run": [
         "bash",
@@ -1985,21 +1039,9 @@
       "title": "Review a prompt as a Mission brief",
       "start": "On a Mac, open Sessions and type a prompt without sending it.",
       "steps": [
-        {
-          "action": "Find New Mission at 320 points wide.",
-          "expect": "New Mission fits beside the filter above the unsent prompt.",
-          "image": "mission-choice.png"
-        },
-        {
-          "action": "Press New Mission.",
-          "expect": "The editor contains the prompt. The original text stays in the composer and the host receives no command.",
-          "image": "prompt-brief.png"
-        },
-        {
-          "action": "Expand an empty composer in a wider window. Press New Mission.",
-          "expect": "The editor opens with an empty brief. The host receives no command.",
-          "image": "blank-brief.png"
-        }
+        {"action": "Find New Mission at 320 points wide.", "expect": "New Mission fits beside the filter above the unsent prompt.", "image": "mission-choice.png"},
+        {"action": "Press New Mission.", "expect": "The editor contains the prompt. The original text stays in the composer and the host receives no command.", "image": "prompt-brief.png"},
+        {"action": "Expand an empty composer in a wider window. Press New Mission.", "expect": "The editor opens with an empty brief. The host receives no command.", "image": "blank-brief.png"}
       ],
       "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.MissionRecoveryTests/testNewMissionActionsOpenTheEditorAtCompactAndWideWidths"],
       "sources": [
@@ -2014,61 +1056,17 @@
       "title": "Inspect a Mission and recover an unconfirmed change",
       "start": "macOS 14+ and full Xcode. Actual shared Mission views render a synthetic host ledger. MissionWireTests verify request identity and scope.",
       "steps": [
-        {
-          "action": "Inspect the onboarding Mission on Mac Studio.",
-          "expect": "The linked Forum question and answer field appear above the budget. The onboarding Mission has two shares and the guides Mission has one.",
-          "image": "50-mission-detail.png"
-        },
-        {
-          "action": "Return to the same Mission after the host disconnects before acknowledging Pause.",
-          "expect": "The pending change offers Retry the same change. The last confirmed ledger revision stays visible.",
-          "image": "51-mission-retry.png"
-        },
-        {
-          "action": "Choose View shares on a paired Mac Studio that runs Vapor 0.7.0.",
-          "expect": "The Mission stays open. The notice names the required host update and both commands you can run on Mac Studio. Earlier allocation weights are cleared.",
-          "image": "53-mission-pool-update.png"
-        },
-        {
-          "action": "Reopen the synth guide Mission after answering its Forum question on another device.",
-          "expect": "The Mac shows Forum answer received, the preset Lantern and the negative fuel balance returned by the older host.",
-          "image": "55-mission-answer-received.png"
-        },
-        {
-          "action": "Read the Fuel gauges beside the six Mission passes.",
-          "expect": "The high, tied, and low measurements draw different arcs. The legacy measurement retains its amount. A dash marks missing comparisons for that measurement, the estimate, and the reservation.",
-          "image": "56-mission-pass-fuel.png"
-        },
-        {
-          "action": "Read the brief for the weekly build log.",
-          "expect": "The last result opens as an excerpt. The Mission names the trigger and offers Wake, Pause, and Edit brief above the Markdown instructions.",
-          "image": "57-mission-brief.png"
-        },
-        {
-          "action": "Open the local Mission’s latest summary at 320 points.",
-          "expect": "The summary marker and the release question appear together with the original folded.",
-          "image": "mission-summary.png"
-        },
-        {
-          "action": "Expand Last result.",
-          "expect": "The original contains the full Release check and a Collapse result control.",
-          "image": "mission-original.png"
-        },
-        {
-          "action": "Withdraw the summary and collapse the same original.",
-          "expect": "An excerpt replaces the summary. The summary marker and old wording disappear.",
-          "image": "mission-withdrawn.png"
-        },
-        {
-          "action": "Read the iPhone Mission question at 320 points wide in the shared offscreen view.",
-          "expect": "The question about Tuesday stays in the bottom prompt. Chat names the Mission as its target and explains that a separate chat leaves the Mission asleep.",
-          "image": "mission-phone-question.png"
-        },
-        {
-          "action": "Return to the question after the Mac loses its delivery receipt.",
-          "expect": "The same draft remains visible. Chat is disabled until the person checks Sessions. The Forum answer stays separate.",
-          "image": "mission-phone-unconfirmed.png"
-        }
+        {"action": "Inspect the onboarding Mission on Mac Studio.", "expect": "The linked Forum question and answer field appear above the budget. The onboarding Mission has two shares and the guides Mission has one.", "image": "50-mission-detail.png"},
+        {"action": "Return to the same Mission after the host disconnects before acknowledging Pause.", "expect": "The pending change offers Retry the same change. The last confirmed ledger revision stays visible.", "image": "51-mission-retry.png"},
+        {"action": "Choose View shares on a paired Mac Studio that runs Vapor 0.7.0.", "expect": "The Mission stays open. The notice names the required host update and both commands you can run on Mac Studio. Earlier allocation weights are cleared.", "image": "53-mission-pool-update.png"},
+        {"action": "Reopen the synth guide Mission after answering its Forum question on another device.", "expect": "The Mac shows Forum answer received, the preset Lantern and the negative fuel balance returned by the older host.", "image": "55-mission-answer-received.png"},
+        {"action": "Read the Fuel gauges beside the six Mission passes.", "expect": "The high, tied, and low measurements draw different arcs. The legacy measurement retains its amount. A dash marks missing comparisons for that measurement, the estimate, and the reservation.", "image": "56-mission-pass-fuel.png"},
+        {"action": "Read the brief for the weekly build log.", "expect": "The last result opens as an excerpt. The Mission names the trigger and offers Wake, Pause, and Edit brief above the Markdown instructions.", "image": "57-mission-brief.png"},
+        {"action": "Open the local Mission’s latest summary at 320 points.", "expect": "The summary marker and the release question appear together with the original folded.", "image": "mission-summary.png"},
+        {"action": "Expand Last result.", "expect": "The original contains the full Release check and a Collapse result control.", "image": "mission-original.png"},
+        {"action": "Withdraw the summary and collapse the same original.", "expect": "An excerpt replaces the summary. The summary marker and old wording disappear.", "image": "mission-withdrawn.png"},
+        {"action": "Read the iPhone Mission question at 320 points wide in the shared offscreen view.", "expect": "The question about Tuesday stays in the bottom prompt. Chat names the Mission as its target and explains that a separate chat leaves the Mission asleep.", "image": "mission-phone-question.png"},
+        {"action": "Return to the question after the Mac loses its delivery receipt.", "expect": "The same draft remains visible. Chat is disabled until the person checks Sessions. The Forum answer stays separate.", "image": "mission-phone-unconfirmed.png"}
       ],
       "run": [
         "bash",
@@ -2091,26 +1089,10 @@
       "title": "Follow a pull request that vapord is landing from the session list",
       "start": "Same offscreen runner as home-harnesses-and-sessions. Each synthetic session sits at an empty prompt and carries a vapor.landing facet in one phase. LandingTests covers the facet, the section, the mark, and the wording; the daemon, the forge, and the line typed into the session need a live run.",
       "steps": [
-        {
-          "action": "Look at Home's session list with one landing in each phase, beside a session that needs you, one that is working, and one that is ready.",
-          "expect": "Landings that are checking, failed, or queued to merge sit at the top of Working. A failed check and a merge the forge refused carry the red failed mark with their landing text in red; the others carry the working mark. Each second line differs: Landing #84 with 0/5 checks, #85 with 3/5 checks, #86 with Required failed, #87 with merge queued, and #89 with merge refused. The three landings vapord only watches read Watching #94 with 3/5 checks, Watching #88 with checks passed, and Watching #95 with Required failed. No landing text is cut while the project or model beside it has room to give: the long project name ends in an ellipsis first. Merged landings sit under Ready and read Merged #90, Merged #91 with checks running, and Merged #92 with CodeQL failed. The cancelled landing reads what its session last reported.",
-          "image": "94-home-landing.png"
-        },
-        {
-          "action": "Draw the same list 280 points wide.",
-          "expect": "The project and model give up their width before the landing text does, nothing draws outside its row, and each age keeps its place at the right edge.",
-          "image": "95-home-landing-narrow.png"
-        },
-        {
-          "action": "Open the main window with the same sessions.",
-          "expect": "Each cell shows the same landing text as its last report, wrapped over two lines where it is long. Cells with a failed check or a refused merge carry the failed mark and red text. The long project name is cut in the middle of its chip.",
-          "image": "96-main-landing.png"
-        },
-        {
-          "action": "Shrink the main window to its minimum size.",
-          "expect": "Cells become one column of two-line rows with the landing text beside the project chip.",
-          "image": "97-main-landing-narrow.png"
-        }
+        {"action": "Look at Home's session list with one landing in each phase, beside a session that needs you, one that is working, and one that is ready.", "expect": "Landings that are checking, failed, or queued to merge sit at the top of Working. A failed check and a merge the forge refused carry the red failed mark with their landing text in red; the others carry the working mark. Each second line differs: Landing #84 with 0/5 checks, #85 with 3/5 checks, #86 with Required failed, #87 with merge queued, and #89 with merge refused. The three landings vapord only watches read Watching #94 with 3/5 checks, Watching #88 with checks passed, and Watching #95 with Required failed. No landing text is cut while the project or model beside it has room to give: the long project name ends in an ellipsis first. Merged landings sit under Ready and read Merged #90, Merged #91 with checks running, and Merged #92 with CodeQL failed. The cancelled landing reads what its session last reported.", "image": "94-home-landing.png"},
+        {"action": "Draw the same list 280 points wide.", "expect": "The project and model give up their width before the landing text does, nothing draws outside its row, and each age keeps its place at the right edge.", "image": "95-home-landing-narrow.png"},
+        {"action": "Open the main window with the same sessions.", "expect": "Each cell shows the same landing text as its last report, wrapped over two lines where it is long. Cells with a failed check or a refused merge carry the failed mark and red text. The long project name is cut in the middle of its chip.", "image": "96-main-landing.png"},
+        {"action": "Shrink the main window to its minimum size.", "expect": "Cells become one column of two-line rows with the landing text beside the project chip.", "image": "97-main-landing-narrow.png"}
       ],
       "run": [
         "bash",
