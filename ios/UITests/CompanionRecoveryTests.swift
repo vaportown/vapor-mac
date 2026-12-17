@@ -257,6 +257,28 @@ final class CompanionRecoveryTests: XCTestCase {
         button("vapor.sessions.row.studio:studio-review")
     }
 
+    func testSlowSheetReadStillRequiresTwoConsecutiveHittableFrames() {
+        let auto = CGRect(x: 38, y: 519, width: 318, height: 48)
+        func check(_ frames: [CGRect?], slowRead: Int = 0, stable: Bool, line: UInt = #line) {
+            var time: TimeInterval = 0
+            var reads = 0
+            let result = measureSheetTarget(now: { time }, pause: { time += 0.1 }) {
+                defer { reads += 1 }
+                if reads == slowRead { time += 6 }
+                return reads < frames.count ? frames[reads] : nil
+            }
+            XCTAssertEqual(reads, frames.count, line: line)
+            XCTAssertEqual(result.stable, stable, line: line)
+        }
+        check([auto, auto], stable: true)
+        check([auto, auto.offsetBy(dx: 0.5, dy: 0)], stable: false)
+        check([auto, nil], stable: false)
+        check([auto, nil, auto, auto], slowRead: 2, stable: true)
+        check([auto, nil, auto, nil], slowRead: 2, stable: false)
+        check([.zero], stable: false)
+        check([nil], stable: false)
+    }
+
     // spec[verify ui.empty.next-action]
     func testAccessRetryThenSwitchMacAndChooseADifferentDestinationForTheDraft() {
         launch("access-retry")
