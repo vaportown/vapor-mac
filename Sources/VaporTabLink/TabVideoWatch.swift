@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 #if compiler(>=6.2) && canImport(CryptoKit) && canImport(VideoToolbox)
+import CoreGraphics
 import Foundation
 
 /// One authenticated DTLS connection and the signed open answer it accepted.
@@ -25,6 +26,7 @@ struct TabWatchPicture: Sendable {
 /// authenticated origin and revision. Liveness comes from the host, never media.
 /// A relay, mutable UI label or bare Annex B buffer cannot supply that evidence.
 protocol TabWatchSource: AnyObject, Sendable {
+    /// Current authenticated Browser reference, including its document.
     var selected: TabWatchTarget? { get }
     func claim() -> TabWatchOffer?
     func current() -> (TabWatchConnection, heartbeat: ContinuousClock.Instant)?
@@ -42,7 +44,17 @@ actor TabVideoWatch {
     nonisolated let presence: Data
     nonisolated let timeMS: UInt64
 
-    private let target: TabWatchTarget
+    /// Only the most recent handle can present pixels. It carries no frame,
+    /// interactive revision or command authority across a suspension.
+    struct Display: Equatable, Sendable {
+        fileprivate let id = UUID()
+        let visit: UUID
+        let origin: String
+    }
+
+    private var latest: (Display, CGImage)?
+    private let visit: TabWatchVisit
+    private var target: TabWatchTarget { visit.target }
     private let offer: TabWatchOffer
     private let source: any TabWatchSource
     private let now: @Sendable () -> Instant
@@ -55,13 +67,13 @@ actor TabVideoWatch {
     private var receiving = false
     private var closed = false
 
-    static func begin(_ target: TabWatchTarget, from source: any TabWatchSource,
+    static func begin(_ visit: TabWatchVisit, from source: any TabWatchSource,
                       now: @escaping @Sendable () -> Instant = { .now }, date: Date = Date()) async throws -> TabVideoWatch {
         guard let offer = source.claim() else { throw TabLinkError.expired }
         let watch: TabVideoWatch
         do {
             try Task.checkCancellation()
-            watch = try TabVideoWatch(target, offer: offer, source: source, now: now, date: date)
+            watch = try TabVideoWatch(visit, offer: offer, source: source, now: now, date: date)
         } catch {
             source.end()
             throw error
@@ -70,9 +82,10 @@ actor TabVideoWatch {
         return watch
     }
 
-    private init(_ target: TabWatchTarget, offer: TabWatchOffer, source: any TabWatchSource,
+    private init(_ visit: TabWatchVisit, offer: TabWatchOffer, source: any TabWatchSource,
                  now: @escaping @Sendable () -> Instant, date: Date) throws {
-        guard source.selected == target else { throw TabLinkError.unauthorized }
+        guard offer.target == visit.target, visit.admits(source.selected) else { throw TabLinkError.unauthorized }
+        let target = visit.target
         guard (1...64).contains(offer.view.count), String(data: offer.view, encoding: .utf8) != nil,
               offer.challenge.count == 32, !offer.challenge.allSatisfy({ $0 == 0 }),
               offer.fingerprint.count == 32, !offer.fingerprint.allSatisfy({ $0 == 0 }),
@@ -81,7 +94,7 @@ actor TabVideoWatch {
         let start = now()
         let expires = offer.requestedAt + .milliseconds(Int64(offer.expiresInMS))
         guard start >= offer.requestedAt, start < expires else { throw TabLinkError.expired }
-        self.target = target
+        self.visit = visit
         self.offer = offer
         self.source = source
         self.now = now
@@ -102,13 +115,27 @@ actor TabVideoWatch {
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
                 guard let self else { return }
-                await self.recheck()
+                await self.revalidate()
             }
         }
     }
 
-    private func recheck() async {
-        do { try check() } catch { await close() }
+    @discardableResult
+    func revalidate() async -> Bool {
+        do {
+            try check()
+            return true
+        } catch {
+            await close()
+            return false
+        }
+    }
+
+    /// Resolve at presentation, including after a queued UI update. A display
+    /// from a closed visit or superseded picture can never resolve again.
+    func pixels(for display: Display) async -> CGImage? {
+        guard await revalidate(), latest?.0 == display else { return nil }
+        return latest?.1
     }
 
     private func check() throws {
@@ -117,7 +144,7 @@ actor TabVideoWatch {
         let instant = now()
         guard instant >= checkedAt, instant < deadline else { throw TabLinkError.expired }
         checkedAt = instant
-        guard source.selected == target else { throw TabLinkError.unauthorized }
+        guard source.selected == target, visit.current() == visit.original else { throw TabLinkError.unauthorized }
         if let connection {
             guard let (observed, pulse) = observation, observed == connection else {
                 throw TabLinkError.unauthorized
@@ -153,7 +180,7 @@ actor TabVideoWatch {
 
     /// Pull one already authenticated picture from the same connection. Never
     /// accept frame bytes or display metadata from the caller of this method.
-    func receive() async throws -> TabImage {
+    func receive() async throws -> Display {
         guard !receiving else { throw TabLinkError.unavailable }
         receiving = true
         defer { receiving = false }
@@ -168,7 +195,9 @@ actor TabVideoWatch {
             let image = try await decoder.receive(picture.annexB, revision: revision)
             try Task.checkCancellation()
             try check()
-            return image
+            let display = Display(visit: target.visit, origin: target.origin)
+            latest = (display, image.pixels)
+            return display
         } catch {
             await close()
             throw error
@@ -178,6 +207,7 @@ actor TabVideoWatch {
     func close() async {
         guard !closed else { return }
         closed = true
+        latest = nil
         monitor?.cancel()
         monitor = nil
         source.end()

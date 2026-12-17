@@ -12,9 +12,11 @@ struct TabWatchTarget: Equatable, Sendable {
     let peer: TabPeer
     let visit: UUID
     let session, tab, handoff: Data
+    let page: TabWatchPage
     let origin: String
 
-    init(peer: TabPeer, visit: UUID, session: String, tab: String, handoff: String, origin: String) throws {
+    init(peer: TabPeer, visit: UUID, session: String, tab: String, handoff: String,
+         page: TabWatchPage, origin: String) throws {
         for id in [peer.context.hostDeviceID, peer.context.deviceID, session, tab, handoff] {
             guard (1...64).contains(id.utf8.count),
                   !id.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
@@ -26,6 +28,7 @@ struct TabWatchTarget: Equatable, Sendable {
         self.session = Data(session.utf8)
         self.tab = Data(tab.utf8)
         self.handoff = Data(handoff.utf8)
+        self.page = page
         self.origin = origin
     }
 }
@@ -33,6 +36,7 @@ struct TabWatchTarget: Equatable, Sendable {
 /// The host challenge and the local offer are fixed before asking for presence.
 /// The viewer's per-view signing key stays with the owner of the offer.
 struct TabWatchOffer: Sendable {
+    let target: TabWatchTarget
     let view, challenge, fingerprint, viewerKey: Data
     let requestedAt: ContinuousClock.Instant
     let expiresInMS: UInt64

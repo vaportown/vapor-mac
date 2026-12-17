@@ -16,14 +16,18 @@ final class TabVideoTests: XCTestCase {
     private let origin = "https://example.invalid"
 
     func intensity(_ image: TabImage) throws -> UInt8 {
-        XCTAssertEqual(image.pixels.width, 64)
-        XCTAssertEqual(image.pixels.height, 48)
         XCTAssertEqual(image.origin, origin)
+        return try intensity(image.pixels)
+    }
+
+    func intensity(_ pixels: CGImage) throws -> UInt8 {
+        XCTAssertEqual(pixels.width, 64)
+        XCTAssertEqual(pixels.height, 48)
         var value: UInt8 = 127
         try withUnsafeMutablePointer(to: &value) { data in
             let context = try XCTUnwrap(CGContext(data: data, width: 1, height: 1, bitsPerComponent: 8,
                                                   bytesPerRow: 1, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
-            context.draw(image.pixels, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            context.draw(pixels, in: CGRect(x: 0, y: 0, width: 1, height: 1))
         }
         return value
     }

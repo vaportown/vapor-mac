@@ -13,10 +13,12 @@ final class TabWatchFixture: TabWatchSource {
     struct State: Sendable {
         var now, pulse: ContinuousClock.Instant
         var selected: TabWatchTarget?
+        var live: TabWatchVisit.Selection?
         var offer: TabWatchOffer?
         var connection: TabWatchConnection?
         var queued: TabWatchPicture?
         var withdrawOnTake = false
+        var deselectOnTake = false
         var reads = 0
         var closes = 0
     }
@@ -25,24 +27,31 @@ final class TabWatchFixture: TabWatchSource {
     let host = P256.Signing.PrivateKey()
     let viewer = P256.Signing.PrivateKey()
     let hostKey = P256.Signing.PrivateKey().publicKey.x963Representation
+    static let handoff = "ABCDEFFF-1234-4A56-8AB0-0123456789AB"
+    static let request = "78dae8626c4899b496a49d379ee14ac6fd3a450666817627bb2b3cb6bad81645"
     let target: TabWatchTarget
+    let original: TabWatchVisit.Selection
     let offer: TabWatchOffer
     let answerFingerprint: Data
 
     init(offerDigest: Data = Data(repeating: 1, count: 32), answerDigest: Data = Data(repeating: 2, count: 32),
-         ttl: UInt64 = 60_000) throws {
+         ttl: UInt64 = 60_000, handoff: String = TabWatchFixture.handoff) throws {
         let context = try TabContext(ownerID: "sample", hostID: "studio",
                                      hostDeviceID: "dev_host", deviceID: "dev_phone")
         let peer = try TabPeer(context: context, hostPublicKey: host.publicKey.x963Representation,
                                viewerPublicKey: viewer.publicKey.x963Representation)
         target = try TabWatchTarget(peer: peer, visit: UUID(), session: "s7", tab: "t7",
-                                    handoff: "h7", origin: "https://example.invalid")
+                                    handoff: handoff, page: TabWatchPage(task: "task7", document: "doc7", profile: "café"),
+                                    origin: "https://example.invalid")
+        original = try TabWatchVisit.Selection(accountVisit: UUID(), visit: target.visit, peer: peer, owner: "sample",
+                                                host: "studio", session: "s7", task: "task7", createdAt: 42,
+                                                tab: "t7", request: Self.request)
         let instant = ContinuousClock.now
         let key = P256.Signing.PrivateKey().publicKey.x963Representation
-        offer = TabWatchOffer(view: Data("v7".utf8), challenge: random32(), fingerprint: offerDigest,
+        offer = TabWatchOffer(target: target, view: Data("v7".utf8), challenge: random32(), fingerprint: offerDigest,
                               viewerKey: key, requestedAt: instant, expiresInMS: ttl)
         answerFingerprint = answerDigest
-        state = OSAllocatedUnfairLock(initialState: State(now: instant, pulse: instant, selected: target, offer: offer))
+        state = OSAllocatedUnfairLock(initialState: State(now: instant, pulse: instant, selected: target, live: original, offer: offer))
     }
 
     var selected: TabWatchTarget? { state.withLock { $0.selected } }
@@ -64,6 +73,7 @@ final class TabWatchFixture: TabWatchSource {
             guard let picture = $0.queued else { throw TabLinkError.unavailable }
             $0.queued = nil
             if $0.withdrawOnTake { $0.selected = nil }
+            if $0.deselectOnTake { $0.live = nil }
             return picture
         }
     }
@@ -77,8 +87,9 @@ final class TabWatchFixture: TabWatchSource {
         }
     }
 
-    func begin() async throws -> TabVideoWatch {
-        try await TabVideoWatch.begin(target, from: self, now: { self.state.withLock { $0.now } })
+    func begin(_ selection: TabWatchVisit.Selection? = nil) async throws -> TabVideoWatch {
+        let visit = TabWatchVisit(target: target, original: selection ?? original, current: { self.state.withLock { $0.live } })
+        return try await TabVideoWatch.begin(visit, from: self, now: { self.state.withLock { $0.now } })
     }
 
     func proof(_ watch: TabVideoWatch) throws -> Data {

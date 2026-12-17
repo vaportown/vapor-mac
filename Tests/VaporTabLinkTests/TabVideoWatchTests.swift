@@ -19,8 +19,8 @@ extension TabVideoTests {
     }
 
     func testWatchStatementsMatchRust() throws {
-        let peer = try TabWatchFixture()
-        let offer = TabWatchOffer(view: Data("v7".utf8), challenge: Data(repeating: 7, count: 32),
+        let peer = try TabWatchFixture(handoff: "h7")
+        let offer = TabWatchOffer(target: peer.target, view: Data("v7".utf8), challenge: Data(repeating: 7, count: 32),
                                   fingerprint: peer.offer.fingerprint, viewerKey: Data("viewer-key".utf8),
                                   requestedAt: .now, expiresInMS: 60_000)
         let answer = TabWatchAnswer(hostKey: Data("host-key".utf8), payload: Data("test-answer".utf8), signature: Data())
@@ -43,9 +43,10 @@ extension TabVideoTests {
         try await watch.open(proof: proof, answer: response)
         for (revision, bytes, white) in [(1, key, false), (2, delta, true), (9, key, false)] {
             try source.queue(bytes, revision: UInt64(revision))
-            let image = try await watch.receive()
-            XCTAssertEqual(image.revision, UInt64(revision))
-            XCTAssertEqual(try intensity(image) > 200, white)
+            let display = try await watch.receive()
+            let pixels = await watch.pixels(for: display)
+            XCTAssertEqual(display.origin, source.target.origin)
+            XCTAssertEqual(try intensity(XCTUnwrap(pixels)) > 200, white)
         }
         try source.queue(key, revision: 9)
         try await refused { _ = try await watch.receive() }
@@ -145,8 +146,8 @@ extension TabVideoTests {
             try source.queue(key, revision: 1)
             let changed = try TabWatchTarget(peer: source.target.peer, visit: change == 0 ? UUID() : source.target.visit,
                                              session: change == 1 ? "s8" : "s7", tab: change == 2 ? "t8" : "t7",
-                                             handoff: change == 3 ? "h8" : "h7",
-                                             origin: change == 4 ? "https://other.invalid" : "https://example.invalid")
+                                             handoff: change == 3 ? "h8" : TabWatchFixture.handoff,
+                                             page: source.target.page, origin: change == 4 ? "https://other.invalid" : "https://example.invalid")
             source.state.withLock { $0.selected = changed }
             try await refused { _ = try await watch.receive() }
             XCTAssertEqual(source.state.withLock { $0.reads }, 0)
@@ -215,8 +216,9 @@ extension TabVideoTests {
                 _ = try await watch.receive()
                 source.state.withLock { $0.now += .milliseconds(2) }
                 try source.queue(delta, revision: 2)
-                let image = try await watch.receive()
-                XCTAssertEqual(image.revision, 2)
+                let display = try await watch.receive()
+                let pixels = await watch.pixels(for: display)
+                XCTAssertGreaterThan(try intensity(XCTUnwrap(pixels)), 225)
             }
             await watch.close()
         }
