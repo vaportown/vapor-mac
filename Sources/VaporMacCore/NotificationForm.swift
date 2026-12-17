@@ -83,29 +83,15 @@ public struct NotificationFormAccess: Sendable {
     }
 
     public func identity(for id: String) -> [Data] {
-        [host, mountID, surface, id].map { Data($0.utf8) }
+        subject.identity(for: id)
     }
 
     public func answer(_ id: String, _ submission: NotificationFormSubmission) async throws -> NotificationFormRecord {
         guard submission.matches(id, access: self) else { throw CocoaError(.fileReadCorruptFile) }
         return try await send(id, submission)
     }
-    fileprivate func requestID(record: NotificationFormRecord, action: String, value: NotificationChoiceValue?, text: String?) -> String {
-        // The host and device receive the same opaque ID when the person explicitly
-        // re-enters an identical answer to a still-current generation after relaunch.
-        var parts = ["notification.answer.v1", host, mountID, record.id, record.updated, action]
-        switch value {
-        case .single(let option): parts += ["one", option]
-        case .multiple(let options): parts += ["many"] + options
-        case nil: parts += text.map { ["text", $0] } ?? ["action"]
-        }
-        var bytes = Data()
-        for part in parts {
-            var length = UInt64(part.utf8.count).bigEndian
-            withUnsafeBytes(of: &length) { bytes.append(contentsOf: $0) }
-            bytes.append(contentsOf: part.utf8)
-        }
-        return receiptKey(bytes)
+    public var subject: NotificationAnswerSubject {
+        NotificationAnswerSubject(host: host, mountID: mountID, surface: surface, receiptKey: receiptKey)
     }
 
     #if canImport(CryptoKit)
@@ -126,6 +112,37 @@ public struct NotificationFormAccess: Sendable {
     }
     #endif
 
+}
+
+/// A reviewed answer is bound to one host, connection or grant, and surface.
+/// This value carries no permission to list requests, read an answer or send it.
+public struct NotificationAnswerSubject: Sendable {
+    public let host: String
+    let mountID: String
+    public let surface: String
+    let receiptKey: @Sendable (Data) -> String
+
+    func identity(for id: String) -> [Data] {
+        [host, mountID, surface, id].map { Data($0.utf8) }
+    }
+
+    fileprivate func requestID(record: NotificationFormRecord, action: String, value: NotificationChoiceValue?, text: String?) -> String {
+        // The host and device receive the same opaque ID when the person explicitly
+        // re-enters an identical answer to a still-current generation after relaunch.
+        var parts = ["notification.answer.v1", host, mountID, record.id, record.updated, action]
+        switch value {
+        case .single(let option): parts += ["one", option]
+        case .multiple(let options): parts += ["many"] + options
+        case nil: parts += text.map { ["text", $0] } ?? ["action"]
+        }
+        var bytes = Data()
+        for part in parts {
+            var length = UInt64(part.utf8.count).bigEndian
+            withUnsafeBytes(of: &length) { bytes.append(contentsOf: $0) }
+            bytes.append(contentsOf: part.utf8)
+        }
+        return receiptKey(bytes)
+    }
 }
 
 public struct NotificationFormList: Decodable, Sendable {
@@ -234,6 +251,10 @@ public struct NotificationFormSubmission: Encodable, Sendable {
         identity == access.identity(for: id)
     }
 
+    func matches(_ id: String, subject: NotificationAnswerSubject) -> Bool {
+        identity == subject.identity(for: id)
+    }
+
     // Keep the command and the decision byte-exact, even if an invalid host
     // response reuses a revision. These fields never enter the answer payload.
     private static func approval(_ record: NotificationFormRecord, action: String) -> [Data?]? {
@@ -248,6 +269,11 @@ public struct NotificationFormSubmission: Encodable, Sendable {
     }
 
     public init?(record: NotificationFormRecord, access: NotificationFormAccess, action: String,
+                 value: NotificationChoiceValue? = nil, text: String? = nil, now: Date = Date()) {
+        self.init(record: record, subject: access.subject, action: action, value: value, text: text, now: now)
+    }
+
+    public init?(record: NotificationFormRecord, subject access: NotificationAnswerSubject, action: String,
                  value: NotificationChoiceValue? = nil, text: String? = nil, now: Date = Date()) {
         guard record.actions(for: access.surface, now: now).contains(where: { $0.id == action }),
               !access.host.isEmpty, access.host.utf8.count <= 256, NotificationFormRecord.validID(record.id) else { return nil }

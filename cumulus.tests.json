@@ -1352,6 +1352,13 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.ios-question-receipt": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-session-question/steps/2/image",
+      "value": "ios-question-check.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.ios-return-to-place": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-session-return/steps/3/expect",
