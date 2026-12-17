@@ -37,6 +37,7 @@ public struct QuestionPhone: Identifiable, Equatable, Sendable {
     }
 }
 
+#if os(macOS) || os(iOS)
 extension VaporClient {
     public func questionPhones(token: String, host: String) async throws -> [QuestionPhone] {
         guard !token.isEmpty, cloudBaseURL == RelayConnectionMode.defaultCloudBaseURL else { return [] }
@@ -58,3 +59,4 @@ extension VaporClient {
         return phones
     }
 }
+#endif
