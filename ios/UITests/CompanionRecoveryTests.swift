@@ -175,11 +175,13 @@ final class CompanionRecoveryTests: XCTestCase {
             }
             if let point, let lastOpen, abs(point.x - lastOpen.x) < 1, abs(point.y - lastOpen.y) < 1,
                app.state != .runningForeground, open.exists, open.isHittable {
-                notificationCheckpoint("open")
+                // The swipe action can disappear while XCTest captures
+                // SpringBoard. Keep the screenshot after the single tap.
                 guard app.state != .runningForeground else { break }
                 let start = ProcessInfo.processInfo.systemUptime
                 open.tap()
                 openDuration = ProcessInfo.processInfo.systemUptime - start
+                notificationCheckpoint("opened")
                 break
             }
             lastOpen = point

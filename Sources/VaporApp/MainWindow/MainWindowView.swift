@@ -236,18 +236,6 @@ struct MainWindowView: View {
         }
     }
 
-    /// The prompt and grid share a column. Narrow windows replace that column
-    /// only when the person chooses a detail, never when the first row arrives.
-    private func showsPanel(compact: Bool) -> Bool {
-        switch model.pane {
-        case .newSession: return false
-        case .sessions:
-            if compact { return model.compactShowsDetail || model.keepsDetailAtCompactWidth }
-            return model.panelSelection != nil || model.panelPending(store) != nil
-        case .forum, .apps, .pool, .settings, .mission: return true
-        }
-    }
-
     /// A session opens beside the grid in equal halves; other panes keep the grid to the
     /// width of one column of cells. A width the person dragged the divider to replaces
     /// both, fitted to the window so neither side drops below its minimum.
@@ -262,7 +250,7 @@ struct MainWindowView: View {
     }
 
     private func workspace(width: CGFloat, compact: Bool) -> some View {
-        let panel = showsPanel(compact: compact)
+        let panel = model.showsPanel(compact: compact, store: store)
         let grid = panel ? (compact ? 0 : gridWidth(width)) : width
         return HStack(spacing: 0) {
             if !compact || !panel {

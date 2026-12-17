@@ -11,7 +11,7 @@ import VaporMacCore
 @testable import VaporApp
 #endif
 
-private final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
+final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
     final class Host: @unchecked Sendable {
         private let lock = NSLock()
         private var writes: [Data] = []

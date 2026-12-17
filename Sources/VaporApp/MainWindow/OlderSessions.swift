@@ -85,8 +85,8 @@ struct OlderSessionSource: Identifiable {
 
 extension OlderSessionSource {
     @MainActor static func targets(_ store: PoolStore, model: MainWindowModel) -> [Self] {
-        guard model.showsArchive, store.allowConnections, !store.selectionNeedsSessionList, model.pane == .sessions,
-              !model.sessionsCovered else { return [] }
+        guard model.showsArchive, store.allowConnections, !store.selectionNeedsSessionList,
+              model.canPageSessionGrid(store) else { return [] }
         return targets(client: store.client, state: store.state, generation: store.connectionGeneration,
                        archived: model.showsArchive, current: store.sessionsCurrent, filter: model.filter)
     }
@@ -130,7 +130,7 @@ struct OlderSessionSection: View {
                     }
                 }
                 if browser.page == nil || browser.page?.nextCursor != nil {
-                    VaporPageFooter("Show older", id: browser.madeProgress ? browser.revision : nil,
+                    VaporPageFooter("Show older", id: store.isMainWindowOpen && browser.madeProgress ? browser.revision : nil,
                                     loading: browser.loading, error: browser.error.map { _ in "Could not read older sessions from this Mac." }) {
                         guard current else { return }
                         browser.requestOlder()

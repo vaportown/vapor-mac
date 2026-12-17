@@ -112,6 +112,19 @@
       "after": "private var buttonSize: CGFloat",
       "expect": []
     },
+    "archive.visible-grid": {
+      "path": "Sources/VaporApp/MainWindow/MainWindowModel.swift",
+      "before": "if compact { return compactShowsDetail || keepsDetailAtCompactWidth }",
+      "after": "if compact { return false }",
+      "expect": ["session.archive"],
+      "expectBroken": []
+    },
+    "archive.visible-grid-control": {
+      "path": "Sources/VaporApp/MainWindow/MainWindowModel.swift",
+      "before": "private static let densityKey =",
+      "after": "private static let densityKey  =",
+      "expect": []
+    },
     "archive.action": {
       "path": "Sources/VaporApp/SessionArchive.swift",
       "before": ".state == .launching",
@@ -1261,6 +1274,20 @@
       "before": "VLINT_WALK_DIR",
       "after": "WALK_DIR",
       "expect": ["journeys.replay"]
+    },
+    "replay.sidebar-result": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/scroll-beside-detail/steps/2/expect",
+      "value": "Review onboarding replaces the earlier cards.",
+      "expect": ["journeys.replay"],
+      "expectBroken": []
+    },
+    "replay.sidebar-retry": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/scroll-beside-detail/steps/1/image",
+      "value": "history-sidebar-start.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
     },
     "replay.continuous-history-page": {
       "path": "vlint.journeys.json",

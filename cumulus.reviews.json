@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Mapped 46 journeys, 309 steps and 15 commands with vlint 0.9.3. Matched the Mac output paths, compact composer and iOS checkpoint lists to the runners, including the four session activity captures and five new recovery frames. Version 2 and a missing action failed. A note and an extra valid step passed. The CI boundary tests and eight affected offscreen Mac journeys passed after integration. The three round trips restored identical images. Checked iPhone Back and swipe recovery on the simulator runner.",
-    "fingerprint": "87780571ab9c7cad7b25f9fbb2744ef5733339f46e5bd19bc869e2d7211a2812"
+    "evidence": "Mapped 47 journeys, 312 steps and 15 commands with vlint 0.9.3. Matched the Mac output directories, composer and iPhone checkpoint lists to the runners. Version 2 and a missing action failed. A note and a valid extra step passed. Replayed all ten affected Mac journeys, including the visible sidebar, a failed page, Retry and the next card. Verified identical list images on return from Forum, Apps and Spaces. The iPhone test bundle compiled against the updated runner. The dedicated runner checks Back and swipe separately.",
+    "fingerprint": "1aa48a1e54bfdbb227afb8332991bf05517758188a9098d0fd0d6e3fa52b7c0b"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -122,8 +122,8 @@
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "At c05d61e6 checked wrapper and original pane ownership and closure in state/archive.rs. Compared both archive captures. App and core grid, menu, keyboard, wheel, older session and continuous list tests cover selection, host changes, confirmation, closed panes, local restore, sorting, pagination, filtering and retry.",
-    "fingerprint": "45c2caa0284d07533ebe04a18d47629461f2efcc78a79303bc1e8e8f734c5460"
+    "evidence": "Compared state/archive.rs at c05d61e6 with the client checks for wrapper ownership, original pane, Stop and confirmed closure. Reviewed the archive menu and grid captures. The 40 SessionGridAppTests, 45 MissionGridTests and seven OlderSessionTests passed. In ContinuousListTests the same host and filter remained visible beside a detail, across workspace changes and after returning to a wide window. A compact detail, covered grid or lost session list withdrew the reader. Confirmed ordering, batches of 24, sparse windows and retry at the same cursor. Automatic Mission and archive reads respect window visibility. The covered grid stopped at eight cards. Uncovering the synthetic grid in a separate run let it show a failed read and retry from the same eighth card.",
+    "fingerprint": "01cc19e3a79f26551cf5d2640132eeaccbad195e3ac27e060aa746c91fd252af"
   },
   "session.prompts": {
     "assessment": "supported",

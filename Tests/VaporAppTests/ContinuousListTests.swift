@@ -160,6 +160,141 @@ final class ContinuousListTests: XCTestCase {
         XCTAssertEqual(source.cursors, ["start", "mac", "start"])
     }
 
+    private func sidebarStore(windowOpen: Bool = false) -> PoolStore {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MissionTestProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock {
+            session.invalidateAndCancel()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let store = PoolStore(session: session,
+            environment: ["VAPOR_DAEMON_URL": "http://127.0.0.1:9", "VAPOR_MAC_LOG_PATH": "/dev/null"],
+            loadCloudToken: { nil }, findBrowserExecutable: { nil }, locateRex: { nil },
+            marksURL: root.appendingPathComponent("marks.json"))
+        // Simulate visibility before connecting so a window-open refresh
+        // cannot replace the fixture. The NSWindow itself stays hidden.
+        store.isMainWindowOpen = windowOpen
+        store.state = PoolState(connection: .connected(hasInitialSnapshot: true),
+            hosts: [HostSummary(hostId: "studio", name: "Studio", online: true, lastSeenSecs: 3,
+                                projectCount: 1, activeTasks: 0)])
+        store.sessionsLoaded = true
+        return store
+    }
+
+    // spec[verify session.archive.list] spec[verify ui.surfaces.shared]
+    func testArchiveFollowsTheGridAcrossDetailAndWidthChanges() throws {
+        let store = sidebarStore()
+        let model = MainWindowModel(defaults: nil)
+        model.showsArchive = true
+        model.filter = "desktop"
+        func readers() -> [OlderSessionSource.ID] { OlderSessionSource.targets(store, model: model).map(\.id) }
+        let initial = readers()
+        XCTAssertEqual(initial.count, 1)
+        for pane: MainPane in [.apps, .forum, .pool, .settings, .newSession, .sessions] {
+            model.pane = pane
+            XCTAssertEqual(readers(), initial)
+            model.compactLayout = true
+            XCTAssertEqual(readers(), pane == .newSession || pane == .sessions ? initial : [])
+            model.compactLayout = false
+        }
+        model.compactLayout = true
+        model.compactShowsDetail = true
+        XCTAssertTrue(readers().isEmpty)
+        let first = try missionPage("studio", id: "alerts")
+        model.selectMission(try XCTUnwrap(first.missions.first?.gridKey))
+        XCTAssertTrue(readers().isEmpty)
+        model.compactLayout = false
+        XCTAssertEqual(readers(), initial)
+        model.showsMissions = true
+        XCTAssertTrue(readers().isEmpty)
+        model.showsMissions = false
+        XCTAssertEqual(readers(), initial)
+        store.sessionsLoaded = false
+        XCTAssertTrue(readers().isEmpty)
+    }
+
+    // spec[verify mission.grid.section] spec[verify ui.surfaces.shared]
+    func testMissionsContinueInTheSidebarBesideAnOpenDetail() async throws {
+        try await exerciseSidebar(windowOpen: true)
+    }
+
+    func testAnOccludedSidebarWaitsAtThePageBoundary() async throws {
+        try await exerciseSidebar(windowOpen: false)
+    }
+
+    private func exerciseSidebar(windowOpen: Bool) async throws {
+        VaporFonts.register()
+        let server = MissionTestProtocol.host
+        server.reset()
+        defer { server.reset() }
+        let store = sidebarStore(windowOpen: windowOpen)
+        defer { store.isMainWindowOpen = false }
+        let model = MainWindowModel(defaults: nil)
+        let grid = model.missionGrid
+        let first = ["alerts", "billing", "calendar", "docs", "exports", "filters", "guides", "imports"]
+        await grid.load(MissionGridScope(store)) { _, _ in try missionPage("studio", ids: first, next: "imports") }
+        let key = try XCTUnwrap(grid.rows.first?.gridKey)
+        model.selectMission(key)
+        XCTAssertEqual(model.pane, .mission(key))
+        server.list([first, ["welcome"]])
+        let menus = VaporOverlayCoordinator()
+        let view = SessionGridView(store: store, model: model, overlayCoordinator: menus)
+            .environment(menus).environment(\.accessibilityEnabled, true).background(VaporTheme.panelBg)
+        let size = NSRect(x: 0, y: 0, width: 360, height: 390)
+        let window = NSWindow(contentRect: size, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: SnapshotRenderer.snapshotAppearance)
+        defer { window.close() }
+        let host = NSHostingView(rootView: view)
+        host.sizingOptions = []
+        window.contentView = host
+        host.frame = size
+        XCTAssertFalse(window.isVisible)
+        try await wait(in: host) { (self.viewport(in: host)?.documentView?.bounds.height ?? 0) > 650 }
+        let scroll = try XCTUnwrap(viewport(in: host))
+        let clip = scroll.contentView
+        let document = try XCTUnwrap(scroll.documentView)
+        func end() {
+            clip.scroll(to: NSPoint(x: 0, y: document.bounds.height - clip.bounds.height))
+            scroll.reflectScrolledClipView(clip)
+            host.layoutSubtreeIfNeeded()
+        }
+        XCTAssertTrue(server.seenCursors().isEmpty)
+        if !windowOpen {
+            end()
+            _ = try SnapshotRenderer.element(in: host, text: "Show more Missions", inScroll: true)
+            try await Task.sleep(for: .milliseconds(100))
+            XCTAssertEqual(grid.rows.count, first.count)
+            XCTAssertTrue(server.seenCursors().isEmpty)
+            XCTAssertFalse(grid.busy || grid.failed)
+            return
+        }
+        try snapshot("sidebar-start", in: host)
+        let initialHeight = document.bounds.height
+        server.failReads(503)
+        end()
+        try await wait(in: host) { grid.failed && !grid.busy }
+        XCTAssertTrue(grid.failed)
+        XCTAssertEqual(grid.rows.count, first.count)
+        XCTAssertEqual(grid.more[Data("studio".utf8)], "imports")
+        server.failReads(nil)
+        try await wait(in: host) { document.bounds.height > initialHeight + 20 }
+        end()
+        try snapshot("sidebar-retry", in: host)
+        let retry = try SnapshotRenderer.element(in: host, text: "Retry", inScroll: true, enabled: true)
+        XCTAssertTrue(retry.accessibilityPerformPress?() == true)
+        try await wait(in: host) { grid.more.isEmpty && !grid.busy && document.bounds.height > initialHeight + 50 }
+        XCTAssertEqual(server.seenCursors(), ["imports"])
+        XCTAssertFalse(grid.failed)
+        XCTAssertEqual(model.pane, .mission(key))
+        XCTAssertEqual(Set(grid.rows.map(\.id)), Set(first + ["welcome"]))
+        end()
+        _ = try SnapshotRenderer.element(in: host, id: "vapor.grid.mission.studio.welcome", inScroll: true)
+        try snapshot("sidebar-continued", in: host)
+    }
+
     // spec[verify session.archive.list] spec[verify ui.surfaces.shared]
     func testScrollRetryAndReturnPreserveTheVisibleRowsAtBothWidths() async throws {
         VaporFonts.register()

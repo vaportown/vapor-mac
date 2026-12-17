@@ -247,6 +247,24 @@ final class MainWindowModel {
             (compactShowsDetail || (!compactLayout && !fieldDrafts.isEmpty)))
     }
 
+    /// The prompt and grid share a column. Narrow windows replace that column
+    /// only when the person chooses a detail, never when the first row arrives.
+    func showsPanel(compact: Bool, store: PoolStore) -> Bool {
+        switch pane {
+        case .newSession: return false
+        case .sessions:
+            if compact { return compactShowsDetail || keepsDetailAtCompactWidth }
+            return panelSelection != nil || panelPending(store) != nil
+        case .forum, .apps, .pool, .settings, .mission: return true
+        }
+    }
+
+    /// In a split window another pane can be selected beside the grid.
+    /// In a narrow window that same pane can replace the grid entirely.
+    func canPageSessionGrid(_ store: PoolStore) -> Bool {
+        !sessionsCovered && (!compactLayout || !showsPanel(compact: true, store: store))
+    }
+
     @ObservationIgnored private let layoutDefaults: UserDefaults?
     private static let densityKey = "vapor.grid.density"
     private static let gridWidthKey = "vapor.main.gridWidth"

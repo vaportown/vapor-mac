@@ -59,6 +59,38 @@
         "Tests/VaporAppTests/ContinuousListTests.swift"
       ]
     },
+    "scroll-beside-detail": {
+      "title": "Keep scrolling through Missions beside an open detail",
+      "start": "The Mac window has room for both panes. The replay shows the 360-point sidebar. The synthetic host has nine Missions.",
+      "steps": [
+        {
+          "action": "Open Review alerts in the detail pane.",
+          "expect": "The sidebar highlights Review alerts. The next group has not been requested.",
+          "image": "history-sidebar-start.png"
+        },
+        {
+          "action": "Scroll down to Review imports while the host is unavailable.",
+          "expect": "The earlier cards stay on screen. Retry appears under Review imports.",
+          "image": "history-sidebar-retry.png"
+        },
+        {
+          "action": "Choose Retry once the host is back and scroll to the end.",
+          "expect": "Review onboarding follows Review imports. The detail pane still shows Review alerts.",
+          "image": "history-sidebar-continued.png"
+        }
+      ],
+      "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.ContinuousListTests"],
+      "sources": [
+        "Sources/VaporApp/MainWindow/MainWindowView.swift",
+        "Sources/VaporApp/MainWindow/MainWindowModel.swift",
+        "Sources/VaporApp/MainWindow/OlderSessions.swift",
+        "Sources/VaporApp/MainWindow/SessionGridView.swift",
+        "Sources/VaporApp/MainWindow/MissionGrid.swift",
+        "Sources/VaporUI/VaporPageBoundary.swift",
+        "Tests/VaporAppTests/ContinuousListTests.swift",
+        "Tests/VaporAppTests/MissionRecoveryTests.swift"
+      ]
+    },
     "forum-return-to-list": {
       "title": "Return to the same part of a long Forum list",
       "start": "A 360-point Mac window shows a project with a long list of synthetic threads.",
