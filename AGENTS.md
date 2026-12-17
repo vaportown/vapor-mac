@@ -225,6 +225,8 @@ The Home replay renders all of its views in one pass. Inspect the same directory
 
 The compact replays press controls in hidden windows. Review an answer to a Mission without sending it. Type above a busy grid, expand the editor, and read an earlier draft. The prompt and selection must survive both actions. Run `CompactJourneyTests` for these checks without rendering the other journeys.
 
+The pinned `vlint walk meeting-notes read-sketch` also exercises the shared iPhone reader against an isolated encrypted store after session removal and a visit change. Inspect the drawing and source fallback at 320 points. This replay runs offscreen on Mac. Verify actual phone touch handling on a dedicated iOS runner.
+
 The Logins Settings checkpoint (`35-main-settings-accounts.png`) shows **Claim reset**, a measured Trail range, a reset-first estimate, and a harness without an estimate. `TrailRunwaysTests` checks missing and malformed facets, stale readings, and changed enrollments.
 
 <!-- claim[reset.recovery] -->
