@@ -60,7 +60,7 @@ private struct NotificationFormContent: View {
                         if let answer = resolution.text ?? resolution.value?.display ?? resolution.action { Text(answer) }
                     } else if display.phase == .current || display.phase == .unavailable || display.phase == .reading {
                         let current = display.phase == .current && scene != .background
-                        NotificationAnswerControls(access: access, record: record, current: current) { input in
+                        NotificationAnswerControls(subject: access.subject, record: record, current: current) { input in
                             answerTask = Task { await display.submit(input, id: id, access: access) }
                         }
                         .id(Data(record.updated.utf8))
@@ -122,8 +122,8 @@ private struct NotificationFormContent: View {
 }
 
 @MainActor
-private struct NotificationAnswerControls: View {
-    let access: NotificationFormAccess
+public struct NotificationAnswerControls: View {
+    let access: NotificationAnswerSubject
     let record: NotificationFormRecord
     let current: Bool
     let submit: (NotificationFormSubmission) -> Void
@@ -132,7 +132,15 @@ private struct NotificationAnswerControls: View {
     @State private var review: NotificationFormSubmission?
     @State private var details = false
 
-    var body: some View {
+    public init(subject: NotificationAnswerSubject, record: NotificationFormRecord, current: Bool,
+                submit: @escaping (NotificationFormSubmission) -> Void) {
+        access = subject
+        self.record = record
+        self.current = current
+        self.submit = submit
+    }
+
+    public var body: some View {
         let actions = record.actions(for: access.surface)
         let options = record.request?.answer?.options ?? []
         VStack(alignment: .leading, spacing: 8) {
@@ -205,6 +213,6 @@ private struct NotificationAnswerControls: View {
         case "choose_many": .multiple(chosen)
         default: nil
         }
-        return NotificationFormSubmission(record: record, access: access, action: action, value: value, text: action == "reply" ? reply : nil)
+        return NotificationFormSubmission(record: record, subject: access, action: action, value: value, text: action == "reply" ? reply : nil)
     }
 }

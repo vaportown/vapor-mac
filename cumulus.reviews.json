@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "vlint 0.9.3 mapped 47 journeys and 313 steps. Compared ios-cloud-state-recovery steps 11 and 12 with the simulator script. They still require both edit and reopen checkpoints. The new setup phase opens an empty synthetic replica with the pinned SDK before the fixture models a successful pull. On 0.7.50 the exact runner seed, edit and reopen sequence preserved one thread, its original post and two queued writes with SQLite integrity ok. Reopening a 0.7.35 fixture matched. All 13 runner tests passed, including refusal of early and repeated seeding. The hosted replay still checks network isolation, both screenshots and both checkpoints.",
-    "fingerprint": "d3549279c228a5f25abb7c9d284fad56d7c7f5a173d841602b7ca035244a09f1"
+    "evidence": "Mapped ios-session-question with vlint 0.9.3. The dedicated session-details runner captures review, a missing response and a checked receipt in that order. The synthetic simulator fixture avoids the camera and Keychain. Six focused Core tests passed, including a lost receipt and a changed question. Physical scanning and a deployed service still require separate verification.",
+    "fingerprint": "2ba528b06bbcdd1dac5490c9b6fa1c573af14d171b3351d3966e14322f325ec0"
   },
   "mac.minimum": {
     "assessment": "supported",
