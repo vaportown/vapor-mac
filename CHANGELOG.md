@@ -2,6 +2,13 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.69
+
+- Send a short prompt faster when you have a long history of cleared drafts.
+- On iPhone, the Sessions list clears old activity such as “Reading files” when a session starts, waits or fails.
+- Scroll through Latest without each activity update reshuffling the current group of cards. The group catches up when you finish scrolling. Questions and status changes still appear as they arrive.
+- Reuse text measurements when you scroll past links in a Mission or session card.
+
 ## 0.14.68
 
 - Scroll between active and recent sessions more smoothly, including in a narrow grid beside a Mission.

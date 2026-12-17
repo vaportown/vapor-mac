@@ -1,1 +1,0 @@
-- On iPhone, the Sessions list clears old activity such as “Reading files” when a session starts, waits or fails.
