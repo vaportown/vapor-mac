@@ -1,2 +1,3 @@
 - Scroll between active and recent sessions more smoothly, including in a narrow grid beside a Mission.
 - Browse sessions with long prompts more quickly while they wait for a title.
+- Get faster local history suggestions and annotated screenshots in the bundled Vapor Browser 0.12.8.
