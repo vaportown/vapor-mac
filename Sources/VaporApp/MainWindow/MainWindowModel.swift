@@ -391,7 +391,53 @@ final class MainWindowModel {
         // A query also depends on rows outside the results. Keep just the
         // current bounded input, so an edit to a hidden row can add it back.
         @ObservationIgnored private var searchRows: [String: TaskRecord]?
-        @ObservationIgnored private(set) var stableSearchCount: Int?
+        @ObservationIgnored private var stableSearchCount: Int?
+
+        // After an unfiltered refresh, every missing row is archived or
+        // outside the selected Mac. Either can move in the activity feed.
+        @ObservationIgnored private var hiddenRows: [String: TaskRecord]? = [:]
+
+        func updateHiddenRows(_ tasks: [TaskRecord]) -> Bool {
+            guard !inputs.archived, tasks.count <= PoolState.maxTrackedTasks else { return false }
+            if inputs.titleRevision != nil {
+                return tasks.count == positions.count || stableSearchCount == tasks.count
+            }
+            if tasks.count == positions.count {
+                if hiddenRows?.isEmpty == true { return true }
+                hiddenRows = [:]
+                return false
+            }
+            var next: [String: TaskRecord] = [:]
+            var unchanged = true
+            for task in tasks {
+                let key = task.hostIdentity
+                guard positions[key] == nil else { continue }
+                guard next[key] == nil else {
+                    hiddenRows = nil
+                    return false
+                }
+                next[key] = task
+                guard unchanged, let old = hiddenRows?[key] else {
+                    unchanged = false
+                    continue
+                }
+                // With a Mac selected, a local row without a host ID can
+                // still own a visible Mission. Observe all of its fields.
+                if inputs.host != nil && (old.hostId == nil || task.hostId == nil) {
+                    unchanged = old.sameSurfaceRecord(as: task)
+                } else {
+                    unchanged = old.hasSameArchiveBinding(as: task)
+                        && SessionIdentity.same(old.hostId, task.hostId)
+                        && SessionIdentity.same(old.project, task.project)
+                }
+            }
+            guard next.count + positions.count == tasks.count else {
+                hiddenRows = nil
+                return false
+            }
+            defer { hiddenRows = next }
+            return unchanged && next.count == hiddenRows?.count
+        }
 
         func rememberSearch(_ tasks: [TaskRecord]) {
             guard !tasks.isEmpty, tasks.count <= PoolState.maxTrackedTasks else { return }
@@ -568,7 +614,13 @@ final class MainWindowModel {
         let arrangement = GridArrangement(inputs: inputs, layout: layout, openCount: openCount,
                                           unplaced: unplaced, groupsBySubject: groupsBySubject)
         store.sessionArrangement = arrangement
-        if !query.isEmpty, !showsArchive { arrangement.rememberSearch(state.filteredTasks) }
+        if !showsArchive {
+            if query.isEmpty {
+                _ = arrangement.updateHiddenRows(state.tasks)
+            } else {
+                arrangement.rememberSearch(state.filteredTasks)
+            }
+        }
         return arrangement
     }
 
