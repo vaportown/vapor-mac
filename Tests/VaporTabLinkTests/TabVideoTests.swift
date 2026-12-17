@@ -11,11 +11,11 @@ import XCTest
 // zero latency and scene cuts disabled. Four-byte start codes, no encoder SEI.
 // spec[ref view.browser.embedded]
 final class TabVideoTests: XCTestCase {
-    private let key = Data(base64Encoded: "AAAAAWdCwArZBHsBEAAAAwAQAAADACjxImSAAAAAAWjLg8sgAAAAAWWIhAS8mKAAOKMnJyddddddddeA")!
-    private let delta = Data(base64Encoded: "AAAAAUGaOAv83//w9FAAFTj4nxPifP5/P5/P5/P5/A==")!
+    let key = Data(base64Encoded: "AAAAAWdCwArZBHsBEAAAAwAQAAADACjxImSAAAAAAWjLg8sgAAAAAWWIhAS8mKAAOKMnJyddddddddeA")!
+    let delta = Data(base64Encoded: "AAAAAUGaOAv83//w9FAAFTj4nxPifP5/P5/P5/P5/A==")!
     private let origin = "https://example.invalid"
 
-    private func intensity(_ image: TabImage) throws -> UInt8 {
+    func intensity(_ image: TabImage) throws -> UInt8 {
         XCTAssertEqual(image.pixels.width, 64)
         XCTAssertEqual(image.pixels.height, 48)
         XCTAssertEqual(image.origin, origin)
