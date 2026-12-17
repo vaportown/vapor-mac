@@ -904,6 +904,13 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.share-session-question-recovery": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/share-session-question/steps/1/image",
+      "value": "question-phone-review.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.compact-answer-review-image": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/review-mission-answer/steps/1/image",
@@ -1006,8 +1013,8 @@
     },
     "replay.writing-append": {
       "path": "vlint.journeys.json",
-      "before": "\"image\": \"compact-prompt-history.png\"\n        }",
-      "after": "\"image\": \"compact-prompt-history.png\"\n        },\n        {\"action\": \"Close the history.\", \"expect\": \"The draft keeps its text.\", \"image\": \"compact-prompt-restored.png\"}",
+      "before": "\"image\": \"compact-prompt-history.png\"}",
+      "after": "\"image\": \"compact-prompt-history.png\"},\n        {\"action\": \"Close the history.\", \"expect\": \"The draft keeps its text.\", \"image\": \"compact-prompt-restored.png\"}",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
@@ -1331,9 +1338,16 @@
       "expect": ["journeys.replay"],
       "expectBroken": []
     },
+    "replay.ios-summary-turns": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-session-activity/steps/0/image",
+      "value": "ios-activity-ready.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.ios-activity-ready": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-session-activity/steps/3/image",
+      "pointer": "/journeys/ios-session-activity/steps/4/image",
       "value": "ios-activity-resumed.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
@@ -2036,8 +2050,8 @@
     "docs.fuel.neighbor": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "before": "The last confirmed ledger revision stays visible.\",\n          \"image\": \"51-mission-retry.png\"",
-      "after": "The last saved revision stays visible.\",\n          \"image\": \"51-mission-retry.png\"",
+      "before": "The last confirmed ledger revision stays visible.\", \"image\": \"51-mission-retry.png\"",
+      "after": "The last saved revision stays visible.\", \"image\": \"51-mission-retry.png\"",
       "expect": []
     },
     "docs.replay.agent": {
@@ -2365,8 +2379,8 @@
     },
     "diagram.dispatch": {
       "path": "Sources/VaporMacCore/VaporClient.swift",
-      "before": "path: \"/v1/dispatch\", body: JSONEncoder().encode(request)",
-      "after": "path: \"/v1/sessions\", body: JSONEncoder().encode(request)",
+      "before": "path: \"/v1/dispatch\", queryItems: query,",
+      "after": "path: \"/v1/sessions\", queryItems: query,",
       "expect": ["dispatch.diagram"],
       "expectBroken": ["dispatch.diagram"]
     },

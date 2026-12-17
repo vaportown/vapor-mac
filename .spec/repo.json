@@ -9,7 +9,8 @@
       {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-session-activity"}
     ],
     "session.timeline.live-history": [
-      {"kind": "journey", "file": "vlint.journeys.json", "key": "read-session-chapters"}
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "read-session-chapters"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-session-activity"}
     ],
     "ui.focus.prompt": [
       {"kind": "journey", "file": "vlint.journeys.json", "key": "keyboard-sessions"},

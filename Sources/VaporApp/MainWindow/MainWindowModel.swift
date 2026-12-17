@@ -65,11 +65,15 @@ enum WorkspaceWait: Equatable {
 @Observable
 final class MainWindowModel {
     var apps = NativeAppsModel()
+    @ObservationIgnored weak var chapterAccess: SharedChapterAccess?
     let missionGrid: MissionGrid
     private var selectedMissionMode: RelayConnectionMode?
     private var missionRefresh: UInt = 0
     var showsMissions = false {
-        didSet { if !showsMissions { missionAnswer = nil } }
+        didSet {
+            if showsMissions { chapterAccess?.revoke() }
+            else { missionAnswer = nil }
+        }
     }
     private(set) var missionAnswer: MissionAnswerReview?
     var hasMissionInput = false
@@ -84,7 +88,9 @@ final class MainWindowModel {
             }
         }
     }
-    var pendingNavigation: Navigation?
+    var pendingNavigation: Navigation? {
+        didSet { if pendingNavigation != nil { chapterAccess?.revoke() } }
+    }
 
     /// SwiftUI can combine a complete wake and refresh into one frame. Give the
     /// editor using the stopped connection one interruption before reattaching.
@@ -129,7 +135,10 @@ final class MainWindowModel {
     var pane: MainPane = .sessions {
         didSet {
             if pane != .forum { forumBack = nil }
-            if pane != .sessions { filterFocusRequest = nil }
+            if pane != .sessions {
+                chapterAccess?.revoke()
+                filterFocusRequest = nil
+            }
             if oldValue != pane { promptLayout = .grid }
             if case .mission = oldValue, pane != oldValue { refreshMissions() }
         }
@@ -140,6 +149,7 @@ final class MainWindowModel {
     var selection: String? {
         didSet {
             guard selection != oldValue else { return }
+            chapterAccess?.revoke()
             preferredColumn = nil
             panelFocusRequest = nil
             if selection == nil {

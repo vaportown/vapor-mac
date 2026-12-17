@@ -2134,6 +2134,13 @@ private struct IOSSessionDetail: View {
                     if promptIsTitle { prompt }
                     if !requestFirst { card }
                 }
+                if current, !store.isPreview, let scope = SharedChapterScope(task) {
+                    IOSChapterHistory(store: store, task: task, scope: scope, visit: store.accountVisit)
+                        .id(scope).id(store.accountVisit)
+                }
+                #if DEBUG && targetEnvironment(simulator)
+                if current, store.isPreview { IOSPreview.summaryHistory(for: task) }
+                #endif
                 if current { VaporSessionSlot(.sessionDetailAttentionCard, task: task) }
                 if #available(iOS 26, *), !store.isPreview, current, activity.needsYou,
                    let need = task.browserNeed, need.shared, let host = store.macChoices.host(task.hostId) {

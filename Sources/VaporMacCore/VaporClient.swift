@@ -591,18 +591,27 @@ public struct VaporClient: Sendable {
         try await sendDecoded(method: "GET", path: "/v1/projects")
     }
 
-    public func dispatchTask(_ request: DispatchRequest) async throws -> DispatchResponse {
+    // spec[impl library.capture.prompt-links+2]
+    // Only an explicit Send from the composer can identify the person's
+    // writing. Automatic placement has no single host scope for Links.
+    public func dispatchTask(_ request: DispatchRequest, personPrompt: Bool = false) async throws -> DispatchResponse {
         guard request.capture == nil || request.route != nil else { throw VaporClientError.invalidURL }
+        let authored = personPrompt && request.capture == nil && request.hostId?.isEmpty == false
         let reply: DispatchResponse
         do {
             if request.route != nil {
                 guard mode.isCloudRelay, request.provider == nil, let host = request.hostId, !host.isEmpty else {
                     throw VaporClientError.invalidURL
                 }
-                reply = try await sendDecoded(method: "POST", path: "/v2/dispatch", queryItems: hostQuery(host),
+                var launch = try buildRequest(method: "POST", path: "/v2/dispatch", queryItems: hostQuery(host),
                                               body: JSONEncoder().encode(request))
+                // Older relays accept only host_id in the v2 query.
+                if authored { launch.setValue("person", forHTTPHeaderField: "X-Vapor-Prompt-Author") }
+                reply = try await executeDecoded(launch)
             } else {
-                reply = try await sendDecoded(method: "POST", path: "/v1/dispatch", body: JSONEncoder().encode(request))
+                let query = authored ? [URLQueryItem(name: "prompt_author", value: "person")] : []
+                reply = try await sendDecoded(method: "POST", path: "/v1/dispatch", queryItems: query,
+                                              body: JSONEncoder().encode(request))
             }
         } catch is DecodingError {
             throw VaporClientError.invalidResponse

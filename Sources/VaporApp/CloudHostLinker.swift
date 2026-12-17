@@ -53,6 +53,17 @@ enum CloudHostLinker {
     static func runModelCLI(arguments: [String], input: Data, endpoint: DaemonEndpoint) async throws -> Data {
         try requirePerson()
         guard let executable = try? installedCLI() else { throw ModelCLIUnavailable() }
+        var arguments = arguments
+        if arguments.last == "--person-prompt" {
+            // The installed CLI and the running daemon update independently.
+            // Probe with no input before the single real launch.
+            let help = try? await run(executable: executable, arguments: ["dispatch", "--help"],
+                                      endpoint: endpoint, timeout: .seconds(3))
+            try Task.checkCancellation()
+            if help.map({ String(decoding: $0, as: UTF8.self).contains("--person-prompt") }) != true {
+                arguments.removeLast()
+            }
+        }
         // The command waits up to 60 seconds for its receipt.
         return try await run(executable: executable, arguments: arguments, input: input, endpoint: endpoint,
                              timeout: .seconds(65), modelDispatch: true)
