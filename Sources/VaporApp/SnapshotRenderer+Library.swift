@@ -216,14 +216,14 @@ extension SnapshotRenderer {
             _ = try element(in: host, text: "Replies only")
             guard consent.revision == 1 else { throw CocoaError(.fileReadCorruptFile) }
             try writePNG(host, to: existing, size: size)
-            guard include.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
-            _ = try element(in: host, text: "On", excluding: "vapor.links.includeWriting")
-            guard consent.revision == 2, consent.scope == "writing" else { throw CocoaError(.fileReadCorruptFile) }
-            let stop = try element(in: host, id: "vapor.links.automatic", text: "Turn off automatic saving", enabled: true)
-            guard stop.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
             do {
-                _ = try element(in: host, id: "vapor.links.automatic", text: "Turn on automatic saving", enabled: true)
-                _ = try element(in: host, text: "Off")
+                guard include.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
+                _ = try element(in: host, text: "On", excluding: "vapor.links.includeWriting", timeout: .seconds(10))
+                guard consent.revision == 2, consent.scope == "writing" else { throw CocoaError(.fileReadCorruptFile) }
+                let stop = try element(in: host, id: "vapor.links.automatic", text: "Turn off automatic saving", enabled: true)
+                guard stop.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
+                _ = try element(in: host, id: "vapor.links.automatic", text: "Turn on automatic saving", enabled: true, timeout: .seconds(10))
+                _ = try element(in: host, text: "Off", timeout: .seconds(10))
             } catch {
                 try writePNG(host, to: stopped, size: size)
                 throw NSError(domain: "LinkSettingsReplay", code: consent.revision, userInfo: [
