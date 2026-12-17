@@ -573,7 +573,7 @@
         {"path": "Sources/VaporUI/VaporDraftHistory.swift", "range": {"start": "Text(sent ? \"Last sent\" : \"Unsent draft\")", "end": ".disabled(!canEdit() || draft.hasMarkedText || draft.hasUnfinishedSpeech)"}},
         {"path": "Sources/VaporMacCore/CurrentPromptDraft.swift", "range": {"start": "public func previous(_ kind: Previous) -> Preview? {", "end": "case .submitted: restoreSubmittedDraft()"}},
         {"path": "Sources/VaporMacCore/CurrentPromptDraft.swift", "range": {"start": "public func restoreSubmittedDraft() {", "end": "replaceDocument(submitted)"}},
-        {"path": "Sources/VaporMacCore/CurrentPromptDraft.swift", "range": {"start": "public func recoverClearedDraft() {", "end": "entries.body = cleared"}},
+        {"path": "Sources/VaporMacCore/CurrentPromptDraft.swift", "range": {"start": "public func recoverClearedDraft() {", "end": "entries.writing.body = cleared"}},
         {"path": "Sources/VaporUI/VaporComposerHistory.swift", "range": {"start": "let availableProjects = local ? (device?.projects ?? []) : projects", "end": "VaporHairline(subtle: true)"}},
         {"path": "Sources/VaporMacCore/ComposerHistory.swift", "range": {"start": "public mutating func setDays(from first: Date, through last: Date, calendar: Calendar = .current) {", "end": "static func oneEdit(_ lhs: String, _ rhs: String) -> Bool {"}},
         {"path": "Sources/VaporApp/SnapshotRenderer.swift", "range": {"start": "(\"composer-prompt-history.png\", NSSize(width: 410, height: 470), {", "end": "(\"49-sessions-after-archive.png\", MainWindowMetrics.compactPreviewSize, {"}},
