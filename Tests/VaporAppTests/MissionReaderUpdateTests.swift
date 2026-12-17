@@ -87,6 +87,51 @@ final class MissionReaderUpdateTests: XCTestCase {
         }
     }
 
+    // spec[verify mission.reader.latest]
+    func testForumRepliesStayWithTheExactPassProjectAndQuestion() async throws {
+        try await withReader { model, host in
+            let first = "café"
+            let other = "cafe\u{301}"
+            XCTAssertEqual(first, other)
+            XCTAssertNotEqual(Data(first.utf8), Data(other.utf8))
+            let reply: [String: Any] = [
+                "id": first, "project": first, "audience": "owner", "author": "mission",
+                "question": "Which guide?", "answer": "The first one", "created_at_secs": 12, "updated_at_secs": 23
+            ]
+            func page(project: String, question: String) throws {
+                let pass: [String: Any] = [
+                    "id": "run-1", "mission_id": "welcome", "project": project, "started_at_secs": 30,
+                    "reserved_microfuel": 50, "launch_claimed": true, "estimated_settlement": false, "routes": [],
+                    "checkpoint": ["result": "Checked", "next_wake": ["kind": "question", "question_id": question]]
+                ]
+                host.history(try JSONSerialization.data(withJSONObject: ["host": "studio", "passes": [pass]]))
+            }
+            try page(project: first, question: first)
+            try await model.open("welcome")
+            model.historicQuestion = try JSONDecoder().decode(ForumQuestion.self, from: JSONSerialization.data(withJSONObject: reply))
+            @MainActor func answer() throws -> String? {
+                let pass = try XCTUnwrap(model.passes.first)
+                let project = try XCTUnwrap(pass.project)
+                let id = try XCTUnwrap(pass.checkpoint?.nextWake.questionId)
+                return model.pastQuestion(id, project: project)?.answer
+            }
+            XCTAssertEqual(try answer(), "The first one")
+            for (project, question) in [(other, first), (first, first), (first, other)] {
+                let before = try XCTUnwrap(model.passes.first)
+                let changed = OSAllocatedUnfairLock(initialState: false)
+                withObservationTracking { _ = model.passes } onChange: { changed.withLock { $0 = true } }
+                try page(project: project, question: question)
+                await model.refreshWhileReading()
+                XCTAssertTrue(changed.withLock { $0 })
+                let after = try XCTUnwrap(model.passes.first)
+                XCTAssertEqual(before.id, after.id)
+                XCTAssertNotEqual(before, after)
+                let matches = SessionIdentity.same(project, first) && SessionIdentity.same(question, first)
+                XCTAssertEqual(try answer(), matches ? "The first one" : nil)
+            }
+        }
+    }
+
     #if DEBUG
     // spec[verify mission.reader.composer] spec[verify mission.reader.latest]
     func testChatTypingProtectsDraftsWithoutRebuildingThePage() async throws {

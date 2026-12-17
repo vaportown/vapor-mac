@@ -204,6 +204,11 @@ public struct MissionPass: Decodable, Identifiable, Equatable, Sendable {
     public struct Checkpoint: Decodable, Equatable, Sendable {
         public let result: String
         public let nextWake: MissionWake
+
+        public static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.nextWake == rhs.nextWake && SessionIdentity.same(lhs.nextWake.questionId, rhs.nextWake.questionId)
+                && SessionIdentity.same(lhs.nextWake.key, rhs.nextWake.key) && SessionIdentity.same(lhs.result, rhs.result)
+        }
     }
     public struct Route: Decodable, Equatable, Sendable {
         public let provider: String
@@ -229,6 +234,17 @@ public struct MissionPass: Decodable, Identifiable, Equatable, Sendable {
     }
     public let checkpoint: Checkpoint?
     public let routes: [Route]
+
+    // The reader can reuse a pass only if it would still show the same
+    // information and open the same links and Forum question.
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id && lhs.missionId == rhs.missionId && SessionIdentity.same(lhs.project, rhs.project)
+            && lhs.workClass == rhs.workClass && lhs.startedAtSecs == rhs.startedAtSecs
+            && lhs.state == rhs.state && lhs.retryAtSecs == rhs.retryAtSecs
+            && lhs.reservedMicrofuel == rhs.reservedMicrofuel && lhs.launchClaimed == rhs.launchClaimed
+            && lhs.estimatedSettlement == rhs.estimatedSettlement && lhs.actualMicrofuel == rhs.actualMicrofuel
+            && lhs.priceBasis == rhs.priceBasis && lhs.checkpoint == rhs.checkpoint && lhs.routes == rhs.routes
+    }
 }
 
 /// The measured passes on the most recent history page. An older page is compared

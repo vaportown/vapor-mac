@@ -794,20 +794,26 @@ struct MissionPageView: View {
     }
 }
 
+// Canonically equivalent project names can refer to different host records.
+private struct MissionHistoryProject: Equatable {
+    let name: String
+    static func == (lhs: Self, rhs: Self) -> Bool { SessionIdentity.same(lhs.name, rhs.name) }
+}
+
 struct MissionPassHistory: View {
     let model: MissionWorkspaceModel
-    private let project: String
+    private let project: MissionHistoryProject
 
     init(model: MissionWorkspaceModel, mission: VaporMission) {
         self.model = model
-        self.project = mission.brief.project
+        self.project = MissionHistoryProject(name: mission.brief.project)
     }
 
     var body: some View {
         Text("Pass history").font(VaporFont.bold(15))
         if model.passes.isEmpty { Text("No recorded passes.").font(VaporFont.reading(13)).foregroundStyle(VaporTheme.inkMuted) }
         ForEach(model.passes) { pass in
-            MissionPassRow(pass: pass, project: pass.project ?? project, model: model,
+            MissionPassRow(pass: pass, project: pass.project.map(MissionHistoryProject.init) ?? project, model: model,
                            comparison: model.recentPassFuel.comparison(for: pass))
         }
         if let next = model.nextPass {
@@ -824,7 +830,7 @@ struct MissionPassHistory: View {
 // Pass the current comparison into each row, and keep question reads local.
 private struct MissionPassRow: View {
     let pass: MissionPass
-    let project: String
+    let project: MissionHistoryProject
     let model: MissionWorkspaceModel
     let comparison: (percentile: Double?, count: Int)
 
@@ -839,14 +845,14 @@ private struct MissionPassRow: View {
                     Text("Next check  " + Date(timeIntervalSince1970: TimeInterval(time)).formatted())
                 }
                 if let result = pass.checkpoint?.result, !result.isEmpty {
-                    MissionResult(title: "Pass result", text: result).id(result)
+                    MissionResult(title: "Pass result", text: result).id(Data(result.utf8))
                 }
                 if let eligible = pass.workClass { Text("Work class  " + eligible.rawValue) }
                 if let checkpoint = pass.checkpoint {
                     Text("Next return  " + missionWakeLabel(checkpoint.nextWake))
                     if let id = checkpoint.nextWake.questionId, checkpoint.nextWake.kind == .question {
-                        action("Read Forum question") { model.openPastQuestion(id, project: project) }
-                        if let q = model.historicQuestion, q.id == id, q.project == project {
+                        action("Read Forum question") { model.openPastQuestion(id, project: project.name) }
+                        if let q = model.pastQuestion(id, project: project.name) {
                             VaporMarkdown(q.question)
                             if let answer = q.answer { VaporMarkdown(answer) }
                             else { Text("Waiting for an answer").foregroundStyle(VaporTheme.inkMuted) }
