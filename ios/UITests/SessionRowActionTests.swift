@@ -629,7 +629,7 @@ final class SessionRowActionTests: XCTestCase {
         let secondText = app.staticTexts["Signed the archive."]
         func checkSummaries() {
             XCTAssertTrue(current.wait(for: \.label, toEqual: "Current chapter summary", timeout: 5))
-            XCTAssertTrue(latest.wait(for: \.label, toEqual: "Latest turn summary", timeout: 5))
+            XCTAssertTrue(latest.wait(for: \.label, toEqual: "Latest turn 3 summary", timeout: 5))
             XCTAssertTrue(chapter.waitForExistence(timeout: 5))
             XCTAssertTrue(turn.waitForExistence(timeout: 5))
             XCTAssertLessThan(current.frame.midY, chapter.frame.midY)
