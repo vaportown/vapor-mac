@@ -61,9 +61,12 @@ final class SessionWindowReplayTests: XCTestCase {
         var withPeer: Int
     }
 
-    private func measure(_ host: NSView, store: PoolStore, model: MainWindowModel) throws -> Measurement {
+    /// Return only complete controls, in points from the top left of the PNG.
+    /// Both reports use the cells the Mac drew, including its scroll clipping.
+    static func visibleCells(_ host: NSView) throws -> [String: CGRect] {
         let window = try XCTUnwrap(host.window)
         XCTAssertFalse(window.isVisible)
+        let bounds = window.convertToScreen(host.convert(host.bounds, to: nil))
         var clips = [CGRect]()
         func inspect(_ view: NSView) {
             if let clip = (view as? NSScrollView)?.contentView {
@@ -72,21 +75,30 @@ final class SessionWindowReplayTests: XCTestCase {
             for child in view.subviews { inspect(child) }
         }
         inspect(host)
-        var visible = Set<String>(), visited = Set<ObjectIdentifier>()
+        var visible: [String: CGRect] = [:]
+        var visited = Set<ObjectIdentifier>()
         func visit(_ node: NSObject) {
             guard visited.insert(ObjectIdentifier(node)).inserted else { return }
             let prefix = "vapor.grid.cell."
             if let id = (node as AnyObject).accessibilityIdentifier?(), id.hasPrefix(prefix),
                let frame = (node as AnyObject).accessibilityFrame?(), !frame.isEmpty {
                 if clips.contains(where: { $0.insetBy(dx: -1, dy: -1).contains(frame) }) {
-                    visible.insert(String(id.dropFirst(prefix.count)))
+                    visible[String(id.dropFirst(prefix.count))] = CGRect(
+                        x: frame.minX - bounds.minX, y: bounds.maxY - frame.maxY,
+                        width: frame.width, height: frame.height)
                 }
                 return
             }
             for child in SnapshotRenderer.accessibilityChildren(of: node) { visit(child) }
         }
+        visit(host)
+        return visible
+    }
+
+    private func measure(_ host: NSView, store: PoolStore, model: MainWindowModel) throws -> Measurement {
+        XCTAssertFalse(host.window?.isVisible ?? true)
         let inspectControls = store.state.tasks.count <= 160
-        if inspectControls { visit(host) }
+        let visible = inspectControls ? Set(try Self.visibleCells(host).keys) : []
         let layout = model.layout(store)
         let rows = layout.sessions
         let width = max(1, model.gridColumns)

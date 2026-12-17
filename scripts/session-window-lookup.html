@@ -1,0 +1,366 @@
+<!doctype html>
+<!-- Copyright 2026 XTE Industries LLC · SPDX-License-Identifier: FSL-1.1-MIT -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; script-src 'sha256-SCRIPT_HASH'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>Find a session · Vapor for Mac</title>
+<style>
+:root{color-scheme:dark;--bg:#11161d;--paper:#1c232e;--stroke:#35404d;--ink:#f1f5f9;--soft:#b3c1d0;--sky:#90ccff;--green:#95ebc1;--orange:#fdd682}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--bg);font:16px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+a{color:var(--sky);text-underline-offset:4px}
+a:hover{text-decoration-thickness:2px}
+button{font:inherit;font-weight:570;cursor:pointer;color:inherit;line-height:1.35;border-radius:9px;border:1px solid var(--stroke);background:var(--paper);padding:10px 16px}
+button:disabled{opacity:.65;cursor:default}
+button:hover:enabled{border-color:#7a94ac}
+button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--sky);outline-offset:4px}
+h1,h2,p{margin:0}h1{font-size:clamp(31px,5vw,46px);letter-spacing:-.048em;line-height:1.1}h2{font-size:23px;line-height:1.18;letter-spacing:-.027em}
+h2:focus,h1:focus{outline:none}
+p{max-width:56ch;color:var(--soft)}
+.top,header,.bar,.actions,nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.top,.bar,header{justify-content:space-between}
+.top{margin:0 auto;width:min(1180px,100% - 32px);padding:20px 0 14px;border-bottom:1px solid var(--stroke);font-size:14px;color:var(--soft)}
+.top nav{gap:20px}.logo{display:flex;gap:9px;align-items:center;font-weight:650;color:var(--ink)}
+.pixel{width:4px;height:4px;box-shadow:-6px -6px,-6px -2px,6px -6px,6px -2px,-2px 2px,2px 2px,-6px 6px var(--green),6px 6px var(--green);margin:0 7px;color:var(--sky)}
+main{max-width:1212px;margin:auto;padding:0 16px 24px}
+.intro,.end{max-width:690px;margin:clamp(28px,9vh,110px) auto 0}
+.intro p,.end p{margin:13px 0 21px}
+.eyebrow,.meta,.score{font-size:13px;letter-spacing:.025em;font-variant-numeric:tabular-nums;font-weight:570}
+.eyebrow{color:var(--sky);margin-bottom:12px}.meta,.score,small{color:var(--soft)}
+.controls{padding:20px 0;display:grid;gap:14px;justify-items:start}
+#layout{display:flex;flex-wrap:wrap;gap:8px}
+[aria-pressed=true]{color:var(--sky);background:#203952;border-color:#70a5d1}
+.primary{padding:12px 22px;color:#0d1b25;background:var(--sky);border-color:transparent}
+.primary:hover:enabled{background:#b5deff}
+.controls .actions{margin-top:9px}
+small{font-size:13px}
+details{border-top:1px solid var(--stroke);margin-top:14px;padding:16px 0;font-size:14px}
+summary{cursor:pointer;font-weight:570;color:var(--soft)}details p{max-width:72ch}
+#play{padding:16px 0 0;max-width:1180px;margin:auto}
+header{margin-bottom:12px;gap:10px}
+.quest{display:grid;gap:4px}
+#progress{display:flex;gap:5px;align-items:center}
+#progress b{display:block;width:17px;height:5px;background:var(--stroke);border-radius:3px}
+#progress b.done{background:var(--sky)}#progress b.now{outline:1.5px solid var(--sky);outline-offset:2px}
+#surface{max-width:100%;position:relative;margin:0 auto;overflow:hidden;overflow:clip;background:#0c0b0a;border-radius:9px;isolation:isolate;touch-action:manipulation}
+#grid{position:absolute;top:0;left:0;width:100%;height:auto;display:block;user-select:none;pointer-events:none;transform:translateY(var(--crop))}
+.cell{position:absolute;appearance:none;border-radius:6px;border:0;padding:0;background:transparent;color:transparent}
+.cell:enabled:hover,.cell:focus-visible{outline:2px solid var(--sky);outline-offset:-1px}
+.cell.hit,.cell.miss{opacity:1;outline:3px solid var(--green);outline-offset:-2px;background:#65ffc623}
+.cell.miss{outline-color:var(--orange);background:#ffbd642e}
+#surface.inactive img,#surface.inactive .cell{visibility:hidden}
+.bar{margin:12px auto 0;min-height:52px}
+#feedback{max-width:69ch;font-size:15px}
+#feedback.good{color:var(--green)}#feedback.miss{color:var(--orange)}
+.plain{background:transparent;border:0;color:var(--soft);font-size:14px;padding:9px}
+.plain:hover{color:var(--ink)}
+table{font-variant-numeric:tabular-nums;width:100%;border-collapse:collapse;font-size:15px;margin:18px 0}
+td,th{padding:12px 9px;border-bottom:1px solid var(--stroke);text-align:right}
+td:first-child,th:first-child{text-align:left;padding-left:0}th{font-weight:580;font-size:14px;color:var(--soft)}
+#rounds{font-size:14px;padding-left:20px;color:var(--soft)}li+li{margin-top:7px}
+#done .actions{margin-top:16px}
+[hidden]{display:none!important}
+@media(max-width:680px){.top{font-size:13px;gap:10px;padding:13px 0}.top nav{gap:12px}
+main{padding:0 7px 20px}.intro,.end{padding:0 10px;margin-top:30px}.intro p{margin:10px 0}
+#progress{display:none}header,.bar{padding:0 6px;gap:5px}#play{padding-top:12px}h2{font-size:20px}
+button{font-size:15px;padding:10px 12px}.bar{margin-top:7px;gap:5px}#feedback{font-size:14px}.meta{font-size:12px}
+td,th{font-size:13px;padding:10px 5px}.controls{gap:10px}.status{display:none}}
+@media(max-width:445px){.logo{font-size:0;gap:0}.top{justify-content:flex-start;gap:16px}.top nav{flex-grow:1;justify-content:space-between}}
+</style>
+</head>
+<body>
+<div class="top"><div class="logo" aria-label="Vapor for Mac"><i class="pixel" aria-hidden="true"></i>Vapor for Mac</div><nav><a href="index.html">Model comparison</a></nav></div>
+<main>
+<section class="intro" id="intro">
+<div class="eyebrow" id="round">Session grid · 9 lookups</div>
+<h1 tabindex="-1" id="welcome">Find a session</h1>
+<p>Pick the session named above the grid. You’ll try three ways of ordering the same work, with 12, 75 and 158 sessions. The order stays hidden until the end.</p>
+<div class="controls">
+<strong>Window width</strong>
+<div id="layout" role="group" aria-label="Window width">
+<button id="wide" aria-pressed="true">Wide · 1,180 pt</button>
+<button id="narrow" aria-pressed="false">Narrow · 390 pt</button>
+</div>
+<small id="widthNote"></small>
+<div class="actions"><button class="primary" id="start">Start lookups</button><small>Results stay in this tab.</small></div>
+</div>
+<p role="alert" id="error" hidden></p>
+<details><summary>How the comparison works</summary>
+<p>These are captures of Vapor’s Mac grid with fictional sessions. Each target appears in full view in all three orders. You’ll see only the fully visible rows. The composer and order controls are hidden.</p>
+<p>Each order appears once at each size. Repeat at the same width twice more to see every target in each order. A trial ends at your first pick. You can also skip it. Use the arrow keys to browse and Return to choose. Timing starts when the grid appears. Leaving the tab excludes that time from the results.</p>
+<p>The three orders use EmbeddingGemma 2, project and title groups, or recent activity. You’ll see the order, first-pick accuracy and time at the end. Nine lookups give a first impression. Titles, positions and practice can affect it.</p></details>
+<noscript>Enable JavaScript in this local page to try the comparison.</noscript>
+</section>
+<section id="play" hidden>
+<header><div class="quest"><div id="count" class="meta"></div><h2 id="target" tabindex="-1"></h2></div><div id="progress" aria-hidden="true"></div></header>
+<div id="surface" class="inactive" role="group" aria-labelledby="target"><img id="grid" alt="" draggable="false"></div>
+<div class="bar"><p role="status" id="feedback"></p><div class="actions"><button id="leave" class="plain">End</button><button id="skip">Skip</button><button id="next" class="primary" hidden>Next lookup</button></div></div>
+</section>
+<section class="end" id="done" hidden>
+<div class="eyebrow" id="summary"></div>
+<h1 id="title" tabindex="-1">Your lookups</h1>
+<p id="outcome"></p>
+<table aria-label="Lookup results by order">
+<thead><tr><th>Order</th><th>Correct</th><th>Skipped</th><th>Median time</th></tr></thead>
+<tbody id="results"></tbody>
+</table>
+<small>Times include correct, uninterrupted picks only. A new round rotates the targets between orders. Practice and screen position can affect the results.</small>
+<details><summary>See each lookup</summary><ol id="rounds"></ol></details>
+<div class="actions"><button id="reset" class="primary">Try again</button><a href="index.html">Compare layouts</a></div>
+</section>
+</main>
+<div hidden id="windows">WINDOW_DATA</div>
+<script>
+const id = (name) => document.getElementById(name);
+const library = JSON.parse(
+  new TextDecoder().decode(Uint8Array.from(atob(id("windows").textContent), (c) => c.charCodeAt(0))),
+);
+const orders = { model: "EmbeddingGemma 2", project: "Project and title", latest: "Latest" };
+const sizes = [12, 75, 158], surface = id("surface"), grid = id("grid");
+let width = 1180, queue = [], results = [], current = null, startTime = null, interrupted = false, generation = 0;
+// Rotate titles and orders independently. Over three rounds, every target
+// appears once in each order and in each position within a set.
+const completed = { 390: [], 1180: [] };
+function makeSet(w) {
+  const round = completed[w].length / 9, labels = Object.keys(orders);
+  return sizes.flatMap((size, k) =>
+    [0, 1, 2].map((slot) => {
+      const title = library[w][size].titles[(slot + round) % 3];
+      const order = labels[(slot + k + 2 * round) % 3];
+      return { size, order, title, image: size + "-" + w + "-" + order + ".png" };
+    })
+  );
+}
+function choose(w) {
+  width = w;
+  id("round").textContent = "9 lookups · Round " + (completed[w].length / 9 + 1) + " of 3";
+  id("wide").setAttribute("aria-pressed", w === 1180);
+  id("narrow").setAttribute("aria-pressed", w === 390);
+  id("widthNote").textContent = w === 1180
+    ? "Up to 60 visible sessions. Use a wide screen to see the tiles at full size."
+    : "Up to 18 visible sessions. The narrow grid fits a smaller screen.";
+}
+id("wide").onclick = () => choose(1180);
+id("narrow").onclick = () => choose(390);
+choose(innerWidth >= 1040 ? 1180 : 390);
+function section(next) {
+  for (let item of ["intro", "play", "done"]) id(item).hidden = next !== item;
+  window.scrollTo(0, 0);
+}
+function home() {
+  generation++;
+  current = null;
+  queue = [];
+  results = [];
+  startTime = null;
+  surface.className = "inactive";
+  surface.querySelectorAll(".cell").forEach((cell) => cell.remove());
+  grid.removeAttribute("src");
+  id("error").hidden = true;
+  id("start").disabled = false;
+  id("start").textContent = "Start lookups";
+  id("rounds").replaceChildren();
+  id("results").replaceChildren();
+  choose(width);
+  section("intro");
+  id("welcome").focus({ preventScroll: true });
+}
+function failure() {
+  home();
+  id("error").textContent = "A capture could not load. Keep the lookup page beside its PNG files and try again.";
+  id("error").hidden = false;
+}
+async function reveal() {
+  const counter = ++generation;
+  const item = queue[results.length];
+  if (!item) return finish();
+  startTime = null;
+  current = null;
+  surface.className = "inactive";
+  id("next").disabled = true;
+  id("skip").disabled = true;
+  surface.querySelectorAll(".cell").forEach((button) => button.remove());
+  grid.src = item.image;
+  try {
+    await grid.decode();
+  } catch {
+    if (counter === generation) failure();
+    return;
+  }
+  if (counter !== generation) return;
+  const cfg = library[width][item.size], cells = cfg.layouts[item.order];
+  if (
+    !grid.naturalWidth || !grid.naturalHeight ||
+    Math.abs(grid.naturalWidth / grid.naturalHeight - width / 780) > .01
+  ) return failure();
+  id("count").textContent = "Find  ·  " + (results.length + 1) + " of 9  ·  " + item.size + " open  ·  " +
+    cells.length + " visible";
+  id("target").textContent = item.title;
+  id("progress").replaceChildren(...queue.map((_, n) => {
+    const block = document.createElement("b");
+    if (n <= results.length) block.className = n === results.length ? "now" : "done";
+    return block;
+  }));
+  id("next").hidden = true;
+  id("skip").hidden = false;
+  id("feedback").className = "";
+  id("feedback").textContent = "Pick the named session.";
+  surface.style.aspectRatio = width + " / " + cfg.height;
+  surface.style.width = width + "px";
+  surface.style.setProperty("--crop", (-100 * cfg.top / 780) + "%");
+  surface.scrollTop = 0;
+  const buttons = cells.map(([label, x, y, w, h], index) => {
+    const b = document.createElement("button");
+    b.className = "cell";
+    b.setAttribute("aria-label", label);
+    b.tabIndex = index ? -1 : 0;
+    const s = b.style;
+    s.left = x * 100 / width + "%";
+    s.top = (y - cfg.top) * 100 / cfg.height + "%";
+    s.width = w * 100 / width + "%";
+    s.height = h * 100 / cfg.height + "%";
+    b.onclick = () => answer(index);
+    b.onkeydown = (e) => {
+      const go = { ArrowLeft: -1, ArrowRight: 1, ArrowDown: columns, ArrowUp: -columns };
+      const offset = go[e.key];
+      if (offset === undefined) return;
+      e.preventDefault();
+      const other = index + offset;
+      if (
+        (e.key === "ArrowLeft" || e.key === "ArrowRight") &&
+        Math.floor(index / columns) !== Math.floor(other / columns)
+      ) return;
+      if (buttons[other]) {
+        b.tabIndex = -1;
+        buttons[other].tabIndex = 0;
+        buttons[other].focus();
+      }
+    };
+    return b;
+  });
+  const columns = cells.filter((c) => c[2] === cells[0][2]).length;
+  const correct = cells.findIndex((c) => c[0] === item.title);
+  if (correct < 0) return failure();
+  surface.append(...buttons);
+  id("play").style.maxWidth = width + "px";
+  section("play");
+  surface.className = "";
+  id("target").focus({ preventScroll: true });
+  current = { item, correct, buttons };
+  id("skip").disabled = false;
+  interrupted = document.hidden;
+  startTime = performance.now();
+}
+id("start").onclick = () => {
+  id("start").disabled = true;
+  id("start").textContent = "Opening…";
+  id("error").hidden = true;
+  try {
+    queue = makeSet(width);
+    results = [];
+    reveal();
+  } catch {
+    failure();
+  }
+};
+function answer(index) {
+  if (!current || startTime === null) return;
+  const t = performance.now(), time = interrupted ? null : Math.max(.001, (t - startTime) / 1000);
+  const { item, correct, buttons } = current, hit = index === correct, skipped = index === -1;
+  current = null;
+  startTime = null;
+  results.push({ ...item, hit, skipped, time });
+  buttons.forEach((btn) => btn.disabled = true);
+  buttons[correct].classList.add("hit");
+  if (!hit && !skipped) buttons[index].classList.add("miss");
+  id("feedback").className = hit ? "good" : "miss";
+  id("feedback").textContent =
+    (hit
+      ? "Found it."
+      : skipped
+      ? "Skipped. The target is outlined in green."
+      : "The green outline shows the target.") +
+    (time === null ? " Timing excluded." : hit ? " " + time.toFixed(1) + " s" : "");
+  id("skip").hidden = true;
+  id("next").textContent = results.length === 9 ? "See results" : "Next lookup";
+  id("next").disabled = false;
+  id("next").hidden = false;
+  id("next").focus({ preventScroll: true });
+}
+for (const event of ["blur", "pagehide", "resize"]) {
+  window.addEventListener(event, () => {
+    if (current) interrupted = true;
+  });
+}
+document.addEventListener("visibilitychange", () => {
+  if (current && document.hidden) interrupted = true;
+});
+id("skip").onclick = () => answer(-1);
+id("next").onclick = reveal;
+id("leave").onclick = () => {
+  if (results.length) finish();
+  else home();
+};
+id("reset").onclick = () => {
+  if (completed[width].length === 27) completed[width] = [];
+  home();
+};
+function median(list) {
+  if (!list.length) return "—";
+  const a = list.slice().sort((a, b) => a - b), k = Math.floor(a.length / 2);
+  return (a.length % 2 ? a[k] : (a[k - 1] + a[k]) / 2).toFixed(1) + " s";
+}
+function finish() {
+  generation++;
+  current = null;
+  startTime = null;
+  const finished = results.length === 9;
+  if (finished) {
+    completed[width].push(...results);
+    results = completed[width].slice();
+  }
+  const label = finished ? "Rounds completed · " + (results.length / 9) + " of 3" : "Partial round";
+  id("summary").textContent = (width === 1180 ? "Wide" : "Narrow") + " · " + label;
+  id("reset").textContent = results.length === 27 ? "Start over" : "Try again";
+  const skipped = results.filter((r) => r.skipped).length;
+  const hit = results.filter((r) => r.hit).length;
+  id("outcome").textContent = "You found " + hit + " of " + results.length + " sessions on the first pick." +
+    (skipped ? " You skipped " + skipped + "." : "");
+  id("results").replaceChildren();
+  for (const order of Object.keys(orders)) {
+    const set = results.filter((r) => r.order === order),
+      found = set.filter((r) => r.hit),
+      row = document.createElement("tr");
+    for (
+      const val of [
+        orders[order],
+        found.length + " / " + set.length,
+        set.filter((r) => r.skipped).length,
+        median(found.filter((r) => r.time !== null).map((r) => r.time)),
+      ]
+    ) {
+      const cell = document.createElement("td");
+      cell.textContent = String(val);
+      row.append(cell);
+    }
+    id("results").append(row);
+  }
+  const byTitle = results.slice().sort((a, b) => a.size - b.size || a.title.localeCompare(b.title));
+  id("rounds").replaceChildren(...byTitle.map((r) => {
+    const item = document.createElement("li");
+    item.textContent = r.title + " · " + r.size + " sessions · " + orders[r.order] + " · " +
+      (r.skipped ? "Skipped" : r.hit ? "Found" : "Missed") + (!r.skipped && r.time !== null
+        ? " · " + r.time.toFixed(1) + " s"
+        : r.time === null
+        ? " · Timing excluded"
+        : "");
+    return item;
+  }));
+  section("done");
+  id("title").focus({ preventScroll: true });
+}
+</script>
+</body>
+</html>

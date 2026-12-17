@@ -32,6 +32,18 @@ Each row of the table counts sessions that share an edge with their closest matc
 
 Keep the 18 PNG files with `neighbors.json` to rebuild the comparison with `python3 -B scripts/session-window-report.py --model /path/to/report`.
 
+## Try finding a session
+
+Before looking at the model results, open `lookup.html` in the same folder. Choose the width that fits your screen. Pick the session named above the grid, or use Tab, the arrow keys and Return. A wrong pick or **Skip** reveals the target. The exercise uses the Mac screenshots. It cannot open or change a real session.
+
+Nine lookups cover 12, 75 and 158 open sessions. Every target is fully visible in each order. Repeat twice at the same width in the same tab to try each title in all three orders. Use **See each lookup** to compare the same title.
+
+Time starts when the grid appears. The median includes correct first picks. Switching tabs or resizing the window during a lookup excludes its time. Only completed rounds count toward the total at that width. Starting over clears those results. Reloading or closing the page clears both widths.
+
+Treat this as a small usability check. Practice, screen position, and the length of a title can change the result. The exercise covers recognition within the visible rows. Use the scrolling and reader journeys for the rest of the task.
+
+Only the generated model replay builds the exercise. Each run measures the complete buttons in the hidden window. Keep the page with its original captures. Rebuilding the table from counts alone cannot recover the button positions.
+
 ## Run a single sample
 
 To rebuild the offline report, keep the images beside `comparison.json` and run `python3 -B scripts/session-window-report.py dist/session-windows`. The report uses relative image names and reads no session records.

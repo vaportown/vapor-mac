@@ -54,6 +54,7 @@ VAPOR_MAC_LOG_PATH="$out/vapor-mac.jsonl" VAPOR_MAC_MARKS_PATH="$out/session-mar
   bash scripts/check-apple.sh debug "$suite" </dev/null
 if [[ ${1:-} == --model ]]; then
   python3 -B scripts/session-window-report.py --model "$out"
+  printf 'Try nine lookups in %s/lookup.html\n' "$out"
 else
   python3 -B scripts/session-window-report.py "$out"
 fi

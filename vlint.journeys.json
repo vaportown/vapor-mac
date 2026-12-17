@@ -1038,7 +1038,7 @@
     },
     "session-window-model": {
       "title": "Compare related sessions at two window widths",
-      "start": "Full Xcode on an Apple silicon Mac. Set VAPOR_MODELS_DIR to an absolute path to a test store containing the installed EmbeddingGemma 2 and its receipt. The replay runs offscreen using generated sessions. Without a model, run session-work-windows.",
+      "start": "Full Xcode on an Apple silicon Mac. Set VAPOR_MODELS_DIR to an absolute path to a test store containing the installed EmbeddingGemma 2 and its receipt. The replay runs offscreen using generated sessions. Open lookup.html to try finding sessions before comparing the orders. Without a model, run session-work-windows.",
       "steps": [
         {
           "action": "Open the model comparison and choose 12 sessions in a wide window.",
@@ -1074,6 +1074,8 @@
       "run": ["bash", "scripts/replay-session-windows.sh", "--model"],
       "sources": [
         "Tests/VaporAppTests/SessionWindowModelTests.swift",
+        "Tests/VaporAppTests/SessionWindowLookups.swift",
+        "scripts/session-window-lookup.html",
         "Sources/VaporApp/SessionMapEmbeddings.swift",
         "Sources/VaporMacCore/SessionMap.swift",
         "scripts/replay-session-windows.sh",

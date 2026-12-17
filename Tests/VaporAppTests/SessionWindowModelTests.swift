@@ -94,6 +94,7 @@ final class SessionWindowModelTests: XCTestCase {
         _ = NSApplication.shared
         VaporFonts.register()
         var report: [String: Measurement] = [:]
+        var lookups = SessionWindowLookups()
         for count in [12, 75, 158] {
             let frame = try Frame.read(Data(contentsOf: input.appendingPathComponent("\(count).json")))
             guard frame.tasks.count == count, frame.tasks.allSatisfy(\.state.isActive) else {
@@ -113,7 +114,7 @@ final class SessionWindowModelTests: XCTestCase {
                 for name in ["model", "project", "latest"] {
                     let key = "\(count)-\(width)-\(name)"
                     report[key] = try autoreleasepool {
-                        try render(frame, width: width, name: name, map: map, matches: matches,
+                        try render(frame, width: width, name: name, map: map, matches: matches, lookups: &lookups,
                                    to: output.appendingPathComponent(key + ".png"))
                     }
                 }
@@ -122,6 +123,7 @@ final class SessionWindowModelTests: XCTestCase {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
         try encoder.encode(report).write(to: output.appendingPathComponent("neighbors.json"), options: .atomic)
+        try lookups.write(to: output.appendingPathComponent("lookup.html"))
     }
 
     /// Only the encoder may use a local installation. No model download, live
@@ -148,6 +150,7 @@ final class SessionWindowModelTests: XCTestCase {
     }
 
     private func render(_ frame: Frame, width: Int, name: String, map: SessionMap, matches: Matches,
+                        lookups: inout SessionWindowLookups,
                         to file: URL) throws -> Measurement {
         let store = SnapshotRenderer.makeStore(nowSecs: frame.now_secs, tasks: [])
         frame.install(in: store)
@@ -171,14 +174,21 @@ final class SessionWindowModelTests: XCTestCase {
             expected = layout.sessions.map(\.hostIdentity)
         }
         var measurement: Measurement?
+        var cells: [SessionWindowLookups.Cell] = []
         try SnapshotRenderer.renderPNG(view: view.environment(\.accessibilityEnabled, true), to: file,
                                        size: CGSize(width: width, height: 780)) { host in
             XCTAssertFalse(host.window?.isVisible ?? true)
             XCTAssertFalse(store.allowConnections)
             let shown = model.layout(store).sessions
             XCTAssertEqual(shown.map(\.hostIdentity), expected)
+            let frames = try SessionWindowReplayTests.visibleCells(host)
+            cells = shown.compactMap { task in
+                guard let rect = frames[task.hostIdentity] else { return nil }
+                return .init(id: task.hostIdentity, title: store.display(task).title, rect: rect)
+            }
             measurement = try self.measure(shown, width: model.gridColumns, summaries: frame.summaries.count, matches: matches)
         }
+        try lookups.add(cells, count: frame.tasks.count, width: width, order: name)
         return try XCTUnwrap(measurement)
     }
 }
