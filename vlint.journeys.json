@@ -1701,6 +1701,21 @@
           "image": "57-mission-brief.png"
         },
         {
+          "action": "Open the local Mission’s latest summary at 320 points.",
+          "expect": "The summary marker and the release question appear together with the original folded.",
+          "image": "mission-summary.png"
+        },
+        {
+          "action": "Expand Last result.",
+          "expect": "The original contains the full Release check and a Collapse result control.",
+          "image": "mission-original.png"
+        },
+        {
+          "action": "Withdraw the summary and collapse the same original.",
+          "expect": "An excerpt replaces the summary. The summary marker and old wording disappear.",
+          "image": "mission-withdrawn.png"
+        },
+        {
           "action": "Read the iPhone Mission question at 320 points wide in the shared offscreen view.",
           "expect": "The question about Tuesday stays in the bottom prompt. Chat names the Mission as its target and explains that a separate chat leaves the Mission asleep.",
           "image": "mission-phone-question.png"
@@ -1717,6 +1732,8 @@
       ],
       "sources": [
         "Sources/VaporUI/VaporMissionWorkspace.swift",
+        "Sources/VaporApp/SnapshotRenderer+MissionSummary.swift",
+        "Sources/VaporUI/VaporAdvancedSettings.swift",
         "Sources/VaporUI/MissionWorkspaceModel.swift",
         "Sources/VaporUI/MissionJourneyView.swift",
         "Sources/VaporUI/MissionQuestion.swift",

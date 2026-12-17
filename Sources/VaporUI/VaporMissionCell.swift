@@ -98,8 +98,10 @@ public struct VaporMissionCell: View {
             VaporMarkdownPreview(display.source, size: 11, prefix: display.prefix)
         } else if let manager, let text = manager.display.status {
             manager.display.rowText(text, task: manager.task)
+        } else if let summary = mission.lastSummary {
+            VaporSummaryPreview(text: summary, size: 11)
         } else if let result = mission.lastResult, !result.isEmpty {
-            VaporMarkdownPreview(result, size: 11)
+            VaporMarkdownPreview(result, size: 11, prefix: MissionResult.folds(result) ? SessionChapters.excerptPrefix : "")
         }
     }
 
