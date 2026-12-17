@@ -17,7 +17,8 @@ final class AutomaticSummaryTests: XCTestCase {
             SessionSummarySetup.offered(provider: provider, host: host, localHost: local, summary: nil)
         }
         XCTAssertTrue(offered(.codex, "mac", "mac"))
-        XCTAssertTrue(offered(.antigravity, nil, "mac"))
+        XCTAssertTrue(offered(.antigravity, "mac", "mac"))
+        XCTAssertFalse(offered(.antigravity, nil, "mac"))
         XCTAssertFalse(offered(.unknown("pending"), "mac", "mac"))
         XCTAssertFalse(offered(.claude, "mac", nil))
         XCTAssertFalse(offered(.claude, "remote", "mac"))

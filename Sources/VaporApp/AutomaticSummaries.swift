@@ -210,7 +210,7 @@ struct SessionSummarySetup: View {
     @State private var expanded = false
 
     static func offered(provider: ProviderKind, host: String?, localHost: String?, summary: SessionSummary?) -> Bool {
-        guard let localHost, !localHost.isEmpty, host == nil || SessionIdentity.same(host, localHost),
+        guard let host, let localHost, !localHost.isEmpty, SessionIdentity.same(host, localHost),
               summary?.hasDigest != true, summary?.pendingTurn == nil else { return false }
         if case .unknown = provider { return false }
         return true
