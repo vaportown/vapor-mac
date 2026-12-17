@@ -1026,7 +1026,11 @@ public struct VaporToggleStyle: ToggleStyle {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityRepresentation { Toggle(configuration).toggleStyle(.switch) }
+        .accessibilityRepresentation {
+            Toggle(configuration).toggleStyle(.switch)
+                .frame(minWidth: 44, minHeight: 44)
+                .accessibilityActivationPoint(.center)
+        }
         #else
         HStack(spacing: 8) {
             configuration.label

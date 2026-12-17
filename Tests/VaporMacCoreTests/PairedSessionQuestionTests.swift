@@ -96,7 +96,57 @@ final class PairedSessionQuestionTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(f.requests.count, 1)
     }
 
-    @MainActor func testMismatchedSessionOldFormOrApprovalNeverOpens() async throws {
+    private var permission: String {
+        #"""
+        {"id":"ntf_review","session_id":"build","title":"Inspect **one** log?","state":"open","updated":"2026-12-17T10:00:00.000Z",
+         "request":{"answer_path":"mailbox","answer":{"kind":"approval"},"actions":[
+          {"id":"allow_once","label":"Allow once","surfaces":["ios"]},
+          {"id":"reject_once","label":"Reject once","surfaces":["ios"]}]}}
+        """#
+    }
+
+    @MainActor func testOnlyTheReviewedPermissionCanBeSentOnce() async throws {
+        for action in ["allow_once", "reject_once"] {
+            let f = try PhoneFixture()
+            f.form = permission
+            let screen = f.open()
+            await screen.check()
+            let row = try XCTUnwrap(screen.form)
+            XCTAssertEqual(row.title, "Inspect **one** log?")
+            XCTAssertTrue(f.requests.isEmpty)
+            let input = try XCTUnwrap(NotificationFormSubmission(record: row, subject: screen.subject, action: action))
+            await screen.submit(input)
+            await screen.submit(input)
+            XCTAssertEqual(f.requests.count, 1)
+            let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(f.requests.first)) as? [String: String])
+            XCTAssertEqual(fields, ["request_id": input.request_id, "host_id": "studio",
+                                    "seen_updated": f.locator.seen_updated, "action": action])
+        }
+    }
+
+    @MainActor func testARewordedOrBroaderDecisionCannotUseAnOpenReview() async throws {
+        let f = try PhoneFixture()
+        f.form = permission
+        let screen = f.open()
+        await screen.check()
+        let input = try XCTUnwrap(NotificationFormSubmission(
+            record: XCTUnwrap(screen.form), subject: screen.subject, action: "allow_once"))
+        f.form = permission.replacingOccurrences(of: "one", with: "every")
+        await screen.submit(input)
+        XCTAssertTrue(f.requests.isEmpty)
+        XCTAssertNil(screen.form)
+        for (from, to) in [("allow_once", "allow_always"), ("reject_once", "allow_once"),
+                           ("Allow once", "Reject once"), ("approval", "text"), ("ios", "mac"),
+                           (#""session_id""#, #""mission_id":"release","session_id""#)] {
+            f.form = permission.replacingOccurrences(of: from, with: to)
+            let changed = f.open()
+            await changed.check()
+            XCTAssertNil(changed.form, from)
+        }
+        XCTAssertTrue(f.requests.isEmpty)
+    }
+
+    @MainActor func testMismatchedSessionOldFormOrMalformedApprovalNeverOpens() async throws {
         for (from, to) in [("build", "other"), ("ntf_review", "ntf_other"), ("10:00", "11:00"),
                            ("choice", "approval"), ("choose", "allow_once"), ("ios", "mac"),
                            ("mailbox", "action"), ("Wait", "Continue"), ("Wait", String(repeating: "w", count: 100_000))] {

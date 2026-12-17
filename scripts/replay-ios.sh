@@ -93,7 +93,7 @@ xcrun simctl status_bar "$TASK_DEVICE" override --time '9:41' --batteryState cha
 # The first-use slide-to-type sheet can cover a visible keyboard accessory.
 # Mark it seen on this disposable simulator before the first editor appears.
 xcrun simctl spawn "$TASK_DEVICE" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
-if [[ "${1:-}" == "writing" || "${1:-}" == "composer-history" || "${1:-}" == "draft-recovery" || "${1:-}" == "share" || "${1:-}" == "access" || "${1:-}" == "host-access" || "${1:-}" == "session-details" ]]; then
+if [[ "${1:-}" == "writing" || "${1:-}" == "composer-history" || "${1:-}" == "draft-recovery" || "${1:-}" == "share" || "${1:-}" == "access" || "${1:-}" == "host-access" || "${1:-}" == "session-details" || "${1:-}" == "session-actions" ]]; then
     # check-ios.sh selects Metal in a child shell. Keep the same SDK cache for XCTest.
     source "$ROOT_DIR/scripts/apple-toolchain.sh"
     python3 "$ROOT_DIR/scripts/replay-ios-share.py" "$TASK_DEVICE" "$OUT_DIR" "$1"
@@ -188,20 +188,20 @@ assert d['networkAttempts'] == 0 and not d['keychainLoaded'] and not d['pushRegi
 elapsed = time.monotonic() - start
 if elapsed > 5:
     print(f"Waited {elapsed:.1f}s for {scenario}")
-print('Verified iOS projection:', d['scenario'])
+print('Verified iOS projection:', d['scenario'], flush=True)
 if scenario == "offline-forum-prepare":
     sys.exit(0)  # Database setup only. Capture the actual edit and reopen below.
 
 # SwiftUI can publish the checkpoint before the simulator draws its first frame.
-# A simulator that already needed tens of seconds for a valid checkpoint
-# can spend more than 40s capturing it. Give only its single retry more time.
+# A first capture timeout is the signal to extend the single retry. Time to
+# the app checkpoint does not predict whether simctl can read the display.
 # Never repeat the action or accept an unfinished file from the timed out call.
 image = dest.with_suffix(".png")
 with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
     stalled = False
     retried_validation = False
     capture_timeout = 20
-    retry_timeout = 90 if elapsed >= 20 else 40
+    retry_timeout = 90
     blank_delay = 0.4
     for frame in range(8):
         candidate = Path(scratch, f"screen-{frame}.png")
@@ -219,21 +219,27 @@ with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
         # A busy runner can stall the local decoder after capture succeeded.
         # Reopen that exact file at byte zero. Never relaunch or recapture on
         # a validator timeout, and never retry an invalid image.
-        for deadline in (10, 30):
+        # On the first frame, starting ImageIO has outlasted both 10s and
+        # 30s. Give one retry the same budget as a stalled simctl capture.
+        for deadline in (10, retry_timeout):
             try:
                 with candidate.open("rb") as png:
                     code = subprocess.run([os.environ["VAPOR_IOS_FRAME_CHECK"]], stdin=png, timeout=deadline).returncode
                 break
             except subprocess.TimeoutExpired:
                 if retried_validation:
+                    # Preserve the bytes for diagnosis, never as a passing checkpoint.
+                    candidate.replace(image.with_name("failed-" + image.name))
                     sys.exit(f"Frame validation timed out for {scenario} on capture {frame + 1} after {deadline}s")
                 retried_validation = True
                 print(f"::warning::Frame validation stalled for {scenario}. Checking the same capture again.", flush=True)
-        candidate.replace(image)
         if code == 0:
+            candidate.replace(image)
             if frame:
                 print(f"First visible frame for {scenario} on capture {frame + 1}")
             break
+        if code != 75 or frame == 7:
+            candidate.replace(image.with_name("failed-" + image.name))
         if code != 75:
             sys.exit(f"Could not verify the iPhone screenshot for {scenario} (exit {code})")
         if frame < 7:

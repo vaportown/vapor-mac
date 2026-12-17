@@ -58,6 +58,10 @@ final class SessionSummaryCacheTests: XCTestCase {
             expected.append(("session-steer-\(width)", width * 2, 388))
             expected.append(("session-steer-retry-\(width)", width * 2, 388))
         }
+        for width in [320, 560] {
+            expected.append(("session-review-\(width)", width * 2, 680))
+            expected.append(("session-answer-\(width)", width * 2, 680))
+        }
         XCTAssertEqual(paths, expected.map { folder.appendingPathComponent($0.name + ".png").path })
         var screens = Set<Data>()
         for (path, screen) in zip(paths, expected) {

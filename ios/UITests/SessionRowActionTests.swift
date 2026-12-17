@@ -12,11 +12,15 @@ final class SessionRowActionTests: XCTestCase {
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
         app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "paired-question"
         app.launch()
-        func tap(_ name: String) {
+        func tap(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
             let button = app.buttons[name]
-            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 12), name)
-            assertTapTarget(button)
-            button.tap()
+            guard button.wait(for: \.isHittable, toEqual: true, timeout: 12),
+                  button.wait(for: \.isEnabled, toEqual: true, timeout: 6) else {
+                capture("ios-question-blocked-" + name)
+                XCTFail("Expected an enabled, hittable \(name)", file: file, line: line)
+                return
+            }
+            tapSheetTarget(button, in: app, name, file: file, line: line)
         }
         func capture(_ name: String) {
             let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -25,10 +29,26 @@ final class SessionRowActionTests: XCTestCase {
             add(image)
         }
         tap("ios.question.scan")
+        // The first cold layout can move the choices as the question settles.
+        // Hittability alone doesn't tell us the choice landed or Review is enabled.
+        let option = app.buttons["notification-form-option-0"]
+        let choose = app.buttons["notification-form-choose"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 12))
+        XCTAssertTrue(choose.wait(for: \.isEnabled, toEqual: false, timeout: 6))
         tap("notification-form-option-0")
+        guard option.wait(for: \.isSelected, toEqual: true, timeout: 6) else {
+            capture("ios-question-missing-choice")
+            XCTFail("Now was not selected")
+            return
+        }
         tap("notification-form-choose")
         let confirm = app.buttons["notification-form-confirm"]
-        XCTAssertTrue(confirm.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        guard confirm.wait(for: \.isHittable, toEqual: true, timeout: 6) else {
+            capture("ios-question-missing-review")
+            XCTFail("Review did not open")
+            return
+        }
+        XCTAssertEqual(app.staticTexts["notification-form-recipient"].label, "Answer to session studio-build")
         XCTAssertTrue(app.staticTexts["Now"].exists)
         capture("ios-question-review")
         tap("notification-form-confirm")
@@ -42,6 +62,81 @@ final class SessionRowActionTests: XCTestCase {
         tap("ios.question.close")
         XCTAssertTrue(app.buttons["ios.question.scan"].waitForExistence(timeout: 6))
         XCTAssertFalse(app.staticTexts["ios.question.received"].exists)
+    }
+
+    // spec[verify notification.needs-you.declared] spec[verify notification.answer.seen-version]
+    func testReviewOnePermissionAndRemoveTheControlsOnWithdrawal() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "paired-permission"
+        app.launch()
+        func tap(_ id: String) {
+            let button = app.buttons[id]
+            XCTAssertTrue(button.waitForExistence(timeout: 10), id)
+            for _ in 0..<3 where !button.isHittable {
+                if button.frame.midY < app.frame.midY { app.swipeDown() }
+                else { app.swipeUp() }
+            }
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 6), id)
+            assertTapTarget(button)
+            button.tap()
+        }
+        func capture(_ name: String) {
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = name
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        let title = app.staticTexts["ios.permission.title"]
+        let detail = app.staticTexts["ios.permission.detail"]
+        let receipt = app.buttons["ios.question.receipt"]
+        let confirm = app.buttons["notification-form-confirm"]
+        let allow = app.buttons["notification-form-allow_once"]
+        let reject = app.buttons["notification-form-reject_once"]
+        tap("ios.question.scan")
+        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        XCTAssertEqual(title.label, "Edit **plan.md**?")
+        XCTAssertEqual(app.staticTexts["ios.permission.body"].label, "Update the [release](plan) section.")
+        XCTAssertEqual(detail.label, "Write `plan.md`")
+        XCTAssertEqual(app.staticTexts["ios.permission.recipient"].label, "One-time permission on Mac Studio")
+        XCTAssertTrue(app.staticTexts["ios.permission.scope"].exists)
+        XCTAssertEqual(allow.label, "Allow once")
+        XCTAssertEqual(reject.label, "Reject once")
+        XCTAssertFalse(confirm.exists)
+        XCTAssertFalse(app.buttons["notification-form-allow_always"].exists)
+        XCTAssertFalse(app.buttons["notification-form-reject_always"].exists)
+        tap("notification-form-allow_once")
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["notification-form-recipient"].label, "Answer to session studio-build")
+        XCTAssertTrue(app.staticTexts["Allow once"].exists)
+        XCTAssertFalse(receipt.exists)
+        capture("ios-permission-review")
+        tap("notification-form-cancel")
+        XCTAssertTrue(reject.waitForExistence(timeout: 6))
+        XCTAssertFalse(receipt.exists)
+        tap("notification-form-reject_once")
+        XCTAssertTrue(app.staticTexts["Reject once"].waitForExistence(timeout: 5))
+        tap("notification-form-confirm")
+        XCTAssertTrue(receipt.waitForExistence(timeout: 6))
+        XCTAssertFalse(confirm.exists)
+        tap("ios.question.receipt")
+        XCTAssertTrue(app.staticTexts["ios.question.received"].waitForExistence(timeout: 6))
+        XCTAssertFalse(title.exists)
+        capture("ios-permission-received")
+        tap("ios.question.close")
+        tap("ios.question.scan")
+        tap("notification-form-allow_once")
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        tap("ios.question.withdraw")
+        XCTAssertTrue(app.staticTexts["ios.question.unavailable"].waitForExistence(timeout: 6))
+        XCTAssertFalse(confirm.exists)
+        XCTAssertFalse(reject.exists)
+        XCTAssertFalse(allow.exists)
+        XCTAssertFalse(detail.exists)
+        XCTAssertFalse(title.exists)
+        XCTAssertFalse(receipt.exists)
+        capture("ios-permission-withdrawn")
     }
 
     // spec[verify session.grid.layout]
@@ -196,6 +291,84 @@ final class SessionRowActionTests: XCTestCase {
         cleared.name = "ios-links-cleared"
         cleared.lifetime = .keepAlways
         add(cleared)
+    }
+
+    // spec[verify session.summary.generated+2] spec[verify session.timeline.live-history]
+    // spec[verify session.timeline.chapter-reader] spec[verify session.live.revocation]
+    func testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "live-history"
+        app.launch()
+        openBuildSession(in: app)
+        func reveal(_ element: XCUIElement) {
+            XCTAssertTrue(element.waitForExistence(timeout: 8))
+            for _ in 0..<3 where !element.isHittable {
+                if element.frame.midY < app.frame.midY { app.swipeDown() }
+                else { app.swipeUp() }
+            }
+            XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        }
+        func tap(_ id: String) {
+            let control = app.buttons["ios.history." + id]
+            reveal(control)
+            assertTapTarget(control)
+            control.tap()
+        }
+        func capture(_ name: String) {
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = name
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        let next = app.buttons["ios.preview.next"]
+        let status = app.staticTexts["ios.activity.message"]
+        let current = app.staticTexts["ios.history.chapter.3"]
+        let latest = app.staticTexts["ios.history.latest"]
+        let pending = app.staticTexts["ios.history.pending"]
+        let first = app.staticTexts["ios.history.turn.3"]
+        tap("read")
+        XCTAssertTrue(app.staticTexts["Started release checks."].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Verified the signature."].waitForExistence(timeout: 8))
+        XCTAssertTrue(latest.exists)
+        XCTAssertEqual(status.label, "Running commands")
+        XCTAssertLessThan(current.frame.midY, latest.frame.midY)
+        tap("turns.3")
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Checked the icons."].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["ios.history.turns.1"].exists)
+        next.tap()
+        XCTAssertTrue(status.wait(for: \.label, toEqual: "Editing files", timeout: 6))
+        reveal(pending)
+        XCTAssertTrue(first.exists)
+        XCTAssertTrue(app.staticTexts["Verified the signature."].exists)
+        capture("ios-history-pending")
+        next.tap()
+        let newChapter = app.staticTexts["ios.history.chapter.5"]
+        XCTAssertTrue(newChapter.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["Published the build."].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["Uploaded the release."].waitForExistence(timeout: 6))
+        XCTAssertEqual(status.label, "Running commands")
+        XCTAssertFalse(pending.exists)
+        XCTAssertLessThan(newChapter.frame.midY, latest.frame.midY)
+        XCTAssertTrue(current.waitForExistence(timeout: 6))
+        XCTAssertLessThan(latest.frame.midY, current.frame.midY)
+        reveal(first)
+        XCTAssertTrue(app.staticTexts["ios.history.turn.4"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["Checked the icons."].exists)
+        XCTAssertTrue(app.staticTexts["Prepared the build."].waitForExistence(timeout: 6))
+        capture("ios-history-rollover")
+        next.tap()
+        XCTAssertTrue(first.waitForNonExistence(timeout: 6))
+        XCTAssertFalse(newChapter.exists)
+        XCTAssertFalse(latest.exists)
+        XCTAssertFalse(app.staticTexts["Uploaded the release."].exists)
+        next.tap()
+        XCTAssertTrue(app.buttons["ios.history.read"].waitForExistence(timeout: 6))
+        XCTAssertFalse(first.exists)
+        XCTAssertFalse(latest.exists)
+        capture("ios-history-reconnect")
     }
 
     // spec[verify session.live.revocation] spec[verify session.timeline.chapter-reader]

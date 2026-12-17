@@ -46,9 +46,19 @@ public struct NearbyReading: Sendable, Equatable {
         }
     }
 
-    private static func validText(_ markdown: String, pdf: Bool) -> Bool {
-        let breaks = markdown.utf8.reduce(0) { $0 + ($1 == 12 ? 1 : 0) }
-        return breaks == 0 || (pdf && breaks < 1024)
+    private static let pageBreak = Data([0x0c])
+
+    /// Search the encoded body directly on both devices. Stop at the first
+    /// forbidden break, even for a full 1 MiB article on the main actor.
+    private static func validText(_ body: Data, pdf: Bool) -> Bool {
+        var remaining = pdf ? 1023 : 0
+        var start = body.startIndex
+        while let match = body.range(of: pageBreak, in: start..<body.endIndex) {
+            guard remaining > 0 else { return false }
+            remaining -= 1
+            start = match.upperBound
+        }
+        return true
     }
 
     /// One foreground connection and one offer. A new presentation receives
@@ -87,9 +97,10 @@ public struct NearbyReading: Sendable, Equatable {
                           pdf: Bool, summary: String, markdown: String) throws -> Offer {
             let titleCard = Offer(title: title, site: site, pdf: pdf, start: next,
                                   count: summary.utf8.count + markdown.utf8.count, summaryBytes: summary.utf8.count)
-            guard connection(for: subject) == visit, titleCard.valid,
-                  NearbyReading.validText(markdown, pdf: pdf) else { throw CocoaError(.fileReadNoPermission) }
-            payload = Data(summary.utf8) + Data(markdown.utf8)
+            guard connection(for: subject) == visit, titleCard.valid else { throw CocoaError(.fileReadNoPermission) }
+            let body = Data(markdown.utf8)
+            guard NearbyReading.validText(body, pdf: pdf) else { throw CocoaError(.fileReadNoPermission) }
+            payload = Data(summary.utf8) + body
             next += 4
             offer = titleCard
             return titleCard
@@ -148,9 +159,10 @@ public struct NearbyReading: Sendable, Equatable {
             }
             payload.append(data)
             guard payload.count == offer.count else { return }
-            guard let summary = String(data: payload.prefix(offer.summaryBytes), encoding: .utf8),
-                  let markdown = String(data: payload.dropFirst(offer.summaryBytes), encoding: .utf8),
-                  NearbyReading.validText(markdown, pdf: offer.pdf) else {
+            let body = payload.dropFirst(offer.summaryBytes)
+            guard NearbyReading.validText(body, pdf: offer.pdf),
+                  let summary = String(data: payload.prefix(offer.summaryBytes), encoding: .utf8),
+                  let markdown = String(data: body, encoding: .utf8) else {
                 update(nil)
                 throw CocoaError(.fileReadCorruptFile)
             }

@@ -177,6 +177,18 @@ public struct NotificationFormRecord: Decodable, Sendable {
         public let action: String?
         public let text: String?
         public let value: NotificationChoiceValue?
+
+        /// Keep user answers literal, even if they happen to match an action ID.
+        public var answerLabel: String? {
+            if let text { return text }
+            if let value { return value.display }
+            guard reason == "answered" else { return action }
+            switch action {
+            case "allow_once": return "Allowed once"
+            case "reject_once": return "Rejected once"
+            default: return action
+            }
+        }
     }
     public let id: String
     public let mission_id: String?
@@ -203,6 +215,19 @@ public struct NotificationFormRecord: Decodable, Sendable {
             return (surfaces.isEmpty || surfaces.contains(surface)) &&
                 ["allow_once", "allow_always", "reject_once", "reject_always", "approve", "decline", "choose", "choose_many", "reply", "dismiss"].contains(action.id)
         }
+    }
+
+    /// One reviewed session decision. Require both alternatives, including
+    /// their literal labels. A generic approval or terminal hint is local.
+    public var isPairedDecision: Bool {
+        guard session_id?.isEmpty == false, mission_id == nil,
+              let request, request.answer?.kind == "approval",
+              request.answer?.options?.isEmpty != false,
+              request.actions.count == 2 else { return false }
+        let actions = actions(for: "ios")
+        return actions.count == 2
+            && actions.contains { $0.id == "allow_once" && $0.label == "Allow once" }
+            && actions.contains { $0.id == "reject_once" && $0.label == "Reject once" }
     }
 
     public static func validID(_ id: String) -> Bool {

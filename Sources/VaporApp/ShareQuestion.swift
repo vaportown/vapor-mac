@@ -12,7 +12,7 @@ import VaporUI
 struct QuestionSharing {
     let item: NotificationFormList.Item
     let access: NotificationFormAccess
-    let phones: () async throws -> [QuestionPhone]
+    let phones: (_ decision: Bool, _ selected: String?) async throws -> [QuestionPhone]
     let run: (String, Data) async throws -> Data
 
     struct Review {
@@ -41,10 +41,11 @@ struct QuestionSharing {
                   SessionIdentity.same(store.notificationForms?.host, access.host) else { return false }
             return true
         }
-        return Self(item: item, access: access, phones: { [weak store] in
+        return Self(item: item, access: access, phones: { [weak store] decision, selected in
             guard current(), live(), let store, let token = store.cloudToken, !token.isEmpty else { return [] }
+            if decision, store.daemonFeatures?.features.contains("paired-session-decisions-v1") != true { return [] }
             try CloudHostLinker.requirePerson()
-            let phones = try await store.client.questionPhones(token: token, host: access.host)
+            let phones = try await store.client.questionPhones(token: token, host: access.host, decision: decision, selected: selected)
             guard current() else { throw Problem.stale }
             return phones
         }, run: { op, body in
@@ -63,6 +64,8 @@ struct QuestionSharing {
         let options = answer.options ?? []
         let allowed: [String]
         switch answer.kind {
+        case "approval" where form.isPairedDecision:
+            allowed = ["allow_once", "reject_once"]
         case "text" where options.isEmpty:
             allowed = ["reply"]
         case "choice", "multi":
@@ -80,12 +83,13 @@ struct QuestionSharing {
     }
 
     func candidates() async throws -> [QuestionPhone] {
-        _ = try actions(await access.show(item.id))
-        return try await phones()
+        let local = try await access.show(item.id)
+        _ = try actions(local)
+        return try await phones(local.isPairedDecision, nil)
     }
 
     func discover() async throws -> (grants: [Grant], phones: [QuestionPhone]) {
-        let grants = try await activeGrants()
+        let grants = try await openGrants()
         // A local withdrawal must remain available even if the relay cannot
         // list the destination anymore or the phone has been unpaired.
         guard grants.isEmpty else { return (grants, []) }
@@ -97,7 +101,9 @@ struct QuestionSharing {
             let host_id, device_id, notification_id, seen_updated: String
             let actions: [String]
         }
-        let ids = try actions(await access.show(item.id))
+        let local = try await access.show(item.id)
+        let ids = try actions(local)
+        if local.isPairedDecision, try await !phones(true, phone.id).contains(phone) { throw Problem.stale }
         let body = Prepare(host_id: access.host, device_id: phone.id, notification_id: item.id,
                            seen_updated: item.updated, actions: ids)
         let bytes = try await run("prepare", JSONEncoder().encode(body))
@@ -107,29 +113,42 @@ struct QuestionSharing {
         let form = try JSONDecoder().decode(NotificationFormRecord.self, from: JSONSerialization.data(withJSONObject: rawForm))
         guard SessionIdentity.same(locator.host_id, access.host), locator.device_id == phone.id,
               locator.notification_id == item.id, locator.seen_updated == item.updated,
-              try actions(form) == ids, form.request?.actions.map(\.id) == ids,
+              sameDecision(form, local), try actions(form) == ids, form.request?.actions.map(\.id) == ids,
               form.request?.actions.allSatisfy({ $0.surfaces == ["ios"] && !$0.label.isEmpty }) == true
         else { throw Problem.stale }
         return Review(phone: phone, locator: locator, form: form)
+    }
+
+    // Compare the original bytes even when the host reuses the same timestamp.
+    private func sameDecision(_ form: NotificationFormRecord, _ local: NotificationFormRecord) -> Bool {
+        guard form.request?.answer?.kind == "approval" || local.request?.answer?.kind == "approval" else { return true }
+        func fields(_ row: NotificationFormRecord) -> [Data?] {
+            [row.session_id, row.title, row.body, row.detail, row.request?.expires].map { $0.map { Data($0.utf8) } }
+        }
+        return form.isPairedDecision && local.isPairedDecision && fields(form) == fields(local)
     }
 
     func approve(_ review: Review) async throws -> String {
         let locator = review.locator
         guard SessionIdentity.same(locator.host_id, access.host), locator.notification_id == item.id,
               locator.device_id == review.phone.id, locator.seen_updated == item.updated,
-              try await phones().contains(review.phone),
-              try actions(review.form) == actions(await access.show(item.id)), !Task.isCancelled else { throw Problem.stale }
+              try await phones(review.form.isPairedDecision, review.phone.id).contains(review.phone) else { throw Problem.stale }
+        let local = try await access.show(item.id)
+        guard sameDecision(review.form, local), try actions(review.form) == actions(local),
+              !Task.isCancelled else { throw Problem.stale }
         let data = try JSONEncoder().encode(locator)
         let code = try PairedQuestionLocator.code(for: data)
         let raw = try await run("approve", data)
         guard try JSONDecoder().decode(Applied.self, from: raw).applied else { throw Problem.unknown }
-        guard try actions(review.form) == actions(await access.show(item.id)), !Task.isCancelled else { throw Problem.stale }
+        let latest = try await access.show(item.id)
+        guard sameDecision(review.form, latest), try actions(review.form) == actions(latest),
+              !Task.isCancelled else { throw Problem.stale }
         return code
     }
 
     /// An interrupted approval can already be active. Show its revocation
     /// control on return instead of repeating approve or minting a new code.
-    func activeGrants() async throws -> [Grant] {
+    func openGrants() async throws -> [Grant] {
         struct Page: Decodable { let host_id: String; let grants: [Grant]; let next: String? }
         var body = ["host_id": access.host]
         var matches: [Grant] = []
@@ -137,7 +156,7 @@ struct QuestionSharing {
             let raw = try await run("grants", JSONEncoder().encode(body))
             let page = try JSONDecoder().decode(Page.self, from: raw)
             guard SessionIdentity.same(page.host_id, access.host), page.grants.count <= 64 else { throw Problem.stale }
-            matches += page.grants.filter { $0.notification_id == item.id && $0.state == "active" }
+            matches += page.grants.filter { $0.notification_id == item.id && ["active", "pending"].contains($0.state) }
             guard let next = page.next else { return matches }
             guard next > (body["after"] ?? "") else { throw Problem.stale }
             body["after"] = next
@@ -184,7 +203,7 @@ struct ShareQuestion: View {
                 VaporSmoothScrollView(controller: scroll) {
                     VStack(alignment: .leading, spacing: 10) {
                         content
-                        Button("Back to question") { reset() }
+                        Button("Back to request") { reset() }
                             .accessibilityIdentifier("vapor.question.back")
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -207,7 +226,7 @@ struct ShareQuestion: View {
         case .choose:
             if active.isEmpty {
                 Text("Choose an iPhone").font(VaporFont.bold(15))
-                Text("You’ll review the question before sharing it.")
+                Text("You’ll review the request before sharing it.")
                 ForEach(phones) { phone in
                     Button { perform { .review(try await sharing.prepare(phone)) } } label: {
                         Text(verbatim: phone.name + " · " + phone.id.suffix(6))
@@ -215,14 +234,21 @@ struct ShareQuestion: View {
                     .accessibilityIdentifier("vapor.question.phone." + phone.id)
                 }
             } else {
-                Text("Shared with iPhone").font(VaporFont.bold(15))
-                Text("Stop sharing before creating another code. An answer already sent will be kept.")
+                let shared = active.contains { $0.state == "active" }
+                Text(shared ? "Shared with iPhone" : "Unfinished review").font(VaporFont.bold(15))
+                if shared {
+                    Text("Stop sharing before creating another code. An answer already sent will be kept.")
+                } else {
+                    Text("Nothing has been shared. Discard this review to choose a phone again.")
+                }
                 ForEach(active) { grant in
-                    Button("Stop sharing · \(String(grant.device_id.suffix(6)))") { revoke(grant.id) }
+                    let label = grant.state == "active" ? "Stop sharing" : "Discard review"
+                    Button(label + " · " + grant.device_id.suffix(6)) { revoke(grant.id) }
                 }
             }
         case .review(let review):
-            Text("Share one question").font(VaporFont.bold(15))
+            let decision = review.form.request?.answer?.kind == "approval"
+            Text(decision ? "Share one permission request" : "Share one question").font(VaporFont.bold(15))
             Text(verbatim: review.phone.name + " · " + review.phone.id)
                 .foregroundStyle(VaporTheme.inkMuted)
             Text(verbatim: review.form.title).font(VaporFont.bold(14))
@@ -235,8 +261,10 @@ struct ShareQuestion: View {
                 Text(verbatim: "Allowed on iPhone · " + request.actions.map(\.label).joined(separator: " · "))
                 if let expires = request.expires { Text("Expires \(expires)") }
             }
-            Text("This iPhone can answer once. Closing this view keeps access until the question changes or you stop sharing.")
-            Button("Allow this iPhone") {
+            Text(decision
+                 ? "This iPhone can allow or reject this request once. Sharing stays on until the request changes or you stop sharing."
+                 : "This iPhone can answer once. Closing this view keeps access until the question changes or you stop sharing.")
+            Button(decision ? "Share this request" : "Allow this iPhone") {
                 perform {
                     let code = try await sharing.approve(review)
                     guard let image = questionCodeImage(code) else { throw QuestionSharing.Problem.unknown }
@@ -245,10 +273,10 @@ struct ShareQuestion: View {
             }
             .accessibilityIdentifier("vapor.question.allow")
         case .code(let review, let image):
-            Text("Open this session on \(review.phone.name), choose Scan question and tap the code in the viewfinder.")
+            Text("Open this session on \(review.phone.name), choose Scan request and tap the code in the viewfinder.")
             Image(decorative: image, scale: 1).interpolation(.none).resizable().scaledToFit()
                 .frame(maxWidth: 208).padding(16).background(.white)
-                .accessibilityLabel("Code for one approved question")
+                .accessibilityLabel("Code for one reviewed request")
             Button("Stop sharing") { revoke(review.locator.grant_id) }
                 .accessibilityIdentifier("vapor.question.revoke")
         case .failed:
@@ -266,7 +294,7 @@ struct ShareQuestion: View {
 
     private func load() {
         perform {
-            active = try await sharing.activeGrants()
+            active = try await sharing.openGrants()
             return .choose
         }
     }

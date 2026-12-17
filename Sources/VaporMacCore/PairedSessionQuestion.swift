@@ -93,6 +93,7 @@ public final class PairedSessionQuestion {
               let answer = request.answer else { throw PairedQuestionError.unavailable }
         let options = answer.options ?? []
         switch answer.kind {
+        case "approval" where record.isPairedDecision: break
         case "text" where options.isEmpty && actions.allSatisfy({ $0.id == "reply" }): break
         case "choice", "multi":
             let choice = answer.kind == "choice" ? "choose" : "choose_many"

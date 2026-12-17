@@ -17,6 +17,9 @@ struct IOSPairedQuestion: View {
     @State private var question: PairedSessionQuestion?
     @State private var error: String?
     @State private var operation: Task<Void, Never>?
+    #if DEBUG && targetEnvironment(simulator)
+    @State private var withdrawn = false
+    #endif
 
     /// A reused wrapper must dismiss the prior editor, including any unsubmitted reply.
     struct Identity: Hashable {
@@ -56,7 +59,7 @@ struct IOSPairedQuestion: View {
         #endif
     }
 
-    private let unavailable = "Question unavailable. Check that your Mac is online and sharing this question with this iPhone."
+    private let unavailable = "Request unavailable. Check that your Mac is online and still sharing this request with this iPhone."
 
     var body: some View {
         if (!store.isPreview || fixture) && current {
@@ -64,18 +67,19 @@ struct IOSPairedQuestion: View {
                 if let question, scene == .active {
                     content(question)
                 } else if scanning {
-                    Text("On your Mac, approve this question for this iPhone. Tap its code in the viewfinder.")
+                    Text("On your Mac, share the question or permission request with this iPhone. Tap its code in the viewfinder.")
                     IOSTabScanner(scanned: scanned, unavailable: cameraFailed)
                         .frame(height: 240)
                         .clipShape(RoundedRectangle(cornerRadius: IOSMetric.groupRadius))
                         .accessibilityLabel("Scan the question code on your Mac")
                 } else {
                     if let error { Text(error).foregroundStyle(VaporTheme.inkMuted) }
-                    Button("Scan question") { begin() }
+                    Button("Scan request") { begin() }
+                        .accessibilityHint("Scan a question or a one-time permission request shared from your Mac.")
                         .accessibilityIdentifier("ios.question.scan")
                 }
                 if scanning || question != nil {
-                    Button(scanning ? "Cancel" : "Close question") { close() }
+                    Button(scanning ? "Cancel" : "Close request") { close() }
                         .buttonStyle(.ios(.ghost, fill: true))
                         .accessibilityIdentifier("ios.question.close")
                 }
@@ -104,18 +108,32 @@ struct IOSPairedQuestion: View {
     @ViewBuilder
     private func content(_ item: PairedSessionQuestion) -> some View {
         switch item.phase {
-        case .checking: Text("Checking this question with your Mac…")
+        case .checking: Text("Checking this request with your Mac…")
         case .ready:
             if let form = item.form {
-                VaporMarkdown(form.title, size: 17, isTitle: true).accessibilityAddTraits(.isHeader)
-                if let body = form.body, !body.isEmpty { VaporMarkdown(body) }
-                if let detail = form.detail, !detail.isEmpty { VaporMarkdown(detail) }
-                if item.sameAnswerRequired { Text("Re-enter the same answer to retry.") }
+                let permission = form.request?.answer?.kind == "approval"
+                if permission {
+                    decision(form)
+                } else {
+                    VaporMarkdown(form.title, size: 17, isTitle: true).accessibilityAddTraits(.isHeader)
+                    if let body = form.body, !body.isEmpty { VaporMarkdown(body) }
+                    if let detail = form.detail, !detail.isEmpty { VaporMarkdown(detail) }
+                }
+                if item.sameAnswerRequired { Text(permission ? "Review the same decision to retry." : "Re-enter the same answer to retry.") }
                 NotificationAnswerControls(subject: item.subject, record: form, current: current) { answer in
                     guard current, scene == .active, item === question else { return }
                     operation = Task { await item.submit(answer) }
                 }
                 .id(ObjectIdentifier(item))
+                #if DEBUG && targetEnvironment(simulator)
+                if fixture && permission {
+                    Button("Withdraw on Mac") {
+                        withdrawn = true
+                        operation = Task { await item.check() }
+                    }
+                    .accessibilityIdentifier("ios.question.withdraw")
+                }
+                #endif
             }
         case .sending: Text("Sending answer…")
         case .applied: Text("Your Mac received this answer.").accessibilityIdentifier("ios.question.received")
@@ -127,7 +145,37 @@ struct IOSPairedQuestion: View {
         case .notApplied:
             Text("Your Mac hasn’t recorded this answer. You can review and retry the same answer.")
             Button("Review again") { operation = Task { await item.check() } }
-        case .unavailable: Text(unavailable)
+        case .unavailable: Text(unavailable).accessibilityIdentifier("ios.question.unavailable")
+        }
+    }
+
+    /// Keep every character of the request visible. Its contents cannot
+    /// create tappable links or masquerade as an action outside the card.
+    private func decision(_ form: NotificationFormRecord) -> some View {
+        let name = store.state.hostName(for: task.hostId) ?? task.hostId ?? "your Mac"
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(verbatim: "One-time permission on " + name)
+                .font(IOSType.headline)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("ios.permission.recipient")
+            VStack(alignment: .leading, spacing: 6) {
+                Text(verbatim: form.title).font(IOSType.headline)
+                    .accessibilityIdentifier("ios.permission.title")
+                if let body = form.body, !body.isEmpty {
+                    Text(verbatim: body).accessibilityIdentifier("ios.permission.body")
+                }
+                if let detail = form.detail, !detail.isEmpty {
+                    Text(verbatim: detail).font(IOSType.reading.monospaced())
+                        .accessibilityIdentifier("ios.permission.detail")
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(VaporTheme.panelBg, in: RoundedRectangle(cornerRadius: IOSMetric.groupRadius))
+            Text("Your decision applies only to this request. Review it before sending.")
+                .font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
+                .accessibilityIdentifier("ios.permission.scope")
         }
     }
 
@@ -136,7 +184,10 @@ struct IOSPairedQuestion: View {
         close()
         #if DEBUG && targetEnvironment(simulator)
         if fixture {
-            question = try? PairedSessionQuestion.synthetic(host: task.hostId ?? "", session: task.id)
+            withdrawn = false
+            let state = $withdrawn
+            question = try? PairedSessionQuestion.synthetic(host: task.hostId ?? "", session: task.id,
+                permission: IOSPreview.isPermissionFixture, withdrawn: { state.wrappedValue })
             return
         }
         #endif

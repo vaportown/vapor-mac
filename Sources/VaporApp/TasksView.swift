@@ -194,6 +194,7 @@ private struct MenuSessionRow: View {
         let mount = store.inputMount(task, listed: true)
         VStack(alignment: .leading, spacing: 6) {
             row(mount: mount)
+            // spec[impl session.live.menu]
             SessionRequests(task: task, store: store)
             if let mount, store.sessionInputs.expanded == mount {
                 SessionInputControl(editor: store.sessionInputs.editor(mount), accepting: task.acceptsSessionInput,

@@ -545,6 +545,42 @@ private final class IOSTabStub: URLProtocol {
 
 @available(iOS 26, *)
 @MainActor final class IOSTabScreenTests: XCTestCase {
+    func testLocalSwitchChecksASlowSnapshotWithoutRepeatingTheTap() {
+        func observe(_ values: [String?], cost: TimeInterval) -> (on: Bool, reads: Int) {
+            var clock: TimeInterval = 0
+            var reads = 0
+            let on = waitForSheetSwitchOn(now: { clock }, pause: { clock += 0.1 }) {
+                clock += cost
+                defer { reads += 1 }
+                return reads < values.count ? values[reads] : nil
+            }
+            return (on, reads)
+        }
+        let slow = observe(["1"], cost: 7)
+        XCTAssertTrue(slow.on)
+        XCTAssertEqual(slow.reads, 1)
+        let changed = observe(["0", nil, "1"], cost: 0.2)
+        XCTAssertTrue(changed.on)
+        XCTAssertEqual(changed.reads, 3)
+        let off = observe(["0", "1"], cost: 7)
+        XCTAssertFalse(off.on)
+        XCTAssertEqual(off.reads, 1)
+        XCTAssertFalse(observe([nil, "unknown"], cost: 1).on)
+    }
+
+    func testLocalSwitchNeedsAVisibleFullSizeTarget() throws {
+        let bounds = CGRect(x: 30, y: 50, width: 320, height: 600)
+        let row = CGRect(x: 46, y: 178, width: 288, height: 44)
+        let center = try XCTUnwrap(sheetSwitchCenter(row, in: bounds))
+        XCTAssertEqual(center.dx, 0.5)
+        XCTAssertEqual(center.dy, 0.25)
+        XCTAssertNil(sheetSwitchCenter(row.insetBy(dx: 0, dy: 1), in: bounds))
+        XCTAssertNil(sheetSwitchCenter(row.offsetBy(dx: 0, dy: -129), in: bounds))
+        XCTAssertNil(sheetSwitchCenter(row.offsetBy(dx: 180, dy: 0), in: bounds))
+        XCTAssertNil(sheetSwitchCenter(.zero, in: bounds))
+        XCTAssertNil(sheetSwitchCenter(row, in: .null))
+    }
+
     private func rotate(_ app: XCUIApplication, landscape: Bool, line: UInt = #line) async throws {
         XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
         // The device acknowledges the change before the app rotates. A control
@@ -578,16 +614,18 @@ private final class IOSTabStub: URLProtocol {
         let local = app.switches["ios.browser.local"]
         XCTAssertTrue(local.waitForExistence(timeout: 5))
         XCTAssertEqual(local.value as? String, "0")
-        XCTAssertTrue(local.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        local.tap()
-        // The custom toggle and its accessibility representation can update on different passes.
-        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: local)
-        let result = await XCTWaiter.fulfillment(of: [enabled], timeout: 5)
-        XCTAssertEqual(result, .completed)
-        XCTAssertEqual(local.value as? String, "1")
+        tapSheetSwitch(local, in: app, "Local screen updates")
+        guard waitForSheetSwitchOn(
+            now: { ProcessInfo.processInfo.systemUptime },
+            pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) },
+            read: { local.value as? String }
+        ) else {
+            capture("Shared tab switch stayed off")
+            return XCTFail("Local screen updates did not turn on after one touch.")
+        }
         capture("Shared tab local setup")
-        XCTAssertTrue(open.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        open.tap()
+        // The local network explanation moves Open down after the switch changes.
+        tapSheetTarget(open, in: app, "Open shared tab")
         let stop = app.buttons["ios.browser.stop"]
         guard stop.waitForExistence(timeout: 8) else {
             capture("Shared tab missing first frame")
@@ -653,7 +691,7 @@ private final class IOSTabStub: URLProtocol {
         XCTAssertTrue(open.waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["The agent has the tab."].exists)
         capture("Shared tab returned")
-        open.tap()
+        tapSheetTarget(open, in: app, "Reopen shared tab")
         XCTAssertTrue(stop.waitForExistence(timeout: 8))
         stop.tap()
         XCTAssertTrue(open.waitForExistence(timeout: 8))

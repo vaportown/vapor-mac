@@ -70,6 +70,7 @@ final class SessionInputTests: XCTestCase {
         }
     }
 
+    // spec[verify session.live.menu] spec[verify session.live.window]
     func testReplyThenQueuePreserveTheWrapperAndNeverStartAnotherSession() async throws {
         let cli = CLI()
         let session = SessionInput(subject: subject, run: cli.run)

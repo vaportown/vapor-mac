@@ -904,6 +904,13 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.share-session-decision-recovery": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/share-session-question/steps/3/image",
+      "value": "decision-phone-review.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.share-session-question-recovery": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/share-session-question/steps/1/image",
@@ -1387,6 +1394,13 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.ios-summary-rollover": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-live-summaries/steps/1/image",
+      "value": "ios-history-pending.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.ios-summary-turns": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-session-activity/steps/0/image",
@@ -1398,6 +1412,13 @@
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-session-activity/steps/4/image",
       "value": "ios-activity-resumed.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-permission-withdrawal": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-session-permission/steps/2/image",
+      "value": "ios-permission-received.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
@@ -1703,8 +1724,8 @@
     },
     "replay.ios-save": {
       "path": "scripts/replay-ios-share.py",
-      "before": "shutil.copyfile(source, output /",
-      "after": "shutil.copyfile(source, images /",
+      "before": "shutil.copyfile(source, output / (name",
+      "after": "shutil.copyfile(source, images / (name",
       "expect": ["journeys.replay"]
     },
     "replay.ios-suites": {
@@ -3646,8 +3667,8 @@
     },
     "share.ci-select": {
       "path": ".github/workflows/ci.yml",
-      "before": "journey: [preview, composer-history, draft-recovery, host-access, session-details, share]",
-      "after": "journey: [preview, composer-history, draft-recovery, host-access, session-details]",
+      "before": "journey: [preview, composer-history, draft-recovery, host-access, session-details, session-actions, share]",
+      "after": "journey: [preview, composer-history, draft-recovery, host-access, session-details, session-actions]",
       "expect": ["share.draft"],
       "expectBroken": ["share.draft"]
     },

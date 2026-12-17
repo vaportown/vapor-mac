@@ -62,18 +62,37 @@ extension PairedSessionQuestion {
 #if DEBUG && targetEnvironment(simulator) && os(iOS)
 extension PairedSessionQuestion {
     /// Dedicated simulator journey. No camera, saved identifier, network, or Keychain access.
-    public static func synthetic(host: String, session: String) throws -> PairedSessionQuestion {
+    public static func synthetic(host: String, session: String, permission: Bool = false,
+                                 withdrawn: @escaping @MainActor () -> Bool = { false }) throws -> PairedSessionQuestion {
         let bytes = Data(#"{"version":1,"issuer":"https://vapor.town","audience":"vapor.notifications.answer.paired.v1","host_id":"studio","device_id":"phone","grant_id":"n-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","notification_id":"ntf_review","seen_updated":"2026-12-17T10:00:00.000Z"}"#.utf8)
         let locator = try PairedQuestionLocator(code: PairedQuestionLocator.code(for: bytes), host: host)
         let id = String(repeating: "9", count: 32)
         var saved: String?
+        var received = false
         let channel = Channel(
             subject: NotificationAnswerSubject(host: host, mountID: "example", surface: "ios", receiptKey: { _ in id }),
             show: {
-                Data(#"{"id":"ntf_review","session_id":"studio-build","title":"When should I run the tests?","state":"open","updated":"2026-12-17T10:00:00.000Z","request":{"answer_path":"mailbox","answer":{"kind":"choice","options":["Now","Later"]},"actions":[{"id":"choose","label":"Review choice","surfaces":["ios"]}]}}"#.utf8)
+                guard !withdrawn() else { throw URLError(.resourceUnavailable) }
+                if permission {
+                    return Data(#"""
+                    {"id":"ntf_review","session_id":"studio-build","state":"open","updated":"2026-12-17T10:00:00.000Z",
+                     "title":"Edit **plan.md**?","body":"Update the [release](plan) section.","detail":"Write `plan.md`",
+                     "request":{"answer_path":"mailbox","answer":{"kind":"approval"},"actions":[
+                       {"id":"allow_once","label":"Allow once","surfaces":["ios"]},
+                       {"id":"reject_once","label":"Reject once","surfaces":["ios"]}]}}
+                    """#.utf8)
+                }
+                return Data(#"{"id":"ntf_review","session_id":"studio-build","title":"When should I run the tests?","state":"open","updated":"2026-12-17T10:00:00.000Z","request":{"answer_path":"mailbox","answer":{"kind":"choice","options":["Now","Later"]},"actions":[{"id":"choose","label":"Review choice","surfaces":["ios"]}]}}"#.utf8)
             },
-            answer: { _ in throw URLError(.timedOut) },
-            receipt: { request in Data(#"{"request_id":"\#(request)","disposition":"applied"}"#.utf8) },
+            answer: { data in
+                let packet = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+                received = !withdrawn() && packet?["action"] as? String == (permission ? "reject_once" : "choose")
+                throw URLError(.timedOut)
+            },
+            receipt: { request in
+                guard received, request == saved else { throw URLError(.badServerResponse) }
+                return Data(#"{"request_id":"\#(request)","disposition":"applied"}"#.utf8)
+            },
             remembered: { saved }, remember: { saved = $0 })
         return PairedSessionQuestion(locator: locator, session: session, channel: channel, current: { true })
     }

@@ -72,40 +72,43 @@ struct PhoneMissionQuestion: View {
                 }
             }
             if let task = model.chatSession {
-                Button("Open chat on Mac") { if authorized(mission.host) { open(task) } }
+                Button("Open last chat on Mac") {
+                    if !model.busy, authorized(mission.host) { open(task) }
+                }
+                .frame(minHeight: 44)
+                .disabled(model.busy)
+                .accessibilityIdentifier("vapor.mission.chat.previous")
+            }
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField("Ask about the result, schedule or fuel", text: $model.chatDraft, axis: .vertical)
+                    .font(VaporFont.reading(16)).lineLimit(1...3).textFieldStyle(.plain)
+                    .padding(.horizontal, 10).padding(.vertical, 6).frame(minHeight: 44)
+                    .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 8))
+                    .focused($editing)
+                    .onKeyPress(.escape) { editing = false; return .handled }
+                    .accessibilityLabel("Mission question")
+                    .accessibilityIdentifier("vapor.mission.chat")
+                    .disabled(model.busy)
+                Button(model.chatSession == nil ? "Chat" : "New chat") {
+                    editing = false
+                    model.askFromPhone(mission, authorized: authorized)
+                }
+                .buttonStyle(VaporActionButtonStyle(variant: .accent))
+                .frame(minWidth: 44, minHeight: 44)
+                .disabled(!model.canAskFromPhone(mission) || !authorized(mission.host))
+                .accessibilityIdentifier("vapor.mission.chat.send")
+            }
+            if model.chatUnconfirmed && !model.busy {
+                Text("Delivery unconfirmed. Check Sessions before sending again.")
+                Button("I checked Sessions") { model.chatUnconfirmed = false }
                     .frame(minHeight: 44)
+                    .accessibilityIdentifier("vapor.mission.chat.checked")
+            } else if let warning = model.chatNotice {
+                Text(verbatim: warning).foregroundStyle(VaporTheme.warn)
+            } else if !model.chatDraft.isEmpty && !MissionQuestion.valid(model.chatDraft) {
+                Text("Enter a message of up to 4,096 bytes without control characters.")
             } else {
-                HStack(alignment: .bottom, spacing: 8) {
-                    TextField("Ask about the result, schedule or fuel", text: $model.chatDraft, axis: .vertical)
-                        .font(VaporFont.reading(16)).lineLimit(1...3).textFieldStyle(.plain)
-                        .padding(.horizontal, 10).padding(.vertical, 6).frame(minHeight: 44)
-                        .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 8))
-                        .focused($editing)
-                        .onKeyPress(.escape) { editing = false; return .handled }
-                        .accessibilityLabel("Mission question")
-                        .accessibilityIdentifier("vapor.mission.chat")
-                        .disabled(model.busy)
-                    Button("Chat") {
-                        editing = false
-                        model.askFromPhone(mission, authorized: authorized)
-                    }
-                    .buttonStyle(VaporActionButtonStyle(variant: .accent))
-                    .frame(minWidth: 44, minHeight: 44)
-                    .disabled(!model.canAskFromPhone(mission) || !authorized(mission.host))
-                    .accessibilityIdentifier("vapor.mission.chat.send")
-                }
-                if model.chatUnconfirmed && !model.busy {
-                    Text("Delivery unconfirmed. Check Sessions before sending again.")
-                    Button("I checked Sessions") { model.chatUnconfirmed = false }
-                        .frame(minHeight: 44)
-                        .accessibilityIdentifier("vapor.mission.chat.checked")
-                } else if let warning = model.chatNotice {
-                    Text(verbatim: warning).foregroundStyle(VaporTheme.warn)
-                } else if !model.chatDraft.isEmpty && !MissionQuestion.valid(model.chatDraft) {
-                    Text("Enter a message of up to 4,096 bytes without control characters.")
-                } else {
-                    Text("Starts a separate chat without waking the Mission.")
-                }
+                Text("Starts a separate chat without waking the Mission.")
             }
         }
         .font(VaporFont.reading(12))

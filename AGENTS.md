@@ -278,6 +278,8 @@ Replay `ios-meeting-notes` only on the dedicated iPhone simulator runner. The te
 
 Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-session-question` on the dedicated simulator runner. The synthetic grant exercises review, a missing response and a receipt check. Verify real camera scanning, device grant and delivery separately on an authorized test Mac and iPhone with the mailbox enabled.
 
+Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-session-permission` on the dedicated simulator runner. Check the literal file name, recipient, one-time scope, cancellation, confirmed rejection and the response to withdrawing the grant during review. This synthetic journey uses no camera, device credential or remote session. Pairing and real delivery require separate device checks.
+
 The writing replay searches Recent prompts, reopens a draft after relaunch, and checks that pressing and holding Add attachment shows a hint without opening the picker. It also checks the guidance above the keyboard when the phone is offline or a launch reply times out. After a timeout, only Send again can repeat the unchanged prompt. The Mission check opens a prompt as a brief on an online Mac and returns to the original draft.
 
 The dedicated runner needs Xcode, XcodeGen, and an available iOS simulator runtime. The script creates a fresh simulator and checks the app's state before capturing each preview. If only the system bars have appeared, it retries the screenshot without repeating the action. The limit of eight captures includes one allowed simulator timeout. The next attempt uses a fresh file. A blank XCTest attachment fails immediately. Inspect every PNG for the expected content and check `runner.json` to confirm the simulator was removed.
@@ -310,7 +312,7 @@ Apple builds resolve the immutable Rust XCFramework declared in `Package.swift`.
 
 Run the pinned `vlint map` and `vlint walk missions` directly, like `main-window-sessions`. Run the iPhone equivalents in `ios-cloud-state-recovery` on the dedicated simulator runner.
 
-The last two `vlint walk missions` checkpoints render the shared phone question view at 320 points wide on an offscreen Mac. Check that the draft survives a missing receipt and the separate Forum answer stays untouched. Run the iPhone app itself only on a dedicated simulator runner. The recovery tests send the question only to a synthetic host.
+The last three `vlint walk missions` checkpoints render the shared phone question view at 320 points wide on an offscreen Mac. Check that the draft survives a missing receipt and the separate Forum answer stays untouched. After a confirmed chat, verify that the previous conversation and a new Mission prompt remain available. Run the iPhone app itself only on a dedicated simulator runner. The recovery tests send the question only to a synthetic host.
 
 The shared Mission views render a synthetic host ledger, an unconfirmed command, and a Forum answer received while an older host waits for fuel. Check the fuel-share upgrade notice on both platforms. A failed request for shares must clear the previous allocation weights.
 
@@ -332,9 +334,13 @@ Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/
 
 On two dedicated devices using the same vapor.town sign-in, share summaries for a single session. Open a saved article on the Mac and choose Share with iPhone. Confirm that the phone receives just the title and site before a tap. Stop sharing the article or close its Mac tab and verify it clears on the phone. A new article needs its own confirmation.
 
+Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-live-summaries` on a dedicated iPhone simulator runner. Open the current chapter’s turns before advancing into the next chapter. Check that the earlier section opens automatically, pending work keeps the latest completed turn, and disconnecting clears the reader. The fixture supplies generated summaries without model calls or device pairing.
+
 ## Session history journey
 
 Run the offscreen Mac journey at narrow and wide widths. It uses the shared Mac and iPhone history view with a synthetic host. The first read of older sessions fails. Check the retry control, the rows on both sides of the page boundary, and the restored position after leaving a result. The replay runs without a simulator, sign-in, or daemon.
+
+The final four checkpoints in the offscreen `read-session-chapters` replay exercise a local approval at 320 and 560 points. Review must leave the synthetic mailbox untouched. Confirm records one decision. Run `bash scripts/check-apple.sh debug VaporAppTests.NotificationFormTests` for stale request recovery.
 
 In the sidebar replay, keep a Mission selected in the other pane. After the host recovers, Retry should add Review onboarding just below Review imports. Filter for onboarding and check that the matching Mission appears from the next page while Review alerts stays open. If a page adds no matching cards, use Show more Missions to continue. The test also checks when older sessions stay in the archive as the window narrows.
 

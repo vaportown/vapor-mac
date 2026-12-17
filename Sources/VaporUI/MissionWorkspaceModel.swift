@@ -890,7 +890,7 @@ final class MissionWorkspaceModel {
     }
 
     func canAskFromPhone(_ mission: VaporMission) -> Bool {
-        !busy && !chatUnconfirmed && chatSession == nil && pending == nil && answerReview == nil &&
+        !busy && !chatUnconfirmed && pending == nil && answerReview == nil &&
             screen == .detail && current == mission && SessionIdentity.same(host, mission.host) &&
             MissionQuestion.valid(chatDraft)
     }

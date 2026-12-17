@@ -180,6 +180,7 @@ class CIScopeTests(unittest.TestCase):
             (["visible"], None),
             (["slow", "slow"], None),
             (["loaded", "loaded"], None),
+            (["midload", "midload"], None),
             (["loaded", "timeout"], "Simulator screenshot timed out"),
             (["timeout", "timeout"], "Simulator screenshot timed out"),
             (["timeout", "blank", "visible"], None),
@@ -206,10 +207,10 @@ class CIScopeTests(unittest.TestCase):
                     frame = remaining.pop(0)
                     if frame == "slow":
                         # A busy device needs 30 seconds for either invocation.
-                        self.assertLessEqual(timeout, 40)
+                        self.assertEqual(timeout, 20 if remaining else 90)
                         frame = "visible" if timeout >= 30 else "timeout"
-                    if frame == "loaded":
-                        # A 27.4s checkpoint once preceded a stalled 40s retry.
+                    if frame in {"loaded", "midload"}:
+                        # Both 16.3s and 27.4s checkpoints preceded stalled 40s retries.
                         self.assertEqual(timeout, 20 if remaining else 90)
                         frame = "visible" if timeout >= 60 else "timeout"
                     command[-1].write_bytes(frame.encode())
@@ -218,14 +219,19 @@ class CIScopeTests(unittest.TestCase):
                     return subprocess.CompletedProcess(command, 0)
 
                 with patch("sys.argv", args), patch.dict(os.environ, VAPOR_IOS_FRAME_CHECK="check-frame"), \
-                        patch("time.monotonic", side_effect=[0, 0, 27.4 if frames[0] == "loaded" else 0.1]), \
+                        patch("time.monotonic", side_effect=[0, 0, {"loaded": 27.4, "midload": 16.3}.get(frames[0], 0.1)]), \
                         patch("builtins.print"), patch("time.sleep") as pause, patch("subprocess.run", run):
                     if error:
                         with self.assertRaisesRegex(SystemExit, error):
                             exec(replay, {})
+                        self.assertFalse(dest.with_suffix(".png").exists())
+                        if frames[-1] in {"invalid", "blank"}:
+                            failed = Path(folder, "failed-capture.png")
+                            self.assertEqual(failed.read_bytes(), frames[-1].encode())
                     else:
                         exec(replay, {})
                         self.assertEqual(dest.with_suffix(".png").read_bytes(), b"visible")
+                        self.assertFalse(Path(folder, "failed-capture.png").exists())
                 self.assertEqual(remaining, [])
                 if frames[0] == "visible":
                     pause.assert_not_called()
@@ -252,7 +258,8 @@ class CIScopeTests(unittest.TestCase):
                         return subprocess.CompletedProcess(command, 0)
                     checks.append(timeout)
                     self.assertEqual(options["stdin"].read(), b"same capture")
-                    if len(checks) == 1 or retry is None:
+                    # A loaded runner failed to start the decoder in both 10s and 30s.
+                    if timeout < 45 or retry is None:
                         raise subprocess.TimeoutExpired(command, timeout)
                     return subprocess.CompletedProcess(command, retry)
 
@@ -265,7 +272,10 @@ class CIScopeTests(unittest.TestCase):
                         exec(replay, {})
                         self.assertEqual(dest.with_suffix(".png").read_bytes(), b"same capture")
                 self.assertEqual(len(captures), 1)
-                self.assertEqual(checks, [10, 30])
+                self.assertEqual(checks, [10, 90])
+                if retry is None:
+                    self.assertFalse(dest.with_suffix(".png").exists())
+                    self.assertEqual(Path(folder, "failed-capture.png").read_bytes(), b"same capture")
 
     def test_access_shards_cover_the_full_journey_once_on_each_runtime(self):
         from unittest.mock import patch
@@ -281,14 +291,20 @@ class CIScopeTests(unittest.TestCase):
 
             for runtime in (17, 26):
                 Path(folder, "runner.json").write_text('{"runtimeVersion":"%d.0"}' % runtime)
-                access, sessions = selected("host-access"), selected("session-details")
-                self.assertTrue(access and sessions)
-                self.assertEqual(access + sessions, selected("access"))
-                self.assertEqual("IOSTabTests" in dict(sessions), runtime >= 26)
+                access = selected("host-access")
+                details = selected("session-details")
+                actions = selected("session-actions")
+                combined = access + details + actions
+                self.assertEqual(combined, selected("access"))
+                self.assertEqual(len(dict(combined)), len(combined))
+                frames = [frame for _, checkpoints in combined for frame in checkpoints]
+                self.assertEqual(len(set(frames)), len(frames))
+                self.assertEqual("IOSTabTests" in dict(actions), runtime >= 26)
                 self.assertIn("CompanionRecoveryTests", dict(access))
-                self.assertTrue(any(name.startswith("SessionRowActionTests/") for name, _ in sessions))
+                self.assertIn("SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse", dict(details))
+                self.assertIn("SessionRowActionTests/testReturningFromALaterSessionKeepsTheListPosition", dict(actions))
         matrix = next(line for line in self.jobs["ios-journey"].splitlines() if "journey: [" in line)
-        for shard in ("host-access", "session-details"):
+        for shard in ("host-access", "session-details", "session-actions"):
             self.assertIn(shard, matrix)
             self.assertIn('== "' + shard + '"', (ROOT / "scripts/replay-ios.sh").read_text())
 
@@ -301,10 +317,10 @@ class CIScopeTests(unittest.TestCase):
             scope = {"__file__": str(script)}
             with patch("sys.argv", [str(script), "phone", folder, "share"]):
                 exec(plan, scope)
-            path = Path(folder, "checked.png")
+            path = Path(folder, "exported.png")
             path.write_bytes(b"attachment")
             for results, error in [([0], None), ([1], "Blank"), ([None, 0], None),
-                                   ([None, 1], "Blank"), ([None, None], "timed out")]:
+                                   ([None, 1], "Blank"), ([None, 75], "Blank"), ([None, None], "timed out")]:
                 calls = []
 
                 def run(command, stdin, timeout):
@@ -312,17 +328,21 @@ class CIScopeTests(unittest.TestCase):
                     self.assertEqual(stdin.read(), b"attachment")
                     calls.append(timeout)
                     code = results[len(calls) - 1]
-                    if code is None:
+                    if code is None or (len(calls) == 2 and timeout < 45):
                         raise subprocess.TimeoutExpired(command, timeout)
                     return subprocess.CompletedProcess(command, code)
 
-                with self.subTest(results=results), patch("subprocess.run", run):
+                with self.subTest(results=results), patch("subprocess.run", run), tempfile.TemporaryDirectory() as output:
+                    scope["output"] = Path(output)
                     if error:
                         with self.assertRaisesRegex(SystemExit, error):
-                            scope["validate_attachment"](path, "checked")
+                            scope["save_attachment"](path, "checked")
                     else:
-                        scope["validate_attachment"](path, "checked")
-                    self.assertEqual(calls, [10, 30][:len(results)])
+                        scope["save_attachment"](path, "checked")
+                    expected = Path(output, "failed-checked.png" if error else "checked.png")
+                    self.assertEqual(list(Path(output).iterdir()), [expected])
+                    self.assertEqual(expected.read_bytes(), b"attachment")
+                    self.assertEqual(calls, [10, 90][:len(results)])
 
     def test_failed_replay_exports_only_diagnostic_images_and_still_fails(self):
         import io
@@ -355,6 +375,93 @@ class CIScopeTests(unittest.TestCase):
             self.assertEqual(log.getvalue().splitlines()[-1], "testSharedTab Sharing timed out.")
             self.assertEqual({p.name for p in Path(folder).iterdir()},
                              {"failed-failure.jpg", "failed-screen.png", "failed-writing.xcresult"})
+
+    def test_first_launch_proves_offline_readiness_before_xctest_without_retrying(self):
+        import json
+        from unittest.mock import patch
+        script = ROOT / "scripts/replay-ios-share.py"
+        text = script.read_text()
+        plan = compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
+        for case in ("ready", "cold", "slow-setup", "exhausted", "combined", "wrong-device", "stale", "late", "crash", "wrong-screen", "signed-in",
+                     "network", "keychain", "push", "failed", "removal-error", "removal-timeout"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                output = Path(folder)
+                scope = {"__file__": str(script)}
+                with patch("sys.argv", [str(script), "phone", folder, "share"]):
+                    exec(plan, scope)
+                runner = output / "runner.json"
+                runner.write_text(json.dumps({"ownedSimulator": "other" if case == "wrong-device" else "phone",
+                                              "previewBuild": "Debug"}))
+                checkpoint = output / "Documents/preview-checkpoint.json"
+                checkpoint.parent.mkdir()
+                if case in ("stale", "combined"):
+                    checkpoint.write_text("{}")
+                actions = []
+                elapsed = 0
+                # Simulate a cold install or container lookup without spending wall time.
+                durations = {"cold": (32, 78, 2), "slow-setup": (108, 108, 23),
+                             "exhausted": (119, 119, 3), "late": (0, 0, 121)}
+                install, lookup, launch_time = durations.get(case, (0, 0, 2))
+
+                def run(args, **options):
+                    nonlocal elapsed
+                    self.assertEqual(args[:2], ["xcrun", "simctl"])
+                    self.assertEqual(args[3], "phone")
+                    self.assertTrue(options["check"])
+                    self.assertGreater(options["timeout"], 0)
+                    self.assertLessEqual(options["timeout"], 120)
+                    if args[2] != "uninstall":
+                        self.assertLessEqual(options["timeout"], 240 - elapsed)
+                    if args[2] in ("install", "get_app_container"):
+                        duration = install if args[2] == "install" else lookup
+                        self.assertGreaterEqual(options["timeout"], duration)
+                        elapsed += duration
+                    actions.append(args[2])
+                    if args[2] == "uninstall":
+                        self.assertEqual(args[4:], ["town.vapor.ios"])
+                        if case == "removal-error":
+                            raise subprocess.CalledProcessError(1, args)
+                        if case == "removal-timeout":
+                            raise subprocess.TimeoutExpired(args, options["timeout"])
+                    if args[2] == "launch":
+                        elapsed += launch_time
+                        self.assertEqual(options["env"]["SIMCTL_CHILD_VAPOR_IOS_PREVIEW_SCENARIO"], "onboarding")
+                        if case == "crash":
+                            raise subprocess.CalledProcessError(1, args)
+                        if case != "late":
+                            checkpoint.write_text(json.dumps({
+                                "scenario": "tasks" if case == "wrong-screen" else "onboarding",
+                                "passed": case != "failed", "signedIn": case == "signed-in",
+                                "networkAttempts": int(case == "network"), "keychainLoaded": case == "keychain",
+                                "pushRegistrationRequested": case == "push",
+                            }))
+                    return subprocess.CompletedProcess(args, 0, stdout=folder)
+
+                with patch("subprocess.run", run), patch("builtins.print"), \
+                        patch("time.monotonic", side_effect=lambda: elapsed):
+                    launch = scope["confirm_first_launch"]
+                    if case == "combined":
+                        launch("phone", output, "Vapor.app", "ci")
+                        self.assertEqual(actions, [])
+                        self.assertTrue(checkpoint.exists())
+                    elif case in ("ready", "cold", "slow-setup"):
+                        launch("phone", output, "Vapor.app", "host-access")
+                        self.assertEqual(actions, ["install", "get_app_container", "launch", "uninstall"])
+                        self.assertEqual(json.loads(runner.read_text())["firstLaunchSeconds"], launch_time)
+                    elif case in ("removal-error", "removal-timeout"):
+                        failure = subprocess.TimeoutExpired if case == "removal-timeout" else subprocess.CalledProcessError
+                        with self.assertRaises(failure):
+                            launch("phone", output, "Vapor.app", "composer-history")
+                        self.assertEqual(actions, ["install", "get_app_container", "launch", "uninstall"])
+                        self.assertNotIn("firstLaunchSeconds", json.loads(runner.read_text()))
+                    else:
+                        with self.assertRaises(subprocess.CalledProcessError if case == "crash" else SystemExit):
+                            launch("phone", output, "Vapor.app", "host-access")
+                        self.assertNotIn("uninstall", actions)
+                        self.assertEqual(actions.count("launch"), int(case not in ("wrong-device", "stale")))
+                        if case == "wrong-device":
+                            self.assertEqual(actions, [])
+                        self.assertNotIn("firstLaunchSeconds", json.loads(runner.read_text()))
 
     def test_prebuilt_destination_retries_only_a_missing_booted_phone_once(self):
         from unittest.mock import patch

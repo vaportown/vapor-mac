@@ -52,6 +52,52 @@ func tapSheetTarget(_ button: XCUIElement, in app: XCUIApplication, _ name: Stri
     window.coordinate(withNormalizedOffset: offset).tap()
 }
 
+// VaporToggleStyle exposes a switch for VoiceOver but draws a single full-row button.
+// XCTest can fail inside a hittability query on the separate switch representation.
+// Measure the enabled row, then deliver one touch. The caller verifies the new value.
+@MainActor
+func tapSheetSwitch(_ control: XCUIElement, in app: XCUIApplication, _ name: String,
+                    file: StaticString = #filePath, line: UInt = #line) {
+    guard control.elementType == .switch else {
+        XCTFail("\(name) is not a switch.", file: file, line: line)
+        return
+    }
+    let window = app.windows.firstMatch
+    let result = measureSheetTarget(
+        now: { ProcessInfo.processInfo.systemUptime },
+        pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) },
+        read: { control.exists && control.isEnabled ? control.frame : nil }
+    )
+    guard result.stable, let frame = result.frame,
+          let point = sheetSwitchCenter(frame, in: window.frame) else {
+        XCTFail("\(name) needs a stable, enabled, visible 44-point target. Last frame \(String(describing: result.frame)).",
+                file: file, line: line)
+        return
+    }
+    window.coordinate(withNormalizedOffset: point).tap()
+}
+
+func sheetSwitchCenter(_ frame: CGRect, in bounds: CGRect) -> CGVector? {
+    let center = CGPoint(x: frame.midX, y: frame.midY)
+    let visible = frame.intersection(bounds)
+    guard !frame.isEmpty, !bounds.isEmpty, !bounds.isInfinite, bounds.contains(center),
+          min(visible.width, visible.height) + 1e-9 >= 44 else { return nil }
+    return CGVector(dx: (center.x - bounds.minX) / bounds.width,
+                    dy: (center.y - bounds.minY) / bounds.height)
+}
+
+// XCTest can take longer than the polling window to return a single accessibility
+// snapshot. Check the value it returned before deciding whether to request another.
+func waitForSheetSwitchOn(now: () -> TimeInterval, pause: () -> Void, read: () -> String?) -> Bool {
+    let deadline = now() + 5
+    repeat {
+        if read() == "1" { return true }
+        guard now() < deadline else { return false }
+        pause()
+    } while now() < deadline
+    return false
+}
+
 func measureSheetTarget(now: () -> TimeInterval, pause: () -> Void, read: () -> CGRect?) -> (stable: Bool, frame: CGRect?) {
     let deadline = now() + 5
     var previous: CGRect?

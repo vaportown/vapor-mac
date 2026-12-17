@@ -879,6 +879,20 @@ final class MissionRecoveryTests: XCTestCase {
         XCTAssertEqual(model.chatSession?.id, "talk")
         XCTAssertTrue(model.chatDraft.isEmpty)
         XCTAssertFalse(model.chatUnconfirmed)
+        // The last conversation remains reachable while the next question
+        // still addresses the selected Mission and rechecks its revision.
+        model.chatDraft = "Could we move the review to Tuesday?"
+        XCTAssertTrue(model.canAskFromPhone(reviewed))
+        XCTAssertFalse(model.canAskFromPhone(mission))
+        model.askFromPhone(reviewed) { _ in false }
+        XCTAssertEqual(host.dispatched().count, 1)
+        XCTAssertEqual(model.chatSession?.id, "talk")
+        model.askFromPhone(reviewed) { $0 == "studio" }
+        try await finish(model)
+        XCTAssertEqual(host.dispatched().count, 2)
+        XCTAssertTrue(host.dispatched().last?.prompt.hasSuffix("Could we move the review to Tuesday?") == true)
+        XCTAssertTrue(model.chatDraft.isEmpty)
+        XCTAssertTrue(host.evidence().0.isEmpty)
     }
 
     func testPhoneMissionChatPreservesDraftAcrossLostOrMismatchedReceipts() async throws {
