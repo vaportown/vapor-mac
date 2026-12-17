@@ -120,6 +120,25 @@ final class ShareQuestionTests: XCTestCase {
         XCTAssertEqual(calls, ["prepare", "approve", "revoke"])
     }
 
+    func testUnfinishedReviewCanBeDiscardedWithNoPhoneConnection() async throws {
+        var calls: [String] = []
+        let sharing = try service(onPhones: { XCTFail("Offline recovery should not require a connected phone.") }) { op, _ in
+            calls.append(op)
+            if op == "revoke" { return Data(#"{"applied":true}"#.utf8) }
+            return Data(#"""
+            {"host_id":"studio","grants":[
+             {"grant_id":"\#(self.id)","notification_id":"ntf_a","state":"pending","device_id":"phone"},
+             {"grant_id":"n_hidden","notification_id":"ntf_elsewhere","state":"pending","device_id":"other"},
+             {"grant_id":"n_expired","notification_id":"ntf_a","state":"revoked","device_id":"old"}]}
+            """#.utf8)
+        }
+        let options = try await sharing.discover()
+        XCTAssertTrue(options.phones.isEmpty)
+        XCTAssertEqual(options.grants.map(\.id), [id])
+        try await sharing.revoke(id)
+        XCTAssertEqual(calls, ["grants", "revoke"])
+    }
+
     func testWrongSessionAndWrongDeviceCannotEnterReview() async throws {
         XCTAssertTrue(try QuestionPhone.candidates(Data(Self.devices.utf8), host: "other").isEmpty)
         for response in [prepared(session: "other"), prepared(phone: "another")] {
@@ -148,7 +167,7 @@ final class ShareQuestionTests: XCTestCase {
         let review = try await service.prepare(XCTUnwrap(phones.first))
         do { _ = try await service.approve(review); XCTFail("A lost receipt must not show a code.") }
         catch let error as URLError { XCTAssertEqual(error.code, .timedOut) }
-        let grants = try await service.activeGrants()
+        let grants = try await service.openGrants()
         XCTAssertEqual(grants.map(\.id), [id])
         XCTAssertEqual(calls, ["prepare", "approve", "grants"])
     }

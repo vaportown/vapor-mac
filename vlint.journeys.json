@@ -1039,7 +1039,7 @@
       "title": "Review one permission for a session on iPhone",
       "start": "Open Build iOS companion on the dedicated simulator with a synthetic permission shared by Mac Studio.",
       "steps": [
-        {"action": "Tap Scan question and Allow once.", "expect": "Review shows the Mac, session, exact decision and literal request text. Nothing has been sent.", "image": "ios-permission-review.png"},
+        {"action": "Tap Scan request and Allow once.", "expect": "Review shows the Mac, session, exact decision and literal request text. Nothing has been sent.", "image": "ios-permission-review.png"},
         {"action": "Cancel, choose Reject once, confirm and check the receipt after the reply times out.", "expect": "Mac Studio confirms the rejection. The request and send button disappear.", "image": "ios-permission-received.png"},
         {"action": "Close the request, scan a fresh one, select Allow once and withdraw the request on the Mac.", "expect": "The phone reports that the request is unavailable. Neither the content nor the confirmation remains.", "image": "ios-permission-withdrawn.png"}
       ],
@@ -1050,9 +1050,9 @@
       "title": "Answer a shared question on iPhone and check its receipt",
       "start": "Open the live Build iOS companion session on the dedicated simulator. The Mac and phone use a synthetic grant and the scanner needs no camera.",
       "steps": [
-        {"action": "Tap Scan question, select Now and tap Review choice.", "expect": "The review shows the intended session and exact choice. Nothing has been sent.", "image": "ios-question-review.png"},
+        {"action": "Tap Scan request, select Now and tap Review choice.", "expect": "The review shows the intended session and exact choice. Nothing has been sent.", "image": "ios-question-review.png"},
         {"action": "Send once and let the Mac response time out.", "expect": "The answer controls disappear. Check receipt lets you confirm delivery without sending again.", "image": "ios-question-check.png"},
-        {"action": "Check the receipt.", "expect": "The Mac confirms receipt. Close question to return to the session.", "image": "ios-question-received.png"}
+        {"action": "Check the receipt.", "expect": "The Mac confirms receipt. Close request to return to the session.", "image": "ios-question-received.png"}
       ],
       "run": ["bash", "scripts/replay-ios.sh", "access"],
       "sources": ["Sources/VaporIOS/IOSPairedQuestion.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporMacCore/PairedQuestionLocator.swift", "Sources/VaporMacCore/PairedSessionQuestion.swift", "Sources/VaporMacCore/PairedQuestionDevice.swift", "Sources/VaporUI/NotificationFormView.swift", "Tests/VaporMacCoreTests/PairedSessionQuestionTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]

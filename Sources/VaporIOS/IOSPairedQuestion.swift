@@ -74,12 +74,12 @@ struct IOSPairedQuestion: View {
                         .accessibilityLabel("Scan the question code on your Mac")
                 } else {
                     if let error { Text(error).foregroundStyle(VaporTheme.inkMuted) }
-                    Button("Scan question") { begin() }
+                    Button("Scan request") { begin() }
                         .accessibilityHint("Scan a question or a one-time permission request shared from your Mac.")
                         .accessibilityIdentifier("ios.question.scan")
                 }
                 if scanning || question != nil {
-                    Button(scanning ? "Cancel" : "Close question") { close() }
+                    Button(scanning ? "Cancel" : "Close request") { close() }
                         .buttonStyle(.ios(.ghost, fill: true))
                         .accessibilityIdentifier("ios.question.close")
                 }

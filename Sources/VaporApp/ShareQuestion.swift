@@ -89,7 +89,7 @@ struct QuestionSharing {
     }
 
     func discover() async throws -> (grants: [Grant], phones: [QuestionPhone]) {
-        let grants = try await activeGrants()
+        let grants = try await openGrants()
         // A local withdrawal must remain available even if the relay cannot
         // list the destination anymore or the phone has been unpaired.
         guard grants.isEmpty else { return (grants, []) }
@@ -148,7 +148,7 @@ struct QuestionSharing {
 
     /// An interrupted approval can already be active. Show its revocation
     /// control on return instead of repeating approve or minting a new code.
-    func activeGrants() async throws -> [Grant] {
+    func openGrants() async throws -> [Grant] {
         struct Page: Decodable { let host_id: String; let grants: [Grant]; let next: String? }
         var body = ["host_id": access.host]
         var matches: [Grant] = []
@@ -156,7 +156,7 @@ struct QuestionSharing {
             let raw = try await run("grants", JSONEncoder().encode(body))
             let page = try JSONDecoder().decode(Page.self, from: raw)
             guard SessionIdentity.same(page.host_id, access.host), page.grants.count <= 64 else { throw Problem.stale }
-            matches += page.grants.filter { $0.notification_id == item.id && $0.state == "active" }
+            matches += page.grants.filter { $0.notification_id == item.id && ["active", "pending"].contains($0.state) }
             guard let next = page.next else { return matches }
             guard next > (body["after"] ?? "") else { throw Problem.stale }
             body["after"] = next
@@ -234,10 +234,16 @@ struct ShareQuestion: View {
                     .accessibilityIdentifier("vapor.question.phone." + phone.id)
                 }
             } else {
-                Text("Shared with iPhone").font(VaporFont.bold(15))
-                Text("Stop sharing before creating another code. An answer already sent will be kept.")
+                let shared = active.contains { $0.state == "active" }
+                Text(shared ? "Shared with iPhone" : "Unfinished review").font(VaporFont.bold(15))
+                if shared {
+                    Text("Stop sharing before creating another code. An answer already sent will be kept.")
+                } else {
+                    Text("Nothing has been shared. Discard this review to choose a phone again.")
+                }
                 ForEach(active) { grant in
-                    Button("Stop sharing · \(String(grant.device_id.suffix(6)))") { revoke(grant.id) }
+                    let label = grant.state == "active" ? "Stop sharing" : "Discard review"
+                    Button(label + " · " + grant.device_id.suffix(6)) { revoke(grant.id) }
                 }
             }
         case .review(let review):
@@ -267,7 +273,7 @@ struct ShareQuestion: View {
             }
             .accessibilityIdentifier("vapor.question.allow")
         case .code(let review, let image):
-            Text("Open this session on \(review.phone.name), choose Scan question and tap the code in the viewfinder.")
+            Text("Open this session on \(review.phone.name), choose Scan request and tap the code in the viewfinder.")
             Image(decorative: image, scale: 1).interpolation(.none).resizable().scaledToFit()
                 .frame(maxWidth: 208).padding(16).background(.white)
                 .accessibilityLabel("Code for one reviewed request")
@@ -288,7 +294,7 @@ struct ShareQuestion: View {
 
     private func load() {
         perform {
-            active = try await sharing.activeGrants()
+            active = try await sharing.openGrants()
             return .choose
         }
     }
