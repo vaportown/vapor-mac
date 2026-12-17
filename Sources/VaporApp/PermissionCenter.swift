@@ -27,6 +27,10 @@ final class PermissionCenter {
     private let microphone: @Sendable () -> PermissionStatus
     private let loginItem: @Sendable () -> PermissionStatus
     private let changeLogin: @Sendable (Bool) throws -> Void
+    private(set) var loginTarget: Bool?
+    private(set) var loginIssue: String?
+    var loginSwitchOn: Bool { loginTarget ?? status(.loginItem).isGranted }
+    @ObservationIgnored var loginDelays: [Duration] = [.milliseconds(150), .milliseconds(350), .seconds(1)]
 
     init(microphone: @escaping @Sendable () -> PermissionStatus = PermissionCenter.microphoneStatus,
          loginItem: @escaping @Sendable () -> PermissionStatus = PermissionCenter.loginItemStatus,
@@ -172,18 +176,38 @@ final class PermissionCenter {
         }
     }
 
+    /// The login service can acknowledge registration before its status changes.
+    /// Ask once, then confirm with bounded reads. Never retry a write.
     func setLaunchAtLogin(_ enabled: Bool, completion: @escaping (String?) -> Void) {
         guard enabled != status(.loginItem).isGranted, begin(.loginItem) else { return }
+        loginTarget = enabled
+        loginIssue = nil
         Task {
-            defer { finishRequest(.loginItem) }
-            let (actual, error) = await Self.background { [changeLogin, loginItem] in
-                var message: String?
-                do { try changeLogin(enabled) } catch { message = error.localizedDescription }
-                return (loginItem(), message)
+            defer {
+                loginTarget = nil
+                finishRequest(.loginItem)
+            }
+            let error: String? = await Self.background { [changeLogin] in
+                do { try changeLogin(enabled); return nil }
+                catch { return error.localizedDescription }
+            }
+            guard !frozen else { return }
+            var actual = await Self.background(loginItem)
+            let expected: PermissionStatus = enabled ? .granted : .notDetermined
+            for delay in loginDelays {
+                guard !frozen, actual != expected, actual != .needsApproval else { break }
+                try? await Task.sleep(for: delay)
+                guard !frozen else { return }
+                actual = await Self.background(loginItem)
             }
             guard !frozen else { return }
             set(.loginItem, actual)
-            completion(error)
+            if actual != expected && actual != .needsApproval {
+                let change = enabled ? "turn on" : "turn off"
+                loginIssue = "Vapor couldn’t \(change) Open at login. " +
+                    (error ?? "Check Login Items in System Settings.")
+            }
+            completion(loginIssue)
         }
     }
 
@@ -202,7 +226,9 @@ final class PermissionCenter {
     }
 
     private func set(_ kind: PermissionKind, _ status: PermissionStatus) {
-        if !frozen && statuses[kind] != status { statuses[kind] = status }
+        guard !frozen, statuses[kind] != status else { return }
+        if kind == .loginItem { loginIssue = nil }
+        statuses[kind] = status
     }
 
     // MARK: - Reading each permission
@@ -232,10 +258,16 @@ final class PermissionCenter {
         guard NotificationManager.isBundledApp,
               !LocalDaemonDiscovery.isTranslocatedOrDMG(bundlePath: Bundle.main.bundlePath)
         else { return .unavailable("Move Vapor to Applications first.") }
-        switch SMAppService.mainApp.status {
+        return loginStatus(SMAppService.mainApp.status)
+    }
+
+    nonisolated static func loginStatus(_ status: SMAppService.Status) -> PermissionStatus {
+        switch status {
         case .enabled: return .granted
         case .requiresApproval: return .needsApproval
-        default: return .notDetermined
+        case .notRegistered: return .notDetermined
+        case .notFound: return .unavailable("macOS couldn’t find Vapor. Reopen it from Applications.")
+        @unknown default: return .unavailable("Check Login Items in System Settings.")
         }
     }
 

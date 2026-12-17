@@ -1,7 +1,9 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import AVFoundation
 import Foundation
+import ServiceManagement
 import VaporMacCore
 import XCTest
 @testable import VaporApp
@@ -131,6 +133,64 @@ final class PermissionRefreshTests: XCTestCase {
         XCTAssertEqual(login.calls, 3)
         XCTAssertEqual(writes.calls, 1)
         XCTAssertEqual(completions, 1)
+    }
+
+    func testLoginSwitchDoesNotBounceDuringDelayedConfirmation() async {
+        for enabled in [true, false] {
+            let before: PermissionStatus = enabled ? .notDetermined : .granted
+            let after: PermissionStatus = enabled ? .granted : .notDetermined
+            let login = PermissionProbe([before, before, before, after], block: 3)
+            let writes = PermissionProbe([after])
+            let center = PermissionCenter(loginItem: { login.read() }, changeLogin: { target in
+                XCTAssertEqual(target, enabled)
+                _ = writes.read()
+            })
+            center.loginDelays = [.zero, .zero]
+            center.refresh([.loginItem])
+            await waitFor { !center.waiting(.loginItem) }
+            center.setLaunchAtLogin(enabled) { XCTAssertNil($0) }
+            XCTAssertEqual(center.loginSwitchOn, enabled)
+            await waitFor { login.calls >= 3 }
+            XCTAssertEqual(center.loginSwitchOn, enabled)
+            XCTAssertEqual(center.status(.loginItem), before)
+            center.setLaunchAtLogin(enabled) { _ in XCTFail("Repeated registration") }
+            login.resume()
+            await waitFor { center.loginTarget == nil }
+            XCTAssertEqual(center.status(.loginItem), after)
+            XCTAssertEqual(center.loginSwitchOn, enabled)
+            XCTAssertEqual(writes.calls, 1)
+            XCTAssertEqual(login.calls, 4)
+        }
+    }
+
+    func testUnconfirmedLoginChangeExplainsFailureThenFollowsSystemSettings() async {
+        for throwsError in [true, false] {
+            let login = PermissionProbe([.notDetermined, .notDetermined, .notDetermined, .granted])
+            let center = PermissionCenter(loginItem: { login.read() }, changeLogin: { _ in
+                if throwsError { throw CocoaError(.fileNoSuchFile) }
+            })
+            center.loginDelays = [.zero]
+            center.refresh([.loginItem])
+            await waitFor { !center.waiting(.loginItem) }
+            center.setLaunchAtLogin(true) { XCTAssertNotNil($0) }
+            await waitFor { center.loginTarget == nil }
+            XCTAssertFalse(center.loginSwitchOn)
+            XCTAssertNotNil(center.loginIssue)
+            center.refreshAfterActivation([.loginItem])
+            await waitFor { center.status(.loginItem) == .granted }
+            XCTAssertTrue(center.loginSwitchOn)
+            XCTAssertNil(center.loginIssue)
+            XCTAssertEqual(login.calls, 4)
+        }
+    }
+
+    func testLoginApprovalAndMissingInstallationAreDifferentFromOff() {
+        XCTAssertEqual(PermissionCenter.loginStatus(.enabled), .granted)
+        XCTAssertEqual(PermissionCenter.loginStatus(.notRegistered), .notDetermined)
+        XCTAssertEqual(PermissionCenter.loginStatus(.requiresApproval), .needsApproval)
+        guard case .unavailable = PermissionCenter.loginStatus(.notFound) else {
+            return XCTFail("Cannot find the service")
+        }
     }
 
     func testSnapshotDoesNotConsultTheSystem() {

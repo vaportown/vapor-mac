@@ -42,7 +42,8 @@ struct MainSidebarView: View {
                     if showsComposer && (!model.showsArchive || model.pane == .newSession) {
                         DispatchBar(store: store, overlayCoordinator: overlayCoordinator, style: .field,
                                     expanded: writing, showingHistory: history, toggleHistory: toggleHistory,
-                                    toggleExpansion: toggleExpansion, composerID: composerID, displayedRoute: route)
+                                    toggleExpansion: toggleExpansion, browseSessions: route.connected ? model.onGridPress : nil,
+                                    composerID: composerID, displayedRoute: route)
                             .frame(height: writing ? max(0, height - lower - 10) : nil)
                             .padding(.bottom, 10)
                     }
@@ -167,7 +168,7 @@ struct MainSidebarView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Clear filter (Esc)")
+                .help("Clear filter")
                 .accessibilityLabel("Clear filter")
             }
         }

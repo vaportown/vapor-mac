@@ -495,19 +495,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if editor?.hasMarkedText() == true {
                 return event
             }
-            // Escape pauses listening before it closes a menu or the panel. It never discards.
-            if event.keyCode == 53, self.store.speechEscape() {
-                return nil
+            let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+            // One press leaves one layer, even when the key stays down.
+            if event.keyCode == MainWindowKeys.escapeKey {
+                guard modifiers.isEmpty else { return event }
+                if event.isARepeat || self.store.speechEscape() { return nil }
             }
-            if event.modifierFlags.intersection([.command, .shift, .control, .option]) == .command, event.charactersIgnoringModifiers == "/" {
+            if self.overlayCoordinator.handleKeyDown(event) { return nil }
+            if self.overlayCoordinator.routesToControl(event) { return event }
+            if modifiers == [.command], event.charactersIgnoringModifiers == "/" {
                 self.store.openModelPicker(in: self.overlayCoordinator)
                 return nil
             }
-            if self.overlayCoordinator.handleKeyDown(event) {
-                return nil
-            }
-            if self.overlayCoordinator.routesToControl(event) { return event }
-            let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
             if modifiers == [.command], event.charactersIgnoringModifiers?.lowercased() == "o" {
                 self.showMainWindow()
                 return nil

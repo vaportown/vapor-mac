@@ -144,6 +144,119 @@ extension SnapshotRenderer {
         return [sessions.path, expanded.path, history.path]
     }
 
+
+    static func renderSystemSettings(in folder: URL) throws -> [String] {
+        let permissions = PermissionCenter()
+        let before = folder.appendingPathComponent("settings-check.png")
+        let after = folder.appendingPathComponent("settings-confirmed.png")
+        let card = VStack(alignment: .leading, spacing: 12) {
+            LoginItemSetting(permissions: permissions, isTranslocated: false)
+            PermissionRow(kind: .microphone, permissions: permissions)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(VaporTheme.panelBg)
+        .environment(\.accessibilityEnabled, true)
+        let size = CGSize(width: 420, height: 280)
+        permissions.freeze([.loginItem: .needsApproval, .microphone: .denied])
+        try renderPNG(view: card, to: before, size: size) { host in
+            _ = try element(in: host, id: "vapor.permission.loginItem")
+            _ = try element(in: host, id: "vapor.permission.microphone")
+        }
+        permissions.freeze([.loginItem: .granted, .microphone: .granted])
+        try renderPNG(view: card, to: after, size: size) { host in
+            _ = try element(in: host, id: "vapor.settings.loginItem")
+            _ = try element(in: host, id: "vapor.permission.microphone")
+        }
+        return [before.path, after.path]
+    }
+
+    /// Route real AppKit events through the window monitor without posting
+    /// to the system, ordering a window, or contacting a host.
+    static func renderKeyboard(in folder: URL, baseNow: UInt64) throws -> [String] {
+        let editing = folder.appendingPathComponent("keyboard-edit.png")
+        let browsing = folder.appendingPathComponent("keyboard-grid.png")
+        let back = folder.appendingPathComponent("keyboard-resume.png")
+        let size = CGSize(width: 1120, height: 780)
+        let store = makeStore(nowSecs: baseNow, tasks: gridTasks(count: 12, nowSecs: baseNow))
+        let controller = MainWindowController(store: store, managesActivationPolicy: false,
+                                              canCheckForUpdates: { false }, onCheckForUpdates: {}, onQuit: {})
+        let model = controller.model
+        let draft = "Check the last build.\nKeep the release notes here."
+        store.dispatchPrompt = draft
+        let view = MainWindowView(store: store, model: model, overlayCoordinator: controller.overlayCoordinator,
+                                  canCheckForUpdates: false, onCheckForUpdates: {}, onQuit: {})
+            .environment(\.accessibilityEnabled, true)
+        try renderPNG(view: view, to: back, size: size) { host in
+            @MainActor func prompt(in view: NSView) -> VaporComposerTextView? {
+                if let editor = view as? VaporComposerTextView { return editor }
+                for child in view.subviews {
+                    if let editor = prompt(in: child) { return editor }
+                }
+                return nil
+            }
+            guard let editor = prompt(in: host), let window = host.window, !window.isVisible else {
+                throw failure("Missing offscreen composer")
+            }
+            controller.bindGrid(in: window)
+            @MainActor func settle() {
+                host.layoutSubtreeIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.06))
+                host.layoutSubtreeIfNeeded()
+            }
+            @MainActor func key(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = [],
+                                editing: Bool = false) throws {
+                guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil, characters: text,
+                    charactersIgnoringModifiers: text, isARepeat: false, keyCode: code),
+                    (controller.handleKeyDown(event, in: window) != nil) == editing else {
+                    throw failure("Unexpected handler for key " + String(code))
+                }
+            }
+            try key(45, "n", .command)
+            settle()
+            _ = try element(in: host, id: "vapor.prompt.browse")
+            guard window.firstResponder === editor else { throw failure("New session did not focus the editor") }
+            let selection = (draft as NSString).range(of: "last build")
+            editor.setSelectedRange(selection)
+            try key(MainWindowKeys.downArrow, "\u{f701}", editing: true)
+            guard model.selection == nil else { throw failure("The grid moved while editing") }
+            try writePNG(host, to: editing, size: size)
+
+            try key(MainWindowKeys.escapeKey, "\u{1b}")
+            let rows = model.navigationRows(store)
+            guard window.firstResponder !== editor, rows.count > 1, rows[0].count > 1 else {
+                throw failure("Expected a wide grid after leaving the prompt")
+            }
+            try key(MainWindowKeys.downArrow, "\u{f701}")
+            try key(MainWindowKeys.rightArrow, "\u{f703}")
+            guard model.selection == rows[0][1] else { throw failure("Right skipped the adjacent session") }
+            try key(MainWindowKeys.downArrow, "\u{f701}")
+            guard model.selection == rows[1][min(1, rows[1].count - 1)] else { throw failure("Down skipped a row") }
+            try key(MainWindowKeys.returnKey, "\r")
+            settle()
+            let selected = model.selection
+            guard selected != nil, model.panelSelection == selected, window.firstResponder !== editor else {
+                throw failure("Opening the panel stole grid focus")
+            }
+            try writePNG(host, to: browsing, size: size)
+
+            try key(45, "n", .command)
+            settle()
+            guard window.firstResponder === editor, editor.string == draft, editor.selectedRange() == selection,
+                  store.dispatchPrompt == draft, store.lastDispatch == nil, store.visiblePendingDispatches.isEmpty else {
+                throw failure("Returning to the prompt changed the draft or sent it")
+            }
+            try key(MainWindowKeys.escapeKey, "\u{1b}")
+            guard model.selection == selected, model.panelSelection == selected else {
+                throw failure("Escape closed the conversation before leaving the editor")
+            }
+            try key(45, "n", .command)
+            settle()
+        }
+        return [editing.path, browsing.path, back.path]
+    }
+
     private static func failure(_ message: String) -> NSError {
         NSError(domain: "VaporSnapshotRenderer", code: 4, userInfo: [NSLocalizedDescriptionKey: message])
     }

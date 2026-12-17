@@ -398,6 +398,18 @@ final class PoolStore {
 
     /// Bumped to ask the prompt field to take keyboard focus.
     var promptFocusRequest = 0
+    @ObservationIgnored private var handledPromptFocus = 0
+
+    /// Home and the main window share one draft. A remount, including a return
+    /// from compact detail, must not replay another editor's request.
+    func takePromptFocus(_ request: Int, menu: Bool) -> Bool {
+        guard request == promptFocusRequest, request != handledPromptFocus, menu == isPopoverOpen else { return false }
+        handledPromptFocus = request
+        return true
+    }
+
+    func cancelPromptFocus() { handledPromptFocus = promptFocusRequest }
+
     /// A system file chooser is open: the panel must stay up while the person uses it.
     var attachmentChooser: NSOpenPanel?
     var isChoosingFiles: Bool { attachmentChooser != nil }

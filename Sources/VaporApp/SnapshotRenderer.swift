@@ -403,6 +403,8 @@ enum SnapshotRenderer {
             writtenPaths.append(url.path)
         }
         writtenPaths.append(contentsOf: try renderCompact(to: dirURL, baseNow: baseNow))
+        writtenPaths.append(contentsOf: try renderKeyboard(in: dirURL, baseNow: baseNow))
+        writtenPaths.append(contentsOf: try renderSystemSettings(in: dirURL))
         writtenPaths.append(contentsOf: try renderChapterChanges(to: dirURL))
         writtenPaths.append(contentsOf: try renderMeetingNotes(in: dirURL))
         writtenPaths.append(contentsOf: try renderForumSketch(in: dirURL))

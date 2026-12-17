@@ -53,6 +53,7 @@ struct DispatchBar: View {
     var toggleHistory: (() -> Void)?
     var toggleExpansion: (() -> Void)?
     var onCompose: (() -> Void)?
+    var browseSessions: (() -> Void)?
     @State private var isPromptFocused = false
     /// This bar's composer, so the speech control acts on the prompt beside it.
     @State var composerID = UUID()
@@ -191,6 +192,7 @@ struct DispatchBar: View {
                 placeholder: placeholder,
                 isEnabled: true,
                 focusRequest: store.promptFocusRequest,
+                takeFocus: { store.takePromptFocus($0, menu: style == .flush) },
                 onFocusChange: { isPromptFocused = $0 },
                 onSubmit: submitDispatch,
                 onNotice: { store.showNotice(VaporNotice(tone: .warning, message: $0)) },
@@ -240,6 +242,19 @@ struct DispatchBar: View {
             HStack(spacing: 1) {
                 destination
                 Spacer(minLength: 4)
+                if isPromptFocused, !expanded, !speech.isRecordingOpen, let browseSessions {
+                    ViewThatFits(in: .horizontal) {
+                        Button(action: browseSessions) {
+                            VaporShortcutHint(VaporShortcut.escape, label: "Browse sessions")
+                                .fixedSize().frame(height: Self.controlHeight).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Browse sessions")
+                        .accessibilityHint("Leave the prompt and keep the draft.")
+                        .accessibilityIdentifier("vapor.prompt.browse")
+                        Color.clear.frame(width: 0, height: 0)
+                    }
+                }
                 promptTools
                 speechControl(speech)
                 sendButton
@@ -375,6 +390,7 @@ struct DispatchBar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .vaporMenuKeys(overlayCoordinator) { store.openModelPicker(in: overlayCoordinator) }
         .accessibilityLabel("Model, " + label)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("vaporPanel")) } action: { overlayCoordinator.modelPickerAnchor = $0 }
         .accessibilityIdentifier("vapor.dispatch.model")

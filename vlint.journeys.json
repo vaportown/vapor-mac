@@ -935,6 +935,27 @@
         "Tests/VaporAppTests/CompactJourneyTests.swift"
       ]
     },
+    "system-settings-recovery": {
+      "title": "Match login and microphone controls to system access",
+      "start": "Offscreen Mac Settings controls with fixed permission states. The replay never reads or changes this device’s permissions.",
+      "steps": [
+        {"action": "Read the rows while login needs approval and the microphone is unavailable.", "expect": "Both rows show a way to check their setting. The microphone row covers the case where macOS already shows access.", "image": "settings-check.png"},
+        {"action": "Return with login and microphone access granted.", "expect": "The login switch is on. Microphone shows Allowed.", "image": "settings-confirmed.png"}
+      ],
+      "run": ["bash", "scripts/replay-home.sh"],
+      "sources": ["Sources/VaporApp/PermissionCenter.swift", "Sources/VaporApp/SettingsView.swift", "Sources/VaporApp/OnboardingWindow.swift", "Sources/VaporApp/SpeechCapture.swift", "Sources/VaporApp/SnapshotRenderer+Compact.swift", "Tests/VaporAppTests/PermissionRefreshTests.swift"]
+    },
+    "keyboard-sessions": {
+      "title": "Leave a prompt, browse sessions, and resume the same draft",
+      "start": "An offscreen Mac window with twelve synthetic sessions routes AppKit keys through the main window controller. No event is posted to other windows.",
+      "steps": [
+        {"action": "Press Command-N, select two words in a multiline draft, and use Down.", "expect": "The editor owns the arrow. No session is selected and Browse sessions shows the key to release the prompt.", "image": "keyboard-edit.png"},
+        {"action": "Press Escape, Down, Right, Down, then Return.", "expect": "The cursor moves to the first cell, across a column, then down one displayed row. The matching session opens.", "image": "keyboard-grid.png"},
+        {"action": "Press Command-N, then Escape and Command-N again.", "expect": "The same text and selection return beside the same session. The draft has never been sent.", "image": "keyboard-resume.png"}
+      ],
+      "run": ["bash", "scripts/replay-home.sh"],
+      "sources": ["Sources/VaporApp/MainWindow/MainWindowController.swift", "Sources/VaporApp/MainWindow/MainWindowModel.swift", "Sources/VaporApp/VaporComposer.swift", "Sources/VaporApp/DispatchBar.swift", "Sources/VaporMacCore/MainWindowKeys.swift", "Sources/VaporMacCore/SpatialNavigation.swift", "Sources/VaporApp/SnapshotRenderer+Compact.swift", "Tests/VaporMacCoreTests/SpatialNavigationTests.swift"]
+    },
     "session-grid": {
       "title": "Pin, move, archive, and resize session cells",
       "start": "macOS 14+ and full Xcode. The real main window views render offscreen with synthetic sessions and marks held in memory; nothing is ordered on screen, no daemon is contacted, and no marks file is read or written. SessionGridTests covers order, moves, sections, colours and the marks file; MainWindowKeysTests covers the keys. Dragging, clicks and VoiceOver need a live run.",
@@ -1281,6 +1302,8 @@
         {"action": "Enter a draft, open Recent prompts, and search with the typo \"realy\".", "expect": "Review relay changes appears and the draft keeps its text.", "image": "ios-recent-search.png"},
         {"action": "Replace One with Two, relaunch, and preview the earlier draft.", "expect": "The editor keeps Two while the preview offers Use draft for One.", "image": "ios-recent-preview.png"},
         {"action": "Touch and hold the attachment button.", "expect": "Add attachment appears as a hint. The picker stays closed.", "image": "ios-attach-hint.png"},
+        {"action": "Find a session, finish searching, and tap its actions button.", "expect": "The filter keeps its text. Open session and Copy prompt appear without a long press.", "image": "ios-session-actions.png"},
+        {"action": "Start a new session, enter a draft, and press Escape.", "expect": "The keyboard hides. Reopening New session recovers the same unsent draft.", "image": "ios-prompt-unfocused.png"},
         {"action": "Press Send while the keyboard is open and the connection fails.", "expect": "The error appears above the keyboard. Cancel and reopen the composer to see the same draft without the old error.", "image": "ios-send-failure.png"},
         {"action": "Choose Auto for the Mac, send a prompt, and lose the launch reply.", "expect": "Vapor asks you to check Sessions before sending again. Editing the draft clears the warning.", "image": "ios-send-unconfirmed.png"},
         {"action": "After a lost reply, tap Send again without changing the draft.", "expect": "Check Sessions keeps the draft. Only Send again starts a second request.", "image": "ios-send-repeat.png"},
@@ -1288,7 +1311,7 @@
         {"action": "Tap Draft Mission brief… and edit the title. Go back and discard the edit.", "expect": "New Mission opens with the prompt as its brief. Back returns to the same unsent draft.", "image": "ios-prompt-brief.png"}
       ],
       "run": ["bash", "scripts/replay-ios.sh", "writing"],
-      "sources": ["ios/UITests/PromptDraftRecoveryTests.swift", "Sources/VaporUI/VaporMissionWorkspace.swift", "Sources/VaporUI/MissionWorkspaceModel.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSPoolStore.swift", "ios/UITests/ComposerHistoryTests.swift", "Sources/VaporIOS/IOSPromptEditor.swift", "Sources/VaporUI/VaporDraftHistory.swift", "Sources/VaporUI/VaporComposerHistory.swift"]
+      "sources": ["Sources/VaporIOS/IOSDesign.swift", "Sources/VaporIOS/IOSTasksView.swift", "Sources/VaporMacCore/SpatialNavigation.swift", "ios/UITests/PromptDraftRecoveryTests.swift", "Sources/VaporUI/VaporMissionWorkspace.swift", "Sources/VaporUI/MissionWorkspaceModel.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSPoolStore.swift", "ios/UITests/ComposerHistoryTests.swift", "Sources/VaporIOS/IOSPromptEditor.swift", "Sources/VaporUI/VaporDraftHistory.swift", "Sources/VaporUI/VaporComposerHistory.swift"]
     },
     "ios-access-and-hosts": {
       "title": "Restore Cloud Relay and choose a Mac for a draft",
