@@ -72,20 +72,13 @@ struct OlderSessionSource: Identifiable {
                          excluding: () -> Set<String>,
                          read: (String?, String, SessionHistoryCursor?) async throws -> SessionHistoryPage) async throws -> SessionHistoryPage {
         guard query.utf8.count <= 256 else { throw VaporClientError.invalidURL }
-        var cursor = before
-        var skips = PoolState.maxTrackedTasks / 25
-        while true {
-            try Task.checkCancellation()
+        return try await SessionHistoryPage.scan(before: before, fromDevice: false, skips: PoolState.maxTrackedTasks / 25) { cursor in
             guard current() else { throw CancellationError() }
             let page = try await read(host, query, cursor)
-            try Task.checkCancellation()
             guard current() else { throw CancellationError() }
-            if let next = page.nextCursor, skips > 0, visible(page, excluding: excluding()).isEmpty {
-                skips -= 1
-                cursor = next
-                continue
-            }
             return page
+        } shouldSkip: { page in
+            visible(page, excluding: excluding()).isEmpty
         }
     }
 }

@@ -85,6 +85,37 @@ public struct SessionHistoryPage: Codable, Equatable, Sendable {
         self.nextCursor = nextCursor
         self.previewIds = previewIds
     }
+
+    fileprivate struct SourceChanged: LocalizedError {
+        var errorDescription: String? { "The source of this history changed. Retry to read from the start." }
+    }
+
+    /// One gesture may skip a bounded number of empty windows. Even an
+    /// empty page owns its cursor. A paired phone and a Mac do not
+    /// necessarily have the same records before it.
+    @MainActor package static func scan(
+        before: SessionHistoryCursor?, fromDevice: Bool?, skips: Int,
+        read: (SessionHistoryCursor?) async throws -> Self,
+        shouldSkip: (Self) -> Bool
+    ) async throws -> Self {
+        var cursor = before
+        var expected = fromDevice
+        var remaining = skips
+        while true {
+            try Task.checkCancellation()
+            let page = try await read(cursor)
+            try Task.checkCancellation()
+            if let expected, page.fromDevice != expected { throw SourceChanged() }
+            expected = page.fromDevice
+            guard let next = page.nextCursor else { return page }
+            guard next.isValid, cursor.map({ next.precedes($0) }) != false else {
+                throw VaporClientError.invalidResponse
+            }
+            guard remaining > 0, shouldSkip(page) else { return page }
+            remaining -= 1
+            cursor = next
+        }
+    }
 }
 
 /// Changing account, endpoint or selected host disposes the in-memory historical page.
@@ -164,7 +195,7 @@ public struct SessionHistoryBrowser: Sendable {
                 // The iPhone's saved records can have a different cut of history.
                 // A cursor from the Mac must not splice the two sources together.
                 clearResults()
-                error = "The source of this history changed. Retry to read from the start."
+                error = SessionHistoryPage.SourceChanged().localizedDescription
                 return
             }
             if let next = incoming.nextCursor, let before = previous.nextCursor, !next.precedes(before) {

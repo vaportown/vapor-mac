@@ -95,16 +95,12 @@ public struct VaporSessionHistoryView: View {
             let revision = browser.revision
             guard browser.loading, !requiresHost || browser.hostID != nil else { return }
             do {
-                var before = browser.cursors.last
                 let hostID = browser.hostID
                 let query = browser.submitted
-                // Sparse searches may cross empty, bounded server scan windows. Keep one gesture bounded locally too.
-                for attempt in 0..<4 {
-                    let result = try await load(hostID, query, before)
-                    try Task.checkCancellation()
-                    guard attempt < 3, result.tasks.isEmpty, let next = result.nextCursor else { browser.complete(.success(result), revision: revision); break }
-                    before = next
-                }
+                let result = try await SessionHistoryPage.scan(
+                    before: browser.cursors.last, fromDevice: browser.page?.fromDevice, skips: 3,
+                    read: { try await load(hostID, query, $0) }, shouldSkip: { $0.tasks.isEmpty })
+                browser.complete(.success(result), revision: revision)
             } catch {
                 guard !Task.isCancelled else { return }
                 browser.complete(.failure(error), revision: revision)

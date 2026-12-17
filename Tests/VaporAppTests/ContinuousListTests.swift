@@ -110,6 +110,56 @@ final class ContinuousListTests: XCTestCase {
         XCTAssertTrue(viewport(in: host) === scroll)
     }
 
+    func testASparseScanRejectsCursorsThatRepeatReverseOrAreMalformed() async throws {
+        let first = SessionHistoryCursor(updatedAtSecs: "25", id: "b")
+        for invalid in [first, .init(updatedAtSecs: "25", id: "c"),
+                        .init(updatedAtSecs: "26", id: "a"), .init(updatedAtSecs: "024", id: "a")] {
+            var reads = 0
+            do {
+                _ = try await SessionHistoryPage.scan(before: nil, fromDevice: nil, skips: 4) { before in
+                    reads += 1
+                    return SessionHistoryPage(tasks: [], nextCursor: before == nil ? first : invalid)
+                } shouldSkip: { _ in true }
+                XCTFail("Sparse history followed an invalid cursor")
+            } catch VaporClientError.invalidResponse {
+                XCTAssertEqual(reads, 2)
+            }
+        }
+    }
+
+    // spec[verify session.archive.list] spec[verify ui.surfaces.shared]
+    func testEmptyHistoryWindowsCannotCarryACursorAcrossSources() async throws {
+        @MainActor final class Sparse {
+            var cursors: [String] = []
+
+            func read(_ before: SessionHistoryCursor?) -> SessionHistoryPage {
+                cursors.append(before?.id ?? "start")
+                switch cursors.count {
+                case 1: return SessionHistoryPage(tasks: [], nextCursor: .init(updatedAtSecs: "30", id: "mac"))
+                case 2: return SessionHistoryPage(tasks: [], nextCursor: .init(updatedAtSecs: "20", id: "phone")).markedDeviceCopy()
+                default: return SessionHistoryPage(tasks: [])
+                }
+            }
+        }
+        let source = Sparse()
+        let view = VaporSessionHistoryView(hosts: [], hostID: "desk", requiresHost: true,
+                                           load: { _, _, before in await source.read(before) }, close: {})
+            .environment(\.accessibilityEnabled, true)
+        let size = NSRect(x: 0, y: 0, width: 360, height: 400)
+        let host = NSHostingView(rootView: view)
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: size, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        host.frame = size
+        defer { window.contentView = nil }
+        try await wait(in: host) { source.cursors.count >= 2 }
+        let retry = try SnapshotRenderer.element(in: host, text: "Retry", enabled: true)
+        XCTAssertEqual(source.cursors, ["start", "mac"])
+        XCTAssertTrue(retry.accessibilityPerformPress?() == true)
+        try await wait(in: host) { source.cursors.count >= 3 }
+        XCTAssertEqual(source.cursors, ["start", "mac", "start"])
+    }
+
     // spec[verify session.archive.list] spec[verify ui.surfaces.shared]
     func testScrollRetryAndReturnPreserveTheVisibleRowsAtBothWidths() async throws {
         VaporFonts.register()
