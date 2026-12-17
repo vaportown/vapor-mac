@@ -705,6 +705,11 @@ final class PoolStore {
     @ObservationIgnored private var capturedTime: MeetingNote.Timing?
     private(set) var meetingCapture: MeetingRecording?
 
+    /// The input can close before the recognizer returns the last words.
+    var finishingMeeting: Bool {
+        meetingCapture != nil && speech.phase == .processing && !isMicrophoneOpen
+    }
+
     func recordMeeting(from composer: UUID) {
         guard meetingCapture == nil, !speech.isRecordingOpen, speechInsertion == nil,
               !currentDraft.hasUnfinishedSpeech, !currentDraft.meeting.draft.storageUnavailable,
@@ -722,6 +727,7 @@ final class PoolStore {
     /// Shown in the control after a microphone grant whose start was refused because the
     /// prompt's window had lost the keyboard. Cleared on the next start.
     private(set) var speechHint: String?
+    @ObservationIgnored private var speechAccessRead: UUID?
     /// The microphone, model, and permission. Tests replace them.
     @ObservationIgnored var speechServices = SpeechServices.live
     /// The connection to the speech service. While the switch is off (every shipped build) it
@@ -4606,6 +4612,30 @@ final class PoolStore {
         }
     }
 
+    /// A notice in either composer can outlive the visit to System Settings.
+    /// This check never requests access or resumes a recording.
+    func refreshSpeechAccessMessage() {
+        guard speech.failure == SpeechControlWords.microphoneOff ||
+            notice?.message == SpeechControlWords.microphoneOff ||
+            speechHint == SpeechControlWords.accessGranted else { return }
+        let id = UUID()
+        speechAccessRead = id
+        speechServices.checkAuthorization { [weak self] granted in
+            guard let self, speechAccessRead == id else { return }
+            speechAccessRead = nil
+            reconcileSpeechAccessMessage(granted: granted)
+        }
+    }
+
+    private func reconcileSpeechAccessMessage(granted: Bool) {
+        if granted {
+            if speech.failure == SpeechControlWords.microphoneOff { dismissSpeechFailure() }
+            if notice?.message == SpeechControlWords.microphoneOff { dismissNotice() }
+        } else if speechHint == SpeechControlWords.accessGranted {
+            speechHint = nil
+        }
+    }
+
     /// The composer applied the request, or found nothing to insert.
     /// Idempotent: a second report of the same id does nothing.
     func speechInserted(_ id: UUID) {
@@ -4715,6 +4745,7 @@ final class PoolStore {
         case .none:
             break
         case .startEngine:
+            speechAccessRead = nil
             startSpeech()
         case .cancelStart:
             dictationPending = nil
@@ -4883,6 +4914,7 @@ final class PoolStore {
         dictationPending = .checking(request)
         speechServices.checkAuthorization { [weak self] authorized in
             guard let self, dictationPending == .checking(request), speech.phase == .arming else { return }
+            reconcileSpeechAccessMessage(granted: authorized)
             if authorized {
                 dictationPending = nil
                 openMicrophone()
@@ -4898,6 +4930,7 @@ final class PoolStore {
                 let granted = await speechServices.requestAccess()
                 guard dictationPending == .asking(request), speech.phase == .arming else { return }
                 dictationPending = nil
+                reconcileSpeechAccessMessage(granted: granted)
                 if granted {
                     openMicrophone()
                     // After Allow the system alert usually leaves the panel without the

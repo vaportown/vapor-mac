@@ -90,6 +90,7 @@ struct DispatchBar: View {
         let route = route ?? store.promptRoute
         guard route.connected else { return "Connect to a Mac to send this prompt." }
         if store.isBusy { return "Wait for the current request to finish." }
+        if store.finishingMeeting { return "Wait for the meeting transcript to finish." }
         if store.meetingCapture != nil { return "Stop the meeting before sending a prompt." }
         if store.speechInsertion != nil || store.currentDraft.hasUnfinishedSpeech { return "Finish dictation to send this prompt." }
         if store.currentDraft.hasMarkedText { return "Finish editing the current word." }
@@ -130,7 +131,8 @@ struct DispatchBar: View {
             let notes = store.meetingNotes(style == .flush ? .menu : .mac)
             if notes != nil || store.currentDraft.meeting.hasWords || store.meetingCapture != nil {
                 MeetingControls(meeting: store.currentDraft.meeting, busy: store.speech.isRecordingOpen,
-                                recording: store.meetingCapture != nil,
+                                recording: store.meetingCapture != nil && !store.finishingMeeting,
+                                finishing: store.finishingMeeting,
                                 start: { store.recordMeeting(from: composerID) },
                                 stop: { store.finishSpeech() })
                     .environment(\.meetingNotes, notes)

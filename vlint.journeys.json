@@ -847,6 +847,11 @@
         },
         {
           "action": "Use the synthetic microphone for two updates and stop the meeting.",
+          "expect": "Finishing meeting transcript appears. The microphone label and Stop meeting disappear while the last words are being processed.",
+          "image": "notes-finishing.png"
+        },
+        {
+          "action": "Wait for the final words to arrive.",
           "expect": "The separate transcript contains the words once, with Resume, Save to Notes, and Discard. The prompt stays untouched.",
           "image": "notes-captured.png"
         },
@@ -893,6 +898,8 @@
         "Sources/VaporUI/MeetingNoteLibrary.swift",
         "Tests/VaporAppTests/MeetingNoteLibraryTests.swift",
         "Sources/VaporApp/SnapshotRenderer+MeetingNotes.swift",
+        "Sources/VaporApp/DispatchBar.swift",
+        "Tests/VaporAppTests/SpeechStoreTests.swift",
         "Sources/VaporApp/PoolStore+MeetingNotes.swift",
         "Tests/VaporMacCoreTests/MeetingNoteTests.swift"
       ]

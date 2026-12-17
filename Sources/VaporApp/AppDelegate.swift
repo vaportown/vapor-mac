@@ -546,6 +546,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        store.refreshSpeechAccessMessage()
         Task { [weak self] in await self?.store.refreshAfterPortal() }
     }
 
