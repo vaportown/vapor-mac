@@ -25,7 +25,8 @@ struct SessionGridView: View {
             let fitted = model.showsArchive ? GridDensity.standard :
                 GridDensity.fitting(count: rows.openCount, width: width, height: geo.size.height)
             let requested = model.chosenDensity ?? fitted
-            let density = model.displayedDensity(requested).effective(width: width)
+            let limit = GridDensity.largestCard(width: width)
+            let density = model.displayedDensity(requested, limit: limit)
             let columns = density.fittedColumns(count: rows.openCount, width: width, height: geo.size.height)
             let missionDensity = model.compactLayout ? GridDensity.list :
                 (density.isTile || model.chosenDensity == nil ? GridDensity.standard.effective(width: width) : density)
@@ -36,6 +37,7 @@ struct SessionGridView: View {
                                 density: density, columns: columns, missionDensity: missionDensity, width: width)
                 .onChange(of: missionDensity.columns(width: width), initial: true) { _, value in model.missionColumns = value }
                 .onChange(of: fitted, initial: true) { _, value in model.fittedDensity = value }
+                .onChange(of: limit, initial: true) { _, value in model.gridZoomLimit = value }
                 .onChange(of: columns, initial: true) { _, value in
                     model.gridColumns = value
                     if model.selection != nil { model.revealsSelection = true }
@@ -338,7 +340,7 @@ private struct SessionGridDocument: View {
             VaporSectionHeader(header(section.title, count: shown.count + pending.filter { !$0.isFailed }.count + hidden),
                                dotColor: section == .pinned ? VaporTheme.inkMuted : nil) {
                 if (section == .sessions || (section == .pinned && rows.layout.sessions.isEmpty)),
-                   rows.openCount > 1 || model.chosenDensity != nil {
+                   rows.openCount > 0 || model.chosenDensity != nil {
                     SessionMapControls(store: store, model: model, overlay: overlayCoordinator, width: width,
                                        movable: section == .sessions ? rows.movableCount(in: tasks) : 0,
                                        rows: rows, sessions: section == .sessions ? shown : [], map: map)

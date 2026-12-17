@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "vlint 0.9.3 mapped 47 journeys and 313 steps. Compared ios-cloud-state-recovery steps 11 and 12 with the simulator script. They still require both edit and reopen checkpoints. The new setup phase opens an empty synthetic replica with the pinned SDK before the fixture models a successful pull. On 0.7.50 the exact runner seed, edit and reopen sequence preserved one thread, its original post and two queued writes with SQLite integrity ok. Reopening a 0.7.35 fixture matched. All 13 runner tests passed, including refusal of early and repeated seeding. The hosted replay still checks network isolation, both screenshots and both checkpoints.",
-    "fingerprint": "d3549279c228a5f25abb7c9d284fad56d7c7f5a173d841602b7ca035244a09f1"
+    "evidence": "vlint 0.9.3 map and map --summary listed 47 journeys and 314 steps. Matched all 33 names in the agent commands to the registered runners and traced VLINT_WALK_DIR through their scripts and XCTest helpers. Checked the compact composer, session windows and iOS image paths against the map. In a disposable copy vlint refused version 2 and a missing action. Cumulus rejected a distinct extra image step and left the fingerprint unchanged for a note. The six hidden Mac journeys passed 62 steps, including zoom during a question. The installed EmbeddingGemma 2 comparison checked actual button order and 256 avatar colors at two widths. The ordinary replay fit all 75 sessions at desktop width and 32 in the narrow window. Visible and simulator runs stay on dedicated runners.",
+    "fingerprint": "a2f6d66f6503b5639aec9177960e3b0e3680e896e4c7d9a6f2d134c7ca9a9405"
   },
   "mac.minimum": {
     "assessment": "supported",

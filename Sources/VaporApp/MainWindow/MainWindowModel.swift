@@ -207,17 +207,21 @@ final class MainWindowModel {
         if selection != nil { revealsSelection = true }
     }
 
-    /// On a narrow window the list replaces cards, without changing the
-    /// person's choice for the next time they widen the window.
-    func displayedDensity(_ requested: GridDensity) -> GridDensity {
-        if compactLayout && (!requested.isTile || showsArchive) { return .list }
+    /// Keep the last width breakpoint for keyboard and trackpad actions.
+    /// Resizing a split pane never overwrites the person's preferred size.
+    var gridZoomLimit: GridDensity = .large
+
+    func displayedDensity(_ requested: GridDensity, limit: GridDensity) -> GridDensity {
+        if limit == .list || compactLayout && (!requested.isTile || showsArchive) { return .list }
+        if requested == .large { return limit }
         return showsArchive && requested.isTile ? .compact : requested
     }
 
-    var zoomDensity: GridDensity { displayedDensity(density) }
+    var zoomDensity: GridDensity { displayedDensity(density, limit: gridZoomLimit) }
 
     func zoomTarget(_ delta: Int) -> GridDensity {
-        zoomDensity.stepped(delta, narrow: compactLayout, archived: showsArchive)
+        let size = zoomDensity.stepped(delta, narrow: compactLayout, archived: showsArchive)
+        return displayedDensity(size, limit: gridZoomLimit)
     }
 
     func zoom(_ delta: Int) {

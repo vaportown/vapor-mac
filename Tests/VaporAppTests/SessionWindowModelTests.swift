@@ -231,8 +231,43 @@ final class SessionWindowModelTests: XCTestCase {
             }
             measurement = try self.measure(shown, width: model.gridColumns, summaries: summaries, matches: matches)
         }
+        if basis == .learned {
+            let projection = try XCTUnwrap(model.sessionMap.projection(store: store, rows: model.gridDocument(store)))
+            try verifyAvatars(cells, map: projection, file: file, width: width)
+        }
         try lookups.add(cells, count: expected.count, width: width, order: name)
         return try XCTUnwrap(measurement)
+    }
+
+    // spec[verify session.grid.avatar]
+    /// Test the rendered picture as well as the projection. A recycled cell
+    /// can have the right label while its first-party avatar is still stale.
+    private func verifyAvatars(_ cells: [SessionWindowLookups.Cell], map: SessionMap, file: URL, width: Int) throws {
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: file)))
+        let scale = max(1, bitmap.pixelsWide / width)
+        guard bitmap.bitsPerSample == 8, (3...4).contains(bitmap.samplesPerPixel) else {
+            return XCTFail("Expected an 8-bit RGB or RGBA snapshot")
+        }
+        // The snapshot already contains sRGB channels. Reading an NSColor
+        // can reinterpret them as calibrated RGB before conversion.
+        var pixel = Array(repeating: 0, count: bitmap.samplesPerPixel)
+        for cell in cells {
+            let topic = try XCTUnwrap(map.topic(for: cell.id))
+            let accent = try XCTUnwrap(EntityAvatar.topicAccent(topic))
+            let red = Int(accent >> 16), green = Int((accent >> 8) & 255), blue = Int(accent & 255)
+            let x = max(0, Int(cell.rect.minX) * scale)
+            let y = max(0, Int(cell.rect.minY) * scale)
+            var pixels = 0
+            icon: for j in stride(from: y, to: min(bitmap.pixelsHigh, y + 40 * scale), by: scale) {
+                for i in stride(from: x, to: min(bitmap.pixelsWide, x + 40 * scale), by: scale) {
+                    bitmap.getPixel(&pixel, atX: i, y: j)
+                    guard abs(pixel[0] - red) <= 2, abs(pixel[1] - green) <= 2, abs(pixel[2] - blue) <= 2 else { continue }
+                    pixels += 1
+                    if pixels >= 6 { break icon }
+                }
+            }
+            XCTAssertGreaterThanOrEqual(pixels, 6, "Missing avatar colour in \(file.lastPathComponent) for \(cell.id)")
+        }
     }
 }
 #endif

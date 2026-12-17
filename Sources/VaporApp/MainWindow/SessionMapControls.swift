@@ -17,7 +17,7 @@ struct SessionMapLegend {
             hint = "Latest shows the last activity first. Choose Map to group related sessions."
         } else if basis == .learned, let map, map.embeddingCount > 0 {
             label = wide ? "Map · Topics" : "Topics"
-            hint = "EmbeddingGemma 2 grouped \(map.embeddingCount) sessions on this Mac. Matching avatar colors show related work."
+            hint = "EmbeddingGemma 2 grouped \(map.embeddingCount) sessions on this Mac. Sessions in a topic share a color."
         } else if count < 3 {
             label = wide ? "Map · Started" : "Started"
             hint = "Map shows start order until three sessions can be grouped. Latest shows the last activity first."
@@ -85,12 +85,14 @@ struct SessionMapControls: View {
             .accessibilityHint(legend.hint)
             .vaporActionHint(legend.hint, id: "session-grid-order.hint", in: overlay)
         }
-        HStack(spacing: 0) {
-            if width >= 350 { zoomButton(-1) }
-            sizeMenu
-            if width >= 350 { zoomButton(1) }
+        if width >= GridDensity.listBelowWidth || model.chosenDensity != nil {
+            HStack(spacing: 0) {
+                if width >= 350 { zoomButton(-1) }
+                sizeMenu
+                if width >= 350 { zoomButton(1) }
+            }
+            .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 6))
         }
-        .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 6))
     }
 
     private func zoomButton(_ step: Int) -> some View {
@@ -135,11 +137,12 @@ struct SessionMapControls: View {
 
     private func sizes() -> [VaporMenuItem] {
         var options: [(GridDensity?, String)] = [(nil, "Fit to window")]
-        if width >= GridDensity.listBelowWidth { options += [(.overview, "Overview"), (.tile, "Tiles")] }
-        if !model.compactLayout {
-            options += [(.compact, "Compact cards"), (.standard, "Cards"), (.large, "Large cards")]
+        let choices: [(GridDensity, String)] = [(.overview, "Overview"), (.tile, "Tiles"),
+            (.compact, "Compact cards"), (.standard, "Cards"), (.large, "Large cards"), (.list, "List")]
+        let limit = GridDensity.largestCard(width: width)
+        for (size, title) in choices where model.displayedDensity(size, limit: limit) == size {
+            options.append((size, title))
         }
-        options.append((.list, "List"))
         return options.map { size, title in
             let key = size?.rawValue ?? "fit"
             return VaporMenuItem(id: key, title: title, shortcut: size == nil ? VaporShortcut.fitSessions : nil,

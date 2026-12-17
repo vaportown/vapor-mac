@@ -249,6 +249,30 @@ final class SessionMapNavigationTests: XCTestCase {
     }
 
     // spec[verify session.grid.zoom]
+    func testZoomRespectsAvailableCardWidthWithoutChangingTheSavedChoiceOnResize() {
+        let model = MainWindowModel(defaults: nil)
+        model.chooseDensity(.large)
+        model.gridZoomLimit = .largestCard(width: 352)
+        XCTAssertEqual(model.zoomDensity, .standard)
+        XCTAssertEqual(model.zoomTarget(1), .standard)
+        model.zoom(1)
+        XCTAssertEqual(model.chosenDensity, .large)
+        model.gridZoomLimit = .largestCard(width: 272)
+        XCTAssertEqual(model.zoomDensity, .list)
+        model.zoom(-1)
+        model.zoom(1)
+        XCTAssertEqual(model.chosenDensity, .large)
+        model.gridZoomLimit = .largestCard(width: 360)
+        XCTAssertEqual(model.zoomDensity, .large)
+        model.gridZoomLimit = .largestCard(width: 352)
+        model.zoom(-1)
+        XCTAssertEqual(model.chosenDensity, .compact)
+        model.zoom(1)
+        model.zoom(1)
+        XCTAssertEqual(model.chosenDensity, .standard)
+    }
+
+    // spec[verify session.grid.zoom]
     func testPinchIgnoresSmallChangesAndStopsAtTheOverview() {
         let model = MainWindowModel(defaults: nil)
         model.fittedDensity = .tile

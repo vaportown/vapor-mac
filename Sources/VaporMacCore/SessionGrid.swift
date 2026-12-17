@@ -796,6 +796,13 @@ public enum GridDensity: String, CaseIterable, Sendable {
         return self
     }
 
+    /// The split pane can be narrower than a large card while the app
+    /// window is still wide. Resize the card before falling back to a list.
+    package static func largestCard(width: Double) -> GridDensity {
+        if large.effective(width: width) == .large { return .large }
+        return standard.effective(width: width)
+    }
+
     public func columns(width: Double) -> Int {
         guard let cell = effective(width: width).cellWidth else { return 1 }
         return max(1, Int((width + Self.gap) / (cell + Self.gap)))
