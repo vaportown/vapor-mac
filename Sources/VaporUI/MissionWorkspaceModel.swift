@@ -123,6 +123,8 @@ final class MissionWorkspaceModel {
     var notes = ""
     var chatDraft = ""
     var chatUnconfirmed = false
+    var chatSession: TaskRecord?
+    var chatNotice: String?
     var showingGrant = false
     var showingSignal = false
     var showingBudget = false
@@ -388,6 +390,8 @@ final class MissionWorkspaceModel {
         notes = ""
         chatDraft = ""
         chatUnconfirmed = false
+        chatSession = nil
+        chatNotice = nil
         grant = ""
         eventId = ""
         clearAnswer()
@@ -871,6 +875,58 @@ final class MissionWorkspaceModel {
             let preview = try await self.client.previewMission(host: host, project: project, cwd: cwd, work: workClass)
             try Task.checkCancellation()
             self.preview = preview
+        }
+    }
+
+    func canAskFromPhone(_ mission: VaporMission) -> Bool {
+        !busy && !chatUnconfirmed && chatSession == nil && pending == nil && answerReview == nil &&
+            screen == .detail && current == mission && SessionIdentity.same(host, mission.host) &&
+            MissionQuestion.valid(chatDraft)
+    }
+
+    func askFromPhone(_ mission: VaporMission, authorized: @escaping @MainActor (String) -> Bool) {
+        guard canAskFromPhone(mission), authorized(mission.host) else { return }
+        let text = chatDraft
+        chatNotice = nil
+        work {
+            @MainActor func stillHere() -> Bool {
+                !Task.isCancelled && self.screen == .detail && self.current == mission &&
+                    SessionIdentity.same(self.host, mission.host) && self.pending == nil &&
+                    SessionIdentity.same(self.chatDraft, text) && authorized(mission.host)
+            }
+            guard stillHere() else { return }
+            let fresh: VaporMission
+            do { fresh = try await self.client.mission(host: mission.host, id: mission.id) }
+            catch {
+                if stillHere() { self.chatNotice = "Couldn’t check this Mission. Nothing sent. Try again." }
+                return
+            }
+            guard stillHere() else { return }
+            guard SessionIdentity.same(mission.host, fresh.host), SessionIdentity.same(mission.id, fresh.id),
+                  SessionIdentity.same(mission.brief.project, fresh.brief.project),
+                  SessionIdentity.same(mission.brief.cwd, fresh.brief.cwd) else {
+                self.chatNotice = "The destination changed. Nothing sent. Reopen the Mission."
+                return
+            }
+            guard mission.revision == fresh.revision, mission.status == fresh.status else {
+                self.chatNotice = "This Mission changed. Nothing sent. Review it before asking again."
+                if self.answer.isEmpty && self.eventId.isEmpty && !self.keep && self.fieldDrafts.isEmpty {
+                    try await self.showDetail(fresh)
+                }
+                return
+            }
+            let request = try MissionQuestion.request(mission, question: text)
+            self.chatUnconfirmed = true
+            guard let reply = try? await self.client.dispatchTask(request), stillHere(),
+                  reply.confirmsLaunch(on: mission.host),
+                  reply.task.origin == nil || reply.task.origin == .dispatch,
+                  reply.task.facets["vapor.mission"] == nil,
+                  SessionIdentity.same(reply.task.project, request.project),
+                  SessionIdentity.same(reply.task.cwd, request.cwd),
+                  SessionIdentity.same(reply.task.prompt, request.prompt) else { return }
+            self.chatUnconfirmed = false
+            self.chatDraft = ""
+            self.chatSession = reply.task
         }
     }
 

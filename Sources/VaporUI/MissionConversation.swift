@@ -26,8 +26,7 @@ package struct MissionConversation: Sendable {
     }
 
     static func valid(_ prompt: String) -> Bool {
-        prompt.utf8.count <= 4096 && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-            !prompt.unicodeScalars.contains { $0.properties.generalCategory == .control && $0 != "\n" && $0 != "\t" }
+        MissionQuestion.valid(prompt)
     }
 
     @MainActor func supported() async -> Bool {

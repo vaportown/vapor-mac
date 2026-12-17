@@ -1618,6 +1618,16 @@
           "action": "Read the brief for the weekly build log.",
           "expect": "The last result opens as an excerpt. The Mission names the trigger and offers Wake, Pause, and Edit brief above the Markdown instructions.",
           "image": "20-ios-mission-brief.png"
+        },
+        {
+          "action": "Review a question about Tuesday in the iPhone Mission prompt.",
+          "expect": "The Mission prompt and Chat control appear below the record. The Forum answer field stays separate.",
+          "image": "ios-mission-question.png"
+        },
+        {
+          "action": "Reopen the same page after losing the chat receipt.",
+          "expect": "The prompt retains the question. The notice asks the person to check Sessions before another send.",
+          "image": "ios-mission-unconfirmed.png"
         }
       ],
       "run": [
@@ -1636,6 +1646,7 @@
         "Sources/VaporIOS/IOSForumPage.swift",
         "Sources/VaporMacCore/PairedOfflineWorkspace.swift",
         "Sources/VaporUI/VaporMissionWorkspace.swift",
+        "Sources/VaporUI/MissionQuestion.swift",
         "Sources/VaporUI/MissionJourneyView.swift"
       ]
     },
@@ -1716,6 +1727,16 @@
           "action": "Withdraw the summary and collapse the same original.",
           "expect": "An excerpt replaces the summary. The summary marker and old wording disappear.",
           "image": "mission-withdrawn.png"
+        },
+        {
+          "action": "Read the iPhone Mission question at 320 points wide in the shared offscreen view.",
+          "expect": "The question about Tuesday stays in the bottom prompt. Chat names the Mission as its target and explains that a separate chat leaves the Mission asleep.",
+          "image": "mission-phone-question.png"
+        },
+        {
+          "action": "Return to the question after the Mac loses its delivery receipt.",
+          "expect": "The same draft remains visible. Chat is disabled until the person checks Sessions. The Forum answer stays separate.",
+          "image": "mission-phone-unconfirmed.png"
         }
       ],
       "run": [
@@ -1728,6 +1749,8 @@
         "Sources/VaporUI/VaporAdvancedSettings.swift",
         "Sources/VaporUI/MissionWorkspaceModel.swift",
         "Sources/VaporUI/MissionJourneyView.swift",
+        "Sources/VaporUI/MissionQuestion.swift",
+        "Sources/VaporIOS/IOSSessionsView.swift",
         "Sources/VaporMacCore/Missions.swift",
         "Tests/VaporMacCoreTests/MissionWireTests.swift",
         "Tests/VaporAppTests/MissionRecoveryTests.swift"

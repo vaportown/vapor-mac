@@ -1,0 +1,1 @@
+- Ask about a Mission from your iPhone. Chat opens a separate conversation on the selected Mac without waking the Mission. If delivery is uncertain, the draft stays available while you check Sessions.

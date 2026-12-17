@@ -7,7 +7,7 @@ import VaporMacCore
 
 /// Shared synthetic ledger projection for the real Mac and iPhone Mission detail views.
 public struct MissionJourneyView: View {
-    public enum Scene { case detail, recovery, poolUpdate, answerReceived, passFuel, longBrief }
+    public enum Scene { case detail, recovery, poolUpdate, answerReceived, passFuel, longBrief, phoneQuestion, phoneUnconfirmed }
     let scene: Scene
     let report: (Bool) -> Void
     @State private var model: MissionWorkspaceModel
@@ -50,6 +50,9 @@ public struct MissionJourneyView: View {
             }
             switch scene {
             case .longBrief: break
+            case .phoneQuestion, .phoneUnconfirmed:
+                model.chatDraft = "Could the review run on Tuesday?"
+                model.chatUnconfirmed = scene == .phoneUnconfirmed
             case .detail:
                 model.showingBudget = true
                 let pool = #"{"id":"release","host":"studio","revision":3,"daily_microfuel":60000000,"weights":{"onboarding":2,"guides":1}}"#
@@ -96,6 +99,9 @@ public struct MissionJourneyView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     MissionPassHistory(model: model, mission: mission)
                 }.font(VaporFont.regular(13)).vaporPageMargin().padding(.vertical, 12)
+            } else if scene == .phoneQuestion || scene == .phoneUnconfirmed {
+                MissionPageView(journey: model, fromGrid: true)
+                    .environment(\.phoneMissionAccess, PhoneMissionAccess { $0 == "studio" })
             } else {
                 #if os(macOS)
                 MissionPageView(journey: model, fromGrid: true)
@@ -110,6 +116,8 @@ public struct MissionJourneyView: View {
                 let consistent = model.current?.brief.wake.questionId == model.question?.id && model.question?.project == model.current?.brief.project
                 let valid: Bool
                 switch scene {
+                case .phoneQuestion, .phoneUnconfirmed:
+                    valid = !model.chatDraft.isEmpty && model.chatUnconfirmed == (scene == .phoneUnconfirmed)
                 case .longBrief:
                     valid = model.current?.brief.wake.signalKey == "release.ready" && model.question == nil
                 case .detail: valid = model.pending == nil && model.fuelPool?.weights[model.current?.id ?? ""] == 2
