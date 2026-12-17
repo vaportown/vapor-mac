@@ -226,8 +226,7 @@ final class SessionRowActionTests: XCTestCase {
         }
         func tap(_ id: String, named: String? = nil) {
             let button = control(id, named: named)
-            assertTapTarget(button)
-            button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            tapSheetTarget(button, in: app, id)
         }
         func capture(_ id: String) {
             let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -237,15 +236,26 @@ final class SessionRowActionTests: XCTestCase {
         }
         let text = app.staticTexts["ios.files.text"]
         let tab = control("files.open", named: "Shared folder")
+        func checkClosed() {
+            XCTAssertTrue(text.waitForNonExistence(timeout: 6))
+            XCTAssertFalse(app.buttons["ios.folder.back"].exists)
+            XCTAssertFalse(app.buttons["ios.folder.child"].exists)
+            XCTAssertFalse(app.buttons["ios.folder.file"].exists)
+            XCTAssertFalse(app.staticTexts["Drafts"].exists)
+            XCTAssertFalse(tab.exists)
+        }
+        func openReview() {
+            tap("folder.child", named: "Drafts")
+            tap("folder.file", named: "Review.txt")
+            XCTAssertTrue(text.wait(for: \.label, toEqual: "Ready for the second review.", timeout: 8))
+        }
         XCTAssertFalse(tab.label.contains("Drafts"))
         XCTAssertFalse(app.buttons["ios.folder.child"].exists)
         tap("files.open")
         _ = control("folder.child", named: "Drafts")
         XCTAssertFalse(app.buttons["ios.folder.up"].exists)
         capture("ios-folder-list")
-        tap("folder.child")
-        tap("folder.file", named: "Review.txt")
-        XCTAssertTrue(text.wait(for: \.label, toEqual: "Ready for the second review.", timeout: 8))
+        openReview()
         capture("ios-folder-text")
         tap("folder.back")
         XCTAssertTrue(text.waitForNonExistence(timeout: 5))
@@ -257,17 +267,28 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertFalse(text.exists)
         capture("ios-folder-empty")
         tap("folder.up")
-        tap("folder.child", named: "Drafts")
-        tap("folder.file", named: "Review.txt")
-        XCTAssertTrue(text.wait(for: \.label, toEqual: "Ready for the second review.", timeout: 8))
-        for _ in 0..<3 { tap("preview.next") }
-        XCTAssertTrue(text.waitForNonExistence(timeout: 6))
-        XCTAssertFalse(app.buttons["ios.folder.back"].exists)
-        XCTAssertFalse(app.buttons["ios.folder.child"].exists)
-        XCTAssertFalse(tab.exists)
+        openReview()
+        let activity = app.staticTexts["ios.activity.message"]
+        tap("preview.next")
+        XCTAssertTrue(activity.wait(for: \.label, toEqual: "Editing files", timeout: 6))
+        checkClosed()
         capture("ios-folder-withdrawn")
+        tap("preview.next")
+        _ = control("files.open", named: "Shared folder")
+        XCTAssertFalse(text.exists)
+        XCTAssertFalse(app.buttons["ios.folder.child"].exists)
+        tap("files.open")
+        openReview()
+        tap("preview.next")
+        XCTAssertTrue(app.staticTexts["ios.activity.heading"].wait(for: \.label, toEqual: "Updates paused", timeout: 6))
+        checkClosed()
+        tap("preview.next")
+        XCTAssertTrue(activity.wait(for: \.label, toEqual: "Running commands", timeout: 6))
+        checkClosed()
+        capture("ios-folder-reconnected")
     }
 
+    // spec[verify session.live.revocation] spec[verify files.preview.from-paired-host]
     func testNearbyFilePreviewReplacesTextWithPNGAndDisconnects() {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -68,14 +68,14 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Pinned vlint 0.9.3 mapped all 60 journeys and 389 steps with 385 checkpoint references. All 38 documented replay names resolve. I checked the sources and expected captures in the three affected iPhone journeys against the runner and the assertions, including reachability of earlier chapters above the collapsed scan control. The invalid version and missing action fixtures failed as intended. Extra steps changed the count. The dedicated iOS runner executes the interactive steps.",
-    "fingerprint": "cb7492560ae7c45bf57acb24776b7c09a42a80994dbce5ba943aa318e30d5a59"
+    "evidence": "After a16f1269, the pinned vlint 0.9.3 map and map --summary listed 61 journeys, 18 commands and 390 image references. All 50 documented names, runner paths and source paths matched. I traced VLINT_WALK_DIR through session windows, compact composer and iOS outputs. The session-media group includes all five folder checkpoints exactly once on iOS 17 and 26. Version 2 and a missing action failed. An extra step changed the count and a note left it unchanged. The app and UI tests compiled for the simulator. Native replay stays on dedicated runners.",
+    "fingerprint": "3611874444189a5829a695448d82e459e1222943cce8e1fa6ae43d1b9a263e46"
   },
   "mac.minimum": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "At ec4d6e98, Package.swift targets .macOS(.v14) and scripts/bundle-app.sh sets LSMinimumSystemVersion to 14.0. All seven macOS 14+ journey prerequisites, AGENTS and the README agree, including the revised grid test names. The README lists macOS 15+ separately for Rex.",
-    "fingerprint": "587829d3dfc512028d10dfa68c762f059b7a4d6a52e183bda53c49bdcf9242b2"
+    "evidence": "At 83a8c36e, Package.swift sets macOS v14 and scripts/bundle-app.sh sets LSMinimumSystemVersion to 14.0. README, AGENTS and all seven journey prerequisites still agree. The separate Rex requirement stays in place. Pinned 0.16.0 located all 12 passages and detected a change at each revised journey pointer.",
+    "fingerprint": "22b0ade1a6ddfc1de3fbef211b9d56eceab6a296ad20101503908082e64e0b00"
   },
   "panel.controls": {
     "assessment": "supported",

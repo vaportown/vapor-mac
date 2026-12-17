@@ -163,7 +163,7 @@ public enum NearbyFilePreview {
             openFolder == nil ? nil : connection(for: subject)
         }
 
-        package func withdraw(_ previous: NearbyFolder.Offer) {
+        public func withdraw(_ previous: NearbyFolder.Offer) {
             if folder == previous { retire() }
         }
 
@@ -182,7 +182,17 @@ public enum NearbyFilePreview {
             directory = source
             nextFolder += NearbyFolder.span
             do {
-                try await source.open()
+                // Leaving Files cancels the consent task. End this child even
+                // if its first reply is still in the pipe. A later choice on
+                // the same session owns a different directory.
+                try await withTaskCancellationHandler {
+                    try await source.open()
+                } onCancel: { [weak self, weak source] in
+                    Task { @MainActor in
+                        guard let self, let source, self.directory === source else { return }
+                        self.retire()
+                    }
+                }
                 guard !Task.isCancelled, directory === source, connection(for: subject) == visit else {
                     throw CancellationError()
                 }
@@ -194,7 +204,7 @@ public enum NearbyFilePreview {
             }
         }
 
-        package func confirmedFolder(visit: UUID) async -> NearbyFolder.Offer? {
+        public func confirmedFolder(visit: UUID) async -> NearbyFolder.Offer? {
             guard self.visit == visit, let folder, let directory else { return nil }
             do {
                 try await directory.confirm()
@@ -263,6 +273,13 @@ public enum NearbyFilePreview {
     }
 
     @MainActor @Observable public final class Reader {
+        /// Only the index crosses the link. A reconnect can reuse an index,
+        /// and a person can close a file and reopen it during an earlier read.
+        public struct Pending: Equatable, Sendable {
+            public let index: Int
+            fileprivate let visit: UUID
+        }
+
         public private(set) var offer: Offer?
         public private(set) var folder: NearbyFolder.Offer?
         public private(set) var page: NearbyFolder.Page?
@@ -270,6 +287,7 @@ public enum NearbyFilePreview {
         public var viewing: Offer? { offer ?? selected?.file }
         public var available: Bool { offer != nil || folder != nil }
         private var listing: Int?
+        private var readVisit = UUID()
         @ObservationIgnored private var lastPage = -1
         @ObservationIgnored private(set) var presentation = UUID()
         public private(set) var expanded = false
@@ -301,6 +319,7 @@ public enum NearbyFilePreview {
         }
 
         public func backToFolder() {
+            readVisit = UUID()
             buffer = Data()
             content = nil
             selected = nil
@@ -315,14 +334,27 @@ public enum NearbyFilePreview {
             listing = id
         }
 
-        public var request: Int? {
-            if let listing { return listing }
+        public var pending: Pending? {
+            if let listing { return Pending(index: listing, visit: readVisit) }
             guard expanded, content == nil, let offer = viewing else { return nil }
-            return offer.first + buffer.count / blockSize
+            return Pending(index: offer.first + buffer.count / blockSize, visit: readVisit)
         }
+
+        // spec[impl session.live.revocation]
+        public func receive(_ block: Data, for read: Pending) throws {
+            guard read == pending else { return }
+            try consume(block, for: read.index)
+        }
+
+        /// The original single-file API has no way to identify a folder visit.
+        public var request: Int? { folder == nil ? pending?.index : nil }
 
         public func receive(_ block: Data, for request: Int) throws {
             guard self.request == request else { return }
+            try consume(block, for: request)
+        }
+
+        private func consume(_ block: Data, for request: Int) throws {
             if block.isEmpty { update(nil); return }
             if let folder, listing == request {
                 guard block.count <= NearbyFolder.pageLimit,

@@ -278,7 +278,9 @@ class CIScopeTests(unittest.TestCase):
                     self.assertEqual(Path(folder, "failed-capture.png").read_bytes(), b"same capture")
 
     def test_access_shards_cover_the_full_journey_once_on_each_runtime(self):
+        import json
         from unittest.mock import patch
+        folder_steps = json.loads((ROOT / "vlint.journeys.json").read_bytes())["journeys"]["ios-nearby-folder"]["steps"]
         script = ROOT / "scripts/replay-ios-share.py"
         source = script.read_text(encoding="utf-8")
         plan = compile(source[:source.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
@@ -302,6 +304,8 @@ class CIScopeTests(unittest.TestCase):
                 self.assertEqual(len(set(frames)), len(frames))
                 self.assertEqual("IOSTabTests" in dict(actions), runtime >= 26)
                 self.assertIn("CompanionRecoveryTests", dict(access))
+                folder_frames = dict(media)["SessionRowActionTests/testNearbyFolderReturnsToTheSameListAndClosesOnDisconnect"]
+                self.assertEqual([name + ".png" for name in folder_frames], [step["image"] for step in folder_steps])
                 self.assertIn("SessionRowActionTests/testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage", dict(media))
                 self.assertIn("SessionRowActionTests/testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect", dict(media))
                 self.assertIn("SessionRowActionTests/testSummaryHistoryClosesWhenUpdatesPause", dict(details))

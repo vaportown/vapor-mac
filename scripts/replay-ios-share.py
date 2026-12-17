@@ -146,7 +146,8 @@ if journey in ("ci", "access", "host-access"):
     ))
 if journey in ("ci", "access", "session-media"):
     selected.append(("SessionRowActionTests/testNearbyFolderReturnsToTheSameListAndClosesOnDisconnect",
-                     ("ios-folder-list", "ios-folder-text", "ios-folder-empty", "ios-folder-withdrawn")))
+                     ("ios-folder-list", "ios-folder-text", "ios-folder-empty", "ios-folder-withdrawn",
+                      "ios-folder-reconnected")))
     selected.append(("SessionRowActionTests/testNearbyFilePreviewReplacesTextWithPNGAndDisconnects",
                      ("ios-files-text", "ios-files-unreadable", "ios-files-image", "ios-files-withdrawn")))
     selected.append(("SessionRowActionTests/testNewTabFindsAppsAndTheExactSharedItemAfterClosingEveryTab",

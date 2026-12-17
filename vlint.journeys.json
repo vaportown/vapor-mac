@@ -1065,9 +1065,10 @@
         {"action": "Open the shared folder in Files.", "expect": "Drafts appears in Selected folder. There is no path or parent above the shared root.", "image": "ios-folder-list.png"},
         {"action": "Open Drafts and choose Review.txt.", "expect": "The preview reads Ready for the second review. Back to folder returns to this list.", "image": "ios-folder-text.png"},
         {"action": "Return to Drafts, go to the parent, choose Next page and open Archives.", "expect": "The folder has no supported previews. The old text is gone and Parent folder is available.", "image": "ios-folder-empty.png"},
-        {"action": "Return to the parent, reopen Drafts and Review.txt, then disconnect the Mac.", "expect": "The file, folder controls and shared tab all disappear.", "image": "ios-folder-withdrawn.png"}
+        {"action": "Return to the parent, reopen Drafts and Review.txt, then stop sharing the folder on the Mac.", "expect": "Editing files appears in the session. The preview, folder controls, and shared tab disappear.", "image": "ios-folder-withdrawn.png"},
+        {"action": "Share again, open the folder, and choose Review.txt. Disconnect and reconnect the Mac.", "expect": "The new share waits for a tap. After reconnect, Running commands appears without a file, folder, or shared tab.", "image": "ios-folder-reconnected.png"}
       ],
-      "run": ["bash", "scripts/replay-ios.sh", "access"],
+      "run": ["bash", "scripts/replay-ios.sh", "session-media"],
       "sources": ["Sources/VaporApp/FolderVisitCommand.swift", "Sources/VaporApp/MainWindow/ShareChapterHistory.swift", "Sources/VaporUI/FilesPanel.swift", "Sources/VaporMacCore/NearbyFolder.swift", "Sources/VaporMacCore/NearbyFolderExample.swift", "Sources/VaporMacCore/NearbyFilePreview.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSReadingTab.swift", "Sources/VaporIOS/IOSFilePreview.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
     },
     "ios-nearby-file": {

@@ -38,7 +38,7 @@ final class NearbyFolderTests: XCTestCase, @unchecked Sendable {
         XCTAssertLessThan(try XCTUnwrap(slots.max()), Int(UInt32.max))
     }
 
-    @MainActor func testHostilePageNeverOffersPathsOrAReusedSlot() throws {
+    @MainActor func testHostilePageNeverOffersPathsOrAReusedSlot() async throws {
         let grant = NearbyFolder.Offer(start: first)
         let phone = NearbyFilePreview.Reader()
         func reject(_ items: [NearbyFolder.Page.Item], base: Int? = nil) throws {
@@ -47,10 +47,11 @@ final class NearbyFolderTests: XCTestCase, @unchecked Sendable {
             let page = NearbyFolder.Page(name: "Selected folder", items: items, limited: false,
                                          base: base ?? first, parent: false, more: false)
             let bytes = try JSONEncoder().encode(page)
-            XCTAssertThrowsError(try phone.receive(bytes, for: first))
+            let request = try XCTUnwrap(phone.pending)
+            XCTAssertThrowsError(try phone.receive(bytes, for: request))
             XCTAssertFalse(phone.available || phone.expanded)
             XCTAssertNil(phone.page)
-            XCTAssertNil(phone.request)
+            XCTAssertNil(phone.pending)
         }
         for bad in ["", ".secret", "..", "a/b", "a\\b", "a:b", "a\nb", "\u{202E}txt", "\u{2028}",
                     "  ", String(repeating: "á", count: 128)] {
@@ -65,7 +66,8 @@ final class NearbyFolderTests: XCTestCase, @unchecked Sendable {
         try reject([], base: first + 1)
         phone.update(nil, folder: grant)
         phone.open()
-        XCTAssertThrowsError(try phone.receive(Data(repeating: 32, count: NearbyFolder.pageLimit + 1), for: first))
+        let request = try XCTUnwrap(phone.pending)
+        XCTAssertThrowsError(try phone.receive(Data(repeating: 32, count: NearbyFolder.pageLimit + 1), for: request))
         XCTAssertFalse(phone.available)
     }
 
@@ -109,6 +111,40 @@ final class NearbyFolderTests: XCTestCase, @unchecked Sendable {
             beforeReturn?(op)
             return bytes
         }
+    }
+
+    // spec[verify session.live.revocation]
+    @MainActor func testLeavingFilesClosesTheChildWhileOpeningTheFolder() async throws {
+        final class Slow: NearbyFolder.Channel {
+            var reply: CheckedContinuation<Data, Error>?
+            var closed = false
+            func exchange(_ line: Data) async throws -> Data {
+                // Model a pending pipe read, which does not watch Task cancellation.
+                try await withCheckedThrowingContinuation { reply = $0 }
+            }
+            func close() {
+                closed = true
+                reply?.resume(throwing: CancellationError())
+                reply = nil
+            }
+        }
+        let host = NearbyFilePreview.Publisher()
+        let slow = Slow()
+        host.attach(visit, subject: scope, folder: { _ in slow }) { _, _ in throw CancellationError() }
+        let approval = Task { [scope, visit] in
+            try await host.approveFolder(.fixture, subject: scope, visit: visit)
+        }
+        let deadline = ContinuousClock.now + .seconds(2)
+        while slow.reply == nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(2)) }
+        approval.cancel()
+        while !slow.closed && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(2)) }
+        XCTAssertTrue(slow.closed)
+        slow.close()
+        do {
+            _ = try await approval.value
+            XCTFail("The cancelled folder became available.")
+        } catch is CancellationError {}
+        XCTAssertFalse(host.sharing)
     }
 
     @MainActor func testLostScopeBetweenRequestAndReturnNeverSendsThePendingPageOrBlock() async throws {
@@ -195,13 +231,14 @@ final class NearbyFolderTests: XCTestCase, @unchecked Sendable {
         let grant = try await host.approveFolder(.fixture, subject: scope, visit: visit)
         phone.update(nil, folder: grant)
         phone.open()
-        try phone.receive(await host.frame(first, visit: visit), for: first)
+        let page = try XCTUnwrap(phone.pending)
+        try phone.receive(await host.frame(page.index, visit: visit), for: page)
         phone.choose(try XCTUnwrap(phone.page?.items.first?.id))
-        let block = try XCTUnwrap(phone.request)
-        let beyondEnd = await host.frame(block + 1, visit: visit)
+        let block = try XCTUnwrap(phone.pending)
+        let beyondEnd = await host.frame(block.index + 1, visit: visit)
         XCTAssertTrue(beyondEnd.isEmpty)
         XCTAssertEqual(script.calls, ["open", "list"])
-        let hello = await host.frame(block, visit: visit)
+        let hello = await host.frame(block.index, visit: visit)
         XCTAssertEqual(hello, Data("hello".utf8))
         XCTAssertThrowsError(try phone.receive(Data("other".utf8), for: block))
         XCTAssertFalse(phone.available || phone.expanded)
@@ -219,14 +256,14 @@ final class NearbyFolderTests: XCTestCase, @unchecked Sendable {
         phone.update(nil, folder: grant)
         let panel = try XCTUnwrap(PhonePanelOffer(links: NearbyReading.Reader(), files: phone))
         XCTAssertEqual(panel.title, "Shared folder")
-        XCTAssertNil(phone.request)
+        XCTAssertNil(phone.pending)
         XCTAssertNil(phone.page)
         let links = NearbyReading.Reader()
         let active = try XCTUnwrap(PhonePanelOffer(links: links, files: phone))
         XCTAssertTrue(active.open())
         func advance() async throws {
-            let id = try XCTUnwrap(phone.request)
-            let result = await host.frame(id, visit: visit)
+            let id = try XCTUnwrap(phone.pending)
+            let result = await host.frame(id.index, visit: visit)
             XCTAssertFalse(String(decoding: result, as: UTF8.self).contains(String(repeating: "1", count: 32)))
             try phone.receive(result, for: id)
         }
@@ -237,7 +274,7 @@ final class NearbyFolderTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(initial.items.map(\.name), ["Drafts"])
         let child = try XCTUnwrap(initial.items.first)
         phone.choose(child.id + 1)
-        XCTAssertNil(phone.request)
+        XCTAssertNil(phone.pending)
         phone.choose(child.id)
         try await advance()
         let nested = try XCTUnwrap(phone.page)
@@ -275,17 +312,82 @@ final class NearbyFolderTests: XCTestCase, @unchecked Sendable {
         XCTAssertNil(phone.content)
     }
 
+    // spec[verify files.preview.from-paired-host] spec[verify session.live.revocation]
+    @MainActor func testWithdrawAndReconnectWithIdenticalSlotsDiscardPendingReplies() async throws {
+        let phone = NearbyFilePreview.Reader()
+        let links = NearbyReading.Reader()
+        let firstHost = NearbyFilePreview.Publisher()
+        let firstGrant = try await NearbyFolder.example(firstHost, visit: visit, subject: scope)
+        phone.update(nil, folder: firstGrant)
+        let staleTab = try XCTUnwrap(PhonePanelOffer(links: links, files: phone))
+        XCTAssertTrue(staleTab.open())
+        let old = try XCTUnwrap(phone.pending)
+        let held = await firstHost.frame(old.index, visit: visit)
+        firstHost.withdraw(firstGrant)
+        phone.update(nil, folder: await firstHost.confirmedFolder(visit: visit))
+        XCTAssertFalse(phone.available || phone.expanded)
+        XCTAssertNil(phone.pending)
+
+        let next = UUID()
+        let freshHost = NearbyFilePreview.Publisher()
+        let secondGrant = try await NearbyFolder.example(freshHost, visit: next, subject: scope)
+        XCTAssertEqual(firstGrant, secondGrant)
+        phone.update(nil, folder: secondGrant)
+        XCTAssertFalse(staleTab.open())
+        XCTAssertNil(phone.pending)
+        phone.open()
+        let request = try XCTUnwrap(phone.pending)
+        XCTAssertEqual(old.index, request.index)
+        XCTAssertNotEqual(old, request)
+        try phone.receive(held, for: old)
+        try phone.receive(Data(), for: old)
+        try phone.receive(held, for: request.index)
+        XCTAssertNil(phone.request)
+        XCTAssertNil(phone.page)
+        XCTAssertEqual(phone.pending, request)
+        try phone.receive(await freshHost.frame(request.index, visit: next), for: request)
+        XCTAssertEqual(phone.page?.name, "Selected folder")
+
+        phone.choose(try XCTUnwrap(phone.page?.items.first?.id))
+        let drafts = try XCTUnwrap(phone.pending)
+        try phone.receive(await freshHost.frame(drafts.index, visit: next), for: drafts)
+        let item = try XCTUnwrap(phone.page?.items.first)
+        phone.choose(item.id)
+        let opened = try XCTUnwrap(phone.pending)
+        let file = await freshHost.frame(opened.index, visit: next)
+        phone.backToFolder()
+        phone.choose(item.id)
+        let again = try XCTUnwrap(phone.pending)
+        XCTAssertEqual(again.index, opened.index)
+        XCTAssertNotEqual(again, opened)
+        try phone.receive(file, for: opened)
+        XCTAssertNil(phone.content)
+        XCTAssertEqual(phone.pending, again)
+        try phone.receive(await freshHost.frame(again.index, visit: next), for: again)
+        XCTAssertEqual(phone.content, Data("Ready for the second review.".utf8))
+
+        freshHost.detach(next)
+        phone.update(nil)
+        try phone.receive(file, for: again)
+        XCTAssertNil(phone.content)
+        XCTAssertNil(phone.selected)
+        XCTAssertNil(phone.page)
+        XCTAssertFalse(phone.available || phone.expanded)
+    }
+
     @MainActor func testReplayAndReplacedGrantCannotReopenData() async throws {
         let phone = NearbyFilePreview.Reader()
         let host = NearbyFilePreview.Publisher()
         let one = try await NearbyFolder.example(host, visit: visit, subject: scope)
         phone.update(nil, folder: one)
         phone.open()
-        let bytes = await host.frame(first, visit: visit)
-        try phone.receive(bytes, for: first)
+        let initial = try XCTUnwrap(phone.pending)
+        let bytes = await host.frame(initial.index, visit: visit)
+        try phone.receive(bytes, for: initial)
         phone.collapse()
         phone.open()
-        XCTAssertThrowsError(try phone.receive(bytes, for: first))
+        let reopened = try XCTUnwrap(phone.pending)
+        XCTAssertThrowsError(try phone.receive(bytes, for: reopened))
         XCTAssertFalse(phone.available)
         let next = UUID()
         let two = try await NearbyFolder.example(host, visit: next, subject: scope)
@@ -298,9 +400,9 @@ final class NearbyFolderTests: XCTestCase, @unchecked Sendable {
         phone.open()
         let stale = await host.frame(first, visit: next)
         XCTAssertTrue(stale.isEmpty)
-        try phone.receive(bytes, for: first)
+        try phone.receive(bytes, for: initial)
         XCTAssertNil(phone.page)
-        XCTAssertEqual(phone.request, two.start)
+        XCTAssertEqual(phone.pending?.index, two.start)
         let single = NearbyFilePreview.Offer(format: .png, bytes: 1, sha256: String(repeating: "1", count: 64),
                                              first: 3 << 30)
         phone.update(single, folder: two)

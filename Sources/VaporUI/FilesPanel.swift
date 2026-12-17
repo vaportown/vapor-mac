@@ -253,7 +253,7 @@ private struct ShareFolder: View {
             } else if let review {
                 Text(verbatim: review.url.lastPathComponent).font(VaporFont.bold(13)).lineLimit(2)
                 Text("Share names and previews in this folder and its subfolders with the iPhone reading this session?")
-                Text("Includes readable text, Markdown, JSON and PNG files up to 4 MiB. Leaving this list ends sharing.")
+                Text("Includes readable text, Markdown, JSON, and PNG files up to 4 MiB. Leaving this list ends sharing.")
                     .foregroundStyle(VaporTheme.inkMuted)
                 VaporActionRow {
                     Button("Cancel") { stop() }.keyboardShortcut(.cancelAction)
@@ -272,8 +272,8 @@ private struct ShareFolder: View {
         .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result { picked = url }
         }
-        .task(id: picked) {
-            guard let picked else { return }
+        .task(id: picked) { [picked] in
+            guard let picked, !Task.isCancelled else { return }
             let choice = try? await NearbyFolder.Root.selected(picked)
             guard !Task.isCancelled, publisher.canShareFolder(for: subject) == visit else { return }
             review = choice
@@ -282,20 +282,20 @@ private struct ShareFolder: View {
                 message = "Choose an accessible folder on this Mac."
             }
         }
-        .task(id: sending) {
-            guard sending, let review else { return }
-            defer { self.review = nil; picked = nil; sending = false }
+        .task(id: sending) { [sending, review] in
+            guard sending, let review, !Task.isCancelled else { return }
+            defer { self.review = nil; picked = nil; self.sending = false }
             do {
                 guard source.reading?.offer == nil, !publisher.sharing else { throw CancellationError() }
                 let offer = try await publisher.approveFolder(review, subject: subject, visit: visit)
-                guard !Task.isCancelled, source.reading?.offer == nil else {
+                guard !Task.isCancelled, self.sending, source.reading?.offer == nil, publisher.folder == offer else {
                     publisher.withdraw(offer)
                     return
                 }
                 sent = offer
                 message = nil
             } catch {
-                message = "Couldn’t share this folder. Check access and reconnect your iPhone."
+                if !Task.isCancelled { message = "Couldn’t share this folder. Check access and reconnect your iPhone." }
             }
         }
         .onChange(of: publisher.folder) { _, current in

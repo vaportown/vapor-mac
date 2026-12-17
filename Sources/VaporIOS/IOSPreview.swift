@@ -426,7 +426,9 @@ enum IOSPreview {
             }
             if mode == "reading" { ReadingPreview(reader: reading) }
             if mode == "files" { FilePreviewFixture(reader: files) }
-            if mode == "folder" { FolderPreviewFixture(reader: files) }
+            if mode == "folder" {
+                FolderPreviewFixture(reader: files, step: task.updatedAtSecs > now ? task.updatedAtSecs - now : 0)
+            }
             if mode == "turn-image", let scope = SharedChapterScope(task) {
                 IOSTurnImage(store: store, task: task, scope: scope, visit: store.accountVisit)
             }
@@ -470,20 +472,32 @@ enum IOSPreview {
 
     private struct FolderPreviewFixture: View {
         let reader: NearbyFilePreview.Reader
+        let step: UInt64
         @State private var publisher = NearbyFilePreview.Publisher()
         @State private var visit = UUID()
 
         var body: some View {
             Text("Reading summaries").font(IOSType.caption)
-                .task {
-                    let subject = FieldSubject(kind: .session, id: "studio-build", host: "studio", project: "demo")
-                    let grant = try? await NearbyFolder.example(publisher, visit: visit, subject: subject)
+                .task(id: step) { [step] in
+                    guard !Task.isCancelled else { return }
+                    if step == 1, let grant = publisher.folder {
+                        publisher.withdraw(grant)
+                    }
+                    // The Mac explicitly approves again before disconnection.
+                    // Reconnecting the session alone must never recreate a tab.
+                    if step == 0 || step == 2 {
+                        let subject = FieldSubject(kind: .session, id: "studio-build", host: "studio", project: "demo")
+                        _ = try? await NearbyFolder.example(publisher, visit: visit, subject: subject)
+                    }
+                    let grant = await publisher.confirmedFolder(visit: visit)
                     guard !Task.isCancelled else { return }
                     reader.update(nil, folder: grant)
                 }
-                .task(id: reader.request) {
-                    guard let request = reader.request else { return }
-                    try? reader.receive(await publisher.frame(request, visit: visit), for: request)
+                .task(id: reader.pending) { [request = reader.pending] in
+                    guard let request, !Task.isCancelled, reader.pending == request else { return }
+                    let block = await publisher.frame(request.index, visit: visit)
+                    guard !Task.isCancelled else { return }
+                    try? reader.receive(block, for: request)
                 }
                 .onDisappear { publisher.detach(visit); reader.update(nil) }
         }
@@ -532,9 +546,11 @@ enum IOSPreview {
                     publisher.attach(visit, subject: subject) { _, index in index == nil ? Data() : bytes }
                     reader.update(try? await publisher.approve(selection, subject: subject, visit: visit))
                 }
-                .task(id: reader.request) {
-                    guard let request = reader.request else { return }
-                    try? reader.receive(await publisher.frame(request, visit: visit), for: request)
+                .task(id: reader.pending) { [request = reader.pending] in
+                    guard let request, !Task.isCancelled, reader.pending == request else { return }
+                    let block = await publisher.frame(request.index, visit: visit)
+                    guard !Task.isCancelled else { return }
+                    try? reader.receive(block, for: request)
                 }
                 .onDisappear { publisher.detach(visit); reader.update(nil) }
         }
@@ -635,8 +651,9 @@ enum IOSPreview {
         let timestamp = step > 5 ? row.updatedAtSecs : now + UInt64(step)
         let attention: TaskAttention?
         var facets = [String: JSONValue]()
-        let browser = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "browser"
-        let live = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "live-history"
+        let mode = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"]
+        let browser = mode == "browser"
+        let live = mode == "live-history" || mode == "folder"
         switch step {
         case 1...2 where live:
             attention = nil
