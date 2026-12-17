@@ -38,12 +38,12 @@ final class TabWatchFixture: TabWatchSource {
     let answerFingerprint: Data
 
     init(offerDigest: Data = Data(repeating: 1, count: 32), answerDigest: Data = Data(repeating: 2, count: 32),
-         ttl: UInt64 = 60_000, handoff: String = TabWatchFixture.handoff) throws {
+         ttl: UInt64 = 60_000, handoff: String = TabWatchFixture.handoff, visit: UUID = UUID()) throws {
         let context = try TabContext(ownerID: "sample", hostID: "studio",
                                      hostDeviceID: "dev_host", deviceID: "dev_phone")
         let peer = try TabPeer(context: context, hostPublicKey: host.publicKey.x963Representation,
                                viewerPublicKey: viewer.publicKey.x963Representation)
-        target = try TabWatchTarget(peer: peer, visit: UUID(), session: "s7", tab: "t7",
+        target = try TabWatchTarget(peer: peer, visit: visit, session: "s7", tab: "t7",
                                     handoff: handoff, page: TabWatchPage(task: "task7", document: "doc7", profile: "café"),
                                     origin: "https://example.invalid")
         original = try TabWatchVisit.Selection(accountVisit: UUID(), visit: target.visit, peer: peer, owner: "sample",

@@ -9,6 +9,27 @@ import os
 
 // spec[ref view.browser.embedded]
 extension TabVideoTests {
+    func testDisplayIdentifiesTheOriginalWatchEvenInsideOneVisit() async throws {
+        let visit = UUID()
+        let first = try TabWatchFixture(visit: visit)
+        let second = try TabWatchFixture(visit: visit)
+        let one = try await first.opened()
+        let two = try await second.opened()
+        try first.queue(key, revision: 1)
+        try second.queue(key, revision: 1)
+        let a = try await one.receive()
+        let b = try await two.receive()
+        XCTAssertEqual(a.visit, b.visit)
+        XCTAssertEqual(a.origin, b.origin)
+        XCTAssertEqual(a.watchID, one.watchID)
+        XCTAssertEqual(b.watchID, two.watchID)
+        XCTAssertNotEqual(a.watchID, b.watchID)
+        await a.close()
+        let active = await b.resolve()
+        XCTAssertNotNil(active)
+        await b.close()
+    }
+
     func testWatchDisplayKeepsItsOriginalExpiryAcrossQueueingAndReplacement() async throws {
         let source = try TabWatchFixture()
         let watch = try await source.opened()
@@ -35,6 +56,7 @@ extension TabVideoTests {
         try source.queue(delta, revision: 2)
         let next = try await watch.receive()
         XCTAssertNotEqual(first.id, next.id)
+        XCTAssertEqual(first.watchID, next.watchID)
         XCTAssertEqual(next.visit, source.original.visit)
         let events = OSAllocatedUnfairLock<[UUID]>(initialState: [])
         let accepted = await next.onWithdrawal { events.withLock { $0.append(next.id) } }

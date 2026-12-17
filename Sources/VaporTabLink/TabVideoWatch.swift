@@ -43,6 +43,7 @@ protocol TabWatchSource: AnyObject, Sendable {
 // spec[ref view.browser.embedded]
 package struct TabWatchDisplay: Equatable, Sendable {
     package let id = UUID()
+    package let watchID: UUID
     package let visit: UUID
     package let origin: String
     package let expiresAt: ContinuousClock.Instant
@@ -64,6 +65,7 @@ package struct TabWatchDisplay: Equatable, Sendable {
 // spec[ref view.remote.biometric-presence+2]
 actor TabVideoWatch {
     typealias Instant = ContinuousClock.Instant
+    nonisolated let watchID = UUID()
     nonisolated let presence: Data
     nonisolated let timeMS: UInt64
 
@@ -256,7 +258,8 @@ actor TabVideoWatch {
             // A renewed pulse on this same connection can overlap decoding.
             // The next picture must use it. Neither pulse can extend this image.
             guard checkedAt < expires else { throw TabLinkError.expired }
-            let display = TabWatchDisplay(visit: target.visit, origin: target.origin, expiresAt: expires, owner: self)
+            let display = TabWatchDisplay(watchID: watchID, visit: target.visit, origin: target.origin,
+                                          expiresAt: expires, owner: self)
             latest = (display, image.pixels)
             return display
         } catch {
