@@ -138,8 +138,12 @@ import VaporTabLink
         CGRect(x: 72, y: CGFloat(310 + 110 * index), width: 816, height: 88)
     }
 
-    func prepareFirstFrame() throws {
-        firstFrame = try page(1)
+    func prepareFirstFrame() async throws {
+        let frame = try page(1)
+        // Load the simulator's JPEG decoder on the same path as the session.
+        // The session still receives the encoded bytes and decodes them itself.
+        _ = try await Task.detached(priority: .userInitiated) { try TabImage(frame) }.value
+        firstFrame = frame
     }
 
     func page(_ revision: UInt64) throws -> TabFrame {

@@ -397,9 +397,6 @@ private final class IOSTabStub: URLProtocol {
         fixture.afterRequest = { [weak fixture] command in
             if case .tap = command { fixture?.localAvailable = false }
         }
-        // The simulator's first font load and JPEG render can take longer
-        // than the link deadline. Prepare the synthetic calendar before opening.
-        try fixture.prepareFirstFrame()
         model.open(local: true)
         await waitUntil { model.canInteract || model.phase == .setup }
         guard model.canInteract else {
@@ -494,6 +491,9 @@ private final class IOSTabStub: URLProtocol {
 
     private func paired(allowSecondPoll: Bool = false, streaming: Bool = false) async throws -> (TabFixture, IOSTabSession) {
         let fixture = try TabFixture(streaming: streaming)
+        // Cold fonts and image codecs can outlast the real link's eight-second
+        // deadline. Finish that work before either peer starts its clock.
+        if streaming { try await fixture.prepareFirstFrame() }
         var actions = fixture.actions()
         // Advance elapsed time per exchange and suspend idle polls until input cancels the wait.
         var now = Duration.zero
