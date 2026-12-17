@@ -78,6 +78,11 @@ if journey in ("ci", "access", "host-access"):
          "ios-apps-later", "ios-apps-editor", "ios-apps-return"),
     ))
 if journey in ("ci", "access", "session-details"):
+    selected.append(("SessionRowActionTests/testNearbyFilePreviewReplacesTextWithPNGAndDisconnects",
+                     ("ios-files-text", "ios-files-image", "ios-files-withdrawn")))
+    selected.append(("SessionRowActionTests/testReadOneSharedPDFAndClearItOnDisconnect", ("ios-links-page", "ios-links-cleared")))
+    selected.append(("SessionRowActionTests/testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect",
+                     ("ios-history-pending", "ios-history-rollover", "ios-history-reconnect")))
     selected.append(("SessionRowActionTests/testSummaryHistoryClosesWhenUpdatesPause", ("ios-summary-turns",)))
     selected.append((
         "SessionRowActionTests/testOpenSessionTracksActivityAndRetiresOldRequests",

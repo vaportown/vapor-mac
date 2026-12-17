@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 #if DEBUG
+import CryptoKit
 import Foundation
 import SwiftUI
 import UIKit
@@ -397,24 +398,100 @@ enum IOSPreview {
         }
     }
 
-    @ViewBuilder static func summaryHistory(for task: TaskRecord) -> some View {
+    @ViewBuilder static func summaryHistory(for task: TaskRecord, reading: NearbyReading.Reader, files: NearbyFilePreview.Reader) -> some View {
         if IOSPreviewScenario.current == .sessionRowActions, task.id == "studio-build",
-           ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "history" {
-            SummaryPreview()
+           let mode = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] {
+            if mode == "history" { SummaryPreview() }
+            if mode == "live-history" {
+                SummaryPreview(step: task.updatedAtSecs > now ? task.updatedAtSecs - now : 0)
+            }
+            if mode == "reading" { ReadingPreview(reader: reading) }
+            if mode == "files" { FilePreviewFixture(reader: files) }
+        }
+    }
+
+    /// Feed the same block validator and PNG decoder as the nearby session.
+    /// Only the simulator owns this synthetic host and its two fixed records.
+    private struct FilePreviewFixture: View {
+        let reader: NearbyFilePreview.Reader
+        @State private var publisher = NearbyFilePreview.Publisher()
+        @State private var visit = UUID()
+        @State private var image = false
+        private let subject = FieldSubject(kind: .session, id: "studio-build", host: "studio", project: "demo")
+
+        var body: some View {
+            Button("Share test image") { image = true }
+                .buttonStyle(.ios(.secondary))
+                .accessibilityIdentifier("ios.files.offerImage")
+                .task(id: image) {
+                    let bytes: Data
+                    if image {
+                        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 240, height: 104))
+                        bytes = renderer.pngData { context in
+                            UIColor.black.setFill()
+                            context.fill(CGRect(x: 0, y: 0, width: 240, height: 104))
+                            UIColor.systemOrange.setFill()
+                            for (i, value) in [30, 50, 38, 65, 59, 82].enumerated() {
+                                context.fill(CGRect(x: 13 + i * 37, y: 92 - value, width: 26, height: value))
+                            }
+                        }
+                    } else { bytes = Data("Build verified on Mac Studio.".utf8) }
+                    let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+                    guard let selection = NearbyFilePreview.Selection(file: "f_" + String(repeating: "1", count: 26),
+                        mime: image ? "image/png" : "text/plain", bytes: bytes.count, sha256: digest) else { return }
+                    publisher.attach(visit, subject: subject) { _, index in index == nil ? Data() : bytes }
+                    reader.update(try? await publisher.approve(selection, subject: subject, visit: visit))
+                }
+                .task(id: reader.request) {
+                    guard let request = reader.request else { return }
+                    try? reader.receive(await publisher.frame(request, visit: visit), for: request)
+                }
+                .onDisappear { publisher.detach(visit); reader.update(nil) }
+        }
+    }
+
+    /// This fixture carries one reviewed PDF over the same bounded request
+    /// and response paths. Disconnecting clears the tab without saving it.
+    private struct ReadingPreview: View {
+        let reader: NearbyReading.Reader
+        @State private var publisher = NearbyReading.Publisher()
+        @State private var visit = UUID()
+
+        var body: some View {
+            let subject = FieldSubject(kind: .session, id: "studio-build", host: "studio", project: "demo")
+            Text("Reading summaries").font(IOSType.caption)
+                .onAppear {
+                    publisher.attach(visit, subject: subject)
+                    reader.update(try? publisher.share(visit: visit, subject: subject, title: "Test flight",
+                        site: "example.org", pdf: true, summary: "Two stages.",
+                        markdown: "## Preparation\n\nPrepare the build.\u{c}## Release\n\nPublish the archive."))
+                }
+                .task(id: reader.request) {
+                    guard let request = reader.request else { return }
+                    try? reader.receive(publisher.frame(request, visit: visit), for: request)
+                }
+                .onDisappear { publisher.detach(visit); reader.update(nil) }
         }
     }
 
     private struct SummaryPreview: View {
+        var step: UInt64?
         @State private var expand: Int?
         @State private var opened = false
 
         var body: some View {
             if opened {
+                let advanced = (step ?? 0) >= 2
                 let turns = expand == 1 ? #","turns":["Built the app.","Signed the archive."]"# : ""
+                let active = expand != 3 ? "" : advanced
+                    ? #","turns":["Checked the icons.","Verified the signature."]"#
+                    : #","turns":["Checked the icons."]"#
+                let next = advanced ? #",{"first":5,"last":5,"summary":"Published the build."}"# : ""
+                let latest = advanced ? "Uploaded the release." : "Verified the signature."
                 let data = Data("""
                 {"chapters":[{"first":1,"last":2,"summary":"Prepared the build."\(turns)},
-                  {"first":3,"last":3,"summary":"Started release checks."}],
-                 "latest":"Verified the signature.","pending":false}
+                  {"first":3,"last":\(step == nil ? 3 : 4),"summary":"Started release checks."\(active)}\(next)],
+                 "latest":"\(latest)","pending":\(step == 1)}
                 """.utf8)
                 if let page = try? SharedChapterHistory.read(data, expand: expand) {
                     IOSChapterHistoryCard(page: page, expand: $expand)
@@ -432,7 +509,7 @@ enum IOSPreview {
         let mode = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? ""
         let limit: UInt64 = mode == "1" ? 7 : 5
         if store.isPreview, IOSPreviewScenario.current == .sessionRowActions,
-           ["1", "scrolled", "browser", "history"].contains(mode),
+           ["1", "scrolled", "browser", "history", "live-history", "reading", "files"].contains(mode),
            task.hostId == "studio", task.id == "studio-build", (now..<(now + limit)).contains(store.nowSecs) {
             let tick = store.nowSecs
             Button("Next") {
@@ -453,7 +530,10 @@ enum IOSPreview {
         let attention: TaskAttention?
         var facets = [String: JSONValue]()
         let browser = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "browser"
+        let live = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "live-history"
         switch step {
+        case 1...2 where live:
+            attention = nil
         case 1...4 where browser:
             let permission = step == 4
             attention = TaskAttention(kind: permission ? .permission : .question,
@@ -474,7 +554,8 @@ enum IOSPreview {
             attention = nil
         }
         // Older clients can resume with the prior question or request as their headline.
-        let headline = step == 5 ? "Editing files" : attention?.message ?? row.headline
+        let headline = live && step == 2 ? "Running commands"
+            : step == 5 || (live && step == 1) ? "Editing files" : attention?.message ?? row.headline
         let phase: TaskState = switch step {
         case 6: .waiting
         case 7: .idle

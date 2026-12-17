@@ -274,6 +274,11 @@ private struct LinkReader: View {
                 Text("The saved version isn’t available to compare.").font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn)
             }
         }
+        if proposal.kept, confirm == nil, !proposal.markdown.isEmpty || !proposal.summary.isEmpty,
+           let reading = source.reading, let visit = reading.connection(for: subject) {
+            ShareSavedLink(source: source, subject: subject, item: proposal, reading: reading, visit: visit)
+                .id([visit.uuidString, proposal.id, String(proposal.revision)])
+        }
         if raw {
             // Review the exact proposal before accepting it. A caption can conceal a different URL.
             Text(verbatim: item.title).font(VaporFont.code(14)).textSelection(.enabled)
@@ -425,6 +430,55 @@ extension LinksPanel {
             return (prose, expanded ? "Collapse excerpt" : "Full excerpt")
         }
         return (prose, expanded ? "Collapse summary" : "Full summary")
+    }
+}
+
+private struct ShareSavedLink: View {
+    let source: PanelLibrary
+    let subject: FieldSubject
+    let item: PanelLibrary.Item
+    let reading: NearbyReading.Publisher
+    let visit: UUID
+    @State private var reviewing = false
+    @State private var sending = false
+    @State private var failed = false
+    @State private var sent: NearbyReading.Offer?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if let sent, reading.offer == sent {
+                Button("Stop sharing this link") { withdraw() }
+                    .accessibilityIdentifier("vapor.links.withdraw")
+            } else if reviewing {
+                Text("Share this title, site, summary and full saved text with the iPhone reading this session. Leaving this article ends sharing.")
+                    .fixedSize(horizontal: false, vertical: true)
+                VaporActionRow {
+                    Button("Cancel") { reviewing = false }
+                    Button("Share this link") { sending = true }
+                        .accessibilityIdentifier("vapor.links.send")
+                }.disabled(sending)
+            } else {
+                if failed { Text("Couldn’t share. Refresh this article and check the phone connection.") }
+                Button("Share with iPhone…") { reviewing = true }
+                    .accessibilityIdentifier("vapor.links.share")
+            }
+        }
+        .font(VaporFont.reading(12))
+        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+        .task(id: sending) {
+            guard sending else { return }
+            defer { sending = false; reviewing = false }
+            do {
+                sent = try await source.share(subject, reviewed: item, visit: visit)
+                failed = false
+            } catch { failed = true }
+        }
+        .onDisappear { withdraw() }
+    }
+
+    private func withdraw() {
+        if let sent { reading.withdraw(sent) }
+        sent = nil
     }
 }
 #endif

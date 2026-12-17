@@ -1,0 +1,1 @@
+- On iPhone, the chapter you’re reading stays open when a new chapter starts. Changes in the active session prompt a faster summary refresh.

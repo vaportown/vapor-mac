@@ -64,6 +64,27 @@ final class NearbyHistoryTests: XCTestCase {
         } catch {}
     }
 
+    @MainActor func testArticleFramesAboveTheChapterRangeUseTheSameAuthenticatedConnection() async throws {
+        let binding = random32()
+        let frame = Data(repeating: 42, count: 300 * 1024)
+        let host = try NearbyHistoryHost(binding: binding, loopback: true) { request in
+            switch request {
+            case nil: return Data([1])
+            case 1 << 31: return frame
+            default: return Data()
+            }
+        }
+        defer { host.close() }
+        let viewer = try await connect(binding, to: host)
+        defer { viewer.close() }
+        let initial = try await viewer.update(expand: nil)
+        XCTAssertEqual(initial, Data([1]))
+        let article = try await viewer.update(expand: 1 << 31)
+        XCTAssertEqual(article, frame)
+        let stale = try await viewer.update(expand: Int(UInt32.max))
+        XCTAssertTrue(stale.isEmpty)
+    }
+
     @MainActor func testWrongAccountCannotCauseARead() async throws {
         let host = try NearbyHistoryHost(binding: random32(), loopback: true) { _ in
             XCTFail("An unverified client reached the local reader")

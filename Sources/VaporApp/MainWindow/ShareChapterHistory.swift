@@ -34,11 +34,11 @@ struct ShareChapterHistory: View {
                     .interpolation(.none).resizable().scaledToFit().frame(maxWidth: 180)
                     .padding(16).background(.white).accessibilityLabel("One-time summary code")
             } else if host != nil {
-                Text("Sharing summaries with iPhone").font(VaporFont.bold(12))
+                Text(sharedItems).font(VaporFont.bold(12))
             } else if attempt != nil {
                 Text("Checking summary access…").font(VaporFont.regular(12))
             } else if reviewing {
-                Text("Share this session’s generated summaries for 10 minutes on the same Wi-Fi network. Only the phone that scans the code can read them. Leaving this session or switching away from Vapor stops sharing.")
+                Text("Share this session’s generated summaries for 10 minutes on the same Wi-Fi network. Only the phone that scans the code can read them. You can share one saved article at a time from Links. Leaving this session or switching away from Vapor stops sharing.")
                     .font(VaporFont.reading(12)).fixedSize(horizontal: false, vertical: true)
                 Button("Allow summary sharing") { attempt = UUID() }
                     .accessibilityIdentifier("vapor.history.allow")
@@ -66,7 +66,16 @@ struct ShareChapterHistory: View {
         .onDisappear { stop() }
     }
 
+    private var sharedItems: String {
+        if store.nearbyFiles.offer != nil { return "Sharing summaries and one file preview" }
+        return store.nearbyReading.offer == nil ? "Sharing summaries with iPhone" : "Sharing summaries and one saved link"
+    }
+
     private func stop(failed: Bool = false) {
+        if let attempt {
+            store.nearbyReading.detach(attempt)
+            store.nearbyFiles.detach(attempt)
+        }
         attempt = nil
         access = nil
         image = nil
@@ -108,8 +117,22 @@ struct ShareChapterHistory: View {
             _ = try selected(generation)
             var prior: SharedChapterHistory?
             let sharing = try NearbyHistoryHost(binding: binding) { first in
-                _ = try selected(generation)
-                guard attempt == visit, first.map({ prior?.permits($0) == true }) ?? true else {
+                let selectedTask = try selected(generation)
+                guard attempt == visit else { throw CocoaError(.fileReadNoPermission) }
+                let subject = FieldSubject(selectedTask, mode: .local(.defaultLocal), hosts: store.state.hosts)
+                if let first, prior?.acceptsTabs == true, NearbyReading.Offer.isArticle(first) {
+                    guard store.nearbyReading.connection(for: subject) == visit,
+                          subject.permits(.local(.defaultLocal), projects: store.state.projects),
+                          store.daemonFeatures?.features.contains("links-v1") == true else { return Data() }
+                    return store.nearbyReading.frame(first, visit: visit)
+                }
+                if let first, prior?.acceptsTabs == true, NearbyFilePreview.Offer.matches(first) {
+                    let block = await store.nearbyFiles.frame(first, visit: visit)
+                    _ = try selected(generation)
+                    guard !Task.isCancelled, attempt == visit else { throw CancellationError() }
+                    return block
+                }
+                guard first.map({ prior?.permits($0) == true }) ?? true else {
                     throw CocoaError(.fileReadNoPermission)
                 }
                 var query = request
@@ -119,7 +142,21 @@ struct ShareChapterHistory: View {
                     throw CocoaError(.fileReadNoPermission)
                 }
                 let row = try selected(generation)
-                let result = try SharedChapterHistory(page, prompt: row.prompt)
+                var result = try SharedChapterHistory(page, prompt: row.prompt)
+                if result.acceptsTabs, store.nearbyReading.connection(for: subject) == visit,
+                   subject == FieldSubject(row, mode: .local(.defaultLocal), hosts: store.state.hosts),
+                   subject.permits(.local(.defaultLocal), projects: store.state.projects),
+                   store.daemonFeatures?.features.contains("links-v1") == true {
+                    result.reading = store.nearbyReading.offer
+                } else {
+                    store.nearbyReading.detach(visit)
+                }
+                if result.acceptsTabs, result.reading == nil,
+                   store.nearbyFiles.connection(for: subject) == visit {
+                    result.preview = await store.nearbyFiles.confirmed(visit: visit)
+                    _ = try selected(generation)
+                    guard !Task.isCancelled, attempt == visit else { throw CancellationError() }
+                }
                 prior = result
                 return try result.encode()
             }
@@ -127,13 +164,44 @@ struct ShareChapterHistory: View {
                 sharing.close()
                 throw CocoaError(.fileReadUnknown)
             }
-            sharing.onOpen = { if attempt == visit { image = nil } }
+            sharing.onOpen = {
+                guard attempt == visit, let task = try? selected(generation) else { return }
+                image = nil
+                let subject = FieldSubject(task, mode: .local(.defaultLocal), hosts: store.state.hosts)
+                store.nearbyReading.attach(visit, subject: subject)
+                if store.daemonFeatures?.features.contains("files-preview-person-v1") == true {
+                    store.nearbyFiles.attach(visit, subject: subject) { file, index in
+                        try await preview(file, index: index, visit: visit, generation: generation, subject: subject)
+                    }
+                }
+            }
             sharing.onClose = { if attempt == visit { stop(failed: true) } }
             image = picture
             host = sharing
         } catch {
             if !Task.isCancelled, attempt == visit { stop(failed: true) }
         }
+    }
+
+    /// Only the person can authorize a host check. An agent's pinned tab,
+    /// the previous preview or the nearby summary grant cannot read a file.
+    private func preview(_ file: NearbyFilePreview.Selection, index: Int?, visit: UUID,
+                         generation: UInt64, subject: FieldSubject) async throws -> Data {
+        func row() throws -> TaskRecord {
+            let row = try selected(generation)
+            guard !Task.isCancelled, attempt == visit, store.nearbyReading.offer == nil,
+                  store.nearbyFiles.connection(for: subject) == visit,
+                  store.daemonFeatures?.features.contains("files-preview-person-v1") == true,
+                  subject == FieldSubject(row, mode: .local(.defaultLocal), hosts: store.state.hosts),
+                  subject.permits(.local(.defaultLocal), projects: store.state.projects) else { throw CancellationError() }
+            try CloudHostLinker.requirePerson()
+            return row
+        }
+        let query = try file.command(for: row(), index: index)
+        let bytes = try await CloudHostLinker.runInstalledCLI(arguments: ["files", "preview", "--stdin"],
+            input: query, endpoint: .defaultLocal, timeout: .seconds(6))
+        _ = try row()
+        return bytes
     }
 
     private static func render(_ code: String) -> CGImage? {

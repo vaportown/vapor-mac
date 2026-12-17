@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Replayed read-session-chapters with pinned vlint 0.9.3. Checked the live and recovered controls at 320 and 560 points and inspected the narrow review and wide receipt images. The isolated mailbox stays empty before confirmation, then records one decision. The 14 native request and 33 input tests passed. Mission replay keeps a second prompt beside the answer.",
-    "fingerprint": "622e4b615f5a54ff63d503e1db6e0cb469509bd2b84208b5de55298b49d56961"
+    "evidence": "Replayed read-session-chapters with pinned vlint 0.9.3. Checked the live and recovered controls at 320 and 560 points and inspected the narrow review and wide receipt images. The isolated mailbox stays empty before confirmation, then records one decision. The 14 native request and 33 input tests passed. Reviewed phone live summary replay through chapter rollover, pending work and withdrawal with the nearby file and article readers. Dedicated simulator runs remain in CI.",
+    "fingerprint": "a351e0d917b2c7e4acfab02d850ea07d988e54208e7316a5568d9cd5726125ae"
   },
   "mac.minimum": {
     "assessment": "supported",
