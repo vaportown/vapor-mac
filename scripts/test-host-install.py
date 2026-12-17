@@ -10,9 +10,20 @@ import tempfile
 import unittest
 
 INSTALL = Path(__file__).with_name("install.sh").resolve()
+HOST = "0.7.46"
 
 
 class NativeHostRestarts(unittest.TestCase):
+    def test_default_release_includes_automatic_summaries_and_the_notes_library(self):
+        # Both pins can move together. v0.7.44 added automatic summaries, Notes
+        # and Links. v0.7.45 added the Notes library used to recover a meeting.
+        # This checks our default installer only. Connected hosts advertise
+        # their own capabilities in /v2/meta, including on older backports.
+        pin, = re.findall(r'^VAPOR_PINNED_RELEASE="v([^"]+)"$', INSTALL.read_text(), re.MULTILINE)
+        self.assertRegex(pin, r"^(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}$")
+        self.assertGreaterEqual(tuple(map(int, pin.split("."))), (0, 7, 45))
+        self.assertEqual(pin, HOST)
+
     def test_only_the_explicit_local_reset_can_request_a_service_restart(self):
         # An unqualified kickstart on app launch can interrupt a live host. Check
         # that regression without ever letting a mutated test binary run launchctl.
@@ -53,12 +64,21 @@ class Installation(unittest.TestCase):
         self.program(self.cmd / "curl", """
 case "$*" in
   *127.0.0.1*) exit "${PROBE:-7}" ;;
-  *v0.7.40/scripts/install.sh*) ;;
+  *vaportown/vapor/v@HOST@/scripts/install.sh*) ;;
+  *vaportown/vapor-mac/releases/download/v1.2.3/*)
+    echo "fixture  Vapor-1.2.3-macos.zip" > "$4"; exit ;;
   *) exit 3 ;;
 esac
-printf '%s\\n' 'echo "$VAPOR_VERSION" > "$HOME/downloaded"' > "$4"
+cat > "$4" <<'DOWNLOAD'
+echo "$VAPOR_VERSION" > "$HOME/downloaded"
+cat > "$VAPOR_INSTALL_DIR/vapor" <<'STUB'
+#!/bin/sh
+echo "$*" > "$HOME/service"
+STUB
+chmod +x "$VAPOR_INSTALL_DIR/vapor"
+DOWNLOAD
 exit "${DOWNLOAD_STATUS:-0}"
-""")
+""".replace("@HOST@", HOST))
 
     def program(self, path, body):
         path.write_text("#!/bin/sh\n" + body + "\n")
@@ -93,7 +113,8 @@ esac""")
         self.install(False, DOWNLOAD_STATUS="9")
         self.assertFalse((self.root / "downloaded").exists())
         self.install(True)
-        self.assertEqual((self.root / "downloaded").read_text(), "v0.7.40\n")
+        self.assertEqual((self.root / "downloaded").read_text(), f"v{HOST}\n")
+        self.assertFalse((self.root / "service").exists())
 
     def test_unmanaged_0710_with_active_work_stays_intact(self):
         self.binaries("0.7.10", "0.7.10")
@@ -122,7 +143,7 @@ esac""")
         self.install(False, UPDATE_STATUS="27")
         self.assertFalse((self.root / "downloaded").exists())
         self.install(True)
-        self.assertEqual((self.root / "updated").read_text(), "update --version 0.7.40 --yes\n")
+        self.assertEqual((self.root / "updated").read_text(), f"update --version {HOST} --yes\n")
 
     def test_managed_upgrade_waits_for_a_stopped_host_before_staging(self):
         self.binaries("0.7.14", "0.7.14", update=True)
@@ -136,34 +157,22 @@ esac""")
         plist = self.root / "Library/LaunchAgents/town.vapor.vapord.plist"
         plist.parent.mkdir(parents=True)
         plist.touch()
-        for version in ["0.7.14", "0.7.17", "0.7.18", "0.7.19", "0.7.20", "0.7.21", "0.7.22", "0.7.23", "0.7.24-rc.1",
-                        "0.7.24", "0.7.24+build.1", "0.7.25-rc.1", "0.7.25-local.1.gabcdef",
-                        "0.7.25", "0.7.25+build.1", "0.7.26-rc.1", "0.7.26-local.1.gabcdef",
-                        "0.7.26", "0.7.26+build.1", "0.7.27-rc.1", "0.7.27-local.1.gabcdef",
-                        "0.7.27", "0.7.27+build.1", "0.7.28-rc.1", "0.7.28-local.1.gabcdef",
-                        "0.7.28", "0.7.28+build.1", "0.7.29-rc.1", "0.7.29-local.1.gabcdef",
-                        "0.7.29", "0.7.29+build.1", "0.7.30-rc.1", "0.7.30-local.1.gabcdef",
-                        "0.7.30", "0.7.30+build.1", "0.7.31-rc.1", "0.7.31-local.1.gabcdef",
-                        "0.7.31", "0.7.31+build.1", "0.7.32-rc.1", "0.7.32-local.1.gabcdef",
-                        "0.7.32", "0.7.32+build.1", "0.7.33-rc.1", "0.7.33-local.1.gabcdef",
-                        "0.7.33", "0.7.33+build.1", "0.7.34-rc.1", "0.7.34-local.1.gabcdef",
-                        "0.7.34", "0.7.34+build.1", "0.7.35-rc.1", "0.7.35-local.1.gabcdef",
-                        "0.7.35", "0.7.35+build.1", "0.7.36-rc.1", "0.7.36-local.1.gabcdef",
-                        "0.7.36", "0.7.36+build.1", "0.7.37-rc.1", "0.7.37-local.1.gabcdef",
-                        "0.7.37", "0.7.37+build.1", "0.7.38-rc.1", "0.7.38-local.1.gabcdef",
-                        "0.7.38", "0.7.38+build.1", "0.7.39-rc.1", "0.7.39-local.1.gabcdef",
-                        "0.7.39", "0.7.39+build.1", "0.7.40-rc.1", "0.7.40-local.1.gabcdef"]:
+        older = ["0.7.14", "0.7.17", "0.7.18", "0.7.19", "0.7.20", "0.7.21", "0.7.22", "0.7.23", "0.7.24-rc.1"]
+        for patch in range(24, 46):
+            older.extend([f"0.7.{patch}", f"0.7.{patch}+build.1",
+                          f"0.7.{patch + 1}-rc.1", f"0.7.{patch + 1}-local.1.gabcdef"])
+        for version in older:
             with self.subTest(version=version):
                 self.binaries(version, version, update=True)
                 self.install(True, SERVICE_STATUS="112" if version == "0.7.17" else "113")
-                self.assertEqual((self.root / "staged").read_text(), "0.7.40\n")
+                self.assertEqual((self.root / "staged").read_text(), HOST + "\n")
                 (self.root / "staged").unlink()
 
     def test_stable_and_local_builds_wait_for_sessions_and_jobs_before_updating(self):
         for version in ["0.7.29", "0.7.30", "0.7.31", "0.7.32", "0.7.33", "0.7.33-local.1.gabcdef",
                         "0.7.34", "0.7.34-local.1.gabcdef", "0.7.35-local.1.gabcdef", "0.7.35",
                         "0.7.36", "0.7.37", "0.7.38", "0.7.39-local.1.gabcdef",
-                        "0.7.39", "0.7.40-local.1.gabcdef"]:
+                        "0.7.39", "0.7.40-local.1.gabcdef", "0.7.40", "0.7.45", HOST + "-local.1.gabcdef"]:
             self.binaries(version, version, update=True)
             for environment in [dict(SERVICE_STATUS="0"), dict(SERVICE_STATUS="1"), dict(RUNNING="0"),
                                 dict(RUNNING="2"), dict(PROBE="0"), dict(PROBE="28")]:
@@ -198,15 +207,14 @@ esac""")
         self.assertIn(str(default / "vapord"), self.install(False))
 
     def test_matching_current_and_newer_pairs_are_preserved(self):
-        for version in ["0.7.40", "0.7.40+build.1", "0.7.41", "0.8.0-rc.1"]:
+        for version in [HOST, HOST + "+build.1", "0.7.47", "0.8.0-rc.1"]:
             self.binaries(version, version, update=True)
             self.install(True, RUNNING="0", SERVICE_STATUS="0", PROBE="0")
         self.assertFalse((self.root / "updated").exists())
         self.assertFalse((self.root / "downloaded").exists())
 
-    def install_app(self, success=True, *, race=False, **env):
+    def install_app(self, success=True, *, race=False, options=(), **env):
         folder = self.root / "My Apps"
-        self.program(self.cmd / "curl", 'echo "fixture  Vapor-1.2.3-macos.zip" > "$4"')
         self.program(self.cmd / "shasum", "echo fixture")
         self.program(self.cmd / "ditto", """
 if [ "$1" = -x ]; then app=$4/Vapor.app; else app=$2; fi
@@ -237,12 +245,27 @@ echo keep > "$5/document"
         self.program(self.cmd / "osascript", "exit 1" if env.pop("FAIL_SWAP", False) else "set -e\n" + publish)
         # Match the documented pipe, with a disposable default even if argument parsing fails.
         script = INSTALL.read_text().replace('APP_DIR="/Applications"', 'APP_DIR="$HOME/default"')
-        result = subprocess.run(["/bin/sh", "-s", "--", "--app-dir", folder, "--version", "1.2.3"],
+        result = subprocess.run(["/bin/sh", "-s", "--", "--app-dir", folder, "--version", "1.2.3", *options],
                                 input=script, env=self.env | env, capture_output=True, text=True)
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
         if not race:
             self.assertEqual(list(folder.iterdir()), [folder / "Vapor.app"])
         return result.stdout + result.stderr
+
+    def test_fresh_host_and_service_start_are_separate_choices(self):
+        for options in [(), ("--start-new-host",), ("--with-vapor",), ("--with-vapor", "--start-new-host")]:
+            with self.subTest(options=options):
+                self.install_app(options=options)
+                if "--with-vapor" in options:
+                    self.assertEqual((self.root / "downloaded").read_text(), f"v{HOST}\n")
+                    (self.root / "downloaded").unlink()
+                    (self.bin / "vapor").unlink()
+                else:
+                    self.assertFalse((self.root / "downloaded").exists())
+                if len(options) == 2:
+                    self.assertEqual((self.root / "service").read_text(), "daemon install\n")
+                else:
+                    self.assertFalse((self.root / "service").exists())
 
     def test_app_failure_keeps_the_whole_previous_bundle(self):
         self.install_app()

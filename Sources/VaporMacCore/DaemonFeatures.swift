@@ -120,7 +120,9 @@ public struct DaemonCapabilitySet: Equatable, Sendable {
     private static let fieldPassageFilter: Set<String> = ["local-forum-quotes-v1", "local-forum-quotes-origin-session-v1"]
     private static let reviewedSessions: Set<String> = ["sessions-list-read-v1", "view-subscriptions-v1"]
     package static let sessionInput = "local-session-input-v1"
-    public static let requiredFeatures = fieldPassageFilter.union(reviewedSessions).union([turnCompletion, sessionInput])
+    public static let automaticSummaries = "history-auto-summaries-v1"
+    public static let requiredFeatures = fieldPassageFilter.union(reviewedSessions)
+        .union([turnCompletion, sessionInput, automaticSummaries])
 
     private let managesDefaultHost: Bool
     public let healthVersion: String?
@@ -195,6 +197,7 @@ public struct DaemonCapabilitySet: Equatable, Sendable {
         if !advertised.contains(Self.turnCompletion) { return "Turn-completion alerts are unavailable on this host." }
         if !Self.reviewedSessions.isSubset(of: advertised) { return "Reviewed Sessions views are unavailable on this host." }
         if !advertised.contains(Self.sessionInput) { return "Session replies and queued messages are unavailable on this host." }
+        if !advertised.contains(Self.automaticSummaries) { return "Automatic session summaries are unavailable on this host." }
         return nil
     }
 }
