@@ -126,10 +126,12 @@ public struct SessionMap: Equatable, Sendable {
 
     /// spec[impl session.grid.recent]
     public static func latest(_ rows: [TaskRecord]) -> SessionMap {
-        Self(order: rows.sorted {
-            if $0.updatedAtSecs != $1.updatedAtSecs { return $0.updatedAtSecs > $1.updatedAtSecs }
-            if $0.createdAtSecs != $1.createdAtSecs { return $0.createdAtSecs > $1.createdAtSecs }
-            return $0.hostIdentity < $1.hostIdentity
-        }.map(\.hostIdentity))
+        Self(order: rows.sorted(by: precedesInLatest).map(\.hostIdentity))
+    }
+
+    package static func precedesInLatest(_ lhs: TaskRecord, _ rhs: TaskRecord) -> Bool {
+        if lhs.updatedAtSecs != rhs.updatedAtSecs { return lhs.updatedAtSecs > rhs.updatedAtSecs }
+        if lhs.createdAtSecs != rhs.createdAtSecs { return lhs.createdAtSecs > rhs.createdAtSecs }
+        return lhs.hostIdentity < rhs.hostIdentity
     }
 }
