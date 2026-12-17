@@ -213,7 +213,8 @@ struct SessionInputControl: View {
             if item.text.isEmpty && item.phase == .queued {
                 Text("Reply from a previous visit.").font(VaporFont.reading(11.5))
                     .fixedSize(horizontal: false, vertical: true)
-            } else if !item.text.isEmpty && item.phase != .submitted {
+            } else if !item.text.isEmpty && item.phase != .submitted
+                        && !(item.steering && accepting && item.text.utf8.elementsEqual(editor.draft.utf8)) {
                 VaporMarkdownPreview(item.text, size: 12).lineLimit(2).textSelection(.enabled)
             }
             if !sending && !confirming && !item.text.isEmpty && item.phase == .unknown {
