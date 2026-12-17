@@ -3,6 +3,18 @@
   "scan": {
     "exclude": ["STYLE.md", "WRITING.md", "Vendor/**"]
   },
+  "evidence": {
+    "ui.focus.prompt": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "keyboard-sessions"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-prompt-history"}
+    ],
+    "ui.focus.navigation": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "keyboard-sessions"}
+    ],
+    "ui.focus.touch": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-prompt-history"}
+    ]
+  },
   "exceptions": [
     {"name": "account", "path": "Sources/**", "reason": "identifiers, wire names, and interface strings here are renamed in a later layer of the rename plan; remove this exception when that layer lands"},
     {"name": "task", "path": "Sources/**", "reason": "identifiers, wire names, and interface strings here are renamed in a later layer of the rename plan; remove this exception when that layer lands"},

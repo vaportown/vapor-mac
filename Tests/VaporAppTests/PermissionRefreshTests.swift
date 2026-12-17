@@ -184,6 +184,16 @@ final class PermissionRefreshTests: XCTestCase {
         }
     }
 
+    func testUnavailableLoginServiceDoesNotOfferRegistration() async {
+        let center = PermissionCenter(loginItem: { .unavailable("Missing") },
+                                      changeLogin: { _ in XCTFail("Changed unavailable service") })
+        center.refresh([.loginItem])
+        await waitFor { !center.waiting(.loginItem) }
+        XCTAssertFalse(center.canChangeLogin)
+        center.setLaunchAtLogin(true) { _ in XCTFail("Attempted registration") }
+        XCTAssertNil(center.loginTarget)
+    }
+
     func testLoginApprovalAndMissingInstallationAreDifferentFromOff() {
         XCTAssertEqual(PermissionCenter.loginStatus(.enabled), .granted)
         XCTAssertEqual(PermissionCenter.loginStatus(.notRegistered), .notDetermined)

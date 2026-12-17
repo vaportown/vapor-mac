@@ -263,6 +263,8 @@ public enum VaporTheme {
     public static var panelRim: Color { ink.opacity(0.12) }
     public static var menuRim: Color { ink.opacity(0.14) }
     public static var focusRing: Color { ink.opacity(0.24) }
+    /// Keep the cursor distinct from a warning rim and from a hovered row.
+    public static var selectionRing: Color { ink.opacity(0.85) }
     public static var keycapStroke: Color { ink.opacity(0.13) }
 
     /// Crisp horizontal section divider (ink @ 10%)

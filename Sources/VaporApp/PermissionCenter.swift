@@ -29,6 +29,13 @@ final class PermissionCenter {
     private let changeLogin: @Sendable (Bool) throws -> Void
     private(set) var loginTarget: Bool?
     private(set) var loginIssue: String?
+    var canChangeLogin: Bool {
+        guard !waiting(.loginItem), !requesting.contains(.loginItem) else { return false }
+        switch status(.loginItem) {
+        case .notDetermined, .granted: return true
+        default: return false
+        }
+    }
     var loginSwitchOn: Bool { loginTarget ?? status(.loginItem).isGranted }
     @ObservationIgnored var loginDelays: [Duration] = [.milliseconds(150), .milliseconds(350), .seconds(1)]
 
@@ -179,7 +186,7 @@ final class PermissionCenter {
     /// The login service can acknowledge registration before its status changes.
     /// Ask once, then confirm with bounded reads. Never retry a write.
     func setLaunchAtLogin(_ enabled: Bool, completion: @escaping (String?) -> Void) {
-        guard enabled != status(.loginItem).isGranted, begin(.loginItem) else { return }
+        guard canChangeLogin, enabled != status(.loginItem).isGranted, begin(.loginItem) else { return }
         loginTarget = enabled
         loginIssue = nil
         Task {

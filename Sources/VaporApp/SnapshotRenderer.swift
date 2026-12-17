@@ -431,6 +431,35 @@ enum SnapshotRenderer {
 
     /// The welcome window's pages on a new Mac: Rex missing, no harness yet, and one
     /// permission of each kind of state.
+    #if DEBUG
+    static func renderSystemSettings(in folder: URL) throws -> [String] {
+        let permissions = PermissionCenter()
+        let before = folder.appendingPathComponent("settings-check.png")
+        let after = folder.appendingPathComponent("settings-confirmed.png")
+        let card = VStack(alignment: .leading, spacing: 12) {
+            LoginItemSetting(permissions: permissions, isTranslocated: false)
+            PermissionRow(kind: .microphone, permissions: permissions)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(VaporTheme.panelBg)
+        .environment(\.accessibilityEnabled, true)
+        let size = CGSize(width: 420, height: 280)
+        permissions.freeze([.loginItem: .needsApproval, .microphone: .denied])
+        try renderPNG(view: card, to: before, size: size) { host in
+            _ = try element(in: host, id: "vapor.permission.loginItem")
+            _ = try element(in: host, id: "vapor.permission.microphone")
+        }
+        permissions.freeze([.loginItem: .granted, .microphone: .granted])
+        try renderPNG(view: card, to: after, size: size) { host in
+            _ = try element(in: host, id: "vapor.settings.loginItem")
+            _ = try element(in: host, id: "vapor.permission.microphone")
+        }
+        return [before.path, after.path]
+    }
+
+    #endif
+
     private static func renderOnboarding(to dirURL: URL, baseNow: UInt64) throws -> [String] {
         var paths: [String] = []
         for page in OnboardingPage.allCases {

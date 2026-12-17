@@ -953,6 +953,8 @@
         {"action": "Replace One with Two, relaunch, and preview the earlier draft.", "expect": "The editor keeps Two while the preview offers Use draft for One.", "image": "ios-recent-preview.png"},
         {"action": "Enter a draft, open Recent prompts, and search with the typo \"realy\".", "expect": "Review relay changes appears and the draft keeps its text.", "image": "ios-recent-search.png"},
         {"action": "Touch and hold the attachment button.", "expect": "Add attachment appears as a hint. The picker stays closed.", "image": "ios-attach-hint.png"},
+        {"action": "Find a session, finish searching, and tap its actions button.", "expect": "The filter keeps its text. Open session and Copy prompt appear without a long press.", "image": "ios-session-actions.png"},
+        {"action": "Start a new session, enter a draft, and press Escape.", "expect": "The keyboard hides. Reopening New session recovers the same unsent draft.", "image": "ios-prompt-unfocused.png"},
         {"action": "Press Send while the keyboard is open and the connection fails.", "expect": "The error appears above the keyboard. Cancel and reopen the composer to see the same draft without the old error.", "image": "ios-send-failure.png"},
         {"action": "Choose Auto for the Mac, send a prompt, and lose the launch reply.", "expect": "Vapor asks you to check Sessions before sending again. Editing the draft clears the warning.", "image": "ios-send-unconfirmed.png"},
         {"action": "After a lost reply, tap Send again without changing the draft.", "expect": "Check Sessions keeps the draft. Only Send again starts a second request.", "image": "ios-send-repeat.png"},

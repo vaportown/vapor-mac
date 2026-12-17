@@ -19,6 +19,7 @@ struct SettingsView: View {
     @State private var urlDraft: String
     private let permissions = PermissionCenter.shared
     @State private var deliveryRevision = 0
+    @State private var notificationRequest: Task<Void, Never>?
     /// How macOS shows Vapor's notifications, for the hint under the Notifications switch.
     @State private var notificationDelivery: NotificationDelivery?
     @State private var statusNote: String?
@@ -386,11 +387,13 @@ struct SettingsView: View {
     /// A denial in System Settings keeps the switch on and shows the hint above.
     private func setNotifications(_ enabled: Bool) {
         guard enabled != store.notificationsEnabled else { return }
+        notificationRequest?.cancel()
         store.notificationsEnabled = enabled
         notificationDelivery = nil
         deliveryRevision &+= 1
         guard enabled else { return }
-        Task {
+        notificationRequest = Task {
+            guard !Task.isCancelled, store.notificationsEnabled else { return }
             await NotificationLaunch.prepare(enabled: true, welcomeShown: false, center: NotificationManager.shared)
             deliveryRevision &+= 1
         }
@@ -420,7 +423,7 @@ struct LoginItemSetting: View {
             }
             .toggleStyle(VaporToggleStyle())
             .accessibilityIdentifier("vapor.settings.loginItem")
-            .disabled(isTranslocated || !NotificationManager.isBundledApp || checking || pending != nil)
+            .disabled(isTranslocated || !permissions.canChangeLogin)
 
             if isTranslocated {
                 guidance("Move Vapor to Applications to open it at login.")

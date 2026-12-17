@@ -43,8 +43,20 @@ extension SnapshotRenderer {
             // The second window reloads the library. A busy library skips population.
             _ = try element(in: host, id: "vapor.apps.new", inScroll: true, enabled: true)
             try check(.empty)
-            let task = Task { await journey.populate() }
+            // Creating, signing, and reopening the fixture on disk can take
+            // longer than a control lookup. Start looking only once it is ready.
+            var populated = false
+            let task = Task { @MainActor in
+                await journey.populate()
+                populated = true
+            }
             defer { task.cancel() }
+            let deadline = ContinuousClock.now + .seconds(12)
+            while !populated && ContinuousClock.now < deadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            }
+            guard populated else { throw NativeAppsError("Timed out preparing the reading list") }
+            guard journey.model.error == nil else { throw NativeAppsError("Could not prepare the reading list") }
             try press("row", in: host, inScroll: true)
             _ = try element(in: host, id: "vapor.apps.add", inScroll: true)
             _ = try element(in: host, text: "Next", inScroll: true)

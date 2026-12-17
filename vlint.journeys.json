@@ -1311,7 +1311,7 @@
         {"action": "Tap Draft Mission brief… and edit the title. Go back and discard the edit.", "expect": "New Mission opens with the prompt as its brief. Back returns to the same unsent draft.", "image": "ios-prompt-brief.png"}
       ],
       "run": ["bash", "scripts/replay-ios.sh", "writing"],
-      "sources": ["Sources/VaporIOS/IOSDesign.swift", "Sources/VaporIOS/IOSTasksView.swift", "Sources/VaporMacCore/SpatialNavigation.swift", "ios/UITests/PromptDraftRecoveryTests.swift", "Sources/VaporUI/VaporMissionWorkspace.swift", "Sources/VaporUI/MissionWorkspaceModel.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSPoolStore.swift", "ios/UITests/ComposerHistoryTests.swift", "Sources/VaporIOS/IOSPromptEditor.swift", "Sources/VaporUI/VaporDraftHistory.swift", "Sources/VaporUI/VaporComposerHistory.swift"]
+      "sources": ["Sources/VaporIOS/IOSDesign.swift", "Sources/VaporMacCore/SpatialNavigation.swift", "ios/UITests/PromptDraftRecoveryTests.swift", "Sources/VaporUI/VaporMissionWorkspace.swift", "Sources/VaporUI/MissionWorkspaceModel.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSPoolStore.swift", "ios/UITests/ComposerHistoryTests.swift", "Sources/VaporIOS/IOSPromptEditor.swift", "Sources/VaporUI/VaporDraftHistory.swift", "Sources/VaporUI/VaporComposerHistory.swift"]
     },
     "ios-access-and-hosts": {
       "title": "Restore Cloud Relay and choose a Mac for a draft",

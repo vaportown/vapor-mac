@@ -168,6 +168,8 @@ Choose **Open App** at the foot of the menu (`⌘O`) to see the session grid. Yo
 
 ### Find a session or reuse a prompt
 
+Press Escape in the prompt to browse sessions without sending your draft. Use the arrows to move between visible cells and Return to open a session. Command-N returns to the draft. If a menu or Recent prompts is open, Escape closes that first.
+
 To find yesterday’s session, press `⌘K` and search for a phrase from your prompt, such as `duplicate order`. The filter also matches the session title, project, and harness. Use the arrow keys to select a cell. Press `Return` to move into the panel or `⌘⇧R` to focus the session’s pane in Rex.
 
 The panel shows the request, working directory, and any permission you need to review. When the local host supplies chapter summaries, expand a chapter to read its turns. You can read the request and response while Vapor prepares a summary. With Reduce Motion on, the text stays in place.

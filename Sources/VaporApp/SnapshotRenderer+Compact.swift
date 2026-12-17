@@ -144,33 +144,6 @@ extension SnapshotRenderer {
         return [sessions.path, expanded.path, history.path]
     }
 
-
-    static func renderSystemSettings(in folder: URL) throws -> [String] {
-        let permissions = PermissionCenter()
-        let before = folder.appendingPathComponent("settings-check.png")
-        let after = folder.appendingPathComponent("settings-confirmed.png")
-        let card = VStack(alignment: .leading, spacing: 12) {
-            LoginItemSetting(permissions: permissions, isTranslocated: false)
-            PermissionRow(kind: .microphone, permissions: permissions)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(VaporTheme.panelBg)
-        .environment(\.accessibilityEnabled, true)
-        let size = CGSize(width: 420, height: 280)
-        permissions.freeze([.loginItem: .needsApproval, .microphone: .denied])
-        try renderPNG(view: card, to: before, size: size) { host in
-            _ = try element(in: host, id: "vapor.permission.loginItem")
-            _ = try element(in: host, id: "vapor.permission.microphone")
-        }
-        permissions.freeze([.loginItem: .granted, .microphone: .granted])
-        try renderPNG(view: card, to: after, size: size) { host in
-            _ = try element(in: host, id: "vapor.settings.loginItem")
-            _ = try element(in: host, id: "vapor.permission.microphone")
-        }
-        return [before.path, after.path]
-    }
-
     /// Route real AppKit events through the window monitor without posting
     /// to the system, ordering a window, or contacting a host.
     static func renderKeyboard(in folder: URL, baseNow: UInt64) throws -> [String] {
@@ -187,6 +160,7 @@ extension SnapshotRenderer {
         let view = MainWindowView(store: store, model: model, overlayCoordinator: controller.overlayCoordinator,
                                   canCheckForUpdates: false, onCheckForUpdates: {}, onQuit: {})
             .environment(\.accessibilityEnabled, true)
+            .transaction { $0.disablesAnimations = true }
         try renderPNG(view: view, to: back, size: size) { host in
             @MainActor func prompt(in view: NSView) -> VaporComposerTextView? {
                 if let editor = view as? VaporComposerTextView { return editor }
@@ -217,8 +191,8 @@ extension SnapshotRenderer {
             settle()
             _ = try element(in: host, id: "vapor.prompt.browse")
             guard window.firstResponder === editor else { throw failure("New session did not focus the editor") }
-            let selection = (draft as NSString).range(of: "last build")
-            editor.setSelectedRange(selection)
+            let draftRange = (draft as NSString).range(of: "last build")
+            editor.setSelectedRange(draftRange)
             try key(MainWindowKeys.downArrow, "\u{f701}", editing: true)
             guard model.selection == nil else { throw failure("The grid moved while editing") }
             try writePNG(host, to: editing, size: size)
@@ -235,6 +209,7 @@ extension SnapshotRenderer {
             guard model.selection == rows[1][min(1, rows[1].count - 1)] else { throw failure("Down skipped a row") }
             try key(MainWindowKeys.returnKey, "\r")
             settle()
+            _ = try element(in: host, id: "vapor.panel")
             let selected = model.selection
             guard selected != nil, model.panelSelection == selected, window.firstResponder !== editor else {
                 throw failure("Opening the panel stole grid focus")
@@ -243,7 +218,7 @@ extension SnapshotRenderer {
 
             try key(45, "n", .command)
             settle()
-            guard window.firstResponder === editor, editor.string == draft, editor.selectedRange() == selection,
+            guard window.firstResponder === editor, editor.string == draft, editor.selectedRange() == draftRange,
                   store.dispatchPrompt == draft, store.lastDispatch == nil, store.visiblePendingDispatches.isEmpty else {
                 throw failure("Returning to the prompt changed the draft or sent it")
             }

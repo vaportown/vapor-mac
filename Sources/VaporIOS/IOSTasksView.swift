@@ -882,7 +882,7 @@ struct IOSTasksView: View {
         .overlay {
             if cursor && listFocused {
                 RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous)
-                    .strokeBorder(VaporTheme.focusRing, lineWidth: 1.5)
+                    .strokeBorder(VaporTheme.selectionRing, lineWidth: 1.5)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
