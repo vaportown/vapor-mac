@@ -28,6 +28,37 @@ final class CompanionRecoveryTests: XCTestCase {
     }
 
     #if DEBUG && targetEnvironment(simulator)
+    // spec[verify ui.settings.current]
+    // spec[verify ui.settings.confirm]
+    func testReturningFromNotificationSettingsKeepsSystemAndRelaySeparate() {
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "notification-return"
+        launch("session-row-actions")
+        button("vapor.compact.tab.settings").tap()
+        let disable = button("ios.preview.disableNotifications")
+        for _ in 0..<3 where !disable.isHittable { app.swipeUp() }
+        XCTAssertTrue(disable.isHittable)
+        let system = app.descendants(matching: .any)["ios.notifications.system"]
+        let relay = app.descendants(matching: .any)["ios.notifications.relay"]
+        XCTAssertEqual(system.value as? String, "Allowed")
+        XCTAssertEqual(relay.value as? String, "Registered")
+        disable.tap()
+        let restore = button("ios.preview.restoreNotifications")
+        XCTAssertEqual(system.value as? String, "Off")
+        XCTAssertEqual(relay.value as? String, "Registered")
+        XCTAssertFalse(app.buttons["ios.notifications.register"].exists)
+        let settings = button("ios.notifications.settings")
+        assertTapTarget(settings)
+        XCTAssertFalse(settings.isEnabled, "The preview cannot leave Vapor.")
+        capture("ios-notifications-off")
+        restore.tap()
+        XCTAssertTrue(disable.waitForExistence(timeout: 5))
+        XCTAssertEqual(system.value as? String, "Allowed")
+        XCTAssertEqual(relay.value as? String, "Registered")
+        XCTAssertFalse(settings.exists)
+        assertTapTarget(button("ios.notifications.register"))
+        capture("ios-notifications-restored")
+    }
+
     // spec[verify notification.reach.interfaces-and-triggers]
     func testOpeningNotificationReturnsToAskingSession() {
         launch("session-alert")

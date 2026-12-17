@@ -151,7 +151,16 @@ enum IOSPreview {
         store.cloudToken = "fixture-only"
         store.billing = CloudBillingStatus(email: "dev@example.test", plan: "pro", active: true)
         store.state = workspace(scenario)
+        if let check = store.notifications.begin(.inspect) {
+            _ = store.notifications.checked(check, access: .notDetermined)
+        }
         #if targetEnvironment(simulator)
+        if notificationRecovery {
+            store.registeredDevice = RegisteredDevice(id: "preview", platform: "ios", environment: "sandbox")
+            if let check = store.notifications.begin(.inspect) {
+                _ = store.notifications.checked(check, access: .authorized(alerts: true))
+            }
+        }
         if scenario == .sessionAlert {
             // The runner presses Home as soon as it sees the row. Keep the
             // hosts in place until Notification Center has this delivery.
@@ -268,6 +277,33 @@ enum IOSPreview {
             try await Task.sleep(for: .milliseconds(100))
         } while ContinuousClock.now < deadline
         assertionFailure("The simulator did not deliver the session notification.")
+    }
+
+    private static var notificationRecovery: Bool {
+        IOSPreviewScenario.current == .sessionRowActions
+            && ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "notification-return"
+    }
+
+    /// Simulate a settings return while an older grant and relay reply are in flight.
+    /// The preview has no connection to iOS permissions, APNs, or the relay.
+    @ViewBuilder static func notificationControl(in store: IOSPoolStore) -> some View {
+        if store.isPreview, notificationRecovery {
+            let blocked = store.notifications.access == .denied
+            IOSActionRow(title: blocked ? "Simulate restoring access" : "Simulate turning off notifications") {
+                if blocked {
+                    guard let check = store.notifications.begin(.inspect) else { return }
+                    _ = store.notifications.checked(check, access: .authorized(alerts: true))
+                } else {
+                    guard case .register(let relay, _) = store.notifications.receivedToken("fixture"),
+                          let older = store.notifications.begin(.inspect),
+                          let current = store.notifications.begin(.inspect) else { return }
+                    _ = store.notifications.checked(current, access: .denied)
+                    _ = store.notifications.checked(older, access: .authorized(alerts: true))
+                    store.notifications.finish(.relay(relay))
+                }
+            }
+            .accessibilityIdentifier(blocked ? "ios.preview.restoreNotifications" : "ios.preview.disableNotifications")
+        }
     }
 
     static var copyOnlyMenu: Bool {

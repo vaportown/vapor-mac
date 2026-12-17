@@ -115,6 +115,9 @@ final class IOSPoolStore {
             spacesVisit = UUID()
             accountVisit = UUID()
             accessCheck = CompanionAccessCheck()
+            notifications = PhoneNotifications()
+            apnsTokenHex = nil
+            registeredDevice = nil
             forumSelection.invalidate()
             navigation.endMission()
             openPageTask?.cancel()
@@ -150,7 +153,7 @@ final class IOSPoolStore {
     // Push Registration
     var apnsTokenHex: String?
     var registeredDevice: RegisteredDevice?
-    var pushError: String?
+    var notifications = PhoneNotifications()
 
     let recorder: FlightRecorder
     let isPreview: Bool
@@ -248,20 +251,23 @@ final class IOSPoolStore {
         startTickTimer()
         Task { [weak self] in await self?.refreshUpdatePolicy() }
         guard isSignedIn else { return }
+        refreshNotifications(.inspect)
         if wsLoopTask == nil {
             start()
         } else {
             refreshAll()
         }
-        Task { [weak self] in
+        Task { [weak self, authGeneration] in
             await self?.refreshBilling()
-            await self?.registerPushTokenIfReady()
+            guard let self, self.authGeneration == authGeneration else { return }
+            self.refreshNotifications(.connect)
         }
     }
 
     func handleSceneDidEnterBackground() {
         sceneActive = false
         accessCheck = CompanionAccessCheck()
+        notifications = PhoneNotifications()
         stopTickTimer()
         stopConnection()
     }
@@ -433,7 +439,8 @@ final class IOSPoolStore {
             Task { [weak self] in
                 do { try await previousClient.revokeCurrentDevice(token: token) }
                 catch {
-                    self?.pushError = "Device sign-out could not reach vapor.town. Revoke this device from your vapor.town account when you reconnect."
+                    guard let self, !self.isSignedIn else { return }
+                    self.errorMessage = "Device sign-out could not reach vapor.town. Revoke this device from your vapor.town account when you reconnect."
                 }
             }
         }
@@ -635,8 +642,7 @@ final class IOSPoolStore {
                         if let userId = poll.userId { TelemetryController.shared.signedIn(userId: userId, freshSignIn: true) }
                         await refreshBilling()
                         guard !Task.isCancelled, authGeneration == generation, cloudToken == token else { return }
-                        await registerPushTokenIfReady()
-                        guard !Task.isCancelled, authGeneration == generation, cloudToken == token else { return }
+                        refreshNotifications(.connect)
                         start()
                         return
                     }
@@ -671,17 +677,51 @@ final class IOSPoolStore {
 
     // MARK: - APNs Push Registration
 
-    func handleAPNsDeviceToken(_ hexToken: String) {
-        apnsTokenHex = hexToken
-        pushError = nil
-        recorder.record(level: .info, event: "apns_token_received", detail: String(hexToken.suffix(8)))
+    private var canCheckNotifications: Bool {
+        !isPreview && isSignedIn && sceneActive && !IOSReviewedSessions.isSelected
+    }
+
+    // spec[impl ui.settings.current]
+    // spec[impl ui.settings.confirm]
+    func refreshNotifications(_ action: PhoneNotifications.Action) {
+        guard canCheckNotifications, let id = notifications.begin(action) else { return }
         Task { [weak self] in
-            await self?.registerPushTokenIfReady()
+            guard let self, canCheckNotifications else { return }
+            if action == .allow {
+                guard notifications.ownsPrompt(id) else { return }
+                await IOSNotificationAccess.request()
+                guard notifications.answered(id) else { return }
+            }
+            let access = await IOSNotificationAccess.read()
+            guard canCheckNotifications else { return }
+            performNotificationStep(notifications.checked(id, access: access))
         }
     }
 
+    private func performNotificationStep(_ next: PhoneNotifications.Next?) {
+        guard canCheckNotifications, let next else { return }
+        switch next {
+        case .requestToken(let id):
+            UIApplication.shared.registerForRemoteNotifications()
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(20))
+                self?.notifications.finish(.apple(id), error: "iOS didn’t confirm registration. Check your connection and try again.")
+            }
+        case .register(let id, let token):
+            if token != apnsTokenHex { registeredDevice = nil }
+            apnsTokenHex = token
+            Task { [weak self] in await self?.registerPushToken(id) }
+        }
+    }
+
+    func handleAPNsDeviceToken(_ hexToken: String) {
+        guard canCheckNotifications else { return }
+        performNotificationStep(notifications.receivedToken(hexToken))
+    }
+
     func handlePushRegistrationError(_ message: String) {
-        pushError = message
+        guard canCheckNotifications, case .apple(let id) = notifications.registration else { return }
+        notifications.finish(.apple(id), error: "iOS couldn’t register this device. Check your connection and try again.")
         recorder.record(level: .warn, event: "apns_registration_error", detail: message)
     }
 
@@ -758,8 +798,8 @@ final class IOSPoolStore {
         }
     }
 
-    func registerPushTokenIfReady() async {
-        guard !isPreview, sceneActive, !Task.isCancelled else { return }
+    private func registerPushToken(_ id: UUID) async {
+        guard canCheckNotifications, notifications.registration == .relay(id), !Task.isCancelled else { return }
         guard let token = cloudToken, !token.isEmpty,
               let apnsTokenHex, !apnsTokenHex.isEmpty else {
             return
@@ -767,9 +807,13 @@ final class IOSPoolStore {
         let pairing = authGeneration
         let request = accessCheck.beginPushRegistration()
         func finishIfCurrent() -> Bool {
-            accessCheck.finishPushRegistration(request) && !Task.isCancelled && authGeneration == pairing
-                && SessionIdentity.same(cloudToken, token)
-                && SessionIdentity.same(self.apnsTokenHex, apnsTokenHex)
+            guard notifications.registration == .relay(id) else { return false }
+            guard accessCheck.finishPushRegistration(request), !Task.isCancelled, authGeneration == pairing,
+                  SessionIdentity.same(cloudToken, token), SessionIdentity.same(self.apnsTokenHex, apnsTokenHex) else {
+                notifications.finish(.relay(id))
+                return false
+            }
+            return true
         }
         do {
             let device = try await client.registerPushToken(
@@ -778,12 +822,13 @@ final class IOSPoolStore {
                 token: token
             )
             guard finishIfCurrent() else { return }
+            notifications.finish(.relay(id))
             registeredDevice = device
-            pushError = nil
             recorder.record(level: .info, event: "apns_token_registered", detail: device.id)
         } catch {
-            guard !handleReadAccessError(error, current: finishIfCurrent()) else { return }
-            pushError = error.companionDescription
+            guard finishIfCurrent() else { return }
+            notifications.finish(.relay(id), error: error.companionDescription)
+            guard !handleReadAccessError(error) else { return }
             recorder.record(level: .warn, event: "apns_register_failed", detail: error.companionDescription)
         }
     }
