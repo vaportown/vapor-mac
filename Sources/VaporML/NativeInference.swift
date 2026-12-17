@@ -44,6 +44,21 @@ public enum NativeModelCatalog {
   }
 }
 
+extension LocalLLMRouter {
+  /// Check the installation receipt before reading documents for a background request.
+  package func backgroundEmbeddingGeneration() async throws -> String? {
+    guard await NativeInference.shared.canEmbedInBackground else { return nil }
+    let manifest = try NativeModelCatalog.manifest("embeddinggemma-2")
+    let store = ModelStore(root: ModelArtifactStore.shared.modelsRootURL)
+    guard store.installedEntry(for: manifest) != nil else { return nil }
+    return try NativeInference.embeddingGeneration(for: manifest)
+  }
+
+  package func embedInBackground(_ request: MLEmbedRequest) async throws -> MLEmbedResponse {
+    try await NativeInference.shared.embed(request, background: true)
+  }
+}
+
 /// Only the active model holds GPU memory. Separate requests cannot overlap an in-flight load.
 actor NativeInference {
   static let shared = NativeInference()
@@ -59,16 +74,49 @@ actor NativeInference {
     return nil
   }
   private var eviction: Task<Void, Never>?
-  private var busy = false
+  private enum Work { case foreground, background }
+  private var active: Work?
+  private var handoff: AsyncStream<Void>.Continuation?
+  var foregroundWaiting: Bool { handoff != nil }
 
-  private func begin() throws {
-    guard !busy else { throw ModelStoreError.unavailable("GPU busy") }
-    busy = true
+  func beginBackgroundEmbedding() throws {
+    try Task.checkCancellation()
+    guard canEmbedInBackground else { throw ModelStoreError.unavailable("GPU busy") }
+    active = .background
     eviction?.cancel()
   }
 
-  private func finish() {
-    busy = false
+  /// Only a background batch can make a foreground request wait. Reserve the next slot
+  /// until that caller resumes, including the gap between finish() and its next actor turn.
+  func beginForeground(timeout: Duration = .seconds(10)) async throws {
+    try Task.checkCancellation()
+    guard active != .foreground, !foregroundWaiting else { throw ModelStoreError.unavailable("GPU busy") }
+    if active == .background {
+      let (stream, release) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
+      handoff = release
+      let deadline = ContinuousClock.now.advanced(by: timeout)
+      let timer = Task {
+        do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+        release.finish()
+      }
+      defer {
+        timer.cancel()
+        release.finish()
+        handoff = nil
+      }
+      var events = stream.makeAsyncIterator()
+      let released = await events.next() != nil
+      try Task.checkCancellation()
+      guard released, active == nil, ContinuousClock.now < deadline else { throw ModelStoreError.unavailable("GPU busy") }
+    }
+    active = .foreground
+    eviction?.cancel()
+  }
+
+  func finish() {
+    active = nil
+    handoff?.yield(())
+    guard loaded != nil else { return }
     eviction = Task {
       do { try await Task.sleep(for: .seconds(150)) } catch { return }
       unload()
@@ -110,9 +158,17 @@ actor NativeInference {
     return url
   }
 
-  func embed(_ request: MLEmbedRequest) async throws -> MLEmbedResponse {
+  var canEmbedInBackground: Bool {
+    guard active == nil, !foregroundWaiting else { return false }
+    switch loaded {
+    case nil, .embed: return true
+    default: return false
+    }
+  }
+
+  func embed(_ request: MLEmbedRequest, background: Bool = false) async throws -> MLEmbedResponse {
     let media = try EmbeddingMedia(request)
-    try begin()
+    if background { try beginBackgroundEmbedding() } else { try await beginForeground() }
     defer { finish() }
     let model: EmbeddingGemma2Embedding
     let generation: String
@@ -128,6 +184,11 @@ actor NativeInference {
         modelDirectory: url,
         tokenizerLoader: LocalTokenizerLoader())
       loaded = .embed(model, generation: generation)
+    }
+    if background {
+      try Task.checkCancellation()
+      // A foreground request that arrived during a cold load can use the GPU immediately.
+      guard !foregroundWaiting else { throw ModelStoreError.unavailable("GPU busy") }
     }
     let purpose = request.purpose ?? .document
     let vectors = try await model.embed(
@@ -165,7 +226,7 @@ actor NativeInference {
   }
 
   func decideWithCerebellum(_ request: MLDecideRequest) async throws -> MLDecideResponse {
-    try begin()
+    try await beginForeground()
     defer { finish() }
     let model: Cerebellum
     if case .cerebellum(let cached) = loaded {
@@ -180,7 +241,7 @@ actor NativeInference {
 
   @available(macOS 15, iOS 18, *)
   func decideWithClef(_ request: MLDecideRequest) async throws -> MLDecideResponse {
-    try begin()
+    try await beginForeground()
     defer { finish() }
     let manager: ClefFlashManager
     if case .clef(let cached) = loaded, let reused = cached as? ClefFlashManager {
@@ -210,7 +271,7 @@ actor NativeInference {
       !request.prompt.isEmpty,
       request.prompt.utf8.count + (request.systemPrompt?.utf8.count ?? 0) <= 65536
     else { throw URLError(.badURL) }
-    try begin()
+    try await beginForeground()
     defer { finish() }
     let start = ContinuousClock.now
     let model: ModelContainer

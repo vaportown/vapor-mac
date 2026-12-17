@@ -57,7 +57,7 @@ public struct NativeAppsPage: View {
         .onDisappear { showsSpaces = false }
     }
 
-    private var personalApps: some View {
+    private var appLayout: some View {
         GeometryReader { size in
             let margin: VaporPageMargin = size.size.width < 420 ? .compact : .regular
             VStack(spacing: 0) {
@@ -102,29 +102,43 @@ public struct NativeAppsPage: View {
             .accessibilityAction(.escape, goBack)
             #endif
         }
-        .background(VaporTheme.panelBg)
-        .foregroundStyle(VaporTheme.ink)
-        .font(VaporFont.regular(14))
-        .privacySensitive()
-        .task { await model.load() }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active, model.page == .library, !model.busy {
-                Task { await model.load() }
+    }
+
+    private var personalApps: some View {
+        appLayout
+            .background(VaporTheme.panelBg)
+            .foregroundStyle(VaporTheme.ink)
+            .font(VaporFont.regular(14))
+            .privacySensitive()
+            .task { await model.load() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active, model.page == .library, !model.busy {
+                    Task { await model.load() }
+                }
             }
+            .modifier(NativeAppFiles(model: model))
+            .onChange(of: model.page) { updateFocus() }
+            .onChange(of: Data(model.search.utf8)) { resetItemSearch() }
+            .onChange(of: model.conflict) { focus = nil }
+    }
+
+    private func updateFocus() {
+        switch model.page {
+        case .create: focus = .name
+        case .item where model.editingID == nil: focus = .title
+        default: focus = nil
         }
-        .modifier(NativeAppFiles(model: model))
-        .onChange(of: model.page) { _, page in
-            focus = page == .create ? .name : page == .item && model.editingID == nil ? .title : nil
+    }
+
+    private func resetItemSearch() {
+        visible = Self.pageSize
+        // Keep the input mounted while typing. A save can also change
+        // the query while the item list is detached.
+        if model.page == .app, itemPosition.controller.visibleBounds != nil {
+            itemPosition.resetSearch()
+        } else {
+            itemPosition = VaporListPosition()
         }
-        .onChange(of: Data(model.search.utf8)) {
-            visible = Self.pageSize
-            // Keep the input mounted while typing. A save can also change
-            // the query while the item list is detached.
-            if model.page == .app, itemPosition.controller.visibleBounds != nil {
-                itemPosition.resetSearch()
-            } else { itemPosition = VaporListPosition() }
-        }
-        .onChange(of: model.conflict) { focus = nil }
     }
 
     private var title: String {

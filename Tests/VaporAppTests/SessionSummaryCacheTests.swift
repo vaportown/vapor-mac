@@ -1024,6 +1024,55 @@ final class SessionSummaryCacheTests: XCTestCase {
         XCTAssertNil(cache.expiry)
     }
 
+    private func watch(_ rows: [TaskRecord], in cache: SessionSummaryCache) -> SessionSummaryCache.MapWatch {
+        let host = "studio"
+        let watch = SessionSummaryCache.MapWatch(host: Data(host.utf8),
+            selections: Set(rows.compactMap { SessionSummaryRequest.Selection($0, host: host) }))
+        cache.mapWatch = watch
+        return watch
+    }
+
+    // spec[verify session.grid.fallback]
+    func testFirstRevealAndReturnCompareWithTheActualMapReadEvenAfterEviction() async throws {
+        for outcome in ["unchanged", "withdrawn", "replaced", "offline"] {
+            let row = task("build")
+            let batch = try XCTUnwrap(SessionSummaryRequest(tasks: [row], features: features, local: true, visible: []))
+            let original = try data(batch)
+            let surface = UUID()
+            var returned = false
+            let cache = SessionSummaryCache(read: { request in
+                guard returned else { return original }
+                switch outcome {
+                case "withdrawn": return Data(#"{"host_id":"studio","sessions":[]}"#.utf8)
+                case "replaced":
+                    return Data(String(decoding: original, as: UTF8.self)
+                        .replacingOccurrences(of: "Tested the packages.", with: "A corrected result.").utf8)
+                case "offline": throw URLError(.notConnectedToInternet)
+                default: return original
+                }
+            }, wait: { _ in })
+            let observation = watch([row], in: cache)
+            defer { withExtendedLifetime(observation) {} }
+            cache.observeMapRead(batch, try batch.read(original))
+            let initial = cache.digestRevision
+            cache.setVisible([row.id], in: surface)
+            cache.update(local: true, features: features, tasks: [row])
+            await cache.refresh?.value
+            XCTAssertNotNil(cache.summary(row))
+            cache.setVisible([], in: surface)
+            cache.update(local: true, features: features, tasks: [row])
+            XCTAssertNil(cache.summary(row))
+            XCTAssertEqual(cache.digestRevision, initial)
+            returned = true
+            cache.setVisible([row.id], in: surface)
+            cache.update(local: true, features: features, tasks: [row])
+            await cache.refresh?.value
+            XCTAssertEqual(cache.digestRevision == initial, outcome == "unchanged", outcome)
+            if outcome == "replaced" { XCTAssertEqual(cache.summary(row)?.chapter.summary, "A corrected result.") }
+            if outcome == "withdrawn" || outcome == "offline" { XCTAssertNil(cache.summary(row)) }
+        }
+    }
+
     // spec[verify session.grid.activity] spec[verify session.summary.generated+2]
     func testStationaryVisibleRowsFindPublicationAfterAnEmptyBatch() async {
         var clock = ContinuousClock.now
@@ -1034,12 +1083,15 @@ final class SessionSummaryCacheTests: XCTestCase {
             if reads.count == 1 { return Data(#"{"host_id":"studio","sessions":[]}"#.utf8) }
             return try self.data(request)
         }, wait: { _ in }, now: { clock })
+        let observation = watch(rows, in: cache)
+        defer { withExtendedLifetime(observation) {} }
         cache.setVisible(["build", "docs"], in: UUID())
         cache.setVisible(["docs"], in: UUID())
         cache.update(local: true, features: features, tasks: rows)
         await cache.refresh?.value
         XCTAssertNil(cache.summary(rows[0]))
 
+        let beforePublication = cache.digestRevision
         clock = clock.advanced(by: .seconds(19))
         cache.recheckIfDue { true }
         await cache.refresh?.value
@@ -1050,6 +1102,7 @@ final class SessionSummaryCacheTests: XCTestCase {
         XCTAssertEqual(reads, [["build", "docs"], ["build", "docs"]])
         let display = SessionDisplay(rows[0], summary: cache.summary(rows[0]))
         XCTAssertEqual(display.title, "Check build build")
+        XCTAssertNotEqual(cache.digestRevision, beforePublication)
         XCTAssertEqual(display.latestTurn, "The packages passed.")
         XCTAssertNil(cache.summary(rows[2]))
     }
@@ -1073,15 +1126,19 @@ final class SessionSummaryCacheTests: XCTestCase {
                 XCTAssertEqual(display.showingPreview, preview)
                 if preview { XCTAssertTrue(display.status?.contains("One package") == true) }
             }
+            let observation = watch([row], in: cache)
+            defer { withExtendedLifetime(observation) {} }
             cache.setVisible([row.id], in: UUID())
             cache.update(local: true, features: features, tasks: [row])
             await cache.refresh?.value
             XCTAssertEqual(reads, 1)
             XCTAssertEqual(cache.summary(row)?.chapter.summary, "Tested the packages.")
+            let beforeWithdrawal = cache.digestRevision
             clock = clock.advanced(by: .seconds(20))
             cache.recheckIfDue { true }
             await cache.refresh?.value
             XCTAssertEqual(reads, preview ? 3 : 2)
+            XCTAssertNotEqual(cache.digestRevision, beforeWithdrawal)
             XCTAssertNil(cache.summary(row))
             XCTAssertNil(cache.chapterTitle(row))
             XCTAssertNil(cache.expiry)
