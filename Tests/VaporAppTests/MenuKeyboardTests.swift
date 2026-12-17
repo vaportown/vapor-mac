@@ -10,6 +10,29 @@ import VaporMacCore
 
 @MainActor
 final class MenuKeyboardTests: XCTestCase {
+    // spec[verify ui.focus.navigation] spec[verify ui.focus.touch]
+    func testPanelKeysUseTheDisplayedAxisAndCurrentAvailableChoices() {
+        let ids = ["forum", "music", "notes"]
+        func move(_ key: KeyEquivalent, _ from: String, axis: Axis = .horizontal, rtl: Bool = false) -> String? {
+            PanelChoice.destination(key, from: from, in: ids, axis: axis, rtl: rtl)
+        }
+        XCTAssertEqual(move(.rightArrow, "forum"), "music")
+        XCTAssertEqual(move(.leftArrow, "forum", rtl: true), "music")
+        XCTAssertEqual(move(.rightArrow, "notes"), "notes")
+        XCTAssertNil(move(.downArrow, "forum"))
+        XCTAssertNil(move(.leftArrow, "forum", axis: .vertical))
+        XCTAssertEqual(move(.downArrow, "forum", axis: .vertical, rtl: true), "music")
+        XCTAssertEqual(move(.upArrow, "notes", axis: .vertical), "music")
+        XCTAssertEqual(move(.home, "notes"), "forum")
+        XCTAssertEqual(move(.end, "forum", axis: .vertical), "notes")
+        XCTAssertNil(move(.rightArrow, "removed"))
+        XCTAssertNil(move(.return, "music"))
+        XCTAssertNil(move(.space, "music"))
+        XCTAssertNil(PanelChoice.destination(.home, from: "forum", in: [], axis: .vertical, rtl: false))
+        XCTAssertEqual(PanelChoice.height(touch: true, compact: 30), 44)
+        XCTAssertEqual(PanelChoice.height(touch: false, compact: 30), 30)
+    }
+
     private func key(_ code: UInt16, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
         try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
                                       windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "",

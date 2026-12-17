@@ -71,3 +71,79 @@ struct VaporSelectorFocus: ViewModifier {
             }
     }
 }
+
+/// Only move focus here. Activating the focused button still goes through
+/// the same draft check as a tap. Removed or disabled items are never targets.
+// spec[impl ui.focus.navigation] spec[impl ui.focus.touch]
+struct PanelChoice {
+    let id: String
+    let enabledIDs: [String]
+    let axis: Axis
+    let focus: FocusState<String?>.Binding
+
+    static func height(touch: Bool, compact: CGFloat) -> CGFloat {
+        touch ? max(44, compact) : compact
+    }
+
+    static func rowHeight(_ compact: CGFloat) -> CGFloat {
+        #if os(iOS)
+        height(touch: true, compact: compact)
+        #else
+        height(touch: false, compact: compact)
+        #endif
+    }
+
+    static func destination(_ key: KeyEquivalent, from id: String, in ids: [String],
+                            axis: Axis, rtl: Bool) -> String? {
+        guard let current = ids.firstIndex(of: id) else { return nil }
+        let direction: KeyEquivalent
+        switch (axis, key) {
+        case (.vertical, .upArrow): direction = .leftArrow
+        case (.vertical, .downArrow): direction = .rightArrow
+        case (.vertical, .leftArrow), (.vertical, .rightArrow): return nil
+        default: direction = key
+        }
+        guard let index = VaporSelectorKeys.index(direction, from: current, count: ids.count,
+                                                  rtl: axis == .horizontal && rtl) else { return nil }
+        return ids[index]
+    }
+}
+
+struct PanelChoiceFocus: ViewModifier {
+    let choice: PanelChoice
+    let activate: @MainActor () -> Void
+    @Environment(VaporOverlayCoordinator.self) private var owner: VaporOverlayCoordinator?
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.layoutDirection) private var direction
+    @State private var token = UUID()
+
+    func body(content: Content) -> some View {
+        let focused = enabled && choice.focus.wrappedValue == choice.id
+        content
+            .focusable(enabled)
+            .focused(choice.focus, equals: choice.id)
+            .focusEffectDisabled()
+            .overlay {
+                if focused {
+                    RoundedRectangle(cornerRadius: 6).strokeBorder(VaporTheme.accent, lineWidth: 1.5)
+                        .allowsHitTesting(false)
+                }
+            }
+            .onChange(of: focused, initial: true) { _, active in owner?.selectorFocus(token, active: active) }
+            .onDisappear { owner?.selectorFocus(token, active: false) }
+            .onKeyPress { press in
+                guard focused, owner?.isMenuOpen != true, press.modifiers.selectionModifiers.isEmpty,
+                      choice.enabledIDs.contains(choice.id) else { return .ignored }
+                if press.key == .return || press.key == .space {
+                    if press.phase != .repeat { activate() }
+                    return .handled
+                }
+                guard let target = PanelChoice.destination(press.key, from: choice.id, in: choice.enabledIDs,
+                                                           axis: choice.axis, rtl: direction == .rightToLeft) else {
+                    return .ignored
+                }
+                choice.focus.wrappedValue = target
+                return .handled
+            }
+    }
+}

@@ -25,10 +25,12 @@ struct FieldPageButton<Label: View>: View {
     @Environment(\.vaporQuoteRecovery) private var recovery
     #endif
     @State private var choice: Set<UUID>?
+    let panelChoice: PanelChoice?
     let action: () -> Void
     let label: Label
 
-    init(action: @escaping () -> Void, @ViewBuilder label: () -> Label) {
+    init(panelChoice: PanelChoice? = nil, action: @escaping () -> Void, @ViewBuilder label: () -> Label) {
+        self.panelChoice = panelChoice
         self.action = action
         self.label = label()
     }
@@ -37,10 +39,17 @@ struct FieldPageButton<Label: View>: View {
         self.init(action: action) { Text(verbatim: title) }
     }
 
+    private func activate() {
+        if drafts.isEmpty { action() } else { choice = drafts }
+    }
+
     var body: some View {
-        Button {
-            if drafts.isEmpty { action() } else { choice = drafts }
-        } label: { label }
+        let button = Button(action: activate) { label }
+        Group {
+            if let panelChoice {
+                button.modifier(PanelChoiceFocus(choice: panelChoice, activate: activate))
+            } else { button }
+        }
         .alert("Discard unsaved passages and comments?", isPresented: Binding(
             get: { choice != nil }, set: { if !$0 { choice = nil } }
         ), presenting: choice) { previous in
