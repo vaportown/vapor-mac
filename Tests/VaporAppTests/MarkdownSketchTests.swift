@@ -35,6 +35,19 @@ final class MarkdownSketchTests: XCTestCase {
         }
     }
 
+    // spec[verify summary.media.render]
+    @MainActor func testReplyDiagramUsesTheSameProfileAndLeavesOtherFormatsAsText() throws {
+        let attachment = AttachmentDiagram(source: drawing)
+        XCTAssertEqual(attachment.sketch?.ariaLabel, "A draft becomes a note.")
+        XCTAssertEqual(attachment.source, drawing)
+        for source in ["graph TD; A --> B", "<svg><text>Example</text></svg>",
+                       drawing.replacingOccurrences(of: "pill", with: "unknown"), String(drawing.dropLast())] {
+            let fallback = AttachmentDiagram(source: source)
+            XCTAssertNil(fallback.sketch)
+            XCTAssertEqual(fallback.source, source)
+        }
+    }
+
     func testFramesNeverStackAndLabelsUseOnlyTheAnchorPoint() throws {
         let frame = drawing.replacingOccurrences(of: #""kind":"box""#, with: #""kind":"frame""#)
             .replacingOccurrences(of: #","text":"Draft""#, with: "")

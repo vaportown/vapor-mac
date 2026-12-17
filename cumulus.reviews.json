@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "On 9b6918e the pinned map and summary covered 40 journeys. Version 2 and a missing action failed. An extra step and an added note parsed correctly. Followed VLINT_WALK_DIR through the Mac runners and matched the iOS capture lists to the six simulator groups, including the fifth session checkpoint for notification return. The previous access run 49954033828 showed the same closed row after Back and swipe. Script tests confirmed that blank frames and one stalled screenshot can recover without repeating a gesture. Invalid images, repeated stalls and failed assertions still fail. All 32 offscreen Mac journeys passed across 189 steps and 184 images. Dedicated display and iPhone replays stay in CI.",
-    "fingerprint": "a51a4804740c90c79217ecba1fad5fa09992c4704033cab12459f6fa97d84bdd"
+    "evidence": "At d906e228 the pinned map and summary covered 40 journeys. Version 2 and a missing action failed. A note and extra step parsed. Verified the Mac and iOS runners pass VLINT_WALK_DIR, the compact prompt and iOS checkpoint lists remain unchanged, and all five new phone library and sketch attachment frames were written by the offscreen Mac renderer. Inspected the 320 point results after a session disappears, the visit closes and an unsupported diagram opens. Native touch replays stay on dedicated runners.",
+    "fingerprint": "689f3b57920c77e359899b79f1ef357562a1eee872378b4b6053d2c73a9e9da7"
   },
   "mac.minimum": {
     "assessment": "supported",

@@ -31,6 +31,12 @@ public struct MeetingNoteSource: Sendable {
 
     public enum Failure: Error { case savedWithoutTab }
 
+    public mutating func includeDeviceLibrary(host: String, mode: RelayConnectionMode, storage: DeviceMeetingNotes,
+                                               isCurrent: @escaping @MainActor @Sendable () -> Bool) {
+        guard device == .ios, visit != nil, mode.isCloudRelay else { return }
+        library = MeetingNoteLibrary(host: host, mode: mode, device: storage, isCurrent: isCurrent)
+    }
+
     package var library: MeetingNoteLibrary?
     let device: MeetingNote.Source
     let connection: MeetingNoteLibrary.Connection?
@@ -581,7 +587,7 @@ public struct MeetingControls: View {
                 Button("Back to prompt") { self.browsing = nil }
                     .accessibilityIdentifier("vapor.notes.dismiss")
                 MeetingNotesPanel(allNotes: source)
-                    .frame(height: 218)
+                    .frame(height: source.device == .ios ? 344 : 218)
                     .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 6))
                     .id(browsing)
             } else if reviewing, !meeting.exceedsNoteLimit, let source, let item = meeting.draft.transcripts.first {
@@ -652,6 +658,7 @@ public struct MeetingControls: View {
         .font(VaporFont.regular(12))
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: source?.device != .ios))
         .onChange(of: source?.library?.connection) { _, _ in browsing = nil }
+        .onChange(of: source?.visit) { _, _ in browsing = nil }
         .onChange(of: recording) { _, recording in if recording { browsing = nil } }
         .frame(maxWidth: .infinity, alignment: .leading)
         .privacySensitive()
@@ -661,7 +668,8 @@ public struct MeetingControls: View {
         if let connection = source?.library?.connection {
             Button("All notes") { browsing = connection }
                 .accessibilityIdentifier("vapor.notes.library")
-                .help("Read saved meetings on this Mac, including meetings from removed sessions")
+                .help(source?.device == .ios ? "Read meetings on this iPhone for the selected Mac"
+                      : "Read saved meetings on this Mac, including meetings from removed sessions")
         }
     }
 

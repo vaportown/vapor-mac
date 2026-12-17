@@ -61,7 +61,8 @@ extension SnapshotRenderer {
             return note
         }, forget: { _, _ in throw CancellationError() })
         let paths = ["review", "retry", "open", "retry-complete", "captured", "confirmation",
-                     "library", "recovered", "changed", "library-retry", "library-continued", "finishing"].map {
+                     "library", "recovered", "changed", "library-retry", "library-continued", "finishing",
+                     "phone-library", "phone-recovered", "phone-withdrawn"].map {
             folder.appendingPathComponent("notes-" + $0 + ".png")
         }
         let size = NSSize(width: 364, height: 332)
@@ -182,7 +183,56 @@ extension SnapshotRenderer {
                 throw CocoaError(.fileReadCorruptFile)
             }
         }
+        try renderDeviceNotes(subject: original.subject, paths: Array(paths.suffix(3)))
         return paths.map(\.path)
+    }
+
+    /// Exercise the shared phone reader offscreen, using a throwaway encrypted
+    /// store. No real account, microphone, connected Mac or session is needed.
+    static func renderDeviceNotes(subject: MeetingNote.Subject, paths: [URL]) throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let device = DeviceMeetingNotes(root: directory)
+        let mode = RelayConnectionMode.cloudRelay(baseURL: URL(string: "https://relay.example")!, token: "fixture")
+        let start = MeetingControlFixture.began
+        let entry = MeetingNote(subject: subject, id: UUID(), title: "Planning call",
+                                transcript: "Sam will review the release plan.", source: .ios,
+                                timing: .init(start: start, end: start.addingTimeInterval(3720)))
+        @MainActor final class Visit { var saved = false; var current = true }
+        let visit = Visit()
+        let seed = Task {
+            try await device.save(entry, mode: mode)
+            visit.saved = true
+        }
+        defer { seed.cancel() }
+        let end = ContinuousClock.now + .seconds(4)
+        while !visit.saved && ContinuousClock.now < end { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        guard visit.saved else { throw CocoaError(.fileWriteUnknown) }
+        var source = MeetingNoteSource(device: .ios, visit: UUID(), sessions: { [] },
+            save: { _, _ in throw CancellationError() }, list: { _ in throw CancellationError() },
+            read: { _, _ in throw CancellationError() }, forget: { _, _ in throw CancellationError() })
+        source.includeDeviceLibrary(host: subject.host_id, mode: mode, storage: device) { visit.current }
+        let size = NSSize(width: 320, height: 420)
+        let phone = MeetingControlFixture(capture: CurrentPromptDraft().meeting)
+            .environment(\.meetingNotes, source).padding(12)
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .background(VaporTheme.panelBg).preferredColorScheme(.dark).environment(\.accessibilityEnabled, true)
+        try renderPNG(view: phone, to: paths[2], size: size) { host in
+            @MainActor func press(_ id: String) throws {
+                let control = try element(in: host, id: "vapor.notes." + id, enabled: true)
+                guard control.accessibilityPerformPress?() == true else { throw CocoaError(.fileReadCorruptFile) }
+            }
+            try press("library")
+            _ = try element(in: host, id: "vapor.notes.open." + subject.id + "." + entry.id, inScroll: true, enabled: true)
+            try writePNG(host, to: paths[0], size: size)
+            try press("open." + subject.id + "." + entry.id)
+            _ = try element(in: host, text: "Forget…")
+            try writePNG(host, to: paths[1], size: size)
+            visit.current = false
+            try press("refresh")
+            _ = try element(in: host, text: "This note isn’t available. Check All notes or refresh.")
+            try rejectChapterText([entry.title, entry.transcript ?? ""], in: host)
+        }
     }
 
     // Scroll the real clip again as each local group expands. Stop after the
