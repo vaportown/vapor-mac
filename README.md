@@ -94,11 +94,12 @@ If you or your agent installed the app in your home folder, change the leading `
 
 ## Quickstart
 
-<!-- watch[setup.guided] -->
+<!-- watch[setup.guided,dispatch.diagram] -->
 Open `Vapor.app`. If the service is missing on a new Mac, choose **Install and start**. If you installed the Vapor commands first, **Install service** can use them without another download. If the service is stopped, choose **Start service**. To return to the welcome window, open **Settings → General → Review setup**.
 
 **From the menu bar on macOS 15 or later**
 
+<!-- watch[setup.guided,dispatch.diagram] -->
 1. On **Logins**, pick Claude Code, Codex, or Antigravity. Choose **Install** if the command is missing. Vapor checks the publisher’s checksum and signature before placing the command in `~/.local/bin`. Choose **Sign in** and finish in your browser, or choose **Find on this Mac** to import a login you already use.
 2. On **Routing**, review your model selection and choose **Install Rex** if it’s missing. Vapor verifies the signature before installation. If Finder opens the disk image, drag Rex to `/Applications`. The permissions and global shortcut are optional.
 3. Click Vapor in the menu bar, type a prompt such as `@api Which test covers a duplicate order?`, and press `⌘↩`. Replace `api` with your project name. You can also choose **Open as draft** on the last setup page to edit a sample question before sending it.
@@ -109,7 +110,11 @@ One ready login is enough. In **Settings → Logins**, choose **Add login** to i
 
 **From Terminal on macOS 14 or later**
 
-With the CLI installed by Vapor, run these commands to import your sign-ins and check the resulting list. The quota meters and terminal sessions work without Rex.
+<!-- watch[setup.guided] -->
+If the command you want is missing, open **Settings → Logins** and choose **Install** beside Claude Code, Codex, or Antigravity. Then choose **Sign in**.
+
+<!-- watch[dispatch.diagram] -->
+If you already use a provider in Terminal, run these commands to import your sign-ins and check the list. The quota meters and terminal sessions work without Rex.
 
 ```sh
 export PATH="$HOME/.local/bin:$PATH"
@@ -117,6 +122,7 @@ vapor harness import
 vapor harness status
 ```
 
+<!-- watch[dispatch.diagram] -->
 Run `vapor claude`, `vapor codex`, or `vapor agy` to start a session with the client you use.
 
 Press `⌘⇧B` with Vapor open to open the bundled [Vapor Browser](https://github.com/vaportown/vapor-browser).
@@ -321,6 +327,7 @@ Your global shortcut works without macOS Accessibility permissions.
 
 ### Do I need Rex to monitor Claude Code, Codex, and Antigravity quotas?
 
+<!-- watch[dispatch.diagram] -->
 No. Quota meters, attention badges, reset claiming, and interactive terminal runs (`vapor claude`, `vapor codex`, `vapor agy`) work without Rex. Rex (macOS 15+) is used when dispatching new prompts into 2×2 terminal panes or running Mission passes from the Mac app.
 
 ### Can I monitor sessions across multiple Macs, Linux hosts, and iPhone?

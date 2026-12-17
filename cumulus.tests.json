@@ -340,7 +340,7 @@
       "path": "README.md",
       "before": "On **Routing**, review your model selection and choose **Install Rex** if it’s missing.",
       "after": "On **Routing**, review your model selection and skip Rex.",
-      "expect": ["dispatch.diagram"]
+      "expect": ["dispatch.diagram", "setup.guided"]
     },
     "docs.setup-terminal": {
       "kind": "document",
