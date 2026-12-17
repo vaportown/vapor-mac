@@ -77,7 +77,9 @@ final class AccountOnboardingTests: XCTestCase {
         let renamed = AccountRecord(id: id, label: "My preferred label", provider: .codex, readiness: .ready)
         XCTAssertNil(projection.managedLabel(for: renamed, at: 100))
     }
+}
 
+final class HostInstallationTests: XCTestCase {
     func testExhaustionUsesCurrentOrdinaryProviderMetersAndInstallerNeverRestartsActiveService() {
         let exhausted = UsageSnapshot(observedAtSecs: 100, weekly: QuotaWindow(used: 10_000, resetsAtSecs: 4_000, windowSecs: 604_800))
         func seat(_ provider: ProviderKind) -> AccountRecord {
@@ -163,7 +165,9 @@ final class AccountOnboardingTests: XCTestCase {
         XCTAssertFalse(update.contains("daemon install"))
         XCTAssertFalse(update.contains("--start-new-host"))
     }
+}
 
+final class HarnessLoginTests: XCTestCase {
     func testLoginRejectsExistingAndSymlinkedHomesAndRequiresItsOwnVerifiedReceipt() throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()

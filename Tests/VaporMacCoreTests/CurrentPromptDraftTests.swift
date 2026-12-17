@@ -232,7 +232,10 @@ final class CurrentPromptDraftTests: XCTestCase, @unchecked Sendable {
             XCTAssertEqual(draft.body.text, "Keep writing")
         }
     }
+}
 
+@MainActor
+final class CurrentPromptDraftHistoryTests: XCTestCase, @unchecked Sendable {
     func testBrowsingIsReadOnlyAndUsingThePreviewKeepsTheCurrentWriting() async throws {
         for kind in CurrentPromptDraft.Previous.allCases {
             let draft = CurrentPromptDraft()
@@ -312,7 +315,10 @@ final class CurrentPromptDraftTests: XCTestCase, @unchecked Sendable {
         XCTAssertFalse(draft.use(preview))
         XCTAssertEqual(draft.body.text, "work in progress")
     }
+}
 
+@MainActor
+final class CurrentPromptDraftStorageTests: XCTestCase, @unchecked Sendable {
     func testRelaunchKeepsMarkdownAndReferencesAndEarlierWipes() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -517,7 +523,10 @@ final class CurrentPromptDraftTests: XCTestCase, @unchecked Sendable {
         try SessionMarksFile.writePrivately(data, to: file)
         XCTAssertThrowsError(try DraftArchive.read(file, legacyLimit: 1024))
     }
+}
 
+@MainActor
+final class CurrentPromptDraftRecoveryTests: XCTestCase, @unchecked Sendable {
     func testRecoveringOlderDraftsKeepsTheWritingItDisplaced() async {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }
