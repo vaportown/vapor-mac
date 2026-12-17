@@ -904,6 +904,13 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.share-session-question-recovery": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/share-session-question/steps/1/image",
+      "value": "question-phone-review.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.compact-answer-review-image": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/review-mission-answer/steps/1/image",
