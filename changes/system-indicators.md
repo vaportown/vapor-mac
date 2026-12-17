@@ -1,2 +1,0 @@
-- On Mac and iPhone, the meeting controls show when the microphone stops and Vapor finishes the transcript.
-- On iPhone, Settings shows notification access separately from Cloud Relay registration. Choose Allow notifications to request access. Returning from iOS Settings refreshes the status.

@@ -2,6 +2,17 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.62
+
+- Press Escape to leave the prompt with your draft intact. Use the arrow keys to browse sessions, Return to open one, and Command-N to resume writing.
+- Navigate the menu bar list, dropdowns, and segmented controls with the keyboard. On iPhone, open session actions without a long press.
+- Settings checks microphone access again when you return. Open Vapor at login shows when macOS is saving a change and how to resolve an unconfirmed request.
+- Play four-minute takes through the end of the effects. Save a separate project file for each take or copy its score as a Vapor Music player link.
+- Settings explains when an update or a daily fuel limit prevents automatic summaries. Returning to Vapor checks this Mac’s current choice without changing it.
+- New Mac host installations include support for automatic summaries, Notes, and Links. Automatic summaries require your permission.
+- On Mac and iPhone, the meeting controls show when the microphone stops and Vapor finishes the transcript.
+- On iPhone, Settings shows notification access separately from Cloud Relay registration. Choose Allow notifications to request access. Returning from iOS Settings refreshes the status.
+
 ## 0.14.61
 
 - Scroll through a Mission or the session grid more smoothly while other sessions update. Cards keep showing live changes. Their timers and hover actions catch up when you stop scrolling.
