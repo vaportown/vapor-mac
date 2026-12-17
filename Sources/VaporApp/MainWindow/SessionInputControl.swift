@@ -102,6 +102,8 @@ struct SessionInputControl: View {
     private var prompt: some View {
         let checking = !checked || editor.loading
         let request = editor.intent
+        let showSteer = state == .working && editor.offersSteering
+        let steer = showSteer ? editor.steerIntent : nil
         let queue = editor.timing == .queue
         let title = queue ? "Queue" : "Reply"
         let prompt = queue ? "Queue for the next turn" : "Reply to this session"
@@ -122,6 +124,13 @@ struct SessionInputControl: View {
                         .focused($writing)
                 }
                 if editor.timing != nil {
+                    if showSteer {
+                        Button("Steer now") { submit(steer) }
+                            .fixedSize()
+                            .disabled(!editor.canSubmit)
+                            .accessibilityHint("Send this instruction to the running turn.")
+                            .accessibilityIdentifier("vapor.session.input.steer")
+                    }
                     Button(title) { submit(request) }
                         .buttonStyle(VaporActionButtonStyle(variant: .accent, compact: true))
                         .fixedSize()
@@ -156,7 +165,8 @@ struct SessionInputControl: View {
                     && !editor.checkingBrowser && editor.browserAttachment?.available != false {
                     Text("Check the pending replies before sending another.").font(VaporFont.reading(11.5))
                 } else if queue {
-                    Text("Waits up to 1 hour for an empty prompt.").font(VaporFont.reading(11.5))
+                    Text(showSteer ? "Return queues the next turn. Steer now updates this one."
+                                   : "Waits up to 1 hour for an empty prompt.").font(VaporFont.reading(11.5))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -177,7 +187,8 @@ struct SessionInputControl: View {
         let operation = editor.operation(item)
         let automatic = editor.checksStatus(of: item)
         let confirming = automatic && item.phase == .unknown
-        let label = confirming ? "Checking delivery…" : item.phase.label
+        let label = confirming ? "Checking delivery…" : item.steering && item.phase == .refused
+            ? "Steer refused. Nothing queued." : item.phase.label
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Text(sending ? "Sending…" : label)

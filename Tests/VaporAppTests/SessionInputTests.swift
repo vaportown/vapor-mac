@@ -13,6 +13,7 @@ final class SessionInputTests: XCTestCase {
         let instance = String(repeating: "a", count: 32)
         var generation = String(repeating: "b", count: 32)
         var idle = true
+        var turn: String?
         var revision: UInt64? = 7
         var phase = "queued"
         var wrongSubject = false
@@ -42,6 +43,7 @@ final class SessionInputTests: XCTestCase {
                     "idle": idle, "target": ["subject": target, "generation": generation, "instance": instance]
                 ]
                 offer["prompt_revision"] = revision
+                offer["steer_turn"] = turn
                 return try JSONSerialization.data(withJSONObject: offer)
             }
             outgoing.append(body)
@@ -115,6 +117,107 @@ final class SessionInputTests: XCTestCase {
         XCTAssertEqual(cli.calls, ["read", "send", "read", "send", "cancel", "status"])
         XCTAssertEqual(Set(try XCTUnwrap(cli.outgoing.last).keys), ["subject", "request_id"])
         XCTAssertEqual(cli.outgoing.last?["request_id"] as? String, first.id)
+    }
+
+    // spec[verify session.live.steer]
+    func testSteeringRequiresExplicitChoiceForTheDisplayedWorkingTurn() async throws {
+        let cli = CLI()
+        let editor = SessionInput(subject: subject, run: cli.run)
+        let token = String(repeating: "d", count: 32)
+        editor.draft = "Use the other mirror"
+        for (idle, turn) in [(true, token), (false, nil), (false, ""), (false, token.uppercased())] {
+            cli.idle = idle
+            cli.turn = turn
+            await editor.read { true }
+            XCTAssertFalse(editor.offersSteering)
+            XCTAssertNil(editor.steerIntent)
+            XCTAssertEqual(editor.intent?.timing, idle ? .reply : .queue)
+        }
+        cli.turn = token
+        await editor.read { true }
+        let stale = try XCTUnwrap(editor.steerIntent)
+        cli.turn = String(repeating: "e", count: 32)
+        await editor.read { true }
+        await editor.send(stale) { true }
+        let steer = try XCTUnwrap(editor.steerIntent)
+        await editor.send(steer) { false }
+        XCTAssertTrue(cli.outgoing.isEmpty)
+        XCTAssertEqual(editor.intent?.timing, .queue)
+        cli.phase = "submitted"
+        await editor.send(steer) { true }
+        await editor.send(steer) { true }
+        XCTAssertEqual(cli.outgoing.count, 1)
+        let sent = try XCTUnwrap(cli.outgoing.first)
+        XCTAssertEqual(sent["timing"] as? String, "steer")
+        XCTAssertEqual(sent["steer_turn"] as? String, cli.turn)
+        XCTAssertEqual(sent["prompt_revision"] as? UInt64, 7)
+        XCTAssertEqual(sent["text"] as? String, "Use the other mirror")
+        XCTAssertTrue(editor.draft.isEmpty)
+        await editor.read { true }
+        editor.draft = "Next compare the sizes"
+        cli.phase = "queued"
+        let next = try XCTUnwrap(editor.intent)
+        await editor.send(next) { true }
+        XCTAssertEqual(cli.outgoing.last?["timing"] as? String, "queue")
+        XCTAssertNil(cli.outgoing.last?["steer_turn"])
+    }
+
+    func testRefusedOrUncertainSteerKeepsDraftAndNeverQueuesIt() async throws {
+        for phase in ["refused", "outcome_unknown", "queued", "timeout"] {
+            let cli = CLI()
+            cli.idle = false
+            cli.turn = String(repeating: "c", count: 32)
+            cli.phase = phase
+            cli.loseReply = phase == "timeout"
+            let editor = SessionInput(subject: subject, run: cli.run)
+            editor.draft = "Use the mirror"
+            await editor.read { true }
+            let steer = try XCTUnwrap(editor.steerIntent)
+            await editor.send(steer) { true }
+            XCTAssertEqual(editor.draft, "Use the mirror")
+            XCTAssertNil(editor.intent)
+            XCTAssertNil(editor.steerIntent)
+            let item = try XCTUnwrap(editor.items.first)
+            XCTAssertTrue(item.steering)
+            XCTAssertEqual(item.phase, phase == "refused" ? .refused : .unknown)
+            await editor.read { true }
+            if phase != "refused" {
+                XCTAssertNil(editor.intent)
+                XCTAssertNil(editor.steerIntent)
+                cli.loseReply = false
+                cli.phase = "submitted"
+                if phase == "timeout" { editor.draft = "A later edit" }
+                await editor.check(item) { true }
+                XCTAssertEqual(editor.draft, phase == "timeout" ? "A later edit" : "")
+                XCTAssertEqual(cli.outgoing.last?["request_id"] as? String, item.id)
+            }
+            XCTAssertEqual(cli.calls.filter { $0 == "send" }.count, 1)
+        }
+    }
+
+    func testSteerReceiptDoesNotWaitForAnEarlierQueuedTurn() async throws {
+        let cli = CLI()
+        cli.idle = false
+        let editor = SessionInput(subject: subject, run: cli.run)
+        await editor.read(in: .working, wait: { _ in
+            editor.draft = "Afterwards check the size"
+            cli.turn = String(repeating: "e", count: 32)
+        }, while: { true })
+        XCTAssertTrue(editor.offersSteering)
+        XCTAssertEqual(editor.draft, "Afterwards check the size")
+        await editor.send(try XCTUnwrap(editor.intent)) { true }
+        let queued = try XCTUnwrap(editor.items.first)
+        cli.phase = "outcome_unknown"
+        editor.draft = "Use the mirror first"
+        await editor.send(try XCTUnwrap(editor.steerIntent)) { true }
+        let steer = try XCTUnwrap(editor.followUp(in: .working))
+        XCTAssertNotEqual(steer.id, queued.id)
+        cli.phase = "submitted"
+        await editor.follow(steer, while: { true }) { _ in }
+        XCTAssertTrue(editor.draft.isEmpty)
+        XCTAssertEqual(editor.items.first?.phase, .queued)
+        XCTAssertEqual(editor.followUp(in: .working)?.id, queued.id)
+        XCTAssertEqual(cli.calls, ["read", "read", "send", "send", "status"])
     }
 
     func testOldReplyCannotFollowAChangeOfPromptOnTheSameIdleWrapper() async throws {
@@ -340,10 +443,10 @@ final class SessionInputTests: XCTestCase {
             await editor.read(in: state, wait: { delay in
                 delays.append(delay)
                 XCTAssertNil(editor.intent)
-                XCTAssertTrue(editor.loading)
+                XCTAssertEqual(editor.loading, delay == .seconds(1))
             }, while: { true })
-            XCTAssertEqual(delays, [.seconds(1)])
-            XCTAssertEqual(cli.calls, ["read", "read"])
+            XCTAssertEqual(delays, state == .idle ? [.seconds(1)] : [.seconds(1), .seconds(6)])
+            XCTAssertEqual(cli.calls, state == .idle ? ["read", "read"] : ["read", "read", "read"])
             XCTAssertEqual(editor.timing, state == .idle ? .reply : .queue)
             XCTAssertFalse(editor.loading)
             XCTAssertTrue(cli.outgoing.isEmpty)
@@ -415,7 +518,9 @@ final class SessionInputTests: XCTestCase {
         let cli = CLI()
         let editor = SessionInput(subject: subject, run: cli.run)
         cli.idle = false
-        await editor.read(in: .working, wait: { _ in XCTFail("Working sessions stay queued") }) { true }
+        cli.turn = String(repeating: "d", count: 32)
+        await editor.read(in: .working, wait: { _ in XCTFail("An available turn needs no second read") }) { true }
+        cli.turn = nil
         XCTAssertEqual(editor.timing, .queue)
         await editor.read(in: .idle, wait: { delay in
             XCTAssertEqual(delay, .seconds(6))

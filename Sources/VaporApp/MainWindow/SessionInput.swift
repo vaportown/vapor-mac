@@ -18,12 +18,14 @@ final class SessionInput {
         let target: Target
         let prompt_revision: UInt64
         let idle: Bool
+        let steer_turn: String?
     }
-    enum Timing: String, Encodable { case reply, queue }
+    enum Timing: String, Encodable { case reply, queue, steer }
     struct Intent: Equatable {
         let target: Target
         let promptRevision: UInt64
         let timing: Timing
+        let steerTurn: String?
         let edit: UUID
     }
     private struct Send: Encodable {
@@ -31,6 +33,7 @@ final class SessionInput {
         let prompt_revision: UInt64
         let request_id: String
         let timing: Timing
+        let steer_turn: String?
         let text: String
     }
     struct Key: Codable, Hashable {
@@ -50,6 +53,7 @@ final class SessionInput {
         let text: String
         var phase: Phase
         var offerID: UUID?
+        var steering = false
         var unsettled: Bool { phase == .queued || phase == .unknown }
     }
 
@@ -84,8 +88,16 @@ final class SessionInput {
     private var schedules: [String: Schedule] = [:]
     private(set) var resumeChecks = 0
     private(set) var sending: String?
+    // Keep a correction editable until the host confirms delivery. A later
+    // edit, even back to the same text, belongs to a different draft.
+    fileprivate private(set) var steeringDraftID: String?
     var draft = "" {
-        didSet { if !draft.utf8.elementsEqual(oldValue.utf8) { edit = UUID() } }
+        didSet {
+            if !draft.utf8.elementsEqual(oldValue.utf8) {
+                edit = UUID()
+                steeringDraftID = nil
+            }
+        }
     }
     private(set) var browserAttachment: SessionBrowserAttachment?
     private var browserCheck: UUID?
@@ -103,6 +115,7 @@ final class SessionInput {
     func attach(_ context: SessionBrowserAttachment) {
         guard browserAttachment == nil, context.belongs(to: subject), context.available else { return }
         browserAttachment = context
+        steeringDraftID = nil
         edit = UUID()
     }
 
@@ -110,6 +123,7 @@ final class SessionInput {
         browserCheck = nil
         browserCheckFailed = false
         browserAttachment = nil
+        steeringDraftID = nil
         edit = UUID()
     }
 
@@ -184,10 +198,11 @@ final class SessionInput {
 
     // A lost reply must keep blocking the same draft after an eviction.
     // Only the request ID goes to disk. A fresh check resolves its status.
-    fileprivate func restoreDraft(_ text: String, pendingID: String?) {
+    fileprivate func restoreDraft(_ text: String, pendingID: String?, steering: Bool) {
         draft = text
         guard let pendingID else { return }
-        let item = Item(id: pendingID, text: text, phase: .unknown)
+        if steering { steeringDraftID = pendingID }
+        let item = Item(id: pendingID, text: text, phase: .unknown, steering: steering)
         if let index = items.firstIndex(where: { $0.id == pendingID }) {
             items[index] = item
         } else if receipts == nil {
@@ -206,7 +221,25 @@ final class SessionInput {
 
     var intent: Intent? {
         guard canSubmit, let offer, let timing, draftCorrection == nil else { return nil }
-        return Intent(target: offer.target, promptRevision: offer.prompt_revision, timing: timing, edit: edit)
+        return Intent(target: offer.target, promptRevision: offer.prompt_revision, timing: timing,
+                      steerTurn: nil, edit: edit)
+    }
+
+    // spec[impl session.live.steer]
+    // The token names one live turn. A busy prompt alone only permits Queue.
+    var offersSteering: Bool {
+        guard let offer, !offer.idle, let turn = offer.steer_turn else { return false }
+        return Self.isID(turn)
+    }
+
+    var steerIntent: Intent? {
+        guard offersSteering, let turn = offer?.steer_turn, let intent else { return nil }
+        return Intent(target: intent.target, promptRevision: intent.promptRevision, timing: .steer,
+                      steerTurn: turn, edit: intent.edit)
+    }
+
+    private func matches(_ displayed: Intent) -> Bool {
+        displayed == (displayed.timing == .steer ? steerIntent : intent)
     }
 
     func invalidate() {
@@ -272,6 +305,20 @@ final class SessionInput {
         offerID = id
         offer = reply
 
+        // The working row can arrive before the wrapper sees a steerable
+        // turn. Recheck once without taking Queue away or changing its target.
+        if state == .working, !reply.idle, reply.steer_turn == nil {
+            func stillWorking() -> Bool {
+                offerID == id && offer != nil && sending == nil && !Task.isCancelled && current()
+            }
+            await wait(.seconds(6))
+            guard stillWorking(), let fresh: Offer = try? await call("read", subject),
+                  stillWorking(), fresh.target == reply.target, !fresh.idle,
+                  fresh.prompt_revision == reply.prompt_revision else { return }
+            offer = fresh
+            return
+        }
+
         // An idle row can arrive before the wrapper confirms its empty prompt.
         // Check once after its five-second poll. Keep Queue usable throughout.
         guard state == .idle, !reply.idle, draft.isEmpty, sending == nil,
@@ -293,7 +340,7 @@ final class SessionInput {
     }
 
     func send(_ displayed: Intent, while current: () -> Bool) async {
-        guard current(), !Task.isCancelled, displayed == intent else { return }
+        guard current(), !Task.isCancelled, matches(displayed) else { return }
         if let browserAttachment {
             // The person may change the draft, switch sessions, or remove the
             // attachment before Browser confirms this document is current.
@@ -303,12 +350,12 @@ final class SessionInput {
             let fresh = await browserAttachment.check()
             guard browserCheck == check else { return }
             browserCheck = nil
-            guard current(), !Task.isCancelled, displayed == intent else { return }
+            guard current(), !Task.isCancelled, matches(displayed) else { return }
             guard fresh else { browserCheckFailed = true; return }
         }
         let id = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
         let request = Send(target: displayed.target, prompt_revision: displayed.promptRevision,
-                           request_id: id, timing: displayed.timing, text: replyText)
+                           request_id: id, timing: displayed.timing, steer_turn: displayed.steerTurn, text: replyText)
         // A quit between issuing the command and receiving its receipt must
         // leave a way to inspect this exact turn. An unsaved turn stays a draft.
         if receipts?.add(Key(subject: subject, request_id: id)) == false {
@@ -317,9 +364,14 @@ final class SessionInput {
         }
         receiptError = nil
         items.removeAll { $0.phase == .submitted }
-        items.append(Item(id: id, text: request.text, phase: .unknown, offerID: offerID))
-        removeBrowserAttachment()
-        draft = ""
+        let steering = displayed.timing == .steer
+        items.append(Item(id: id, text: request.text, phase: .unknown, offerID: offerID, steering: steering))
+        if steering {
+            steeringDraftID = id
+        } else {
+            removeBrowserAttachment()
+            draft = ""
+        }
         sending = id
         await exchange(id, operation: .send, body: request)
         if sending == id { sending = nil }
@@ -341,7 +393,10 @@ final class SessionInput {
     // A fresh send may lose its receipt before the first status read.
     // An in-flight send or a key restored from disk must wait for its own result or a person.
     private var nextCheck: Item? {
-        items.first { $0.phase == .queued || ($0.phase == .unknown && schedules[$0.id] != nil) }
+        // A steer can finish before the next queued turn starts. Give it
+        // its own bounded receipt checks, then resume the queue's schedule.
+        items.first { $0.steering && $0.phase == .unknown && schedules[$0.id] != nil }
+            ?? items.first { $0.phase == .queued || ($0.phase == .unknown && schedules[$0.id] != nil) }
     }
 
     func checksStatus(of item: Item) -> Bool {
@@ -401,7 +456,16 @@ final class SessionInput {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         // A missing status is not a claim. Keep Cancel and the remaining
         // checks until a matching receipt says the wrapper took the turn.
-        let phase = reply.flatMap { $0.request_id == id ? $0.phase : nil }
+        var phase = reply.flatMap { $0.request_id == id ? $0.phase : nil }
+        if items[index].steering {
+            // A steer never enters the queue. Treat an impossible receipt
+            // like a lost one and check the original request ID.
+            if phase != .submitted && phase != .refused { phase = nil }
+            if steeringDraftID == id, phase == .submitted {
+                removeBrowserAttachment()
+                draft = ""
+            }
+        }
         let exhausted = schedules[id]?.next == Self.delays.count
         if operation == .status && phase == nil && (items[index].phase == .queued || !exhausted) { return }
         items[index].phase = phase ?? .unknown
@@ -504,7 +568,7 @@ final class SessionReplyKeys {
 @MainActor @Observable
 final class SessionInputs {
     @ObservationIgnored private var rows: [SessionApprovalSubject: (pid: UInt32, editor: SessionInput)] = [:]
-    @ObservationIgnored private var displaced: [(subject: SessionApprovalSubject, pid: UInt32, text: String, pendingID: String?)] = []
+    @ObservationIgnored private var displaced: [(subject: SessionApprovalSubject, pid: UInt32, text: String, pendingID: String?, steering: Bool)] = []
     @ObservationIgnored private var retained: SessionListRevision?
     private let run: SessionApprovalModel.Run
     var expanded: SessionApprovalMount?
@@ -557,7 +621,7 @@ final class SessionInputs {
             guard let task = listed(draft.subject) else { return false }
             if matches(task, draft.subject, draft.pid) {
                 let editor = SessionInput(subject: draft.subject, receipts: receipts, run: run)
-                editor.restoreDraft(draft.text, pendingID: draft.pendingID)
+                editor.restoreDraft(draft.text, pendingID: draft.pendingID, steering: draft.steering)
                 rows[draft.subject] = (draft.pid, editor)
             }
             return true
@@ -569,7 +633,8 @@ final class SessionInputs {
                       SessionInput.fits(row.editor.draft) {
                 if displaced.count == PoolState.maxTrackedTasks { displaced.removeFirst() }
                 let pending = row.editor.browserAttachment == nil ? row.editor.pendingDraftID : nil
-                displaced.append((subject, row.pid, row.editor.draft, pending))
+                displaced.append((subject, row.pid, row.editor.draft, pending,
+                                  pending != nil && row.editor.steeringDraftID == pending))
             }
             row.editor.invalidate()
             rows[subject] = nil

@@ -218,6 +218,7 @@ bunx --package "$vlint_package" vlint walk home-harnesses-and-sessions onboardin
 bunx --package "$vlint_package" vlint walk browser-open-and-recovery needs-you-badge compose-a-prompt dispatch-failure-recovery
 bunx --package "$vlint_package" vlint walk main-window-sessions inspect-local-health landing-pull-requests
 bunx --package "$vlint_package" vlint walk keyboard-sessions system-settings-recovery
+bunx --package "$vlint_package" vlint walk read-session-chapters
 bunx --package "$vlint_package" vlint walk session-grid session-work-windows
 bunx --package "$vlint_package" vlint walk review-mission-answer compose-above-sessions meeting-notes panel-library panel-files read-sketch
 ```
