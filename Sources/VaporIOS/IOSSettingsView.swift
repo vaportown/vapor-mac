@@ -75,7 +75,6 @@ struct IOSSettingsView: View {
                             .font(IOSType.body)
                             .foregroundStyle(VaporTheme.ink)
                             .toggleStyle(VaporToggleStyle())
-                            .accessibilityRepresentation { Toggle("Touch feedback", isOn: $hapticsEnabled) }
                             .accessibilityIdentifier("ios.settings.haptics")
                             .padding(.horizontal, 14)
                             .frame(minHeight: IOSMetric.touch)

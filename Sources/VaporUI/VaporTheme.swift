@@ -1007,6 +1007,21 @@ public struct VaporToggleStyle: ToggleStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public func makeBody(configuration: Configuration) -> some View {
+        #if os(iOS)
+        // The compact track is a status indicator. The label and the space
+        // between it and the track are part of the same touch target.
+        Button { configuration.isOn.toggle() } label: {
+            HStack(spacing: 8) {
+                configuration.label
+                if expands { Spacer(minLength: 0) }
+                track(configuration.isOn)
+            }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityRepresentation { Toggle(configuration).toggleStyle(.switch) }
+        #else
         HStack(spacing: 8) {
             configuration.label
             if expands {
@@ -1015,26 +1030,25 @@ public struct VaporToggleStyle: ToggleStyle {
             Button {
                 configuration.isOn.toggle()
             } label: {
-                ZStack(alignment: configuration.isOn ? .trailing : .leading) {
-                    Capsule()
-                        .fill(trackFill(isOn: configuration.isOn))
-                        .frame(width: 30, height: 16)
-                        .overlay(
-                            Capsule()
-                                .strokeBorder(
-                                    configuration.isOn ? VaporTheme.accent.opacity(0.50) : VaporTheme.rule,
-                                    lineWidth: 0.5
-                                )
-                        )
-                    Circle()
-                        .fill(isEnabled ? VaporTheme.ink : VaporTheme.inactiveInk)
-                        .frame(width: 12, height: 12)
-                        .padding(2)
-                }
-                .animation(VaporMotion.animation(VaporMotion.toggle, reduceMotion: reduceMotion), value: configuration.isOn)
+                track(configuration.isOn)
             }
             .buttonStyle(.plain)
         }
+        #endif
+    }
+
+    private func track(_ isOn: Bool) -> some View {
+        ZStack(alignment: isOn ? .trailing : .leading) {
+            Capsule()
+                .fill(trackFill(isOn: isOn))
+                .frame(width: 30, height: 16)
+                .overlay(Capsule().strokeBorder(isOn ? VaporTheme.accent.opacity(0.50) : VaporTheme.rule, lineWidth: 0.5))
+            Circle()
+                .fill(isEnabled ? VaporTheme.ink : VaporTheme.inactiveInk)
+                .frame(width: 12, height: 12)
+                .padding(2)
+        }
+        .animation(VaporMotion.animation(VaporMotion.toggle, reduceMotion: reduceMotion), value: isOn)
     }
 
     private func trackFill(isOn: Bool) -> Color {

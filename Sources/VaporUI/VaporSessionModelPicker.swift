@@ -109,13 +109,22 @@ struct VaporSessionModelPanel: View {
         VStack(spacing: 0) {
             HStack {
                 if picker.tier != nil {
-                    Button { _ = picker.back() } label: { Label("Back", systemImage: "chevron.backward") }
-                        .accessibilityIdentifier("vapor.model.back")
+                    Button { _ = picker.back() } label: {
+                        Label("Back", systemImage: "chevron.backward")
+                            .frame(minWidth: rowHeight, minHeight: rowHeight)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("vapor.model.back")
                 }
                 Spacer()
                 Text(picker.tier?.label ?? "Model").font(VaporFont.regular(15))
                 Spacer()
-                Button("Done", action: dismiss)
+                Button(action: dismiss) {
+                    Text("Done")
+                        .frame(minWidth: rowHeight, minHeight: rowHeight)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("vapor.model.done")
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 16)
@@ -143,6 +152,7 @@ struct VaporSessionModelPanel: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(!picker.canChoose(choice))
+                    .accessibilityLabel(Text(verbatim: choice.label))
                     .accessibilityIdentifier("vapor.model.\(choice.rawValue)")
                     .accessibilityAddTraits(choice == picker.preference.wrappedValue.choice ? .isSelected : [])
                     if !choice.children.isEmpty {
