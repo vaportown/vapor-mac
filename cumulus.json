@@ -297,6 +297,7 @@
         {"path": "AGENTS.md", "quote": "vlint walk home-harnesses-and-sessions", "context": "line"},
         {"path": "AGENTS.md", "quote": "vlint walk browser-open-and-recovery", "context": "line"},
         {"path": "AGENTS.md", "quote": "vlint walk main-window-sessions", "context": "line"},
+        {"path": "AGENTS.md", "quote": "vlint walk keyboard-sessions", "context": "line"},
         {"path": "AGENTS.md", "quote": "vlint walk review-mission-answer", "context": "line"},
         {"path": "AGENTS.md", "quote": "vlint walk menu-bar-click-recovery", "context": "line"},
         {"path": "AGENTS.md", "quote": "vlint walk ios-cloud-state-recovery", "context": "line"},
@@ -525,6 +526,7 @@
       ],
       "targets": [
         {"path": "README.md", "quote": "To find yesterday’s session", "context": "line"},
+        {"path": "README.md", "quote": "Press Escape in the prompt", "context": "line"},
         {"path": "README.md", "quote": "To ask a new question based on", "context": "line"},
         {"path": "README.md", "quote": "Under **Unsent draft**", "context": "line"},
         {"path": "README.md", "quote": "Under **Last sent**", "context": "line"},

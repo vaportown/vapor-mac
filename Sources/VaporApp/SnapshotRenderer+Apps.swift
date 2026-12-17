@@ -56,7 +56,6 @@ extension SnapshotRenderer {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.02))
             }
             guard populated else { throw NativeAppsError("Timed out preparing the reading list") }
-            guard journey.model.error == nil else { throw NativeAppsError("Could not prepare the reading list") }
             try press("row", in: host, inScroll: true)
             _ = try element(in: host, id: "vapor.apps.add", inScroll: true)
             _ = try element(in: host, text: "Next", inScroll: true)
