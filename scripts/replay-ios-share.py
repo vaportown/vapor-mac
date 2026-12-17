@@ -19,6 +19,7 @@ journeys = {
     "access": ("CompanionRecoveryTests", (
         "ios-access-retry", "ios-settings-retry", "ios-harness-settings", "ios-connected-macs",
         "ios-switched-sessions", "ios-session-mac-picker", "ios-saved-macs", "ios-pool-owners",
+        "ios-notifications-off", "ios-notifications-restored",
     )),
     "share": ("PromptShareTests", ("ios-share-extension", "ios-share-review", "ios-share-restored")),
 }

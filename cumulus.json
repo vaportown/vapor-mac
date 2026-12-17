@@ -279,7 +279,7 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/compose-above-sessions/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps", "each": "/image", "equals": ["ios-recent-search.png", "ios-recent-preview.png", "ios-attach-hint.png", "ios-session-actions.png", "ios-prompt-unfocused.png", "ios-send-failure.png", "ios-send-unconfirmed.png", "ios-send-repeat.png", "ios-mission-action.png", "ios-prompt-brief.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps", "each": "/action"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps", "each": "/image", "equals": ["ios-access-retry.png", "ios-settings-retry.png", "ios-harness-settings.png", "ios-connected-macs.png", "ios-switched-sessions.png", "ios-session-mac-picker.png", "ios-saved-macs.png", "ios-pool-owners.png", "ios-forum-threads.png", "ios-apps-settings.png", "ios-apps-library.png"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps", "each": "/image", "equals": ["ios-access-retry.png", "ios-settings-retry.png", "ios-harness-settings.png", "ios-connected-macs.png", "ios-switched-sessions.png", "ios-session-mac-picker.png", "ios-saved-macs.png", "ios-pool-owners.png", "ios-forum-threads.png", "ios-apps-settings.png", "ios-apps-library.png", "ios-notifications-off.png", "ios-notifications-restored.png"]},
         {"path": "scripts/replay-ios-share.py", "line": "\"ForumInlinePanelTests/testSwipeFromThreadReturnsToForumThenOpenAppsFromSettings\","},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps", "each": "/action"}
       ],
@@ -334,7 +334,9 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps/7/expect", "quote": "Both harnesses name"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps/8/expect", "quote": "Forum stays selected"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps/9/expect", "quote": "Settings lists Apps"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps/10/expect", "quote": "The library offers"}
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps/10/expect", "quote": "The library offers"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps/11/expect", "quote": "iOS says Off"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps/12/expect", "quote": "iOS says Allowed"}
       ]
     },
     "browser.bundle": {

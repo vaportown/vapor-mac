@@ -2015,43 +2015,43 @@
     },
     "reset.onboarding-image": {
       "path": "vlint.journeys.json",
-      "before": "14-account-menu-open.png",
-      "after": "14-account-menu-hidden.png",
+      "pointer": "/journeys/onboarding-first-run/steps/12/image",
+      "value": "14-account-menu-hidden.png",
       "expect": ["reset.sign-in"],
       "expectBroken": ["reset.sign-in"]
     },
     "reset.recovery-image": {
       "path": "vlint.journeys.json",
-      "before": "12-recovery-claim-reset-signin.png",
-      "after": "13-recovery-remote-offline.png",
+      "pointer": "/journeys/recovery-actionable-errors/steps/0/image",
+      "value": "13-recovery-remote-offline.png",
       "expect": ["reset.recovery"],
       "expectBroken": ["reset.recovery"]
     },
     "reset.settings-image": {
       "path": "vlint.journeys.json",
-      "before": "35-main-settings-accounts.png",
-      "after": "35-main-settings.png",
+      "pointer": "/journeys/main-window-sessions/steps/11/image",
+      "value": "35-main-settings.png",
       "expect": ["reset.request"],
       "expectBroken": ["reset.request"]
     },
     "reset.onboarding-action": {
       "path": "vlint.journeys.json",
-      "before": "Open the menu for a ready Claude harness with Vapor Browser installed.",
-      "after": "Open a remote Codex harness.",
+      "pointer": "/journeys/onboarding-first-run/steps/12/action",
+      "value": "Open a remote Codex harness.",
       "expect": ["reset.sign-in"],
       "expectBroken": []
     },
     "reset.recovery-action": {
       "path": "vlint.journeys.json",
-      "before": "Show the warning for a Claude reset that needs sign-in.",
-      "after": "Submit a live claim.",
+      "pointer": "/journeys/recovery-actionable-errors/steps/0/action",
+      "value": "Submit a live claim.",
       "expect": ["reset.recovery"],
       "expectBroken": []
     },
     "reset.settings-action": {
       "path": "vlint.journeys.json",
-      "before": "Open the Logins tab in Settings.",
-      "after": "Open Extensions.",
+      "pointer": "/journeys/main-window-sessions/steps/11/action",
+      "value": "Open Extensions.",
       "expect": ["reset.request"],
       "expectBroken": []
     },
