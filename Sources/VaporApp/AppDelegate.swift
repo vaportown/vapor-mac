@@ -72,6 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                                   currentDraftURL: PendingDispatchStore.appURL()?.deletingLastPathComponent().appendingPathComponent("current-prompt.json"), modelDefaults: .standard)
     #endif
     private let overlayCoordinator = VaporOverlayCoordinator()
+    private let menuSessionFocus = MenuSessionFocus()
     private var statusItem: NSStatusItem?
     /// The microphone is open for dictation: the menu bar icon carries a red mark.
     private var isMicrophoneOpen = false
@@ -505,6 +506,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if self.overlayCoordinator.handleKeyDown(event) {
                 return nil
             }
+            if self.overlayCoordinator.routesToControl(event) { return event }
             let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
             if modifiers == [.command], event.charactersIgnoringModifiers?.lowercased() == "o" {
                 self.showMainWindow()
@@ -523,6 +525,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             guard event.keyCode == 53 else {
                 return event
+            }
+            if modifiers.isEmpty {
+                if self.store.browsingPromptHistory {
+                    self.store.browsingPromptHistory = false
+                    self.store.promptFocusRequest &+= 1
+                    return nil
+                }
+                if let window = event.window, self.menuSessionFocus.leavePrompt(self.store, window: window) { return nil }
             }
             if isPanelEvent {
                 self.closePanel(reason: "escape")
@@ -771,6 +781,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func makeRootView() -> some View {
         RootPopoverView(store: store, keepAwake: keepAwake, overlayCoordinator: overlayCoordinator)
+            .environment(menuSessionFocus)
     }
 
     private func installDiagnosticsSignalHandler() {

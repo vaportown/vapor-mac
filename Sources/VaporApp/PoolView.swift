@@ -306,6 +306,7 @@ struct PoolView: View {
             .padding(.bottom, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
+            .coordinateSpace(name: "menuDocument")
             .loginViewport(homeScroll.controller)
             .environment(\.menuScroll, homeScroll)
         }

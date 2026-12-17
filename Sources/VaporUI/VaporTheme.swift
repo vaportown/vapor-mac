@@ -889,6 +889,7 @@ public struct VaporMiniSegmented<ID: Hashable>: View {
     public init(selection: Binding<ID>, options: [VaporMiniSegmentedOption<ID>]) { self._selection = selection; self.options = options }
     @Binding var selection: ID
     public let options: [VaporMiniSegmentedOption<ID>]
+    @Environment(\.layoutDirection) private var direction
 
     public var body: some View {
         // Keep the label and the gap between controls. Give space back
@@ -897,6 +898,19 @@ public struct VaporMiniSegmented<ID: Hashable>: View {
             strip(inset: 8)
             strip(inset: 5)
         }
+        .modifier(VaporSelectorFocus { key in
+            let current = options.firstIndex { $0.id == selection }
+            guard let next = VaporSelectorKeys.index(key, from: current, count: options.count,
+                                                     rtl: direction == .rightToLeft) else { return false }
+            if next != current { select(options[next].id) }
+            return true
+        })
+    }
+
+    private func select(_ id: ID) {
+        let previous = selection
+        selection = id
+        VaporHaptics.selectionChanged(from: previous, to: id)
     }
 
     private func strip(inset: CGFloat) -> some View {
@@ -907,9 +921,7 @@ public struct VaporMiniSegmented<ID: Hashable>: View {
                     inset: inset,
                     isSelected: selection == option.id
                 ) {
-                    let previous = selection
-                    selection = option.id
-                    VaporHaptics.selectionChanged(from: previous, to: option.id)
+                    select(option.id)
                 }
             }
         }
@@ -945,6 +957,9 @@ public struct VaporMiniSegmented<ID: Hashable>: View {
                 }
                 .padding(.horizontal, inset)
                 .padding(.vertical, 3.5)
+                #if os(iOS)
+                .frame(minWidth: 44, minHeight: 44)
+                #endif
                 .background(
                     isSelected ? VaporTheme.tabActiveBg : (isHovered ? VaporTheme.hoverFill : Color.clear),
                     in: RoundedRectangle(cornerRadius: 4.5, style: .continuous)
