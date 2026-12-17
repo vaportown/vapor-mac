@@ -814,13 +814,18 @@
         },
         {
           "action": "Open Music in a wider panel.",
-          "expect": "Night Bus shows the title, credits, and actions to load audio or save the project. Audio has not been requested.",
+          "expect": "Night Bus shows the title, credits and who can read the score from a player link. No audio request or copy has occurred.",
           "image": "music-project.png"
         },
         {
           "action": "Load audio after the WAV becomes unavailable.",
           "expect": "Audio verification fails. Save project and Load audio remain available.",
           "image": "music-unavailable.png"
+        },
+        {
+          "action": "Open the same take in the compact panel and choose Copy player link.",
+          "expect": "The panel confirms the copy. The test clipboard receives only the selected score in the web player URL, with no new audio request.",
+          "image": "music-copied.png"
         },
         {
           "action": "Find Forum posts by meaning while the host can return only some text matches.",

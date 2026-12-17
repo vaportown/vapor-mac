@@ -12,15 +12,19 @@ extension PanelFile {
             return (1...128 * 1024).contains(bytes) && (mime == "application/vnd.vapor.music+json"
                 || (mime == "application/octet-stream" && name.lowercased().hasSuffix(".vmusic")))
         }
-        return mime == "audio/wav" && (48...PanelFile.mediaLimit).contains(bytes)
+        return mime == "audio/wav" && (48...MusicTake.audioLimit).contains(bytes)
     }
 }
 
 /// The local Music project and its audio are two independently verified
 /// Files. Verify the project hash on the tab before exposing its score.
 package struct MusicTake: Sendable {
+    // Vapor Music renders four seconds of effects after the last note of a
+    // score up to 240 seconds long, at 44.1 kHz in stereo 16-bit PCM.
+    package static let audioLimit = 44 + (240 + 4) * 44_100 * 4
     let title: String
     let credits: String
+    let playerLink: String?
     let project: Data
     let audioID: String
 
@@ -69,7 +73,8 @@ package struct MusicTake: Sendable {
         let parts = score.split(separator: "/", omittingEmptySubsequences: false)
         guard project.version == 1, score.hasPrefix("v19.") || score.hasPrefix("v19/"),
               Self.acceptable(score), score.utf16.count <= 65_536,
-              !score.contains(where: { $0.isWhitespace || "%?#".contains($0) }),
+              !score.unicodeScalars.contains(where: { $0.properties.isWhitespace || $0.value == 0xFEFF
+                  || "%?#".unicodeScalars.contains($0) }),
               let head = parts.first, parts.dropFirst().contains(where: { part in
                   guard let first = part.utf8.first, (65...90).contains(first), let separator = part.firstIndex(of: "=") else {
                       return false
@@ -77,6 +82,12 @@ package struct MusicTake: Sendable {
                   return part.index(after: separator) < part.endIndex
               }), project.credits.allSatisfy(\.valid) else { throw CocoaError(.fileReadCorruptFile) }
         let name = head.dropFirst(4)
+        // Match vapor-music link. URL parsing treats each slash as a separator
+        // even when a combining mark makes it part of a larger Swift Character.
+        let dotSegment = score.utf8.split(separator: 47).contains {
+            $0.elementsEqual(".".utf8) || $0.elementsEqual("..".utf8)
+        }
+        playerLink = score.utf8.contains(92) || dotSegment ? nil : "https://vapor.town/music/" + score
         title = name.isEmpty ? "Saved take" : name.replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ")
         let models = Set(project.credits.map(\.model)).sorted().joined(separator: ", ")
         self.credits = models.isEmpty ? "No clip credits" : models + " · self-reported"
@@ -85,7 +96,7 @@ package struct MusicTake: Sendable {
     }
 
     static func isWAV(_ audio: Data) -> Bool {
-        guard (48...PanelFile.mediaLimit).contains(audio.count), audio.count % 4 == 0 else { return false }
+        guard (48...audioLimit).contains(audio.count), audio.count % 4 == 0 else { return false }
         let bytes = Array(audio.prefix(44))
         func word(_ start: Int) -> Int {
             bytes[start..<start + 4].reversed().reduce(0) { $0 << 8 | Int($1) }
@@ -109,7 +120,7 @@ package struct MusicTake: Sendable {
 
     func preview(_ library: PanelLibrary, _ scope: FieldSubject) async throws -> SelectedMediaSource {
         let audio = try await Self.read(library, scope, id: audioID, projectTab: nil)
-        guard Self.isWAV(audio), let stream = SelectedMediaSource.openVerifiedMedia(audio, ext: "wav") else {
+        guard let stream = SelectedMediaSource.openMusic(audio) else {
             throw CocoaError(.fileReadCorruptFile)
         }
         return stream
@@ -119,7 +130,7 @@ package struct MusicTake: Sendable {
         let meta = try await PanelFile.read(library, scope, id: id)
         guard meta.accepts(id: id, project: projectTab != nil),
               projectTab.map({ $0 == "take-" + meta.sha256 }) != false else { throw CocoaError(.fileReadCorruptFile) }
-        return try await meta.contents(library, scope)
+        return try await meta.contents(library, scope, musicAudio: projectTab == nil)
     }
 }
 #endif

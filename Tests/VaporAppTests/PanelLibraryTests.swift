@@ -197,14 +197,65 @@ import VaporMacCore
         }
     }
 
-    func testOnlyTheDeclaredPCMContainerEntersThePrivatePlayer() throws {
-        var audio = Data(repeating: 0, count: 48)
+    func testPlayerLinkIncludesOnlyTheSelectedScoreAndStaysInThePlayer() throws {
+        let audioID = "f_" + String(repeating: "1", count: 26)
+        func link(_ score: String) throws -> String? {
+            let data = try JSONSerialization.data(withJSONObject: [
+                "version": 1, "score": score,
+                "credits": [["section": 0, "part": "keys", "source": "self-reported", "model": "Private"]]
+            ])
+            return try MusicTake(bytes: data, audioID: audioID).playerLink
+        }
+        let score = "v19.Spring/tempo=165/keys:ep/A=chords:Am;keys:1-3-5-3-"
+        XCTAssertEqual(try link(score), "https://vapor.town/music/" + score)
+        for invalid in ["v19.Name/../../A=x", "v19.Name/./A=x", "v19.Name/../\u{301}/A=x",
+                        "v19.Name/A=x\\..\\..", "v19.Name/A=x\\\u{301}"] {
+            XCTAssertNil(try link(invalid))
+        }
+        for delimiter in ["%", "?", "#", " ", "\u{FEFF}"] {
+            XCTAssertThrowsError(try link("v19.Name/A=x" + delimiter + "\u{301}y"))
+        }
+    }
+
+    private func wav(frames: Int) -> Data {
+        let size = frames * 4
+        var audio = Data(repeating: 0, count: 44 + size)
         audio.replaceSubrange(0..<4, with: "RIFF".utf8)
         audio.replaceSubrange(8..<16, with: "WAVEfmt ".utf8)
         audio.replaceSubrange(36..<40, with: "data".utf8)
-        for (index, value) in [(4, 40), (16, 16), (20, 0x20001), (24, 44100), (28, 176400), (32, 0x100004), (40, 4)] {
+        for (index, value) in [(4, 36 + size), (16, 16), (20, 0x20001), (24, 44100), (28, 176400), (32, 0x100004), (40, size)] {
             withUnsafeBytes(of: UInt32(value).littleEndian) { audio.replaceSubrange(index..<index + 4, with: $0) }
         }
+        return audio
+    }
+
+    func testMusicPlaysTheFullEffectsTailWithoutRaisingTheFilesPreviewLimit() async throws {
+        let frames = (240 + 4) * 44_100
+        let id = "f_" + String(repeating: "1", count: 26)
+        let project = Data(#"{"version":1,"score":"v19.Spring/tempo=165/keys:ep/A=chords:Am;keys:1-3-5-3-","credits":[]}"#.utf8)
+        let take = try MusicTake(bytes: project, audioID: id)
+        let audio = wav(frames: frames)
+        let hash = SHA256.hash(data: audio).map { String(format: "%02x", $0) }.joined()
+        func file(bytes: Int) -> PanelFile {
+            PanelFile(id: id, name: "take.wav", mime: "audio/wav", bytes: bytes, sha256: hash)
+        }
+        XCTAssertFalse(file(bytes: audio.count).playable)
+        XCTAssertNil(SelectedMediaSource.openVerifiedMedia(audio, ext: "wav"))
+        let meta = try JSONEncoder().encode(file(bytes: audio.count))
+        let source = PanelLibrary(links: false) { _, action, requested, _ in
+            XCTAssertEqual(requested, id)
+            if action == .meta { return meta }
+            XCTAssertEqual(action, .cat)
+            return audio
+        }
+        let stream = try await take.preview(source, subject)
+        XCTAssertEqual(try stream.read(offset: Int64(audio.count - 4), upTo: 4), audio.suffix(4))
+        XCTAssertFalse(file(bytes: audio.count + 4).accepts(id: id, project: false))
+        XCTAssertNil(SelectedMediaSource.openMusic(wav(frames: frames + 1)))
+    }
+
+    func testOnlyTheDeclaredPCMContainerEntersThePrivatePlayer() throws {
+        var audio = wav(frames: 1)
         XCTAssertTrue(MusicTake.isWAV(audio))
         let snapshot = try XCTUnwrap(SelectedMediaSource.openVerifiedMedia(audio, ext: "wav"))
         XCTAssertEqual(try snapshot.read(offset: 0, upTo: audio.count), audio)

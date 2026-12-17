@@ -16,14 +16,18 @@ extension SnapshotRenderer {
         let article = String(repeating: "d", count: 32)
         let projectID = "f_" + String(repeating: "1", count: 26)
         let audioID = "f_" + String(repeating: "2", count: 26)
-        let project = Data(#"{"version":1,"score":"v19.Night-Bus/A=bass:1--1","credits":[]}"#.utf8)
+        let score = "v19.Night-Bus/tempo=165/keys:ep/A=chords:Am;keys:1-3-5-3-"
+        let project = Data(#"{"version":1,"score":"\#(score)","credits":[]}"#.utf8)
         let hash = SHA256.hash(data: project).map { String(format: "%02x", $0) }.joined()
         let tabs = Data("""
         {"host_id":"demo","kind":"mission","id":"research","revision":2,"tabs":[
           {"app":"music","title":"Draft","id":"take-\(hash)","target":"\(projectID):\(audioID)"}]}
         """.utf8)
         guard let tab = try ConversationPanel.read(tabs, for: subject).tabs.first else { throw CocoaError(.fileReadCorruptFile) }
-        @MainActor final class Activity { var attempts = 0 }
+        @MainActor final class Activity {
+            var attempts = 0
+            var copied = [String]()
+        }
         let activity = Activity()
         let library = PanelLibrary(links: true) { scope, action, file, _ in
             guard scope == subject else { throw CancellationError() }
@@ -51,7 +55,8 @@ extension SnapshotRenderer {
             }
         }
 
-        let paths = ["links-library", "links-review", "links-return", "music-project", "music-unavailable", "forum-post-search"].map {
+        let paths = ["links-library", "links-review", "links-return", "music-project", "music-unavailable",
+                     "music-copied", "forum-post-search"].map {
             folder.appendingPathComponent($0 + ".png")
         }
         let compact = NSSize(width: 334, height: 324)
@@ -81,18 +86,35 @@ extension SnapshotRenderer {
             guard activity.attempts == 0 else { throw CocoaError(.fileReadCorruptFile) }
         }
 
-        let wide = NSSize(width: 552, height: 184)
-        let music = MusicPanel(source: library, subject: subject, tab: tab)
+        let wide = NSSize(width: 552, height: 208)
+        let music = MusicPanel(source: library, subject: subject, tab: tab) { link in
+            activity.copied.append(link)
+            return true
+        }
+        let wideMusic = music
             .frame(width: wide.width, height: wide.height).background(VaporTheme.panelBg)
             .preferredColorScheme(.dark).environment(\.accessibilityEnabled, true)
-        try renderPNG(view: music, to: paths[4], size: wide) { host in
+        try renderPNG(view: wideMusic, to: paths[4], size: wide) { host in
             let load = try element(in: host, id: "vapor.take.load", enabled: true)
+            _ = try element(in: host, text: "Anyone with the link can read the score.")
             guard activity.attempts == 0 else { throw CocoaError(.fileReadCorruptFile) }
             try writePNG(host, to: paths[3], size: wide)
             guard load.accessibilityPerformPress?() == true else { throw CocoaError(.fileReadCorruptFile) }
             _ = try element(in: host, text: "Couldn’t verify the WAV. You can save the project or try loading the audio again.")
             _ = try element(in: host, id: "vapor.take.save", enabled: true)
-            guard activity.attempts == 1 else { throw CocoaError(.fileReadCorruptFile) }
+            guard activity.attempts == 1, activity.copied.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+        }
+        let narrowMusic = music
+            .frame(width: compact.width, height: compact.height).background(VaporTheme.panelBg)
+            .preferredColorScheme(.dark).environment(\.accessibilityEnabled, true)
+        try renderPNG(view: narrowMusic, to: paths[5], size: compact) { host in
+            let copy = try element(in: host, id: "vapor.take.copy", enabled: true)
+            guard activity.copied.isEmpty, copy.accessibilityPerformPress?() == true else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            _ = try element(in: host, text: "Link copied. Anyone with the link can read the score.")
+            guard activity.copied == ["https://vapor.town/music/" + score],
+                  activity.attempts == 1 else { throw CocoaError(.fileReadCorruptFile) }
         }
         let finder = ForumPostFinder(scope: subject, client: nil, snapshot: .init(), phrase: "creek") { text, meaning in
             guard text == "creek", meaning else { throw CocoaError(.fileReadCorruptFile) }
@@ -104,7 +126,7 @@ extension SnapshotRenderer {
         }
         .frame(width: compact.width, height: compact.height).background(VaporTheme.panelBg)
         .preferredColorScheme(.dark).environment(\.accessibilityEnabled, true)
-        try renderPNG(view: finder, to: paths[5], size: compact) { host in
+        try renderPNG(view: finder, to: paths[6], size: compact) { host in
             let meaning = try element(in: host, id: "vapor.forum.meaning", enabled: true)
             guard meaning.accessibilityPerformPress?() == true else { throw CocoaError(.fileReadCorruptFile) }
             let search = try element(in: host, id: "vapor.forum.find", enabled: true)

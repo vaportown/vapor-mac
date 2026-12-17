@@ -86,8 +86,9 @@ package struct PanelFile: Codable, Identifiable, Sendable, Equatable {
         return file
     }
 
-    @concurrent func contents(_ source: PanelLibrary, _ scope: FieldSubject) async throws -> Data {
-        guard valid, bytes <= Self.mediaLimit else { throw CocoaError(.fileReadTooLarge) }
+    @concurrent func contents(_ source: PanelLibrary, _ scope: FieldSubject, musicAudio: Bool = false) async throws -> Data {
+        let limit = musicAudio && mime == "audio/wav" ? MusicTake.audioLimit : Self.mediaLimit
+        guard valid, bytes <= limit else { throw CocoaError(.fileReadTooLarge) }
         try Task.checkCancellation()
         let data = try await source.run(scope, .cat, id, Data())
         guard matches(data) else { throw CocoaError(.fileReadCorruptFile) }
