@@ -167,6 +167,7 @@ final class NotificationFormTests: XCTestCase {
     }
 
     // spec[verify notification.answer.seen-version] spec[verify needs-you.answer.once]
+    // spec[verify session.live.menu] spec[verify session.live.window]
     func testLocalSessionReviewsOneDeclaredApprovalAndRecoversTheAnswer() async throws {
         let original = try FormFixture.approval()
         let fixture = FormFixtureHost(original)

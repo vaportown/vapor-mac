@@ -43,6 +43,7 @@ struct SessionDetailView: View {
                 .sessionForumQuestion(task: task, client: active ? store.client : nil) { [connection = store.connectionGeneration] review in
                     model.request(.answerMission(review, connection: connection), store: store)
                 }
+                // spec[impl session.live.window]
                 SessionRequests(task: task, store: store)
                 SessionDetailSection {
                     if !showingBrowser, showingSession, store.isMainWindowOpen, let link = store.sessionBrowser.link(for: task) {

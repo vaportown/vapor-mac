@@ -213,7 +213,7 @@ extension SnapshotRenderer {
             + (try renderSessionDecisions(in: folder))
     }
 
-    // spec[verify session.live.steer]
+    // spec[verify notification.answer.seen-version]
     /// Exercise the shared local form in the menu and window. The synthetic
     /// mailbox records a decision only after a separate review and confirm.
     private static func renderSessionDecisions(in folder: URL) throws -> [String] {
@@ -274,6 +274,7 @@ extension SnapshotRenderer {
         return paths
     }
 
+    // spec[verify session.live.steer]
     private static func renderSteering(in folder: URL, subject: SessionApprovalSubject) throws -> [String] {
         let token = String(repeating: "c", count: 32)
         let draft = "Check both mirrors"
