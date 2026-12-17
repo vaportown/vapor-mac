@@ -1,1 +1,0 @@
-- Type in a Mission while its history stays in place. A refresh updates corrected passes and their fuel comparisons without rebuilding unchanged rows.
