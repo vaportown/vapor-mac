@@ -28,8 +28,9 @@ private final class ThreadTransport: URLProtocol, @unchecked Sendable {
         if url.host == "legacy-host.example" {
             text = #"{"kind":"thread_view","thread_id":"t","posts":[{"id":"p","author":"Old host","body":"First page"}]}"#
         } else if nextStatus != nil {
-            // Keep the footer below the viewport until the reader explicitly requests page two.
-            let body = hasStart ? "Changed" : String(repeating: "First reply.\\n\\n", count: 30)
+            // Ninety source lines defer formatting, but 45 paragraphs fit
+            // one Markdown page. Only the host continuation should fire.
+            let body = hasStart ? "Changed" : String(repeating: "First reply.\\n\\n", count: 45)
             text = #"{"kind":"thread_view","thread_id":"t","posts":[{"id":"p","author":"Preview","body":"\#(body)"}],"next":{"post":"p2","offset":0}}"#
         } else if hasStart && url.host != "legacy-relay.example" {
             text = #"{"kind":"thread_view","thread_id":"t","start":{"post":"p2","offset":0},"posts":[{"id":"p2","author":"Later","body":"**More replies**"}]}"#
@@ -88,6 +89,32 @@ final class ForumPagingTests: XCTestCase {
             RunLoop.main.run(until: Date().addingTimeInterval(0.01))
         } while Date() < deadline
         return try XCTUnwrap(find(id, in: view), id)
+    }
+
+    private func scrollToContinuation(in host: NSView) throws -> (NSClipView, CGFloat) {
+        func viewport(_ view: NSView) -> NSScrollView? {
+            if let scroll = view as? VaporOverlayScrollView { return scroll }
+            for child in view.subviews {
+                if let scroll = viewport(child) { return scroll }
+            }
+            return nil
+        }
+        let scroll = try XCTUnwrap(viewport(host))
+        let clip = scroll.contentView
+        let document = try XCTUnwrap(scroll.documentView)
+        let deadline = Date().addingTimeInterval(2)
+        while document.bounds.height < 2 * clip.bounds.height && Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+            host.layoutSubtreeIfNeeded()
+        }
+        let bottom = try XCTUnwrap(document.bounds.height > clip.bounds.height * 1.5
+            ? document.bounds.height - clip.bounds.height : nil, "The reply must extend past the prefetch area")
+        XCTAssertEqual(clip.bounds.minY, 0, accuracy: 1)
+        XCTAssertNil(find("More text", in: host))
+        XCTAssertNotNil(find("More replies", in: host))
+        clip.scroll(to: NSPoint(x: 0, y: bottom))
+        scroll.reflectScrolledClipView(clip)
+        return (clip, bottom)
     }
 
     // spec[verify field.forum.discussions] spec[verify markdown.rich.shared]
@@ -220,14 +247,16 @@ final class ForumPagingTests: XCTestCase {
             let view = try XCTUnwrap(window.contentView)
             XCTAssertTrue(try waitFor("vapor.forum.hostPages", in: view).accessibilityPerformPress?() == true)
             _ = try waitFor("Preview", in: view)
-            XCTAssertTrue(try waitFor("vapor.forum.nextBelow", in: view).accessibilityPerformPress?() == true)
+            let (clip, bottom) = try scrollToContinuation(in: view)
             let retry = try waitFor("Retry", in: view)
             XCTAssertNil(find("Changed", in: view), host)
             if host == "busy.example" {
                 XCTAssertNotNil(find("Preview", in: view), host)
+                XCTAssertEqual(clip.bounds.minY, bottom, accuracy: 1, host)
             } else {
                 XCTAssertNil(find("Preview", in: view), host)
                 XCTAssertNil(find("vapor.forum.nextBelow", in: view), host)
+                XCTAssertEqual(clip.bounds.minY, 0, accuracy: 1, host)
                 XCTAssertTrue(retry.accessibilityPerformPress?() == true)
                 _ = try waitFor("Preview", in: view)
                 _ = try waitFor("vapor.forum.nextBelow", in: view)

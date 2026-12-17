@@ -21,6 +21,7 @@ struct ForumThreadReader: View {
     @State private var visiblePages = 1
     @State private var readingHost = false
     @State private var previews: [ForumThreadPreview] = []
+    @State private var formattedDocuments = 0
     @State private var visited: Set<ForumThreadPreview.Cursor> = []
     @State private var attempt = 0
     @State private var failed = false
@@ -79,8 +80,10 @@ struct ForumThreadReader: View {
                         }
                     }
                     if let next = last.next {
+                        let documents = previews.lazy.flatMap(\.posts).filter(\.rendersMarkdown).count
                         VaporNextPage("More replies", id: next,
-                                      failure: "This page is unavailable. Older hosts and relays may return only the first page.") {
+                                      failure: "This page is unavailable. Older hosts and relays may return only the first page.",
+                                      automatic: formattedDocuments == documents) {
                             try await append(client, from: next)
                         }
                         .accessibilityIdentifier("vapor.forum.nextBelow")
@@ -96,6 +99,9 @@ struct ForumThreadReader: View {
                 } else {
                     ProgressView().controlSize(.small)
                 }
+            }
+            .onPreferenceChange(FormattedDocumentCount.self) { [count = $formattedDocuments] in
+                count.wrappedValue = $0
             }
             .task(id: attempt) {
                 guard previews.isEmpty, !failed else { return }
@@ -129,6 +135,7 @@ struct ForumThreadReader: View {
                 onInvalidRead?()
             }
             previews = []
+            formattedDocuments = 0
             visited = []
             failed = true
         }
@@ -146,6 +153,7 @@ struct ForumThreadReader: View {
     private func useHost(_ value: Bool) {
         attempt &+= 1
         previews = []
+        formattedDocuments = 0
         visited = []
         failed = false
         readingHost = value
