@@ -124,6 +124,56 @@ func checkPanelBack<Panel: View>(_ panel: Panel, width: CGFloat, prefix: String,
         return PanelFile(id: id, name: name, mime: mime, bytes: bytes ?? content.count, sha256: digest)
     }
 
+    func testPreviewDoesNotGrantAReadAndClosingTheFileRetiresApproval() throws {
+        @MainActor final class Calls { var approvals = 0 }
+        let entry = row()
+        for delayed in [true, false] {
+            let calls = Calls()
+            let publisher = NearbyFilePreview.Publisher()
+            let check = PausedPanelRead()
+            publisher.attach(UUID(), subject: scope) { _, index in
+                XCTAssertNil(index)
+                calls.approvals += 1
+                if delayed { await check.pause() }
+                return Data()
+            }
+            let source = PanelLibrary(links: false, preview: publisher) { [self] _, action, _, _ in
+                switch action {
+                case .meta: return try JSONEncoder().encode(entry)
+                case .files: return try JSONEncoder().encode(PanelFile.Page(files: [], next_cursor: nil))
+                case .cat: return content
+                default: throw CancellationError()
+                }
+            }
+            let host = NSHostingView(rootView: FilesPanel(source: source, subject: scope, target: id)
+                .environment(\.accessibilityEnabled, true))
+            host.sizingOptions = []
+            let rect = NSRect(x: 0, y: 0, width: 580, height: 400)
+            let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+            window.contentView = host
+            host.frame = rect
+            defer { window.contentView = nil }
+            func press(_ id: String) throws {
+                let control = try SnapshotRenderer.element(in: host, id: "vapor.files." + id, enabled: true)
+                XCTAssertTrue(control.accessibilityPerformPress?() == true)
+            }
+            try press("share")
+            XCTAssertNil(publisher.offer)
+            XCTAssertEqual(calls.approvals, 0)
+            try press("send")
+            if delayed { check.waitForStart() }
+            else {
+                _ = try SnapshotRenderer.element(in: host, id: "vapor.files.withdraw", enabled: true)
+                XCTAssertEqual(publisher.offer?.format, .markdown)
+            }
+            try press("back")
+            _ = try SnapshotRenderer.element(in: host, text: "No files available on this Mac.")
+            if delayed { check.resume() }
+            XCTAssertNil(publisher.offer)
+            XCTAssertEqual(calls.approvals, 1)
+        }
+    }
+
     // spec[verify files.preview.panel]
     func testVerifiedFileDataStaysLiteralAndIsBoundToHostAndFile() async throws {
         let entry = row()

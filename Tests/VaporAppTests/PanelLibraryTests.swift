@@ -22,6 +22,84 @@ import VaporMacCore
               proposal_for: kept ? nil : self.kept, proposal_revision: kept ? nil : 7)
     }
 
+    func testClosingArticleWithdrawsTheTabAndCancelsAnUnfinishedShare() throws {
+        @MainActor final class Reads { var count = 0 }
+        let scope = FieldSubject(kind: .session, id: "conversation", host: "east", project: "demo")
+        let saved = item(id: kept, revision: 1, kept: true)
+        for delayed in [false, true] {
+            let publisher = NearbyReading.Publisher()
+            publisher.attach(UUID(), subject: scope)
+            let reads = Reads()
+            let recheck = PausedPanelRead()
+            let source = PanelLibrary(links: true, reading: publisher) { _, action, _, _ in
+                switch action {
+                case .read:
+                    reads.count += 1
+                    if delayed, reads.count == 2 { await recheck.pause() }
+                    return try JSONEncoder().encode(saved)
+                case .status: return Data(#"{"enabled":false}"#.utf8)
+                case .list: return Data(#"{"mode":"lexical","hits":[]}"#.utf8)
+                default: throw CancellationError()
+                }
+            }
+            let host = NSHostingView(rootView: LinksPanel(source: source, subject: scope, target: kept)
+                .environment(\.accessibilityEnabled, true))
+            host.sizingOptions = []
+            let rect = NSRect(x: 0, y: 0, width: 560, height: 420)
+            let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+            window.contentView = host
+            host.frame = rect
+            defer { window.contentView = nil }
+            func press(_ id: String) throws {
+                let button = try SnapshotRenderer.element(in: host, id: "vapor.links." + id, enabled: true)
+                XCTAssertTrue(button.accessibilityPerformPress?() == true)
+            }
+            try press("share")
+            XCTAssertNil(publisher.offer)
+            try press("send")
+            if delayed { recheck.waitForStart() }
+            else {
+                _ = try SnapshotRenderer.element(in: host, id: "vapor.links.withdraw", enabled: true)
+                XCTAssertNotNil(publisher.offer)
+            }
+            try press("back")
+            _ = try SnapshotRenderer.element(in: host, text: "No links in this view.")
+            if delayed { recheck.resume() }
+            XCTAssertEqual(reads.count, 2)
+            XCTAssertNil(publisher.offer)
+        }
+    }
+
+    func testOnlyTheReviewedSavedBytesCanBecomeANearbyTab() async throws {
+        let scope = FieldSubject(kind: .session, id: "conversation", host: "east", project: "demo")
+        let publisher = NearbyReading.Publisher()
+        let visit = UUID()
+        publisher.attach(visit, subject: scope)
+        let reviewed = item(id: kept, revision: 1, kept: true, markdown: "é")
+        func source(_ remote: PanelLibrary.Item) -> PanelLibrary {
+            PanelLibrary(links: true, reading: publisher) { selected, action, _, _ in
+                XCTAssertEqual(selected, scope)
+                XCTAssertEqual(action, .read)
+                return try JSONEncoder().encode(remote)
+            }
+        }
+        for changed in [item(id: kept, revision: 1, kept: true, markdown: "e\u{301}"),
+                        item(id: kept, revision: 2, kept: true, markdown: "é"),
+                        item(id: proposal, revision: 1, kept: false)] {
+            do {
+                _ = try await source(changed).share(scope, reviewed: reviewed, visit: visit)
+                XCTFail("A changed article reached the phone.")
+            } catch {}
+            XCTAssertNil(publisher.offer)
+        }
+        let offer = try await source(reviewed).share(scope, reviewed: reviewed, visit: visit)
+        XCTAssertEqual(publisher.offer, offer)
+        XCTAssertEqual(offer.site, "example.org")
+        XCTAssertTrue(offer.pdf)
+        publisher.detach(visit)
+        XCTAssertNil(publisher.offer)
+    }
+
     // spec[verify library.reader.search] spec[verify library.reader.open]
     func testPageDenialWithdrawsLinkReviewAndRejectsLateReadsAndReceipts() throws {
         @MainActor final class Calls {

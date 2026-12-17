@@ -1338,10 +1338,31 @@
       "expect": ["journeys.replay"],
       "expectBroken": []
     },
+    "replay.ios-nearby-file": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-nearby-file/steps/2/image",
+      "value": "ios-files-text.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-nearby-reading": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-nearby-reading/steps/1/image",
+      "value": "ios-links-page.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.ios-meeting-notes": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-meeting-notes/steps/1/image",
       "value": "ios-notes-interrupted.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-summary-rollover": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-live-summaries/steps/1/image",
+      "value": "ios-history-pending.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },

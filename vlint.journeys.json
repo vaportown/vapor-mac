@@ -990,6 +990,38 @@
       "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.SessionBrowserPanelTests"],
       "sources": ["Sources/VaporMacCore/BrowserReactContext.swift", "Sources/VaporMacCore/SessionBrowserTab.swift", "Sources/VaporApp/MainWindow/SessionBrowserPanel.swift", "Sources/VaporApp/MainWindow/SessionInputControl.swift", "Sources/VaporApp/MainWindow/SessionBrowserAttachment.swift", "Tests/VaporAppTests/SessionBrowserPanelTests.swift"]
     },
+    "ios-nearby-file": {
+      "title": "Preview a document and image from one nearby session",
+      "start": "Open Build iOS companion in the dedicated simulator. A synthetic host offers a single reviewed text file.",
+      "steps": [
+        {"action": "Open the shared text tab.", "expect": "The document shows Build verified on Mac Studio in the panel.", "image": "ios-files-text.png"},
+        {"action": "Close the document and open the newly shared PNG.", "expect": "The panel displays the orange bars. The previous document is gone.", "image": "ios-files-image.png"},
+        {"action": "Disconnect the Mac while viewing the image.", "expect": "The image and its tab disappear. The old text stays hidden.", "image": "ios-files-withdrawn.png"}
+      ],
+      "run": ["bash", "scripts/replay-ios.sh", "access"],
+      "sources": ["Sources/VaporIOS/IOSFilePreview.swift", "Sources/VaporIOS/IOSReadingTab.swift", "Sources/VaporIOS/IOSChapterHistory.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporMacCore/NearbyFilePreview.swift", "Sources/VaporApp/MainWindow/ShareChapterHistory.swift", "Sources/VaporUI/FilesPanel.swift", "Tests/VaporAppTests/PanelFileTests.swift", "Tests/VaporMacCoreTests/NearbyFilePreviewTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
+    },
+    "ios-nearby-reading": {
+      "title": "Read a saved PDF from a nearby Mac on iPhone",
+      "start": "The Mac shares a single reviewed PDF on the foreground session connection. Use the synthetic Mac Studio and iPhone.",
+      "steps": [
+        {"action": "Tap the Test flight tab, expand the summary and read the second page.", "expect": "The tab names example.org. The reader shows page 2 of 2 from the saved PDF.", "image": "ios-links-page.png"},
+        {"action": "Choose Done, then disconnect the Mac.", "expect": "The reader closes and the shared tab disappears. No saved reading list becomes available.", "image": "ios-links-cleared.png"}
+      ],
+      "run": ["bash", "scripts/replay-ios.sh", "access"],
+      "sources": ["Sources/VaporIOS/IOSReadingTab.swift", "Sources/VaporIOS/IOSChapterHistory.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporMacCore/NearbyReading.swift", "Sources/VaporApp/MainWindow/ShareChapterHistory.swift", "Sources/VaporUI/LinksPanel.swift", "Tests/VaporAppTests/PanelLibraryTests.swift", "Tests/VaporMacCoreTests/NearbyReadingTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
+    },
+    "ios-live-summaries": {
+      "title": "Follow a new chapter while reading earlier turns on iPhone",
+      "start": "Open Build iOS companion on the synthetic Mac Studio and choose Read summaries.",
+      "steps": [
+        {"action": "Expand the current chapter and advance the live session while its next summary is pending.", "expect": "Editing files replaces Running commands. The chapter remains above the latest completed turn, and the expanded turn stays readable.", "image": "ios-history-pending.png"},
+        {"action": "Advance into a new chapter while leaving the earlier turns open.", "expect": "The status changes, Published the build appears above Uploaded the release, and the previous chapter remains open on Checked the icons.", "image": "ios-history-rollover.png"},
+        {"action": "Disconnect and reconnect the Mac.", "expect": "The previous summaries disappear. Reading them again requires a new connection.", "image": "ios-history-reconnect.png"}
+      ],
+      "run": ["bash", "scripts/replay-ios.sh", "session-details"],
+      "sources": ["Sources/VaporIOS/IOSChapterHistory.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSSessionActivity.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporMacCore/SharedChapterHistory.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
+    },
     "ios-session-activity": {
       "title": "Follow a session through a reconnect on iPhone",
       "start": "Open Build iOS companion on the synthetic Mac Studio and watch its current turn.",

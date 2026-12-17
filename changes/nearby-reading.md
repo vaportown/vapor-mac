@@ -1,0 +1,1 @@
+- Share one saved article or PDF with the iPhone reading your session. Tap its title on the phone to read it. Closing the article on the Mac ends the share.
