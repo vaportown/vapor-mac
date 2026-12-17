@@ -1,1 +1,0 @@
-- Share one session’s generated summaries with a nearby iPhone for up to 10 minutes. Open an earlier chapter to read its turn summaries. Leaving the session ends sharing.

@@ -1,1 +1,0 @@
-- Session lists scroll more smoothly while extensions update badges and menus on other rows.
