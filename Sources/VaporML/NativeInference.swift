@@ -44,6 +44,21 @@ public enum NativeModelCatalog {
   }
 }
 
+extension LocalLLMRouter {
+  /// Check the installation receipt before reading documents for a background request.
+  package func backgroundEmbeddingGeneration() async throws -> String? {
+    guard await NativeInference.shared.canEmbedInBackground else { return nil }
+    let manifest = try NativeModelCatalog.manifest("embeddinggemma-2")
+    let store = ModelStore(root: ModelArtifactStore.shared.modelsRootURL)
+    guard store.installedEntry(for: manifest) != nil else { return nil }
+    return try NativeInference.embeddingGeneration(for: manifest)
+  }
+
+  package func embedInBackground(_ request: MLEmbedRequest) async throws -> MLEmbedResponse {
+    try await NativeInference.shared.embed(request, background: true)
+  }
+}
+
 /// Only the active model holds GPU memory. Separate requests cannot overlap an in-flight load.
 actor NativeInference {
   static let shared = NativeInference()
@@ -110,8 +125,22 @@ actor NativeInference {
     return url
   }
 
-  func embed(_ request: MLEmbedRequest) async throws -> MLEmbedResponse {
+  var canEmbedInBackground: Bool {
+    guard !busy else { return false }
+    switch loaded {
+    case nil, .embed: return true
+    default: return false
+    }
+  }
+
+  func embed(_ request: MLEmbedRequest, background: Bool = false) async throws -> MLEmbedResponse {
     let media = try EmbeddingMedia(request)
+    // Another request can load a model while the caller gathers its documents.
+    // Keep this check and begin() in the same turn of the actor.
+    if background {
+      try Task.checkCancellation()
+      guard canEmbedInBackground else { throw ModelStoreError.unavailable("GPU busy") }
+    }
     try begin()
     defer { finish() }
     let model: EmbeddingGemma2Embedding
@@ -129,6 +158,7 @@ actor NativeInference {
         tokenizerLoader: LocalTokenizerLoader())
       loaded = .embed(model, generation: generation)
     }
+    if background { try Task.checkCancellation() }
     let purpose = request.purpose ?? .document
     let vectors = try await model.embed(
       try media.inputs(),

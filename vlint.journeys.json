@@ -935,6 +935,72 @@
         "Tests/VaporAppTests/CompactJourneyTests.swift"
       ]
     },
+    "session-work-windows": {
+      "title": "Return to the same session by subject or time",
+      "start": "Full Xcode on macOS. The app draws hidden windows from synthetic observations. Map uses project and title groups without a model. Both views receive the same updates. The replay runs without a daemon, login, or visible window.",
+      "steps": [
+        {
+          "action": "Open four sessions at 1180 by 780 points.",
+          "expect": "Cards show the project, current activity and latest report. A question stands out without moving to another section.",
+          "image": "sessions-4.png"
+        },
+        {
+          "action": "Open 75 sessions without setting a filter.",
+          "expect": "Map puts related sessions together. The tiles keep the same marks as the cards. Each session has a title and a state.",
+          "image": "sessions-75.png"
+        },
+        {
+          "action": "Choose Latest on the same set.",
+          "expect": "Sessions with the newest activity appear first. Their marks still identify them.",
+          "image": "sessions-75-latest.png"
+        },
+        {
+          "action": "Choose Cards with the same 75 sessions.",
+          "expect": "Cards leave more room for individual reports. The automatic grid fits at least twice as many whole sessions in the same window.",
+          "image": "sessions-75-cards.png"
+        },
+        {
+          "action": "Return to Fit to window and narrow the window to 390 points.",
+          "expect": "The grid fits three tiles across. The size menu and both orders remain available.",
+          "image": "sessions-75-narrow.png"
+        },
+        {
+          "action": "Choose Offline trail notes while a draft is open. Let a question arrive.",
+          "expect": "The same session shows the question in its reader and a waiting mark in its original Map position. The unsent draft is still present.",
+          "image": "follow-map-question.png"
+        },
+        {
+          "action": "Switch to Latest and back. Let the turn finish.",
+          "expect": "Offline trail notes remains open. Its latest result replaces the question, and the reader and draft stay in place.",
+          "image": "follow-map-finished.png"
+        },
+        {
+          "action": "Repeat the interruption starting in Latest.",
+          "expect": "The reader follows the same session even when its activity changes its position.",
+          "image": "follow-latest-finished.png"
+        },
+        {
+          "action": "Restore a window of 75 sessions with only 11 clients still open.",
+          "expect": "The open sessions have room for reports. The 64 ended sessions are available in Recent.",
+          "image": "sessions-history.png"
+        },
+        {
+          "action": "Open 2000 sessions in the same window.",
+          "expect": "The first rows still have readable tiles. More rows continue below the viewport.",
+          "image": "sessions-2000.png"
+        }
+      ],
+      "run": ["bash", "scripts/replay-session-windows.sh"],
+      "sources": [
+        "Sources/VaporApp/MainWindow/SessionGridView.swift",
+        "Sources/VaporApp/MainWindow/SessionMapControls.swift",
+        "Sources/VaporApp/MainWindow/SessionMapController.swift",
+        "Sources/VaporMacCore/SessionMap.swift",
+        "Tests/VaporAppTests/SessionWindowReplayTests.swift",
+        "scripts/session-window.py",
+        "scripts/session-window-report.py"
+      ]
+    },
     "session-grid": {
       "title": "Pin, move, archive, and resize session cells",
       "start": "macOS 14+ and full Xcode. The real main window views render offscreen with synthetic sessions and marks held in memory; nothing is ordered on screen, no daemon is contacted, and no marks file is read or written. SessionGridTests covers order, moves, sections, colours and the marks file; MainWindowKeysTests covers the keys. Dragging, clicks and VoiceOver need a live run.",
@@ -951,7 +1017,7 @@
         },
         {
           "action": "Open the window with twelve sessions in twelve projects, two of them pinned, one archived pair, and three with chapter summaries.",
-          "expect": "Pinned holds the two pinned cells in the person's order; Sessions holds the rest, newest first apart from the one moved by hand. Each project chip has its own colour beside its written name, from the eight-colour palette in the order the projects were first seen. The archived pair is absent.",
+          "expect": "Pinned holds the two pinned cells in the person's order. Map groups the other sessions by subject and keeps the one moved by hand in its place. Each project chip has its own colour beside its written name. The archived pair is absent.",
           "image": "72-grid-twelve.png"
         },
         {

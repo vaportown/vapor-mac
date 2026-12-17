@@ -588,11 +588,10 @@ public enum SessionGrid {
             return GridChange(subject: subject, keys: [:], clearsKey: true, pinned: false)
         }
         let lookup = SessionMarks.Lookup(marks)
-        var keys: [String: String] = [:]
-        for task in layout.sessions { if let key = lookup.mark(for: task)?.gridKey { keys[task.hostIdentity] = key } }
-        var changed = keysForMove(subject: subject, to: layout.sessions.count, order: layout.sessions.map(\.hostIdentity), keys: keys)
-        if changed[subject] == nil { changed[subject] = FractionalKey.between(nil, nil) }
-        return GridChange(subject: subject, keys: changed, pinned: false)
+        // The unplaced prefix always sorts ahead of any key. Returning one pin to
+        // the end must not save an inferred position for every other session.
+        let last = layout.sessions.reversed().lazy.compactMap { lookup.mark(for: $0)?.gridKey }.first
+        return GridChange(subject: subject, keys: [subject: FractionalKey.between(last, nil)], pinned: false)
     }
 
     private static func strictlyAscending(_ keys: [String]) -> Bool {
@@ -724,6 +723,7 @@ public enum ProjectPalette {
 /// count alone and no cell measures its text.
 public enum GridDensity: String, CaseIterable, Sendable {
     case list
+    case tile
     case compact
     case standard
     case large
@@ -736,6 +736,7 @@ public enum GridDensity: String, CaseIterable, Sendable {
     public var cellWidth: Double? {
         switch self {
         case .list: return nil
+        case .tile: return 104
         case .compact: return 220
         case .standard: return 280
         case .large: return 360
@@ -745,6 +746,7 @@ public enum GridDensity: String, CaseIterable, Sendable {
     public var cellHeight: Double {
         switch self {
         case .list: return 52
+        case .tile: return 82
         case .compact: return 72
         case .standard: return 120
         case .large: return 176
@@ -760,6 +762,32 @@ public enum GridDensity: String, CaseIterable, Sendable {
     public func columns(width: Double) -> Int {
         guard let cell = effective(width: width).cellWidth else { return 1 }
         return max(1, Int((width + Self.gap) / (cell + Self.gap)))
+    }
+
+    /// spec[impl session.grid.semantic]
+    /// Keep a readable report in a small set. One more row is cheaper than
+    /// shrinking a handful of cards when a person opens the reader beside them.
+    public static func fitting(count: Int, width: Double, height: Double) -> GridDensity {
+        guard width >= listBelowWidth else { return .list }
+        let height = min(900, max(300, height - 44))
+        func fits(_ size: Self) -> Bool {
+            let rows = Int((height + gap) / (size.cellHeight + gap))
+            return size.effective(width: width) == size && count <= max(1, rows) * size.columns(width: width)
+        }
+        if count > 0 && count <= 3 && fits(.large) { return .large }
+        if count <= 4 || fits(.standard) { return .standard }
+        if count <= 12 || fits(.compact) { return .compact }
+        return .tile
+    }
+
+    /// Fill the available height before shortening a title. The width limit
+    /// keeps small sets from stretching into a row of mostly empty tiles.
+    public func fittedColumns(count: Int, width: Double, height: Double) -> Int {
+        let limit = columns(width: width)
+        guard self == .tile else { return limit }
+        let rows = max(1, Int((max(0, height - 46) + Self.gap) / (cellHeight + Self.gap)))
+        let wanted = max(1, (max(0, count) + rows - 1) / rows)
+        return min(limit, max(wanted, Int((width / 172).rounded(.up))))
     }
 
     /// One step larger or smaller, stopping at either end.

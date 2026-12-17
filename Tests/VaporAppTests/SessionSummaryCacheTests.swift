@@ -1040,6 +1040,7 @@ final class SessionSummaryCacheTests: XCTestCase {
         await cache.refresh?.value
         XCTAssertNil(cache.summary(rows[0]))
 
+        let beforePublication = cache.digestRevision
         clock = clock.advanced(by: .seconds(19))
         cache.recheckIfDue { true }
         await cache.refresh?.value
@@ -1050,6 +1051,7 @@ final class SessionSummaryCacheTests: XCTestCase {
         XCTAssertEqual(reads, [["build", "docs"], ["build", "docs"]])
         let display = SessionDisplay(rows[0], summary: cache.summary(rows[0]))
         XCTAssertEqual(display.title, "Check build build")
+        XCTAssertNotEqual(cache.digestRevision, beforePublication)
         XCTAssertEqual(display.latestTurn, "The packages passed.")
         XCTAssertNil(cache.summary(rows[2]))
     }
@@ -1078,10 +1080,12 @@ final class SessionSummaryCacheTests: XCTestCase {
             await cache.refresh?.value
             XCTAssertEqual(reads, 1)
             XCTAssertEqual(cache.summary(row)?.chapter.summary, "Tested the packages.")
+            let beforeWithdrawal = cache.digestRevision
             clock = clock.advanced(by: .seconds(20))
             cache.recheckIfDue { true }
             await cache.refresh?.value
             XCTAssertEqual(reads, preview ? 3 : 2)
+            XCTAssertNotEqual(cache.digestRevision, beforeWithdrawal)
             XCTAssertNil(cache.summary(row))
             XCTAssertNil(cache.chapterTitle(row))
             XCTAssertNil(cache.expiry)

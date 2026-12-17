@@ -7,10 +7,8 @@ import UniformTypeIdentifiers
 import VaporMacCore
 import VaporUI
 
-/// Every session as a cell in a grid: Pinned, then open sessions in the order the person
-/// set, then finished ones newest first. A change of state changes a cell's mark, line,
-/// and rim, never its place. The density sets a minimum column width and a fixed row
-/// height. Equal columns fill the space between the two margins.
+/// Missions, pins, open work and finished sessions share one scroll document.
+/// A new result changes the report in place. Navigation uses the same projection.
 struct SessionGridView: View {
     @Bindable var store: PoolStore
     @Bindable var model: MainWindowModel
@@ -21,17 +19,30 @@ struct SessionGridView: View {
     var body: some View {
         GeometryReader { geo in
             let width = Self.contentWidth(geo.size.width)
-            let density = model.compactLayout ? GridDensity.list : model.density.effective(width: Double(width))
-            let columns = model.compactLayout ? 1 : model.density.columns(width: Double(width))
             let snapshot = store.gridPresentation
             let rows = model.gridDocument(store)
+            let pending = model.drawnPending(store)
+            let fitted = model.showsArchive ? GridDensity.standard :
+                GridDensity.fitting(count: rows.openCount, width: width, height: geo.size.height)
+            let requested = model.chosenDensity ?? fitted
+            let canTile = !model.showsArchive && pending.isEmpty
+            let narrow = model.compactLayout && (requested != .tile || !canTile)
+            let density = narrow ? GridDensity.list :
+                (requested == .tile && !canTile ? .compact : requested).effective(width: width)
+            let columns = density.fittedColumns(count: rows.openCount, width: width, height: geo.size.height)
+            let missionDensity = model.compactLayout ? GridDensity.list :
+                (density == .tile || model.chosenDensity == nil ? GridDensity.standard.effective(width: width) : density)
             SessionGridDocument(store: store, model: model, overlayCoordinator: overlayCoordinator, rows: rows,
-                                pending: model.drawnPending(store),
+                                pending: pending,
                                 snapshot: PoolState(accounts: snapshot.accounts, leases: snapshot.leases,
                                                     hosts: snapshot.hosts, selectedHostId: snapshot.selectedHostId),
-                                density: density, columns: columns, width: width)
-                .onAppear { model.gridColumns = columns }
-                .onChange(of: columns) { _, value in model.gridColumns = value }
+                                density: density, columns: columns, missionDensity: missionDensity, width: width)
+                .onChange(of: missionDensity.columns(width: width), initial: true) { _, value in model.missionColumns = value }
+                .onChange(of: fitted, initial: true) { _, value in model.fittedDensity = value }
+                .onChange(of: columns, initial: true) { _, value in
+                    model.gridColumns = value
+                    if model.selection != nil { model.revealsSelection = true }
+                }
         }
         .onChange(of: store.gridPresentation.filteredTasks.map(\.project)) { _, _ in
             store.marks.noteProjects(in: store.state.filteredTasks)
@@ -77,6 +88,7 @@ private struct SessionGridDocument: View {
     let snapshot: PoolState
     let density: GridDensity
     let columns: Int
+    let missionDensity: GridDensity
     let width: CGFloat
 
     @State private var activity = SessionScrollActivity()
@@ -88,10 +100,14 @@ private struct SessionGridDocument: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let sections = model.gridSections(store, rows: rows)
+        let request = filtering ? nil : SessionMapController.Request(store, sessions: sections.layout.sessions, rows: rows)
         VStack(spacing: 0) {
             if let path = store.marks.setAsidePath { setAsideNotice(path) }
-            content(model.gridSections(store, rows: rows))
+            content(sections)
         }
+        .task(id: request) { await model.sessionMap.resolve(request, store: store, model: model) }
+        .onDisappear { model.sessionMap.clear() }
     }
 
     private var cellSize: CGSize {
@@ -168,6 +184,10 @@ private struct SessionGridDocument: View {
 
     /// spec[impl mission.grid.section]
     private func missionSection(_ sections: MissionGridSections) -> some View {
+        let density = missionDensity
+        let columns = density.columns(width: width)
+        let cellSize = CGSize(width: max(0, width - CGFloat(columns - 1) * GridDensity.gap) / CGFloat(columns),
+                              height: density.cellHeight)
         let missions = sections.missions
         let grid = model.missionGrid
         let actionScope = grid.dragScope
@@ -273,6 +293,11 @@ private struct SessionGridDocument: View {
             // A prompt that did not start is listed, and is not a session to count.
             VaporSectionHeader(header(section.title, count: shown.count + pending.filter { !$0.isFailed }.count + hidden),
                                dotColor: section == .pinned ? VaporTheme.inkMuted : nil) {
+                if section == .sessions && rows.openCount > 1 {
+                    SessionMapControls(store: store, model: model, overlay: overlayCoordinator, width: width,
+                                       canOrder: rows.unplaced.count > 1, canTile: pending.isEmpty,
+                                       rows: rows, sessions: shown)
+                }
                 // The archive pages like Recent, so the grid never draws more than a page
                 // of cells it does not need.
                 if hidden > 0 {
@@ -283,6 +308,7 @@ private struct SessionGridDocument: View {
                         .accessibilityIdentifier("vapor.grid.archive.more")
                 }
             }
+                .accessibilityElement(children: .contain)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("vapor.grid.section.\(section.rawValue)")
                 .dropDestination(for: String.self) { subjects, _ in
@@ -327,7 +353,7 @@ private struct SessionGridDocument: View {
     /// Lines a queued prompt's cell has for its state or its error, under the title.
     private static func pendingLines(_ density: GridDensity) -> Int {
         switch density {
-        case .list: return 1
+        case .list, .tile: return 1
         case .compact: return 2
         case .standard: return 4
         case .large: return 6
@@ -635,6 +661,9 @@ struct SessionCell: View {
     let pooled: Bool
 
     @State private var hovered: String?
+    @State private var overActions = false
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     private var isHovering: Bool { hovered == identity }
     @Environment(\.sessionScroll) private var activity
     @Environment(\.vaporSessionSlotProjection) private var slots
@@ -653,11 +682,13 @@ struct SessionCell: View {
         if changed {
             activity?.cancelHover(id: previous)
             hovered = nil
+            overActions = false
         }
         dismissActions(for: previous)
     }
 
     private func setHover(_ inside: Bool) {
+        if !inside && overActions { overActions = false }
         let id = identity
         let value = $hovered
         let target = Binding(get: { value.wrappedValue == id }, set: { enabled in
@@ -710,8 +741,8 @@ struct SessionCell: View {
             GridMenu.open(task, store: store, model: model)
         } label: {
             content(display)
-                .padding(.horizontal, 10)
-                .padding(.vertical, density == .list ? 7 : 9)
+                .padding(.horizontal, density == .tile ? 7 : 10)
+                .padding(.vertical, density == .tile ? 6 : density == .list ? 7 : 9)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(background)
                 .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -728,7 +759,13 @@ struct SessionCell: View {
                 }
             }
         }
-        .help(helpText(display))
+        .help(density == .tile ? "" : helpText(display))
+        .background {
+            if density == .tile, isHovering, !overActions {
+                SessionTileHint(store: store, model: model, target: .init(task: task), overlay: overlayCoordinator)
+                    .id(identity)
+            }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText(display))
         .accessibilityAction { GridMenu.open(task, store: store, model: model, reveal: true) }
@@ -759,6 +796,8 @@ struct SessionCell: View {
     @ViewBuilder
     private func content(_ display: SessionDisplay) -> some View {
         switch density {
+        case .tile:
+            tile(display)
         case .list:
             HStack(alignment: .top, spacing: 8) {
                 markView
@@ -816,12 +855,57 @@ struct SessionCell: View {
         }
     }
 
+    // spec[impl session.grid.identity] spec[impl session.grid.cell-content+3]
+    private func tile(_ display: SessionDisplay) -> some View {
+        let state = display.progress ?? SessionMarkView.spokenState(mark)
+        let result: SessionDisplay.Supplement? = display.latestTurn.map {
+            SessionChapters.isStatus($0) ? .report($0) : .turn($0)
+        } ?? display.replyExcerpt.map(SessionDisplay.Supplement.reply)
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                markView.frame(width: 18, height: 18)
+                let label = Text(verbatim: state)
+                if model.sessionMap.order == .latest && !showsHoverActions {
+                    LiveClock(store: store) { now in
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 3) {
+                                label
+                                Spacer(minLength: 0)
+                                Text(VaporTheme.relativeTime(since: task.updatedAtSecs, nowSecs: now))
+                                    .foregroundStyle(VaporTheme.inkSubtle)
+                            }
+                            label
+                        }
+                    }
+                } else {
+                    label.padding(.trailing, showsHoverActions ? 20 : 0)
+                }
+            }
+            .font(VaporFont.regular(10))
+            .lineLimit(1)
+            .minimumScaleFactor(0.9)
+            .foregroundStyle(mark == .needsYou ? VaporTheme.warn : mark == .failed ? VaporTheme.err : VaporTheme.inkMuted)
+            VaporMarkdownPreview(display.titleSource, size: 11, role: .heading)
+                .lineLimit(result == nil ? 3 : 2)
+                .foregroundStyle(VaporTheme.ink)
+                .privacySensitive()
+            if let result { SessionSummaryNote(note: result, lines: 1) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
     @ViewBuilder
     private var markView: some View {
         // Reuse the stateless avatar when a cell shows a different session.
         // Keep custom visuals and their image requests bound to one session.
         if case let .sessionAvatar(id, size, status) = slots.node(.sessionRowLeadingVisual, task: task) {
-            VaporSlotRenderer.sessionAvatar(id: id, size: size, status: status)
+            let side: Double = switch density {
+            case .large: 32
+            case .standard: 24
+            case .tile: 18
+            case .list, .compact: size
+            }
+            VaporSlotRenderer.sessionAvatar(id: id, size: side, status: status)
             #if DEBUG
                 .onAppear { SessionGridMeasurement.active?.avatarMounts += 1 }
             #endif
@@ -837,7 +921,7 @@ struct SessionCell: View {
     @ViewBuilder
     private func titleRow(_ display: SessionDisplay, lines: Int) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            VaporMarkdownPreview(display.titleSource, size: 12, role: .title)
+            VaporMarkdownPreview(display.titleSource, size: density == .large ? 14 : 12, role: .title)
                 .privacySensitive()
                 .foregroundStyle(VaporTheme.ink)
                 .lineLimit(lines)
@@ -918,11 +1002,16 @@ struct SessionCell: View {
     private var background: some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         let fill = isSelected ? VaporTheme.tabActiveBg : (isHovering ? VaporTheme.rowHover : VaporTheme.calloutBg)
+        let tint = density == .list ? nil : VaporProjectChip.tint(slot: store.marks.slot(for: task.project),
+                                                                  scheme: scheme, contrast: contrast)
         shape.fill(mark == .needsYou ? VaporTheme.warn.opacity(isSelected ? 0.20 : 0.10) : fill)
+            .overlay {
+                if let tint, mark != .needsYou { shape.fill(tint.opacity(isSelected ? 0.20 : density == .tile ? 0.10 : 0.045)) }
+            }
             .overlay(
                 shape.strokeBorder(
-                    mark == .needsYou ? VaporTheme.warn : (isSelected ? VaporTheme.focusRing : VaporTheme.ruleSubtle),
-                    lineWidth: mark == .needsYou ? 2 : (isSelected ? 1 : 0.5)
+                    isSelected ? VaporTheme.ink : (mark == .needsYou ? VaporTheme.warn : VaporTheme.ruleSubtle),
+                    lineWidth: isSelected ? 2 : mark == .needsYou ? 1.5 : 0.5
                 )
             )
     }
@@ -941,6 +1030,7 @@ struct SessionCell: View {
             }
             .buttonStyle(.plain)
             .vaporActionHint("Session actions", id: "vapor.grid.hint." + identity, in: overlayCoordinator)
+            .onHover { overActions = $0 }
             .accessibilityLabel("Actions for " + title)
             .accessibilityIdentifier("vapor.grid.cell.\(identity).menu")
             .padding(.top, 3)

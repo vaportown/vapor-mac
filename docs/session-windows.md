@@ -1,0 +1,61 @@
+# Replay a session window
+
+Use the same set of sessions to compare grid layouts. On a Mac with Xcode, run the offscreen replay from the repository root.
+
+```sh
+bash scripts/replay-session-windows.sh
+```
+
+Open `dist/session-windows/index.html` in a browser. Select a workload, then use the arrow keys to switch layouts. Choose **Pair with Map** for a side-by-side comparison. **Latest** changes the order, **Cards** uses standard density, and **Narrow** shows the map in a smaller window.
+
+The sweep covers 0, 1, 4, 12, 32, 75, 158, and 2,000 open sessions. **History** has 11 open, 46 finished, and 18 failed. **Question** and **Answered** follow one selected session among 75. Compare its latest result and unsent draft across the interruption.
+
+The report counts fully visible cells through 160 sessions. **Project neighbors** measures adjacency among open sessions with a peer in the same project. Measure recognition time and rendering speed separately.
+
+To rebuild the offline report, keep the images beside `comparison.json` and run `python3 -B scripts/session-window-report.py dist/session-windows`. The report uses relative image names and reads no session records.
+
+To render one sample at both widths, pass the generator options to the replay.
+
+```sh
+bash scripts/replay-session-windows.sh --count 75 --open-only --phase interrupted
+```
+
+The default phase is `initial`. In `interrupted` the first working session asks a question after 30 seconds. In `updated` it returns to idle after another minute. These simulated changes preserve row order and identity. If no session is working, only the clock advances.
+
+## Replay the current local list
+
+Use this only on a Mac where you may read the full task list and trust the managed Vapor service at its default loopback address. The response can contain private prompts. Pipe it directly into the replay without saving it.
+
+```sh
+curl -q --noproxy 127.0.0.1 --fail --silent --show-error --max-time 10 http://127.0.0.1:7845/v1/tasks | \
+  bash scripts/replay-session-windows.sh --vapor-input - --captured-at now
+```
+
+If the service requires authentication or refuses the request, use the generated sweep. Only the generator receives the response. It uses the provider, state, presence of a request, project grouping, and relative ages to build fictional sessions.
+
+`--captured-at now` timestamps receipt of one list. For a previously saved list, supply its known capture time in Unix milliseconds. The list cannot reconstruct earlier states. `--at` applies only to dashboard observations.
+
+## Use a saved observation
+
+Pass one dashboard object or an array in increasing capture order on standard input. Times are Unix milliseconds. A key must identify the same start across observations.
+
+```sh
+python3 -B scripts/session-window.py --input - --at 1800000300000 --hours 6 <<'JSON'
+[
+  {"captured":1800000000000,"sessions":[
+    {"key":"demo","topic":0,"client":"codex","state":"working","started":1799999000000,"latest":1799999990000}
+  ]},
+  {"captured":1800000600000,"sessions":[
+    {"key":"demo","topic":0,"client":"codex","state":"ready","started":1799999000000,"latest":1800000550000}
+  ]}
+]
+JSON
+```
+
+This selects the first observation. Without `--at`, the generator uses the last one. A cutoff between captures uses the earlier frame at its own time. A cutoff before the first capture fails. `--hours` filters by the last update relative to the selected capture. `--open-only` selects working, ready, and attention rows. Exited, failed, and unknown rows stay separate. `--count` caps matching rows without padding. Input is limited to 8 MiB and 2,000 rows per capture.
+
+The generator reads standard input only with `--input -` or `--vapor-input -`. It writes a versioned JSON object with the replay clock, native session records, and chapter examples. It assigns synthetic identities on first appearance, maps groups to eight fictional projects, and rebases times in 30-second steps. All text comes from the generator.
+
+Keep saved inputs and their reports private. Activity patterns and the provider mix can identify a workload. Use the generated sweep for public examples.
+
+Run the generator and report tests on macOS or Linux with `python3 -B -m unittest discover -s scripts/tests -p 'test_session_window*.py'`.

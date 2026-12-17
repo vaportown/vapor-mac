@@ -406,7 +406,8 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             model.moveSelection(by: delta, store: store, across: true)
         case .moveCell(let direction):
             guard let task = model.selectedTask(store) else { return }
-            let row = max(1, model.gridColumns)
+            let sections = model.gridSections(store, rows: model.arrangement(store))
+            let row = max(1, sections.owner(of: task) == nil ? model.gridColumns : model.missionColumns)
             switch direction {
             case .left: model.step(task, by: -1, store: store)
             case .right: model.step(task, by: 1, store: store)
@@ -421,7 +422,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         case .toggleArchive:
             model.request(.archive, store: store)
         case .changeDensity(let delta):
-            model.density = model.density.stepped(delta)
+            model.zoom(delta)
         case .showForum:
             model.navigate(pane: .forum, store: store)
         case .showPool:

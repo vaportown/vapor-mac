@@ -209,10 +209,13 @@ bunx --package "$vlint_package" vlint map
 
 Replay the SwiftUI Home and main window views offscreen with synthetic data. In the same shell, pass several names to share one render. Pick the command for the views you changed.
 
+Compare session layouts with [windows of work](docs/session-windows.md). The `session-work-windows` journey needs macOS with full Xcode. It runs entirely offscreen without the dedicated display runner. Review `index.html` beside the checkpoints to compare the same sessions in Map, Latest and Cards. Keep reports from personal observations local.
+
 ```bash
 bunx --package "$vlint_package" vlint walk home-harnesses-and-sessions onboarding-first-run home-daemon-recovery cloud-host-and-auth-recovery
 bunx --package "$vlint_package" vlint walk browser-open-and-recovery needs-you-badge compose-a-prompt dispatch-failure-recovery
 bunx --package "$vlint_package" vlint walk main-window-sessions inspect-local-health landing-pull-requests
+bunx --package "$vlint_package" vlint walk session-grid session-work-windows
 bunx --package "$vlint_package" vlint walk review-mission-answer compose-above-sessions meeting-notes panel-library panel-files read-sketch
 ```
 

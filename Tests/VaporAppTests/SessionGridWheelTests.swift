@@ -89,7 +89,8 @@ final class SessionGridWheelTests: XCTestCase {
         _ = NSApplication.shared
         for size in [MainWindowMetrics.compactPreviewSize, CGSize(width: 1_378, height: 934)] {
             let now: UInt64 = 1_799_222_400
-            let tasks = (0..<60).map { i in
+            // Even the wide automatic map needs at least 200 pt of scroll range.
+            let tasks = (0..<200).map { i in
                 TaskRecord(id: "fixture-\(i)", prompt: "Build", title: "Session \(i)", provider: .codex,
                            cwd: "/work/app", project: "app", rexSession: "fixture", state: .idle,
                            headline: "Files reviewed", createdAtSecs: now, updatedAtSecs: now - UInt64(i))

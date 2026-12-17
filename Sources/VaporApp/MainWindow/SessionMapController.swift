@@ -1,0 +1,131 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import AppKit
+import Observation
+import VaporMacCore
+
+/// The saved grid stays independent of how this window is being browsed.
+@MainActor @Observable
+final class SessionMapController {
+    var order: SessionMap.Order = .map
+
+    struct Access: Equatable {
+        let generation: UInt64
+        let host: Data
+        let features: [String]
+
+        @MainActor init?(_ store: PoolStore) {
+            guard store.isMainWindowOpen, store.canReadLocalChapters, store.connectionMode.isLocalLoopback,
+                  let meta = store.daemonFeatures, let name = meta.host, !name.isEmpty else { return nil }
+            generation = store.connectionGeneration
+            host = Data(name.utf8)
+            features = meta.features
+        }
+    }
+
+    struct Request: Equatable {
+        let access: Access
+        let members: [String: SessionSummaryRequest.Selection]
+        let digests: UUID
+
+        @MainActor init?(_ store: PoolStore, sessions: [TaskRecord], rows: MainWindowModel.GridArrangement) {
+            guard (3...SessionMap.embeddingLimit).contains(rows.unplaced.count),
+                  let access = Access(store), let host = store.daemonFeatures?.host else { return nil }
+            _ = rows.bindingRevision
+            self.access = access
+            digests = store.summaries.digestRevision
+            var members: [String: SessionSummaryRequest.Selection] = [:]
+            for row in sessions where rows.unplaced.contains(row.hostIdentity) {
+                members[row.hostIdentity] = SessionSummaryRequest.Selection(row, host: host)
+            }
+            guard members.count > 2 else { return nil }
+            self.members = members
+        }
+    }
+
+    private var result: (request: Request, map: SessionMap)?
+    @ObservationIgnored private var provider: SessionMapEmbeddings?
+    @ObservationIgnored private var visit: Access?
+    @ObservationIgnored private var revision = 0
+
+    /// The renderer, keyboard, menus and drag targets use the same permutation.
+    /// Never persist a similarity score or let a filtered subset move a pin.
+    func projection(store: PoolStore, rows: MainWindowModel.GridArrangement) -> SessionMap? {
+        guard rows.unplaced.count > 1 else { return nil }
+        if order == .latest {
+            _ = rows.activityRevision
+            return .latest(rows.layout.sessions.filter { rows.unplaced.contains($0.hostIdentity) })
+        }
+        guard let result, result.request.access == Access(store),
+              result.request.digests == store.summaries.digestRevision, let host = store.daemonFeatures?.host,
+              rows.unplaced.isSuperset(of: result.request.members.keys) else { return nil }
+        _ = rows.bindingRevision
+        for row in rows.layout.sessions {
+            if let expected = result.request.members[row.hostIdentity],
+               SessionSummaryRequest.Selection(row, host: host) != expected {
+                return nil
+            }
+        }
+        return result.map
+    }
+
+    func clear() {
+        revision &+= 1
+        if result != nil { result = nil }
+        provider = nil
+        visit = nil
+    }
+
+    /// spec[impl session.grid.fallback]
+    /// A missing model, an occupied GPU, and an unavailable reader leave
+    /// the immediately usable project and title groups in place.
+    func resolve(_ request: Request?, store: PoolStore, model: MainWindowModel) async {
+        guard !Task.isCancelled else { return }
+        guard let request else {
+            if Access(store) != visit || model.showsArchive || model.filter.isEmpty { clear() }
+            return
+        }
+        if request.access != visit { clear() }
+        visit = request.access
+        if result?.request == request { return }
+        revision &+= 1
+        let started = revision
+        do {
+            try await Task.sleep(for: .milliseconds(480))
+            guard started == revision, request.access == Access(store),
+                  !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
+            let live = store.gridPresentation.filteredTasks.filter { request.members[$0.hostIdentity] != nil }
+                .sorted { $0.createdAtSecs > $1.createdAtSecs || ($0.createdAtSecs == $1.createdAtSecs && $0.hostIdentity < $1.hostIdentity) }
+            let current: @MainActor @Sendable () -> Bool = {
+                guard started == self.revision, !Task.isCancelled, request.access == Access(store),
+                      request.digests == store.summaries.digestRevision, !model.showsArchive,
+                      model.filter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                      let host = store.daemonFeatures?.host else { return false }
+                let active = store.gridPresentation.filteredTasks.filter { request.members[$0.hostIdentity] != nil }
+                return active.count == request.members.count && active.allSatisfy {
+                    $0.state.isActive && !store.marks.isArchived($0) && !store.marks.isPinned($0)
+                        && request.members[$0.hostIdentity] == SessionSummaryRequest.Selection($0, host: host)
+                }
+            }
+            guard current() else { return }
+            let engine = provider ?? SessionMapEmbeddings()
+            provider = engine
+            let vectors = try await engine.vectors(for: live, features: store.daemonFeatures, isCurrent: current)
+            guard current() else { return }
+            let map = try await Self.project(live.map(\.hostIdentity), vectors: vectors)
+            guard current() else { return }
+            // Fix unmapped sessions to their fallback slots before a query
+            // removes anything. Every search then returns a subsequence.
+            let fallback = model.gridDocument(store).layout.sessions.filter { request.members[$0.hostIdentity] != nil }
+            result = map.map { (request, SessionMap(order: $0.applying(to: fallback).map(\.hostIdentity))) }
+            if order == .map && model.selection != nil { model.revealsSelection = true }
+        } catch {
+            if started == revision && !Task.isCancelled { clear() }
+        }
+    }
+
+    @concurrent private static func project(_ ids: [String], vectors: [String: [Float]]) async throws -> SessionMap? {
+        try SessionMap.semanticOrder(ids, vectors: vectors)
+    }
+}

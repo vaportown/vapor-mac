@@ -32,15 +32,18 @@ public struct VaporProjectChip: View {
         self.maxWidth = maxWidth
     }
 
-    private var appearance: VaporUITokens.VaporAppearance {
-        if scheme == .dark { return contrast == .increased ? .darkContrast : .dark }
-        return contrast == .increased ? .lightContrast : .light
+    package static func tint(slot: Int?, scheme: ColorScheme, contrast: ColorSchemeContrast) -> Color? {
+        guard let slot, let role = VaporColorRole.project(slot: slot) else { return nil }
+        let appearance: VaporUITokens.VaporAppearance = scheme == .dark
+            ? (contrast == .increased ? .darkContrast : .dark)
+            : (contrast == .increased ? .lightContrast : .light)
+        return Color(cgColor: role.color(in: appearance).cgColor)
     }
 
     public var body: some View {
         HStack(spacing: 5) {
-            if let slot, let role = VaporColorRole.project(slot: slot) {
-                Circle().fill(Color(cgColor: role.color(in: appearance).cgColor)).frame(width: 6, height: 6)
+            if let tint = Self.tint(slot: slot, scheme: scheme, contrast: contrast) {
+                Circle().fill(tint).frame(width: 6, height: 6)
             }
             Text(labels[name] ?? name.lowercased())
                 .font(VaporFont.regular(10.5))
