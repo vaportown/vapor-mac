@@ -7,6 +7,31 @@ import VaporMacCore
 import VaporUI
 
 final class PromptEditorUndoTests: XCTestCase {
+    // spec[verify compose.editor.round-trip]
+    @MainActor func testUndoUsesTheExactSpellingAfterALongSharedPrefix() throws {
+        let draft = CurrentPromptDraft()
+        let undo = PromptEditorUndo()
+        let prefix = String(repeating: "Verify 🧭\n", count: 4_000)
+        let composed = prefix + "café"
+        let decomposed = prefix + "cafe\u{301}"
+        func snapshot(_ text: String) -> PromptEditorUndo.Snapshot {
+            .init(text, selection: NSRange(location: text.utf16.count, length: 0))
+        }
+        draft.edit(text: composed)
+        let first = draft.editorState
+        XCTAssertNil(undo.prepare(snapshot(composed), draft: draft, manager: nil))
+        XCTAssertTrue(undo.hasUncommittedChange(decomposed, in: draft))
+        draft.edit(text: decomposed)
+        let next = draft.editorState
+        XCTAssertNotEqual(first, next)
+        let before = try XCTUnwrap(undo.prepare(snapshot(composed), draft: draft, manager: nil))
+        XCTAssertNil(undo.restore(before, replacing: next, editor: snapshot(composed), draft: draft))
+        XCTAssertEqual(Data(draft.body.text.utf8), Data(decomposed.utf8))
+        XCTAssertNotNil(undo.restore(before, replacing: next, editor: snapshot(decomposed), draft: draft))
+        XCTAssertEqual(Data(draft.body.text.utf8), Data(composed.utf8))
+        XCTAssertFalse(undo.hasUncommittedChange(composed, in: draft))
+    }
+
     func testARewritePreservesTheCaretAndTheSelectionOnEitherSide() {
         let before = "The um long words plus a note"
         let after = "The words plus a note"

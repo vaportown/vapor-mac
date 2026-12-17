@@ -28,10 +28,10 @@ public struct PromptDraftBody: Codable, Equatable, Sendable {
     /// Swift String equality folds equivalent spellings. Recovery must keep the bytes
     /// the editor received, including the offsets of recorded words and file paths.
     public static func == (lhs: Self, rhs: Self) -> Bool {
-        guard lhs.text.utf8.elementsEqual(rhs.text.utf8), lhs.capture == rhs.capture, lhs.destination == rhs.destination,
+        guard SessionIdentity.same(lhs.text, rhs.text), lhs.capture == rhs.capture, lhs.destination == rhs.destination,
               lhs.segments == rhs.segments, lhs.attachments == rhs.attachments else { return false }
         for (a, b) in zip(lhs.segments ?? [], rhs.segments ?? []) {
-            if let old = a.original, let new = b.original, !old.utf8.elementsEqual(new.utf8) { return false }
+            if let old = a.original, let new = b.original, !SessionIdentity.same(old, new) { return false }
         }
         return zip(lhs.attachments, rhs.attachments).allSatisfy { a, b in
             a.path.utf8.elementsEqual(b.path.utf8) && a.displayName.utf8.elementsEqual(b.displayName.utf8)
@@ -398,7 +398,7 @@ public final class CurrentPromptDraft {
     public func edit(text: String, dictation: UUID? = nil, replacing: NSRange? = nil) {
         // Dictating over a selection creates a new take even if both speakers
         // said the same words. A delayed edit must stay with the old take.
-        if text.utf8.elementsEqual(body.text.utf8) {
+        if SessionIdentity.same(text, body.text) {
             guard dictation != nil, let replacing, replacing.length > 0,
                   text.recordingRange(replacing) != nil else { return }
         }
@@ -791,7 +791,7 @@ extension CurrentPromptDraft {
         guard composing.isEmpty, let job = rewrites[id], let words = job.result else { return }
         rewrites[id] = nil
         guard let segment = transcripts.first(where: { $0.id == id }),
-              segment.text(in: body.text)?.utf8.elementsEqual(job.source.utf8) == true else { return }
+              SessionIdentity.same(segment.text(in: body.text), job.source) else { return }
         guard !words.isEmpty, words != job.source else { unchangedTranscript = id; return }
         replace(segment, with: words, action: job.action)
     }
@@ -836,12 +836,12 @@ extension CurrentPromptDraft {
         }
 
         public static func == (lhs: Self, rhs: Self) -> Bool {
-            guard lhs.documentID == rhs.documentID, lhs.text.utf8.elementsEqual(rhs.text.utf8),
+            guard lhs.documentID == rhs.documentID, SessionIdentity.same(lhs.text, rhs.text),
                   lhs.recordings == rhs.recordings else { return false }
             // Swift string equality also accepts different Unicode spellings.
             return zip(lhs.recordings, rhs.recordings).allSatisfy { a, b in
                 guard let original = a.original else { return true }
-                return b.original?.utf8.elementsEqual(original.utf8) == true
+                return SessionIdentity.same(b.original, original)
             }
         }
 
@@ -854,7 +854,7 @@ extension CurrentPromptDraft {
                 && (before.action != nil || after.action != nil)
                 && before.range.length - after.range.length == text.utf16.count - next.text.utf16.count {
                 guard let prior = before.text(in: text), let result = after.text(in: next.text),
-                      !prior.utf8.elementsEqual(result.utf8) else { continue }
+                      !SessionIdentity.same(prior, result) else { continue }
                 return before.range
             }
             return nil
@@ -1005,15 +1005,34 @@ extension CurrentPromptDraft {
 
         /// Consume only the suffix whose exact UTF-16 edits reproduce the native result.
         public func replay(_ history: [NativeEdit], undoing: Bool, to destination: String) -> (state: Self, count: Int)? {
-            var units = Array(text.utf16), segments = recordings
+            guard let first = history.last, first.documentID == documentID else { return nil }
+            let source = text.utf16, target = destination.utf16
+            let span = undoing ? first.forward.new : first.forward.old
+            guard NSMaxRange(span) <= source.count else { return nil }
+            let (left, right) = PromptTextEdit.contiguousEdges(text, destination) ?? (0, 0)
+            var prefix = min(left, span.location)
+            var suffix = min(right, source.count - NSMaxRange(span), target.count - prefix)
+            var units = Array(source.dropFirst(prefix).dropLast(suffix)), segments = recordings
             for (index, step) in history.reversed().enumerated() {
                 let change = undoing ? step.forward.reversed : step.forward
-                let range = change.old.location..<NSMaxRange(change.old)
-                guard step.documentID == documentID, range.upperBound <= units.count,
-                      units[range].elementsEqual(undoing ? step.inserted : step.removed) else { return nil }
+                let end = NSMaxRange(change.old)
+                guard step.documentID == documentID, end <= prefix + units.count + suffix else { return nil }
+                // Only the untouched edges can be skipped. A grouped edit may reach
+                // into either one, including a shared half of a surrogate pair.
+                if change.old.location < prefix {
+                    units.insert(contentsOf: source.prefix(prefix), at: 0)
+                    prefix = 0
+                }
+                if end > prefix + units.count {
+                    units.append(contentsOf: source.suffix(suffix))
+                    suffix = 0
+                }
+                let range = (change.old.location - prefix)..<(end - prefix)
+                guard units[range].elementsEqual(undoing ? step.inserted : step.removed) else { return nil }
                 units.replaceSubrange(range, with: undoing ? step.removed : step.inserted)
                 segments = (undoing ? step.prior : step.result) ?? Self.moved(segments, by: change)
-                if units.count == destination.utf16.count, units.elementsEqual(destination.utf16) {
+                if prefix + units.count + suffix == target.count,
+                   units.elementsEqual(target.dropFirst(prefix).dropLast(suffix)) {
                     return (edited(destination, recordings: segments), index + 1)
                 }
             }
@@ -1033,7 +1052,7 @@ extension CurrentPromptDraft {
         for (id, job) in rewrites {
             let restored = saved.recordings.first { $0.id == id }
             let current = expected.recordings.first { $0.id == id }
-            if restored?.text(in: saved.text)?.utf8.elementsEqual(job.source.utf8) != true
+            if !SessionIdentity.same(restored?.text(in: saved.text), job.source)
                 || restored?.action != current?.action || restored?.original != current?.original {
                 cancelTransform(id)
             }

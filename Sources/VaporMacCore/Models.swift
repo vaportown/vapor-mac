@@ -1062,6 +1062,13 @@ public enum SessionIdentity {
     public static func same(_ lhs: String?, _ rhs: String?) -> Bool {
         switch (lhs, rhs) {
         case (var a?, var b?):
+            // AppKit can supply UTF-16 storage. Forcing a UTF-8 buffer would
+            // copy both strings even to reject a first-letter change.
+            if !a.isContiguousUTF8 || !b.isContiguousUTF8 {
+                guard a.utf16.count == b.utf16.count else { return false }
+                if let (prefix, _) = borrowedUTF16Edges(a, b, prefixOnly: true) { return prefix == a.utf16.count }
+                return a.utf16.elementsEqual(b.utf16)
+            }
             return a.withUTF8 { left in
                 b.withUTF8 { right in
                     guard left.count == right.count else { return false }
@@ -1072,6 +1079,37 @@ public enum SessionIdentity {
         case (nil, nil): return true
         default: return false
         }
+    }
+
+    /// Borrow both immutable Foundation buffers or let Swift compare its views.
+    /// Swift repairs isolated surrogates. At an edge, the first mismatched unit
+    /// and its matched neighbor may pair differently. Check both in Swift.
+    static func borrowedUTF16Edges(_ a: String, _ b: String, prefixOnly: Bool = false) -> (Int, Int)? {
+    #if canImport(ObjectiveC) && canImport(CoreFoundation)
+        guard !a.isContiguousUTF8, !b.isContiguousUTF8 else { return nil }
+        let x = a as NSString, y = b as NSString
+        return withExtendedLifetime((x, y)) {
+            let u = a.utf16, v = b.utf16
+            let m = u.count, n = v.count, count = min(m, n)
+            guard x.length == m, y.length == n,
+                  let p = CFStringGetCharactersPtr(x), let q = CFStringGetCharactersPtr(y) else { return nil }
+            if p == q, m == n { return (m, m) }
+            func match(_ i: Int, _ j: Int) -> Bool {
+                u[u.index(u.startIndex, offsetBy: i)] == v[v.index(v.startIndex, offsetBy: j)]
+            }
+            var left = 0, right = 0
+            while left < count, p[left] == q[left] { left += 1 }
+            guard left == 0 || match(left - 1, left - 1),
+                  left == count || !match(left, left) else { return nil }
+            if prefixOnly { return (left, 0) }
+            while right < count, p[m - right - 1] == q[n - right - 1] { right += 1 }
+            guard right == 0 || match(m - right, n - right),
+                  right == count || !match(m - right - 1, n - right - 1) else { return nil }
+            return (left, right)
+        }
+    #else
+        return nil
+    #endif
     }
 
     /// Keep ordinary keys, including local IDs, stable. Reserve % for encoded

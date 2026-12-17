@@ -1296,7 +1296,7 @@ struct VaporComposerTextArea: NSViewRepresentable {
             let draft = parent.speech.draft
             let text = draft?.body.text ?? parent.text
             let outgoing = promptUndo.prepare(before, draft: draft, manager: composerUndoManager)
-            guard !before.text.utf8.elementsEqual(text.utf8) else { return }
+            guard !SessionIdentity.same(before.text, text) else { return }
             textView.breakUndoCoalescing()
             let previous = outgoing ?? before
             replaceText(text, selection: previous.selection(afterApplying: text), in: textView)
@@ -1348,7 +1348,7 @@ struct VaporComposerTextArea: NSViewRepresentable {
             if let draft = parent.speech.draft {
                 promptUndo.nativeEdit(textView.string, replacing: pendingEdit, dictation: inserter.insertingID,
                                       in: draft, manager: composerUndoManager)
-                if !textView.hasMarkedText(), !textView.string.utf8.elementsEqual(draft.body.text.utf8) {
+                if !textView.hasMarkedText(), !SessionIdentity.same(textView.string, draft.body.text) {
                     let before = PromptEditorUndo.Snapshot(textView.string, selection: textView.selectedRange())
                     _ = promptUndo.prepare(before, draft: draft, manager: composerUndoManager)
                     replaceText(draft.body.text, selection: before.selection(afterApplying: draft.body.text), in: textView)

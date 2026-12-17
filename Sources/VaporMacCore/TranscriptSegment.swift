@@ -79,6 +79,16 @@ public struct PromptTextEdit: Sendable, Equatable {
         let edit = Self(from: a, to: b, replacing: hint ?? NSRange(location: NSNotFound, length: 0))
         if a.recordingRange(edit.old) != nil, b.recordingRange(edit.new) != nil { return edit }
         var before = a[...], after = b[...]
+        // The last character in the verified prefix may absorb a combining
+        // mark. Resume at its start only if both strings share that boundary.
+        if edit.old.location > 0, let prefix = a.recordingRange(NSRange(location: 0, length: edit.old.location)) {
+            let start = a.index(before: prefix.upperBound)
+            let offset = start.utf16Offset(in: a)
+            if let other = b.recordingRange(NSRange(location: offset, length: 0)) {
+                before = a[start...]
+                after = b[other.lowerBound...]
+            }
+        }
         while let left = before.first, let right = after.first, String(left).utf8.elementsEqual(String(right).utf8) {
             before.removeFirst()
             after.removeFirst()
@@ -91,25 +101,75 @@ public struct PromptTextEdit: Sendable, Equatable {
                     new: NSRange(after.startIndex..<after.endIndex, in: b))
     }
 
+    /// Count the matching UTF-16 units at either end if storage permits.
+    static func contiguousEdges(_ a: String, _ b: String) -> (Int, Int)? {
+        guard a.isContiguousUTF8, b.isContiguousUTF8 else { return SessionIdentity.borrowedUTF16Edges(a, b) }
+        // Compare complete scalars first. Two different scalars can also share
+        // one UTF-16 surrogate, so finish each edge with a unit check.
+        var source = a, target = b
+        var prefix = 0, suffix = 0
+        source.withUTF8 { x in
+            target.withUTF8 { y in
+                let count = min(x.count, y.count)
+                while prefix < count, x[prefix] == y[prefix] { prefix += 1 }
+                // A shared partial byte sequence cannot contribute a whole scalar.
+                while prefix > 0, prefix < x.count, x[prefix] & 0xc0 == 0x80 { prefix -= 1 }
+                while suffix < count, x[x.count - suffix - 1] == y[y.count - suffix - 1] { suffix += 1 }
+                while suffix > 0, x[x.count - suffix] & 0xc0 == 0x80 { suffix -= 1 }
+            }
+        }
+        let left = a.utf8.index(a.startIndex, offsetBy: prefix)
+        let right = a.utf8.index(a.endIndex, offsetBy: -suffix)
+        var start = a[..<left].utf16.count, end = a[right...].utf16.count
+        let otherLeft = b.utf8.index(b.startIndex, offsetBy: prefix)
+        let otherRight = b.utf8.index(b.endIndex, offsetBy: -suffix)
+        if left < a.endIndex, otherLeft < b.endIndex, a.utf16[left] == b.utf16[otherLeft] { start += 1 }
+        if right > a.startIndex, otherRight > b.startIndex,
+           a.utf16[a.utf16.index(before: right)] == b.utf16[b.utf16.index(before: otherRight)] { end += 1 }
+        return (start, end)
+    }
+
     public init(from a: String, to b: String, replacing hint: NSRange? = nil) {
         let before = a.utf16, after = b.utf16
         let m = before.count, n = after.count
-        if let hint, hint.location >= 0, hint.length >= 0, hint.location <= m,
-           hint.length <= m - hint.location, hint.length + n >= m,
-           before.prefix(hint.location).elementsEqual(after.prefix(hint.location)),
-           before.suffix(m - NSMaxRange(hint)).elementsEqual(after.suffix(m - NSMaxRange(hint))) {
+        if let hint, hint.location == 0, hint.length == m {
             old = hint
-            new = NSRange(location: hint.location, length: hint.length + n - m)
+            new = NSRange(location: 0, length: n)
             return
         }
-        var start = 0, end = 0
-        for (left, right) in zip(before, after) {
-            guard left == right else { break }
-            start += 1
+        let edges = Self.contiguousEdges(a, b)
+        if let hint, hint.location >= 0, hint.length >= 0, hint.location <= m,
+           hint.length <= m - hint.location, hint.length + n >= m {
+            // Repeated text can have overlapping common edges. Respect the
+            // editor's offsets when both unaffected parts fit.
+            let left = hint.location, right = m - NSMaxRange(hint)
+            let matches: Bool
+            if let (prefix, suffix) = edges {
+                matches = left <= prefix && right <= suffix
+            } else {
+                matches = before.prefix(left).elementsEqual(after.prefix(left))
+                    && before.suffix(right).elementsEqual(after.suffix(right))
+            }
+            if matches {
+                old = hint
+                new = NSRange(location: left, length: hint.length + n - m)
+                return
+            }
         }
-        for (left, right) in zip(before.reversed(), after.reversed()) {
-            guard start + end < min(m, n), left == right else { break }
-            end += 1
+        var start = 0, end = 0
+        if let (prefix, suffix) = edges {
+            start = prefix
+            end = min(suffix, min(m, n) - start)
+        } else {
+            // Preserve native UTF-16 traversal for bridged editor strings.
+            for (left, right) in zip(before, after) {
+                guard left == right else { break }
+                start += 1
+            }
+            for (left, right) in zip(before.reversed(), after.reversed()) {
+                guard start + end < min(m, n), left == right else { break }
+                end += 1
+            }
         }
         // A transform can wrap the entire document in one operation. Only a unique,
         // byte-identical document is an anchor. The suffix moves none of its ranges.
