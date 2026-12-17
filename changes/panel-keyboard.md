@@ -1,0 +1,1 @@
+- Use Left and Right to browse pinned tabs, or Up and Down to browse available apps. Press Return or Space to open your choice. On iPhone, tap the larger Forum and Notes tabs.

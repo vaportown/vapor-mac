@@ -37,42 +37,71 @@ extension ConversationPanel.App {
 }
 
 // spec[impl field.tab.several]
-struct ConversationTabs: View {
+package struct ConversationTabs: View {
     let tabs: [ConversationPanel.Tab]
     let selected: String?
     let choose: (ConversationPanel.Tab) -> Void
 
-    var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal) {
-                HStack(spacing: 4) {
-                    ForEach(tabs) { tab in
-                        FieldPageButton {
-                            choose(tab)
-                        } label: {
-                            HStack(spacing: 4) {
-                                VaporGlyphIcon(glyph: tab.app.icon, size: 13)
-                                Text(verbatim: tab.title).font(VaporFont.regular(12)).lineLimit(1)
-                                if tab.isPinned { VaporGlyphIcon(glyph: .pin, size: 10).accessibilityHidden(true) }
-                            }
-                            .padding(.horizontal, 8).frame(minHeight: 30)
-                            .background(selected == tab.id ? VaporTheme.fieldBg : .clear, in: RoundedRectangle(cornerRadius: 6))
-                            .contentShape(Rectangle())
+    @FocusState private var focused: String?
+
+    package init(tabs: [ConversationPanel.Tab], selected: String?, choose: @escaping (ConversationPanel.Tab) -> Void) {
+        self.tabs = tabs
+        self.selected = selected
+        self.choose = choose
+    }
+
+    package var body: some View {
+        let ids = tabs.map(\.id)
+        // AppKit can hide the children of a horizontal scroll area even when
+        // every tab fits. Expose the buttons directly until scrolling is needed.
+        ViewThatFits(in: .horizontal) {
+            strip(ids).fixedSize(horizontal: true, vertical: false)
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal) { strip(ids) }
+                    .scrollIndicators(.hidden)
+                    .onChange(of: ids) { _, current in
+                        if let target = focused ?? selected, current.contains(target) {
+                            proxy.scrollTo(target, anchor: .center)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(selected == tab.id ? .isSelected : [])
-                        .accessibilityIdentifier("vapor.panel.tab." + tab.id)
-                        .id(tab.id)
                     }
-                }
-                .padding(.horizontal, 8)
-            }
-            .scrollIndicators(.hidden)
-            .frame(height: 36)
-            .onChange(of: selected, initial: true) { _, id in
-                if let id { proxy.scrollTo(id, anchor: .center) }
+                    .onChange(of: focused ?? selected, initial: true) { _, id in
+                        if let id { proxy.scrollTo(id, anchor: .center) }
+                    }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: PanelChoice.rowHeight(36))
+        .onChange(of: ids) { _, current in
+            if let focused, !current.contains(focused) { self.focused = nil }
+        }
+    }
+
+    private func strip(_ ids: [String]) -> some View {
+        HStack(spacing: 4) {
+            ForEach(tabs) { tab in
+                FieldPageButton(panelChoice: PanelChoice(id: tab.id, enabledIDs: ids,
+                                                         axis: .horizontal, focus: $focused)) {
+                    choose(tab)
+                } label: {
+                    HStack(spacing: 4) {
+                        VaporGlyphIcon(glyph: tab.app.icon, size: 13).accessibilityHidden(true)
+                        Text(verbatim: tab.title).font(VaporFont.regular(12)).lineLimit(1)
+                        if tab.isPinned { VaporGlyphIcon(glyph: .pin, size: 10).accessibilityHidden(true) }
+                    }
+                    .padding(.horizontal, 8).frame(minWidth: 44, minHeight: PanelChoice.rowHeight(30))
+                    .background(selected == tab.id ? VaporTheme.fieldBg : .clear, in: RoundedRectangle(cornerRadius: 6))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: tab.title))
+                .accessibilityAddTraits(selected == tab.id ? .isSelected : [])
+                .accessibilityIdentifier("vapor.panel.tab." + tab.id)
+                .id(tab.id)
+            }
+        }
+        .padding(.horizontal, 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Panel tabs")
     }
 }
 
@@ -90,26 +119,43 @@ struct PanelAppChoices: View {
     #endif
     let add: (ConversationPanel.App) -> Void
 
+    @FocusState private var focused: String?
+    @State private var scroll = VaporScrollController()
+    @State private var space = UUID()
+
     var body: some View {
-        VaporSmoothScrollView {
+        let apps = [ConversationPanel.App.forum, .browser, .music, .links, .files] + (notes ? [.notes] : [])
+        let available = apps.filter { app in
+            app == .forum || (app == .notes && notes) || (browser && app == .browser)
+                || (links && app == .links) || (files && (app == .music || app == .files))
+        }.map(\.rawValue)
+        let scrollSpace = space
+        let currentFocus = focused
+        VaporSmoothScrollView(controller: scroll) {
             VStack(alignment: .leading, spacing: 6) {
-                ForEach([ConversationPanel.App.forum, .browser, .music, .links, .files] + (notes ? [.notes] : []), id: \.rawValue) { app in
-                    let available = app == .forum || (app == .notes && notes) || (browser && app == .browser)
-                        || (links && app == .links) || (files && (app == .music || app == .files))
-                    Button { add(app) } label: {
+                ForEach(apps, id: \.rawValue) { app in
+                    let enabled = available.contains(app.rawValue)
+                    let choice = PanelChoice(id: app.rawValue, enabledIDs: available, axis: .vertical, focus: $focused)
+                    FieldPageButton(panelChoice: choice) { add(app) } label: {
                         HStack(spacing: 8) {
                             VaporGlyphIcon(glyph: app.icon, size: 15)
                             Text(verbatim: app.rawValue.capitalized).font(VaporFont.bold(13))
                             Spacer()
-                            if !available { Text("Unavailable here").foregroundStyle(VaporTheme.inkMuted) }
+                            if !enabled { Text("Unavailable here").foregroundStyle(VaporTheme.inkMuted) }
                         }
-                        .frame(minHeight: 32)
+                        .frame(minHeight: PanelChoice.rowHeight(32))
                         .contentShape(Rectangle())
                     }
-                    .disabled(!available)
+                    .disabled(!enabled)
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("vapor.panel.app." + app.rawValue)
+                    .onGeometryChange(for: CGRect.self) { proxy in
+                        currentFocus == app.rawValue ? proxy.frame(in: .named(scrollSpace)) : .zero
+                    } action: { frame in
+                        if !frame.isEmpty { scroll.reveal(top: frame.minY, bottom: frame.maxY) }
+                    }
                 }
-                if let docs = URL(string: "https://github.com/vaportown/vapor-spec/blob/main/behaviour/launch.md#the-shared-panel") {
+                if let docs = URL(string: "https://github.com/vaportown/vapor-spec/blob/main/FIELD.md#ask-an-agent-for-a-reusable-app") {
                     Link("Ask an agent to create a custom app. Read the guide.", destination: docs)
                         .foregroundStyle(VaporTheme.accent)
                         .fixedSize(horizontal: false, vertical: true)
@@ -118,6 +164,10 @@ struct PanelAppChoices: View {
             .font(VaporFont.regular(12))
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .coordinateSpace(name: scrollSpace)
+        }
+        .onChange(of: available) { _, ids in
+            if let focused, !ids.contains(focused) { self.focused = nil }
         }
     }
 }

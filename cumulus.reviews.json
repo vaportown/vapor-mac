@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Map on 355f16fa plus recovery edits covers 40 journeys, 262 steps and all five new meeting and sketch images. The 34 iPhone captures match the runner. Version 2 failed. CI 49977701021 passed all five interaction jobs, including deleting A before Two. A simulated 30s capture failed twice at 20s, then passed with one longer retry. Eight runner tests include partial, blank and invalid images. A 750 ms Mac focus delay produced the three distinct control PNGs after waiting for Browse sessions to appear and disappear.",
-    "fingerprint": "c7e2e5ced7bd46c233486ab5e18be59a8e3c357abda276883ce582acc62893e4"
+    "evidence": "Reconciled the panel steps with afd93e98, including the revised iOS prompt history. The pinned vlint 0.9.3 map and summary list 40 journeys and 267 steps. A copy with version 2 or a missing action failed. An extra step and note passed. Matched both iPhone lists to the runner and traced VLINT_WALK_DIR through Home, iPhone and the four test runners. Inspected the compact composer and both 320 point Music and Links checkpoints.",
+    "fingerprint": "76eb400b67b658d25e4092a5b7b30f9caa50d661f86fcfe23186957e7a81ea03"
   },
   "mac.minimum": {
     "assessment": "supported",

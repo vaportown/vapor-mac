@@ -900,11 +900,24 @@
           "action": "Find Forum posts by meaning while the host can return only some text matches.",
           "expect": "The reader labels the fallback, reports partial results, and shows the matching post.",
           "image": "forum-post-search.png"
+        },
+        {
+          "action": "At 320 points, move right from Reading list and open the next pinned tab.",
+          "expect": "Draft opens the Music project. The tab strip stays visible and no audio plays.",
+          "image": "panel-music-tab.png"
+        },
+        {
+          "action": "Move left and reopen the reading list.",
+          "expect": "Reading list is selected again. The PDF suggestion returns without copying a link or loading audio.",
+          "image": "panel-links-tab.png"
         }
       ],
       "run": ["bash", "scripts/replay-home.sh"],
       "sources": [
         "Sources/VaporApp/SnapshotRenderer+Library.swift",
+        "Sources/VaporUI/ConversationPanelSource.swift",
+        "Sources/VaporUI/VaporSelectorKeys.swift",
+        "Tests/VaporAppTests/MenuKeyboardTests.swift",
         "Sources/VaporUI/LinksPanel.swift",
         "Sources/VaporUI/MusicPanel.swift",
         "Tests/VaporAppTests/PanelLibraryTests.swift"

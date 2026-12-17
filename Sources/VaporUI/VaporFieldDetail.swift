@@ -25,10 +25,12 @@ struct FieldPageButton<Label: View>: View {
     @Environment(\.vaporQuoteRecovery) private var recovery
     #endif
     @State private var choice: Set<UUID>?
+    let panelChoice: PanelChoice?
     let action: () -> Void
     let label: Label
 
-    init(action: @escaping () -> Void, @ViewBuilder label: () -> Label) {
+    init(panelChoice: PanelChoice? = nil, action: @escaping () -> Void, @ViewBuilder label: () -> Label) {
+        self.panelChoice = panelChoice
         self.action = action
         self.label = label()
     }
@@ -37,10 +39,17 @@ struct FieldPageButton<Label: View>: View {
         self.init(action: action) { Text(verbatim: title) }
     }
 
+    private func activate() {
+        if drafts.isEmpty { action() } else { choice = drafts }
+    }
+
     var body: some View {
-        Button {
-            if drafts.isEmpty { action() } else { choice = drafts }
-        } label: { label }
+        let button = Button(action: activate) { label }
+        Group {
+            if let panelChoice {
+                button.modifier(PanelChoiceFocus(choice: panelChoice, activate: activate))
+            } else { button }
+        }
         .alert("Discard unsaved passages and comments?", isPresented: Binding(
             get: { choice != nil }, set: { if !$0 { choice = nil } }
         ), presenting: choice) { previous in
@@ -462,19 +471,24 @@ public struct VaporFieldDetail<Detail: View>: View {
         }
         return Capsule().fill(VaporTheme.inkSubtle)
             .frame(width: 26, height: 3)
-            .frame(width: 60, height: 32)
+            .frame(width: 60, height: PanelChoice.rowHeight(32))
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
                 .updating($translation) { value, state, _ in state = value.translation.height }
                 .onEnded { adjust($0.translation.height) })
-            .focusable()
-            .onKeyPress(.upArrow) { adjust(-32); return .handled }
-            .onKeyPress(.downArrow) { adjust(32); return .handled }
+            .modifier(VaporSelectorFocus(menu: nil) { key in
+                switch key {
+                case .upArrow: adjust(-32)
+                case .downArrow: adjust(32)
+                default: return false
+                }
+                return true
+            })
             .accessibilityElement()
-            .accessibilityLabel("Forum height")
+            .accessibilityLabel("Panel height")
             .accessibilityValue("\(Int(height)) points")
             .accessibilityAdjustableAction { adjust($0 == .increment ? 32 : -32) }
-            .help("Drag or use the arrow keys to resize the Forum")
+            .help("Drag or use the arrow keys to resize the panel")
     }
 
     @ViewBuilder private func fieldToggle(open: Bool) -> some View {
