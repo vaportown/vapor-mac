@@ -591,6 +591,9 @@ private final class IOSTabStub: URLProtocol {
         let stop = app.buttons["ios.browser.stop"]
         guard stop.waitForExistence(timeout: 8) else {
             capture("Shared tab missing first frame")
+            if app.staticTexts[IOSTabError.expired.recovery].exists {
+                return XCTFail("The shared tab timed out before the test could find Stop sharing.")
+            }
             return XCTFail("The shared tab did not show its stop control within eight seconds of opening.")
         }
         XCTAssertTrue(app.staticTexts["ios.browser.delivery"].waitForExistence(timeout: 5))
@@ -635,7 +638,9 @@ private final class IOSTabStub: URLProtocol {
         app.buttons["Zoom out"].tap()
         try await rotate(app, landscape: true)
         XCTAssertTrue(stop.waitForExistence(timeout: 8))
-        app.buttons["Scroll down"].tap()
+        let scrollDown = app.buttons["Scroll down"]
+        assertSheetTarget(scrollDown, "Landscape Scroll down")
+        scrollDown.tap()
         XCTAssertTrue(review.wait(for: \.isEnabled, toEqual: true, timeout: 5))
         capture("Shared tab landscape")
         review.tap()
@@ -643,6 +648,7 @@ private final class IOSTabStub: URLProtocol {
         capture("Review handoff landscape")
         try await rotate(app, landscape: false)
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        assertSheetTarget(confirm, "Portrait Return to agent")
         confirm.tap()
         XCTAssertTrue(open.waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["The agent has the tab."].exists)

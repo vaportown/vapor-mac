@@ -113,6 +113,27 @@ final class CompanionRecoveryTests: XCTestCase {
         add(image)
     }
 
+    // SpringBoard can expose the whole card or just the title. The shorter
+    // of the two vertical spans must have its center inside the taller one.
+    private func notificationOpenPoint(_ action: CGRect, card: CGRect, screen: CGRect) -> CGPoint? {
+        guard !action.isEmpty, !card.isEmpty, screen.contains(action),
+              abs(action.midY - card.midY) <= max(action.height, card.height) / 2 else { return nil }
+        return CGPoint(x: action.midX - screen.minX, y: action.midY - screen.minY)
+    }
+
+    func testNotificationOpenTargetsOnlyTheVisibleSessionRow() {
+        let screen = CGRect(x: 12, y: 20, width: 393, height: 852)
+        let card = CGRect(x: 28, y: 551, width: 361, height: 172)
+        let action = CGRect(x: 28, y: 551, width: 86, height: 172)
+        let title = CGRect(x: 88, y: 569, width: 190, height: 20)
+        let expected = CGPoint(x: 59, y: 617)
+        XCTAssertEqual(notificationOpenPoint(action, card: card, screen: screen), expected)
+        XCTAssertEqual(notificationOpenPoint(action, card: title, screen: screen), expected)
+        XCTAssertNil(notificationOpenPoint(action.offsetBy(dx: -20, dy: 0), card: card, screen: screen))
+        XCTAssertNil(notificationOpenPoint(action.offsetBy(dx: 0, dy: -180), card: card, screen: screen))
+        XCTAssertNil(notificationOpenPoint(.zero, card: card, screen: screen))
+    }
+
     // spec[verify notification.reach.interfaces-and-triggers]
     func testOpeningNotificationReturnsToAskingSession() {
         launch("session-alert")
@@ -130,7 +151,7 @@ final class CompanionRecoveryTests: XCTestCase {
         let settleBy = ProcessInfo.processInfo.systemUptime + 10
         var observations = 0
         var lastTitle: CGPoint?
-        var titleOffset: CGVector?
+        var settled: (card: CGRect, offset: CGVector)?
         repeat {
             if alert.exists && alert.isHittable {
                 let frame = alert.frame
@@ -138,7 +159,7 @@ final class CompanionRecoveryTests: XCTestCase {
                 if !frame.isEmpty, screen.contains(title) {
                     observations += 1
                     if let lastTitle, abs(title.x - lastTitle.x) < 1, abs(title.y - lastTitle.y) < 1 {
-                        titleOffset = CGVector(dx: 0.5, dy: (title.y - frame.minY) / frame.height)
+                        settled = (frame, CGVector(dx: 0.5, dy: (title.y - frame.minY) / frame.height))
                         break
                     }
                     lastTitle = title
@@ -150,12 +171,12 @@ final class CompanionRecoveryTests: XCTestCase {
             }
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
         } while ProcessInfo.processInfo.systemUptime < settleBy
-        guard let titleOffset else {
+        guard let settled else {
             notificationCheckpoint("moving")
             return XCTFail("The session notification did not settle on screen. Hittable observations: \(observations).")
         }
         notificationCheckpoint("title")
-        alert.coordinate(withNormalizedOffset: titleOffset).tap()
+        alert.coordinate(withNormalizedOffset: settled.offset).tap()
         let open = home.buttons["Open"]
         // The title can open Vapor directly or slide out a system action.
         // Require two visible positions for that button too, then use it once.
@@ -163,23 +184,18 @@ final class CompanionRecoveryTests: XCTestCase {
         var lastOpen: CGPoint?
         var openDuration: TimeInterval?
         while app.state != .runningForeground && ProcessInfo.processInfo.systemUptime < actionDeadline {
-            var point: CGPoint?
-            // SpringBoard exposes its swipe action while it is still off
-            // screen. Asking for a hit point then can fail the test inside
-            // XCTest. Check geometry twice before asking whether we can tap.
-            if open.exists {
-                let frame = open.frame
-                if !frame.isEmpty, screen.contains(frame) {
-                    point = CGPoint(x: frame.midX, y: frame.midY)
-                }
-            }
+            // Check geometry twice before asking SpringBoard for a hit point.
+            let point = open.exists ? notificationOpenPoint(open.frame, card: settled.card, screen: screen) : nil
             if let point, let lastOpen, abs(point.x - lastOpen.x) < 1, abs(point.y - lastOpen.y) < 1,
                app.state != .runningForeground, open.exists, open.isHittable {
-                // The swipe action can disappear while XCTest captures
-                // SpringBoard. Keep the screenshot after the single tap.
+                // Targeting the swipe button directly can make XCTest wait
+                // for the notification itself to disappear as an interruption.
+                // Tap its verified center once, relative to SpringBoard.
+                let target = home.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: point.x, dy: point.y))
                 guard app.state != .runningForeground else { break }
                 let start = ProcessInfo.processInfo.systemUptime
-                open.tap()
+                target.tap()
                 openDuration = ProcessInfo.processInfo.systemUptime - start
                 notificationCheckpoint("opened")
                 break
@@ -192,7 +208,7 @@ final class CompanionRecoveryTests: XCTestCase {
         // after that call returns. Never activate Vapor or tap a second time.
         guard app.state == .runningForeground || app.wait(for: .runningForeground, timeout: 20) else {
             notificationCheckpoint("return-failed")
-            let action = openDuration.map { "Open.tap() took \($0)s." } ?? "No settled Open action."
+            let action = openDuration.map { "Open coordinate tap took \($0)s." } ?? "No settled Open action."
             return XCTFail("Vapor did not return. \(action) State \(app.state), title \(String(describing: lastTitle)), Open \(String(describing: lastOpen)).")
         }
         // The offline preview cannot refresh a question after entering the background.
@@ -255,6 +271,28 @@ final class CompanionRecoveryTests: XCTestCase {
         XCTAssertEqual(field.frame.minY, collapsed, accuracy: 1)
         back.tap()
         button("vapor.sessions.row.studio:studio-review")
+    }
+
+    func testSlowSheetReadStillRequiresTwoConsecutiveHittableFrames() {
+        let auto = CGRect(x: 38, y: 519, width: 318, height: 48)
+        func check(_ frames: [CGRect?], slowRead: Int = 0, stable: Bool, line: UInt = #line) {
+            var time: TimeInterval = 0
+            var reads = 0
+            let result = measureSheetTarget(now: { time }, pause: { time += 0.1 }) {
+                defer { reads += 1 }
+                if reads == slowRead { time += 6 }
+                return reads < frames.count ? frames[reads] : nil
+            }
+            XCTAssertEqual(reads, frames.count, line: line)
+            XCTAssertEqual(result.stable, stable, line: line)
+        }
+        check([auto, auto], stable: true)
+        check([auto, auto.offsetBy(dx: 0.5, dy: 0)], stable: false)
+        check([auto, nil], stable: false)
+        check([auto, nil, auto, auto], slowRead: 2, stable: true)
+        check([auto, nil, auto, nil], slowRead: 2, stable: false)
+        check([.zero], stable: false)
+        check([nil], stable: false)
     }
 
     // spec[verify ui.empty.next-action]
