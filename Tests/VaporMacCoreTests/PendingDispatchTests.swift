@@ -5,6 +5,7 @@ import XCTest
 @testable import VaporMacCore
 
 private let testConnection = "local:test"
+private let relayConnection = "relay:vapor.town"
 
 private extension PendingDispatchLedger {
     /// One Mac, reached directly, with its session list loaded.
@@ -15,33 +16,46 @@ private extension PendingDispatchLedger {
     }
 }
 
-final class PendingDispatchTests: XCTestCase {
-    /// A row that recorded an empty session list at its send, unless `known` says otherwise.
-    private func queued(_ prompt: String, at secs: UInt64 = 1_000, host: String? = nil, id: String? = nil,
-                        connection: String? = testConnection, known: Set<String>? = [], project: String? = "vapor") -> PendingDispatch {
-        PendingDispatch(
-            id: id ?? "dispatch-\(prompt)-\(secs)",
-            prompt: prompt,
-            composerText: prompt,
-            project: project,
-            provider: .claude,
-            hostId: host,
-            connection: connection,
-            knownSessions: known,
-            createdAtSecs: secs
-        )
-    }
+/// A row that recorded an empty session list at its send, unless `known` says otherwise.
+private func queued(_ prompt: String, at secs: UInt64 = 1_000, host: String? = nil, id: String? = nil,
+                    connection: String? = testConnection, known: Set<String>? = [], project: String? = "vapor") -> PendingDispatch {
+    PendingDispatch(
+        id: id ?? "dispatch-\(prompt)-\(secs)",
+        prompt: prompt,
+        composerText: prompt,
+        project: project,
+        provider: .claude,
+        hostId: host,
+        connection: connection,
+        knownSessions: known,
+        createdAtSecs: secs
+    )
+}
 
-    private func task(_ id: String, prompt: String, createdAt: UInt64 = 1_001, host: String? = nil,
-                      state: TaskState = .launching, origin: TaskOrigin? = nil, headline: String = "",
-                      project: String = "vapor") -> TaskRecord {
-        TaskRecord(
-            id: id, prompt: prompt, title: "", provider: .claude, cwd: "/src/vapor", project: project,
-            rexSession: "vapor", state: state, headline: headline, createdAtSecs: createdAt, updatedAtSecs: createdAt,
-            hostId: host, origin: origin
-        )
-    }
+private func task(_ id: String, prompt: String, createdAt: UInt64 = 1_001, host: String? = nil,
+                  state: TaskState = .launching, origin: TaskOrigin? = nil, headline: String = "",
+                  project: String = "vapor") -> TaskRecord {
+    TaskRecord(
+        id: id, prompt: prompt, title: "", provider: .claude, cwd: "/src/vapor", project: project,
+        rexSession: "vapor", state: state, headline: headline, createdAtSecs: createdAt, updatedAtSecs: createdAt,
+        hostId: host, origin: origin
+    )
+}
 
+private func relay(hosts: Int, current: Bool = true) -> PendingDispatchLedger.Scope {
+    .init(connection: relayConnection, hostCount: hosts, sessionsCurrent: current)
+}
+
+private func unanswered(_ rows: PendingDispatch...) -> PendingDispatchLedger {
+    var ledger = PendingDispatchLedger()
+    for row in rows {
+        ledger.enqueue(row)
+        ledger.fail(row.id, message: "no answer", cause: .timedOut)
+    }
+    return ledger
+}
+
+final class PendingDispatchLaunchReceiptTests: XCTestCase {
     func testRecoverySeparatesCheckingALaunchFromSendingANewPrompt() {
         for reason in PendingDispatch.FailureCause.allCases {
             var row = queued("Check")
@@ -199,7 +213,9 @@ final class PendingDispatchTests: XCTestCase {
                                   knownSessions: [], createdAtSecs: 1000)
         XCTAssertEqual(PendingDispatchFile.decode(try PendingDispatchFile.encode([row])), [row])
     }
+}
 
+final class PendingDispatchTests: XCTestCase {
     func testEnqueueListsNewestFirstAndShowsQueued() {
         var ledger = PendingDispatchLedger()
         ledger.enqueue(queued("first", at: 1))
@@ -364,9 +380,9 @@ final class PendingDispatchTests: XCTestCase {
         replyFirst.reconcile(tasks: [retried, failedTask])
         XCTAssertEqual(replyFirst.rowKey(for: retried), row.id)
     }
+}
 
-    // MARK: - Unanswered requests
-
+final class PendingDispatchTimeoutTests: XCTestCase {
     func testAQueuedRowSaysWhenItIsTakingLong() {
         let row = queued("slow", at: 1_000)
         XCTAssertEqual(row.metaLine(nowSecs: 1_009), "vapor · Queued")
@@ -518,9 +534,9 @@ final class PendingDispatchTests: XCTestCase {
         ledger.reconcile(tasks: [task("t", prompt: "nothing sent")])
         XCTAssertEqual(ledger.pending.count, 1, "nothing reached the daemon, so no session is this row's")
     }
+}
 
-    // MARK: - Review defects
-
+final class PendingDispatchReplyOrderingTests: XCTestCase {
     func testASessionForANewerQueuedPromptIsNotTakenByAnOlderUnansweredOne() {
         var ledger = PendingDispatchLedger()
         ledger.enqueue(queued("same prompt", at: 1_000, id: "a"))
@@ -641,7 +657,9 @@ final class PendingDispatchTests: XCTestCase {
         XCTAssertFalse(ledger.hides(first))
         XCTAssertTrue(ledger.pending.isEmpty)
     }
+}
 
+final class PendingDispatchConnectionTests: XCTestCase {
     func testASessionListedWhenThePromptWasSentIsNeverItsOwn() {
         var ledger = PendingDispatchLedger()
         let row = queued("same words", at: 1_000, known: ["listed"])
@@ -813,22 +831,9 @@ final class PendingDispatchTests: XCTestCase {
         XCTAssertEqual(ledger.visible(selectedHostId: nil).count, 3)
         XCTAssertEqual(Set(ledger.visible(selectedHostId: "studio").map(\.prompt)), ["any", "studio"])
     }
+}
 
-    // MARK: - A row is never removed on a guess that could be wrong
-
-    private let relayConnection = "relay:vapor.town"
-    private func relay(hosts: Int, current: Bool = true) -> PendingDispatchLedger.Scope {
-        .init(connection: relayConnection, hostCount: hosts, sessionsCurrent: current)
-    }
-    private func unanswered(_ rows: PendingDispatch...) -> PendingDispatchLedger {
-        var ledger = PendingDispatchLedger()
-        for row in rows {
-            ledger.enqueue(row)
-            ledger.fail(row.id, message: "no answer", cause: .timedOut)
-        }
-        return ledger
-    }
-
+final class PendingDispatchAmbiguousMatchTests: XCTestCase {
     func testALinkedQueuedRowThatTimesOutIsKept() {
         var ledger = PendingDispatchLedger()
         ledger.enqueue(queued("same", at: 1_000, id: "a"))
@@ -920,7 +925,9 @@ final class PendingDispatchTests: XCTestCase {
         XCTAssertTrue(ledger.pending.isEmpty)
         XCTAssertEqual(ledger.rowKey(for: session), "a")
     }
+}
 
+final class PendingDispatchHostIdentityTests: XCTestCase {
     func testARelayWithNoHostsLoadedIsNotOneMac() {
         var ledger = unanswered(queued("same", id: "a", connection: relayConnection))
         let session = task("s1", prompt: "same", createdAt: 1_020, host: "mini")
@@ -975,7 +982,9 @@ final class PendingDispatchTests: XCTestCase {
         XCTAssertEqual(ledger.rowKey(for: own), "a")
         XCTAssertEqual(ledger.rowKey(for: listed), listed.hostIdentity)
     }
+}
 
+final class PendingDispatchRetentionTests: XCTestCase {
     func testARefusedRowHidesNoFailedSessionFromADayLaterAndDismissShowsItAgain() {
         var ledger = PendingDispatchLedger()
         ledger.enqueue(queued("same", id: "a"))
