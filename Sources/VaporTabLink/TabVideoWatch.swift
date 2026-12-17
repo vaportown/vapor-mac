@@ -45,6 +45,7 @@ package struct TabWatchDisplay: Equatable, Sendable {
     package let id = UUID()
     package let visit: UUID
     package let origin: String
+    package let expiresAt: ContinuousClock.Instant
     fileprivate weak var owner: TabVideoWatch?
 
     package static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
@@ -66,7 +67,7 @@ actor TabVideoWatch {
     nonisolated let presence: Data
     nonisolated let timeMS: UInt64
 
-    private var latest: (display: TabWatchDisplay, pixels: CGImage, expires: Instant)?
+    private var latest: (display: TabWatchDisplay, pixels: CGImage)?
     private var withdrawal: (@MainActor @Sendable () -> Void)?
     private let visit: TabWatchVisit
     private var target: TabWatchTarget { visit.target }
@@ -168,7 +169,7 @@ actor TabVideoWatch {
         let observation = media == nil ? nil : source.current()
         let instant = now()
         guard instant >= checkedAt, instant < deadline else { throw TabLinkError.expired }
-        if let latest, instant >= latest.expires { throw TabLinkError.expired }
+        if let latest, instant >= latest.display.expiresAt { throw TabLinkError.expired }
         checkedAt = instant
         guard source.selected == target, visit.current() == visit.original else { throw TabLinkError.unauthorized }
         if let media {
@@ -255,8 +256,8 @@ actor TabVideoWatch {
             // A renewed pulse on this same connection can overlap decoding.
             // The next picture must use it. Neither pulse can extend this image.
             guard checkedAt < expires else { throw TabLinkError.expired }
-            let display = TabWatchDisplay(visit: target.visit, origin: target.origin, owner: self)
-            latest = (display, image.pixels, expires)
+            let display = TabWatchDisplay(visit: target.visit, origin: target.origin, expiresAt: expires, owner: self)
+            latest = (display, image.pixels)
             return display
         } catch {
             await close()

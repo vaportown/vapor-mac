@@ -9,6 +9,24 @@ import os
 
 // spec[ref view.browser.embedded]
 extension TabVideoTests {
+    func testWatchDisplayKeepsItsOriginalExpiryAcrossQueueingAndReplacement() async throws {
+        let source = try TabWatchFixture()
+        let watch = try await source.opened()
+        let start = source.state.withLock { $0.now }
+        try source.queue(key, revision: 1)
+        source.state.withLock { $0.now += .milliseconds(750) }
+        let first = try await watch.receive()
+        XCTAssertEqual(first.expiresAt, start + .seconds(3))
+        try source.queue(delta, revision: 2)
+        let second = try await watch.receive()
+        XCTAssertEqual(second.expiresAt, start + .milliseconds(3_750))
+        source.state.withLock { $0.now = first.expiresAt }
+        let active = await second.resolve()
+        XCTAssertNotNil(active)
+        XCTAssertEqual(first.expiresAt, start + .seconds(3))
+        await second.close()
+    }
+
     func testWatchDisplayRejectsLateObserversAndWithdrawsExactlyOnce() async throws {
         let source = try TabWatchFixture()
         let watch = try await source.opened()
