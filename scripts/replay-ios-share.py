@@ -144,11 +144,6 @@ with tempfile.TemporaryDirectory() as temp:
         attempt = subprocess.run(cmd, cwd=root)
     if attempt.returncode:
         if result.exists():
-            summary = subprocess.run(["xcrun", "xcresulttool", "get", "test-results", "summary",
-                                      "--path", result], capture_output=True, text=True)
-            if summary.returncode == 0:
-                for failure in json.loads(summary.stdout).get("testFailures", []):
-                    print(failure.get("testName"), failure.get("failureText"), file=sys.stderr)
             # XCTest does not classify explicit checkpoints as failure attachments.
             # Retain the synthetic run's images with a separate prefix so the last
             # reachable step is visible even when a later assertion fails.
@@ -162,6 +157,16 @@ with tempfile.TemporaryDirectory() as temp:
                             shutil.copyfile(image, output / ("failed-" + image.name))
             except (OSError, subprocess.TimeoutExpired) as error:
                 print("Could not export failure screenshots", error, file=sys.stderr)
+            # The attachment exporter logs every skipped test. Keep the actual
+            # assertion in the log tail delivered with a failed landing.
+            try:
+                summary = subprocess.run(["xcrun", "xcresulttool", "get", "test-results", "summary",
+                                          "--path", result], capture_output=True, text=True, timeout=30)
+                if summary.returncode == 0:
+                    for failure in json.loads(summary.stdout).get("testFailures", []):
+                        print(failure.get("testName"), failure.get("failureText"), file=sys.stderr)
+            except (OSError, subprocess.TimeoutExpired, ValueError) as error:
+                print("Could not read XCTest failures", error, file=sys.stderr)
             shutil.move(result, output / f"failed-{journey}.xcresult")
         sys.exit(attempt.returncode)
     subprocess.run(["xcrun", "xcresulttool", "export", "attachments", "--path", result,

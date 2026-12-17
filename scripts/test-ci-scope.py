@@ -296,7 +296,9 @@ class CIScopeTests(unittest.TestCase):
                     self.assertEqual(calls, [10, 30][:len(results)])
 
     def test_failed_replay_exports_only_diagnostic_images_and_still_fails(self):
+        import io
         import runpy
+        import sys
         from unittest.mock import patch
         script = ROOT / "scripts/replay-ios-share.py"
         def command(args, **kwargs):
@@ -304,7 +306,10 @@ class CIScopeTests(unittest.TestCase):
                 Path(args[args.index("-resultBundlePath") + 1]).mkdir()
                 return subprocess.CompletedProcess(args, 65)
             if "summary" in args:
-                return subprocess.CompletedProcess(args, 0, stdout='{"testFailures":[]}')
+                return subprocess.CompletedProcess(args, 0, stdout=(
+                    '{"testFailures":[{"testName":"testSharedTab","failureText":"Sharing timed out."}]}'
+                ))
+            print("Skipped export for tests without attachments", file=sys.stderr)
             self.assertNotIn("--only-failures", args)
             images = Path(args[args.index("--output-path") + 1])
             images.mkdir()
@@ -314,10 +319,11 @@ class CIScopeTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, VAPOR_IOS_PREBUILT="0"), \
                 patch("sys.argv", [str(script), "phone", folder, "writing"]), \
-                patch("subprocess.run", side_effect=command):
+                patch("subprocess.run", side_effect=command), patch("sys.stderr", new_callable=io.StringIO) as log:
             with self.assertRaises(SystemExit) as failed:
                 runpy.run_path(str(script))
             self.assertEqual(failed.exception.code, 65)
+            self.assertEqual(log.getvalue().splitlines()[-1], "testSharedTab Sharing timed out.")
             self.assertEqual({p.name for p in Path(folder).iterdir()},
                              {"failed-failure.jpg", "failed-screen.png", "failed-writing.xcresult"})
 

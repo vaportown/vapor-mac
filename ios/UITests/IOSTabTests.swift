@@ -556,6 +556,9 @@ private final class IOSTabStub: URLProtocol {
         let stop = app.buttons["ios.browser.stop"]
         guard stop.waitForExistence(timeout: 8) else {
             capture("Shared tab missing first frame")
+            if app.staticTexts[IOSTabError.expired.recovery].exists {
+                return XCTFail("The shared tab timed out before the test could find Stop sharing.")
+            }
             return XCTFail("The shared tab did not show its stop control within eight seconds of opening.")
         }
         XCTAssertTrue(app.staticTexts["ios.browser.delivery"].waitForExistence(timeout: 5))
