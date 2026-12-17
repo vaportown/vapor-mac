@@ -35,7 +35,8 @@ extension PoolStore {
         struct Index: Decodable { let notes: [MeetingNote] }
         struct Removal: Decodable { let removed: Bool }
 
-        var source = MeetingNoteSource(device: device, sessions: sessions, save: { note, selected in
+        let connection = MeetingNoteLibrary.Connection(host: host, generation: generation)
+        var source = MeetingNoteSource(device: device, connection: connection, sessions: sessions, save: { note, selected in
             guard note.subject == selected.subject, note.source == device, self.currentDraft === owner,
                   sessions().contains(where: { $0.matches(selected) }) else { throw CancellationError() }
             let bytes = try await execute(selected.subject, "save", note.saveBody())
@@ -62,20 +63,10 @@ extension PoolStore {
             } catch {
                 throw MeetingNoteSource.Failure.savedWithoutTab
             }
-        }, list: { scope in
-            var result: [MeetingNote] = []
-            var seen = Set<String>()
-            repeat {
-                try Task.checkCancellation()
-                let query = Query(subject: scope, offset: result.count)
-                let data = try await execute(scope, "list", JSONEncoder().encode(query))
-                let page = try JSONDecoder().decode(Index.self, from: data).notes
-                guard page.count <= 100, page.allSatisfy({ $0.valid(for: scope, hasText: false) && seen.insert($0.id).inserted })
-                else { throw CocoaError(.fileReadCorruptFile) }
-                result += page
-                if page.count < 100 { return result }
-            } while result.count < 10_000
-            throw CocoaError(.fileReadTooLarge)
+        }, page: { scope, offset in
+            let query = Query(subject: scope, offset: offset)
+            let data = try await execute(scope, "list", JSONEncoder().encode(query))
+            return try JSONDecoder().decode(Index.self, from: data).notes
         }, read: { scope, id in
             let data = try await execute(scope, "read", JSONEncoder().encode(Query(subject: scope, id: id)))
             return try MeetingNote.receipt(data, for: scope, id: id)
@@ -85,8 +76,7 @@ extension PoolStore {
         })
         // The host-wide index is an explicit local-person capability. Only
         // requests through All notes can outlive a session in the grid.
-        if let connection = confirmedNoteLibrary, connection.generation == generation,
-           SessionIdentity.same(connection.host, host) {
+        if confirmedNoteLibrary == connection {
             source.library = MeetingNoteLibrary(connection: connection, isCurrent: { [weak self] in
                 guard let self, self.connectionGeneration == generation, self.confirmedNoteLibrary == connection,
                       !self.state.subscriptionRequired, SessionIdentity.same(self.confirmedApprovalHost, host)

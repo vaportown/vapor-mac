@@ -246,11 +246,25 @@ final class FieldQuoteTests: XCTestCase {
                     scopedSession = origin
                     scopedBefore = request["before"] as? Int64
                 }
-                let more = request["before"] == nil && request["origin_session_id"] == nil && request["request_id"] == nil
-                let items: [[String: Any]] = try selection.map {
-                    [["text":"café", "selection":try JSONSerialization.jsonObject(with: JSONEncoder().encode($0))]]
-                } ?? []
-                return try JSONSerialization.data(withJSONObject: ["items":items, "next_before":more ? 9 as Any : NSNull()])
+                guard let selection else { return Data(#"{"items":[]}"#.utf8) }
+                let term = request["q"] as? String ?? ""
+                // This host matches exact bytes. A canonically equivalent
+                // term with a separate accent has no saved passage.
+                if term.utf8.elementsEqual("cafe\u{301}".utf8) { return Data(#"{"items":[]}"#.utf8) }
+                let older = request["before"] as? Int64
+                let project = request["origin_session_id"] == nil && request["request_id"] == nil
+                var item = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(selection)) as? [String: Any])
+                if project {
+                    let suffix = term.isEmpty ? "project passage" : "match"
+                    item["comment"] = (older == nil ? "Recent " : "Earlier ") + suffix
+                    if let older {
+                        XCTAssertEqual(older, 9)
+                        item["request_id"] = String(repeating: "e", count: 32)
+                    }
+                }
+                let more = project && older == nil
+                return try JSONSerialization.data(withJSONObject: ["items":[["text":"café", "selection":item]],
+                                                                    "next_before":more ? 9 as Any : NSNull()])
             case .forget:
                 let receipt = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String:String])
                 XCTAssertEqual(receipt["request_id"], selection?.requestId)
@@ -340,20 +354,25 @@ final class FieldQuoteTests: XCTestCase {
         }
         try await wait("Mount the native search field") { searchField(reader) != nil }
         try replaceSearch("café")
-        try await press(reader, "Older passages")
-        try await wait("Read older page") { element(reader, "Previous") != nil }
+        try await wait("A short list fills the viewport and keeps both matches") {
+            element(reader, "Recent match") != nil && element(reader, "Earlier match") != nil
+        }
         try replaceSearch("cafe\u{301}")
-        try await wait("An exact new search starts on its first page") {
-            element(reader, "Older passages") != nil && element(reader, "Previous") == nil
+        try await wait("A new spelling clears both pages and starts at the beginning") {
+            element(reader, "No saved passages match.") != nil && element(reader, "vapor.field.quote.open") == nil
         }
         let requests = await calls.searches
-        XCTAssertTrue(requests.contains { $0.0 == Data("café".utf8) && $0.1 != nil })
-        XCTAssertTrue(requests.contains { $0.0 == Data("cafe\u{301}".utf8) && $0.1 == nil })
+        XCTAssertEqual(requests.filter { $0.0 == Data("café".utf8) }.map(\.1), [nil, 9])
+        XCTAssertEqual(requests.filter { $0.0 == Data("cafe\u{301}".utf8) }.map(\.1), [nil])
         try replaceSearch("")
-        try await wait("Read project-wide results") { element(reader, "vapor.field.quote.open") != nil }
-        try await press(reader, "Older passages")
-        try await wait("Read older page") { element(reader, "Previous") != nil }
+        try await wait("Clearing the search restores both project passages") {
+            element(reader, "Recent project passage") != nil && element(reader, "Earlier project passage") != nil
+        }
         try await press(reader, "vapor.field.quote.fromSession")
+        try await wait("The scoped read replaces both project pages") {
+            element(reader, "vapor.field.quote.open") != nil && element(reader, "Recent project passage") == nil
+                && element(reader, "Earlier project passage") == nil
+        }
         try await press(reader, "vapor.field.quote.open")
         let scopedSession = await calls.scopedSession
         let scopedBefore = await calls.scopedBefore

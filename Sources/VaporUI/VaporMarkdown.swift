@@ -285,6 +285,15 @@ final class MarkdownReading: ObservableObject {
     }
 }
 
+// A deferred document first draws a short excerpt. Readers with automatic
+// continuation can wait for the real blocks before measuring their footer.
+struct FormattedDocumentCount: PreferenceKey {
+    static let defaultValue = 0
+    static func reduce(value: inout Int, nextValue: () -> Int) {
+        value += nextValue()
+    }
+}
+
 /// Documents keep their block structure and selection. A bounded row
 /// uses VaporMarkdownPreview. Editors keep the original UTF-8 source.
 public struct VaporMarkdown: View {
@@ -316,9 +325,10 @@ public struct VaporMarkdown: View {
                     MarkdownEntry(entry: entry, size: size, isTitle: isTitle, ink: ink)
                 }
                 if visible.count < entries.count {
-                    Button("Show more") { reading.showMore(projection) }
-                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                        .accessibilityHint("Shows the next part of this document")
+                    let page = reading.page
+                    VaporPageFooter("More text", id: page) {
+                        if reading.page == page { reading.showMore(projection) }
+                    }
                 }
             } else {
                 Text(verbatim: reading.preview)
@@ -333,6 +343,7 @@ public struct VaporMarkdown: View {
         }
         .id(projection)
         .transition(.identity)
+        .preference(key: FormattedDocumentCount.self, value: ready ? 1 : 0)
         // Keep a live edit from shrinking the scroll range while its new
         // text is formatted. Only the height survives that replacement.
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [reading] height in

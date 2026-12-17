@@ -59,6 +59,8 @@ public struct VaporComposerHistory: View {
     @State private var projects: [String] = []
     @State private var cursor: String?
     @State private var requestedCursor: String?
+    @State private var visited = Set<String>()
+    @State private var madeProgress = true
     @State private var readyFor: ComposerHistoryFilter?
     @State private var failed = false
     @State private var loading = false
@@ -128,7 +130,7 @@ public struct VaporComposerHistory: View {
     public var body: some View {
         let local = load == nil || deviceOnly
         let deviceSearch = local && filter.query.utf8.count <= 256
-            ? DeviceRequest(filter: filter, records: records, limit: visibleCount + 1) : nil
+            ? DeviceRequest(filter: filter, records: records, limit: records.count) : nil
         let device = deviceRequest == deviceSearch && deviceSearch != nil ? devicePage : nil
         let shown = local ? Array((device?.items ?? []).prefix(visibleCount)) : (readyFor == filter ? items : [])
         let availableProjects = local ? (device?.projects ?? []) : projects
@@ -210,7 +212,7 @@ public struct VaporComposerHistory: View {
             }
             if filter.query.utf8.count > 256 {
                 hint("Shorten your search to 256 bytes.")
-            } else if !local, failed {
+            } else if !local, failed, shown.isEmpty, cursor == nil {
                 hint("The host’s prompt history is unavailable.")
                 HStack {
                     Button("Retry") { requestedCursor = nil; retry += 1 }.buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
@@ -222,6 +224,8 @@ public struct VaporComposerHistory: View {
             } else if shown.isEmpty {
                 if (local && device == nil) || (!local && (loading || readyFor != filter)) {
                     hint("Loading history…")
+                } else if !local && cursor != nil {
+                    hint("No matches yet. Continue searching older prompts.")
                 } else if !filter.query.isEmpty || filter.project != nil || time != .any {
                     hint("No matches for these filters.")
                 } else if !local && prepare != nil {
@@ -264,10 +268,13 @@ public struct VaporComposerHistory: View {
                 }
             }
             if local, let device, device.items.count > visibleCount {
-                Button("Show more") { visibleCount += 25 }.buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-            } else if !local, let cursor, readyFor == filter, !failed {
-                Button("Show more") { requestedCursor = cursor }
-                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true)).disabled(loading)
+                VaporPageFooter("More prompts", limit: $visibleCount, step: 25)
+            } else if !local, let cursor, readyFor == filter {
+                VaporPageFooter("More prompts", id: madeProgress ? cursor : nil, loading: loading,
+                                error: failed ? "Couldn’t read more prompts from this Mac." : nil) {
+                    guard !loading, self.cursor == cursor, readyFor == filter else { return }
+                    if requestedCursor == cursor { retry += 1 } else { requestedCursor = cursor }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -292,6 +299,8 @@ public struct VaporComposerHistory: View {
                 devicePage = nil
                 return
             }
+            // Rank the device's tracked sessions once per query. Growing the
+            // visible prefix must not remove the rows while another task runs.
             if !deviceSearch.filter.query.isEmpty {
                 do { try await Task.sleep(for: .milliseconds(160)) } catch { return }
             }
@@ -340,23 +349,33 @@ public struct VaporComposerHistory: View {
                 try Task.checkCancellation()
                 guard filter == wanted, requestedCursor == after else { return }
                 let page = result.page
-                cursorRequestedMeaning = result.requestedMeaning
                 if after == nil {
+                    visited = []
                     items = page.items
-                } else {
+                    madeProgress = !items.isEmpty
+                } else if let after {
+                    guard page.nextCursor.map({ !visited.contains($0) && $0 != after }) ?? true else {
+                        throw VaporClientError.invalidResponse
+                    }
+                    visited.insert(after)
                     let existing = Set(items.map(\.id))
-                    items += page.items.filter { !existing.contains($0.id) }
+                    let additions = page.items.filter { !existing.contains($0.id) }
+                    items += additions
+                    madeProgress = !additions.isEmpty
                 }
+                cursorRequestedMeaning = result.requestedMeaning
                 projects = page.projects
                 cursor = page.nextCursor
                 usedVectors = page.usedVectors
                 readyFor = wanted
             } catch {
                 guard !Task.isCancelled, filter == wanted, requestedCursor == after else { return }
-                items = []
-                projects = []
-                cursor = nil
-                readyFor = nil
+                if after == nil || !VaporClientError.canRetryRead(error) {
+                    items = []
+                    projects = []
+                    cursor = nil
+                    readyFor = nil
+                }
                 failed = true
             }
             refiningMeaning = false

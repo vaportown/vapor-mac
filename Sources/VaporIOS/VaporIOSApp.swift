@@ -224,9 +224,9 @@ private struct IOSOwnerWindow: View {
         #if DEBUG
         if store.isPreview, let scene = IOSPreviewScenario.current?.missionScene {
             MissionJourneyView(scene) { valid in IOSPreview.writeCheckpoint(store, missionReady: valid) }
-        } else { IOSTasksView(store: store, otherPane: { AnyView(pane($0)) }) }
+        } else { IOSSessionsView(store: store, otherPane: { AnyView(pane($0)) }) }
         #else
-        IOSTasksView(store: store, otherPane: { AnyView(pane($0)) })
+        IOSSessionsView(store: store, otherPane: { AnyView(pane($0)) })
         #endif
     }
 

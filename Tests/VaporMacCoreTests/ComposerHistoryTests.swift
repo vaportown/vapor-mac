@@ -11,6 +11,19 @@ final class ComposerHistoryTests: XCTestCase {
                    rexSession: "", state: .working, headline: "", createdAtSecs: started, updatedAtSecs: 500)
     }
 
+    func testPromptCursorResetsForByteDistinctQueriesAndProjects() {
+        var first = ComposerHistoryFilter()
+        first.query = "café"
+        first.project = "café"
+        var edited = first
+        XCTAssertEqual(first, edited)
+        edited.query = "cafe\u{301}"
+        XCTAssertNotEqual(first, edited)
+        edited.query = first.query
+        edited.project = "cafe\u{301}"
+        XCTAssertNotEqual(first, edited)
+    }
+
     func testMeaningSearchRequiresAnExplicitNonemptyRequestAndMatchingHostReceipt() throws {
         var filter = ComposerHistoryFilter()
         filter.query = "similar words"

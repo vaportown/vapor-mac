@@ -9,19 +9,43 @@ import VaporMacCore
 package struct LinksPanel: View {
     let source: PanelLibrary
     let subject: FieldSubject
-    @State private var current: String?
-    @State private var entry: PanelLibrary.Item?
-    @State private var original: PanelLibrary.Item?
-    @State private var results: PanelLibrary.Result?
+    let target: String?
     @State private var query = ""
     @State private var filter = PanelLibrary.Filter()
     @State private var meaning = false
-    @State private var offset = 0
+
+    package init(source: PanelLibrary, subject: FieldSubject, target: String?) {
+        self.source = source
+        self.subject = subject
+        self.target = target
+    }
+
+    package var body: some View {
+        // Keep the search draft through a reconnect. Recheck any saved
+        // content and discard pending actions when the scope changes.
+        LinkReader(source: source, subject: subject, target: target, query: $query,
+                   filter: $filter, meaning: $meaning)
+            .id(source.scope(subject, target: target))
+    }
+}
+
+private struct LinkReader: View {
+    let source: PanelLibrary
+    let subject: FieldSubject
+    @State private var current: String?
+    @State private var entry: PanelLibrary.Item?
+    @State private var original: PanelLibrary.Item?
+    @Binding private var query: String
+    @Binding private var filter: PanelLibrary.Filter
+    @Binding private var meaning: Bool
+    @State private var loaded: Listing?
+    @State private var visiblePages = 1
     @State private var page = 0
     @State private var showingOriginal = false
     @State private var fullSummary = false
     @State private var raw = false
     @State private var reload = 0
+    @State private var withdrawn: Int?
     @State private var confirm: Change?
     @State private var pending: Change?
     @State private var warning: String?
@@ -34,15 +58,30 @@ package struct LinksPanel: View {
         let meaning: Bool
     }
 
-    package init(source: PanelLibrary, subject: FieldSubject, target: String?) {
+    private struct Listing {
+        let key: Load
+        let results: PanelLibrary.Result
+        let nextOffset: Int?
+        var madeProgress = true
+    }
+
+    init(source: PanelLibrary, subject: FieldSubject, target: String?, query: Binding<String>,
+         filter: Binding<PanelLibrary.Filter>, meaning: Binding<Bool>) {
         self.source = source
         self.subject = subject
         _current = State(initialValue: target)
+        _query = query
+        _filter = filter
+        _meaning = meaning
     }
 
-    private var request: Load { Load(id: current, revision: reload, filter: filter, meaning: meaning) }
+    private var request: Load? {
+        withdrawn == reload ? nil : Load(id: current, revision: reload, filter: filter, meaning: meaning)
+    }
+    private var listing: Load { Load(id: nil, revision: reload, filter: filter, meaning: meaning) }
+    private var results: PanelLibrary.Result? { loaded?.key == listing ? loaded?.results : nil }
 
-    package var body: some View {
+    var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             VaporActionRow(spacing: 6) {
                 if current != nil {
@@ -61,35 +100,49 @@ package struct LinksPanel: View {
                             .disabled(entry.proposal_for != nil && original.map(entry.replaces) != true)
                             .accessibilityIdentifier("vapor.links.review")
                     }
-                    Button("Forget…") { confirm = .forget }
+                    Button("Forget…") { confirm = .forget }.accessibilityIdentifier("vapor.links.forget")
                 }
-                Button("Refresh") { reload += 1 }
+                Button("Refresh") { reload += 1 }.accessibilityIdentifier("vapor.links.refresh")
             }
-            VaporSmoothScrollView(wheelTargetsViewport: true) {
-                VStack(alignment: .leading, spacing: 8) {
-                    if current == nil { controls }
-                    if let warning { Text(verbatim: warning).font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn) }
-                    if let entry {
-                        if let confirm { confirmation(entry, change: confirm) }
-                        reader(entry)
-                    } else if let results, current == nil {
-                        list(results)
-                    } else if warning == nil {
-                        Text(current == nil ? "Finding saved links…" : "Opening link…")
+            LibraryViewport(reading: current != nil, hasRows: results != nil) {
+                VaporSmoothScrollView(wheelTargetsViewport: true) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if request != nil { controls }
+                        if let results {
+                            list(results)
+                        } else if let warning {
+                            Text(verbatim: warning).font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn)
+                        } else {
+                            Text("Finding saved links…")
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.trailing, 6)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.trailing, 6)
+                .id(listing)
+            } detail: {
+                VaporSmoothScrollView(wheelTargetsViewport: true) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let warning { Text(verbatim: warning).font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn) }
+                        if let entry {
+                            if let confirm { confirmation(entry, change: confirm) }
+                            reader(entry)
+                        } else if warning == nil {
+                            Text("Opening link…")
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.trailing, 6)
+                }
+                .id(request)
             }
-            .id(request)
         }
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
         .font(VaporFont.regular(12)).padding(10).privacySensitive()
         .disabled(pending != nil)
-        .onChange(of: filter.format) { _, _ in filter.offset = 0 }
-        .onChange(of: filter.kept) { _, _ in filter.offset = 0 }
-        .onChange(of: meaning) { _, _ in filter.offset = 0 }
-        .task(id: request) { await load(request) }
+        .onChange(of: page) { visiblePages = 1 }
+        .onChange(of: showingOriginal) { visiblePages = 1 }
+        .task(id: request) { if let request { await load(request) } }
         .task(id: pending) { if let pending { await apply(pending) } }
     }
 
@@ -99,7 +152,11 @@ package struct LinksPanel: View {
 
     private var controls: some View {
         VStack(alignment: .leading, spacing: 6) {
-            LinkCaptureControls(source: source, scope: subject) { open($0) }
+            LinkCaptureControls(source: source, scope: subject) { id in
+                guard request != nil, current == nil, pending == nil else { return }
+                reload += 1
+                open(id)
+            }
             if !validQuery { Text("Use up to 16 words and 512 bytes.").font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn) }
             VaporActionRow {
                 VaporMiniSegmented(selection: $filter.format, options: [
@@ -148,9 +205,39 @@ package struct LinksPanel: View {
             .buttonStyle(.plain).markdownRowActions()
             .accessibilityIdentifier("vapor.links.item." + hit.item.id)
         }
-        HStack {
-            if filter.offset > 0 { Button("Previous") { filter.offset -= filter.limit } }
-            if results.hits.count == filter.limit { Button("Next") { filter.offset += filter.limit } }
+        if let nextOffset = loaded?.nextOffset {
+            let key = listing
+            VaporNextPage("More links", id: nextOffset, failure: "Couldn’t load more links.",
+                          automatic: loaded?.madeProgress == true) {
+                var next = key.filter
+                next.offset = nextOffset
+                let page: PanelLibrary.Result
+                do {
+                    // Keep the order of the first page, including a text fallback.
+                    page = try await source.find(subject, filter: next, semantic: results.mode == "semantic")
+                } catch {
+                    guard !Task.isCancelled, listing == key, loaded?.nextOffset == nextOffset else { return }
+                    if VaporClientError.canRetryRead(error) { throw error }
+                    // A covered list still owns its pending read. Withdraw
+                    // the reader and its actions until a fresh user request.
+                    withdrawn = reload
+                    pending = nil
+                    loaded = nil
+                    open(nil)
+                    warning = "Couldn’t verify the saved links. Refresh to check this host."
+                    return
+                }
+                guard !Task.isCancelled, listing == key, loaded?.nextOffset == nextOffset else { return }
+                // A busy local model can return text matches for a semantic
+                // search. Retry the same offset without mixing two rankings.
+                guard page.mode == results.mode else { throw VaporClientError.invalidResponse }
+                let combined = results.appending(page)
+                // A full page may overlap entirely after recent inserts. Keep
+                // the next offset available, but require a gesture to advance.
+                let more = page.hits.count == next.limit
+                loaded = Listing(key: key, results: combined, nextOffset: more ? nextOffset + next.limit : nil,
+                                 madeProgress: combined.hits.count > results.hits.count)
+            }
         }
     }
 
@@ -171,17 +258,6 @@ package struct LinksPanel: View {
             .buttonStyle(VaporActionButtonStyle(variant: change == .forget ? .destructive : .secondary, compact: true))
             .accessibilityIdentifier("vapor.links.confirm")
         }
-    }
-
-    /// Preserve the entire Markdown source. Limit preview lines after parsing,
-    /// so the compact and expanded reader always use the same destinations.
-    static func summary(_ text: String, expanded: Bool) -> (prose: SessionDisplay.Prose, toggle: String?) {
-        let prose = SessionDisplay.Prose.turn(text)
-        guard text.utf8.count > 220 || text.contains("\n") else { return (prose, nil) }
-        if SessionChapters.isExcerpt(text) {
-            return (prose, expanded ? "Collapse excerpt" : "Full excerpt")
-        }
-        return (prose, expanded ? "Collapse summary" : "Full summary")
     }
 
     @ViewBuilder private func reader(_ proposal: PanelLibrary.Item) -> some View {
@@ -210,7 +286,7 @@ package struct LinksPanel: View {
             MarkdownAddress(source: item.url)
             if !item.summary.isEmpty {
                 // spec[impl library.reader.summary]
-                let (prose, toggle) = Self.summary(item.summary, expanded: fullSummary)
+                let (prose, toggle) = LinksPanel.summary(item.summary, expanded: fullSummary)
                 if fullSummary {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(SessionChapters.isExcerpt(item.summary) ? "Excerpt" : "✦ Summary")
@@ -238,74 +314,117 @@ package struct LinksPanel: View {
                     .accessibilityIdentifier("vapor.links.source")
             }
         }
-        if pages[index].isEmpty {
-            Text(item.markdown.isEmpty ? "Only the address is saved. Ask an agent to add the article or a summary." : "No text on this page.").font(VaporFont.reading(12))
-        } else if raw {
-            Text(verbatim: String(pages[index].prefix(8192 + offset)))
+        ForEach(index..<min(pages.count, index + visiblePages), id: \.self) { position in
+            if position > index {
+                VaporHairline(subtle: true)
+                Text("Page \(position + 1) of \(pages.count)").foregroundStyle(VaporTheme.inkMuted)
+            }
+            if pages[position].isEmpty {
+                Text(item.markdown.isEmpty ? "Only the address is saved. Ask an agent to add the article or a summary." : "No text on this page.").font(VaporFont.reading(12))
+            } else if raw {
+                RawLinkPage(text: pages[position]).id(item.id)
+            } else {
+                VaporMarkdown(pages[position])
+            }
+        }
+        if index + visiblePages < pages.count {
+            VaporPageFooter("More pages", limit: $visiblePages, step: 1)
+        }
+    }
+
+    private struct RawLinkPage: View {
+        let text: String
+        @State private var limit = 8_192
+
+        var body: some View {
+            Text(verbatim: String(text.prefix(limit)))
                 .font(VaporFont.code(13)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-            if pages[index].count > offset + 8192 { Button("Show more") { offset += 8192 } }
-        } else {
-            VaporMarkdown(pages[index])
+            if text.count > limit { VaporPageFooter("More text", limit: $limit, step: 8_192) }
         }
     }
 
     private func search() {
         guard validQuery else { return }
         filter.q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        filter.offset = 0
         reload += 1
     }
 
     private func open(_ id: String?, page: Int = 0) {
         entry = nil
         original = nil
+        warning = nil
         confirm = nil
         current = id
         self.page = page
     }
 
     private func load(_ key: Load) async {
+        guard !Task.isCancelled, request == key else { return }
         entry = nil
         original = nil
-        results = nil
+        if loaded?.key != listing { loaded = nil }
         showingOriginal = false
         confirm = nil
         warning = nil
-        offset = 0
+        visiblePages = 1
         fullSummary = false
         do {
             if let id = key.id {
                 let value = try await source.read(subject, id: id)
+                guard !Task.isCancelled, request == key else { return }
                 var saved: PanelLibrary.Item?
                 if let target = value.proposal_for {
-                    saved = try? await source.read(subject, id: target)
+                    do { saved = try await source.read(subject, id: target) }
+                    catch where VaporClientError.canRetryRead(error) { saved = nil }
                 }
                 guard !Task.isCancelled, request == key else { return }
                 raw = !value.kept
                 original = saved
                 entry = value
-            } else {
+            } else if loaded == nil {
                 let rows = try await source.find(subject, filter: key.filter, semantic: key.meaning)
-                if !Task.isCancelled, request == key { results = rows }
+                if !Task.isCancelled, request == key {
+                    loaded = Listing(key: key, results: rows,
+                                     nextOffset: rows.hits.count == key.filter.limit ? key.filter.limit : nil)
+                }
             }
         } catch {
-            if !Task.isCancelled, request == key { warning = "Couldn’t open the saved links. Check this host or refresh." }
+            guard !Task.isCancelled, request == key else { return }
+            if !VaporClientError.canRetryRead(error) { loaded = nil }
+            warning = "Couldn’t open the saved links. Check this host or refresh."
         }
     }
 
     private func apply(_ action: Change) async {
-        guard let entry else { pending = nil; return }
-        defer { pending = nil }
+        guard let entry, let key = request else { pending = nil; return }
         do {
             let saved = try await source.apply(subject, item: entry, original: original, forget: action == .forget)
+            guard request == key else { return }
+            pending = nil
             guard !Task.isCancelled else { return }
             open(saved?.id)
             reload += 1
         } catch {
+            guard request == key else { return }
+            pending = nil
             guard !Task.isCancelled else { return }
+            loaded = nil
             open(current)
             warning = "Couldn’t confirm the change. Refresh and review the latest version before retrying."
         }
+    }
+}
+
+extension LinksPanel {
+    /// Preserve the entire Markdown source. Limit preview lines after parsing,
+    /// so the compact and expanded reader always use the same destinations.
+    static func summary(_ text: String, expanded: Bool) -> (prose: SessionDisplay.Prose, toggle: String?) {
+        let prose = SessionDisplay.Prose.turn(text)
+        guard text.utf8.count > 220 || text.contains("\n") else { return (prose, nil) }
+        if SessionChapters.isExcerpt(text) {
+            return (prose, expanded ? "Collapse excerpt" : "Full excerpt")
+        }
+        return (prose, expanded ? "Collapse summary" : "Full summary")
     }
 }
 #endif

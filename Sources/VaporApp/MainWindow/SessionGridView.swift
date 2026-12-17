@@ -205,7 +205,11 @@ private struct SessionGridDocument: View {
             .onChange(of: layout) { _, _ in canDropMission = false }
             if !grid.more.isEmpty {
                 Button("Show more Missions") { loadMoreMissions() }
-                    .buttonStyle(.plain).modifier(MissionReadAvailability(grid: grid))
+                    .buttonStyle(.plain)
+                    .vaporLoadMore(id: store.allowConnections && !grid.failed && !missions.isEmpty ? grid.more : nil) {
+                        loadMoreMissions()
+                    }
+                    .modifier(MissionReadAvailability(grid: grid))
             }
         }
         .accessibilityElement(children: .contain)
@@ -213,9 +217,11 @@ private struct SessionGridDocument: View {
     }
 
     private func loadMoreMissions() {
+        guard store.allowConnections, model.pane == .sessions, !model.sessionsCovered else { return }
         let source = MissionGridScope(store), client = store.client
+        let requested = model.missionGrid.more
         Task {
-            guard source == MissionGridScope(store) else { return }
+            guard source == MissionGridScope(store), requested == model.missionGrid.more else { return }
             await model.missionGrid.load(source, nextPage: true) { try await client.missions(host: $0, after: $1) }
         }
     }
@@ -226,9 +232,10 @@ private struct SessionGridDocument: View {
         ids.append("|")
         ids += layout.sessions.map(\.hostIdentity)
         ids.append("|")
-        ids += layout.recent.prefix(model.recentShown).map(\.hostIdentity)
+        // Revealing the next batch changes the scroll range, not the order.
+        ids += layout.recent.map(\.hostIdentity)
         ids.append("|")
-        ids += layout.archived.prefix(model.archiveShown).map(\.hostIdentity)
+        ids += layout.archived.map(\.hostIdentity)
         return ids
     }
 
@@ -272,17 +279,7 @@ private struct SessionGridDocument: View {
         VStack(alignment: .leading, spacing: 6) {
             // A prompt that did not start is listed, and is not a session to count.
             VaporSectionHeader(header(section.title, count: shown.count + pending.filter { !$0.isFailed }.count + hidden),
-                               dotColor: section == .pinned ? VaporTheme.inkMuted : nil) {
-                // The archive pages like Recent, so the grid never draws more than a page
-                // of cells it does not need.
-                if hidden > 0 {
-                    Button("Show more") { model.archiveShown += SessionGrid.recentPage }
-                        .buttonStyle(.plain)
-                        .font(VaporFont.regular(10.5))
-                        .foregroundStyle(VaporTheme.inkSubtle)
-                        .accessibilityIdentifier("vapor.grid.archive.more")
-                }
-            }
+                               dotColor: section == .pinned ? VaporTheme.inkMuted : nil)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("vapor.grid.section.\(section.rawValue)")
                 .dropDestination(for: String.self) { subjects, _ in
@@ -290,25 +287,23 @@ private struct SessionGridDocument: View {
                 }
             cells(items: pending.map(GridItem.queued) + shown.map { GridItem.task($0.hostIdentity) },
                   section: section, edges: .init(tasks))
+            if hidden > 0 {
+                let count = model.archiveShown
+                VaporPageFooter("More archived sessions", id: count) {
+                    if count == model.archiveShown { model.archiveShown += SessionGrid.recentPage }
+                }.accessibilityIdentifier("vapor.grid.archive.more")
+            }
         }
     }
 
     @ViewBuilder
-    private func recentSection(_ tasks: [TaskRecord]) -> some View {
+    private func recentSection(_ sessions: [TaskRecord]) -> some View {
         // A failed session drawn as its failed prompt has no second cell here.
-        let shown = tasks.prefix(model.recentShown).filter { !store.pendingDispatches.hides($0) }
+        let shown = sessions.prefix(model.recentShown).filter { !store.pendingDispatches.hides($0) }
         let startOfToday = store.startOfTodaySecs
         let days = Dictionary(grouping: shown) { RecentDay.of($0.updatedAtSecs, startOfTodaySecs: startOfToday) }
         VStack(alignment: .leading, spacing: 6) {
-            VaporSectionHeader(header(GridSection.recent.title, count: tasks.count)) {
-                if tasks.count > shown.count {
-                    Button("Show more") { model.recentShown += SessionGrid.recentPage }
-                        .buttonStyle(.plain)
-                        .font(VaporFont.regular(10.5))
-                        .foregroundStyle(VaporTheme.inkSubtle)
-                        .accessibilityIdentifier("vapor.grid.recent.more")
-                }
-            }
+            VaporSectionHeader(header(GridSection.recent.title, count: sessions.count))
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("vapor.grid.section.recent")
             ForEach([RecentDay.today, .yesterday, .earlier], id: \.self) { day in
@@ -320,6 +315,12 @@ private struct SessionGridDocument: View {
                         .padding(.leading, 2)
                     cells(items: group.map { GridItem.task($0.hostIdentity) }, section: .recent)
                 }
+            }
+            if sessions.count > model.recentShown {
+                let count = model.recentShown
+                VaporPageFooter("More recent sessions", id: count) {
+                    if count == model.recentShown { model.recentShown += SessionGrid.recentPage }
+                }.accessibilityIdentifier("vapor.grid.recent.more")
             }
         }
     }

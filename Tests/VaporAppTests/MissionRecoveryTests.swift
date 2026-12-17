@@ -26,6 +26,8 @@ private final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
         }
         private var grants = 0
         private var pageLimit: Int?
+        private var listPages: [[String]] = []
+        func list(_ pages: [[String]]) { lock.withLock { listPages = pages } }
         private var explicitCursor = true
         private var requests: [(Int, String?)] = []
         private var poolNeedsUpdate = false
@@ -46,7 +48,7 @@ private final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
         func seenLimits() -> [Int] { lock.withLock { requests.map(\.0) } }
         func seenCursors() -> [String?] { lock.withLock { requests.map(\.1) } }
 
-        func reset() { lock.withLock { writes = []; revision = 2; eventKey = nil; grants = 0; pageLimit = nil; requests = []; reportedHost = "studio"; poolNeedsUpdate = false; questionRead = nil; questionReads = 0; passReads = 0; answers = 0; outage = nil } }
+        func reset() { lock.withLock { writes = []; revision = 2; eventKey = nil; grants = 0; pageLimit = nil; listPages = []; requests = []; reportedHost = "studio"; poolNeedsUpdate = false; questionRead = nil; questionReads = 0; passReads = 0; answers = 0; outage = nil } }
         func evidence() -> ([Data], Int) { lock.withLock { (writes, grants) } }
 
         private var reportedHost = "studio"
@@ -102,6 +104,17 @@ private final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
                      "funding_pool":"studio-days", "balance_microfuel": 100 + 10 * grants, "pending_wake":false, "goals":[],
                      "brief":["title":"Review onboarding", "project":"app", "cwd":"/work/app", "instructions":"Check the welcome screen.",
                               "work_class":"taste", "daily_microfuel":10, "estimate_microfuel":10, "capacity_microfuel":150, "wake":wake]]
+                }
+                if !listPages.isEmpty, url.lastPathComponent == "missions" {
+                    let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+                    let after = query?.first { $0.name == "after" }?.value
+                    let index = after == nil ? 0 : (listPages.firstIndex { $0.last == after } ?? listPages.count) + 1
+                    guard listPages.indices.contains(index) else { throw VaporClientError.invalidURL }
+                    requests.append((listPages[index].count, after))
+                    let rows = listPages[index].map { row().merging(["id": $0]) { _, id in id } }
+                    var page: [String: Any] = ["host": "studio", "missions": rows, "next_cursor": NSNull()]
+                    if index + 1 < listPages.count { page["next_cursor"] = listPages[index].last }
+                    return (200, try JSONSerialization.data(withJSONObject: page))
                 }
                 if let pageLimit {
                     let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
@@ -308,6 +321,8 @@ final class MissionRecoveryTests: XCTestCase {
         open([project])
         XCTAssertEqual(model.screen, .list)
         model.host = "studio"
+        XCTAssertFalse(model.loaded)
+        model.loaded = true
         open([moved])
         XCTAssertEqual(model.screen, .list)
         prompt.edit(text: "Another request.")
@@ -913,6 +928,173 @@ final class MissionRecoveryTests: XCTestCase {
         XCTAssertNil(stale.pending)
         XCTAssertEqual(stale.alert, "Mission revision changed. Reload the Mission before making another change.")
         XCTAssertEqual(MissionTestProtocol.host.evidence().1, 1)
+    }
+
+    #if DEBUG
+    // spec[verify ui.surfaces.shared]
+    func testBackRevealsTheOpenedMissionOnPageThreeEvenWhenTheHostCannotRead() async throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MissionTestProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let server = MissionTestProtocol.host
+        server.reset()
+        defer { server.reset() }
+        let first = (1...8).map { "a\($0)" }
+        let second = (1...8).map { "b\($0)" }
+        let third = ["welcome"] + (1...8).map { "x\($0)" }
+        server.list([first, second, third, ["z"]])
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = MissionWorkspaceModel(client: VaporClient(mode: .local(.defaultLocal), session: session),
+                                          host: "studio", journal: MissionCommandJournal(root: root))
+        try await model.list()
+        for _ in 0..<2 { try await model.moreMissions(after: XCTUnwrap(model.nextList)) }
+        let frame = NSRect(x: 0, y: 0, width: 400, height: 340)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: MissionPageView(journey: model).environment(\.accessibilityEnabled, true))
+        host.sizingOptions = []
+        window.contentView = host
+        host.frame = frame
+        defer { window.contentView = nil }
+        _ = try SnapshotRenderer.element(in: host, id: "mission.row.a1", inScroll: true)
+        try await model.open("welcome")
+        let back = try SnapshotRenderer.element(in: host, text: "All Missions", enabled: true)
+        server.failReads(503)
+        XCTAssertEqual(back.accessibilityPerformPress?(), true)
+        try await finish(model)
+        XCTAssertEqual(model.screen, .list)
+        XCTAssertNil(model.current)
+        XCTAssertNil(model.alert)
+        XCTAssertEqual(model.rows.map(\.id), first + second + third)
+        XCTAssertEqual(model.nextList, third.last)
+        // A local Back finishes before SwiftUI measures the replacement document.
+        let deadline = ContinuousClock.now + .seconds(3)
+        while model.returningMissionID != nil, ContinuousClock.now < deadline {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertNil(model.returningMissionID)
+        XCTAssertNoThrow(try SnapshotRenderer.element(in: host, id: "mission.row.welcome", inScroll: true))
+
+        server.failReads(nil)
+        try await model.moreMissions(after: XCTUnwrap(model.nextList))
+        XCTAssertEqual(model.rows.last?.id, "z")
+        XCTAssertEqual(server.seenCursors(), [nil, "a8", "b8", "x8"])
+        try await model.list()
+        XCTAssertEqual(model.rows.map(\.id), first)
+        XCTAssertEqual(model.nextList, "a8")
+        XCTAssertNoThrow(try SnapshotRenderer.element(in: host, id: "mission.row.a1", inScroll: true))
+        model.host = "another"
+        XCTAssertTrue(model.rows.isEmpty)
+        XCTAssertNil(model.nextList)
+        XCTAssertFalse(model.loaded)
+    }
+    #endif
+
+    // spec[verify ui.surfaces.shared]
+    func testMissionAndPassContinuationPreserveOnlyRetryableReads() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MissionTestProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let server = MissionTestProtocol.host
+        server.reset()
+        defer { server.reset() }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = MissionWorkspaceModel(client: VaporClient(mode: .local(.defaultLocal), session: session),
+                                          host: "studio", journal: MissionCommandJournal(root: root))
+        server.paging(maximum: 5, explicit: true)
+        try await model.list()
+        let cursor = try XCTUnwrap(model.nextList)
+        for status in [503, 403] {
+            server.failReads(status)
+            do {
+                try await model.moreMissions(after: cursor)
+                XCTFail("The failed read must reach the reader")
+            } catch {
+                XCTAssertEqual(VaporClientError.canRetryRead(error), status == 503)
+            }
+            XCTAssertEqual(model.rows.map(\.id), status == 503 ? ["m1"] : [])
+            XCTAssertEqual(model.nextList, status == 503 ? cursor : nil)
+            XCTAssertEqual(model.loaded, status == 503)
+        }
+        server.reset()
+        try await model.list()
+        XCTAssertFalse(model.rows.isEmpty)
+        server.failReads(401)
+        do {
+            try await model.open("welcome")
+            XCTFail("Access was withdrawn while opening a Mission")
+        } catch {
+            XCTAssertFalse(VaporClientError.canRetryRead(error))
+        }
+        XCTAssertTrue(model.rows.isEmpty)
+        XCTAssertFalse(model.loaded)
+
+        server.reset()
+        try await model.list()
+        try await model.open("welcome")
+        server.paging(maximum: 5, explicit: true)
+        try await model.history(after: nil)
+        let pass = try XCTUnwrap(model.nextPass)
+        model.answer = "Keep this unsent reply"
+        for status in [503, 403] {
+            server.failReads(status)
+            do {
+                try await model.history(after: pass)
+                XCTFail("The failed read must reach the reader")
+            } catch {
+                XCTAssertEqual(VaporClientError.canRetryRead(error), status == 503)
+            }
+            XCTAssertEqual(model.passes.map(\.id), status == 503 ? ["m1"] : [])
+            XCTAssertEqual(model.nextPass, status == 503 ? pass : nil)
+            XCTAssertEqual(model.answer, "Keep this unsent reply")
+        }
+        XCTAssertTrue(model.rows.isEmpty)
+        XCTAssertTrue(server.evidence().0.isEmpty)
+    }
+
+    // spec[verify ui.surfaces.shared]
+    func testMoreMissionsAndPassesAppendWithoutNavigatingOrEditingAnAnswer() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MissionTestProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let client = VaporClient(mode: .local(.defaultLocal), session: session)
+        let server = MissionTestProtocol.host
+        server.reset()
+        defer { server.reset() }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = MissionWorkspaceModel(client: client, host: "studio", journal: MissionCommandJournal(root: root))
+
+        server.paging(maximum: 5, explicit: true)
+        try await model.list()
+        let listPosition = model.navigationRevision
+        let next = try XCTUnwrap(model.nextList)
+        try await model.moreMissions(after: next)
+        try await model.moreMissions(after: next)
+        XCTAssertEqual(model.rows.map(\.id), ["m1", "m2"])
+        XCTAssertEqual(model.navigationRevision, listPosition)
+        XCTAssertNil(model.nextList)
+
+        server.reset()
+        try await model.open("welcome")
+        server.paging(maximum: 1, explicit: false)
+        try await model.history(after: nil)
+        let reading = model.navigationRevision
+        model.answer = "An unanswered draft"
+        try await model.history(after: XCTUnwrap(model.nextPass))
+        try await model.history(after: XCTUnwrap(model.nextPass))
+        XCTAssertEqual(model.passes.map(\.id), ["m1", "m2"])
+        XCTAssertNil(model.nextPass)
+        XCTAssertEqual(model.navigationRevision, reading)
+        XCTAssertEqual(model.answer, "An unanswered draft")
+        XCTAssertFalse(model.busy)
     }
 
     func testShortModernAndLegacyPagesRetryAtTheSameCursor() async throws {

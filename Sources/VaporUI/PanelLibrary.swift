@@ -1,9 +1,9 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import SwiftUI
 #if os(macOS)
 import Foundation
-import SwiftUI
 import VaporMacCore
 
 /// Only the selected local host may resolve a tab. Neither an agent's target
@@ -11,14 +11,30 @@ import VaporMacCore
 package struct PanelLibrary: Sendable {
     package enum Action: String, Sendable { case files, list, search, read, keep, forget, meta, cat, status, on, off, choices, save }
     package let links: Bool
+    private let host: Data?
+    private let generation: UInt64
     let pdf: (@Sendable (Data) -> CGImage?)?
     package let run: @MainActor @Sendable (FieldSubject, Action, String?, Data) async throws -> Data
 
-    package init(links: Bool, pdf: (@Sendable (Data) -> CGImage?)? = nil,
+    package init(links: Bool, host: String? = nil, generation: UInt64 = 0, pdf: (@Sendable (Data) -> CGImage?)? = nil,
                  run: @escaping @MainActor @Sendable (FieldSubject, Action, String?, Data) async throws -> Data) {
         self.pdf = pdf
         self.links = links
+        self.host = host.map { Data($0.utf8) }
+        self.generation = generation
         self.run = run
+    }
+
+    /// A reconnect can replace access to the same subject without changing its tab.
+    private struct Scope: Hashable {
+        let subject: FieldSubject
+        let target: String?
+        let host: Data?
+        let generation: UInt64
+    }
+
+    func scope(_ subject: FieldSubject, target: String?) -> some Hashable {
+        Scope(subject: subject, target: target, host: host, generation: generation)
     }
 
     private struct Request: Encodable {
@@ -110,11 +126,26 @@ package struct PanelLibrary: Sendable {
         func excerptEnd(mode: String) -> VaporMarkdownPreview.SourceEnd {
             mode == "semantic" && excerpt.unicodeScalars.count < 240 ? .complete : .unverified
         }
+
+        struct Key: Hashable {
+            let itemID: String
+            let page: Int?
+            let headings: [String]
+            let excerpt: String
+        }
+        var key: Key { Key(itemID: item.id, page: page, headings: headings, excerpt: excerpt) }
     }
 
     struct Result: Decodable, Sendable {
         let hits: [Hit]
         let mode: String
+
+        // An insertion between offset reads can repeat a hit. Keep other
+        // passages in that link, including distinct hits on the same page.
+        func appending(_ page: Result) -> Self {
+            var seen = Set(hits.map(\.key))
+            return Self(hits: hits + page.hits.filter { seen.insert($0.key).inserted }, mode: mode)
+        }
     }
 
     func policy(_ scope: FieldSubject, change: Bool? = nil) async throws -> Bool {
@@ -205,3 +236,25 @@ package extension EnvironmentValues {
     @Entry var panelLibrary: PanelLibrary?
 }
 #endif
+
+/// Keep the list's native clip behind the reader. Disabling the covered
+/// document also suspends automatic paging until the reader returns.
+struct LibraryViewport<Rows: View, Detail: View>: View {
+    let reading: Bool
+    let hasRows: Bool
+    @ViewBuilder let rows: () -> Rows
+    @ViewBuilder let detail: () -> Detail
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if !reading || hasRows {
+                rows()
+                    .opacity(reading ? 0 : 1)
+                    .disabled(reading)
+                    .allowsHitTesting(!reading)
+                    .accessibilityHidden(reading)
+            }
+            if reading { detail() }
+        }
+    }
+}

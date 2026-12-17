@@ -8,7 +8,7 @@ import VaporML
 import VaporMacCore
 import VaporUI
 
-struct IOSTasksView: View {
+struct IOSSessionsView: View {
     let store: IOSPoolStore
     @State private var colours: (mode: RelayConnectionMode, slots: [String: Int])?
     private struct ColourScope: Equatable {
@@ -58,6 +58,9 @@ struct IOSTasksView: View {
     }
 
     @State private var query = ""
+    @State private var visibleSessions = SessionGrid.recentPage
+    @State private var visibleArchives = SessionGrid.recentPage
+    @State private var listRevision = 0
     @FocusState private var searching: Bool
     @State private var keyboardSelection: String?
     @State private var preferredColumn: Int?
@@ -117,7 +120,7 @@ struct IOSTasksView: View {
                 VaporSmoothScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         sessionCells(columns: columns) {
-                            ForEach(entries) { entry in
+                            ForEach(entries.prefix(visibleArchives)) { entry in
                                 Button { restoreMenu = entry } label: {
                                     Group {
                                         if let row = records[entry.id] {
@@ -142,6 +145,9 @@ struct IOSTasksView: View {
                                 .accessibilityIdentifier("vapor.sessions.archived." + entry.id)
                             }
                         }
+                        if entries.count > visibleArchives {
+                            VaporPageFooter("More archived sessions", limit: $visibleArchives, step: SessionGrid.recentPage)
+                        }
                     }.padding(.horizontal, IOSMetric.gutter).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -150,7 +156,7 @@ struct IOSTasksView: View {
         .environment(\.vaporProjectLabels, VaporAppCoreBridge.shared.labels(for: Array(records.values), width: Float(width)))
     }
 
-    var body: some View {
+    private var pages: some View {
         GeometryReader { geometry in
             let width = geometry.size.width
             let regular = VaporAppCoreBridge.shared.viewportClass(widthPoints: Double(width)) == .regular
@@ -167,6 +173,8 @@ struct IOSTasksView: View {
                 } else if showNewTaskSheet {
                     newSessionSheet(wide: false)
                 } else if let task = inspectedTask {
+                    // The hosted list has its own accessibility tree. Detach it
+                    // while reading so only the open session can be found.
                     detailPane(task, wide: false)
                         .vaporBackSwipe(width: width) {
                             if store.sessionSelection.detail?.matches(task) == true {
@@ -180,7 +188,15 @@ struct IOSTasksView: View {
             .frame(width: width, height: geometry.size.height, alignment: .topLeading)
             .background(VaporTheme.panelBg)
         }
-        .environment(\.vaporBlobSource, store.isPreview ? nil : VaporBlobSource(client: store.client, hostId: store.state.selectedHostId))
+        .onChange(of: Data(query.utf8)) { resetList() }
+        .onChange(of: ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId)) {
+            resetList()
+            visibleArchives = SessionGrid.recentPage
+        }
+    }
+
+    var body: some View {
+        pages.environment(\.vaporBlobSource, store.isPreview ? nil : VaporBlobSource(client: store.client, hostId: store.state.selectedHostId))
         .environment(\.meetingNotes, deviceNotes)
         .overlay { VaporMenuOverlayHost(coordinator: menus) }
         .sheet(item: $rowMenu, onDismiss: performArchiveAfterMenu) { target in
@@ -196,7 +212,6 @@ struct IOSTasksView: View {
             requestPromptFocus = false
         }
         .onChange(of: store.accountVisit) { _, _ in resetCursor() }
-        .onChange(of: store.state.selectedHostId) { _, _ in resetCursor() }
         .onChange(of: mission) { _, visit in
             if visit == nil { clearMissionEditor() }
         }
@@ -507,7 +522,7 @@ struct IOSTasksView: View {
             }
         }
         let storage = DeviceMeetingNotes.shared
-        return MeetingNoteSource(device: .ios, sessions: sessions, save: { note, selected in
+        return MeetingNoteSource(device: .ios, visit: visit, sessions: sessions, save: { note, selected in
             guard showNewTaskSheet, note.subject == selected.subject, sessions().contains(where: { $0.matches(selected) })
             else { throw CancellationError() }
             try await storage.save(note, mode: mode)
@@ -561,6 +576,32 @@ struct IOSTasksView: View {
         pendingShareScope = nil
         guard let inbox = store.promptShareInbox, let scope = store.currentDraft.shareDestination else { return }
         if (try? inbox.next(for: scope)) != nil { pendingShareScope = scope }
+    }
+
+    private func resetList() {
+        visibleSessions = SessionGrid.recentPage
+        resetCursor()
+        // A push can switch hosts and clear a filter in the same update as
+        // opening detail. Restore only a target resolved in the new scope.
+        if query.isEmpty, !searching, let task = inspectedTask { selectSession(task.hostIdentity) }
+        scrollController = VaporScrollController()
+        listRevision &+= 1
+    }
+
+    // spec[impl session.grid.layout]
+    @ViewBuilder private func sessionSections(_ sections: [CompanionSessionActivity.Section], columns: Int) -> some View {
+        ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
+            let remaining = visibleSessions - sections.prefix(index).reduce(0) { $0 + $1.rows.count }
+            if remaining > 0 {
+                VaporSectionHeader(section.title)
+                sessionCells(columns: columns) {
+                    ForEach(section.rows.prefix(remaining), id: \.hostIdentity) { task in taskRow(task, card: columns > 1) }
+                }
+            }
+        }
+        if sections.reduce(0, { $0 + $1.rows.count }) > visibleSessions {
+            VaporPageFooter("More sessions", limit: $visibleSessions, step: SessionGrid.recentPage)
+        }
     }
 
     private func sessionList(width: CGFloat) -> some View {
@@ -621,14 +662,15 @@ struct IOSTasksView: View {
                     let groups = VaporAppCoreBridge.shared.sessionGroups(tasks, query: query, width: Float(width))
                     let sections = store.sessionActivity.sections(groups)
                     let columns = Self.gridColumns(width: width)
-                    VaporSmoothScrollView(controller: scrollController) {
+                    // A notification can open detail before this viewport exists.
+                    // A working session can also move below the fold while read.
+                    let required = keyboardSelection.map {
+                        SessionGrid.pageLimit(for: $0, in: sections.flatMap(\.rows), shown: visibleSessions)
+                    } ?? visibleSessions
+                    VaporSmoothScrollView(scrollToTopTrigger: listRevision, controller: scrollController,
+                                          initialOffsetY: scrollController.verticalOffset) {
                         VStack(alignment: .leading, spacing: 8) {
-                            ForEach(sections) { section in
-                                VaporSectionHeader(section.title)
-                                sessionCells(columns: columns) {
-                                    ForEach(section.rows, id: \.hostIdentity) { task in taskRow(task, card: columns > 1) }
-                                }
-                            }
+                            sessionSections(sections, columns: columns)
                             if sections.isEmpty {
                                 Text("No matching sessions. Try a project name or a few words from a prompt.")
                                     .font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
@@ -642,6 +684,13 @@ struct IOSTasksView: View {
                                 scrollController.reveal(top: frame.minY - 6, bottom: frame.maxY + 6)
                             }
                     }
+                    // The wide sidebar stays mounted when switching hosts.
+                    // React to an unmet page even if both targets need page two.
+                    .onChange(of: required > visibleSessions ? required : nil, initial: true) { _, limit in
+                        guard let limit, limit > visibleSessions else { return }
+                        revealKeyboardSelection = true
+                        visibleSessions = limit
+                    }
                 }
             }
             .focusable()
@@ -652,7 +701,6 @@ struct IOSTasksView: View {
                     revealKeyboardSelection = keyboardSelection != nil
                 }
             }
-            .onChange(of: query) { _, _ in resetCursor() }
             .onChange(of: Self.gridColumns(width: width)) { _, _ in preferredColumn = nil }
             .onKeyPress { key in handleListKey(key, width: width) }
         }
@@ -713,6 +761,10 @@ struct IOSTasksView: View {
             }
             let next = SpatialNavigation.move(rows: lines, current: keyboardSelection,
                                               direction: direction, preferredColumn: preferredColumn)
+            if let next {
+                let limit = SessionGrid.pageLimit(for: next.id, in: rows, shown: visibleSessions)
+                if limit != visibleSessions { visibleSessions = limit }
+            }
             selectSession(next?.id, column: next?.preferredColumn)
         }
         let intent = MainWindowKeys.intent(keyCode: code, characters: key.characters,
@@ -751,6 +803,7 @@ struct IOSTasksView: View {
         guard mission == nil, store.sessionSelection.pending != nil, store.selectedTab == .tasks,
               store.isSignedIn, !store.state.subscriptionRequired,
               let task = store.sessionSelection.requested(in: visibleTasks) else { return }
+        query = ""
         open(task)
     }
 

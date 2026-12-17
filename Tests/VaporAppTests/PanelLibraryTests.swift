@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 #if os(macOS)
+import AppKit
 import CryptoKit
 import Foundation
+import SwiftUI
 import XCTest
 @testable import VaporApp
 import VaporMacCore
@@ -18,6 +20,290 @@ import VaporMacCore
         .init(id: id, revision: revision, title: "Saturn", url: "https://example.org/space.pdf",
               format: "pdf", markdown: markdown, summary: "Rings", kept: kept,
               proposal_for: kept ? nil : self.kept, proposal_revision: kept ? nil : 7)
+    }
+
+    // spec[verify library.reader.search] spec[verify library.reader.open]
+    func testPageDenialWithdrawsLinkReviewAndRejectsLateReadsAndReceipts() throws {
+        @MainActor final class Calls {
+            var offsets: [Int] = []
+            var reads: [String] = []
+            var policies = 0
+        }
+        let rows = (1...24).map { item(id: String(format: "%032x", $0), revision: 1, kept: true, markdown: "") }
+            + [item(id: proposal, revision: 1, kept: false, markdown: "")]
+        let hits = try rows.map { row in
+            let bytes = try JSONEncoder().encode(row)
+            return #"{"item":\#(String(decoding: bytes, as: UTF8.self)),"headings":[],"excerpt":""}"#
+        }
+        let results = Data(#"{"mode":"lexical","hits":[\#(hits.joined(separator: ","))]}"#.utf8)
+        let selected = item(id: proposal, revision: 1, kept: false, markdown: "New text")
+        let original = item(id: kept, revision: 7, kept: true, markdown: "Saved text")
+        for code in [401, 403, 404, 503] {
+            let calls = Calls()
+            let page = PausedPanelRead()
+            let later = PausedPanelRead()
+            let opening = code == 403
+            let removing = code == 404
+            let source = PanelLibrary(links: true) { _, action, _, bytes in
+                if action == .status {
+                    calls.policies += 1
+                    return Data(#"{"enabled":false}"#.utf8)
+                }
+                let body = try XCTUnwrap(try JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+                switch action {
+                case .list:
+                    let filter = try XCTUnwrap(body["filter"] as? [String: Any])
+                    let offset = try XCTUnwrap(filter["offset"] as? Int)
+                    calls.offsets.append(offset)
+                    if offset == 0 {
+                        return calls.offsets.count == 1 ? results : Data(#"{"mode":"lexical","hits":[]}"#.utf8)
+                    }
+                    await page.pause()
+                    throw VaporClientError.httpError(statusCode: code, message: "")
+                case .read:
+                    let id = try XCTUnwrap(body["id"] as? String)
+                    calls.reads.append(id)
+                    if opening { await later.pause() }
+                    return try JSONEncoder().encode(id == selected.id ? selected : original)
+                case .forget where removing:
+                    await later.pause()
+                    return Data(#"{"removed":true}"#.utf8)
+                default:
+                    XCTFail("Unexpected link action")
+                    throw CancellationError()
+                }
+            }
+            let panel = LinksPanel(source: source, subject: subject, target: nil)
+            try openDuringPageRead(panel, prefix: "vapor.links", first: rows[0].id, last: selected.id, page: page) { host in
+                @MainActor func press(_ id: String) throws {
+                    let control = try SnapshotRenderer.element(in: host, id: "vapor.links." + id, enabled: true)
+                    XCTAssertTrue(control.accessibilityPerformPress?() == true)
+                }
+                if removing {
+                    try press("forget")
+                    try press("confirm")
+                } else if !opening {
+                    try press("review")
+                    _ = try SnapshotRenderer.element(in: host, id: "vapor.links.confirm", enabled: true)
+                }
+                if opening || removing { later.waitForStart() }
+                page.resume()
+                if code == 503 {
+                    try press("cancel")
+                    try press("back")
+                    _ = try SnapshotRenderer.element(in: host, id: "vapor.links.item." + selected.id, inScroll: true)
+                    // The failed footer needs another layout pass for its second line.
+                    try SnapshotRenderer.scrollNoteLibrary(in: host) { true }
+                    XCTAssertEqual(calls.offsets, [0, 25])
+                    _ = try SnapshotRenderer.element(in: host, text: "Retry", inScroll: true, enabled: true)
+                } else {
+                    _ = try SnapshotRenderer.element(in: host, text: "Couldn’t verify the saved links. Refresh to check this host.")
+                    if opening || removing { later.resume() }
+                    try SnapshotRenderer.rejectChapterText(["Saturn", "Review…", "Forget…", "New text", "Apply changes"], in: host)
+                    XCTAssertEqual(calls.policies, 1)
+                    XCTAssertEqual(calls.offsets, [0, 25])
+                    try press("refresh")
+                    _ = try SnapshotRenderer.element(in: host, text: "No links in this view.")
+                    XCTAssertEqual(calls.offsets, [0, 25, 0])
+                }
+                XCTAssertEqual(calls.reads, opening ? [selected.id] : [selected.id, original.id])
+            }
+        }
+    }
+
+    // spec[verify library.reader.search] spec[verify library.reader.open]
+    func testBackKeepsSecondLinkPageAndScrollPosition() throws {
+        @MainActor final class Reads { var offsets: [Int] = [] }
+        let reads = Reads()
+        let rows = (1...37).map { item(id: String(format: "%032x", $0), revision: 1, kept: true, markdown: "") }
+        let selected = item(id: rows[25].id, revision: 1, kept: true, markdown: "First\u{c}Second")
+        let source = PanelLibrary(links: true) { [self] key, action, _, bytes in
+            XCTAssertEqual(key, subject)
+            if action == .status { return Data(#"{"enabled":false}"#.utf8) }
+            let body = try XCTUnwrap(try JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+            if action == .read {
+                XCTAssertEqual(body["id"] as? String, selected.id)
+                return try JSONEncoder().encode(selected)
+            }
+            XCTAssertEqual(action, .list)
+            let filter = try XCTUnwrap(body["filter"] as? [String: Any])
+            let offset = try XCTUnwrap(filter["offset"] as? Int)
+            reads.offsets.append(offset)
+            let hits = try rows.dropFirst(offset).prefix(25).map { item in
+                let encoded = try JSONEncoder().encode(item)
+                return #"{"item":\#(String(decoding: encoded, as: UTF8.self)),"headings":[],"page":2,"excerpt":"Details"}"#
+            }
+            return Data(#"{"mode":"lexical","hits":[\#(hits.joined(separator: ","))]}"#.utf8)
+        }
+        try checkPanelBack(LinksPanel(source: source, subject: subject, target: nil), width: 620,
+                           prefix: "vapor.links", first: rows[0].id, appended: selected.id, detail: "Page 2 of 2")
+        XCTAssertEqual(reads.offsets, [0, 25, 0])
+    }
+
+    // spec[verify library.reader.search]
+    func testMeaningSearchPinsItsTextFallbackAndCanAdvancePastAFullOverlap() throws {
+        try exerciseMeaningSearch(firstMode: "lexical", denied: 404)
+    }
+
+    // spec[verify library.reader.search]
+    func testSemanticSearchRetriesSameOffsetAfterATemporaryTextFallback() throws {
+        try exerciseMeaningSearch(firstMode: "semantic", denied: 403)
+    }
+
+    private func exerciseMeaningSearch(firstMode: String, denied: Int) throws {
+        @MainActor final class Reads {
+            var offsets: [Int] = []
+            var meaning: [Bool] = []
+        }
+        let reads = Reads()
+        let semantic = firstMode == "semantic"
+        let rows = (1...50).map { item(id: String(format: "%032x", $0), revision: 1, kept: true, markdown: "") }
+        let source = PanelLibrary(links: true) { _, action, _, bytes in
+            if action == .status { return Data(#"{"enabled":false}"#.utf8) }
+            if action == .list { return Data(#"{"mode":"lexical","hits":[]}"#.utf8) }
+            XCTAssertEqual(action, .search)
+            let body = try XCTUnwrap(try JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+            let filter = try XCTUnwrap(body["filter"] as? [String: Any])
+            XCTAssertEqual(filter["q"] as? String, "rings")
+            reads.offsets.append(try XCTUnwrap(filter["offset"] as? Int))
+            reads.meaning.append(try XCTUnwrap(body["semantic"] as? Bool))
+            let number = reads.offsets.count
+            if number > 3 { throw VaporClientError.httpError(statusCode: denied, message: "") }
+            let mode = number == 2 ? "lexical" : firstMode
+            let hits = try rows.dropFirst(number == 3 ? 25 : 0).prefix(25).map { row in
+                let data = try JSONEncoder().encode(row)
+                return #"{"item":\#(String(decoding: data, as: UTF8.self)),"headings":[],"excerpt":"Details"}"#
+            }
+            return Data(#"{"mode":"\#(mode)","hits":[\#(hits.joined(separator: ","))]}"#.utf8)
+        }
+        let host = NSHostingView(rootView: LinksPanel(source: source, subject: subject, target: nil)
+            .environment(\.accessibilityEnabled, true))
+        host.sizingOptions = []
+        let rect = NSRect(x: 0, y: 0, width: 620, height: 410)
+        let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        host.frame = rect
+        defer { window.contentView = nil }
+        func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
+            if let result = view as? T { return result }
+            for child in view.subviews {
+                if let result = find(type, in: child) { return result }
+            }
+            return nil
+        }
+        func press(_ label: String, line: UInt = #line) throws {
+            let control = try SnapshotRenderer.element(in: host, text: label, enabled: true)
+            XCTAssertTrue(control.accessibilityPerformPress?() == true, label, line: line)
+        }
+        try press("Meaning")
+        let field = try XCTUnwrap(find(NSTextField.self, in: host))
+        XCTAssertTrue(window.makeFirstResponder(field))
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        editor.insertText("rings", replacementRange: NSRange(location: 0, length: 0))
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        try press("Search")
+        _ = try SnapshotRenderer.element(in: host, id: "vapor.links.item." + rows[0].id, inScroll: true)
+        let scroll = try XCTUnwrap(find(VaporOverlayScrollView.self, in: host))
+        let clip = scroll.contentView
+        let document = try XCTUnwrap(scroll.documentView)
+        func move(_ y: CGFloat) {
+            clip.scroll(to: NSPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(clip)
+            host.layoutSubtreeIfNeeded()
+        }
+        func wait(until ready: () -> Bool, line: UInt = #line) {
+            let end = ContinuousClock.now + .seconds(4)
+            while !ready(), ContinuousClock.now < end {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+                host.layoutSubtreeIfNeeded()
+            }
+            XCTAssertTrue(ready(), "Clip \(clip.bounds) in document \(document.bounds), requested \(reads.offsets)", line: line)
+        }
+        wait { document.bounds.height > 1_200 }
+        let height = document.bounds.height
+        move(height - clip.bounds.height)
+        wait { reads.offsets.count >= 2 && (!semantic || document.bounds.height > height + 8) }
+        move(document.bounds.height - clip.bounds.height)
+        XCTAssertEqual(reads.offsets, [0, 25])
+        try press(semantic ? "Retry" : "More links")
+        wait { document.bounds.height > height * 1.5 }
+        move(height - 100)
+        _ = try SnapshotRenderer.element(in: host, id: "vapor.links.item." + rows[25].id, inScroll: true)
+        move(document.bounds.height - clip.bounds.height)
+        _ = try SnapshotRenderer.element(in: host, text: "Couldn’t verify the saved links. Refresh to check this host.")
+        wait { document.bounds.height <= clip.bounds.height }
+        XCTAssertEqual(reads.offsets, semantic ? [0, 25, 25, 50] : [0, 25, 50, 75])
+        XCTAssertEqual(reads.meaning, [true, semantic, semantic, semantic])
+    }
+
+    // spec[verify library.reader.open]
+    func testDeniedOriginalReadWithdrawsTheProposalAndItsListing() throws {
+        @MainActor final class Reads { var lists = 0 }
+        let reads = Reads()
+        let suggestion = item(id: proposal, revision: 1, kept: false, markdown: "")
+        let source = PanelLibrary(links: true) { _, action, _, bytes in
+            if action == .status { return Data(#"{"enabled":false}"#.utf8) }
+            if action == .list {
+                reads.lists += 1
+                if reads.lists > 1 { return Data(#"{"mode":"lexical","hits":[]}"#.utf8) }
+                let row = try JSONEncoder().encode(suggestion)
+                return Data(#"{"mode":"lexical","hits":[{"item":\#(String(decoding: row, as: UTF8.self)),"headings":[],"excerpt":""}]}"#.utf8)
+            }
+            XCTAssertEqual(action, .read)
+            let body = try XCTUnwrap(try JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+            if body["id"] as? String == suggestion.id { return try JSONEncoder().encode(suggestion) }
+            XCTAssertEqual(body["id"] as? String, suggestion.proposal_for)
+            throw VaporClientError.httpError(statusCode: 401, message: "")
+        }
+        let host = NSHostingView(rootView: LinksPanel(source: source, subject: subject, target: nil)
+            .environment(\.accessibilityEnabled, true))
+        let rect = NSRect(x: 0, y: 0, width: 620, height: 410)
+        let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        host.frame = rect
+        defer { window.contentView = nil }
+        let row = try SnapshotRenderer.element(in: host, id: "vapor.links.item." + suggestion.id, enabled: true)
+        XCTAssertTrue(row.accessibilityPerformPress?() == true)
+        _ = try SnapshotRenderer.element(in: host, text: "Couldn’t open the saved links. Check this host or refresh.")
+        let back = try SnapshotRenderer.element(in: host, id: "vapor.links.back", enabled: true)
+        XCTAssertTrue(back.accessibilityPerformPress?() == true)
+        _ = try SnapshotRenderer.element(in: host, text: "No links in this view.")
+        XCTAssertEqual(reads.lists, 2)
+    }
+
+    // spec[verify library.reader.open]
+    func testForgettingALinkFetchesFreshRows() throws {
+        @MainActor final class State { var removed = false }
+        let state = State()
+        let selected = item(id: kept, revision: 1, kept: true, markdown: "")
+        let next = item(id: proposal, revision: 1, kept: true, markdown: "")
+        let source = PanelLibrary(links: true) { _, action, _, _ in
+            switch action {
+            case .status: return Data(#"{"enabled":false}"#.utf8)
+            case .list:
+                let row = try JSONEncoder().encode(state.removed ? next : selected)
+                return Data(#"{"mode":"lexical","hits":[{"item":\#(String(decoding: row, as: UTF8.self)),"headings":[],"excerpt":""}]}"#.utf8)
+            case .read: return try JSONEncoder().encode(selected)
+            case .forget:
+                XCTAssertFalse(state.removed)
+                state.removed = true
+                return Data(#"{"removed":true}"#.utf8)
+            default: throw CancellationError()
+            }
+        }
+        let host = NSHostingView(rootView: LinksPanel(source: source, subject: subject, target: nil)
+            .environment(\.accessibilityEnabled, true))
+        let rect = NSRect(x: 0, y: 0, width: 360, height: 400)
+        let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        host.frame = rect
+        defer { window.contentView = nil }
+        for action in ["item." + selected.id, "forget", "confirm"] {
+            let control = try SnapshotRenderer.element(in: host, id: "vapor.links." + action, enabled: true)
+            XCTAssertTrue(control.accessibilityPerformPress?() == true)
+        }
+        _ = try SnapshotRenderer.element(in: host, id: "vapor.links.item." + next.id, enabled: true)
+        XCTAssertTrue(state.removed)
     }
 
     // spec[verify library.reader.summary]
@@ -73,6 +359,20 @@ import VaporMacCore
         let off = try await source.policy(scope, change: false)
         XCTAssertFalse(off)
         XCTAssertFalse(PanelLibrary.Item.validAddress("https://private@example.org"))
+    }
+
+    // spec[verify library.reader.search]
+    func testOffsetOverlapKeepsDistinctPassagesOnTheSamePageAndInTheSameLink() {
+        let row = item(id: kept, revision: 7, kept: true, markdown: "")
+        func hit(_ page: Int, _ text: String) -> PanelLibrary.Hit {
+            .init(item: row, headings: ["Planets"], page: page, excerpt: text)
+        }
+        let first = PanelLibrary.Result(hits: [hit(2, "Rings")], mode: "lexical")
+        let next = PanelLibrary.Result(hits: [hit(2, "Rings"), hit(2, "Moons"), hit(3, "Rings")], mode: "lexical")
+        let combined = first.appending(next)
+        XCTAssertEqual(combined.hits.map(\.excerpt), ["Rings", "Moons", "Rings"])
+        XCTAssertEqual(combined.hits.map(\.page), [2, 2, 3])
+        XCTAssertEqual(combined.appending(next).hits.count, 3)
     }
 
     // spec[verify library.reader.search] spec[verify library.reader.markdown]

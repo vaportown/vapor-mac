@@ -959,6 +959,52 @@ private actor DeferredMissionPage {
         XCTAssertNotEqual(returned, window.missionGridRead(on: source))
     }
 
+    // spec[verify mission.grid.section]
+    func testRetryAndBackKeepEarlierPagesThroughRepeatedInterruptionsOnlyForTheSameMac() async throws {
+        let window = MainWindowModel(defaults: nil)
+        let grid = window.missionGrid, source = scope(host: "a")
+        let read: MissionGrid.Read = { host, after in
+            let id = after == nil ? "first" : "second"
+            return try missionPage(XCTUnwrap(host), id: id, next: id)
+        }
+        await window.readMissionGrid(window.missionGridRead(on: source), allowed: true, read: read)
+        await grid.load(source, nextPage: true, read: read)
+        await grid.refresh(source) { _, _ in throw URLError(.timedOut) }
+        XCTAssertTrue(grid.failed)
+
+        window.refreshMissions()
+        await window.readMissionGrid(window.missionGridRead(on: source), allowed: true) { _, after in
+            if after == nil { return try missionPage("a", id: "added", next: "added") }
+            XCTAssertEqual(after, "added")
+            throw URLError(.networkConnectionLost)
+        }
+        XCTAssertTrue(grid.failed)
+        XCTAssertEqual(grid.rows.map(\.id), ["first", "second"])
+        XCTAssertEqual(grid.more, [Data("a".utf8): "second"])
+
+        window.showsMissions = true
+        await window.readMissionGrid(window.missionGridRead(on: source), allowed: true) { _, _ in
+            XCTFail("The workspace owns this read")
+            throw URLError(.cancelled)
+        }
+        window.showsMissions = false
+        await window.readMissionGrid(window.missionGridRead(on: source), allowed: true) { _, _ in throw URLError(.timedOut) }
+        XCTAssertTrue(grid.failed)
+        XCTAssertEqual(grid.rows.map(\.id), ["first", "second"])
+        XCTAssertEqual(grid.more, [Data("a".utf8): "second"])
+
+        window.refreshMissions()
+        await window.readMissionGrid(window.missionGridRead(on: source), allowed: true, read: read)
+        XCTAssertFalse(grid.failed)
+        XCTAssertEqual(grid.rows.map(\.id), ["first", "second"])
+        await window.readMissionGrid(window.missionGridRead(on: scope(host: "b")), allowed: true) { _, _ in
+            throw URLError(.timedOut)
+        }
+        XCTAssertTrue(grid.failed)
+        XCTAssertTrue(grid.rows.isEmpty)
+        XCTAssertTrue(grid.more.isEmpty)
+    }
+
     func testMissionPinsAndMovesSurviveRelaunchAndStayOnTheirAccountAndHost() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -1058,6 +1104,198 @@ private actor DeferredMissionPage {
         await grid.load(scope(token: "other", host: "offline")) { _, _ in XCTFail("unpaired host read"); throw URLError(.badURL) }
         XCTAssertTrue(grid.rows.isEmpty)
         XCTAssertEqual(scope(online: false).targets, [])
+    }
+
+    // spec[verify mission.grid.section]
+    func testDeniedContinuationWithdrawsOnlyThatMacAndReleasesItsManager() async throws {
+        let store = missionStore([session("run", host: "a")], hosts: ["a", "b"], relay: true)
+        let model = MainWindowModel(defaults: nil)
+        let grid = model.missionGrid, source = MissionGridScope(store)
+        await grid.load(source) { host, _ in
+            try missionPage(XCTUnwrap(host), ids: ["run"], next: "run", running: host == "a")
+        }
+        XCTAssertTrue(model.layout(store).sessions.isEmpty)
+        await grid.load(source, nextPage: true) { host, after in
+            XCTAssertEqual(after, "run")
+            if host == "a" { throw VaporClientError.httpError(statusCode: 403, message: "Access ended") }
+            return try missionPage(XCTUnwrap(host), id: "second", next: "second")
+        }
+        XCTAssertTrue(grid.failed)
+        XCTAssertEqual(grid.rows.map(\.host), ["b", "b"])
+        XCTAssertEqual(grid.more, [Data("b".utf8): "second"])
+        XCTAssertEqual(model.layout(store).sessions.map(\.id), ["run"])
+        await grid.load(source, nextPage: true) { host, after in
+            XCTAssertEqual(host, "b")
+            XCTAssertEqual(after, "second")
+            return try missionPage("b", id: "third")
+        }
+        XCTAssertTrue(grid.failed, "Paging the other Mac cannot resolve the denial")
+        XCTAssertTrue(grid.more.isEmpty)
+    }
+
+    // spec[verify mission.grid.section]
+    func testDenialWithdrawsBeforeThePeerFinishesAndSurvivesCancellation() async throws {
+        let store = missionStore([session("run", host: "a")], hosts: ["a", "b"], relay: true)
+        let model = MainWindowModel(defaults: nil)
+        let grid = model.missionGrid, source = MissionGridScope(store)
+        await grid.load(source) { host, _ in
+            try missionPage(XCTUnwrap(host), ids: ["run"], next: "run", running: host == "a")
+        }
+        let waiting = expectation(description: "Peer is reading")
+        let withdrawn = expectation(description: "Access rejected")
+        let peer = AsyncStream<Void>.makeStream()
+        withObservationTracking { _ = grid.failed } onChange: { withdrawn.fulfill() }
+        let loading = Task {
+            await grid.load(source, nextPage: true) { host, _ in
+                if host == "a" { throw VaporClientError.httpError(statusCode: 403, message: "Access ended") }
+                waiting.fulfill()
+                for await _ in peer.stream {}
+                throw VaporClientError.unauthorized
+            }
+        }
+        await fulfillment(of: [waiting, withdrawn], timeout: 2)
+        XCTAssertTrue(grid.busy && grid.failed)
+        XCTAssertEqual(grid.rows.map(\.host), ["b"])
+        XCTAssertEqual(grid.more, [Data("b".utf8): "run"])
+        XCTAssertEqual(model.layout(store).sessions.map(\.id), ["run"])
+        loading.cancel()
+        peer.continuation.finish()
+        await loading.value
+        XCTAssertFalse(grid.busy)
+        XCTAssertTrue(grid.failed)
+        XCTAssertEqual(grid.rows.map(\.host), ["b"])
+        XCTAssertEqual(grid.more, [Data("b".utf8): "run"])
+    }
+
+    // spec[verify mission.grid.section]
+    func testLateDenialCannotWithdrawANewerReadOnTheSameMac() async throws {
+        let model = MainWindowModel(defaults: nil)
+        let grid = model.missionGrid, source = scope(host: "a")
+        await grid.load(source) { _, _ in try missionPage("a", id: "old") }
+        let reading = expectation(description: "Previous read began")
+        let delayed = AsyncStream<Void>.makeStream()
+        let obsolete = Task {
+            await grid.refresh(source) { _, _ in
+                reading.fulfill()
+                for await _ in delayed.stream {}
+                throw VaporClientError.unauthorized
+            }
+        }
+        await fulfillment(of: [reading], timeout: 2)
+        model.refreshMissions()
+        await model.readMissionGrid(model.missionGridRead(on: source), allowed: true) { _, _ in
+            try missionPage("a", id: "new", next: "new")
+        }
+        delayed.continuation.finish()
+        await obsolete.value
+        XCTAssertFalse(grid.busy || grid.failed)
+        XCTAssertEqual(grid.rows.map(\.id), ["new"])
+        XCTAssertEqual(grid.more, [Data("a".utf8): "new"])
+    }
+
+    // spec[verify mission.grid.section]
+    func testCancelledReadDoesNotWithdrawTheLastCompletePage() async throws {
+        let grid = MissionGrid(), source = scope(host: "a")
+        await grid.load(source) { _, _ in try missionPage("a", id: "first", next: "first") }
+        await grid.load(source, nextPage: true) { _, _ in throw URLError(.cancelled) }
+        await grid.refresh(source) { _, _ in throw CancellationError() }
+        XCTAssertFalse(grid.failed)
+        XCTAssertEqual(grid.rows.map(\.id), ["first"])
+        XCTAssertEqual(grid.more, [Data("a".utf8): "first"])
+    }
+
+    // spec[verify mission.grid.section]
+    func testInterruptedRefreshKeepsTheCompleteHostSequenceAndRetriesTheSameCursor() async throws {
+        let grid = MissionGrid(), source = scope()
+        let read: MissionGrid.Read = { host, after in
+            if host == "b" { return try missionPage("b", id: "peer") }
+            let id = after == nil ? "first" : "second"
+            return try missionPage("a", id: id, next: id)
+        }
+        await grid.load(source, read: read)
+        await grid.load(source, nextPage: true, read: read)
+        let prior = grid.rows.map(\.gridKey)
+        await grid.refresh(source) { _, _ in throw URLError(.networkConnectionLost) }
+        XCTAssertTrue(grid.failed)
+        XCTAssertEqual(grid.rows.map(\.gridKey), prior)
+        XCTAssertEqual(grid.more, [Data("a".utf8): "second"])
+        await grid.refresh(source) { host, after in
+            if host == "b" { return try missionPage("b", ids: ["peer"], result: "Updated") }
+            if after == nil { return try missionPage("a", id: "added", next: "added") }
+            XCTAssertEqual(after, "added")
+            throw URLError(.timedOut)
+        }
+        XCTAssertTrue(grid.failed)
+        XCTAssertEqual(grid.rows.map(\.gridKey), prior)
+        XCTAssertEqual(grid.rows.first(where: { $0.host == "b" })?.lastResult, "Updated")
+        XCTAssertEqual(grid.more, [Data("a".utf8): "second"])
+        await grid.load(source, nextPage: true) { _, after in
+            XCTAssertEqual(after, "second")
+            throw VaporClientError.httpError(statusCode: 503, message: "Retry")
+        }
+        XCTAssertEqual(grid.rows.map(\.gridKey), prior)
+        XCTAssertEqual(grid.more, [Data("a".utf8): "second"])
+        await grid.load(source, nextPage: true) { host, after in
+            XCTAssertEqual(host, "a")
+            XCTAssertEqual(after, "second")
+            return try missionPage("a", id: "third")
+        }
+        XCTAssertFalse(grid.failed)
+        XCTAssertEqual(grid.rows.map(\.id), ["first", "peer", "second", "third"])
+        XCTAssertTrue(grid.more.isEmpty)
+    }
+
+    // spec[verify mission.grid.section]
+    func testDirectRefreshTimeoutKeepsTheSoleMacUntilItsCursorSucceedsOrAccessEnds() async throws {
+        let source = MissionGridScope(mode: .local(.defaultLocal), host: nil, hosts: [], online: true)
+        let grid = MissionGrid()
+        await grid.load(source) { _, _ in try missionPage("desk", id: "first", next: "first") }
+        await grid.refresh(source) { host, _ in
+            XCTAssertNil(host)
+            throw URLError(.timedOut)
+        }
+        XCTAssertTrue(grid.failed)
+        XCTAssertEqual(grid.rows.map(\.id), ["first"])
+        XCTAssertEqual(grid.more, [Data("desk".utf8): "first"])
+        await grid.load(source, nextPage: true) { host, after in
+            XCTAssertEqual(host, "desk")
+            XCTAssertEqual(after, "first")
+            return try missionPage("desk", id: "second", next: "second")
+        }
+        XCTAssertFalse(grid.failed)
+        XCTAssertEqual(grid.rows.map(\.id), ["first", "second"])
+        await grid.refresh(source) { _, _ in throw VaporClientError.unauthorized }
+        XCTAssertTrue(grid.failed)
+        XCTAssertTrue(grid.rows.isEmpty)
+        XCTAssertTrue(grid.more.isEmpty)
+    }
+
+    // spec[verify mission.grid.section]
+    func testLocalRefreshBindsItsFirstHostAndWithdrawsPartialPagesOnRejection() async throws {
+        let source = MissionGridScope(mode: .local(.defaultLocal), host: nil, hosts: [], online: true)
+        for mismatch in [true, false] {
+            let grid = MissionGrid()
+            await grid.load(source) { host, _ in
+                XCTAssertNil(host)
+                return try missionPage("desk", id: "first", next: "first")
+            }
+            await grid.load(source, nextPage: true) { _, _ in try missionPage("desk", id: "second") }
+            await grid.refresh(source) { host, after in
+                if after == nil { return try missionPage("desk", id: "added", next: "added") }
+                XCTAssertEqual(host, "desk")
+                if mismatch { return try missionPage("other", id: "second") }
+                throw VaporClientError.httpError(statusCode: 404, message: "No list")
+            }
+            XCTAssertTrue(grid.failed)
+            XCTAssertTrue(grid.rows.isEmpty)
+            XCTAssertTrue(grid.more.isEmpty)
+            await grid.refresh(source) { _, after in
+                XCTAssertNil(after, "Do not replay a withdrawn page depth")
+                return try missionPage("desk", id: "first", next: "first")
+            }
+            XCTAssertFalse(grid.failed)
+            XCTAssertEqual(grid.rows.map(\.id), ["first"])
+        }
     }
 
     // spec[verify mission.grid.section]

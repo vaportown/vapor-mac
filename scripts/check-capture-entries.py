@@ -45,7 +45,7 @@ APPLE_SPEECH = "Sources/VaporML/RealtimeDictationEngine.swift"
 CHUNKED_MAC = "Sources/VaporSpeech/ChunkedCaptureMac.swift"
 SPEECH_CAPTURE = "Sources/VaporApp/SpeechCapture.swift"
 TERMINAL = "Sources/VaporML/TerminalDictation.swift"
-PHONE = "Sources/VaporIOS/IOSTasksView.swift"
+PHONE = "Sources/VaporIOS/IOSSessionsView.swift"
 # Attach a photo or choose Scan pairing code in a Mac's Vapor Browser sheet.
 # Each asks only for camera access after the person chooses the action.
 PHONE_CAMERAS = ("Sources/VaporIOS/IOSCapture.swift", "Sources/VaporIOS/Tab/IOSTabScanner.swift")

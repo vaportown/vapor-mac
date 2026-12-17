@@ -10,6 +10,23 @@ import XCTest
 
 @MainActor
 final class SmoothScrollLayoutTests: XCTestCase {
+    func testWindowedPreviewsKeepOnlyTheViewportAndItsNeighbours() {
+        func range(_ y: CGFloat, rows: Int = 2_000) -> Range<Int> {
+            VaporRowWindow.rows(rows, height: 416, clip: CGRect(x: 0, y: y, width: 350, height: 832))
+        }
+        XCTAssertEqual(range(-900), 0..<1)
+        XCTAssertEqual(range(-2_000), 0..<0)
+        XCTAssertEqual(range(0), 0..<3)
+        XCTAssertEqual(range(1), 0..<4)
+        XCTAssertEqual(range(416 * 900), 899..<903)
+        XCTAssertEqual(range(416 * 1_998), 1_997..<2_000)
+        XCTAssertEqual(range(416 * 2_010), 2_000..<2_000)
+        XCTAssertEqual(range(0, rows: 0), 0..<0)
+        XCTAssertEqual(range(0, rows: 1), 0..<1)
+        XCTAssertEqual(range(416 * 2, rows: 4), 1..<4)
+        XCTAssertEqual(range(416 * 2, rows: 8), 1..<5)
+    }
+
     func testHistoryRefreshesOnChangedSourceOrPrompts() {
         func request(host: String = "café", wrapper: String = "s", provider: ProviderKind = .codex,
                      account: String = "café", prompt: String = "Review café",

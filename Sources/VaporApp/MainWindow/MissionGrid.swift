@@ -200,7 +200,8 @@ final class MissionGrid {
         }
     }
     private(set) var more: [Data: String] = [:]
-    private(set) var failed = false
+    private var failedHosts = Set<Data?>()
+    var failed: Bool { !failedHosts.isEmpty }
     private(set) var busy = false
     private var request = UUID()
     private var marks = MissionGridMarks()
@@ -326,28 +327,76 @@ final class MissionGrid {
     /// Refresh only the currently mounted list. A user read owns its request.
     func refresh(_ source: MissionGridScope, read: @escaping Read) async {
         guard !busy, scope == source, !Task.isCancelled else { return }
-        await load(source, read: read)
+        await load(source, operation: .refresh, read: read)
+    }
+
+    /// Retry and Back can supersede a cancelled read. Revalidate the loaded
+    /// pages only when the account, endpoint and reachable Macs still match.
+    func reload(_ source: MissionGridScope, read: @escaping Read) async {
+        await load(source, operation: scope == source ? .refresh : .initial, read: read)
+    }
+
+    // spec[impl mission.grid.section]
+    private enum HostRead: Sendable {
+        case complete([MissionPage])
+        case failed(Data?, retryable: Bool)
+        case cancelled
+    }
+
+    /// Revoke access immediately. A slow peer may keep the batch open or be
+    /// cancelled before it can publish any of the new pages.
+    private func withdraw(_ host: Data?) {
+        failedHosts.insert(host)
+        if let host {
+            items.removeAll { Data($0.gridKey.host.utf8) == host }
+            pageDepth[host] = nil
+            more[host] = nil
+        } else {
+            // A direct request may be rejected before the Mac names itself.
+            items = []
+            pageDepth = [:]
+            more = [:]
+        }
     }
 
     /// Start at the first page on each refresh. Its cursor may have changed
     /// after an insertion or removal. Each Mac has its own page depth.
-    private func readPages(_ id: UUID, host: String?, cursor: String?, depth: [Data: Int], read: Read) async -> [MissionPage?] {
-        var pages: [MissionPage?] = []
+    private func readPages(_ id: UUID, scope source: MissionGridScope, host: String?, cursor: String?,
+                           depth: [Data: Int], read: Read) async -> HostRead {
+        var pages: [MissionPage] = []
+        var owner = host
         var after = cursor
-        while !Task.isCancelled, id == request {
-            guard let page = try? await read(host, after), host == nil || SessionIdentity.same(host, page.host) else {
-                pages.append(nil)
-                break
+        do {
+            while !Task.isCancelled, id == request {
+                let page = try await read(owner, after)
+                guard owner == nil || SessionIdentity.same(owner, page.host) else { throw VaporClientError.invalidResponse }
+                // A local first request may omit the Mac. Bind every continuation to its reply.
+                owner = page.host
+                pages.append(page)
+                guard cursor == nil, pages.count < depth[Data(page.host.utf8), default: 1],
+                      let next = page.nextCursor else { break }
+                after = next
             }
-            pages.append(page)
-            guard cursor == nil, pages.count < depth[Data(page.host.utf8), default: 1],
-                  let next = page.nextCursor else { break }
-            after = next
+            guard !Task.isCancelled, id == request else { return .cancelled }
+            return .complete(pages)
+        } catch {
+            guard !Task.isCancelled, id == request, scope == source,
+                  !(error is CancellationError), (error as? URLError)?.code != .cancelled else { return .cancelled }
+            let key = owner.map { Data($0.utf8) }
+            let retryable = VaporClientError.canRetryRead(error)
+            if !retryable { withdraw(key) }
+            return .failed(key, retryable: retryable)
         }
-        return pages
     }
 
     func load(_ source: MissionGridScope, nextPage: Bool = false, read: @escaping Read) async {
+        await load(source, operation: nextPage ? .more : .initial, read: read)
+    }
+
+    private enum Operation { case initial, refresh, more }
+
+    private func load(_ source: MissionGridScope, operation: Operation, read: @escaping Read) async {
+        let nextPage = operation == .more
         if nextPage && (busy || source != scope || more.isEmpty) { return }
         let id = UUID()
         request = id
@@ -368,7 +417,7 @@ final class MissionGrid {
             rows = []
             more = [:]
             pageDepth = [:]
-            failed = false
+            failedHosts = []
         }
         scope = source
         let queries: [(String?, String?)] = nextPage
@@ -377,7 +426,7 @@ final class MissionGrid {
         let depth = pageDepth
         var loaded = nextPage ? depth : [:]
         var firstKeys = Set<MissionGridKey>()
-        var hadFailure = nextPage && failed
+        var failures = nextPage ? failedHosts : []
         busy = true
         defer { if request == id { busy = false } }
         var combined = nextPage ? rows : []
@@ -386,22 +435,50 @@ final class MissionGrid {
         // Each host owns its cursor. A failed host leaves its peers' results usable.
         for start in stride(from: 0, to: queries.count, by: 4) {
             let batch = queries[start..<min(start + 4, queries.count)]
-            let pages = await withTaskGroup(of: [MissionPage?].self, returning: [MissionPage?].self) { group in
+            let results = await withTaskGroup(of: HostRead.self, returning: [HostRead].self) { group in
                 for (host, cursor) in batch {
-                    group.addTask { await self.readPages(id, host: host, cursor: cursor, depth: depth, read: read) }
+                    group.addTask { await self.readPages(id, scope: source, host: host, cursor: cursor, depth: depth, read: read) }
                 }
-                var pages: [MissionPage?] = []
-                for await batch in group { pages += batch }
-                return pages
+                var results: [HostRead] = []
+                for await result in group { results.append(result) }
+                return results
             }
             guard !Task.isCancelled, request == id else { return }
-            for page in pages {
-                guard let page else { hadFailure = true; continue }
-                let host = Data(page.host.utf8)
-                if readHosts.insert(host).inserted && !nextPage { firstKeys.formUnion(page.missions.map(\.gridKey)) }
-                loaded[host, default: 0] += 1
-                combined += page.missions
-                pending[host] = page.nextCursor
+            for result in results {
+                switch result {
+                case .cancelled: return
+                case .failed(var host, let retryable):
+                    // A direct refresh can time out before the first reply names
+                    // its Mac. Only the same scope's sole prior owner can retry.
+                    if host == nil, retryable, operation == .refresh,
+                       !source.mode.isCloudRelay, source.targets == [nil], depth.count == 1 {
+                        host = depth.keys.first
+                    }
+                    failures.insert(host)
+                    guard let host else { continue }
+                    if retryable, operation == .refresh {
+                        // Keep one complete sequence. A partial refresh can have different cursors.
+                        combined += rows.filter { Data($0.host.utf8) == host }
+                        loaded[host] = depth[host]
+                        pending[host] = more[host]
+                    } else if !retryable, nextPage {
+                        // The batch started with a copy from before the withdrawal.
+                        combined.removeAll { Data($0.host.utf8) == host }
+                        loaded[host] = nil
+                        pending[host] = nil
+                    }
+                case .complete(let pages):
+                    guard let first = pages.first else { continue }
+                    let host = Data(first.host.utf8)
+                    failures.remove(host)
+                    if !nextPage {
+                        readHosts.insert(host)
+                        firstKeys.formUnion(first.missions.map(\.gridKey))
+                    }
+                    loaded[host, default: 0] += pages.count
+                    for page in pages { combined += page.missions }
+                    pending[host] = pages.last?.nextCursor
+                }
             }
         }
         guard !Task.isCancelled, request == id else { return }
@@ -420,8 +497,8 @@ final class MissionGrid {
         if !nextPage { firstPages.formUnion(readHosts) }
         let arranged = marks.arrange(combined.sorted { observed[$0.gridKey, default: 0] < observed[$1.gridKey, default: 0] })
         rows = arranged
-        pageDepth = hadFailure ? depth.merging(loaded, uniquingKeysWith: max) : loaded
+        pageDepth = loaded
         more = pending
-        failed = hadFailure
+        failedHosts = failures
     }
 }
