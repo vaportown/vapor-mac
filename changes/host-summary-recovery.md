@@ -1,0 +1,1 @@
+- New Mac host installs keep summarizing after an oversized reply. The large turn stays in place with an explanation, and the next eligible reply can get a summary.

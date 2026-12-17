@@ -117,9 +117,9 @@ final class AutomaticSummaryTests: XCTestCase {
     }
 
     func testHostSupportAndFuelReflectActualAvailability() async throws {
-        let pending = DaemonFeatures(version: "0.7.35", features: [], updatePending: .init(version: "0.7.46"), liveSessions: 2)
+        let pending = DaemonFeatures(version: "0.7.35", features: [], updatePending: .init(version: "0.7.49"), liveSessions: 2)
         let staged = SummaryHostNotice(capabilities: .init(healthVersion: pending.version, features: pending))
-        XCTAssertTrue(staged.message.contains("0.7.46"))
+        XCTAssertTrue(staged.message.contains("0.7.49"))
         XCTAssertTrue(staged.message.contains("2 sessions"))
         typealias Connection = AutomaticSummarySettings.Connection
         let mac = Connection(host: Array("é".utf8), generation: 0)
