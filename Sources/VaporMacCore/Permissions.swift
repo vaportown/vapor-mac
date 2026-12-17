@@ -23,9 +23,9 @@ public enum PermissionKind: String, CaseIterable, Sendable {
     /// Why Vapor asks, in the words the row shows before anyone clicks.
     public var reason: String {
         switch self {
-        case .automation: return "Click a session to jump straight to its Rex pane."
-        case .notifications: return "Hear when a session needs you or finishes, even when Vapor is closed."
-        case .microphone: return "Hold the dictation key to speak a prompt. Speech stays on this Mac."
+        case .automation: return "Option-click a session to open its Rex pane."
+        case .notifications: return "Get an alert when a session needs you or finishes."
+        case .microphone: return "Dictate prompts or record a meeting. Vapor transcribes audio on this Mac."
         case .loginItem: return "Keep Vapor in the menu bar after you restart."
         }
     }
@@ -75,15 +75,15 @@ public enum PermissionStatus: Equatable, Sendable {
 
 /// The pages of the first-run welcome window.
 public enum OnboardingPage: Int, CaseIterable, Sendable {
-    case welcome
-    case install
+    case logins
+    case routing
     case permissions
     case ready
 
     public var title: String {
         switch self {
-        case .welcome: return "Welcome"
-        case .install: return "Install"
+        case .logins: return "Logins"
+        case .routing: return "Routing"
         case .permissions: return "Permissions"
         case .ready: return "Try it"
         }

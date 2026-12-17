@@ -11,9 +11,11 @@ VERSION=""
 WITH_VAPOR=0
 HOST_ONLY=0
 START_NEW_HOST=0
+REGISTER_SERVICE=0
 # The vapor + vapord release this version of Vapor for Mac installs; equal to
 # LocalDaemonDiscovery.pinnedRelease (checked by scripts/verify-repo.sh).
 VAPOR_PINNED_RELEASE="v0.7.49"
+VAPOR_BOOTSTRAP_SHA256="v0.7.49:8848bfe529ba7a9450a759076d58e08c7f32c38826630962c48d20fd3d0df533"
 VAPOR_RELEASE=""
 
 usage() {
@@ -29,6 +31,8 @@ Options:
   --version <ver>   Install a specific version without leading 'v' (default: latest)
   --host-only       Install or update just the local Vapor host
   --start-new-host  Start the service only after installing a new host
+  --register-service
+                    With --host-only, add a service for matching local commands
   --with-vapor      Also install the vapor + vapord CLI/daemon via vaportown/vapor
   --vapor-version <ver|latest>
                     The vapor release for --with-vapor (default: the release this app pins)
@@ -48,6 +52,10 @@ while [ "$#" -gt 0 ]; do
       ;;
     --start-new-host)
       START_NEW_HOST=1
+      shift
+      ;;
+    --register-service)
+      REGISTER_SERVICE=1
       shift
       ;;
     --host-only)
@@ -74,12 +82,38 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
+if [ "$REGISTER_SERVICE" -eq 1 ] && [ "$HOST_ONLY:$START_NEW_HOST:$WITH_VAPOR:$VAPOR_RELEASE:$VERSION" != "1:0:0::" ]; then
+  echo "Use --register-service with --host-only and no release or install options." >&2
+  exit 2
+fi
+if [ "$HOST_ONLY:$START_NEW_HOST" = 1:1 ] || [ "$REGISTER_SERVICE" -eq 1 ]; then
+  # Check the caller before limiting the installer's environment. A Terminal
+  # action must not shed a session identity or shadow a custom installation.
+  if [ -n "${VAPOR_SESSION_ID+x}${VAPOR_ACCOUNT_ID+x}${VAPOR_TASK_ID+x}${VAPOR_SESSION_TOKEN+x}${VAPOR_SESSION_CREDENTIAL+x}${VAPOR_SESSION_LINK_CREDENTIAL+x}" ] ||
+     [ -n "${VAPOR_HOST_ID+x}${VAPOR_AUTH_TOKEN+x}${VAPOR_CLOUD_TOKEN+x}${VAPOR_DAEMON_URL+x}${VAPOR_INSTALL_DIR+x}${VAPOR_TARGET+x}" ]; then
+    echo "Open Vapor from Applications to install the service on this Mac." >&2
+    exit 1
+  fi
+  for name in vapor vapord; do
+    path="$(command -v "$name" || true)"
+    if [ -n "$path" ] && { [ "$REGISTER_SERVICE" -eq 0 ] || [ "$path" != "$HOME/.local/bin/$name" ]; }; then
+      echo "Vapor is already installed. Recheck the service in Vapor." >&2
+      exit 1
+    fi
+  done
+  export PATH=/usr/bin:/bin:/usr/sbin:/sbin CURL_HOME=/var/empty
+  unset TMPDIR PERL5OPT PERL5LIB PERLLIB
+  umask 077
+fi
+
 if [ "$(uname -s)" != "Darwin" ]; then
   printf 'error: Vapor for macOS requires macOS.\n' >&2
   exit 1
 fi
 
 TMP_DIR="$(mktemp -d)"
+HOST_STAGE=""
+PAIR_ID=""
 APP_STAGE=""
 PREVIOUS_APP=""
 app_id() { stat -f '%d:%i' "$1"; }
@@ -99,6 +133,7 @@ clear_app_stage() {
 }
 cleanup() {
   rm -rf "$TMP_DIR"
+  if [ -n "$HOST_STAGE" ]; then rm -rf -- "$HOST_STAGE"; fi
   clear_app_stage
 }
 trap cleanup EXIT
@@ -179,7 +214,287 @@ require_empty_installation() {
   done
 }
 
+# With no stage, check the destination before downloading. With a stage, take
+# the same locks as the pinned installer and repeat the checks before publishing.
+publish_new_host() {
+  /usr/bin/env -i HOME="$HOME" PATH="$PATH" DO_NOT_TRACK="${DO_NOT_TRACK:-}" \
+    VAPOR_TELEMETRY_DISABLED="${VAPOR_TELEMETRY_DISABLED:-}" \
+    /usr/bin/perl - "$VAPOR_PINNED_RELEASE" "$HOST_STAGE" "$REGISTER_SERVICE" "$PAIR_ID" <<'PERL'
+use strict;
+use warnings;
+use Encode qw(decode_utf8);
+use Errno qw(ENOENT);
+use Fcntl qw(:DEFAULT :flock :mode);
+use JSON::PP;
+use POSIX qw(WNOHANG);
+
+my ($version, $stage, $register, $expected_pair) = @ARGV;
+$version =~ s/^v//;
+my $home = $ENV{HOME};
+my $login = $> && $> == $< ? (getpwuid($>))[7] : '';
+die "Install from your Mac login account.\n"
+    unless $login && $home eq $login && $home =~ m{^/[^:\x00-\x1f]+$};
+my $bin = "$home/.local/bin";
+my $data = "$home/.local/share/vapor";
+my $config = "$home/.config/vapor";
+my $release = "$data/versions/$version";
+my $plist = "$home/Library/LaunchAgents/town.vapor.vapord.plist";
+my @programs = qw(vapor vapord vapor-plugin-host vapor-trail-0.6.12);
+
+sub safe_folder {
+    my ($path, $create) = @_;
+    my @s = lstat $path;
+    if (!@s && $! == ENOENT) {
+        return unless $create;
+        mkdir $path, 0700 or die "Could not create $path. $!\n";
+        @s = lstat $path;
+    }
+    die "Check ownership and permissions on $path.\n"
+        unless @s && S_ISDIR($s[2]) && $s[4] == $> && !($s[2] & 0022);
+}
+
+sub require_absent {
+    for my $path (@_) {
+        die "Recheck the service before installing. Found $path.\n" if lstat($path) || $! != ENOENT;
+    }
+}
+
+sub read_receipt {
+    sysopen my $input, $_[0], O_RDONLY | O_NOFOLLOW | O_NONBLOCK or die "Missing Vapor receipt.\n";
+    die "Invalid Vapor receipt.\n" unless -f $input && -s $input <= 16384;
+    return decode_json(do { local $/; <$input> });
+}
+
+sub program_id {
+    my ($path) = @_;
+    my @s = lstat $path;
+    die "Check the installation of $path.\n"
+        unless @s && S_ISREG($s[2]) && $s[4] == $> && ($s[2] & 0100) && !($s[2] & 0022) && $s[7];
+    return join ':', @s[0, 1, 7, 9, 10];
+}
+
+# Registration may use a regular local pair or the official links through
+# current. Check both before invoking either, and again under both locks.
+sub local_pair {
+    my $folder = $bin;
+    my $current = readlink "$data/current";
+    if (defined $current) {
+        die "Check the Vapor release link.\n" unless $current =~ m{^versions/[0-9][0-9A-Za-z.+-]*\z};
+        $folder = "$data/$current";
+        safe_folder($folder, 0);
+    } else {
+        require_absent("$data/current");
+    }
+    if (-e "$config/install.json" || -l "$config/install.json") {
+        my $receipt = read_receipt("$config/install.json");
+        die "Use the original installer for this host.\n"
+            unless $receipt->{install_dir} eq decode_utf8($bin) && $receipt->{install_method} eq 'script';
+    }
+    my @ids;
+    for my $name (qw(vapor vapord)) {
+        require_absent("/opt/homebrew/bin/$name", "/usr/local/bin/$name");
+        die "Use the original installer for $name.\n"
+            if defined($current) && (readlink("$bin/$name") // '') ne "$data/current/$name";
+        push @ids, program_id("$folder/$name");
+    }
+    return join ':', @ids;
+}
+
+sub command_version {
+    my ($name) = @_;
+    local $ENV{VAPOR_TELEMETRY_DISABLED} = 1;
+    my $pid = open my $out, '-|', "$bin/$name", '--version' or die "Could not run $name.\n";
+    local $SIG{ALRM} = sub {
+        kill 'TERM', $pid;
+        select undef, undef, undef, 0.1;
+        kill 'KILL', $pid if waitpid($pid, WNOHANG) == 0;
+        die "The $name version check timed out.\n";
+    };
+    alarm 3;
+    my $count = read $out, my $line, 256;
+    my $ok = close $out;
+    alarm 0;
+    my $n = qr/(?:0|[1-9][0-9]*)/;
+    my $id = qr/[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*/;
+    die "Could not verify $name.\n" unless $ok && $count && $count < 256
+        && $line =~ /\A\Q$name\E ($n\.$n\.$n(?:-$id)?(?:\+$id)?)\n?\z/;
+    return $1;
+}
+
+sub check_destination {
+    require_absent($plist, "$home/Library/Logs/vapord.log", "$config/cloud.json", "$config/pool.json");
+    if ($register) {
+        my $id = local_pair();
+        die "The local commands changed. Recheck the service.\n" if $stage && $id ne $expected_pair;
+        return $id;
+    }
+    require_absent($release, "$data/current", "$config/install.json", map { "$bin/$_" } @programs);
+    if (-d $bin) {
+        opendir my $folder, $bin or die "Could not check $bin. $!\n";
+        die "Recheck the Vapor Trail installation.\n" if grep { /^vapor-trail(?:-|$)/ } readdir $folder;
+    }
+    if (-d "$data/versions") {
+        opendir my $versions, "$data/versions" or die "Could not check Vapor releases.\n";
+        die "Recheck the installed Vapor releases.\n" if grep { $_ ne '.' && $_ ne '..' } readdir $versions;
+    }
+}
+
+for my $path ($home, "$home/.local", $bin, "$home/.local/share", $data, "$data/versions",
+              "$home/.config", $config, "$home/Library", "$home/Library/Logs", "$home/Library/LaunchAgents") {
+    safe_folder($path, $stage);
+}
+my $pair = check_destination();
+unless ($stage) {
+    if ($register) {
+        die "The Vapor command versions differ.\n" unless command_version('vapor') eq command_version('vapord');
+        print $pair;
+    }
+    exit 0;
+}
+
+# The upstream installer verified the archive and staged its linked layout
+# under a private HOME. Only publish its four regular executables.
+my $source = "$stage/.local/share/vapor/versions/$version";
+my $receipt;
+safe_folder($stage, 0);
+unless ($register) {
+    for my $path ("$stage/.local", "$stage/.local/share", "$stage/.local/share/vapor",
+                  "$stage/.local/share/vapor/versions", $source, "$stage/.config", "$stage/.config/vapor") {
+        safe_folder($path, 0);
+    }
+    program_id("$source/$_") for @programs;
+    $receipt = read_receipt("$stage/.config/vapor/install.json");
+    die "The Vapor receipt does not match this release.\n"
+        unless $receipt->{install_method} eq 'script' && $receipt->{layout} eq 'linked'
+            && $receipt->{version} eq $version && $receipt->{target} eq 'aarch64-apple-darwin'
+            && $receipt->{install_dir} eq decode_utf8("$stage/.local/bin");
+    $receipt->{install_dir} = decode_utf8($bin);
+}
+
+# Match the local-only LaunchAgent in crates/vapor/src/daemon.rs. The public
+# daemon install command rewrites the service file and unloads any active job.
+my $xml = $home;
+$xml =~ s/&/&amp;/g;
+$xml =~ s/</&lt;/g;
+$xml =~ s/>/&gt;/g;
+my $privacy = '';
+for my $key (qw(DO_NOT_TRACK VAPOR_TELEMETRY_DISABLED)) {
+    my $value = $ENV{$key};
+    $value =~ s/^\s+|\s+$//g;
+    $privacy .= "    <key>$key</key>\n    <string>1</string>\n" unless $value =~ /^(?:0|false)?$/i;
+}
+my $agent = <<"XML";
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>town.vapor.vapord</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$xml/.local/bin/vapord</string>
+    <string>--listen</string><string>127.0.0.1:7845</string>
+    <string>--state</string><string>$xml/.config/vapor/pool.json</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+${privacy}    <key>PATH</key><string>$xml/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>VAPOR_SUPERVISOR</key><string>launchd</string>
+  </dict>
+  <key>ProcessType</key><string>Interactive</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>StandardOutPath</key><string>$xml/Library/Logs/vapord.log</string>
+  <key>StandardErrorPath</key><string>$xml/Library/Logs/vapord.log</string>
+</dict>
+</plist>
+XML
+
+sysopen my $commands, $bin, O_RDONLY | O_DIRECTORY | O_NOFOLLOW or die "Could not lock $bin.\n";
+flock $commands, LOCK_EX | LOCK_NB or die "Another installer is using $bin.\n";
+sysopen my $lock, "$data/.update.lock", O_APPEND | O_CREAT | O_WRONLY | O_NOFOLLOW | O_NONBLOCK, 0600
+    or die "Could not open the Vapor update lock.\n";
+die "Another update is in progress.\n" unless -f $lock && flock($lock, LOCK_EX | LOCK_NB);
+check_destination();
+
+# mkdir, link and symlink all refuse an occupied name. Until current is
+# published, undo only entries we created that still have the same identity.
+my @created;
+$SIG{$_} = sub { die "Vapor setup was interrupted.\n" } for qw(HUP INT TERM);
+sub record {
+    my ($path, $ok) = @_;
+    die "Could not install $path. $!\n" unless $ok;
+    my @s = lstat $path or die "Could not check $path.\n";
+    push @created, [$path, @s[0, 1]];
+}
+sub publish_file {
+    my ($name, $contents, $path) = @_;
+    my $temp = "$stage/$name";
+    sysopen my $out, $temp, O_WRONLY | O_CREAT | O_EXCL, 0600 or die "Could not stage $name. $!\n";
+    print $out $contents or die "Could not write $name. $!\n";
+    close $out or die "Could not save $name. $!\n";
+    record($path, link($temp, $path));
+}
+END {
+    for my $entry (reverse @created) {
+        my ($path, $device, $inode) = @$entry;
+        my @s = lstat $path;
+        next unless @s && $s[0] == $device && $s[1] == $inode;
+        S_ISDIR($s[2]) ? rmdir($path) : unlink($path);
+    }
+}
+unless ($register) {
+    record($release, mkdir($release, 0700));
+    for my $name (@programs) {
+        record("$release/$name", link("$source/$name", "$release/$name"));
+        record("$bin/$name", symlink("$data/current/$name", "$bin/$name"));
+    }
+    publish_file('receipt', encode_json($receipt), "$config/install.json");
+}
+publish_file('agent', $agent, $plist);
+require_absent("$config/cloud.json", "$config/pool.json", "$home/Library/Logs/vapord.log");
+unless ($register) {
+    symlink "versions/$version", "$data/current" or die "Another installer published a release.\n";
+}
+@created = ();
+system('launchctl', 'bootstrap', "gui/$>", $plist) == 0
+    or die "Vapor is installed. Start the service in Vapor.\n";
+PERL
+}
+
+install_new_host() {
+  case "$VAPOR_RELEASE" in
+    ""|"$VAPOR_PINNED_RELEASE"|"${VAPOR_PINNED_RELEASE#v}") ;;
+    *) echo "Install the Vapor release supplied with this app." >&2; return 1 ;;
+  esac
+  [ "$(uname -m)" = arm64 ] || { echo "The Vapor service requires Apple silicon." >&2; return 1; }
+  dir="$HOME/.local/bin"
+  if [ "$REGISTER_SERVICE" -eq 0 ]; then require_empty_installation; fi
+  require_unowned_host
+  PAIR_ID="$(publish_new_host)"
+  HOST_STAGE="$(mktemp -d "$HOME/.vapor-stage.XXXXXXXX")"
+  if [ "$REGISTER_SERVICE" -eq 0 ]; then
+    curl -q -fsSL --proto '=https' --proto-redir '=https' \
+      "https://raw.githubusercontent.com/vaportown/vapor/$VAPOR_PINNED_RELEASE/scripts/install.sh" -o "$TMP_DIR/install-host.sh"
+    actual="$(shasum -a 256 "$TMP_DIR/install-host.sh")"
+    if [ "$VAPOR_PINNED_RELEASE:${actual%% *}" != "$VAPOR_BOOTSTRAP_SHA256" ]; then
+      echo "The Vapor installer checksum did not match. Download it again." >&2
+      return 1
+    fi
+    # Its PATH instructions point to the private staging home.
+    /usr/bin/env -i HOME="$HOST_STAGE" PATH="$PATH" CURL_HOME=/var/empty VAPOR_VERSION="$VAPOR_PINNED_RELEASE" \
+      /bin/sh "$TMP_DIR/install-host.sh" </dev/null >/dev/null
+    require_empty_installation
+  fi
+  require_unowned_host
+  publish_new_host
+  echo "The Vapor service is installed. Return to Vapor and click Recheck."
+}
+
 install_host() {
+  if [ "$HOST_ONLY" -eq 1 ] && { [ "$START_NEW_HOST" -eq 1 ] || [ "$REGISTER_SERVICE" -eq 1 ]; }; then
+    install_new_host
+    return
+  fi
   case "$VAPOR_RELEASE" in
     "") VAPOR_TAG="$VAPOR_PINNED_RELEASE" ;;
     latest)

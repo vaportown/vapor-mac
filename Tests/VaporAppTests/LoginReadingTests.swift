@@ -205,10 +205,23 @@ final class LoginReadingTests: XCTestCase {
         let setup = labels(SetupSection(store: store), width: 300)
         XCTAssertFalse(screen(store, width: 300, detailed: false).contains("Add login"))
         store.isSetupHidden = true
-        for text in [setup, screen(store, width: 300, detailed: false), screen(store, width: 480, detailed: true)] {
+        for text in [setup, screen(store, width: 300, detailed: false)] {
             XCTAssertTrue(text.contains("Find on this Mac"), text)
             XCTAssertTrue(text.contains("Add login"), text)
         }
+        // Logins shows the three choices directly instead of repeating Add login.
+        let logins = screen(store, width: 480, detailed: true)
+        XCTAssertTrue(logins.contains("Find on this Mac"), logins)
+        XCTAssertFalse(logins.contains("Add login"), logins)
+        for provider in ["Claude Code", "Codex", "Antigravity"] {
+            XCTAssertTrue(logins.contains("Sign in to \(provider)"), logins)
+        }
+        store.clientSetup.showExample([.codex: .missing])
+        let install = screen(store, width: 300, detailed: true)
+        XCTAssertTrue(install.contains("Install Codex"), install)
+        XCTAssertFalse(install.contains("Sign in to Codex"), install)
+        XCTAssertTrue(install.contains("Sign in to Claude Code"), install)
+        XCTAssertTrue(install.contains("Sign in to Antigravity"), install)
         store.isInlineAddExpanded = true
         let expanded = screen(store, width: 300, detailed: false)
         XCTAssertTrue(expanded.contains("Sign in to Claude"))

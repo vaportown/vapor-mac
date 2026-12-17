@@ -184,7 +184,7 @@ final class RexSetupTests: XCTestCase {
         XCTAssertNil(element(host, "vapor.setup.findHarnesses"))
 
         let model = OnboardingModel()
-        model.page = .install
+        model.page = .logins
         let welcome = NSHostingView(rootView: OnboardingView(store: store, model: model, permissions: .shared, onFinish: {})
             .environment(\.accessibilityEnabled, true))
         window.contentView = welcome
@@ -267,13 +267,34 @@ final class RexSetupTests: XCTestCase {
     }
 
     @MainActor
+    func testRexPermissionCanInstallTheAppWithoutRequestingAccessOrReplacingTheCommand() throws {
+        let command = URL(fileURLWithPath: "/fixture/bin/rex")
+        let (store, session) = makeStore(rex: command)
+        defer { session.invalidateAndCancel() }
+        let permissions = PermissionCenter()
+        let missing = PermissionStatus.unavailable("Install Rex.app in Applications first.")
+        permissions.freeze([.automation: missing])
+        let view = PermissionRow(kind: .automation, permissions: permissions, store: store)
+        let window = mount(view, width: 380)
+        defer { window.contentView = nil }
+        let root = try XCTUnwrap(window.contentView)
+        let button = try XCTUnwrap(element(root, "vapor.setup.permissionRex"))
+        XCTAssertEqual(button.accessibilityLabel?(), "Install Rex")
+        XCTAssertTrue(view.detail.contains("Option-click"))
+        XCTAssertEqual(store.rexAppURL, command)
+        XCTAssertEqual(permissions.status(.automation), missing)
+        XCTAssertTrue(permissions.requesting.isEmpty)
+        XCTAssertTrue(RecordingProtocol.recorded.isEmpty)
+    }
+
+    @MainActor
     func testWelcomeReviewOpensTheExistingHarnessListWithoutStartingAnyWork() throws {
         let (store, session) = makeStore(rex: URL(fileURLWithPath: "/Applications/Rex.app"))
         defer { session.invalidateAndCancel() }
         store.state.connection = .connected(hasInitialSnapshot: true)
         store.state.accounts = [AccountRecord(id: "example", label: "Example", provider: .claude, readiness: .signedOut)]
         let model = OnboardingModel()
-        model.page = .install
+        model.page = .logins
         var destination: MainPane?
         store.onOpenMainWindow = { pane, _ in destination = pane }
         let host = NSHostingView(rootView: OnboardingView(store: store, model: model,
@@ -489,6 +510,59 @@ final class RexSetupTests: XCTestCase {
         XCTAssertEqual(store.notice?.primaryAction?.label, "Install Rex")
         XCTAssertEqual(store.setupChecklist?.rexInstalled, false)
         XCTAssertEqual(store.setupChecklist?.canDispatch, false)
+    }
+
+    @MainActor
+    func testMissingProviderKeepsTheDraftAndDirectsThePersonToLogins() async {
+        let (store, session) = makeStore(rex: URL(fileURLWithPath: "/fixture/Rex.app"))
+        defer { session.invalidateAndCancel() }
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.clientSetup.showExample([.codex: .missing])
+        var destination: MainPane?
+        store.onOpenMainWindow = { pane, _ in destination = pane }
+        await store.dispatchTask()
+        XCTAssertEqual(store.notice?.primaryAction?.label, "Open Logins")
+        store.notice?.primaryAction?.perform()
+        XCTAssertEqual(destination, .pool)
+        store.state.accounts = [AccountRecord(id: "codex:work", label: "Work", provider: .codex, readiness: .ready)]
+        await store.dispatchTask()
+        XCTAssertTrue(store.notice?.message.contains("Codex") == true)
+        let target = AccountActionTarget(row: store.state.accounts[0], origin: store.connectionMode, hosts: [])
+        let actions = HarnessMenu.items(for: target, in: store) { _ in XCTFail() }
+        XCTAssertFalse(actions.contains { $0.id.hasPrefix("compose.") })
+        store.state.accounts.append(AccountRecord(id: "claude:home", label: "Personal", provider: .claude, readiness: .ready))
+        store.selectedProvider = .codex
+        await store.dispatchTask()
+        XCTAssertTrue(RecordingProtocol.recorded.isEmpty)
+        XCTAssertEqual(store.dispatchPrompt, "Fix the flaky test")
+        store.selectedProvider = nil
+        store.dismissNotice()
+        await store.dispatchTask()
+        XCTAssertTrue(RecordingProtocol.recorded.contains("/v1/dispatch"), "Auto can choose Claude.")
+    }
+
+    @MainActor
+    func testMissingSelectedLoginOpensTheChosenProviderAndKeepsTheDraft() async {
+        let (store, session) = makeStore(rex: URL(fileURLWithPath: "/fixture/Rex.app"))
+        defer { session.invalidateAndCancel() }
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.state.accounts = [AccountRecord(id: "claude:home", label: "Home", provider: .claude, readiness: .ready)]
+        store.selectedProvider = .codex
+        var destination: MainPane?
+        store.onOpenMainWindow = { pane, _ in destination = pane }
+        for state in [ClientSetup.State.missing, .installed] {
+            store.clientSetup.showExample([.codex: state])
+            store.isInlineAddExpanded = false
+            store.inlineAddProvider = .claude
+            await store.dispatchTask()
+            XCTAssertTrue(store.notice?.message.contains("Codex") == true)
+            store.notice?.primaryAction?.perform()
+            XCTAssertEqual(destination, .pool)
+            XCTAssertEqual(store.inlineAddProvider, .codex)
+            XCTAssertTrue(store.isInlineAddExpanded)
+            XCTAssertEqual(store.dispatchPrompt, "Fix the flaky test")
+            XCTAssertTrue(RecordingProtocol.recorded.isEmpty)
+        }
     }
 
     @MainActor

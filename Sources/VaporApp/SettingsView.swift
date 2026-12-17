@@ -56,6 +56,11 @@ struct SettingsView: View {
 
                     ShortcutSettingsSection()
 
+                    if store.featureDownloads.started || !store.featureDownloads.items.isEmpty {
+                        VaporHairline()
+                        FeatureDownloadsSection(downloads: store.featureDownloads)
+                    }
+
                     VaporHairline()
 
                     VStack(alignment: .leading, spacing: 8) {
@@ -120,11 +125,9 @@ struct SettingsView: View {
                                 .tracking(0.8)
                                 .foregroundStyle(VaporTheme.inkSubtle)
                             Spacer()
-                            Button("Show Welcome") { store.onShowOnboarding?() }
-                                .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                                .accessibilityIdentifier("vapor.settings.showWelcome")
+                            if store.setupChecklist == nil { ReviewSetupButton(store: store) }
                         }
-                        PermissionRow(kind: .automation, permissions: permissions)
+                        PermissionRow(kind: .automation, permissions: permissions, store: store)
                         PermissionRow(kind: .microphone, permissions: permissions)
                     }
                     // Read once here; only the welcome window keeps polling.
@@ -148,28 +151,16 @@ struct SettingsView: View {
 
                     VaporHairline()
 
-                    VaporAdvancedSettings("Local connection, model files, and diagnostics", expanded: $advancedExpanded) {
+                    VaporAdvancedSettings("Local connection and diagnostics", expanded: $advancedExpanded) {
                         localEndpointSettings
 
                         VaporHairline()
 
-                        HStack(spacing: 8) {
-                            let isConnected: Bool = {
-                                if case .connected = store.state.connection { return true }
-                                return false
-                            }()
-                            Button("Import local harnesses") {
-                                Task { await store.importLocalAccounts() }
-                            }
-                            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                            .disabled(store.isBusy || !isConnected)
-
-                            Button("Copy diagnostics") {
-                                copyDiagnostics()
-                            }
-                            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                            .accessibilityIdentifier("vapor.settings.copyDiagnostics")
+                        Button("Copy diagnostics") {
+                            copyDiagnostics()
                         }
+                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                        .accessibilityIdentifier("vapor.settings.copyDiagnostics")
 
                         if store.allowConnections, store.isMainWindowOpen,
                            let context = store.installationHealth {
@@ -298,6 +289,15 @@ struct SettingsView: View {
                     ),
                 ]
             )
+
+            if !store.isSignedInToCloud {
+                Text(store.needsLocalSetupMode
+                     ? "Choose Local Daemon to finish setting up this Mac before signing in to Cloud Relay."
+                     : "Use Local Daemon to run sessions on this Mac. Sign in to Vapor to reach them from another device.")
+                    .font(VaporFont.reading(11.5))
+                    .foregroundStyle(VaporTheme.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             if store.isSignedInToCloud, !store.isSigningInToCloud {
                 VStack(alignment: .leading, spacing: 8) {

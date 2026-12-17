@@ -1226,6 +1226,7 @@ final class MainWindowModel {
             guard target.canUseHost(in: store.state),
                   let account = target.current(in: store.state, mode: store.connectionMode),
                   account.readiness.isReady, !store.state.subscriptionRequired,
+                  !target.isLocal || store.setupIssue(for: account, at: store.nowSecs) == nil,
                   DispatchBar.providers.contains(account.provider),
                   !AccountAvailability.ordinaryQuotaExhausted(account, now: store.nowSecs) else { return }
             if store.connectionMode.isCloudRelay, let host = target.hostID { store.selectHost(host) }

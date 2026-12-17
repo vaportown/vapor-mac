@@ -70,10 +70,14 @@ final class HarnessLoginRunner {
         var openURL: @MainActor @Sendable (URL) -> Void
 
         static var live: Configuration {
-            Configuration(
+            // Finder's PATH omits ~/.local/bin. Match the managed service even
+            // when a login shell would choose another copy of the command.
+            var environment = ProcessInfo.processInfo.environment
+            environment["PATH"] = RexInstaller.managedCommandDirectories().joined(separator: ":")
+            return Configuration(
                 shellPath: "/bin/zsh",
-                shellArguments: ["-l", "-c"],
-                environment: ProcessInfo.processInfo.environment,
+                shellArguments: ["-f", "-c"],
+                environment: environment,
                 openURL: { url in
                     NSWorkspace.shared.open(url)
                 }

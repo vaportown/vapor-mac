@@ -133,6 +133,9 @@ enum MarketingRenderer {
         store.nowSecs = nowSecs
         store.dispatchPrompt = dispatchPrompt
         store.localDaemonPath = "/usr/local/bin/vapord"
+        store.clientSetup.showExample()
+        store.featureDownloads.showExample(.available)
+        store.trailRunways = SnapshotRenderer.confirmedGoogleLogin(in: accounts, at: nowSecs, label: "personal")
         // Fixed helper state, so the Settings line does not depend on the machine that renders.
         store.localBrowserPath = "/Applications/Vapor.app/Contents/Helpers/VaporBrowser.app/Contents/MacOS/vapor-browser"
         store.localClaudeResetPath = "/Applications/VaporClaudeReset.app/Contents/MacOS/vapor-plugin-claude-reset"

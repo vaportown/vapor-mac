@@ -60,11 +60,19 @@ struct MainSidebarView: View {
                         .frame(height: lower)
                     } else if !writing {
                         if !route.connected {
-                            VaporSmoothScrollView {
-                                DaemonRecoveryView(store: store, onShowSettings: { model.request(.settings(.general), store: store) })
+                            if !isCompact && settingsOffersSetup && store.usesManagedHostEndpoint {
+                                Text("Sessions will appear when the Vapor service connects.")
+                                    .font(VaporFont.reading(12))
+                                    .foregroundStyle(VaporTheme.inkMuted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .padding(VaporTheme.horizontalMargin)
+                            } else {
+                                VaporSmoothScrollView {
+                                    DaemonRecoveryView(store: store, onShowSettings: { model.request(.settings(.general), store: store) })
+                                }
                             }
                         } else {
-                            if showsComposer, needsSetup {
+                            if showsComposer, needsSetup, !settingsOffersSetup {
                                 noAccounts(width: geometry.size.width)
                                     .padding(.horizontal, 12).padding(.bottom, 8)
                             }
@@ -207,6 +215,11 @@ struct MainSidebarView: View {
 
     // MARK: - Sessions
 
+    private var settingsOffersSetup: Bool {
+        model.pane == .pool || (model.pane == .settings && (model.settingsSection == .accounts
+            || (model.settingsSection == .general && store.setupChecklist != nil)))
+    }
+
     private var sessionList: some View {
         SessionGridView(store: store, model: model, overlayCoordinator: overlayCoordinator)
     }
@@ -239,7 +252,7 @@ struct MainSidebarView: View {
                     }
                 }
                 .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-                .disabled(!store.canFindLogins)
+                .disabled(!store.canImportLogins)
                 .accessibilityIdentifier("vapor.main.new.syncAccounts")
                 if store.setupChecklist?.harnesses == .observed(enrolled: 0, ready: 0) {
                     Button(HarnessSetupInventory.addAction) {
@@ -266,11 +279,13 @@ struct MainSidebarView: View {
         private let notice: String?
         private let candidates: [AccountRecord]
         private let total: Int
+        private let googleLogin: PoolStore.GoogleLoginConfirmation?
 
         @MainActor init(store: PoolStore, accounts: [AccountRecord]) {
             let state = store.accountPresentation
             let logins = accounts.filter { !$0.isPreviousLogin }
             total = logins.count
+            var confirmation: PoolStore.GoogleLoginConfirmation?
             if !store.isConnected || store.isDaemonAnsweringSlowly {
                 notice = store.connectionSubtitle
                 candidates = []
@@ -279,15 +294,26 @@ struct MainSidebarView: View {
                 candidates = []
             } else {
                 notice = nil
+                let managesClients = store.managesProviderClients
                 candidates = logins.filter { account in
                     let target = AccountActionTarget(row: account, origin: store.connectionMode, hosts: state.hosts)
-                    return target.unavailableReason(in: state) == nil
+                    guard target.unavailableReason(in: state) == nil else { return false }
+                    guard target.isLocal, managesClients else { return true }
+                    if let client = ProviderClient(account.provider), store.clientSetup.states[client]?.needsInstall == true {
+                        return false
+                    }
+                    if let login = store.googleLoginConfirmation(for: account) { confirmation = login }
+                    return true
                 }
             }
+            googleLogin = confirmation
         }
 
         func label(at now: UInt64) -> String {
-            notice ?? AccountsSummary.readiness(candidates: candidates, total: total, now: now)
+            if let notice { return notice }
+            let current = googleLogin?.contains(now) == false
+                ? candidates.filter { $0.id != "antigravity:local" } : candidates
+            return AccountsSummary.readiness(candidates: current, total: total, now: now)
         }
     }
 }

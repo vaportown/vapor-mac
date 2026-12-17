@@ -2,15 +2,21 @@
 # SPDX-License-Identifier: FSL-1.1-MIT
 
 """Exercise the installer with synthetic destinations and check native host restart entry points."""
+import fcntl
+import hashlib
+import json
 import os
 from pathlib import Path
+import plistlib
 import re
+import shlex
 import subprocess
 import tempfile
 import unittest
 
 INSTALL = Path(__file__).with_name("install.sh").resolve()
 HOST = "0.7.49"
+BOOTSTRAP = "8848bfe529ba7a9450a759076d58e08c7f32c38826630962c48d20fd3d0df533"
 
 
 class NativeHostRestarts(unittest.TestCase):
@@ -46,6 +52,318 @@ class NativeHostRestarts(unittest.TestCase):
             for entry, caller in allowed.items():
                 if entry in line:
                     self.assertEqual(current, caller, f"{source.name}:{number} uses {entry} in {current}")
+
+
+class MacFirstInstall(unittest.TestCase):
+    """Private copy of the script with an offline release, login home and system commands.
+
+    The real installer accepts none of these as overrides. Even an unexpected URL
+    or launchctl action stays inside this fixture.
+    """
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name).resolve()
+        self.home = root / "Mía's <Mac> & Studio"
+        self.home.mkdir()
+        self.cmd = root / "commands"
+        self.cmd.mkdir()
+        self.bin = self.home / ".local/bin"
+        self.data = self.home / ".local/share/vapor"
+        self.config = self.home / ".config/vapor"
+        self.plist = self.home / "Library/LaunchAgents/town.vapor.vapord.plist"
+        self.release = self.data / "versions" / HOST
+        self.download = self.home / "fixture.sh"
+        self.env = dict(HOME=str(self.home), PATH=f"{self.cmd}:/usr/bin:/bin", PRIVATE_MARKER="present")
+        self.program("uname", 'if [ "$1" = -m ]; then echo arm64; else echo Darwin; fi')
+        self.program("pgrep", 'exit "${RUNNING:-1}"')
+        self.program("launchctl", """
+case "$1" in
+  print)
+    test "$2" = "gui/$(id -u)/town.vapor.vapord"
+    test ! -f "$HOME/live" || exit 0
+    exit "${SERVICE_STATUS:-113}" ;;
+  bootstrap)
+    printf '%s\\n' "$@" >> "$HOME/service"
+    test -x "$HOME/.local/bin/vapord" && test -f "$3"
+    test ! -f "$HOME/fail-bootstrap" ;;
+  *) exit 70 ;;
+esac""")
+        self.program("curl", """
+case "$*" in
+  *127.0.0.1*) exit "${PROBE:-7}" ;;
+esac
+test "$1 $2 $3 $4 $5 $6" = '-q -fsSL --proto =https --proto-redir =https'
+test "$7" = 'https://raw.githubusercontent.com/vaportown/vapor/v@HOST@/scripts/install.sh'
+test "$8" = -o
+touch "$HOME/fetched"
+cp "$HOME/fixture.sh" "$9"
+exit "${DOWNLOAD_STATUS:-0}"
+""".replace("@HOST@", HOST))
+        self.download.write_text(r"""
+set -eu
+case "$HOME" in @HOME@/.vapor-stage.*) ;; *) exit 80 ;; esac
+parent=${HOME%/*}
+test "$VAPOR_VERSION" = "v@HOST@"
+test -z "${VAPOR_INSTALL_DIR+x}${VAPOR_TARGET+x}${PRIVATE_MARKER+x}"
+touch "$parent/staging"
+echo "Add $HOME/.local/bin to your PATH"
+dest="$HOME/.local/share/vapor/versions/@HOST@"
+mkdir -p "$dest" "$HOME/.config/vapor" "$HOME/.local/bin"
+echo '#!/bin/sh
+touch "$HOME/executed"' > "$dest/vapor"
+ln "$dest/vapor" "$dest/vapord"
+cp "$dest/vapor" "$dest/vapor-plugin-host"
+cp "$dest/vapor" "$dest/vapor-trail-0.6.12"
+chmod 755 "$dest"/*
+printf '{"version":"@HOST@","install_method":"script","layout":"linked","target":"aarch64-apple-darwin","install_dir":"%s/.local/bin","installed_at":"2026-11-01T00:00:00Z"}\n' "$HOME" > "$HOME/.config/vapor/install.json"
+if test -f "$parent/during"; then /bin/sh -eu "$parent/during" "$parent" "$dest"; fi
+""".replace("@HOST@", HOST).replace("@HOME@", shlex.quote(str(self.home))))
+        source = INSTALL.read_text()
+        digest = hashlib.sha256(self.download.read_bytes()).hexdigest()
+        for original, fixture in [
+            (f'VAPOR_BOOTSTRAP_SHA256="v{HOST}:{BOOTSTRAP}"', f'VAPOR_BOOTSTRAP_SHA256="v{HOST}:{digest}"'),
+            ("export PATH=/usr/bin:/bin:/usr/sbin:/sbin", "export PATH=" + shlex.quote(self.env["PATH"])),
+            ("my $login = $> && $> == $< ? (getpwuid($>))[7] : '';", f"my $login = q|{self.home}|;"),
+        ]:
+            self.assertEqual(source.count(original), 1, original)
+            source = source.replace(original, fixture)
+        self.installer = root / "installer.sh"
+        self.installer.write_text(source)
+
+    def program(self, name, contents):
+        path = self.cmd / name
+        path.write_text("#!/bin/sh\nset -eu\n" + contents + "\n")
+        path.chmod(0o700)
+
+    def install(self, success=False, version=f"v{HOST}", options=None, **environment):
+        if options is None:
+            options = ["--vapor-version", version, "--start-new-host"]
+        result = subprocess.run(["/bin/sh", self.installer, "--host-only", *options],
+                                env=self.env | environment, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
+        self.assertEqual(list(self.home.glob(".vapor-stage.*")), [])
+        self.assertFalse((self.home / "executed").exists())
+        return result.stdout + result.stderr
+
+    def test_publishes_the_pinned_linked_release_and_only_bootstraps_a_new_local_agent(self):
+        message = self.install(True, DO_NOT_TRACK=" True ", VAPOR_TELEMETRY_DISABLED="yes")
+        self.assertEqual(message.strip(), "The Vapor service is installed. Return to Vapor and click Recheck.")
+        self.assertEqual(os.readlink(self.data / "current"), "versions/" + HOST)
+        for name in ("vapor", "vapord", "vapor-plugin-host", "vapor-trail-0.6.12"):
+            self.assertEqual(os.readlink(self.bin / name), str(self.data / "current" / name))
+            self.assertTrue((self.bin / name).samefile(self.release / name))
+        self.assertTrue((self.bin / "vapor").samefile(self.bin / "vapord"))
+        receipt = json.loads((self.config / "install.json").read_bytes())
+        self.assertEqual(receipt, dict(version=HOST, layout="linked", install_dir=str(self.bin),
+                                       install_method="script", target="aarch64-apple-darwin", installed_at="2026-11-01T00:00:00Z"))
+        log = str(self.home / "Library/Logs/vapord.log")
+        self.assertEqual(plistlib.loads(self.plist.read_bytes()), {
+            "Label": "town.vapor.vapord",
+            "ProgramArguments": [str(self.bin / "vapord"), "--listen", "127.0.0.1:7845", "--state", str(self.config / "pool.json")],
+            "EnvironmentVariables": {"PATH": f"{self.bin}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+                                     "VAPOR_SUPERVISOR": "launchd", "DO_NOT_TRACK": "1", "VAPOR_TELEMETRY_DISABLED": "1"},
+            "ProcessType": "Interactive", "RunAtLoad": True, "KeepAlive": {"SuccessfulExit": False},
+            "StandardOutPath": log, "StandardErrorPath": log,
+        })
+        self.install(False)
+        self.assertEqual((self.home / "service").read_text().splitlines(),
+                         ["bootstrap", f"gui/{os.getuid()}", str(self.plist)])
+
+    def test_partial_download_wrong_tag_or_hash_never_runs_the_installer(self):
+        self.install(version="latest")
+        self.install(version="0.7.48")
+        self.assertFalse((self.home / "fetched").exists())
+        self.install(DOWNLOAD_STATUS="9")
+        source = self.installer.read_text()
+        self.installer.write_text(source.replace(f'VAPOR_BOOTSTRAP_SHA256="v{HOST}:', 'VAPOR_BOOTSTRAP_SHA256="v0.7.48:'))
+        self.assertIn("checksum", self.install())
+        self.installer.write_text(source)
+        self.download.write_text(self.download.read_text() + "\n# Different bytes")
+        self.assertIn("checksum", self.install())
+        self.assertFalse((self.home / "staging").exists())
+
+    def test_no_session_or_destination_overrides(self):
+        for name in ("VAPOR_SESSION_ID", "VAPOR_SESSION_CREDENTIAL", "VAPOR_SESSION_LINK_CREDENTIAL", "VAPOR_AUTH_TOKEN",
+                     "VAPOR_INSTALL_DIR", "VAPOR_TARGET", "VAPOR_DAEMON_URL", "VAPOR_HOST_ID", "VAPOR_CLOUD_TOKEN"):
+            with self.subTest(name=name):
+                self.install(**{name: ""})
+        self.assertFalse((self.home / "fetched").exists())
+
+    def test_refuses_a_started_service_before_download_or_while_staging(self):
+        self.install(SERVICE_STATUS="0")
+        self.install(PROBE="0")
+        self.install(RUNNING="0")
+        self.assertFalse((self.home / "fetched").exists())
+        (self.home / "during").write_text('touch "$1/live"')
+        self.install()
+        self.assertTrue((self.home / "staging").exists())
+        self.assertFalse(self.plist.exists())
+        self.assertFalse((self.home / "service").exists())
+
+    def test_rejects_symlink_parents_and_dangling_commands(self):
+        elsewhere = self.home / "elsewhere"
+        elsewhere.mkdir()
+        for name in (".config", ".local", "Library"):
+            (self.home / name).symlink_to(elsewhere)
+            self.install()
+            (self.home / name).unlink()
+        self.assertEqual(list(elsewhere.iterdir()), [])
+        self.bin.mkdir(parents=True)
+        (self.bin / "vapord").symlink_to("missing")
+        self.install()
+        self.assertEqual(os.readlink(self.bin / "vapord"), "missing")
+        self.assertFalse((self.home / "fetched").exists())
+
+    def test_failed_or_incomplete_stage_never_publishes(self):
+        for during in ("exit 7", "kill -TERM $$", 'rm "$2/vapor-plugin-host"', 'rm "$2/vapor-trail-0.6.12"'):
+            with self.subTest(during=during):
+                (self.home / "during").write_text(during)
+                self.install()
+                self.assertTrue((self.home / "staging").exists())
+                self.assertFalse(self.plist.exists())
+                self.assertFalse((self.data / "current").is_symlink())
+                self.assertFalse((self.home / "service").exists())
+
+    def test_does_not_touch_a_host_or_companion_that_arrives_while_staging(self):
+        for path in [self.bin / name for name in ("vapor", "vapord", "vapor-plugin-host", "vapor-trail-0.6.12", "vapor-trail-older")] + [
+            self.config / "cloud.json", self.config / "pool.json", self.config / "install.json",
+            self.data / "current", self.release, self.release.parent / "0.7.50", self.plist,
+        ]:
+            with self.subTest(path=path):
+                path.parent.mkdir(exist_ok=True, parents=True)
+                (self.home / "during").write_text(f"echo other > {shlex.quote(str(path))}")
+                self.install()
+                self.assertEqual(path.read_text(), "other\n")
+                path.unlink()
+                self.assertFalse((self.home / "service").exists())
+
+    def test_respects_both_upstream_locks(self):
+        self.bin.mkdir(parents=True)
+        self.data.mkdir(parents=True)
+        lock = self.data / ".update.lock"
+        lock.touch()
+        for path in (self.bin, lock):
+            fd = os.open(path, os.O_RDONLY)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                self.install()
+            finally:
+                os.close(fd)
+            self.assertFalse(self.plist.exists())
+            self.assertFalse((self.data / "current").is_symlink())
+
+    def test_exclusive_plist_publication_preserves_a_last_moment_competitor(self):
+        # Insert the other publisher after the final checks, at the last link.
+        contender = self.home / "other"
+        contender.write_text("other service")
+        where = "publish_file('agent', $agent, $plist);"
+        source = self.installer.read_text()
+        self.assertEqual(source.count(where), 1)
+        self.installer.write_text(source.replace(where, 'link("$home/other", $plist) or die;\n' + where))
+        self.install()
+        self.assertTrue(self.plist.samefile(contender))
+        self.assertEqual(contender.read_text(), "other service")
+        self.assertFalse((self.home / "service").exists())
+        self.assertEqual(list(self.bin.iterdir()), [])
+        self.assertFalse(self.release.exists())
+        self.assertFalse((self.config / "install.json").exists())
+
+    def test_bootstrap_failure_keeps_the_complete_install_for_start_service(self):
+        (self.home / "fail-bootstrap").touch()
+        self.assertIn("Start the service", self.install(DO_NOT_TRACK="0", VAPOR_TELEMETRY_DISABLED=" FALSE "))
+        self.assertTrue((self.bin / "vapord").is_file())
+        env = plistlib.loads(self.plist.read_bytes())["EnvironmentVariables"]
+        self.assertNotIn("DO_NOT_TRACK", env)
+        self.assertNotIn("VAPOR_TELEMETRY_DISABLED", env)
+
+    def pair(self, directory, daemon=HOST):
+        directory.mkdir(parents=True, exist_ok=True)
+        for name, version in [("vapor", HOST), ("vapord", daemon)]:
+            binary = directory / name
+            binary.write_text(f"""#!/bin/sh
+if test "$*" != --version; then touch "$HOME/executed"; exit 1; fi
+echo {name} >> "$HOME/versions"
+echo "{name} {version}"
+""")
+            binary.chmod(0o700)
+
+    def register(self, success=False, **environment):
+        message = self.install(success, options=["--register-service"], **environment)
+        self.assertFalse((self.home / "fetched").exists())
+        if not success:
+            self.assertFalse((self.home / "service").exists())
+        return message
+
+    def test_registration_only_adds_a_service_for_matching_local_commands(self):
+        self.pair(self.bin)
+        before = {p: p.stat().st_ino for p in self.bin.iterdir()}
+        self.install()
+        self.assertFalse((self.home / "versions").exists())
+        self.register(True)
+        self.assertEqual((self.home / "versions").read_text().splitlines(), ["vapor", "vapord"])
+        self.assertEqual({p: p.stat().st_ino for p in self.bin.iterdir()}, before)
+        self.assertFalse((self.config / "install.json").exists())
+        self.assertFalse((self.data / "current").is_symlink())
+        self.assertEqual(plistlib.loads(self.plist.read_bytes())["ProgramArguments"][0], str(self.bin / "vapord"))
+        self.assertEqual((self.home / "service").read_text().splitlines()[0], "bootstrap")
+
+    def test_registration_follows_the_official_layout_and_keeps_the_stable_path(self):
+        self.pair(self.release)
+        (self.data / "current").symlink_to("versions/" + HOST)
+        self.bin.mkdir()
+        for command in self.release.iterdir():
+            (self.bin / command.name).symlink_to(self.data / "current" / command.name)
+        self.config.mkdir(parents=True)
+        receipt = self.config / "install.json"
+        receipt.write_text(json.dumps(dict(install_dir=str(self.bin), install_method="script", layout="linked")))
+        before = receipt.read_bytes()
+        self.register(True)
+        self.assertEqual(plistlib.loads(self.plist.read_bytes())["ProgramArguments"][0], str(self.bin / "vapord"))
+        self.assertEqual(receipt.read_bytes(), before)
+
+    def test_registration_refuses_mixed_versions_custom_paths_and_occupied_hosts(self):
+        self.register()
+        self.pair(self.bin, daemon="0.7.48")
+        for conflict in (["--start-new-host"], ["--with-vapor"], ["--vapor-version", "latest"]):
+            self.install(options=["--register-service", *conflict])
+        self.assertFalse((self.home / "versions").exists())
+        self.assertIn("versions differ", self.register())
+        (self.home / "versions").unlink()
+        self.pair(self.bin)
+        self.register(RUNNING="0")
+        self.register(SERVICE_STATUS="0")
+        self.register(PROBE="28")
+        for name in ("cloud.json", "pool.json", "install.json"):
+            self.config.mkdir(exist_ok=True, parents=True)
+            path = self.config / name
+            path.write_text('{"install_method":"script","install_dir":"/other"}')
+            self.register()
+            path.unlink()
+        self.plist.parent.mkdir(parents=True, exist_ok=True)
+        self.plist.write_text("custom")
+        self.register()
+        self.assertEqual(self.plist.read_text(), "custom")
+        self.plist.unlink()
+        binary = self.bin / "vapord"
+        binary.rename(self.home / "other")
+        binary.symlink_to(self.home / "other")
+        self.register()
+        self.assertFalse((self.home / "versions").exists())
+        self.assertFalse(self.plist.exists())
+
+    def test_registration_rechecks_the_verified_pair_and_bounds_a_stalled_version_check(self):
+        self.pair(self.bin)
+        binary = self.bin / "vapord"
+        binary.write_text(f'#!/bin/sh\nmv "$HOME/other" "$HOME/.local/bin/vapor"\necho "vapord {HOST}"\n')
+        (self.home / "other").write_bytes(binary.read_bytes())
+        (self.home / "other").chmod(0o700)
+        self.assertIn("commands changed", self.register())
+        self.pair(self.bin)
+        binary.write_text("#!/bin/sh\nexec /bin/sleep 30\n")
+        self.assertIn("timed out", self.register())
+        self.assertFalse(self.plist.exists())
 
 
 class Installation(unittest.TestCase):
@@ -106,7 +424,7 @@ esac""")
 
     def install(self, success, **environment):
         result = subprocess.run(["/bin/sh", str(INSTALL), "--host-only"], env=self.env | environment,
-                                capture_output=True, text=True, check=False)
+                                capture_output=True, text=True, check=False, timeout=10)
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
         return result.stdout + result.stderr
 

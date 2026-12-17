@@ -173,6 +173,7 @@ enum SnapshotRenderer {
                 let store = makeStore(nowSecs: baseNow, tasks: [])
                 store.state.connection = .disconnected
                 store.localDaemonPath = nil
+                store.setupService.phase = .available
                 store.daemonVersion = nil
                 return AnyView(makeRoot(store: store))
             }),
@@ -510,22 +511,6 @@ enum SnapshotRenderer {
 
     #endif
 
-    private static func renderOnboarding(to dirURL: URL, baseNow: UInt64) throws -> [String] {
-        var paths: [String] = []
-        for page in OnboardingPage.allCases {
-            let store = makeStore(nowSecs: baseNow, tasks: [])
-            store.rexAppURL = nil
-            store.state.accounts = []
-            let model = OnboardingModel()
-            model.page = page
-            let url = dirURL.appendingPathComponent("60-onboarding-\(page.rawValue)-\(page.title.lowercased().replacingOccurrences(of: " ", with: "-")).png")
-            try renderPNG(view: OnboardingView(store: store, model: model, permissions: PermissionCenter.shared, onFinish: {}),
-                          to: url, size: CGSize(width: 640, height: 520))
-            paths.append(url.path)
-        }
-        return paths
-    }
-
     /// Draws the real main window, title bar and window buttons included, without ever
     /// putting it on screen, and writes down what the title bar measured and which view
     /// a click in it would reach. The strips under the bar depend on both.
@@ -789,12 +774,7 @@ enum SnapshotRenderer {
                 let managed = AccountRecord(id: "codex:managed:" + String(repeating: "b", count: 64),
                     label: "Workspace Codex", provider: .codex, readiness: .limited(resetsAtSecs: nil, reason: "Managed profile: qualification_expired"))
                 s.state.accounts = [agy, managed]
-                // Use the production direct-snapshot decoder, including a generic WS label.
-                let raw = try! JSONEncoder().encode(agy)
-                var projected = try! JSONSerialization.jsonObject(with: raw) as! [String: Any]
-                projected["facets"] = ["vapor-native-login": ["email": "fixture@example.test", "plan": "Google AI Ultra", "observed_at_secs": baseNow]]
-                let snapshot = try! JSONSerialization.data(withJSONObject: ["accounts": [projected]])
-                s.trailRunways = try! JSONDecoder().decode(TrailRunways.self, from: snapshot)
+                s.trailRunways = confirmedGoogleLogin(in: [agy], at: baseNow, label: "fixture@example.test")
                 let data = Data(#"{"imported":[],"skipped":[],"inventory":[{"provider":"antigravity","source":"local","status":"existing"},{"provider":"codex","source":"managed","status":"unavailable","reason":"qualification_expired"}]}"#.utf8)
                 s.accountInventory = try! JSONDecoder().decode(ImportAccountsResponse.self, from: data)
                 return makeMainWindow(store: s) { model, _ in model.showSettings(.accounts) }
@@ -1137,6 +1117,17 @@ enum SnapshotRenderer {
         return coordinator
     }
 
+    /// Exercise the same direct-snapshot decoder as a real sign-in. The folder
+    /// in the sample accounts alone must never count as a confirmed Google login.
+    static func confirmedGoogleLogin(in accounts: [AccountRecord], at now: UInt64, label: String) -> TrailRunways {
+        guard let agy = accounts.first(where: { $0.id == "antigravity:local" }) else { return TrailRunways() }
+        let raw = try! JSONEncoder().encode(agy)
+        var projected = try! JSONSerialization.jsonObject(with: raw) as! [String: Any]
+        projected["facets"] = ["vapor-native-login": ["email": label, "plan": "Google AI Ultra", "observed_at_secs": now]]
+        let snapshot = try! JSONSerialization.data(withJSONObject: ["accounts": [projected]])
+        return try! JSONDecoder().decode(TrailRunways.self, from: snapshot)
+    }
+
     static func makeStore(
         nowSecs: UInt64,
         tasks: [TaskRecord],
@@ -1156,6 +1147,8 @@ enum SnapshotRenderer {
         store.nowSecs = nowSecs
         store.dispatchPrompt = dispatchPrompt
         store.localDaemonPath = "/usr/local/bin/vapord"
+        store.clientSetup.showExample()
+        store.featureDownloads.showExample(.available)
         store.daemonVersion = daemonVersion
         store.sessionsLoaded = true
         store.state = PoolState(
@@ -1167,6 +1160,7 @@ enum SnapshotRenderer {
             metadata: ["daemon": "vapord", "version": daemonVersion],
             lastSnapshotAtSecs: nowSecs - 8
         )
+        store.trailRunways = confirmedGoogleLogin(in: store.state.accounts, at: nowSecs, label: "fixture@example.test")
         let resolvedTabs = browserTabs ?? sampleBrowserTabs()
         store.browserStatus = .running(
             version: LocalBrowserDiscovery.pinnedVersion,

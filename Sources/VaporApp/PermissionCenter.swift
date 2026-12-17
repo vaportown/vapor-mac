@@ -227,10 +227,12 @@ final class PermissionCenter {
                 UserDefaults.standard.set(result == .granted, forKey: Self.automationKey)
             }
             set(.automation, result)
+        } else if Self.rexAppURL() == nil {
+            set(.automation, .unavailable("Install Rex.app in Applications first."))
         } else if UserDefaults.standard.object(forKey: Self.automationKey) != nil {
             set(.automation, UserDefaults.standard.bool(forKey: Self.automationKey) ? .granted : .denied)
         } else {
-            set(.automation, Self.rexAppURL() == nil ? .unavailable("Needs the Rex app.") : .notDetermined)
+            set(.automation, .notDetermined)
         }
     }
 

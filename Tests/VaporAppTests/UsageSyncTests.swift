@@ -112,6 +112,170 @@ final class UsageSyncTests: XCTestCase {
     }
 
     @MainActor
+    func testAntigravitySignInRequiresStatusAndAHostReceiptWithoutASecondProbe() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let agy = home.appendingPathComponent("agy")
+        try """
+        #!/bin/sh
+        echo "$*" >> "$HOME/calls"
+        test "$*" = login || { test "$*" = "login --status" && test -f "$HOME/approved"; }
+        """.write(to: agy, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: agy.path)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [UsageSyncProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let store = PoolStore(session: session, environment: ["VAPOR_MAC_LOG_PATH": "/dev/null"],
+                              allowConnections: false, connectionModeOverride: .local(.defaultLocal))
+        defer { store.cancelHarnessSignIn(); session.invalidateAndCancel() }
+        store.daemonVersion = "0.7.49"
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.state.accounts = [AccountRecord(id: "antigravity:local", label: "Local", provider: .antigravity, readiness: .ready)]
+        store.clientSetup.start(.init(installed: { $0 == .agy }, install: { _, _ in XCTFail() },
+                                      antigravitySignedIn: { XCTFail("Second status probe"); return false }))
+        await store.clientSetup.refresh()?.value
+        store.harnessLoginConfiguration = .init(shellPath: "/bin/sh", shellArguments: ["-c"],
+            environment: ["PATH": home.path, "HOME": home.path], openURL: { _ in XCTFail() })
+
+        func signIn() async throws {
+            store.startHarnessSignIn(provider: .antigravity, label: "")
+            let until = ContinuousClock.now.advanced(by: .seconds(5))
+            while store.harnessLogin.isActive {
+                guard ContinuousClock.now < until else { throw CocoaError(.userCancelled) }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+
+        UsageSyncProtocol.fixture.reset(body: Data(#"{"imported":[],"skipped":[]}"#.utf8))
+        try await signIn()
+        guard case .failed(.antigravity, _) = store.harnessLogin else { return XCTFail("Expected failed status") }
+        XCTAssertTrue(UsageSyncProtocol.fixture.recorded().isEmpty)
+        XCTAssertEqual(store.setupChecklist?.isDone(.harness), false)
+
+        try Data().write(to: home.appendingPathComponent("approved"))
+        try await signIn()
+        guard case .failed(.antigravity, _) = store.harnessLogin else { return XCTFail("Expected missing profile") }
+        XCTAssertEqual(store.setupChecklist?.isDone(.harness), false)
+
+        let entry = AccountInventoryEntry(provider: .antigravity, accountId: "antigravity:local",
+                                          source: "local", status: "imported", reason: nil)
+        let receipt = ImportAccountsResponse(imported: store.state.accounts, skipped: [], inventory: [entry])
+        UsageSyncProtocol.fixture.reset(body: try JSONEncoder().encode(receipt))
+        try await signIn()
+        XCTAssertEqual(store.harnessLogin, .idle)
+        XCTAssertEqual(store.setupChecklist?.isDone(.harness), true)
+        XCTAssertEqual(UsageSyncProtocol.fixture.recorded().map { $0.url?.path }, ["/v1/accounts/import"])
+        let calls = try String(contentsOf: home.appendingPathComponent("calls"), encoding: .utf8)
+        XCTAssertEqual(calls, String(repeating: "login\nlogin --status\n", count: 3))
+    }
+
+    @MainActor
+    func testManualGoogleCheckConfirmsSignInWithoutAnEmailUntilItExpires() async throws {
+        let (store, session) = makeStore(mode: .local(.defaultLocal))
+        defer { session.invalidateAndCancel() }
+        store.daemonVersion = "0.7.49"
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        let login = AccountRecord(id: "antigravity:local", label: "Local", provider: .antigravity, readiness: .ready)
+        store.state.accounts = [login]
+        store.clientSetup.start(.init(installed: { $0 == .agy }, install: { _, _ in XCTFail() },
+                                      antigravitySignedIn: { true }))
+        await store.clientSetup.refresh()?.value
+        XCTAssertEqual(store.setupChecklist?.isDone(.harness), false)
+        UsageSyncProtocol.fixture.reset(body: Data(#"{"imported":[],"skipped":["antigravity:local"]}"#.utf8))
+        await store.recheckAntigravity()
+        let now = store.nowSecs
+        XCTAssertNil(store.trailRunways.nativeLogin(for: login, at: now))
+        XCTAssertNil(store.setupIssue(for: login, at: now))
+        XCTAssertEqual(store.setupChecklist?.isDone(.harness), true)
+        let sidebar = MainSidebarView.HarnessStatus(store: store, accounts: [login])
+        XCTAssertEqual(sidebar.label(at: now), "1 ready")
+        XCTAssertTrue(store.needsLoginCheck(login, at: now - 1))
+        XCTAssertFalse(store.needsLoginCheck(login, at: now + 900))
+        store.nowSecs += 901
+        XCTAssertEqual(store.setupChecklist?.isDone(.harness), false)
+        XCTAssertEqual(sidebar.label(at: store.nowSecs), "None ready")
+        XCTAssertEqual(store.state.accounts, [login])
+
+        UsageSyncProtocol.fixture.reset(body: Data(#"{"imported":[],"skipped":[]}"#.utf8))
+        await store.recheckAntigravity()
+        XCTAssertNil(store.clientSetup.googleCheck)
+        XCTAssertEqual(store.setupChecklist?.isDone(.harness), false)
+    }
+
+    @MainActor
+    func testManualGoogleRecheckStartsOneNewProbeAndReportsDiscoveryFailure() async throws {
+        let (store, session) = makeStore(mode: .local(.defaultLocal))
+        defer { UsageSyncProtocol.fixture.release(); session.invalidateAndCancel() }
+        store.daemonVersion = "0.7.49"
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.state.accounts = [AccountRecord(id: "antigravity:local", label: "Local", provider: .antigravity, readiness: .ready)]
+        store.clientSetup.start(.init(installed: { $0 == .agy }, install: { _, _ in XCTFail() },
+                                      antigravitySignedIn: { false }))
+        await store.clientSetup.refresh()?.value
+        let revision = store.accountDiscoveryRevision
+        let reply = Data(#"{"imported":[],"skipped":["antigravity:local"]}"#.utf8)
+        UsageSyncProtocol.fixture.reset(body: reply, hold: true)
+        let check = Task { await store.recheckAntigravity() }
+        try await waitForRequests(1)
+        XCTAssertTrue(store.checkingAntigravity)
+        XCTAssertFalse(store.canImportLogins)
+        await store.recheckAntigravity()
+        UsageSyncProtocol.fixture.release()
+        await check.value
+        XCTAssertEqual(UsageSyncProtocol.fixture.recorded().map(\.httpMethod), ["POST"])
+        XCTAssertEqual(UsageSyncProtocol.fixture.recorded().map { $0.url?.path }, ["/v1/accounts/import"])
+        XCTAssertEqual(store.accountDiscoveryRevision, revision + 1)
+        XCTAssertEqual(store.harnessLogin, .idle)
+        XCTAssertEqual(store.setupChecklist?.isDone(.harness), false)
+        UsageSyncProtocol.fixture.reset(status: 503)
+        await store.recheckAntigravity()
+        guard case .failed(.antigravity, let message) = store.harnessLogin else { return XCTFail("Missing recovery hint") }
+        XCTAssertTrue(message.contains("service"))
+        XCTAssertTrue(store.canImportLogins)
+        XCTAssertEqual(store.accountDiscoveryRevision, revision + 1)
+    }
+
+    @MainActor
+    func testDelayedGoogleSignInCheckOnlyReadsTheSnapshotAndNeverReimports() async throws {
+        let (store, session) = makeStore(mode: .local(.defaultLocal), allowConnections: true)
+        defer { session.invalidateAndCancel() }
+        let login = AccountRecord(id: "antigravity:local", label: "Local", provider: .antigravity, readiness: .ready)
+        store.state.accounts = [login]
+        store.nowSecs = 1
+        store.isOnboardingOpen = true
+        defer { store.isOnboardingOpen = false }
+        XCTAssertGreaterThan(store.nowSecs, 1)
+        XCTAssertFalse(store.isMainWindowOpen || store.isPopoverOpen)
+        let meters = TrailRunways.meters(in: [login])
+        let empty = Data(#"{"accounts":[]}"#.utf8)
+        UsageSyncProtocol.fixture.reset(body: empty)
+        let checking = Task { await store.refreshTrailRunways(for: meters, settlingDelay: .milliseconds(180)) }
+        try await waitForRequests(2)
+        XCTAssertTrue(store.checkingAntigravity)
+        XCTAssertFalse(store.canImportLogins)
+        XCTAssertEqual(store.findLoginsLabel, "Looking…")
+        XCTAssertTrue(store.canFindLogins)
+        let observed = UInt64(Date().timeIntervalSince1970)
+        store.nowSecs = observed - 60
+        let payload = """
+            {"accounts":[{"id":"antigravity:local","provider":"antigravity","label":"Local","readiness":"ready","active_sessions":0,
+            "active_frontier_sessions":0,"supports_images":true,"facets":{"vapor-native-login":{"email":"test@example.test","observed_at_secs":\(observed)}}}]}
+            """
+        UsageSyncProtocol.fixture.reply(with: Data(payload.utf8))
+        await checking.value
+        let requests = UsageSyncProtocol.fixture.recorded()
+        XCTAssertEqual(requests.count, 3)
+        XCTAssertTrue(requests.allSatisfy { $0.httpMethod == "GET" && $0.url?.path == "/v1/snapshot" })
+        XCTAssertFalse(store.checkingAntigravity)
+        XCTAssertGreaterThanOrEqual(store.nowSecs, observed)
+        XCTAssertTrue(store.canImportLogins)
+        XCTAssertNotNil(store.trailRunways.nativeLogin(for: login, at: store.nowSecs))
+        store.trailRunways.invalidateAntigravityLogin()
+        XCTAssertNil(store.trailRunways.nativeLogin(for: login, at: store.nowSecs))
+    }
+
+    @MainActor
     func testCloudSyncTargetsExplicitHostWithoutReplacingAggregatedAccounts() async throws {
         let localReply = PoolSnapshot(generatedAtSecs: 1, accounts: [account("reply", host: nil)])
         UsageSyncProtocol.fixture.reset(body: try JSONEncoder().encode(localReply))

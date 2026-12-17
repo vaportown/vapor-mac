@@ -4,6 +4,7 @@
 import CryptoKit
 import Darwin
 import Foundation
+import os
 #if os(macOS)
 import Security
 #endif
@@ -113,7 +114,9 @@ struct ModelStore: Sendable {
         return cursor
     }
 
-    func installedEntry(for manifest: ModelManifest) -> URL? {
+    /// A receipt identifies the revision Vapor may repair. It cannot tell us
+    /// whether the shared files are still present or usable.
+    func recordedEntry(for manifest: ModelManifest) -> (model: URL, written: timespec)? {
         guard let entries = try? directory([".entries"], create: false), let model = try? directory([manifest.name], create: false) else { return nil }
         let receipt = entries.appendingPathComponent(manifest.name + ".json")
         var info = stat()
@@ -121,18 +124,46 @@ struct ModelStore: Sendable {
               let bytes = try? Data(contentsOf: receipt), let record = try? JSONDecoder().decode(ModelManifest.self, from: bytes),
               record.repository == manifest.repository, record.revision == manifest.revision,
               Set(record.files) == Set(manifest.files) else { return nil }
-        return model
+        return (model, info.st_mtimespec)
+    }
+
+    func installedEntry(for manifest: ModelManifest, checkChanges: Bool = false) -> URL? {
+        guard let entry = recordedEntry(for: manifest) else { return nil }
+        do {
+            try verifyDirectory(entry.model, manifest: manifest, verifyContents: false,
+                                changedSince: checkChanges ? entry.written : nil)
+            return entry.model
+        } catch { return nil }
     }
 
     func verifiedEntry(for manifest: ModelManifest) throws -> URL? {
-        guard let model = installedEntry(for: manifest) else { return nil }
+        guard let model = recordedEntry(for: manifest)?.model else { return nil }
         try verifyDirectory(model, manifest: manifest)
         return model
     }
 
-    func verifyDirectory(_ directory: URL, manifest: ModelManifest, verifyContents: Bool = true) throws {
-        let expected = Set(manifest.files.map(\.path))
-        var actual = Set<String>()
+    /// The microphone and setup can consult the most recent result for the same
+    /// file. Never reuse this result for a model load or publication.
+    private struct Check: Equatable, Sendable {
+        let device: dev_t
+        let inode: ino_t
+        let seconds: Int
+        let nanos: Int
+        let digest: String
+        init(_ info: stat, _ file: ModelFile) {
+            device = info.st_dev
+            inode = info.st_ino
+            seconds = info.st_ctimespec.tv_sec
+            nanos = info.st_ctimespec.tv_nsec
+            digest = file.sha256
+        }
+    }
+    private static let checks = OSAllocatedUnfairLock(initialState: [URL: (file: Check, valid: Bool)]())
+
+    func verifyDirectory(_ directory: URL, manifest: ModelManifest, verifyContents: Bool = true,
+                         changedSince receipt: timespec? = nil) throws {
+        let expected = Dictionary(uniqueKeysWithValues: manifest.files.map { ($0.path, $0) })
+        var found = 0
         func walk(_ parent: URL, _ prefix: String) throws {
             guard prefix.count < 2048 else { throw ModelStoreError.unavailable("Invalid model directory nesting.") }
             for item in try fm.contentsOfDirectory(atPath: parent.path) {
@@ -140,17 +171,45 @@ struct ModelStore: Sendable {
                 var info = stat()
                 guard lstat(child.path, &info) == 0 else { throw CocoaError(.fileReadUnknown) }
                 switch info.st_mode & S_IFMT {
-                case S_IFDIR: try walk(child, prefix + item + "/")
-                case S_IFREG: actual.insert(prefix + item)
+                case S_IFDIR:
+                    let subpath = prefix + item + "/"
+                    guard expected.keys.contains(where: { $0.hasPrefix(subpath) }) else {
+                        throw ModelStoreError.unavailable("Unexpected model directory.")
+                    }
+                    try walk(child, subpath)
+                case S_IFREG:
+                    guard let file = expected[prefix + item], info.st_size == file.bytes else {
+                        throw ModelStoreError.unavailable("Unexpected model file or size.")
+                    }
+                    found += 1
+                    if verifyContents || receipt != nil {
+                        let stamp = Check(info, file)
+                        // Only setup checks for changes since the verified receipt.
+                        // Opening Settings must not rehash gigabytes of unchanged files.
+                        if !verifyContents, let receipt {
+                            if let previous = Self.checks.withLock({ $0[child] }), previous.file == stamp {
+                                if previous.valid { continue }
+                                throw ModelStoreError.unavailable("Incorrect model checksum.")
+                            }
+                            if (stamp.seconds, stamp.nanos) < (receipt.tv_sec, receipt.tv_nsec) { continue }
+                        }
+                        do {
+                            try Self.verify(child, file)
+                            Self.checks.withLock { $0[child] = (stamp, true) }
+                        } catch let failure as ModelStoreError {
+                            Self.checks.withLock { $0[child] = (stamp, false) }
+                            throw failure
+                        }
+                    } else if let previous = Self.checks.withLock({ $0[child] }),
+                              !previous.valid, previous.file == Check(info, file) {
+                        throw ModelStoreError.unavailable("Incorrect model checksum.")
+                    }
                 default: throw ModelStoreError.unavailable("Unexpected link in model directory.")
                 }
             }
         }
         try walk(directory, "")
-        guard actual == expected else { throw ModelStoreError.unavailable("The model file list does not match its manifest.") }
-        if verifyContents {
-            for file in manifest.files { try Self.verify(directory.appendingPathComponent(file.path), file) }
-        }
+        guard found == expected.count else { throw ModelStoreError.unavailable("The model file list does not match its manifest.") }
     }
 
     static func verify(_ url: URL, _ file: ModelFile) throws {
@@ -174,27 +233,90 @@ struct ModelStore: Sendable {
         }
     }
 
-    func recordUses(appIdentifier: String, manifests: [ModelManifest]) throws {
+    @discardableResult
+    func recordUses(appIdentifier: String, manifests: [ModelManifest], wait: Bool = true) throws -> Bool {
         struct Uses: Encodable { let version = 1; let app: String; let models: [String] }
         let locks = try directory([".locks"], create: true)
         let fd = Darwin.open(locks.appendingPathComponent("vapor-uses.lock").path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard fd >= 0 else { throw CocoaError(.fileWriteNoPermission) }
         defer { close(fd) }
-        guard flock(fd, LOCK_EX) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        guard flock(fd, wait ? LOCK_EX : LOCK_EX | LOCK_NB) == 0 else {
+            if !wait && errno == EWOULDBLOCK { return false }
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
         let directory = try directory([".uses"], create: true)
         let installed = manifests.filter { installedEntry(for: $0) != nil }
         let data = try JSONEncoder().encode(Uses(app: appIdentifier, models: installed.map(\.name).sorted()))
         try data.write(to: directory.appendingPathComponent(appIdentifier + ".json"), options: .atomic)
+        return true
+    }
+}
+
+struct ModelTransfer: Sendable {
+    var automatic = false
+    var repair = false
+    var progress: (@Sendable (Int64) -> Void)?
+
+    var configuration: URLSessionConfiguration {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForResource = automatic ? 120 : 24 * 60 * 60
+        if automatic {
+            // Enforce this on every request, including redirects and changes of network.
+            config.httpCookieStorage = nil
+            config.urlCredentialStorage = nil
+            config.allowsExpensiveNetworkAccess = false
+            config.allowsConstrainedNetworkAccess = false
+            config.allowsCellularAccess = false
+            config.waitsForConnectivity = false
+            config.timeoutIntervalForRequest = 20
+        }
+        return config
+    }
+}
+
+/// URLSession reports the current file. Include previously verified files on a retry.
+private final class ModelFileProgress: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var observation: NSKeyValueObservation?
+    private var last: Int64 = 0
+    private let size: Int64
+    private let offset: Int64
+    private let progress: @Sendable (Int64) -> Void
+
+    init(size: Int64, offset: Int64, progress: @escaping @Sendable (Int64) -> Void) {
+        self.size = size
+        self.offset = offset
+        self.progress = progress
+    }
+
+    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+        let token = task.observe(\.countOfBytesReceived) { [weak self] task, _ in
+            guard let self else { return }
+            let count = task.countOfBytesReceived
+            // Stop an oversized response before it can fill the disk. The exact decoded
+            // size and hash are checked separately, including for compressed transfers.
+            guard count >= 0 else { return }
+            if count - self.size > 65_536 { task.cancel(); return }
+            let changed = self.lock.withLock {
+                guard count - self.last >= max(1, self.size / 100) else { return false }
+                self.last = count
+                return true
+            }
+            if changed { self.progress(self.offset + min(count, self.size)) }
+        }
+        lock.withLock { observation = token }
     }
 }
 
 struct ModelInstaller: Sendable {
     let store: ModelStore
     let manifest: ModelManifest
+    var transfer = ModelTransfer()
 
     /// Receipts keep the original pinned manifest, so a change of download host
     /// preserves cache recognition for both new clients and previously shipped clients.
     func install(downloadURL: @Sendable (ModelFile) -> URL = { $0.url }) async throws -> URL {
+        try Task.checkCancellation()
         let locks = try store.directory([".locks"], create: true)
         let lock = Darwin.open(locks.appendingPathComponent(manifest.name + ".lock").path, O_CREAT | O_NOFOLLOW | O_RDWR | O_CLOEXEC, 0o600)
         guard lock >= 0 else { throw CocoaError(.fileWriteNoPermission) }
@@ -203,27 +325,43 @@ struct ModelInstaller: Sendable {
             guard errno == EWOULDBLOCK else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
             try await Task.sleep(for: .milliseconds(250))
         }
-        if let current = try store.verifiedEntry(for: manifest) { return current }
+        let destination = store.root.appendingPathComponent(manifest.name)
+        var original = stat()
+        let present = lstat(destination.path, &original) == 0
+        if !present, errno != ENOENT { throw CocoaError(.fileReadNoPermission) }
+        var repairing = false
+        do {
+            if let current = try store.verifiedEntry(for: manifest) { return current }
+        } catch let failure as ModelStoreError {
+            // A repair is an explicit choice for this recorded revision. An
+            // automatic download never moves another app's files.
+            guard transfer.repair, !transfer.automatic, present,
+                  original.st_mode & S_IFMT == S_IFDIR, original.st_uid == geteuid(),
+                  store.recordedEntry(for: manifest) != nil else { throw failure }
+            repairing = true
+        }
 
         var root = store.root
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try root.setResourceValues(values)
         let entries = try store.directory([".entries"], create: true)
-        let destination = store.root.appendingPathComponent(manifest.name)
-        var existing = stat()
-        if lstat(destination.path, &existing) == 0 {
+        if present && !repairing {
             // Recover an interrupted publication without replacing any existing files.
-            guard existing.st_mode & S_IFMT == S_IFDIR else { throw CocoaError(.fileWriteFileExists) }
+            guard original.st_mode & S_IFMT == S_IFDIR else { throw CocoaError(.fileWriteFileExists) }
             try store.verifyDirectory(destination, manifest: manifest)
         } else {
             let stageParts = [".partial", "vapor-install", manifest.name]
             let stage = try store.directory(stageParts, create: true)
-            let config = URLSessionConfiguration.ephemeral
-            config.timeoutIntervalForResource = 24 * 60 * 60
-            let session = URLSession(configuration: config)
+            let session = URLSession(configuration: transfer.configuration)
             defer { session.invalidateAndCancel() }
+            var completed: Int64 = 0
             for file in manifest.files {
+                try Task.checkCancellation()
+                transfer.progress?(completed)
+                let offset = completed
+                guard file.bytes <= Int64.max - completed else { throw CocoaError(.fileReadTooLarge) }
+                completed += file.bytes
                 let components = file.path.components(separatedBy: "/")
                 let folder = try store.directory(stageParts + components.dropLast(), create: true)
                 let output = folder.appendingPathComponent(components.last!)
@@ -236,13 +374,34 @@ struct ModelInstaller: Sendable {
                         try FileManager.default.moveItem(at: output, to: quarantine.appendingPathComponent(UUID().uuidString))
                     }
                 }
-                let (download, response) = try await session.download(from: downloadURL(file))
+                let tracker = transfer.progress.map { ModelFileProgress(size: file.bytes, offset: offset, progress: $0) }
+                let (download, response) = try await session.download(from: downloadURL(file), delegate: tracker)
                 defer { try? FileManager.default.removeItem(at: download) }
                 guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
                 try ModelStore.verify(download, file)
                 try FileManager.default.moveItem(at: download, to: output)
             }
-            try store.verifyDirectory(stage, manifest: manifest, verifyContents: false)
+            transfer.progress?(completed)
+            try store.verifyDirectory(stage, manifest: manifest, verifyContents: repairing)
+            try Task.checkCancellation()
+            if repairing {
+                let backup = try store.directory([".partial", "vapor-quarantine"], create: true)
+                    .appendingPathComponent(UUID().uuidString)
+                var current = stat()
+                guard store.recordedEntry(for: manifest) != nil, lstat(destination.path, &current) == 0,
+                      original.st_dev == current.st_dev, original.st_ino == current.st_ino,
+                      current.st_uid == geteuid(), current.st_mode & S_IFMT == S_IFDIR else {
+                    throw ModelStoreError.unavailable("The model folder changed during repair.")
+                }
+                // Swap atomically on the same volume. The old folder and the
+                // original receipt survive, including if the process exits here.
+                guard renamex_np(stage.path, backup.path, UInt32(RENAME_EXCL)) == 0 else { throw CocoaError(.fileWriteUnknown) }
+                guard renamex_np(backup.path, destination.path, UInt32(RENAME_SWAP)) == 0 else {
+                    _ = renamex_np(backup.path, stage.path, UInt32(RENAME_EXCL))
+                    throw CocoaError(.fileWriteUnknown)
+                }
+                return destination
+            }
             try FileManager.default.moveItem(at: stage, to: destination)
         }
         try JSONEncoder().encode(manifest).write(to: entries.appendingPathComponent(manifest.name + ".json"), options: .atomic)

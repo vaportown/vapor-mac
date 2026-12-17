@@ -29,12 +29,17 @@ struct SetupSection: View {
     }
 
     var body: some View {
-        if let checklist = store.setupChecklist, inSettings || store.showsSetup {
+        if store.needsLocalSetupMode {
+            LocalSetupModeAction(store: store)
+                .padding(.horizontal, inSettings ? 0 : VaporTheme.horizontalMargin)
+        } else if let checklist = store.setupChecklist, inSettings || store.showsSetup {
             VStack(alignment: .leading, spacing: 6) {
                 let title = inSettings ? "Setup on this Mac" : "Set up"
                 VaporSectionHeader("\(title) · \(checklist.doneCount) of \(SetupStep.allCases.count)",
                                    dotColor: VaporTheme.accent) {
-                    if !inSettings && checklist.rexInstalled {
+                    if inSettings {
+                        ReviewSetupButton(store: store)
+                    } else if checklist.rexInstalled {
                         Button("Hide") { store.isSetupHidden = true }
                             .buttonStyle(.plain)
                             .font(VaporFont.regular(10.5))
@@ -95,7 +100,7 @@ struct SetupSection: View {
         switch step {
         case .service:
             if done { return "Vapor service running" }
-            return store.localDaemonPath == nil ? "Install the Vapor service" : "Start the Vapor service"
+            return store.setupService.title(hasDaemon: store.localDaemonPath != nil)
         case .rex:
             if done, let url = store.rexAppURL, let version = RexInstaller.installedVersion(at: url) {
                 return "Rex \(version) installed"
@@ -108,7 +113,7 @@ struct SetupSection: View {
     private func detail(_ step: SetupStep, checklist: SetupChecklist) -> String {
         switch step {
         case .service:
-            return "vapord routes each prompt to the harness with the most room."
+            return "The service runs your sessions and checks your logins on this Mac."
         case .rex:
             if case .failed(let message) = store.rexInstallPhase { return message }
             return "Each session opens in its own Rex pane. Vapor downloads Rex from Superlogical, checks its signature, and installs it."
@@ -146,7 +151,17 @@ struct SetupSection: View {
     }
 }
 
-/// Setup and the welcome window offer the same choices before the first login.
+struct ReviewSetupButton: View {
+    let store: PoolStore
+
+    var body: some View {
+        Button("Review setup") { store.onShowOnboarding?() }
+            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+            .accessibilityIdentifier("vapor.settings.showWelcome")
+    }
+}
+
+/// The panel and General offer discovery or provider setup before the first login.
 struct SetupLoginActions: View {
     let store: PoolStore
     let showLogins: () -> Void
@@ -156,7 +171,7 @@ struct SetupLoginActions: View {
             Task { await store.findSetupHarnesses() }
         }
         .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-        .disabled(!store.canFindLogins)
+        .disabled(!store.canImportLogins)
         .accessibilityIdentifier("vapor.setup.findHarnesses")
         Button(HarnessSetupInventory.addAction) {
             store.isInlineAddExpanded = true
@@ -164,27 +179,5 @@ struct SetupLoginActions: View {
         }
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
         .accessibilityIdentifier("vapor.setup.addHarness")
-    }
-}
-
-/// Service installation, restart and reconnect use the same endpoint checks on every setup screen.
-struct SetupServiceActions: View {
-    let store: PoolStore
-
-    var body: some View {
-        if !store.usesManagedHostEndpoint {
-            Button("Reconnect") { store.retryTransport() }
-                .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                .accessibilityIdentifier("vapor.setup.reconnect")
-        } else if store.localDaemonPath != nil {
-            Button("Start Service") { Task { await store.startLocalDaemon() } }
-                .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-                .disabled(store.isBusy)
-        } else {
-            Button("Install in Terminal") { store.installLocalDaemon() }
-                .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-            Button("Recheck") { store.retryTransport() }
-                .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-        }
     }
 }

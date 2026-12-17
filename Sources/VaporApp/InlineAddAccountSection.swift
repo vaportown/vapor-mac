@@ -22,7 +22,7 @@ struct InlineAddAccountSection: View {
     let store: PoolStore
     @Binding var isExpanded: Bool
 
-    @State private var provider: ProviderKind = .claude
+    private var provider: ProviderKind { store.inlineAddProvider }
     @State private var labelDraft = ""
     @State private var isRowHovered = false
     @State private var isSyncHovered = false
@@ -55,7 +55,7 @@ struct InlineAddAccountSection: View {
             }
         }
         .onChange(of: store.harnessLogin, initial: true) { _, login in
-            if let active = login.activeProvider { provider = active }
+            if let active = login.activeProvider { store.inlineAddProvider = active }
         }
         .onChange(of: isExpanded) { _, expanded in
             if !expanded {
@@ -84,7 +84,7 @@ struct InlineAddAccountSection: View {
             }
             .buttonStyle(.plain)
             .onHover { isRowHovered = $0 }
-            .help("Set up another provider login.")
+            .help(store.managesProviderClients ? "Install a provider command or add another login." : "Set up another provider login.")
             .accessibilityIdentifier("vapor.accounts.inlineAdd")
 
             Spacer(minLength: 8)
@@ -105,7 +105,7 @@ struct InlineAddAccountSection: View {
                         .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .disabled(!store.canFindLogins)
+                .disabled(!store.canImportLogins)
                 .onHover { isSyncHovered = $0 }
                 .help("Add Claude Code, Codex, or Antigravity logins already on the connected Mac.")
                 .accessibilityIdentifier("vapor.accounts.syncLocal")
@@ -132,7 +132,7 @@ struct InlineAddAccountSection: View {
                     activeStepView(
                         provider: activeProvider,
                         headline: "Finish signing in to \(activeProvider.displayName) in your browser…",
-                        detail: "Vapor adds and checks this harness automatically once sign-in completes.",
+                        detail: "Come back to Vapor after signing in. It will check the login for you.",
                         authURL: authURL,
                         canCancel: true
                     )
@@ -147,7 +147,8 @@ struct InlineAddAccountSection: View {
                 // spec[impl ui.action.primary]
                 case .idle, .failed:
                     configureStepView
-                    if case .failed(let failedProvider, let message) = store.harnessLogin, failedProvider == provider {
+                    if case .failed(let failedProvider, let message) = store.harnessLogin, failedProvider == provider,
+                       store.clientState(provider)?.needsInstall != true {
                         Text(message)
                             .font(VaporFont.reading(11))
                             .foregroundStyle(VaporTheme.err)
@@ -184,9 +185,9 @@ struct InlineAddAccountSection: View {
                 }
                 Spacer(minLength: 0)
 
-                if store.connectionMode.isLocalLoopback {
+                if store.managesProviderClients {
                     VaporMiniSegmented(
-                        selection: $provider,
+                        selection: Binding(get: { provider }, set: { store.inlineAddProvider = $0 }),
                         options: [
                             VaporMiniSegmentedOption(id: .claude, label: "Claude", provider: .claude),
                             VaporMiniSegmentedOption(id: .codex, label: "Codex", provider: .codex),
@@ -205,10 +206,21 @@ struct InlineAddAccountSection: View {
                 .padding(.leading, 8)
             }
 
-            if !store.connectionMode.isLocalLoopback {
+            if !store.managesProviderClients {
                 RemoteAccountImportView()
+            } else if let client = ProviderClient(provider), let status = store.clientState(provider), status != .installed {
+                ProviderSetupRow(store: store, client: client, standalone: true)
+            } else if store.allowConnections && store.clientSetup.states.isEmpty {
+                Text("Open Vapor from Applications to install providers and sign in on this Mac.")
+                    .font(VaporFont.reading(11.5))
+                    .foregroundStyle(VaporTheme.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if provider == .antigravity && store.checkingAntigravity {
+                Text("Checking Google sign-in…")
+                    .font(VaporFont.reading(11.5))
+                    .foregroundStyle(VaporTheme.inkMuted)
             } else if provider == .antigravity {
-                Text("One Antigravity harness per Mac: agy keeps a single login, so signing in to another replaces this one.")
+                Text("Antigravity keeps one login on this Mac. Signing in replaces the current login.")
                     .font(VaporFont.reading(11))
                     .foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -219,7 +231,7 @@ struct InlineAddAccountSection: View {
                         Task { await store.importLocalAccounts() }
                     }
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                    .disabled(!store.canFindLogins)
+                    .disabled(!store.canImportLogins)
                 }
             } else {
                 HStack(spacing: 7) {
@@ -260,6 +272,7 @@ struct InlineAddAccountSection: View {
             }
         }
         .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
+        .disabled(!store.canFindLogins)
         .accessibilityLabel("Sign in to \(provider.displayName)")
         .accessibilityIdentifier("vapor.inlineAdd.signIn")
     }
@@ -328,6 +341,7 @@ struct InlineAddAccountSection: View {
     // MARK: - Actions
 
     private func openInlineCard() {
+        store.clientSetup.refresh()
         store.clearHarnessLogin()
         isExpanded = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
@@ -348,7 +362,7 @@ private struct RemoteAccountImportView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Sign in to your provider on the Mac that runs your sessions, then run this command there.")
+            Text("On the Mac that runs your sessions, open Vapor → Settings → Logins to install a provider or sign in. If you use Terminal, sign in there and run this command.")
                 .font(VaporFont.reading(12))
                 .foregroundStyle(VaporTheme.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)

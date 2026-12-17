@@ -68,7 +68,10 @@ final class SessionDetailProjectionTests: XCTestCase {
             _ = PoolReducer.reduce(state: &store.state, event: .taskUpdated(row("first", question: true)), nowSecs: now)
             _ = try SnapshotRenderer.element(in: host, id: "vapor.main.detail.attention", inScroll: true)
             store.state.connection = .disconnected
-            _ = try SnapshotRenderer.element(in: host, text: store.usesManagedHostEndpoint ? "Start Daemon" : "Reconnect")
+            _ = try SnapshotRenderer.element(in: host, text: store.usesManagedHostEndpoint ? "Start service" : "Reconnect")
+            if store.usesManagedHostEndpoint {
+                _ = try SnapshotRenderer.element(in: host, id: "vapor.setup.recheckService", enabled: true)
+            }
             XCTAssertFalse(window.isVisible)
         }
     }

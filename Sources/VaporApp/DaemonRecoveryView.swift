@@ -13,7 +13,6 @@ struct DaemonRecoveryView: View {
     /// Where "Settings" and "Sign In" lead. The main window shows its own settings; the
     /// panel has none, so it opens the main window on them.
     var onShowSettings: (() -> Void)? = nil
-    @State private var copiedInstall = false
 
     private func showSettings() {
         if let onShowSettings {
@@ -23,15 +22,18 @@ struct DaemonRecoveryView: View {
         }
     }
 
-    private static let installCommand = LocalDaemonDiscovery.installCommand
-
     var body: some View {
         disconnectedView
     }
 
+    private var title: String {
+        if store.connectionMode.isCloudRelay { return "Cloud Relay" }
+        return store.usesManagedHostEndpoint ? "Vapor service offline" : "vapord offline"
+    }
+
     private var disconnectedView: some View {
         VStack(alignment: .leading, spacing: 12) {
-            VaporSectionHeader(store.connectionMode.isCloudRelay ? "Cloud Relay" : "vapord offline", dotColor: VaporTheme.err)
+            VaporSectionHeader(title, dotColor: VaporTheme.err)
 
             VStack(alignment: .leading, spacing: 10) {
                 if store.connectionMode.isCloudRelay {
@@ -60,55 +62,14 @@ struct DaemonRecoveryView: View {
                         }
                     }
                 } else if store.usesManagedHostEndpoint {
-                    if store.localDaemonPath != nil {
-                        VaporMarkdown("Local vapord is installed but not responding at \(store.endpoint.rawString).",
-                                      size: 12.5, ink: VaporTheme.inkMuted)
-                            .fixedSize(horizontal: false, vertical: true)
-                        HStack(spacing: 8) {
-                            Button("Start Daemon") {
-                                Task { await store.startLocalDaemon() }
-                            }
-                            .buttonStyle(VaporActionButtonStyle(variant: .inverted))
-                            .disabled(store.isBusy)
-
-                            Button("Retry") {
-                                store.retryTransport()
-                            }
-                            .buttonStyle(VaporActionButtonStyle(variant: .secondary))
-                        }
-                    } else {
-                        Text("Install vapor & vapord locally to manage your harnesses.")
-                            .font(VaporFont.reading(12.5))
-                            .foregroundStyle(VaporTheme.inkMuted)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text(Self.installCommand)
-                            .font(VaporFont.code(11.5))
-                            .foregroundStyle(VaporTheme.inkMuted)
-                            .padding(10)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(VaporTheme.calloutBg)
-                            )
-                        HStack(spacing: 8) {
-                            Button("Install in Terminal") {
-                                store.installLocalDaemon()
-                            }
-                            .buttonStyle(VaporActionButtonStyle(variant: .inverted))
-
-                            Button(copiedInstall ? "Copied" : "Copy") {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(Self.installCommand, forType: .string)
-                                copiedInstall = true
-                            }
-                            .buttonStyle(VaporActionButtonStyle(variant: .secondary))
-
-                            Button("Recheck") {
-                                store.retryTransport()
-                            }
-                            .buttonStyle(VaporActionButtonStyle(variant: .secondary))
-                        }
-                    }
+                    let installed = store.localDaemonPath != nil && !store.setupService.phase.registersService
+                    Text(installed
+                         ? "The Vapor service is installed on this Mac. Start it to reconnect your sessions."
+                         : "The Vapor service runs your sessions on this Mac and starts when you log in.")
+                        .font(VaporFont.reading(12.5))
+                        .foregroundStyle(VaporTheme.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    SetupServiceActions(store: store, recovery: true)
                 } else {
                     VaporMarkdownPreview(store.connectionMode.displayURLString, size: 12, ink: VaporTheme.inkMuted,
                                          prefix: "Daemon endpoint: ", selectable: true)

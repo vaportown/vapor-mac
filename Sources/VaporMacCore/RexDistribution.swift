@@ -200,15 +200,15 @@ public enum HarnessSetupInventory: Equatable, Sendable {
     // spec[impl onboarding.harness.several]
     public static let findAction = "Find on this Mac"
     public static let addAction = "Add login"
-    public static let firstLoginDetail = "Use a Claude Code, Codex, or Antigravity login from this Mac, or sign in to add one."
+    public static let firstLoginDetail = "Find logins on this Mac, or choose Add login to install Claude Code, Codex, or Antigravity and sign in."
 
     case awaitingSnapshot
     case hostUncertain
     case observed(enrolled: Int, ready: Int)
 
-    public init(accounts: [AccountRecord], now: UInt64) {
+    public init(accounts: [AccountRecord], now: UInt64, unavailableClients: Set<ProviderKind> = []) {
         let logins = accounts.lazy.filter { !$0.isPreviousLogin }
-        let ready = logins.filter { AccountAvailability.isReady($0, now: now) }.count
+        let ready = logins.filter { !unavailableClients.contains($0.provider) && AccountAvailability.isReady($0, now: now) }.count
         self = .observed(enrolled: logins.count, ready: ready)
     }
 
@@ -271,23 +271,27 @@ public struct SetupChecklist: Equatable, Sendable {
         self.harnessDetail = harnesses.detail
     }
 
-    public init(serviceReady: Bool, rexInstalled: Bool, accounts: [AccountRecord], now: UInt64) {
-        let inventory = HarnessSetupInventory(accounts: accounts, now: now)
+    public init(serviceReady: Bool, rexInstalled: Bool, accounts: [AccountRecord], now: UInt64,
+                unavailableClients: Set<ProviderKind> = []) {
+        let inventory = HarnessSetupInventory(accounts: accounts, now: now, unavailableClients: unavailableClients)
         self.init(serviceReady: serviceReady, rexInstalled: rexInstalled, harnesses: inventory)
         guard inventory.needsReview else { return }
 
         var counts: [HarnessBlocker: Int] = [:]
         for account in accounts where !account.isPreviousLogin {
-            let blocker = HarnessBlocker(unavailable: account, now: now)
+            let blocker = unavailableClients.contains(account.provider) ? .client : HarnessBlocker(unavailable: account, now: now)
             counts[blocker, default: 0] += 1
         }
         harnessDetail = HarnessBlocker.allCases.compactMap { blocker in
-            counts[blocker].map { "\($0) \(blocker.rawValue)" }
+            guard let count = counts[blocker] else { return nil }
+            if blocker == .client { return count == 1 ? "1 needs installation" : "\(count) need installation" }
+            return "\(count) \(blocker.rawValue)"
         }.joined(separator: " · ")
     }
 
     /// All accounts have already failed the same availability check that Harnesses uses.
     private enum HarnessBlocker: String, CaseIterable {
+        case client
         case signIn = "signed out"
         case held = "on hold"
         case spent = "at the usage limit"
