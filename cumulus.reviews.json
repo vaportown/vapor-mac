@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Mapped 41 journeys with 278 steps using vlint 0.9.3. A version change and a missing action failed. An extra step and note succeeded. Checked VLINT_WALK_DIR and matched all four iPhone activity checkpoint names to their XCTest captures and exports. The access shards agree for both runtimes. Ten CI scope tests cover a stalled decoder, a rejected image and a successful retry on the same attachment. Native playback runs on the dedicated simulator.",
-    "fingerprint": "f172a05a3e901e0dc293df00e444decaf16cc830d02e0a17bc8f231fcf86667c"
+    "evidence": "Mapped 43 journeys with 295 steps using vlint 0.9.3. A version change and a missing action failed. An extra step and note succeeded. Checked VLINT_WALK_DIR and matched all four iPhone activity checkpoint names to their XCTest captures and exports. The access shards agree for both runtimes. CI scope tests cover a stalled decoder, a rejected image and a successful retry on the same attachment. Native playback runs on the dedicated simulator.",
+    "fingerprint": "1d4f0391597ae40b247c04731efe722faf2ac8e83f09bcd1655c9c7229bfe35a"
   },
   "mac.minimum": {
     "assessment": "supported",
