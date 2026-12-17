@@ -1,1 +1,0 @@
-- Session lists open faster on Mac and iPhone when you use the built-in card artwork and actions.

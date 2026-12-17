@@ -1,1 +1,0 @@
-- Session lists stay responsive when a reconnect brings in many updates at once.
