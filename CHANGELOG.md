@@ -2,6 +2,15 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.73
+
+- Share one session’s generated summaries with a nearby iPhone for up to 10 minutes. Open an earlier chapter to read its turn summaries. Leaving the session ends sharing.
+- On a supported host, scan a question shared with this iPhone, review your answer and check whether your Mac received it.
+- On a supported connection, review a session question on your Mac and allow one selected iPhone to answer it. If confirmation is interrupted, check or withdraw access from the same request.
+- In Links, open Automatic saving to include links from sent prompts and saved personal notes on a supported Mac. Existing Replies only settings stay in place until you change them. Drafts and meeting transcripts stay out.
+- Session lists scroll more smoothly while extensions update badges and menus on other rows.
+- Choose Steer now in the window or menu bar to update a supported running turn. Return still queues a follow-up. If the host refuses the change, your draft stays in place.
+
 ## 0.14.72
 
 - Vapor now bundles Vapor Browser 0.12.14. Agents can capture large screenshots faster, and the browser releases more memory between captures.
