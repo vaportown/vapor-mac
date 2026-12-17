@@ -26,8 +26,8 @@
   "browser.shortcut": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Traced Command-Shift-B from the panel, main window modifiers and View menu to the browser opener. MainWindowKeysTests and PanelShortcutTests passed. The offscreen browser-open-and-recovery replay covered empty, stopped and missing installs.",
-    "fingerprint": "d52ed29b7c60cea6344b98a29260a42f4eb99028c857fa5d2bb6f4b36f5561fc"
+    "evidence": "Replayed browser-open-and-recovery offscreen at 049c4420 with vlint 0.9.3. Each unique expected result now checks its entire line including action, shortcut and checkpoint filename. The source selectors still bind the four actions and images to their original positions. All 532 edit cases passed.",
+    "fingerprint": "1a19657ee63249b9bf5a6802c2335b0cdcc68b1323171d5eb0fdf17b146600a0"
   },
   "dispatch.diagram": {
     "assessment": "supported",
@@ -134,8 +134,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Compared the three simulator checkpoints, PromptShareTests, the runner and the journey map. Save stages a link. IOSSharedPromptReview appears before the editor, leaves the writing intact and appends only on Add to draft. The relaunch shows one copy. Both inbox tests and all 35 draft tests passed, including interrupted transfers before and after writing, failed-save retry and pairing isolation. The selection guard passed eight local timing cases. The full system share sheet requires the dedicated simulator runner.",
-    "fingerprint": "9c144cd3a9d7034afbf9164c9b1c19a88135520c4697115971968d50c8f5d094"
+    "evidence": "Compared the 7-way CI map with the dedicated access and share selections. The extra session-actions job only separates tabs and navigation. PromptShareTests retains ios-share-extension, ios-share-review and ios-share-restored. The inbox review still appears before the editor. All six previous simulator jobs passed at c34e36c6 including the unchanged share path. The additional job is checked in test-ci-scope.py.",
+    "fingerprint": "03f65ba29e0bfe713235bb99e9242df389b33b73e9bfd9654ee77eb2bb5bf10a"
   },
   "shortcut.notation": {
     "assessment": "supported",

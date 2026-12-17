@@ -193,10 +193,10 @@
         {"path": "README.md", "quote": "with Vapor open to open the bundled"},
         {"path": "README.md", "quote": "<strong>Manage browser tabs.</strong>", "context": "line"},
         {"path": "AGENTS.md", "quote": "The browser journey shows"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/browser-open-and-recovery/steps/0/expect", "quote": "Each tab has a button to show it"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/browser-open-and-recovery/steps/1/expect", "quote": "The section header shows"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/browser-open-and-recovery/steps/2/expect", "quote": "The stopped state offers"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/browser-open-and-recovery/steps/3/expect", "quote": "Install Vapor Browser appears beside"}
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"Each tab has a button to show it", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"The section header shows", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"The stopped state offers", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"Install Vapor Browser appears beside", "context": "line"}
       ]
     },
     "journeys.replay": {
