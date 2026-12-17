@@ -32,8 +32,8 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "On f8891c1b with guided setup, compared both SVG themes and the text alternative to the menu, window, and Sparkle settings. PanelShortcutTests, MainWindowKeysTests, RexSetupTests, and ClientSetupTests passed. Checked missing service, first login, and Rex in Home and welcome. Followed signature validation and the Finder handoff. Choosing a provider leaves the draft and attachments intact and selects no particular login. At c05d61e6 the host chooses a matching tab or exited pane with a default of four panes. Direct CLI sessions work without Rex.",
-    "fingerprint": "69d2fc88c4a6ba03e1c870b70c9535f57bccee5ee97a0b5d120a77f053600fcb"
+    "evidence": "On b4f7e3d1 with guided setup, compared both SVG themes and the text alternative to the menu, window, and Sparkle settings. PanelShortcutTests, MainWindowKeysTests, RexSetupTests, and ClientSetupTests passed. Checked missing service, first login, and Rex in Home and welcome. Followed signature validation and the Finder handoff. Choosing a provider leaves the draft and attachments intact and selects no particular login. At c05d61e6 the host chooses a matching tab or exited pane with a default of four panes. Direct CLI sessions work without Rex.",
+    "fingerprint": "ba757e2d256aac82f2630e447516931f8d0a9bffbfdf7df2627aba5269abc86b"
   },
   "dispatch.recovery": {
     "assessment": "supported",
@@ -122,8 +122,8 @@
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "All 40 SessionGridAppTests and 7 OlderSessionTests passed. Command-Delete leaves text editing alone. A running session offers Stop. Only the selected host can confirm a close, and changing hosts, losing the connection, or receiving no confirmation leaves the mark unset. In vapord v0.7.49 at c05d61e6, archive_selected verifies ownership before close_selected or confirming an ended pane. Unarchive changes the mark locally. Checked archive time order, the 24-row boundary and More, and checkpoints 76 and 77 with only Unarchive in the menu. Older results keep their host, filter and cursor. An empty scan offers Show older, an interrupted read offers Retry, and a marked preview stays read-only. Both edited expectations reopened the claim.",
-    "fingerprint": "9f9769474989f03f396bb2b7923be243b11ed81e6edfe0c55df0f8c38016fe73"
+    "evidence": "On b4f7e3d1 with guided setup, SessionGridAppTests and OlderSessionTests passed. Checked the archived grid and Unarchive menu in 48, 49, 76, and 77. Traced selection, the typing guard, host confirmation, and stop and recheck in vapord state/archive.rs at c05d61e6. Unarchive changes the grid. SessionGrid sorts by archive time and starts with 24. Checked automatic paging, More archived sessions, and the older-session cursor, filter, preview, and retry.",
+    "fingerprint": "3639c79a646b0ba0fa1c2f6e958b800f3dcf42df41ebef8d57deaccb01d29262"
   },
   "session.prompts": {
     "assessment": "supported",
@@ -134,8 +134,8 @@
   "setup.guided": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "On f8891c1b with ClientInstaller 26d5e84e and SetupService b3b96da4, verified all three Apple silicon downloads against vendor hashes and signing requirements in private folders. A second install preserved the command. ClientSetupTests and SetupServiceTests covered removal, cancelled and failed attempts, unconfirmed Google sign-in, service ownership, and inherited destination overrides. Compared 60–74 at both widths. FeatureDownloadsTests and SharedModelCacheTests covered the 150 MB automatic allowance, network restrictions, and cancellation. Verified all seven quiet speech files and offline reuse. Checked all 19 fallback assets (632 MB) and 12 search files (1.13 GB) against published sizes and digests.",
-    "fingerprint": "57543631d5d2666f3b2ec303211e4aa0c9609b97a147bb5e366c821a7feb3ec7"
+    "evidence": "On b4f7e3d1, compared welcome and Settings at both widths in 60–76. Tested the Apple silicon releases of all three clients in isolated folders with publisher checksums and signing requirements. Repeating an install preserved each command. ClientInstallerTests, ClientSetupTests, UsageSyncTests and SetupServiceTests passed, including failed and cancelled installs, command removal, Google status without email, profile receipts, host ownership and destination overrides. Checked the 150 MB limit, network restrictions, cancellation and recovery in FeatureDownloadsTests and SharedModelCacheTests. Verified seven files for quiet speech, offline reuse and the names helper on a test clip. Compared published digests and sizes for all 19 fallback files (632 MB) and 12 search files (1.13 GB).",
+    "fingerprint": "740ceaef688b1c9779ea58921dbfa972c2cb002731325f82d5be01f793dd56fd"
   },
   "share.draft": {
     "assessment": "supported",
