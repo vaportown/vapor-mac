@@ -3178,7 +3178,7 @@
     },
     "share.replay": {
       "path": "Sources/VaporMacCore/CurrentPromptDraft.swift",
-      "before": "let replay = entries.appliedShareID == id",
+      "before": "let replay = entries.writing.appliedShareID == id",
       "after": "let replay = false",
       "expect": ["share.draft"],
       "expectBroken": []

@@ -128,14 +128,14 @@
   "session.prompts": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "On 9b6918e, inspected the grid and composer at compact and wide widths. Recent groups 24 rows by day, arrow movement reveals the next group, and the older reader advances without moving the draft. Preview opens the editor without sending. CurrentPromptDraftTests and the composer history suites passed for a changed filter, missing destination, unfinished edits, byte-distinct projects and repeated or interrupted cursors. Traced filter keys and marked sessions to the host and local readers.",
-    "fingerprint": "afad96ced455ceff89c0689351ebc64b494d079bee41d0e5adbb53cab1e8d3f1"
+    "evidence": "On 1af78e91, previous reads the last cleared writing or a copy of the submitted body. use checks document, revision and active editing state before recoverClearedDraft or restoreSubmittedDraft. Both paths still require a separate send. The recovery selector follows the same assignment inside writing. The core-only test package passed 51 draft, history, meeting and share tests, including relaunch and adjacent pruning budgets. Search, recent paging and the compact history control are unchanged.",
+    "fingerprint": "ee40e3a0dd581d1db520dfacd1e70762da5773f3f19096c146ca32e419042122"
   },
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Compared extension, review and restored iPhone captures in run 49999691408 with the journey and PromptShareTests. The original writing remains until Add to draft, then relaunch shows one copy of the link. The Debug simulator now chooses its sending and receiving phases independently of saved draft state. Replayed 32 combinations including a restored empty draft and a malformed test ID. Reviewed the inbox tests for interruption, ownership, retry and single insertion. The receiver uses the same draft ID across launches.",
-    "fingerprint": "4a0212cc8a425e6ddf487ac07ba19353a9c5d251d1a3880e80b2765254756686"
+    "evidence": "On 1af78e91 the share extension still stages the link. Only Add to draft calls accept, which checks the displayed draft and passes the item ID to PromptShareTransfer. The writer encodes appliedShareID with the active body each time. A retry of the same ID flushes without appending the text twice. The isolated core suite passed the share replay, pairing and failed-write cases. A separate comparison of 8100 synthetic saves matched decoded content, byte count and pruning across the old and new formats. The iPhone share replay remains a CI gate.",
+    "fingerprint": "f9b7863c8b54b9723e28caac20aaa705d0f91882e799bf575580844d9bbaad57"
   },
   "shortcut.notation": {
     "assessment": "supported",
