@@ -1,0 +1,1 @@
+- Vapor now bundles Vapor Browser 0.12.18. A stalled website request times out so other work can continue. If a write may have reached the site, check its result before trying again.
