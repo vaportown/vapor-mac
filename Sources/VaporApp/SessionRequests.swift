@@ -110,17 +110,20 @@ struct SessionRequests: View {
                     }
                 }
                 .sheet(item: $selected) { item in
-                    if let scoped = access.sessionRequest(item, taskID: task.id, isCurrent: { @MainActor [weak owner = store, task] in
+                    let live: @MainActor @Sendable () -> Bool = { [weak owner = store, task] in
                         guard let store = owner, store.sessionApprovalRevision == epoch, store.notificationForms != nil,
                               SessionIdentity.same(store.confirmedApprovalHost, task.hostId) else { return false }
-                        return store.state.filteredTasks.contains {
-                            SessionIdentity.same($0.id, task.id) && SessionIdentity.same($0.hostId, task.hostId) && $0.state.isActive && $0.createdAtSecs == task.createdAtSecs
-                                && $0.pid == task.pid && SessionIdentity.same($0.sessionId, task.sessionId)
+                        let rows = store.state.filteredTasks.filter {
+                            SessionIdentity.same($0.id, task.id) && SessionIdentity.same($0.hostId, task.hostId)
                         }
-                    }) {
+                        guard rows.count == 1, let row = rows.first else { return false }
+                        return row.state.isActive && row.createdAtSecs == task.createdAtSecs && row.pid == task.pid
+                            && SessionIdentity.same(row.sessionId, task.sessionId)
+                    }
+                    if let scoped = access.sessionRequest(item, taskID: task.id, isCurrent: { await live() }) {
                         VStack(alignment: .trailing, spacing: 8) {
                             Button("Done") { selected = nil }.buttonStyle(VaporActionButtonStyle(compact: true))
-                            if let sharing = QuestionSharing.local(store, item: item, access: scoped) {
+                            if let sharing = QuestionSharing.local(store, item: item, access: scoped, live: live) {
                                 ShareQuestion(sharing: sharing)
                                     .id([Data(item.id.utf8), Data(item.updated.utf8), Data(String(epoch).utf8)])
                             } else {

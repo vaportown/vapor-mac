@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import XCTest
+import os
 import VaporMacCore
 @testable import VaporApp
 
@@ -11,15 +12,23 @@ final class ShareQuestionTests: XCTestCase {
     private let id = "n-" + String(repeating: "a", count: 32)
     private let stamp = "2026-12-17T13:00:00.000Z"
 
-    private func service(run: @escaping (String, Data) async throws -> Data) throws -> QuestionSharing {
+    private func service(
+        live: @escaping @Sendable () -> Bool = { true },
+        onPhones: @escaping () async throws -> Void = {},
+        run: @escaping (String, Data) async throws -> Data
+    ) throws -> QuestionSharing {
         let row = Data(#"{"id":"ntf_a","title":"Which time?","session_id":"build","updated":"\#(stamp)"}"#.utf8)
         let item = try JSONDecoder().decode(NotificationFormList.Item.self, from: row)
         let local = Data(#"{"id":"ntf_a","session_id":"build","title":"Which time?","state":"open","updated":"\#(stamp)","request":{"answer_path":"mailbox","answer":{"kind":"text"},"actions":[{"id":"reply","label":"Reply"},{"id":"dismiss","label":"Dismiss"},{"id":"open","label":"Open"}]}}"#.utf8)
         let access = NotificationFormAccess(host: "studio", mountID: "local", surface: "mac", receiptKey: { _ in "" },
-            show: { _ in try JSONDecoder().decode(NotificationFormRecord.self, from: local) },
+            show: { _ in
+                guard live() else { throw CancellationError() }
+                return try JSONDecoder().decode(NotificationFormRecord.self, from: local)
+            },
             answer: { _, _ in throw CocoaError(.userCancelled) })
         return QuestionSharing(item: item, access: access, phones: {
-            try QuestionPhone.candidates(Data(Self.devices.utf8), host: "studio")
+            try await onPhones()
+            return try QuestionPhone.candidates(Data(Self.devices.utf8), host: "studio")
         }, run: run)
     }
 
@@ -88,5 +97,42 @@ final class ShareQuestionTests: XCTestCase {
         let grants = try await service.activeGrants()
         XCTAssertEqual(grants.map(\.id), [id])
         XCTAssertEqual(calls, ["prepare", "approve", "grants"])
+    }
+
+    func testLocalRevocationDoesNotRequireThePhoneOrService() async throws {
+        var calls: [String] = []
+        let service = try service(onPhones: {
+            XCTFail("An approved grant must be revocable offline.")
+            throw URLError(.notConnectedToInternet)
+        }) { op, _ in
+            calls.append(op)
+            if op == "revoke" { return Data(#"{"applied":true}"#.utf8) }
+            return Data(#"{"host_id":"studio","grants":[{"grant_id":"\#(self.id)","notification_id":"ntf_a","state":"active","device_id":"phone"}]}"#.utf8)
+        }
+        let options = try await service.discover()
+        XCTAssertTrue(options.phones.isEmpty)
+        try await service.revoke(XCTUnwrap(options.grants.first).id)
+        XCTAssertEqual(calls, ["grants", "revoke"])
+    }
+
+    func testChangingTheSessionDuringTheDeviceCheckOrApprovalSuppressesStaleAccess() async throws {
+        for duringCheck in [true, false] {
+            let current = OSAllocatedUnfairLock(initialState: true)
+            var calls: [String] = []
+            let service = try service(live: { current.withLock { $0 } }, onPhones: {
+                await Task.yield()
+                if duringCheck { current.withLock { $0 = false } }
+            }) { op, _ in
+                calls.append(op)
+                if op == "prepare" { return self.prepared() }
+                current.withLock { $0 = false }
+                return Data(#"{"applied":true}"#.utf8)
+            }
+            let phone = try XCTUnwrap(QuestionPhone.candidates(Data(Self.devices.utf8), host: "studio").first)
+            let review = try await service.prepare(phone)
+            do { _ = try await service.approve(review); XCTFail("A different session cannot show this code.") }
+            catch is CancellationError {}
+            XCTAssertEqual(calls, duringCheck ? ["prepare"] : ["prepare", "approve"])
+        }
     }
 }

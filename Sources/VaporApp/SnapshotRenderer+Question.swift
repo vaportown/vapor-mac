@@ -28,7 +28,7 @@ extension SnapshotRenderer {
         }, run: { operation, _ in
             calls.append(operation)
             switch operation {
-            case "grants" where calls.count == 1:
+            case "grants" where !calls.contains("approve"):
                 return Data(#"{"host_id":"studio","grants":[]}"#.utf8)
             case "prepare":
                 return Data(#"{"locator":\#(locator),"form":\#(form)}"#.utf8)
@@ -54,12 +54,12 @@ extension SnapshotRenderer {
             try press("phone.iphone")
             _ = try element(in: host, text: item.title, inScroll: true)
             _ = try element(in: host, id: "vapor.question.allow", enabled: true)
-            guard calls == ["grants", "prepare"] else { throw CocoaError(.fileReadCorruptFile) }
+            guard calls == ["grants", "grants", "prepare"] else { throw CocoaError(.fileReadCorruptFile) }
             try writePNG(host, to: review, size: size)
             try press("allow")
             try press("check")
             _ = try element(in: host, text: "Shared with iPhone", inScroll: true)
-            guard calls == ["grants", "prepare", "approve", "grants"] else { throw CocoaError(.fileReadCorruptFile) }
+            guard calls == ["grants", "grants", "prepare", "approve", "grants"] else { throw CocoaError(.fileReadCorruptFile) }
         }
         return [review.path, recovery.path]
     }

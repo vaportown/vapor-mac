@@ -301,6 +301,12 @@ struct SettingsView: View {
 
             if store.isSignedInToCloud, !store.isSigningInToCloud {
                 VStack(alignment: .leading, spacing: 8) {
+                    if store.useCloudRelay {
+                        Text("To share summaries or review an iPhone question from this Mac, stay signed in and choose Local Daemon.")
+                            .font(VaporFont.reading(12))
+                            .foregroundStyle(VaporTheme.inkMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if store.isLinkingCloudHost {
                         Text("Connecting this Mac…")
                             .font(VaporFont.regular(12))

@@ -32,10 +32,9 @@ struct QuestionSharing {
     private struct Applied: Decodable { let applied: Bool }
     enum Problem: Error { case stale, unknown }
 
-    static func local(_ store: PoolStore, item: NotificationFormList.Item, access: NotificationFormAccess) -> Self? {
-        guard store.isSignedInToCloud, store.usesManagedHostEndpoint,
-              !store.hasDaemonURLEnvOverride, store.notificationForms != nil,
-              let token = store.cloudToken, !token.isEmpty else { return nil }
+    static func local(_ store: PoolStore, item: NotificationFormList.Item, access: NotificationFormAccess,
+                      live: @escaping @MainActor @Sendable () -> Bool) -> Self? {
+        guard store.usesManagedHostEndpoint, !store.hasDaemonURLEnvOverride, store.notificationForms != nil else { return nil }
         let generation = store.connectionGeneration
         let current = { [weak store] in
             guard let store, !Task.isCancelled, generation == store.connectionGeneration,
@@ -43,17 +42,18 @@ struct QuestionSharing {
             return true
         }
         return Self(item: item, access: access, phones: { [weak store] in
-            guard current(), let store else { throw Problem.stale }
+            guard current(), live(), let store, let token = store.cloudToken, !token.isEmpty else { return [] }
             try CloudHostLinker.requirePerson()
             let phones = try await store.client.questionPhones(token: token, host: access.host)
             guard current() else { throw Problem.stale }
             return phones
         }, run: { op, body in
-            guard current() else { throw Problem.stale }
+            let localOnly = op == "grants" || op == "revoke"
+            guard current(), localOnly || live() else { throw Problem.stale }
             try CloudHostLinker.requirePerson()
             let raw = try await CloudHostLinker.runInstalledCLI(
                 arguments: ["notification", "paired", op, "--stdin"], input: body, endpoint: .defaultLocal)
-            guard current(), raw.count <= 128 * 1024 else { throw Problem.stale }
+            guard current(), localOnly || live(), raw.count <= 128 * 1024 else { throw Problem.stale }
             return raw
         })
     }
@@ -84,6 +84,14 @@ struct QuestionSharing {
         return try await phones()
     }
 
+    func discover() async throws -> (grants: [Grant], phones: [QuestionPhone]) {
+        let grants = try await activeGrants()
+        // A local withdrawal must remain available even if the relay cannot
+        // list the destination anymore or the phone has been unpaired.
+        guard grants.isEmpty else { return (grants, []) }
+        return ([], try await candidates())
+    }
+
     func prepare(_ phone: QuestionPhone) async throws -> Review {
         struct Prepare: Encodable {
             let host_id, device_id, notification_id, seen_updated: String
@@ -109,12 +117,13 @@ struct QuestionSharing {
         let locator = review.locator
         guard SessionIdentity.same(locator.host_id, access.host), locator.notification_id == item.id,
               locator.device_id == review.phone.id, locator.seen_updated == item.updated,
-              try actions(review.form) == actions(await access.show(item.id)),
-              try await phones().contains(review.phone) else { throw Problem.stale }
+              try await phones().contains(review.phone),
+              try actions(review.form) == actions(await access.show(item.id)), !Task.isCancelled else { throw Problem.stale }
         let data = try JSONEncoder().encode(locator)
         let code = try PairedQuestionLocator.code(for: data)
         let raw = try await run("approve", data)
         guard try JSONDecoder().decode(Applied.self, from: raw).applied else { throw Problem.unknown }
+        guard try actions(review.form) == actions(await access.show(item.id)), !Task.isCancelled else { throw Problem.stale }
         return code
     }
 
@@ -163,7 +172,10 @@ struct ShareQuestion: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if case .local = screen {
-                if !phones.isEmpty {
+                if !active.isEmpty {
+                    Button("Manage sharing") { load() }
+                        .accessibilityIdentifier("vapor.question.manage")
+                } else if !phones.isEmpty {
                     Button("Answer on iPhone") { load() }
                         .accessibilityIdentifier("vapor.question.share")
                 }
@@ -182,10 +194,8 @@ struct ShareQuestion: View {
         }
         .buttonStyle(VaporActionButtonStyle(compact: true))
         .font(VaporFont.reading(13))
-        .task {
-            guard let found = try? await sharing.candidates(), !Task.isCancelled else { return }
-            phones = found
-        }
+        .privacySensitive()
+        .task { await discover() }
         .onChange(of: scene) { _, value in if value != .active { reset() } }
         .onDisappear { reset() }
     }
@@ -222,7 +232,7 @@ struct ShareQuestion: View {
                 ForEach(options, id: \.self) { Text(verbatim: "• " + $0) }
             }
             if let request = review.form.request {
-                Text(verbatim: request.actions.map(\.label).joined(separator: " · "))
+                Text(verbatim: "Allowed on iPhone · " + request.actions.map(\.label).joined(separator: " · "))
                 if let expires = request.expires { Text("Expires \(expires)") }
             }
             Text("This iPhone can answer once. Closing this view keeps access until the question changes or you stop sharing.")
@@ -235,7 +245,7 @@ struct ShareQuestion: View {
             }
             .accessibilityIdentifier("vapor.question.allow")
         case .code(let review, let image):
-            Text("Open this session on \(review.phone.name) and choose Scan question.")
+            Text("Open this session on \(review.phone.name), choose Scan question and tap the code in the viewfinder.")
             Image(decorative: image, scale: 1).interpolation(.none).resizable().scaledToFit()
                 .frame(maxWidth: 208).padding(16).background(.white)
                 .accessibilityLabel("Code for one approved question")
@@ -248,6 +258,12 @@ struct ShareQuestion: View {
         }
     }
 
+    private func discover() async {
+        guard let options = try? await sharing.discover(), !Task.isCancelled else { return }
+        active = options.grants
+        phones = options.phones
+    }
+
     private func load() {
         perform {
             active = try await sharing.activeGrants()
@@ -258,6 +274,7 @@ struct ShareQuestion: View {
     private func revoke(_ id: String) {
         perform {
             try await sharing.revoke(id)
+            await discover()
             return .local
         }
     }
