@@ -32,14 +32,14 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Compared both diagram themes and the alternative text with menu and window dispatch, direct CLI sessions, login choice and setup captures. Checked Rex signature and Finder actions, Sparkle configuration and picker tests. At c05d61e6 pane selection still favors room in a matching split before an exited pane and the default limit is four.",
-    "fingerprint": "07c9ab1a2e3959c12615576bac04d18308adbb0dea79b6a5c63b92251ced492b"
+    "evidence": "Compared the changes since the diagram review with the picker, menu, window and CLI handoff. The images, shortcuts, pane placement and login selection are unchanged. The optional help probe submits no draft. The 26 picker cases verified placement and one dispatch, and the window and shortcut suites passed.",
+    "fingerprint": "b375aa2e1c0207f465ae9376f976cf5d3646e6ab525e8df49a1413ed7e812e3f"
   },
   "dispatch.recovery": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "At c05d61e6 the host checks the original key under the dispatch lock and only starts on Missing with Start. Compared recovery captures against the draft, model, host, request ID and send count. Picker, pending dispatch, store, sequence, file, queue and timeout tests cover refusal, interrupted connection, missing support, mismatched receipt and restoration.",
-    "fingerprint": "9c432854b14fd905ea932ac75fdb6cc24c6b42412a706829903a4264fdd70cf0"
+    "evidence": "Reviewed the initial send and Check launch code against the original receipt path. The authorship marker travels only on a scoped prompt. ModelPickerTests, PendingDispatchStoreTests and the sequence, file, timeout, connection, queued and recovery suites passed. Offscreen dispatch-failure-recovery drew all 12 steps and the Worker contract fixture matches byte for byte.",
+    "fingerprint": "48c9253edae61652ae51c27f6ad73c1e9c0ec3c149008f30fbbbc14990fba53f"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "vlint 0.9.3 mapped 47 journeys and 313 steps. Compared ios-cloud-state-recovery steps 11 and 12 with the simulator script. They still require both edit and reopen checkpoints. The new setup phase opens an empty synthetic replica with the pinned SDK before the fixture models a successful pull. On 0.7.50 the exact runner seed, edit and reopen sequence preserved one thread, its original post and two queued writes with SQLite integrity ok. Reopening a 0.7.35 fixture matched. All 13 runner tests passed, including refusal of early and repeated seeding. The hosted replay still checks network isolation, both screenshots and both checkpoints.",
-    "fingerprint": "d3549279c228a5f25abb7c9d284fad56d7c7f5a173d841602b7ca035244a09f1"
+    "evidence": "Compared the two new map entries with SnapshotRenderer+Library.swift and the pinned vlint 0.9.3 walk. All 24 panel-library and dispatch-failure-recovery steps produced distinct registered images. Inspected the compact Links controls before opt-in and after stopping. The replay verifies exactly two writes and each confirmed revision. The iOS simulator journey is assigned to CI.",
+    "fingerprint": "c30038f0c44d33cd43692d7bccbf10b9a05ea5e0c6524b610e699aec3c83de2f"
   },
   "mac.minimum": {
     "assessment": "supported",
