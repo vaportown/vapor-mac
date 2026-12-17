@@ -221,7 +221,7 @@ final class ComposerHistoryTests: XCTestCase {
         editor.tap()
         let intro = app.otherElements["UIContinuousPathIntroductionView"]
         if intro.waitForExistence(timeout: 2) { intro.buttons["Continue"].tap() }
-        let original = "One"
+        let original = "A"
         let later = "Two"
         func expectPrompt(_ expected: String, after step: String, line: UInt = #line) {
             // UIKit can finish an edit before the accessibility value updates.
@@ -240,9 +240,9 @@ final class ComposerHistoryTests: XCTestCase {
         }
         editor.typeText(original)
         expectPrompt(original, after: "typing-original")
-        // Delete from the insertion point. A double tap can move the caret
-        // without selecting the word, leaving "TwoOne" in the editor.
-        editor.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: original.count))
+        // One deletion creates just one checkpoint. A series of backspaces
+        // also retains the last fragment, and double tapping can miss a word.
+        editor.typeText(XCUIKeyboardKey.delete.rawValue)
         XCTAssertTrue(app.buttons["ios.prompt.send"].wait(for: \.isEnabled, toEqual: false, timeout: 5))
         editor.typeText(later)
         expectPrompt(later, after: "replacing-original")

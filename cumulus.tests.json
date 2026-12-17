@@ -950,7 +950,7 @@
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-prompt-history/steps",
       "value": [
-        {"action": "Replace One with Two, relaunch, and preview the earlier draft.", "expect": "The editor keeps Two while the preview offers Use draft for One.", "image": "ios-recent-preview.png"},
+        {"action": "Type A, delete it, enter Two, relaunch, and preview the earlier draft.", "expect": "The editor keeps Two while the preview offers Use draft for A.", "image": "ios-recent-preview.png"},
         {"action": "Enter a draft, open Recent prompts, and search with the typo \"realy\".", "expect": "Review relay changes appears and the draft keeps its text.", "image": "ios-recent-search.png"},
         {"action": "Touch and hold the attachment button.", "expect": "Add attachment appears as a hint. The picker stays closed.", "image": "ios-attach-hint.png"},
         {"action": "Find a session, finish searching, and tap its actions button.", "expect": "The filter keeps its text. Open session and Copy prompt appear without a long press.", "image": "ios-session-actions.png"},

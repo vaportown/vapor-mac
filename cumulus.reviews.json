@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "vlint 0.9.3 lists 38 journeys with 242 steps and rejected version 2. Compared the map, VLINT_WALK_DIR destinations, iPhone checkpoint lists and compact composer. Offscreen system-settings-recovery shows login, microphone, staged update and insufficient fuel. Cumulus tests cover added, removed and unrelated steps and a changed allowance expectation. The host-access and session-details shards together cover the full access replay, with separate diagnostic images on failure. Inspected the compact Music copy confirmation and wide WAV recovery. The player link contains only the selected score and goes to a synthetic clipboard. The iPhone notification check still waits for the real foreground transition and validates the asking session and host.",
-    "fingerprint": "91a3c85012c65c519472185532cd5b5cef3c3332567aa55896c3945eab3ee646"
+    "evidence": "The pinned vlint 0.9.3 map and summary list 38 journeys, 242 steps and 9 runners. Version 2 was rejected. I checked the runner commands, VLINT_WALK_DIR destinations, compact composer output and sets of 10 writing, 13 access and 3 share checkpoint names. The writing recovery step deletes one character before entering Two and still previews and restores both drafts. Cumulus exercised extra, missing and annotated steps. Simulator runs stay in CI.",
+    "fingerprint": "527c19379ac2bbde1f3aeddb11274c944b2b30a49b0e8937dca830b318076a13"
   },
   "mac.minimum": {
     "assessment": "supported",
