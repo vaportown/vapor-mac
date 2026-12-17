@@ -60,9 +60,13 @@ struct IOSTasksView: View {
     @State private var query = ""
     @FocusState private var searching: Bool
     @State private var keyboardSelection: String?
+    @State private var preferredColumn: Int?
+    @State private var requestPromptFocus = false
+    @Environment(\.layoutDirection) private var layoutDirection
     @State private var scrollController = VaporScrollController()
     @State private var revealKeyboardSelection = false
     @FocusState private var listFocused: Bool
+    @FocusState private var detailHeaderFocused: Bool
     @State private var menus = VaporOverlayCoordinator()
     @Environment(\.vaporSessionSlotProjection) private var slots
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -115,18 +119,22 @@ struct IOSTasksView: View {
                         sessionCells(columns: columns) {
                             ForEach(entries) { entry in
                                 Button { restoreMenu = entry } label: {
-                                    if let row = records[entry.id] {
-                                        VaporTaskRowContent(task: row, clock: { [store] in store.nowSecs },
-                                                            hostName: store.state.hostName(for: entry.host),
-                                                            activityIsCurrent: store.sessionActivity.isCurrent(row),
-                                                            showProject: true, projectSlot: projectSlot(row.project))
-                                    } else {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            VaporMarkdownPreview(entry.title.isEmpty ? entry.taskId : entry.title, size: 14, role: .heading)
-                                            Text(store.state.hostName(for: entry.host) ?? entry.host).font(IOSType.meta)
+                                    Group {
+                                        if let row = records[entry.id] {
+                                            VaporTaskRowContent(task: row, clock: { [store] in store.nowSecs },
+                                                                hostName: store.state.hostName(for: entry.host),
+                                                                activityIsCurrent: store.sessionActivity.isCurrent(row),
+                                                                showProject: true, projectSlot: projectSlot(row.project))
+                                        } else {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                VaporMarkdownPreview(entry.title.isEmpty ? entry.taskId : entry.title, size: 14, role: .heading)
+                                                Text(store.state.hostName(for: entry.host) ?? entry.host).font(IOSType.meta)
+                                            }
                                         }
                                     }
-                                }.buttonStyle(.plain).frame(minHeight: IOSMetric.touch)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .iosTouchTarget()
+                                }.buttonStyle(.plain)
                                 .markdownRowActions()
                                 .vaporContextMenu(id: "archived." + entry.id, coordinator: menus, touchActions: { restoreMenu = entry }) {
                                     [VaporMenuItem(id: "session.unarchive", title: "Unarchive") { Task { await archive.restore(entry, in: store) } }]
@@ -157,12 +165,12 @@ struct IOSTasksView: View {
                 } else if regular {
                     regularLayout(width: width)
                 } else if showNewTaskSheet {
-                    newSessionSheet
+                    newSessionSheet(wide: false)
                 } else if let task = inspectedTask {
-                    detailPane(task, closeTitle: "Back")
+                    detailPane(task, wide: false)
                         .vaporBackSwipe(width: width) {
                             if store.sessionSelection.detail?.matches(task) == true {
-                                store.inspectedTaskIdentity = nil
+                                closeDetail()
                             }
                         }
                 } else {
@@ -183,7 +191,12 @@ struct IOSTasksView: View {
         .onChange(of: rowMenu?.record(in: visibleTasks, mode: store.client.mode)?.hostIdentity) { _, current in
             if current == nil { rowMenu = nil }
         }
-        .onChange(of: store.selectedTab) { _, _ in rowMenu = nil }
+        .onChange(of: store.selectedTab) { _, _ in
+            rowMenu = nil
+            requestPromptFocus = false
+        }
+        .onChange(of: store.accountVisit) { _, _ in resetCursor() }
+        .onChange(of: store.state.selectedHostId) { _, _ in resetCursor() }
         .onChange(of: mission) { _, visit in
             if visit == nil { clearMissionEditor() }
         }
@@ -295,9 +308,9 @@ struct IOSTasksView: View {
                 Group {
                     switch panel {
                     case .none: EmptyView()
-                    case .newSession: newSessionSheet
+                    case .newSession: newSessionSheet(wide: true)
                     case .session:
-                        if let task = inspectedTask { detailPane(task, closeTitle: "Close") }
+                        if let task = inspectedTask { detailPane(task, wide: true) }
                     case .pane(let tab): otherPane(tab)
                     }
                 }
@@ -412,7 +425,7 @@ struct IOSTasksView: View {
         }
     }
 
-    private func detailPane(_ task: TaskRecord, closeTitle: String) -> some View {
+    private func detailPane(_ task: TaskRecord, wide: Bool) -> some View {
         let mode = store.client.mode
         let canRead = !store.isPreview && store.isSignedIn && store.macChoices.permitsMissionSession(task.hostId)
         let reader = canRead ? store.client : nil
@@ -443,18 +456,32 @@ struct IOSTasksView: View {
             }
         }
         .recordHeader {
-            IOSSheetHeader(title: "Session", cancelTitle: closeTitle, onCancel: {
-                store.inspectedTaskIdentity = nil
-            }) {
+            IOSSheetHeader(title: "Session", cancelTitle: wide ? "Close" : "Back", onCancel: closeDetail) {
                 #if DEBUG && targetEnvironment(simulator)
                 IOSPreview.activityControl(in: store, for: task)
                 #endif
             }
+            .focusable(!wide)
+            .focused($detailHeaderFocused)
+            .onAppear { if !wide { detailHeaderFocused = true } }
+            .onKeyPress(.escape, phases: .down) { key in
+                guard detailHeaderFocused, key.modifiers.isEmpty else { return .ignored }
+                closeDetail()
+                return .handled
+            }
+            .accessibilityAction(.escape, closeDetail)
         }
+    }
+
+    private func closeDetail() {
+        store.inspectedTaskIdentity = nil
+        listFocused = true
     }
 
     /// Opens a session in the panel, leaving any other pane.
     private func open(_ task: TaskRecord) {
+        searching = false
+        selectSession(task.hostIdentity)
         store.focusSessions()
         showNewTaskSheet = false
         store.sessionSelection.open(task)
@@ -504,8 +531,9 @@ struct IOSTasksView: View {
         })
     }
 
-    private var newSessionSheet: some View {
-        IOSNewTaskSheet(store: store, projectSlot: projectSlot, reviewMission: { review in
+    private func newSessionSheet(wide: Bool) -> some View {
+        IOSNewTaskSheet(store: store, requestPromptFocus: $requestPromptFocus,
+                        returnToList: wide ? { listFocused = true } : nil, projectSlot: projectSlot, reviewMission: { review in
             store.selectHost(review.host)
             missionSeed = nil
             missionPrompt = review
@@ -515,11 +543,16 @@ struct IOSTasksView: View {
             store.inspectedTaskIdentity = nil
             store.selectHost(host)
             store.refreshAll()
-        }) { showNewTaskSheet = false }
+        }) {
+            showNewTaskSheet = false
+            requestPromptFocus = false
+            listFocused = true
+        }
             .id(ObjectIdentifier(store.currentDraft))
     }
 
     private func startNewSession() {
+        searching = false
         store.focusSessions()
         showNewTaskSheet = true
     }
@@ -549,7 +582,9 @@ struct IOSTasksView: View {
                 }
             }
             if !tasks.isEmpty || !query.isEmpty {
-                IOSSearchField(prompt: "Find sessions", text: $query, focus: $searching)
+                IOSSearchField(prompt: "Find sessions", text: $query, focus: $searching) {
+                    focusResults(width: width)
+                }
             }
             if let pendingShareScope, pendingShareScope == store.currentDraft.shareDestination {
                 Button("Review shared item", action: startNewSession).buttonStyle(.ios(.secondary))
@@ -609,12 +644,19 @@ struct IOSTasksView: View {
                     }
                 }
             }
-            }
-            .background(VaporTheme.panelBg)
             .focusable()
             .focused($listFocused)
-            .onAppear { if !searching { listFocused = true } }
+            .onAppear {
+                if !searching && store.selectedTab == .tasks && !showNewTaskSheet {
+                    listFocused = true
+                    revealKeyboardSelection = keyboardSelection != nil
+                }
+            }
+            .onChange(of: query) { _, _ in resetCursor() }
+            .onChange(of: Self.gridColumns(width: width)) { _, _ in preferredColumn = nil }
             .onKeyPress { key in handleListKey(key, width: width) }
+        }
+        .background(VaporTheme.panelBg)
     }
 
     /// Cards across the width once the list is wider than a phone, sized like the Mac grid's.
@@ -623,10 +665,36 @@ struct IOSTasksView: View {
         return GridDensity.standard.columns(width: Double(width - 2 * IOSMetric.gutter))
     }
 
+    private func resetCursor() {
+        keyboardSelection = nil
+        preferredColumn = nil
+        revealKeyboardSelection = false
+    }
+
+    private func selectSession(_ id: String?, column: Int? = nil) {
+        preferredColumn = column
+        if keyboardSelection != id { revealKeyboardSelection = id != nil }
+        keyboardSelection = id
+    }
+
+    private func focusResults(width: CGFloat) {
+        let groups = VaporAppCoreBridge.shared.sessionGroups(visibleTasks, query: query, width: Float(width))
+        let first = store.sessionActivity.sections(groups).lazy.compactMap { $0.rows.first }.first
+        selectSession(first?.hostIdentity)
+        searching = false
+        listFocused = true
+    }
+
+    // spec[impl ui.focus.navigation]
     private func handleListKey(_ key: KeyPress, width: CGFloat) -> KeyPress.Result {
-        if menus.isMenuOpen { return menus.handleHardwareKey(key.key) ? .handled : .ignored }
+        guard rowMenu == nil, restoreMenu == nil else { return .ignored }
+        if menus.isMenuOpen { return menus.handleHardwareKey(key.key, modifiers: key.modifiers) ? .handled : .ignored }
+        // The search field owns editing, including text selection and marked text.
+        guard listFocused, !searching else { return .ignored }
         let code: UInt16
         switch key.key {
+        case .leftArrow: code = MainWindowKeys.leftArrow
+        case .rightArrow: code = MainWindowKeys.rightArrow
         case .upArrow: code = MainWindowKeys.upArrow
         case .downArrow: code = MainWindowKeys.downArrow
         case .return: code = MainWindowKeys.returnKey
@@ -634,26 +702,46 @@ struct IOSTasksView: View {
         default: code = 0
         }
         let groups = VaporAppCoreBridge.shared.sessionGroups(visibleTasks, query: query, width: Float(width))
-        let rows = store.sessionActivity.sections(groups).flatMap(\.rows)
-        let selected = rows.first { $0.hostIdentity == keyboardSelection } ?? rows.first
+        let sections = store.sessionActivity.sections(groups)
+        let rows = sections.flatMap(\.rows)
+        let selected = keyboardSelection == nil ? rows.first : rows.first { $0.hostIdentity == keyboardSelection }
+        let columns = Self.gridColumns(width: width)
+        func move(_ direction: SpatialNavigation.Direction) {
+            // Each section begins on a new line, even after an incomplete row.
+            let lines = sections.flatMap { section in
+                SpatialNavigation.rows(section.rows.map(\.hostIdentity), columns: columns)
+            }
+            let next = SpatialNavigation.move(rows: lines, current: keyboardSelection,
+                                              direction: direction, preferredColumn: preferredColumn)
+            selectSession(next?.id, column: next?.preferredColumn)
+        }
         let intent = MainWindowKeys.intent(keyCode: code, characters: key.characters,
             command: key.modifiers.contains(.command), shift: key.modifiers.contains(.shift),
             option: key.modifiers.contains(.option), control: key.modifiers.contains(.control),
             context: .init(pane: .sessions, isTyping: searching, isFilterFocused: searching, hasSelection: selected != nil))
         switch intent {
         case .moveSelection(let delta):
-            let next = SessionBrowser.move(selection: keyboardSelection, by: delta, in: rows)
-            revealKeyboardSelection = next != keyboardSelection
-            keyboardSelection = next
-        case .openSelected: if let selected { open(selected) }
-        case .openSessionMenu: menus.keyboardContextMenuID = selected?.hostIdentity
-        case .focusFilter: searching = true
-        case .newSession: startNewSession()
+            move(delta < 0 ? .up : .down)
+        case .moveSelectionAcross(let delta):
+            guard columns > 1 else { return .ignored }
+            move((delta < 0) != (layoutDirection == .rightToLeft) ? .left : .right)
+        case .focusPanel, .openSelected:
+            if let selected { open(selected) }
+        case .openSessionMenu:
+            if let selected { showRowMenu(SessionRowMenuTarget(selected, mode: store.client.mode)) }
+        case .focusFilter:
+            guard !visibleTasks.isEmpty || !query.isEmpty else { return .ignored }
+            searching = true
+        case .newSession:
+            startNewSession()
+            requestPromptFocus = true
         case .showSessions: store.navigate(.tab(.tasks))
         case .showPool: store.navigate(.tab(.pool))
         case .showForum: store.navigate(.tab(.forum))
         case .showSettings, .showExtensions: store.navigate(.tab(.settings))
-        case .escape where searching: searching = false
+        case .escape where !showNewTaskSheet && inspectedTask != nil: closeDetail()
+        case .escape where !query.isEmpty: query = ""
+        case .escape where keyboardSelection != nil: resetCursor()
         default: return .ignored
         }
         return .handled
@@ -711,13 +799,7 @@ struct IOSTasksView: View {
         VStack(spacing: 0) {
             IOSSheetHeader(title: "Session actions", cancelTitle: "Close", onCancel: { rowMenu = nil }) { EmptyView() }
             if let task = target.record(in: visibleTasks, mode: store.client.mode) {
-                VaporSmoothScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(menuItems(task, target: target)) { item in
-                            IOSActionRow(title: item.title, action: item.action)
-                        }
-                    }
-                }
+                IOSActionList(items: menuItems(task, target: target)) { rowMenu = nil }
             }
         }
         .padding(.top, 10).background(VaporTheme.panelBg)
@@ -727,54 +809,74 @@ struct IOSTasksView: View {
     private func showRowMenu(_ target: SessionRowMenuTarget) {
         guard let current = target.record(in: visibleTasks, mode: store.client.mode),
               !menuItems(current, target: target).isEmpty else { return }
+        searching = false
+        selectSession(current.hostIdentity)
         rowMenu = target
     }
 
+    // spec[impl ui.focus.touch]
     private func taskRow(_ task: TaskRecord, card: Bool = false) -> some View {
         let open = store.sessionSelection.detail?.matches(task) == true && store.selectedTab == .tasks
-        let highlighted = keyboardSelection == task.hostIdentity || (card && open)
+        let cursor = keyboardSelection == task.hostIdentity
+        let highlighted = cursor || (card && open)
         let target = SessionRowMenuTarget(task, mode: store.client.mode)
-        return Button {
-            guard rowMenu == nil else { return }
-            self.open(task)
-        } label: {
-            VaporTaskRowContent(
-                task: task,
-                clock: { [store] in store.nowSecs },
-                hostName: store.state.showsSessionHost ? store.state.hostName(for: task.hostId) : nil,
-                activityIsCurrent: store.sessionActivity.isCurrent(task),
-                showProject: true, projectSlot: projectSlot(task.project),
-                onAction: { perform($0, task: task) }
-            )
-            .padding(.vertical, 4)
-            .padding(.horizontal, card ? 10 : 0)
-            .frame(maxWidth: .infinity, minHeight: card ? 88 : nil, alignment: .topLeading)
-            .contentShape(Rectangle())
+        return HStack(alignment: .top, spacing: 0) {
+            Button {
+                guard rowMenu == nil else { return }
+                self.open(task)
+            } label: {
+                VaporTaskRowContent(
+                    task: task,
+                    clock: { [store] in store.nowSecs },
+                    hostName: store.state.showsSessionHost ? store.state.hostName(for: task.hostId) : nil,
+                    activityIsCurrent: store.sessionActivity.isCurrent(task),
+                    showProject: true, projectSlot: projectSlot(task.project),
+                    onAction: { perform($0, task: task) }
+                )
+                .padding(.vertical, 4)
+                .padding(.leading, card ? 10 : 0)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .iosTouchTarget(minHeight: card ? 88 : IOSMetric.touch)
+            }
+            .buttonStyle(.plain)
+            .vaporContextMenu(id: task.hostIdentity, coordinator: menus, touchActions: { showRowMenu(target) }) {
+                menuItems(task, target: target)
+            }
+            .markdownRowActions()
+            .accessibilityIdentifier("vapor.sessions.row." + task.hostIdentity)
+            .accessibilityAction(named: "Session actions") { showRowMenu(target) }
+            .accessibilityAddTraits(cursor ? .isSelected : [])
+            IOSIconButton(glyph: .ellipsis, label: "Session actions", tint: VaporTheme.inkMuted) {
+                showRowMenu(target)
+            }
+            .accessibilityIdentifier("ios.sessions.actions." + task.hostIdentity)
+            .accessibilityValue(Text(verbatim: SessionDisplay(task).title))
         }
-        .buttonStyle(.plain)
         .background {
             if card {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(highlighted ? VaporTheme.fieldBg : VaporTheme.fieldBg.opacity(0.45))
                     .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .strokeBorder(open ? VaporTheme.accent.opacity(0.7) : VaporTheme.ruleSubtle, lineWidth: open ? 1 : 0.5))
-            } else if keyboardSelection == task.hostIdentity {
+            } else if cursor {
                 VaporTheme.fieldBg
             }
         }
         .background {
-            if keyboardSelection == task.hostIdentity {
+            if cursor {
                 GeometryReader { bounds in
                     Color.clear.preference(key: SelectedSessionFrameKey.self, value: bounds.frame(in: .named("iosSessionsDocument")))
                 }
             }
         }
-        .vaporContextMenu(id: task.hostIdentity, coordinator: menus, touchActions: { showRowMenu(target) }) {
-            menuItems(task, target: target)
+        .overlay {
+            if cursor && listFocused {
+                RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous)
+                    .strokeBorder(VaporTheme.focusRing, lineWidth: 1.5)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
         }
-        .markdownRowActions()
-        .accessibilityIdentifier("vapor.sessions.row." + task.hostIdentity)
-        .accessibilityAction(named: "Session actions") { showRowMenu(target) }
     }
 
     private var connectionPill: some View {
@@ -820,6 +922,9 @@ struct IOSTasksView: View {
 private struct IOSNewTaskSheet: View {
     @Environment(\.scenePhase) private var scenePhase
     let store: IOSPoolStore
+    @Binding var requestPromptFocus: Bool
+    let returnToList: (() -> Void)?
+    @FocusState private var headerFocused: Bool
     let projectSlot: (String) -> Int?
     let reviewMission: (MissionPromptReview) -> Void
     let checkSessions: (String?) -> Void
@@ -973,18 +1078,49 @@ private struct IOSNewTaskSheet: View {
         initializedHost = true
     }
 
+    private func closeComposer() {
+        sheetActive = false
+        endAttachmentVisit()
+        onClose()
+    }
+
+    private func dismissOverlay() -> Bool {
+        guard menus.isMenuOpen else { return false }
+        menus.dismiss()
+        return true
+    }
+
+    private func didLeaveEditor() {
+        guard sheetActive else { return }
+        store.currentDraft.flush()
+        if let returnToList { returnToList() }
+        else { headerFocused = true }
+    }
+
     private var header: some View {
-        IOSSheetHeader(title: "New session", cancelTitle: "Cancel", onCancel: {
-            sheetActive = false
-            endAttachmentVisit()
-            onClose()
-        }) {
+        IOSSheetHeader(title: "New session", cancelTitle: "Cancel", onCancel: closeComposer) {
             let send = sendAction
             let primary = VaporAction.primary([(.send, send.isEnabled)])
             send.button(perform: dispatch)
                 .accessibilityIdentifier("ios.prompt.send")
                 .buttonStyle(.ios(primary == .send ? .primary : .secondary))
-                .keyboardShortcut(.return, modifiers: .command)
+        }
+        .focusable()
+        .focused($headerFocused)
+        .onKeyPress(keys: [.escape, .return], phases: .down) { key in
+            guard headerFocused, sheetActive, key.modifiers.isEmpty, !menus.isMenuOpen,
+                  pendingReview == nil, pendingRepeat == nil, !store.currentDraft.hasMarkedText else { return .ignored }
+            if key.key == .return {
+                requestPromptFocus = true
+                returnToTop += 1
+            } else {
+                guard !voiceBusy, !attachmentLoading, !sending else { return .ignored }
+                if showsAttachments { endAttachmentVisit() }
+                else if showsHistory { showsHistory = false }
+                else if expanded { expanded = false }
+                else { closeComposer() }
+            }
+            return .handled
         }
     }
 
@@ -1073,6 +1209,8 @@ private struct IOSNewTaskSheet: View {
         VaporFormGroup {
             editorToolbar
             IOSPromptEditor(selection: selection, draft: store.currentDraft,
+                            requestFocus: $requestPromptFocus, dismissOverlay: dismissOverlay,
+                            didLeaveEditor: didLeaveEditor,
                             beforeReplacingDraft: store.currentDraft.checkpointBeforeReplacement, sendAction: sendAction,
                             voiceAvailable: modelAvailable && recording.mode != .handsFree && finishingTake == nil,
                             onVoice: holdMicrophone, onDispatch: dispatch)

@@ -11,6 +11,9 @@ struct IOSPromptEditor: UIViewRepresentable {
     @MainActor final class Selection { var range: NSRange? }
     let selection: Selection
     let draft: CurrentPromptDraft
+    @Binding var requestFocus: Bool
+    let dismissOverlay: () -> Bool
+    let didLeaveEditor: () -> Void
     private var text: String { draft.body.text }
     var beforeReplacingDraft: () -> Void = {}
     let sendAction: VaporActionLabel
@@ -141,7 +144,22 @@ struct IOSPromptEditor: UIViewRepresentable {
                 return inverse
             }
         }
-        @objc func dismissKeyboard() { editor?.resignFirstResponder() }
+        // spec[impl ui.focus.prompt]
+        func focusIfRequested() {
+            guard parent.requestFocus else { return }
+            Task { @MainActor [weak self] in
+                guard let self, parent.requestFocus, let editor, editor.window != nil,
+                      editor.delegate === self else { return }
+                parent.requestFocus = false
+                editor.becomeFirstResponder()
+            }
+        }
+
+        @objc func dismissKeyboard() {
+            guard !parent.dismissOverlay(), let editor, editor.isFirstResponder,
+                  editor.resignFirstResponder() else { return }
+            parent.didLeaveEditor()
+        }
         @objc func up() { move(.up) }
         @objc func down() { move(.down) }
         @objc func send() {
@@ -161,13 +179,13 @@ struct IOSPromptEditor: UIViewRepresentable {
 
         func accessory() -> UIView {
             let row = UIStackView()
-            row.frame = CGRect(x: 0, y: 0, width: 320, height: 44)
+            row.frame = CGRect(x: 0, y: 0, width: 320, height: IOSMetric.touch)
             row.autoresizingMask = [.flexibleWidth]
             row.backgroundColor = UIColor(VaporTheme.panelBg)
             row.axis = .horizontal
             row.distribution = .fillEqually
             for (button, title, label, handler) in [
-                (UIButton(type: .system), "Esc", "Hide keyboard", #selector(dismissKeyboard)),
+                (UIButton(type: .system), VaporShortcut.escape.symbols, "Hide keyboard", #selector(dismissKeyboard)),
                 (UIButton(type: .system), "Undo", "Undo edit", #selector(undoEdit)),
                 (UIButton(type: .system), "Redo", "Redo edit", #selector(redoEdit)),
                 (UIButton(type: .system), "↑", "Move up one line", #selector(up)),
@@ -202,12 +220,32 @@ struct IOSPromptEditor: UIViewRepresentable {
     @MainActor
     final class PromptTextView: UITextView {
         override var keyCommands: [UIKeyCommand]? {
-            guard isEditable, markedTextRange == nil, delegate is Coordinator else { return super.keyCommands }
+            guard isFirstResponder, isEditable, markedTextRange == nil, delegate is Coordinator else { return super.keyCommands }
             let undo = UIKeyCommand(input: "z", modifierFlags: .command, action: #selector(replayEdit(_:)))
             let redo = UIKeyCommand(input: "z", modifierFlags: [.command, .shift], action: #selector(replayEdit(_:)))
             undo.wantsPriorityOverSystemBehavior = true
             redo.wantsPriorityOverSystemBehavior = true
-            return [undo, redo] + (super.keyCommands ?? [])
+            let escape = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(leavePrompt))
+            escape.discoverabilityTitle = "Hide keyboard"
+            let send = UIKeyCommand(input: "\r", modifierFlags: .command, action: #selector(sendPrompt))
+            send.discoverabilityTitle = "Send prompt"
+            return [escape, send, undo, redo] + (super.keyCommands ?? [])
+        }
+
+        @objc private func leavePrompt() {
+            guard markedTextRange == nil else { return }
+            (delegate as? Coordinator)?.dismissKeyboard()
+        }
+
+        override func accessibilityPerformEscape() -> Bool {
+            guard isFirstResponder, markedTextRange == nil else { return super.accessibilityPerformEscape() }
+            leavePrompt()
+            return true
+        }
+
+        @objc private func sendPrompt() {
+            guard isFirstResponder, markedTextRange == nil else { return }
+            (delegate as? Coordinator)?.send()
         }
 
         @objc private func replayEdit(_ command: UIKeyCommand) {
@@ -216,16 +254,18 @@ struct IOSPromptEditor: UIViewRepresentable {
             else { coordinator.undoEdit() }
         }
 
-        #if DEBUG
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if window != nil && IOSPreviewScenario.current == .composerKeyboard {
+            guard window != nil else { return }
+            (delegate as? Coordinator)?.focusIfRequested()
+            #if DEBUG
+            if IOSPreviewScenario.current == .composerKeyboard {
                 Task { @MainActor in
                     if becomeFirstResponder() { IOSPreview.focusedEditor = self }
                 }
             }
+            #endif
         }
-        #endif
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -253,6 +293,7 @@ struct IOSPromptEditor: UIViewRepresentable {
 
     func updateUIView(_ editor: UITextView, context: Context) {
         context.coordinator.parent = self
+        context.coordinator.focusIfRequested()
         if editor.markedTextRange == nil {
             let font = UIFont(name: VaporAppearanceModel.shared.sourceFontName, size: 14)
                 ?? .monospacedSystemFont(ofSize: 14, weight: .regular)

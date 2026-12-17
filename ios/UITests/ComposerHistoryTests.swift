@@ -46,6 +46,87 @@ final class ComposerHistoryTests: XCTestCase {
         history.tap()
     }
 
+    // spec[verify ui.focus.navigation] spec[verify ui.focus.touch]
+    func testSessionSearchAndVisibleActionsKeepTheFilter() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launch()
+        let search = app.textFields["ios.sessions.search"]
+        XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        assertTapTarget(search)
+        search.tap()
+        let intro = app.otherElements["UIContinuousPathIntroductionView"]
+        if intro.waitForExistence(timeout: 2) { intro.buttons["Continue"].tap() }
+        search.typeText("relay")
+        let results = app.buttons["ios.sessions.results"]
+        XCTAssertTrue(results.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        assertTapTarget(results)
+        results.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        let row = app.buttons["vapor.sessions.row.studio:studio-review"]
+        let actions = app.buttons["ios.sessions.actions.studio:studio-review"]
+        XCTAssertTrue(row.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertTrue(actions.isHittable)
+        XCTAssertEqual(actions.label, "Session actions")
+        XCTAssertEqual(actions.value as? String, "Review relay changes")
+        assertTapTarget(row)
+        assertTapTarget(actions)
+        XCTAssertLessThanOrEqual(row.frame.maxX, actions.frame.minX + 0.5)
+        actions.tap()
+        let open = app.buttons["Open session"]
+        let copy = app.buttons["Copy prompt"]
+        XCTAssertTrue(open.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(copy.isHittable)
+        assertTapTarget(open)
+        assertTapTarget(copy)
+        capture("ios-session-actions", in: app)
+        open.tap()
+        let back = app.buttons["Back"]
+        XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        back.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertEqual(search.value as? String, "relay")
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+    }
+
+    // spec[verify ui.focus.prompt] spec[verify compose.draft.recover]
+    func testEscapeLeavesTheUnsentPromptAndPreservesBothLines() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_DRAFT_TEST_ID"] = UUID().uuidString
+        app.launch()
+        let compose = app.buttons["New session"]
+        XCTAssertTrue(compose.waitForExistence(timeout: 10))
+        compose.tap()
+        let prompt = app.textViews["vapor.compose.prompt"]
+        XCTAssertTrue(prompt.waitForExistence(timeout: 8))
+        prompt.tap()
+        let intro = app.otherElements["UIContinuousPathIntroductionView"]
+        if intro.waitForExistence(timeout: 2) { intro.buttons["Continue"].tap() }
+        let text = "Review the meeting\nKeep the draft"
+        prompt.typeText(text)
+        let written = expectation(for: NSPredicate(format: "value == %@", text), evaluatedWith: prompt)
+        wait(for: [written], timeout: 5)
+        let hide = app.buttons["Hide keyboard"]
+        XCTAssertTrue(hide.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        assertTapTarget(hide)
+        prompt.typeKey(.upArrow, modifierFlags: [])
+        prompt.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(hide.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(prompt.value as? String, text)
+        XCTAssertTrue(app.buttons["ios.prompt.send"].isEnabled)
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        capture("ios-prompt-unfocused", in: app)
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(compose.waitForExistence(timeout: 5))
+        compose.tap()
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+        XCTAssertEqual(prompt.value as? String, text)
+    }
+
     func testSearchingPastPromptsPreservesTheNewDraft() {
         let app = XCUIApplication()
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
