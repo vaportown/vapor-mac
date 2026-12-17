@@ -173,11 +173,6 @@ extension SnapshotRenderer {
                 throw failure("Missing offscreen composer")
             }
             controller.bindGrid(in: window)
-            @MainActor func settle() {
-                host.layoutSubtreeIfNeeded()
-                RunLoop.main.run(until: Date().addingTimeInterval(0.06))
-                host.layoutSubtreeIfNeeded()
-            }
             @MainActor func key(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = [],
                                 editing: Bool = false) throws {
                 guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
@@ -187,9 +182,13 @@ extension SnapshotRenderer {
                     throw failure("Unexpected handler for key " + String(code))
                 }
             }
-            try key(45, "n", .command)
-            settle()
-            _ = try element(in: host, id: "vapor.prompt.browse")
+            // AppKit moves first responder synchronously. The composer updates
+            // its SwiftUI focus indicator on a later main actor turn.
+            @MainActor func edit() throws {
+                try key(45, "n", .command)
+                _ = try element(in: host, id: "vapor.prompt.browse")
+            }
+            try edit()
             guard window.firstResponder === editor else { throw failure("New session did not focus the editor") }
             let draftRange = (draft as NSString).range(of: "last build")
             editor.setSelectedRange(draftRange)
@@ -208,26 +207,29 @@ extension SnapshotRenderer {
             try key(MainWindowKeys.downArrow, "\u{f701}")
             guard model.selection == rows[1][min(1, rows[1].count - 1)] else { throw failure("Down skipped a row") }
             try key(MainWindowKeys.returnKey, "\r")
-            settle()
-            _ = try element(in: host, id: "vapor.panel")
+            _ = try element(in: host, id: "vapor.panel", excluding: "vapor.prompt.browse")
             let selected = model.selection
             guard selected != nil, model.panelSelection == selected, window.firstResponder !== editor else {
                 throw failure("Opening the panel stole grid focus")
             }
             try writePNG(host, to: browsing, size: size)
 
-            try key(45, "n", .command)
-            settle()
+            try edit()
             guard window.firstResponder === editor, editor.string == draft, editor.selectedRange() == draftRange,
                   store.dispatchPrompt == draft, store.lastDispatch == nil, store.visiblePendingDispatches.isEmpty else {
                 throw failure("Returning to the prompt changed the draft or sent it")
             }
             try key(MainWindowKeys.escapeKey, "\u{1b}")
-            guard model.selection == selected, model.panelSelection == selected else {
+            _ = try element(in: host, id: "vapor.panel", excluding: "vapor.prompt.browse")
+            guard model.selection == selected, model.panelSelection == selected, window.firstResponder !== editor else {
                 throw failure("Escape closed the conversation before leaving the editor")
             }
-            try key(45, "n", .command)
-            settle()
+            try edit()
+            guard window.firstResponder === editor, editor.selectedRange() == draftRange, editor.string == draft,
+                  model.panelSelection == selected, store.dispatchPrompt == draft, store.lastDispatch == nil,
+                  store.visiblePendingDispatches.isEmpty else {
+                throw failure("The resumed prompt lost focus, selection, session or draft")
+            }
         }
         return [editing.path, browsing.path, back.path]
     }
@@ -237,7 +239,7 @@ extension SnapshotRenderer {
     }
 
     static func element(in host: NSView, id: String? = nil, text: String? = nil, inScroll: Bool = false,
-                        enabled: Bool = false) throws -> AnyObject {
+                        enabled: Bool = false, excluding: String? = nil) throws -> AnyObject {
         guard let window = host.window, !window.isVisible else { throw failure("Expected an offscreen window") }
         @MainActor func insideScroll(_ frame: NSRect, in view: NSView) -> Bool {
             if let scroll = view as? NSScrollView {
@@ -252,7 +254,7 @@ extension SnapshotRenderer {
         while true {
             host.layoutSubtreeIfNeeded()
             var seen = Set<ObjectIdentifier>()
-            @MainActor func find(_ item: NSObject) -> AnyObject? {
+            @MainActor func find(_ item: NSObject, id: String?) -> AnyObject? {
                 guard seen.count < 512, seen.insert(ObjectIdentifier(item)).inserted else { return nil }
                 let node = item as AnyObject
                 @MainActor func value(_ key: Selector) -> String? {
@@ -266,16 +268,20 @@ extension SnapshotRenderer {
                    window.frame.insetBy(dx: -1, dy: -1).contains(frame),
                    !inScroll || insideScroll(frame, in: host) { return node }
                 for child in accessibilityChildren(of: item) {
-                    if let hit = find(child) { return hit }
+                    if let hit = find(child, id: id) { return hit }
                 }
                 return nil
             }
-            if let hit = find(host) { return hit }
+            if let hit = find(host, id: id) {
+                guard let excluding else { return hit }
+                seen.removeAll(keepingCapacity: true)
+                if find(host, id: excluding) == nil { return hit }
+            }
             // Check what the last event delivered even if it occupied the main thread past the deadline.
             guard ContinuousClock.now < deadline else { break }
             RunLoop.main.run(until: Date().addingTimeInterval(0.01))
         }
-        throw failure("Expected visible control or text: " + (id ?? text ?? ""))
+        throw failure("Expected visible control or text: " + (id ?? text ?? "") + (excluding.map { " without " + $0 } ?? ""))
     }
 }
 #endif
