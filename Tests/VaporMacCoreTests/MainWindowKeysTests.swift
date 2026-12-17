@@ -155,5 +155,9 @@ final class MainWindowKeysTests: XCTestCase {
         XCTAssertEqual(intent("=", command: true, context: list), .changeDensity(1))
         XCTAssertEqual(intent("+", command: true, shift: true, context: list), .changeDensity(1))
         XCTAssertEqual(intent("-", command: true, context: list), .changeDensity(-1))
+        XCTAssertEqual(intent("0", command: true, context: list), .fitSessions)
+        XCTAssertNil(intent("0", command: true, context: filtering))
+        XCTAssertNil(intent("0", command: true, context: Keys.Context(pane: .settings)))
+        XCTAssertNil(intent("0", command: true, shift: true, context: list))
     }
 }

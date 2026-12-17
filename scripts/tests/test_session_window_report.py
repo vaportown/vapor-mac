@@ -83,7 +83,7 @@ class WindowReportTests(unittest.TestCase):
         cases["sessions-75-cards"] = counts(columns=3, visible=13)
         cases["sessions-75-narrow"] = counts(columns=2, visible=8)
         names = set(cases) | {f"follow-{order}-{phase}" for order in ("map", "latest")
-                              for phase in ("question", "finished")}
+                              for phase in ("question", "zoom", "finished")}
         for key in names:
             (self.folder / (key + ".png")).touch()
         html = self.generate(cases)
@@ -99,6 +99,8 @@ class WindowReportTests(unittest.TestCase):
         self.assertEqual(report.controls["layout-75"],
                          {"map": True, "latest": False, "cards": False, "narrow": False})
         self.assertEqual(report.controls["layout-question"], {"map": True, "latest": False})
+        self.assertEqual(report.controls["layout-zoom"], {"map": True, "latest": False})
+        self.assertIn("zoomed in with a question pending", html)
         self.assertIn("Pair with Map", html)
         self.assertIn("11 open · 64 recent", html)
         self.assertIn("9 of 64", html)
@@ -107,6 +109,8 @@ class WindowReportTests(unittest.TestCase):
         self.assertIn("2,000 open", html)
         self.assertEqual(html.count("Not measured"), 2)
         self.assertEqual(self.generate(dict(reversed(list(cases.items())))), html)
+        (self.folder / "follow-latest-zoom.png").unlink()
+        self.assertNotIn("layout-zoom", Report(self.generate(cases)).controls)
 
     def test_sample_ignores_stale_sweep_images_and_unrelated_input_files(self):
         for name in ("sessions-sample.png", "sessions-75.png", "follow-map-question.png", "sessions-sample-cards.png"):

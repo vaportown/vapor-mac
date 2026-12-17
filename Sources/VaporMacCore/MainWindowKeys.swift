@@ -69,6 +69,7 @@ public enum MainWindowKeys {
         case toggleArchive
         /// Command-Plus and Command-Minus change the size of the grid's cells.
         case changeDensity(Int)
+        case fitSessions
         case dispatch
         case escape
     }
@@ -134,8 +135,11 @@ public enum MainWindowKeys {
         if command, option, !control, !shift, gridKeys, let direction = direction(keyCode) {
             return .moveCell(direction)
         }
-        if command, !option, !control, !context.isTyping, key == "=" || key == "+" { return .changeDensity(1) }
-        if commandOnly, !context.isTyping, key == "-" { return .changeDensity(-1) }
+        if !context.isTyping, context.pane == .sessions || context.pane == .newSession || context.pane == .mission {
+            if command, !option, !control, key == "=" || key == "+" { return .changeDensity(1) }
+            if commandOnly, key == "-" { return .changeDensity(-1) }
+            if commandOnly, key == "0" { return .fitSessions }
+        }
         if plain, context.pane == .sessions, !context.isTyping, keyCode == leftArrow || keyCode == rightArrow {
             return .moveSelectionAcross(keyCode == leftArrow ? -1 : 1)
         }

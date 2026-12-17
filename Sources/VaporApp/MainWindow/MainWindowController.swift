@@ -435,6 +435,8 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             model.request(.archive, store: store)
         case .changeDensity(let delta):
             model.zoom(delta)
+        case .fitSessions:
+            model.chooseDensity(nil)
         case .showForum:
             model.navigate(pane: .forum, store: store)
         case .showPool:

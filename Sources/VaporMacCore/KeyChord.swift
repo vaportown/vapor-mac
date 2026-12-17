@@ -143,6 +143,9 @@ public enum VaporShortcut {
     public static let forum = KeyChord(.command, "3")
     public static let fieldPanel = KeyChord(.command, "J")
     public static let showArchived = KeyChord([.command, .shift], "A")
+    public static let zoomIn = KeyChord(.command, "+", spoken: "Plus")
+    public static let zoomOut = KeyChord(.command, "−", spoken: "Minus")
+    public static let fitSessions = KeyChord(.command, "0", spoken: "Zero")
 
     // MARK: A selected session
 

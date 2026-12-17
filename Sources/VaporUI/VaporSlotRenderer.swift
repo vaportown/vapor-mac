@@ -490,9 +490,9 @@ public struct VaporSlotRenderer<DefaultContent: View>: View {
 
 extension VaporSlotRenderer where DefaultContent == EmptyView {
     /// Build the pattern from the ID bytes before SwiftUI compares the views.
-    package static func sessionAvatar(id: String, size: Double, status: TaskMark) -> some View {
+    package static func sessionAvatar(id: String, size: Double, status: TaskMark, topic: Int? = nil) -> some View {
         ZStack(alignment: .bottomTrailing) {
-            VaporEntityAvatar(.session, id: id, size: CGFloat(size))
+            VaporEntityAvatar(.session, id: id, size: CGFloat(size), topic: topic)
             Circle().fill(VaporTaskMarkView.dotColor(for: status))
                 .frame(width: size * 0.34, height: size * 0.34)
                 .overlay(Circle().strokeBorder(VaporTheme.panelBg, lineWidth: 1.25))

@@ -166,6 +166,7 @@ struct MissionGridSections {
     let missions: [MissionGridItem]
     let showsMissions: Bool
     var layout: SessionGridLayout
+    var sessionMap: SessionMap?
     var managers: [MissionGridKey: TaskRecord] = [:]
 
     var orderedManagers: [TaskRecord] { missions.compactMap { managers[$0.gridKey] } }

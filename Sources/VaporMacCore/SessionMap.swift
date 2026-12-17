@@ -12,16 +12,22 @@ extension TaskRecord {
     }
 }
 
-/// A view of the unplaced slots in SessionGrid.personOrder. Keep only identities
-/// in a projection. Reading order stays the same when the number of columns changes.
+/// A view of the unplaced slots in SessionGrid.personOrder. Keep ranks and local
+/// colour indices here. Reading order stays the same when the column count changes.
 public struct SessionMap: Equatable, Sendable {
     public static let embeddingLimit = 160
+    package static let topicLimit = 8
     public enum Order: String, Sendable, CaseIterable {
         case map
         case latest
     }
 
     private let positions: [String: Int]
+    private var topics: [String: Int] = [:]
+
+    package var embeddingCount: Int { topics.count }
+    package var topicCount: Int { Set(topics.values).count }
+    package func topic(for id: String) -> Int? { topics[id] }
 
     public init(order: [String]) {
         var ranks = [String: Int](minimumCapacity: order.count)
@@ -72,35 +78,98 @@ public struct SessionMap: Equatable, Sendable {
         return ordered
     }
 
-    /// spec[impl session.grid.semantic]
+    /// spec[impl session.grid.semantic] spec[impl session.grid.embeddings]
     /// Follow the closest unused neighbor, starting with the newest session.
-    /// Ties keep the input order. Only the bounded embedding worker builds
-    /// this path, never a view update or a keyboard event.
+    /// The order and avatar colours share one matrix of cosine similarities.
+    /// Only the bounded embedding worker builds it, never a view or key event.
     public static func semanticOrder(_ ids: [String], vectors: [String: [Float]]) throws -> SessionMap? {
         guard ids.count <= embeddingLimit else { return nil }
-        let available = ids.filter { id in
-            guard let vector = vectors[id], vector.count == 256, vector.allSatisfy(\.isFinite) else { return false }
-            return vector.contains { $0 != 0 }
+        var seen = Set<String>()
+        var available = [String]()
+        var units = [[Float]]()
+        for id in ids where seen.insert(id).inserted {
+            guard let vector = vectors[id], vector.count == 256 else { continue }
+            let norm = vector.reduce(Float.zero) { $0 + $1 * $1 }.squareRoot()
+            guard norm.isFinite, norm > 0 else { continue }
+            available.append(id)
+            units.append(vector.map { $0 / norm })
         }
-        guard available.count > 2 else { return nil }
-        var rest = available[1...]
-        var path = [available[0]]
-        while let previous = path.last, !rest.isEmpty, let source = vectors[previous] {
+        let count = available.count
+        guard count > 2 else { return nil }
+        var similarity = [Float](repeating: 0, count: count * count)
+        for i in units.indices {
             try Task.checkCancellation()
-            var closest = rest.startIndex
+            for j in 0..<i {
+                let a = units[i], b = units[j]
+                var dot: Float = 0
+                for k in a.indices { dot += a[k] * b[k] }
+                similarity[i * count + j] = dot
+                similarity[j * count + i] = dot
+            }
+        }
+        var remaining = Array(1..<count)
+        var path = [0]
+        while let last = path.last, !remaining.isEmpty {
+            let row = last * count
+            var next = 0
+            for i in remaining.indices where similarity[row + remaining[i]] > similarity[row + remaining[next]] {
+                next = i
+            }
+            path.append(remaining.remove(at: next))
+        }
+        var map = Self(order: path.map { available[$0] })
+        map.topics = try subjectGroups(available, similarity: &similarity)
+        return map
+    }
+
+    /// spec[impl session.grid.avatar]
+    /// Average linkage keeps a single bridge between two subjects from joining
+    /// them. Break ties by identity so a change in activity cannot repaint a set.
+    private static func subjectGroups(_ ids: [String], similarity: inout [Float]) throws -> [String: Int] {
+        let n = ids.count
+        var groups = ids.indices.sorted { ids[$0] < ids[$1] }.map { [$0] }
+        while groups.count > 1 {
+            try Task.checkCancellation()
             var best = -Float.infinity
-            for i in rest.indices {
-                guard let candidate = vectors[rest[i]] else { continue }
-                var similarity: Float = 0
-                for j in source.indices { similarity += source[j] * candidate[j] }
-                if similarity > best {
-                    closest = i
-                    best = similarity
+            var left = 0, right = 1
+            for j in 1..<groups.count {
+                let row = groups[j][0] * n
+                for i in 0..<j {
+                    let score = similarity[row + groups[i][0]]
+                    if score > best {
+                        best = score
+                        left = i
+                        right = j
+                    }
                 }
             }
-            path.append(rest.remove(at: closest))
+            // Embedded documents share a large common component. In the
+            // generated windows, even unrelated pairs often score 0.75.
+            if groups.count <= topicLimit && best < 0.80 { break }
+            let a = groups[left], b = groups.remove(at: right)
+            let x = a[0] * n, y = b[0] * n
+            for other in groups where other[0] != a[0] {
+                let i = other[0]
+                let score = (similarity[x + i] * Float(a.count) + similarity[y + i] * Float(b.count))
+                    / Float(a.count + b.count)
+                similarity[x + i] = score
+                similarity[i * n + a[0]] = score
+            }
+            groups[left].append(contentsOf: b)
         }
-        return Self(order: path)
+        var result: [String: Int] = [:]
+        for (topic, indices) in groups.enumerated() {
+            for index in indices { result[ids[index]] = topic }
+        }
+        return result
+    }
+
+    /// Freeze fallback slots before the first filter. A row with no admitted
+    /// vector never inherits the colour of a neighbour occupying its old slot.
+    package func projected(onto rows: [TaskRecord]) -> Self {
+        var result = Self(order: applying(to: rows).map(\.hostIdentity))
+        result.topics = topics.filter { result.positions[$0.key] != nil }
+        return result
     }
 
     /// Rows without a usable vector stay in their fallback positions. A
