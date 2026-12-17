@@ -393,6 +393,124 @@ final class SessionActivityProjectionTests: XCTestCase {
         XCTAssertEqual(table.layout, fresh(model, store))
     }
 
+    // spec[verify session.grid.scale] spec[verify session.grid.stable-order]
+    func testSearchRefreshesAnEditedCardAndRechecksHiddenMatches() {
+        let first = row("shared", host: "studio", headline: "Verify the build")
+        let other = row("shared", host: "laptop", headline: "Writing")
+        let rows = [first, other] + (0..<98).map { row("session-\($0)", headline: "Verify the build") }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: rows)
+        let model = MainWindowModel(defaults: nil)
+        model.filter = "  VERIFY  build "
+        let grid = model.gridDocument(store)
+        XCTAssertEqual(grid.layout.sessions.count, 99)
+        XCTAssertNil(grid[other.hostIdentity])
+        nonisolated(unsafe) var document = 0, card = 0
+        withObservationTracking { _ = model.selectionOrder(store) } onChange: { document += 1 }
+        withObservationTracking { _ = grid[first.hostIdentity] } onChange: { card += 1 }
+        let edit = row(first.id, host: first.hostId, updated: 222, headline: "Verify a different build")
+        store.state.tasks = [other, edit] + rows.dropFirst(2)
+        XCTAssertEqual(document, 0)
+        XCTAssertEqual(card, 1)
+        XCTAssertTrue(grid === model.gridDocument(store))
+        XCTAssertEqual(grid[first.hostIdentity], edit)
+        store.state.tasks[0] = row(other.id, host: other.hostId, headline: "Still writing")
+        XCTAssertTrue(grid === model.gridDocument(store))
+        XCTAssertNil(grid[other.hostIdentity])
+
+        let match = row(other.id, host: other.hostId, headline: "Verify a build")
+        store.state.tasks[0] = match
+        XCTAssertNil(store.sessionArrangement)
+        XCTAssertEqual(model.gridDocument(store)[other.hostIdentity], match)
+        store.state.tasks[1] = row(first.id, host: first.hostId, headline: "Finished")
+        XCTAssertNil(store.sessionArrangement)
+        XCTAssertNil(model.gridDocument(store)[first.hostIdentity])
+        XCTAssertEqual(model.layout(store), fresh(model, store))
+    }
+
+    func testFilteringKeepsHiddenMissionChangesAndStructuralEditsObservable() {
+        let visible = row("visible", headline: "View")
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [visible, row("hidden")])
+        let model = MainWindowModel(defaults: nil)
+        model.filter = "view"
+        let grid = model.gridDocument(store)
+        nonisolated(unsafe) var updates = 0
+        withObservationTracking { _ = store.gridPresentation } onChange: { updates += 1 }
+        store.state.tasks[1] = row("hidden", headline: "Reading")
+        XCTAssertEqual(updates, 1, "A hidden row can own the visible Mission")
+        XCTAssertTrue(grid === model.gridDocument(store))
+        for edit in [row("hidden", project: "other"),
+                     row("hidden", state: .exited, project: "other"),
+                     row("hidden", state: .exited, created: 120, project: "other")] {
+            store.state.tasks[1] = edit
+            XCTAssertNil(store.sessionArrangement)
+            XCTAssertEqual(model.layout(store), fresh(model, store))
+        }
+    }
+
+    func testFilteredActivityMatchesFreshSearchAcrossChangesInOrderAndBinding() {
+        let hosts = ["café", "cafe\u{301}"]
+        let initial = hosts.map { row("shared", host: $0, wrapper: "first") }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: initial)
+        let model = MainWindowModel(defaults: nil)
+        model.filter = "vapor"
+        let before = model.gridDocument(store)
+        let changed = row("shared", host: hosts[1], updated: 221, headline: "Review", wrapper: "second")
+        store.state.tasks[1] = changed
+        XCTAssertEqual(model.gridDocument(store)[changed.hostIdentity], changed)
+        XCTAssertEqual(before[initial[0].hostIdentity], initial[0])
+        let edits = [
+            [changed, initial[0]],
+            [initial[0], row("another", state: .exited)],
+            [row("another", state: .exited, updated: 237), initial[0]],
+            [row("another", state: .waiting, updated: 239), initial[0]],
+            [row("another", project: "unrelated")],
+            [row("another", updated: 300, project: "unrelated")],
+            [row("another", updated: 301)],
+        ]
+        for edit in edits {
+            store.state.tasks = edit
+            let updated = model.layout(store)
+            XCTAssertEqual(updated, fresh(model, store))
+        }
+    }
+
+    // spec[verify session.grid.scale] spec[verify session.grid.stable-order]
+    func testSearchMatchesAColdGridAcrossSuccessiveMixedEdits() {
+        let hosts = ["café", "cafe\u{301}", "studio"]
+        var rows = (0..<30).map { i in
+            row("id-\(i / 3)", host: hosts[i % 3], state: i % 7 == 0 ? .exited : .working,
+                headline: i % 2 == 0 ? "Read files" : "Run checks")
+        }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: rows)
+        let model = MainWindowModel(defaults: nil)
+        model.togglePin(rows[1], store: store)
+        store.marks.archive(rows[6])
+        var seed: UInt64 = 31
+        func pick(_ limit: Int) -> Int {
+            seed = seed &* 6364136223846793005 &+ 1
+            return Int(seed >> 32) % limit
+        }
+        for filter in [" READ  files ", "café", "vapor", "no result", "run"] {
+            model.filter = filter
+            _ = model.gridDocument(store)
+            for step in 0..<16 {
+                for _ in 0...pick(4) {
+                    let i = pick(rows.count)
+                    let old = rows[i]
+                    rows[i] = row(old.id, host: old.hostId, state: pick(4) == 0 ? .exited : .working,
+                                  updated: 300 + UInt64(step), headline: pick(2) == 0 ? "Read files" : "Run checks",
+                                  project: pick(4) == 0 ? "swift" : "vapor")
+                }
+                rows.swapAt(pick(rows.count), pick(rows.count))
+                store.state.tasks = rows
+                let grid = model.gridDocument(store)
+                let updated = model.layout(store)
+                XCTAssertEqual(updated, fresh(model, store), "filter \(filter), update \(step)")
+                store.sessionArrangement = grid
+            }
+        }
+    }
+
     // spec[verify session.grid.stable-order] spec[verify session.archive.list]
     func testOrderMembershipAndSearchChangesGoThroughThePresenter() {
         let original = [row("one"), row("two", state: .exited), row("three", state: .exited, updated: 220)]

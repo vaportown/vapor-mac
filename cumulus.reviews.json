@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "The pinned map lists 40 journeys and 257 steps. All 34 named iOS captures match the runner. CI 49977701021 passed the five interaction jobs, including deleting A before Two. A simulated 30s preview capture failed twice at 20s, then passed with a single longer retry. Eight runner tests include partial, blank and invalid captures. With a 750 ms focus delay, waiting for Browse sessions to appear and disappear restored three distinct Mac PNGs identical to the controls.",
-    "fingerprint": "88a09cbfc67d6bb74b0b2432da1b5d923d16e6c998f974ec2a3028011558ecfe"
+    "evidence": "Map on 355f16fa plus recovery edits covers 40 journeys, 262 steps and all five new meeting and sketch images. The 34 iPhone captures match the runner. Version 2 failed. CI 49977701021 passed all five interaction jobs, including deleting A before Two. A simulated 30s capture failed twice at 20s, then passed with one longer retry. Eight runner tests include partial, blank and invalid images. A 750 ms Mac focus delay produced the three distinct control PNGs after waiting for Browse sessions to appear and disappear.",
+    "fingerprint": "c7e2e5ced7bd46c233486ab5e18be59a8e3c357abda276883ce582acc62893e4"
   },
   "mac.minimum": {
     "assessment": "supported",

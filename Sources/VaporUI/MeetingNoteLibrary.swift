@@ -30,18 +30,28 @@ package struct MeetingNoteLibrary: Sendable {
     package enum Action: String, Sendable { case library, read, forget }
     package let connection: Connection
     private let isCurrent: @MainActor @Sendable () -> Bool
-    private let run: @MainActor @Sendable (Action, Data) async throws -> Data
+    private enum Storage: Sendable {
+        case local(@MainActor @Sendable (Action, Data) async throws -> Data)
+        case device(DeviceMeetingNotes, RelayConnectionMode)
+    }
+    private let storage: Storage
     static let pageSize = 100
 
     package init(connection: Connection, isCurrent: @escaping @MainActor @Sendable () -> Bool,
                  run: @escaping @MainActor @Sendable (Action, Data) async throws -> Data) {
         self.connection = connection
         self.isCurrent = isCurrent
-        self.run = run
+        self.storage = .local(run)
+    }
+
+    init(host: String, mode: RelayConnectionMode, device: DeviceMeetingNotes, isCurrent: @escaping @MainActor @Sendable () -> Bool) {
+        self.connection = Connection(host: host, generation: 0)
+        self.isCurrent = isCurrent
+        self.storage = .device(device, mode)
     }
 
     @MainActor private func request(_ action: Action, _ body: some Encodable) async throws -> Data {
-        guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
+        guard case .local(let run) = storage, isCurrent(), !Task.isCancelled else { throw CancellationError() }
         let bytes = try await run(action, JSONEncoder().encode(body))
         guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
         return bytes
@@ -57,8 +67,16 @@ package struct MeetingNoteLibrary: Sendable {
         struct Query: Encodable { let host_id: String; let offset: Int }
         struct Page: Decodable { let notes: [MeetingNote] }
         guard offset >= 0, offset <= Int.max - Self.pageSize else { throw CocoaError(.coderInvalidValue) }
-        let bytes = try await request(.library, Query(host_id: connection.host, offset: offset))
-        let rows = try JSONDecoder().decode(Page.self, from: bytes).notes
+        let rows: [MeetingNote]
+        switch storage {
+        case .local:
+            let bytes = try await request(.library, Query(host_id: connection.host, offset: offset))
+            rows = try JSONDecoder().decode(Page.self, from: bytes).notes
+        case .device(let device, let mode):
+            guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
+            rows = try await device.library(host: connection.host, offset: offset, limit: Self.pageSize, mode: mode)
+            guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
+        }
         guard rows.count <= Self.pageSize, rows.allSatisfy(accepts),
               Set(rows.map(\.libraryKey)).count == rows.count else { throw CocoaError(.fileReadCorruptFile) }
         return rows
@@ -68,8 +86,16 @@ package struct MeetingNoteLibrary: Sendable {
 
     @MainActor func read(_ row: MeetingNote) async throws -> MeetingNote {
         guard accepts(row) else { throw CocoaError(.coderInvalidValue) }
-        let bytes = try await request(.read, Query(subject: row.subject, id: row.id))
-        let value = try MeetingNote.receipt(bytes, for: row.subject, id: row.id)
+        let value: MeetingNote
+        switch storage {
+        case .local:
+            let bytes = try await request(.read, Query(subject: row.subject, id: row.id))
+            value = try MeetingNote.receipt(bytes, for: row.subject, id: row.id)
+        case .device(let device, let mode):
+            guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
+            value = try await device.read(row.subject, id: row.id, mode: mode)
+            guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
+        }
         guard value.indexEntry == row, value.title.utf8.elementsEqual(row.title.utf8) else {
             throw CocoaError(.fileReadCorruptFile)
         }
@@ -78,6 +104,12 @@ package struct MeetingNoteLibrary: Sendable {
 
     @MainActor func forget(_ opened: MeetingNote) async throws {
         struct Removal: Decodable { let removed: Bool }
+        if case .device(let device, let mode) = storage {
+            guard accepts(opened.indexEntry), isCurrent(), !Task.isCancelled else { throw CancellationError() }
+            try await device.forget(opened, mode: mode)
+            guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
+            return
+        }
         let latest = try await read(opened.indexEntry)
         guard latest.confirms(opened) else { throw CocoaError(.fileReadCorruptFile) }
         let bytes = try await request(.forget, Query(subject: opened.subject, id: opened.id))
