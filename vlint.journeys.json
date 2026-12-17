@@ -1496,7 +1496,7 @@
         {"action": "Return to idle in the same second.", "expect": "The phone shows Waiting for your next message with no instruction to answer the previous request.", "image": "ios-activity-ready.png"}
       ],
       "run": ["bash", "scripts/replay-ios.sh", "access"],
-      "sources": ["Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSSessionActivity.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporMacCore/SessionSummary.swift", "Sources/VaporMacCore/TaskPresentation.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
+      "sources": ["Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSSessionActivity.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporMacCore/SessionSummary.swift", "Tests/VaporMacCoreTests/SessionSummaryTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
     },
     "ios-session-return": {
       "title": "Return to a later session on iPhone",
