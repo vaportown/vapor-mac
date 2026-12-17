@@ -217,14 +217,86 @@ final class ContinuousListTests: XCTestCase {
 
     // spec[verify mission.grid.section] spec[verify ui.surfaces.shared]
     func testMissionsContinueInTheSidebarBesideAnOpenDetail() async throws {
-        try await exerciseSidebar(windowOpen: true)
+        try await withSidebar(windowOpen: true, verify: exerciseSidebar)
     }
 
     func testAnOccludedSidebarWaitsAtThePageBoundary() async throws {
-        try await exerciseSidebar(windowOpen: false)
+        try await withSidebar(windowOpen: false, verify: exerciseSidebar)
     }
 
-    private func exerciseSidebar(windowOpen: Bool) async throws {
+    // spec[verify mission.grid.section]
+    func testFilteredMissionsContinueFromAnEmptySidebarOnlyWhileVisible() async throws {
+        let server = MissionTestProtocol.host
+        try await withSidebar(windowOpen: false, filter: "onboarding") { host, _, model in
+            _ = try SnapshotRenderer.element(in: host, text: "Show more Missions", inScroll: true)
+            try await Task.sleep(for: .milliseconds(350))
+            XCTAssertTrue(server.seenCursors().isEmpty)
+            XCTAssertFalse(model.missionGrid.busy || model.missionGrid.failed)
+        }
+        try await withSidebar(windowOpen: true, filter: "onboarding") { host, store, model in
+            let grid = model.missionGrid
+            let pane = model.pane
+            let first = grid.rows.map(\.id)
+            // Let the filter settle during a refresh. The boundary must still
+            // work when the same cursor becomes available again.
+            await grid.refresh(MissionGridScope(store)) { _, _ in
+                try await Task.sleep(for: .milliseconds(350))
+                XCTAssertTrue(server.seenCursors().isEmpty)
+                return try missionPage("studio", ids: first, next: "imports")
+            }
+            try await wait(in: host) { grid.more.isEmpty && !grid.busy }
+            XCTAssertEqual(server.seenCursors(), ["imports"])
+            XCTAssertFalse(grid.failed)
+            XCTAssertEqual(model.pane, pane)
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.grid.mission.studio.welcome", inScroll: true)
+            try snapshot("sidebar-filtered", in: host)
+        }
+    }
+
+    func testASidebarPageWithNoNewMatchesWaitsForTheReader() async throws {
+        // A short list with one earlier match must not drain the host either.
+        let server = MissionTestProtocol.host
+        for filter in ["reports", "billing"] {
+            try await withSidebar(windowOpen: true, filter: filter, pages: [["tickets"], ["welcome"]]) { host, _, model in
+                let grid = model.missionGrid
+                try await wait(in: host) { !server.seenCursors().isEmpty && !grid.busy }
+                try await Task.sleep(for: .milliseconds(350))
+                XCTAssertEqual(server.seenCursors(), ["imports"])
+                XCTAssertEqual(grid.more[Data("studio".utf8)], "tickets")
+                let more = try SnapshotRenderer.element(in: host, text: "Show more Missions", inScroll: true, enabled: true)
+                XCTAssertTrue(more.accessibilityPerformPress?() == true)
+                try await wait(in: host) { grid.more.isEmpty && !grid.busy }
+                XCTAssertEqual(server.seenCursors(), ["imports", "tickets"])
+                XCTAssertFalse(grid.failed)
+            }
+        }
+    }
+
+    func testArchiveAndNewFiltersGetTheirOwnMissionBoundary() async throws {
+        let server = MissionTestProtocol.host
+        let pages = [["tickets"], ["welcome"], ["work"]]
+        try await withSidebar(windowOpen: true, filter: "reports", pages: pages) { host, store, model in
+            let grid = model.missionGrid
+            try await wait(in: host) { grid.more[Data("studio".utf8)] == "tickets" && !grid.busy }
+            // Leave session-history reads out of the Mission-only fixture.
+            store.sessionsLoaded = false
+            model.showsArchive = true
+            try await wait(in: host) { grid.more[Data("studio".utf8)] == "welcome" && !grid.busy }
+            XCTAssertEqual(server.seenCursors(), ["imports", "tickets"])
+            model.filter = "finance"
+            host.layoutSubtreeIfNeeded()
+            model.compactLayout = true
+            try await Task.sleep(for: .milliseconds(350))
+            XCTAssertEqual(server.seenCursors(), ["imports", "tickets"], "A covered filter must not request a page")
+            model.compactLayout = false
+            try await wait(in: host) { grid.more.isEmpty && !grid.busy }
+            XCTAssertEqual(server.seenCursors(), ["imports", "tickets", "welcome"])
+            XCTAssertFalse(grid.failed)
+        }
+    }
+
+    private func withSidebar(windowOpen: Bool, filter: String = "", pages: [[String]] = [["welcome"]],
+                             verify: (NSView, PoolStore, MainWindowModel) async throws -> Void) async throws {
         VaporFonts.register()
         let server = MissionTestProtocol.host
         server.reset()
@@ -238,7 +310,8 @@ final class ContinuousListTests: XCTestCase {
         let key = try XCTUnwrap(grid.rows.first?.gridKey)
         model.selectMission(key)
         XCTAssertEqual(model.pane, .mission(key))
-        server.list([first, ["welcome"]])
+        model.filter = filter
+        server.list([first] + pages)
         let menus = VaporOverlayCoordinator()
         let view = SessionGridView(store: store, model: model, overlayCoordinator: menus)
             .environment(menus).environment(\.accessibilityEnabled, true).background(VaporTheme.panelBg)
@@ -252,6 +325,15 @@ final class ContinuousListTests: XCTestCase {
         window.contentView = host
         host.frame = size
         XCTAssertFalse(window.isVisible)
+        host.layoutSubtreeIfNeeded()
+        try await verify(host, store, model)
+    }
+
+    private func exerciseSidebar(host: NSView, store: PoolStore, model: MainWindowModel) async throws {
+        let server = MissionTestProtocol.host
+        let grid = model.missionGrid
+        let first = grid.rows.map(\.id)
+        let key = try XCTUnwrap(grid.rows.first?.gridKey)
         try await wait(in: host) { (self.viewport(in: host)?.documentView?.bounds.height ?? 0) > 650 }
         let scroll = try XCTUnwrap(viewport(in: host))
         let clip = scroll.contentView
@@ -262,7 +344,7 @@ final class ContinuousListTests: XCTestCase {
             host.layoutSubtreeIfNeeded()
         }
         XCTAssertTrue(server.seenCursors().isEmpty)
-        if !windowOpen {
+        if !store.isMainWindowOpen {
             end()
             _ = try SnapshotRenderer.element(in: host, text: "Show more Missions", inScroll: true)
             try await Task.sleep(for: .milliseconds(100))
@@ -281,6 +363,7 @@ final class ContinuousListTests: XCTestCase {
         XCTAssertEqual(grid.more[Data("studio".utf8)], "imports")
         server.failReads(nil)
         try await wait(in: host) { document.bounds.height > initialHeight + 20 }
+        XCTAssertTrue(server.seenCursors().isEmpty)
         end()
         try snapshot("sidebar-retry", in: host)
         let retry = try SnapshotRenderer.element(in: host, text: "Retry", inScroll: true, enabled: true)

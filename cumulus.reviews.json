@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "At f7584168 checked the combined map of 47 journeys, 312 steps and 15 commands with vlint 0.9.3. The four activity names match the iPhone test and exporter. Replayed the seven intersecting Mac grid and history paths after integration, including the failed sidebar page and Retry. All 11 history images matched the previous run. Compared the five changed dispatch captures with the previous render. The selected rows, error states and actions stayed visible. The three list and return journeys for Forum, Apps and Spaces previously matched on return. The iPhone tests cover both Back and swipe.",
-    "fingerprint": "ac682279a5bbd003be89014a58185ca3312c261ed99c063b30766f3338750a57"
+    "evidence": "Mapped 47 journeys with 313 steps and 15 replay commands using vlint 0.9.3. On 95d459e0 with these changes the seven sidebar, session and history journeys passed all 68 steps. Verified the filtered checkpoint contains Review onboarding. The previous 11 history and sidebar images matched the earlier run, including the interrupted read and Retry. All 12 including the new one matched after integrating the version bump. Inspected changed version labels and dispatch and session states.",
+    "fingerprint": "af57a977b65843470d4cd7130d88e904c90d26ea3ee904af1ae503f0436aaed7"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -122,8 +122,8 @@
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Compared state/archive.rs at c05d61e6 with the client checks for wrapper ownership, original pane, Stop and confirmed closure. Reviewed the archive menu and grid captures. The 40 SessionGridAppTests, 45 MissionGridTests and seven OlderSessionTests passed. In ContinuousListTests the same host and filter remained visible beside a detail, across workspace changes and after returning to a wide window. A compact detail, covered grid or lost session list withdrew the reader. Confirmed ordering, batches of 24, sparse windows and retry at the same cursor. Automatic Mission and archive reads respect window visibility. The covered grid stopped at eight cards. Uncovering the synthetic grid in a separate run let it show a failed read and retry from the same eighth card.",
-    "fingerprint": "01cc19e3a79f26551cf5d2640132eeaccbad195e3ac27e060aa746c91fd252af"
+    "evidence": "Checked the full archive test through its final unloaded-store assertion. The Mac checks the original session and host before marking a confirmed closure. The 40 grid, 45 Mission grid, seven older session and ten continuous list tests passed. A visible filter that hid all eight rows read the matching next page. A page adding no matches left Show more Missions available. A change of Archive or text got a fresh boundary. The covered grid made no further requests.",
+    "fingerprint": "a4707f326ff438a8fd8f80403832f41779589d31095b4ad43322a2cb3e344bde"
   },
   "session.prompts": {
     "assessment": "supported",
