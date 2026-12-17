@@ -18,6 +18,20 @@ The replay uses Map’s project and title groups. It has no connection to a runn
 
 In the app, Map can refine groups with an installed EmbeddingGemma 2 while the Mac window is visible and active. It checks up to 160 open sessions on the local host, including rows below the fold. Reading the set together keeps scrolling from changing the order. Map uses the generated chapter and last result, or the automatic title and project when a digest is missing. It excludes prompts, pending turns, and reply excerpts from model input. It requests no model download. Changes to a digest, including a withdrawal when a row comes back into view, invalidate the grouping. Switching to Latest or filtering suspends the work. Foreground model requests take priority between batches.
 
+## Compare the installed model
+
+Use a test store that already contains an admitted EmbeddingGemma 2 installation and its receipt. Set `VAPOR_MODELS_DIR` to the absolute path of the store. This optional run uses only the generated examples. It accepts no imported observations and makes no requests to a running Vapor service.
+
+```sh
+VAPOR_MODELS_DIR=/path/to/test-models bash scripts/replay-session-windows.sh --model
+```
+
+Open the printed `index.html` path. Compare the model with **Project and title** or **Latest** for 12, 75, and 158 open sessions at two window widths. All three orders use the same sessions and generated summaries. The hidden app window receives the order computed by the local encoder. The test checks the order after rendering. A missing or invalid model stops the comparison. Run the ordinary sweep without `--model` to continue without an encoder.
+
+Each row of the table counts sessions that share an edge with their closest match, any of their three closest matches, or a session from the same project. Every order uses the same vector rankings. A row end never touches the start of the next row. These counts measure layout, including cells below the screen. Check how quickly people find their own work separately.
+
+Keep the 18 PNG files with `neighbors.json` to rebuild the comparison with `python3 -B scripts/session-window-report.py --model /path/to/report`.
+
 ## Run a single sample
 
 To rebuild the offline report, keep the images beside `comparison.json` and run `python3 -B scripts/session-window-report.py dist/session-windows`. The report uses relative image names and reads no session records.

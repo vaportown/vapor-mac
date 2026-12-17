@@ -15,6 +15,10 @@ LAYOUTS = {"map": "Map", "latest": "Latest", "cards": "Cards", "narrow": "Narrow
 FOLLOW = {"question": "Question", "finished": "Answered"}
 COUNTS = {"open", "finished", "columns", "sameProjectNeighbor", "withPeer"}
 VISIBLE = {"visibleOpen", "visibleFinished"}
+MODEL_SIZES = (12, 75, 158)
+MODEL_WIDTHS = {1180: "Wide", 390: "Narrow"}
+MODEL_ORDERS = {"model": "EmbeddingGemma 2", "project": "Project and title", "latest": "Latest"}
+ADJACENCY = ("nearest", "top3", "project")
 
 
 def require(condition):
@@ -28,11 +32,15 @@ def unique_object(pairs):
     return result
 
 
-def measurements(folder):
-    path = folder / "comparison.json"
+def read_counts(path):
     require(not path.is_symlink() and path.is_file() and path.stat().st_size <= 65536)
     data = json.loads(path.read_bytes(), object_pairs_hook=unique_object)
     require(isinstance(data, dict) and data)
+    return data
+
+
+def measurements(folder):
+    data = read_counts(folder / "comparison.json")
     groups = {}
     # Construct file names from the renderer's vocabulary. Never interpolate an
     # input key into markup or discover additional files by scanning a folder.
@@ -221,13 +229,112 @@ The total includes only open sessions with a project peer.</p>
 """
 
 
+def choice_group(name, legend, options, default):
+    choices = []
+    for value, text in options:
+        checked = " checked" if value == default else ""
+        choices.append(f'<label><input type="radio" aria-label="{text}" name="{name}" '
+                       f'value="{value}"{checked}>{text}</label>')
+    return f'<fieldset><legend>{legend}</legend>{"".join(choices)}</fieldset>'
+
+
+def model_panel(folder, data, count, width):
+    rows, pictures = [], []
+    columns = summaries = None
+    for order, name in MODEL_ORDERS.items():
+        key = f"{count}-{width}-{order}"
+        row = data.pop(key, None)
+        require(isinstance(row, dict) and set(row) == {"count", "columns", "summaries", *ADJACENCY})
+        require(all(type(n) is int and 0 <= n <= count for n in row.values()))
+        require(row["count"] == count and row["columns"] > 0 and row["nearest"] <= row["top3"])
+        if columns is None:
+            columns, summaries = row["columns"], row["summaries"]
+        require((columns, summaries) == (row["columns"], row["summaries"]))
+        path = folder / (key + ".png")
+        require(not path.is_symlink() and path.is_file())
+        with path.open("rb") as image:
+            require(image.read(16) == b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+            image.seek(-12, 2)
+            require(image.read() == b"\x00\x00\x00\x00IEND\xae\x42\x60\x82")
+        cells = "".join(f'<td>{row[metric]} of {count}</td>' for metric in ADJACENCY)
+        rows.append(f'<tr class="{order}"><th scope="row">{name}</th>{cells}</tr>')
+        pictures.append(
+            f'<figure class="{order}"><figcaption>{name} <span>{width:,} × 780</span></figcaption>'
+            f'<a href="{key}.png" aria-label="Open the full {name} capture">'
+            f'<img src="{key}.png" width="{width}" height="780" '
+            f'alt="{name}, {count} open sessions at {width:,} points"></a></figure>')
+    heading = (f'{count} sessions · {columns} {"column" if columns == 1 else "columns"} · '
+               f'{summaries} chapter {"summary" if summaries == 1 else "summaries"}')
+    return (f'<section id="work-{count}-{width}" aria-labelledby="title-{count}-{width}">'
+            f'<h2 id="title-{count}-{width}">{heading}</h2>'
+            '<table><thead><tr><th scope="col">Order</th><th scope="col">Closest match</th>'
+            '<th scope="col">Any of top three</th><th scope="col">Same project</th></tr></thead>'
+            f'<tbody>{"".join(rows)}</tbody></table><div class="shots">{"".join(pictures)}</div></section>')
+
+
+def model_report(folder):
+    require(not folder.is_symlink() and not (folder / "index.html").is_symlink())
+    data = read_counts(folder / "neighbors.json")
+    choices = (
+        choice_group("size", "Open sessions", [(n, str(n)) for n in MODEL_SIZES], 75),
+        choice_group("width", "Window", MODEL_WIDTHS.items(), 1180),
+        choice_group("against", "Compare the model with",
+                     [(key, name) for key, name in MODEL_ORDERS.items() if key != "model"], "project"),
+    )
+    styles, panels = [], []
+    for count in MODEL_SIZES:
+        for width in MODEL_WIDTHS:
+            styles.append(f'main:has([name=size][value="{count}"]:checked):has([name=width][value="{width}"]:checked)'
+                          f' #work-{count}-{width}{{display:block}}')
+            panels.append(model_panel(folder, data, count, width))
+    require(not data)
+    return PAGE.replace("<title>Session windows", "<title>Model comparison") + "\n".join(styles) + """
+fieldset{display:inline-block;vertical-align:top;margin:16px 12px 10px 0}
+td,th,th:first-child{padding:.45em .6em}
+section table th:first-child{width:30%}
+tr.model{color:var(--accent);background:var(--tint)}
+.shots{grid-template-columns:repeat(2,minmax(0,1fr))}
+figure.model,main:has([value=project]:checked) figure.project,
+main:has([value=latest]:checked) figure.latest{display:block}
+main:has([value=project]:checked) tr.project,main:has([value=latest]:checked) tr.latest{font-weight:700}
+main:has([name=width][value="390"]:checked) .shots{max-width:796px;margin:auto}
+main:has([name=width][value="390"]:checked) figure{max-width:390px}
+figure a{display:block}
+figure a:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+@media(max-width:720px){
+  .shots{grid-template-columns:minmax(0,1fr)}
+  td,th,th:first-child{padding:.4em .2em;overflow-wrap:anywhere}
+  fieldset{margin:10px 4px 4px 0}
+}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Model comparison</h1><span>Vapor for Mac</span></header>
+<p>Compare the same sessions in two orders. Open either capture at full size.</p>
+""" + "".join(choices) + "\n" + "\n".join(panels) + """
+<footer>
+<p>Each count covers the whole grid, including sessions below the screen. Neighbors share an edge.
+The same model ranks the closest matches for all three orders.</p>
+<p>These measures show spatial grouping. They cannot tell how quickly someone recognizes a session.</p>
+</footer>
+</main>
+</body>
+</html>
+"""
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("folder", type=Path, help="Replay output folder containing comparison.json.")
-    folder = parser.parse_args().folder
+    parser.add_argument("--model", action="store_true", help="Compare model orders using neighbors.json and 18 captures.")
+    parser.add_argument("folder", type=Path, help="Replay output folder.")
+    args = parser.parse_args()
+    folder = args.folder
     try:
-        html = report(folder)
+        html = model_report(folder) if args.model else report(folder)
     except (OSError, ValueError, RecursionError):
+        if args.model:
+            parser.error("expected matching counts in neighbors.json and 18 local PNG captures")
         parser.error("expected a readable comparison.json with matching replay counts")
     try:
         with tempfile.TemporaryDirectory(dir=folder) as temporary:

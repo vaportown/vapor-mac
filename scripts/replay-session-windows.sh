@@ -6,6 +6,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
+suite=VaporAppTests.SessionWindowReplayTests
+if [[ ${1:-} == --model ]]; then
+  if [[ $# != 1 || ${VAPOR_MODELS_DIR:-} != /* || ! -d "$VAPOR_MODELS_DIR" ]]; then
+    echo 'Use --model alone with VAPOR_MODELS_DIR set to an absolute path to a local model store.' >&2
+    exit 2
+  fi
+  suite=VaporAppTests.SessionWindowModelTests
+fi
 out="${VLINT_WALK_DIR:-$PWD/dist/session-windows}"
 mkdir -p "$out"
 if [[ $# -gt 0 && -z "${VLINT_WALK_DIR:-}" ]]; then
@@ -20,7 +28,12 @@ generate() {
   python3 -B scripts/session-window.py "$@" > "$fixtures/$name.json"
 }
 
-if [[ $# -eq 1 && $1 == --current ]]; then
+if [[ ${1:-} == --model ]]; then
+  for count in 12 75 158; do
+    generate "$count" --count "$count" --open-only
+  done
+  export VAPOR_REPLAY_EMBEDDINGS=1
+elif [[ $# -eq 1 && $1 == --current ]]; then
   # One explicit read from the managed loopback endpoint. No proxy,
   # redirects, credentials, raw snapshot file, or live connection in the app.
   curl -q --noproxy 127.0.0.1 --fail --silent --show-error --max-time 10 --max-filesize 8388608 \
@@ -38,6 +51,10 @@ fi
 
 VAPOR_WINDOW_FIXTURES="$fixtures" VLINT_WALK_DIR="$out" \
 VAPOR_MAC_LOG_PATH="$out/vapor-mac.jsonl" VAPOR_MAC_MARKS_PATH="$out/session-marks.json" \
-  bash scripts/check-apple.sh debug VaporAppTests.SessionWindowReplayTests </dev/null
-python3 -B scripts/session-window-report.py "$out"
+  bash scripts/check-apple.sh debug "$suite" </dev/null
+if [[ ${1:-} == --model ]]; then
+  python3 -B scripts/session-window-report.py --model "$out"
+else
+  python3 -B scripts/session-window-report.py "$out"
+fi
 printf 'Compare layouts in %s/index.html\n' "$out"

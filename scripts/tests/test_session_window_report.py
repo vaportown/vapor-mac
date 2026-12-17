@@ -4,6 +4,7 @@
 
 """Check the offline comparison using the same file names as the Mac replay."""
 
+from base64 import b64decode
 from html.parser import HTMLParser
 import json
 from pathlib import Path
@@ -15,6 +16,7 @@ import unittest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "session-window-report.py"
 CANARY = "unexpected-private-content"
+PNG = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
 
 
 def counts(total=75, finished=0, columns=8, visible=52, neighbors=42):
@@ -31,13 +33,15 @@ def counts(total=75, finished=0, columns=8, visible=52, neighbors=42):
 class Report(HTMLParser):
     def __init__(self, html):
         super().__init__()
-        self.images, self.controls = {}, {}
+        self.images, self.controls, self.links = {}, {}, []
         self.feed(html)
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
         if tag == "img":
             self.images[attrs["src"]] = attrs
+        elif tag == "a":
+            self.links.append(attrs["href"])
         elif tag == "input" and attrs["type"] == "radio":
             self.controls.setdefault(attrs["name"], {})[attrs["value"]] = "checked" in attrs
 
@@ -50,10 +54,11 @@ class WindowReportTests(unittest.TestCase):
         self.data = self.folder / "comparison.json"
         self.index = self.folder / "index.html"
 
-    def generate(self, data=None, success=True):
+    def generate(self, data=None, success=True, model=False):
         if data is not None:
             self.data.write_text(data if isinstance(data, str) else json.dumps(data))
-        result = subprocess.run([sys.executable, "-B", str(SCRIPT), str(self.folder)],
+        options = ["--model"] if model else []
+        result = subprocess.run([sys.executable, "-B", str(SCRIPT), *options, str(self.folder)],
                                 capture_output=True, timeout=5)
         self.assertEqual(result.stdout, b"")
         self.assertNotIn(CANARY.encode(), result.stderr)
@@ -88,6 +93,7 @@ class WindowReportTests(unittest.TestCase):
         for suffix in ("", "-latest", "-cards"):
             image = report.images["sessions-75" + suffix + ".png"]
             self.assertEqual((image["width"], image["height"]), ("1180", "780"))
+            self.assertEqual(image["loading"], "lazy")
             self.assertTrue(image["alt"])
         self.assertTrue(report.controls["size"]["75"])
         self.assertEqual(report.controls["layout-75"],
@@ -145,6 +151,83 @@ class WindowReportTests(unittest.TestCase):
         other.write_text(json.dumps({"sessions-sample": counts()}))
         self.data.symlink_to(other)
         self.generate(success=False)
+        self.assertFalse(self.index.exists())
+
+    def model_cases(self):
+        self.data = self.folder / "neighbors.json"
+        cases = {}
+        for count in (12, 75, 158):
+            for width in (1180, 390):
+                for order, matches in (("model", 8), ("project", 5), ("latest", 0)):
+                    key = f"{count}-{width}-{order}"
+                    cases[key] = {"count": count, "columns": 1 if width == 390 else 4, "summaries": 10,
+                                  "nearest": matches, "top3": matches + 2, "project": 7}
+                    (self.folder / (key + ".png")).write_bytes(PNG)
+        return cases
+
+    def test_model_orders_share_sizes_and_link_only_their_captures(self):
+        data = self.model_cases()
+        for unrelated in ("positions.json", "comparison.json", "sample.json"):
+            (self.folder / unrelated).write_text(CANARY)
+        html = self.generate(data, model=True)
+        report = Report(html)
+        self.assertEqual(report.controls, {
+            "size": {"12": False, "75": True, "158": False},
+            "width": {"1180": True, "390": False},
+            "against": {"project": True, "latest": False},
+        })
+        self.assertEqual(set(report.images), {key + ".png" for key in data})
+        self.assertCountEqual(report.links, report.images.keys())
+        for filename, image in report.images.items():
+            self.assertEqual(image["width"], filename.split("-")[1])
+            self.assertEqual(image["height"], "780")
+            self.assertNotIn("loading", image)
+            self.assertTrue(image["alt"])
+        self.assertEqual(html.count("<section "), 6)
+        self.assertIn("12 sessions · 1 column · 10 chapter summaries", html)
+        self.assertIn("<td>8 of 75</td><td>10 of 75</td><td>7 of 75</td>", html)
+        self.assertIn("0 of 158", html)
+        self.assertIn("spatial grouping", html)
+        self.assertNotIn("<nav", html)
+        self.assertEqual(self.generate(dict(reversed(list(data.items()))), model=True), html)
+        self.assertEqual(self.index.stat().st_mode & 0o777, 0o600)
+
+    def test_model_rejects_missing_extra_or_inconsistent_counts(self):
+        data = self.model_cases()
+        key = "12-390-project"
+        self.index.write_text("prior report")
+        invalid = [
+            {k: v for k, v in data.items() if k != key},
+            {**data, "../" + CANARY: data[key]},
+            {**data, key: {k: v for k, v in data[key].items() if k != "project"}},
+            "{", "[]", '{"12-390-project":{},' + json.dumps(data)[1:],
+        ]
+        for patch in ({"title": CANARY}, {"count": 11}, {"nearest": 8}, {"nearest": -1},
+                      {"nearest": False}, {"top3": 13}, {"project": 2.0}, {"summaries": 9},
+                      {"columns": 0}, {"columns": 2}, {"project": "https://" + CANARY}):
+            invalid.append({**data, key: {**data[key], **patch}})
+        for case in invalid:
+            self.generate(case, success=False, model=True)
+            self.assertEqual(self.index.read_text(), "prior report")
+
+    def test_model_requires_the_complete_local_png_set_and_regular_counts_file(self):
+        data = self.model_cases()
+        missing = self.folder / "75-1180-model.png"
+        missing.unlink()
+        self.generate(data, success=False, model=True)
+        missing.write_text(CANARY)
+        self.generate(success=False, model=True)
+        missing.write_bytes(PNG[:-12])
+        self.generate(success=False, model=True)
+        missing.unlink()
+        missing.symlink_to(self.folder / "75-1180-latest.png")
+        self.generate(success=False, model=True)
+        missing.unlink()
+        missing.write_bytes(PNG)
+        target = self.folder / "other.json"
+        self.data.rename(target)
+        self.data.symlink_to(target)
+        self.generate(success=False, model=True)
         self.assertFalse(self.index.exists())
 
 

@@ -1036,6 +1036,50 @@
         "scripts/session-window-report.py"
       ]
     },
+    "session-window-model": {
+      "title": "Compare related sessions at two window widths",
+      "start": "Full Xcode on an Apple silicon Mac. Set VAPOR_MODELS_DIR to an absolute path to a test store containing the installed EmbeddingGemma 2 and its receipt. The replay runs offscreen using generated sessions. Without a model, run session-work-windows.",
+      "steps": [
+        {
+          "action": "Open the model comparison and choose 12 sessions in a wide window.",
+          "expect": "The cards keep their marks, activity, and latest summaries. All three orders use the same 12 sessions.",
+          "image": "12-1180-model.png"
+        },
+        {
+          "action": "Choose 75 sessions and look for neighbors that share a subject.",
+          "expect": "The model column shows the learned order. The table counts direct neighbors across the entire grid.",
+          "image": "75-1180-model.png"
+        },
+        {
+          "action": "Compare the same window with Project and title.",
+          "expect": "The comparison uses local project and title groups with the same titles and marks.",
+          "image": "75-1180-project.png"
+        },
+        {
+          "action": "Switch to Latest when you remember when the work happened.",
+          "expect": "The comparison puts the most recent activity first. The learned order remains beside it.",
+          "image": "75-1180-latest.png"
+        },
+        {
+          "action": "Choose 158 sessions and Narrow.",
+          "expect": "The same order reflows to three columns. The counts use the new neighbors without wrapping across rows.",
+          "image": "158-390-model.png"
+        },
+        {
+          "action": "Return to Wide to see more of the same sessions.",
+          "expect": "The model keeps its reading order while the window fits more columns.",
+          "image": "158-1180-model.png"
+        }
+      ],
+      "run": ["bash", "scripts/replay-session-windows.sh", "--model"],
+      "sources": [
+        "Tests/VaporAppTests/SessionWindowModelTests.swift",
+        "Sources/VaporApp/SessionMapEmbeddings.swift",
+        "Sources/VaporMacCore/SessionMap.swift",
+        "scripts/replay-session-windows.sh",
+        "scripts/session-window-report.py"
+      ]
+    },
     "session-grid": {
       "title": "Pin, move, archive, and resize session cells",
       "start": "macOS 14+ and full Xcode. The real main window views render offscreen with synthetic sessions and marks held in memory; nothing is ordered on screen, no daemon is contacted, and no marks file is read or written. SessionGridTests covers order, moves, sections, colours and the marks file; MainWindowKeysTests covers the keys. Dragging, clicks and VoiceOver need a live run.",
