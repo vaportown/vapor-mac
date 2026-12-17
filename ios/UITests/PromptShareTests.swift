@@ -148,6 +148,7 @@ final class PromptShareTests: XCTestCase {
         XCTAssertTrue(prompt.waitForExistence(timeout: 8))
         XCTAssertEqual(prompt.value as? String, "original writing")
         app.terminate()
+        app.launchEnvironment["VAPOR_IOS_SAMPLE_SHARE"] = "review"
         app.launch()
         compose.tap()
         let add = app.buttons["vapor.share.add"]
@@ -156,6 +157,7 @@ final class PromptShareTests: XCTestCase {
         XCTAssertTrue(disclosure.exists)
         let reviewHeight = disclosure.frame.height
         XCTAssertEqual(prompt.value as? String, "original writing")
+        XCTAssertFalse(share.exists, "The receiving composer should not show the sample source.")
         capture("ios-share-review")
         // The period belongs to the address. Review the destination before adding it.
         let address = "https://example.test/" + id + "."
@@ -202,6 +204,8 @@ final class PromptShareTests: XCTestCase {
         XCTAssertTrue(compose.waitForExistence(timeout: 12), "New session was missing after cancelling the share and reopening Vapor.")
         XCTAssertFalse(review.exists, "A cancelled share offered a review after relaunch.")
         compose.tap()
+        XCTAssertTrue(prompt.waitForExistence(timeout: 8), "The composer did not reopen after cancellation.")
+        XCTAssertEqual(prompt.value as? String ?? "", "", "Cancel changed the empty draft.")
         XCTAssertTrue(share.waitForExistence(timeout: 5), "The text share action was missing after cancellation.")
         XCTAssertFalse(add.exists, "Cancel must leave the draft without a shared item to add.")
         share.tap()
@@ -214,10 +218,12 @@ final class PromptShareTests: XCTestCase {
         chooseVapor(in: app, phase: "Cancel link")
         finishShare(.cancel, in: app, phase: "Cancel link")
         app.terminate()
+        app.launchEnvironment["VAPOR_IOS_SAMPLE_SHARE"] = "review"
         app.launch()
         XCTAssertTrue(review.waitForExistence(timeout: 8), "Saved selection missing. \(app.debugDescription)")
         review.tap()
         XCTAssertTrue(add.waitForExistence(timeout: 8), "Opening the saved note did not offer Add.")
+        XCTAssertFalse(share.exists, "Review must show only the receiving composer.")
         XCTAssertTrue(app.staticTexts[text].exists, "Review did not show the saved note.")
         XCTAssertTrue(prompt.waitForExistence(timeout: 8), "The prompt was missing while reviewing the note.")
         XCTAssertEqual(prompt.value as? String ?? "", "")

@@ -165,8 +165,11 @@ final class ComposerHistoryTests: XCTestCase {
     private func enterDraft(_ text: String, in editor: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         editor.typeText(text)
         let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: editor)
-        guard XCTWaiter.wait(for: [typed], timeout: 5) == .completed else {
-            return XCTFail("Expected \(text), saw \(editor.value as? String ?? "<missing>").", file: file, line: line)
+        // A slow accessibility read can finish after the predicate times out.
+        // Check the draft once in either case without typing or refocusing.
+        let result = XCTWaiter.wait(for: [typed], timeout: 5)
+        guard result == .completed || result == .timedOut else {
+            return XCTFail("Draft read interrupted (\(result)).", file: file, line: line)
         }
         XCTAssertEqual(editor.value as? String, text, file: file, line: line)
     }

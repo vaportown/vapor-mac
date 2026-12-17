@@ -164,12 +164,17 @@ final class CompanionRecoveryTests: XCTestCase {
         var openDuration: TimeInterval?
         while app.state != .runningForeground && ProcessInfo.processInfo.systemUptime < actionDeadline {
             var point: CGPoint?
-            if open.exists && open.isHittable {
+            // SpringBoard exposes its swipe action while it is still off
+            // screen. Asking for a hit point then can fail the test inside
+            // XCTest. Check geometry twice before asking whether we can tap.
+            if open.exists {
                 let frame = open.frame
-                let center = CGPoint(x: frame.midX, y: frame.midY)
-                if !frame.isEmpty, screen.contains(center) { point = center }
+                if !frame.isEmpty, screen.contains(frame) {
+                    point = CGPoint(x: frame.midX, y: frame.midY)
+                }
             }
-            if let point, let lastOpen, abs(point.x - lastOpen.x) < 1, abs(point.y - lastOpen.y) < 1 {
+            if let point, let lastOpen, abs(point.x - lastOpen.x) < 1, abs(point.y - lastOpen.y) < 1,
+               app.state != .runningForeground, open.exists, open.isHittable {
                 notificationCheckpoint("open")
                 guard app.state != .runningForeground else { break }
                 let start = ProcessInfo.processInfo.systemUptime
