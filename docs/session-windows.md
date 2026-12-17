@@ -40,7 +40,7 @@ Nine lookups cover 12, 75 and 158 open sessions. Every target is fully visible i
 
 Time starts when the grid appears. The median includes correct first picks. Switching tabs or resizing the window during a lookup excludes its time. Only completed rounds count toward the total at that width. Starting over clears those results. Reloading or closing the page clears both widths.
 
-Treat this as a small usability check. Practice, screen position, and the length of a title can change the result. The exercise covers recognition within the visible rows. Use the scrolling and reader journeys for the rest of the task.
+Treat this as a small usability check. Practice, screen position, and the length of a title can change the result. The exercise covers recognition within the visible rows. Use the scrolling and reader journeys to check how people reach and open a session farther down the grid.
 
 Only the generated model replay builds the exercise. Each run measures the complete buttons in the hidden window. Keep the page with its original captures. Rebuilding the table from counts alone cannot recover the button positions.
 
