@@ -32,7 +32,7 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Checked both SVGs and their text alternative against the menu and window handlers, Sparkle and RexInstaller signature and Finder paths. Compared the setup, account choice, draft and attachment controls with the offscreen captures and model picker tests. At v0.7.40 dispatch.rs tries a matching split before a reusable pane with a default cap of four. The CLI accepts direct claude and codex sessions independently of menu dispatch.",
+    "evidence": "Checked both SVGs and their text alternative against the menu and window handlers, Sparkle and RexInstaller signature and Finder paths. Compared the setup, harness choice, draft and attachment controls with the offscreen captures and model picker tests. At v0.7.40 dispatch.rs tries a matching split before a reusable pane with a default cap of four. The CLI accepts direct claude and codex sessions independently of menu dispatch.",
     "fingerprint": "fe6b9e9d607cdcbfd2a80fab41da481e27065106d5e52c968b04a94e3bea58a2"
   },
   "dispatch.recovery": {
