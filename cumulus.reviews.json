@@ -80,8 +80,8 @@
   "panel.controls": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "PanelShortcutTests, MainWindowKeysTests, MenuKeyboardTests, and SpeechStoreTests passed. Compared compact and wide home, waiting, offline and session window captures. The installed but offline fixture offers Start Daemon, Retry and Open App. The absent executable offers installation. Escape preserves a prompt before the menu list takes arrows.",
-    "fingerprint": "395bb3ff10465ee25c3028124f6d3faf8fc135c82d40ad878fefee16062ac6b1"
+    "evidence": "PanelShortcutTests, MainWindowKeysTests, MenuKeyboardTests, and SpeechStoreTests passed. Compared compact and wide home, waiting, offline and session window captures. The installed but offline fixture offers Start Daemon, Retry and Open App. The absent executable offers installation. Escape preserves a prompt before the menu list takes arrows. Checked the merged menuDocument coordinate space and its sessionScroll controller. The focused outline reveals the row in the same viewport that receives the scroll events.",
+    "fingerprint": "19e03491ce293ecd9839149e663d654938f8e56a291aa4afe0ea0b59112ee8d9"
   },
   "reset.recovery": {
     "assessment": "supported",
