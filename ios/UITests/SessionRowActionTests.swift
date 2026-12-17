@@ -71,6 +71,7 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 5))
     }
 
+    // spec[verify session.live.freshness]
     // spec[verify session.grid.activity] spec[verify approval-request.left-needs-you]
     // spec[verify markdown.rich.shared]
     func testOpenSessionTracksActivityAndRetiresOldRequests() {
@@ -90,6 +91,12 @@ final class SessionRowActionTests: XCTestCase {
             XCTAssertTrue(message.wait(for: \.label, toEqual: text, timeout: 8))
             XCTAssertTrue(message.isHittable)
             XCTAssertEqual(heading.label, title)
+        }
+        func capture(_ name: String) {
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = name
+            image.lifetime = .keepAlways
+            add(image)
         }
         expect("Current turn", "Running commands")
         XCTAssertTrue(updated.exists)
@@ -117,6 +124,7 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertFalse(help.exists)
         XCTAssertFalse(app.buttons["Copy session info"].exists)
         XCTAssertFalse(app.buttons["vapor.session.draftBrief"].exists)
+        capture("ios-activity-paused")
         next.tap()
         expect("Current turn", "Working")
         XCTAssertFalse(app.staticTexts["ios.session.state"].exists)
@@ -124,6 +132,17 @@ final class SessionRowActionTests: XCTestCase {
         next.tap()
         expect("Current turn", "Editing files")
         XCTAssertTrue(updated.exists)
+        capture("ios-activity-resumed")
+        next.tap()
+        expect("Current turn", "Waiting for client status")
+        XCTAssertFalse(question.exists)
+        XCTAssertFalse(help.exists)
+        capture("ios-activity-waiting")
+        next.tap()
+        expect("Status", "Waiting for your next message")
+        XCTAssertFalse(question.exists)
+        XCTAssertFalse(help.exists)
+        capture("ios-activity-ready")
         XCTAssertFalse(next.exists)
         XCTAssertEqual(rexInstructions.count, 0)
         XCTAssertTrue(app.buttons["Copy session info"].isHittable)

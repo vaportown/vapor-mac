@@ -1,1 +1,0 @@
-- Vapor includes Browser 0.12.6. Changing the history search stops the previous lookup, including when a short search matches thousands of visits.

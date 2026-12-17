@@ -169,13 +169,23 @@
           "image": "session-chapters-expanded.png"
         },
         {
-          "action": "Open the narrower reader while turn 4 is being summarized.",
-          "expect": "The chapter and latest completed turn stay above the original request and response.",
+          "action": "Change Reading files to Thinking while the narrow reader waits for turn 4.",
+          "expect": "Thinking replaces Reading files. The last chapter and completed turn stay above the original request and response.",
           "image": "session-chapters-pending.png"
         },
         {
-          "action": "Finish the summary without leaving the session.",
-          "expect": "Latest turn 4 shows the completed summary. The original request and response disappear.",
+          "action": "Expand Baseline, then report a wait before the client sends its next headline.",
+          "expect": "Waiting replaces Thinking. Turn 1 is still open below the completed turn and pending preview.",
+          "image": "session-chapters-waiting.png"
+        },
+        {
+          "action": "Finish turn 4 while chapter history still ends at turn 3.",
+          "expect": "Searching and the new summary appear. The previous page and pending original disappear. You can retry history.",
+          "image": "session-chapters-delayed.png"
+        },
+        {
+          "action": "Retry after the history catches up.",
+          "expect": "The fresh page opens Baseline at turn 1 below the completed turn 4 without another tap.",
           "image": "session-chapters-complete.png"
         },
         {
@@ -211,6 +221,7 @@
         "Sources/VaporApp/SnapshotRenderer+Chapters.swift",
         "Sources/VaporApp/SessionSummaryCache.swift",
         "Sources/VaporApp/SessionSummaryViewport.swift",
+        "Sources/VaporMacCore/TaskPresentation.swift",
         "Sources/VaporApp/SummaryShimmer.swift",
         "Sources/VaporMacCore/SessionSummary.swift",
         "Tests/VaporAppTests/SessionSummaryCacheTests.swift",
@@ -1095,10 +1106,11 @@
         {"action": "Read the rows while login needs approval and the microphone is unavailable.", "expect": "Both rows show a way to check their setting. The microphone row covers the case where macOS already shows access.", "image": "settings-check.png"},
         {"action": "Return with login and microphone access granted.", "expect": "The login switch is on. Microphone shows Allowed.", "image": "settings-confirmed.png"},
         {"action": "Check automatic summaries while an older host finishes two sessions.", "expect": "Settings explains when the installed host update can take over. No consent or restart control appears.", "image": "settings-summary-update.png"},
-        {"action": "After the update, expand automatic summaries with one fuel left and two needed per turn.", "expect": "The allowance shows used or reserved fuel, the next reset, and a way to turn summaries off.", "image": "settings-summary-allowance.png"}
+        {"action": "After the update, expand automatic summaries with one fuel left and two needed per turn.", "expect": "The allowance shows used or reserved fuel, the next reset, and a way to turn summaries off.", "image": "settings-summary-allowance.png"},
+        {"action": "Open Automatic summaries on this Mac from a narrow Codex session without a summary.", "expect": "The disclosure checks the policy once. It explains that summaries are off and apply to new conversations. The wider scope remains unselected.", "image": "session-summary-setup.png"}
       ],
       "run": ["bash", "scripts/replay-home.sh"],
-      "sources": ["Sources/VaporApp/PermissionCenter.swift", "Sources/VaporApp/SettingsView.swift", "Sources/VaporApp/OnboardingWindow.swift", "Sources/VaporApp/SpeechCapture.swift", "Sources/VaporApp/AutomaticSummaries.swift", "Sources/VaporApp/SnapshotRenderer.swift", "Tests/VaporAppTests/PermissionRefreshTests.swift", "Tests/VaporAppTests/AutomaticSummaryTests.swift"]
+      "sources": ["Sources/VaporApp/PermissionCenter.swift", "Sources/VaporApp/SettingsView.swift", "Sources/VaporApp/OnboardingWindow.swift", "Sources/VaporApp/SpeechCapture.swift", "Sources/VaporApp/AutomaticSummaries.swift", "Sources/VaporApp/MainWindow/SessionDetailView.swift", "Sources/VaporApp/SnapshotRenderer.swift", "Tests/VaporAppTests/PermissionRefreshTests.swift", "Tests/VaporAppTests/AutomaticSummaryTests.swift"]
     },
     "keyboard-sessions": {
       "title": "Leave a prompt, browse sessions, and resume the same draft",
@@ -1675,6 +1687,18 @@
       ],
       "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.SessionBrowserPanelTests"],
       "sources": ["Sources/VaporMacCore/BrowserReactContext.swift", "Sources/VaporMacCore/SessionBrowserTab.swift", "Sources/VaporApp/MainWindow/SessionBrowserPanel.swift", "Sources/VaporApp/MainWindow/SessionInputControl.swift", "Sources/VaporApp/MainWindow/SessionBrowserAttachment.swift", "Tests/VaporAppTests/SessionBrowserPanelTests.swift"]
+    },
+    "ios-session-activity": {
+      "title": "Follow a session through a reconnect on iPhone",
+      "start": "Open Build iOS companion on the synthetic Mac Studio and watch its current turn.",
+      "steps": [
+        {"action": "Advance from a command to a question, a permission request and a lost connection.", "expect": "Updates pause. The previous request, response instructions and timestamp disappear.", "image": "ios-activity-paused.png"},
+        {"action": "Reconnect and advance past Working.", "expect": "Editing files appears in the same session. The previous request stays hidden.", "image": "ios-activity-resumed.png"},
+        {"action": "Have the Mac report a wait without changing the tool label or timestamp.", "expect": "Waiting for client status replaces Editing files.", "image": "ios-activity-waiting.png"},
+        {"action": "Return to idle in the same second.", "expect": "The phone shows Waiting for your next message with no instruction to answer the previous request.", "image": "ios-activity-ready.png"}
+      ],
+      "run": ["bash", "scripts/replay-ios.sh", "access"],
+      "sources": ["Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSSessionActivity.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporMacCore/SessionSummary.swift", "Tests/VaporMacCoreTests/SessionSummaryTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
     },
     "ios-session-return": {
       "title": "Return to a later session on iPhone",

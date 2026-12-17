@@ -357,9 +357,11 @@ enum IOSPreview {
 
     /// Hold each synthetic update until the test has inspected the open session.
     @ViewBuilder static func activityControl(in store: IOSPoolStore, for task: TaskRecord) -> some View {
+        let mode = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? ""
+        let limit: UInt64 = mode == "1" ? 7 : 5
         if store.isPreview, IOSPreviewScenario.current == .sessionRowActions,
-           ["1", "scrolled", "browser"].contains(ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? ""),
-           task.hostId == "studio", task.id == "studio-build", (now..<(now + 5)).contains(store.nowSecs) {
+           ["1", "scrolled", "browser"].contains(mode),
+           task.hostId == "studio", task.id == "studio-build", (now..<(now + limit)).contains(store.nowSecs) {
             let tick = store.nowSecs
             Button("Next") {
                 guard store.nowSecs == tick, store.sessionSelection.detail?.matches(task) == true else { return }
@@ -373,7 +375,9 @@ enum IOSPreview {
 
     private static func advanceActivity(_ state: inout PoolState, step: Int) {
         guard let row = state.tasks.first(where: { $0.hostId == "studio" && $0.id == "studio-build" }) else { return }
-        let timestamp = now + UInt64(step)
+        // Only state changes during the final two events. A paired Mac can
+        // send both within the same second, before its next tool headline.
+        let timestamp = step > 5 ? row.updatedAtSecs : now + UInt64(step)
         let attention: TaskAttention?
         var facets = [String: JSONValue]()
         let browser = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "browser"
@@ -399,9 +403,14 @@ enum IOSPreview {
         }
         // Older clients can resume with the prior question or request as their headline.
         let headline = step == 5 ? "Editing files" : attention?.message ?? row.headline
+        let phase: TaskState = switch step {
+        case 6: .waiting
+        case 7: .idle
+        default: attention == nil ? .working : .waiting
+        }
         let changed = TaskRecord(id: row.id, prompt: row.prompt, title: row.title, provider: row.provider,
             cwd: row.cwd, project: row.project, rexSession: row.rexSession, rexWindow: row.rexWindow,
-            state: attention == nil ? .working : .waiting, headline: headline, createdAtSecs: row.createdAtSecs,
+            state: phase, headline: headline, createdAtSecs: row.createdAtSecs,
             updatedAtSecs: timestamp, hostId: row.hostId, attention: attention, facets: facets)
         _ = PoolReducer.reduce(state: &state, event: .taskUpdated(changed), nowSecs: timestamp, hostId: row.hostId)
     }

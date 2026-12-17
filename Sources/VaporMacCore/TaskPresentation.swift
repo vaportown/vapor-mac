@@ -298,7 +298,17 @@ public enum TaskPresentation {
         if let text = landingStatus(task) {
             return text
         }
-        let headline = task.state == .working ? (workingStatus(task) ?? "") : oneLine(task.headline)
+        // spec[impl session.live.freshness]
+        // Status and headline can arrive in separate events. A previous tool
+        // label would contradict Waiting, Ready or Finished until the next one.
+        let headline: String
+        if task.state == .working {
+            headline = workingStatus(task) ?? ""
+        } else if activity(task.headline) != nil || task.headline == "Waiting for client status" {
+            headline = ""
+        } else {
+            headline = oneLine(task.headline)
+        }
         switch task.state {
         case .launching:
             return headline.isEmpty ? "Launching" : headline

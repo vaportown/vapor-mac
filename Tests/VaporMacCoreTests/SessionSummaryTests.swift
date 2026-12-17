@@ -14,6 +14,25 @@ final class SessionSummaryTests: XCTestCase {
                          state: .working, headline: headline, createdAtSecs: created, updatedAtSecs: 2, hostId: host, attention: attention))
     }
 
+    // spec[verify session.live.freshness]
+    func testAStateTransitionRetiresAToolLabelEvenBeforeTheNextSummary() {
+        func display(_ state: TaskState, _ headline: String) -> SessionDisplay {
+            SessionDisplay(TaskRecord(id: "sample", prompt: "Build the editor", title: "Build", provider: .codex,
+                                      cwd: "/demo", project: "sample", rexSession: "example", state: state,
+                                      headline: headline, createdAtSecs: 1, updatedAtSecs: 2))
+        }
+        for label in ["Thinking", "Reading files", "Running commands", "Editing files", "Searching", "Calling tools", "Working"] {
+            XCTAssertEqual(display(.working, label).activity, label)
+            XCTAssertEqual(display(.waiting, label).activity, "Waiting for client status")
+            XCTAssertNil(display(.waiting, label).status)
+            XCTAssertEqual(display(.idle, label).status, TaskPresentation.idleStatus)
+            XCTAssertEqual(display(.failed, label).status, "Failed")
+            XCTAssertEqual(display(.exited, label).status, "Finished")
+        }
+        XCTAssertEqual(display(.idle, "Waiting for client status").status, TaskPresentation.idleStatus)
+        XCTAssertEqual(display(.idle, "Reading files finished.").status, "Reading files finished.")
+    }
+
     // spec[verify session.grid.activity] spec[verify markdown.rich.shared]
     func testOnlyAnAuthoredHeadlineUsesReadingTypeAndMarkdown() {
         func headline(_ text: String, _ state: TaskState) -> String? {
@@ -351,6 +370,39 @@ final class SessionSummaryTests: XCTestCase {
         withdrawn["pending_turn"] = nil
         XCTAssertNotEqual(try head(withdrawn), original)
         XCTAssertNil(try query.read(response([])).first?.head)
+    }
+
+    // spec[verify session.timeline.live-history]
+    func testEarlierChapterRetryKeepsOnlyTheNumberWhenHistoryIsBehind() throws {
+        let task = bound(task())
+        let batch = try XCTUnwrap(SessionSummaryRequest(tasks: [task], features: features, local: true))
+        let summary = try XCTUnwrap(batch.read(response([row])).first)
+        var read = try XCTUnwrap(SessionChapterRequest(task: task, features: features, local: true))
+        read.expand = 1
+        var previous = row
+        previous["state"] = "ready"
+        previous["host_id"] = "studio"
+        previous["pending_from"] = nil
+        previous["pending_turn"] = nil
+        previous["latest_turn"] = ["turn": 2, "exchange_id": "e2", "summary": "First change."]
+        previous["chapters"] = [
+            ["first_turn": 1, "last_turn": 1, "summary": "Initial layout.",
+             "turns": [["turn": 1, "exchange_id": "e1", "summary": "Checked the baseline."]]],
+            ["first_turn": 2, "last_turn": 2, "summary": "Changed the layout."]
+        ]
+        func readPage() throws -> SessionChapters {
+            try XCTUnwrap(read.read(JSONSerialization.data(withJSONObject: previous)))
+        }
+        let old = try readPage()
+        let display = SessionChapterDisplay(summary: summary, history: old, displayedHead: summary.head, request: read)
+        XCTAssertNil(display.history)
+        XCTAssertEqual(display.latest, summary.latest)
+        XCTAssertEqual(summary.earlierChapterToRetry(1, from: old), 1)
+        XCTAssertNil(summary.earlierChapterToRetry(nil, from: old))
+        XCTAssertNil(summary.earlierChapterToRetry(2, from: old))
+        XCTAssertNil(summary.earlierChapterToRetry(1, from: nil))
+        previous["source"] = "indexed_activity"
+        XCTAssertNil(summary.earlierChapterToRetry(1, from: try readPage()))
     }
 
     // spec[verify session.summary.one] spec[verify summary.pending.original]

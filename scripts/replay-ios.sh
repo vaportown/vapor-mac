@@ -189,6 +189,7 @@ print('Verified iOS projection:', d['scenario'])
 image = dest.with_suffix(".png")
 with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
     stalled = False
+    retried_validation = False
     capture_timeout = 20
     blank_delay = 0.4
     for frame in range(8):
@@ -204,8 +205,19 @@ with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
             capture_timeout = 40
             continue
         capture_timeout = 20
-        with candidate.open("rb") as png:
-            code = subprocess.run([os.environ["VAPOR_IOS_FRAME_CHECK"]], stdin=png, timeout=10).returncode
+        # A busy runner can stall the local decoder after capture succeeded.
+        # Reopen that exact file at byte zero. Never relaunch or recapture on
+        # a validator timeout, and never retry an invalid image.
+        for deadline in (10, 30):
+            try:
+                with candidate.open("rb") as png:
+                    code = subprocess.run([os.environ["VAPOR_IOS_FRAME_CHECK"]], stdin=png, timeout=deadline).returncode
+                break
+            except subprocess.TimeoutExpired:
+                if retried_validation:
+                    sys.exit(f"Frame validation timed out for {scenario} on capture {frame + 1} after {deadline}s")
+                retried_validation = True
+                print(f"::warning::Frame validation stalled for {scenario}. Checking the same capture again.", flush=True)
         candidate.replace(image)
         if code == 0:
             if frame:

@@ -198,6 +198,40 @@ class CIScopeTests(unittest.TestCase):
                     delays = [call.args[0] for call in pause.call_args_list]
                     self.assertEqual(delays, [0.4, 0.8, 1.6, 3.2, 4, 4, 4])
 
+    def test_stalled_validator_rereads_the_same_png_once_without_repeating_the_action(self):
+        from unittest.mock import patch
+        replay = self.checkpoint_script()
+        for retry, error in [(0, None), (1, "Could not verify"), (None, "Frame validation timed out")]:
+            with self.subTest(retry=retry), tempfile.TemporaryDirectory() as folder:
+                source, dest = Path(folder, "source.json"), Path(folder, "capture.json")
+                source.write_text('{"scenario":"mission-detail","passed":true,"networkAttempts":0,'
+                                  '"keychainLoaded":false,"pushRegistrationRequested":false}', encoding="utf-8")
+                args = ["-", str(source), str(dest), "mission-detail", "device", "bundle"]
+                captures, checks = [], []
+
+                def run(command, *, timeout, **options):
+                    if command != ["check-frame"]:
+                        self.assertEqual(command[:-1], ["xcrun", "simctl", "io", "device", "screenshot"])
+                        captures.append(command[-1])
+                        command[-1].write_bytes(b"same capture")
+                        return subprocess.CompletedProcess(command, 0)
+                    checks.append(timeout)
+                    self.assertEqual(options["stdin"].read(), b"same capture")
+                    if len(checks) == 1 or retry is None:
+                        raise subprocess.TimeoutExpired(command, timeout)
+                    return subprocess.CompletedProcess(command, retry)
+
+                with patch("sys.argv", args), patch.dict(os.environ, VAPOR_IOS_FRAME_CHECK="check-frame"), \
+                        patch("builtins.print"), patch("subprocess.run", run):
+                    if error:
+                        with self.assertRaisesRegex(SystemExit, error):
+                            exec(replay, {})
+                    else:
+                        exec(replay, {})
+                        self.assertEqual(dest.with_suffix(".png").read_bytes(), b"same capture")
+                self.assertEqual(len(captures), 1)
+                self.assertEqual(checks, [10, 30])
+
     def test_access_shards_cover_the_full_journey_once_on_each_runtime(self):
         from unittest.mock import patch
         script = ROOT / "scripts/replay-ios-share.py"
@@ -222,6 +256,38 @@ class CIScopeTests(unittest.TestCase):
         for shard in ("host-access", "session-details"):
             self.assertIn(shard, matrix)
             self.assertIn('== "' + shard + '"', (ROOT / "scripts/replay-ios.sh").read_text())
+
+    def test_xctest_validation_only_retries_a_decoder_timeout_on_the_same_attachment(self):
+        from unittest.mock import patch
+        script = ROOT / "scripts/replay-ios-share.py"
+        source = script.read_text(encoding="utf-8")
+        plan = compile(source[:source.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, VAPOR_IOS_FRAME_CHECK="check-frame"):
+            scope = {"__file__": str(script)}
+            with patch("sys.argv", [str(script), "phone", folder, "share"]):
+                exec(plan, scope)
+            path = Path(folder, "checked.png")
+            path.write_bytes(b"attachment")
+            for results, error in [([0], None), ([1], "Blank"), ([None, 0], None),
+                                   ([None, 1], "Blank"), ([None, None], "timed out")]:
+                calls = []
+
+                def run(command, stdin, timeout):
+                    self.assertEqual(command, ["check-frame"])
+                    self.assertEqual(stdin.read(), b"attachment")
+                    calls.append(timeout)
+                    code = results[len(calls) - 1]
+                    if code is None:
+                        raise subprocess.TimeoutExpired(command, timeout)
+                    return subprocess.CompletedProcess(command, code)
+
+                with self.subTest(results=results), patch("subprocess.run", run):
+                    if error:
+                        with self.assertRaisesRegex(SystemExit, error):
+                            scope["validate_attachment"](path, "checked")
+                    else:
+                        scope["validate_attachment"](path, "checked")
+                    self.assertEqual(calls, [10, 30][:len(results)])
 
     def test_failed_replay_exports_only_diagnostic_images_and_still_fails(self):
         import runpy
