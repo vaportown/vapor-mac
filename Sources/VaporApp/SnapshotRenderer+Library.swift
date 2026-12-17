@@ -21,9 +21,11 @@ extension SnapshotRenderer {
         let hash = SHA256.hash(data: project).map { String(format: "%02x", $0) }.joined()
         let tabs = Data("""
         {"host_id":"demo","kind":"mission","id":"research","revision":2,"tabs":[
+          {"app":"links","title":"Reading list","id":"articles"},
           {"app":"music","title":"Draft","id":"take-\(hash)","target":"\(projectID):\(audioID)"}]}
         """.utf8)
-        guard let tab = try ConversationPanel.read(tabs, for: subject).tabs.first else { throw CocoaError(.fileReadCorruptFile) }
+        let choices = try ConversationPanel.read(tabs, for: subject).tabs
+        guard let tab = choices.last else { throw CocoaError(.fileReadCorruptFile) }
         @MainActor final class Activity {
             var attempts = 0
             var copied = [String]()
@@ -135,7 +137,48 @@ extension SnapshotRenderer {
             _ = try element(in: host, text: "Partial results")
             _ = try element(in: host, id: "vapor.forum.match.p", enabled: true)
         }
-        return paths.map(\.path)
+        // spec[verify ui.focus.navigation]
+        // Use the same direction lookup as the focused strip. Activate its real
+        // buttons through accessibility so the owner's window never takes focus.
+        struct Pinned: View {
+            let choices: [ConversationPanel.Tab]
+            let links: LinksPanel
+            let music: MusicPanel
+            @State private var selected = "articles"
+
+            var body: some View {
+                VStack(spacing: 0) {
+                    ConversationTabs(tabs: choices, selected: selected) { selected = $0.id }
+                    VaporHairline(subtle: true)
+                    if selected == "articles" { links } else { music }
+                }
+            }
+        }
+        let tabSize = NSSize(width: 320, height: 372)
+        let preview = Pinned(choices: choices, links: LinksPanel(source: library, subject: subject, target: nil), music: music)
+            .frame(width: tabSize.width, height: tabSize.height).background(VaporTheme.panelBg)
+            .preferredColorScheme(.dark).environment(\.accessibilityEnabled, true)
+        let selected = folder.appendingPathComponent("panel-music-tab.png")
+        let restored = folder.appendingPathComponent("panel-links-tab.png")
+        let attempts = activity.attempts
+        let copied = activity.copied
+        try renderPNG(view: preview, to: restored, size: tabSize) { host in
+            @MainActor func move(_ key: KeyEquivalent, from id: String) throws {
+                guard let target = PanelChoice.destination(key, from: id, in: choices.map(\.id),
+                                                           axis: .horizontal, rtl: false),
+                      target != id else { throw CocoaError(.fileReadCorruptFile) }
+                let button = try element(in: host, id: "vapor.panel.tab." + target, enabled: true)
+                guard button.accessibilityPerformPress?() == true else { throw CocoaError(.fileReadCorruptFile) }
+            }
+            _ = try element(in: host, id: "vapor.links.item." + article, enabled: true)
+            try move(.rightArrow, from: "articles")
+            _ = try element(in: host, id: "vapor.take.load", enabled: true)
+            try writePNG(host, to: selected, size: tabSize)
+            try move(.leftArrow, from: tab.id)
+            _ = try element(in: host, id: "vapor.links.item." + article, enabled: true)
+            guard attempts == activity.attempts, copied == activity.copied else { throw CocoaError(.fileReadCorruptFile) }
+        }
+        return (paths + [selected, restored]).map(\.path)
     }
 }
 #endif
