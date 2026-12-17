@@ -10,6 +10,27 @@ import VaporTabLink
 /// A synthetic Mac and phone in one simulator process. No relay, Keychain, camera, or OS prompts.
 @available(iOS 26, *)
 @MainActor final class TabFixture {
+    /// The two simulated peers share the time spent waiting between exchanges.
+    /// Suspending the simulator for a screenshot does not advance either clock.
+    @MainActor final class PreviewClock {
+        private let origin = Date()
+        private(set) var elapsed = Duration.zero
+
+        var timestamp: Date {
+            let parts = elapsed.components
+            return origin.addingTimeInterval(Double(parts.seconds) + Double(parts.attoseconds) / 1e18)
+        }
+
+        func sleep(_ duration: Duration) async throws {
+            try await Task.sleep(for: duration)
+            try Task.checkCancellation()
+            elapsed += duration
+        }
+    }
+
+    private let previewClock: PreviewClock?
+    private var timestamp: Date { previewClock?.timestamp ?? Date() }
+
     private let host: TabHost
     private let context: TabContext
     private let phone = P256.Signing.PrivateKey()
@@ -45,7 +66,8 @@ import VaporTabLink
         func close() { fixture.localClosed = true }
     }
 
-    init(streaming: Bool = false) throws {
+    init(streaming: Bool = false, previewClock: PreviewClock? = nil) throws {
+        self.previewClock = previewClock
         let mac = P256.Signing.PrivateKey()
         host = try TabHost(hostPublicKey: mac.publicKey.x963Representation, peer: nil, streaming: streaming) {
             try mac.signature(for: $0).derRepresentation
@@ -54,6 +76,16 @@ import VaporTabLink
     }
 
     func actions() -> IOSTabActions {
+        var actions = tabActions()
+        if let previewClock {
+            actions.now = { previewClock.elapsed }
+            actions.previewTimestamp = { previewClock.timestamp }
+            actions.sleep = { try await previewClock.sleep($0) }
+        }
+        return actions
+    }
+
+    private func tabActions() -> IOSTabActions {
         IOSTabActions(hostID: context.hostID, allowed: { self.connected }, load: { self.pin },
                       save: { self.pin = $0 }, forget: { self.pin = nil },
                       generate: { IOSTabKey(representation: Data(), publicKey: self.phone.publicKey.x963Representation) },
@@ -68,13 +100,13 @@ import VaporTabLink
                       })
     }
 
-    func invitation() throws -> String { try host.beginPairing(now: Date()) }
+    func invitation() throws -> String { try host.beginPairing(now: timestamp) }
 
     /// The Mac stopped sharing, then offered the same handoff with its saved pairing.
     func stopAndShareAgain() { host.stop() }
 
     private func receive(_ bytes: Data, local: Bool = false) async throws -> Data {
-        let event = try host.receive(bytes, context: context, offered: pin == nil ? nil : offer, now: Date(), local: local)
+        let event = try host.receive(bytes, context: context, offered: pin == nil ? nil : offer, now: timestamp, local: local)
         switch event {
         case .paired(_, let reply), .reply(let reply): return reply
         case .command(_, let command):
@@ -125,7 +157,7 @@ import VaporTabLink
                     }
                 }
             }
-            let reply = try host.respond(response, now: Date())
+            let reply = try host.respond(response, now: timestamp)
             if loseNextResponse {
                 loseNextResponse = false
                 throw URLError(.networkConnectionLost)

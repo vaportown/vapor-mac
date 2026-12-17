@@ -459,6 +459,25 @@ private final class IOSTabStub: URLProtocol {
         }
     }
 
+    func testSharedTabPreviewOnlyAdvancesBetweenExchanges() async throws {
+        let fixture = try TabFixture(streaming: true, previewClock: .init())
+        let actions = fixture.actions()
+        let start = actions.timestamp
+        try await Task.sleep(for: .milliseconds(25))
+        XCTAssertEqual(actions.now(), .zero)
+        XCTAssertEqual(actions.timestamp, start)
+
+        try await actions.sleep(.milliseconds(5))
+        XCTAssertEqual(actions.now(), .milliseconds(5))
+        XCTAssertEqual(actions.timestamp.timeIntervalSince(start), 0.005, accuracy: 0.00001)
+        let normal = try TabFixture(streaming: true).actions()
+        XCTAssertNil(normal.previewTimestamp)
+
+        var pacing = IOSTabPacing()
+        pacing.started(at: actions.now())
+        XCTAssertThrowsError(try pacing.check(actions.now() + .seconds(8)))
+    }
+
     func testLocalPacingBacksOffAndReservesTheRelayHeartbeat() {
         var pacing = IOSTabPacing()
         pacing.started(at: .zero)
