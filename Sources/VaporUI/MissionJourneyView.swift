@@ -101,7 +101,7 @@ public struct MissionJourneyView: View {
                 }.font(VaporFont.regular(13)).vaporPageMargin().padding(.vertical, 12)
             } else if scene == .phoneQuestion || scene == .phoneUnconfirmed {
                 MissionPageView(journey: model, fromGrid: true)
-                    .environment(\.phoneMissionAccess, { $0 == "studio" })
+                    .environment(\.phoneMissionAccess, PhoneMissionAccess { $0 == "studio" })
             } else {
                 #if os(macOS)
                 MissionPageView(journey: model, fromGrid: true)

@@ -38,8 +38,16 @@ enum MissionQuestion {
     }
 }
 
-package extension EnvironmentValues {
-    @Entry var phoneMissionAccess: (@MainActor @Sendable (String) -> Bool)?
+public struct PhoneMissionAccess: Sendable {
+    let check: @MainActor @Sendable (String) -> Bool
+
+    public init(_ check: @escaping @MainActor @Sendable (String) -> Bool) {
+        self.check = check
+    }
+}
+
+public extension EnvironmentValues {
+    @Entry var phoneMissionAccess: PhoneMissionAccess?
 }
 
 // spec[impl mission.reader.composer] spec[impl mission.reader.target]

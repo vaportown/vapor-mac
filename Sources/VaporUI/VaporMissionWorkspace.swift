@@ -186,8 +186,8 @@ struct MissionPageView: View {
             VStack(spacing: 0) {
                 workspace
                 if let phoneAccess, subject != nil, let current = model.current,
-                   phoneAccess(current.host) {
-                    PhoneMissionQuestion(mission: current, model: model, authorized: phoneAccess, open: openSession)
+                   phoneAccess.check(current.host) {
+                    PhoneMissionQuestion(mission: current, model: model, authorized: phoneAccess.check, open: openSession)
                         .id(Data(current.id.utf8))
                 }
                 #if os(macOS)
