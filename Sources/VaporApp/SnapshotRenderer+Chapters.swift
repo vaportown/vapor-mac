@@ -41,7 +41,7 @@ extension SnapshotRenderer {
         // Simulate a chapter read that lags one batch behind the live row.
         final class History { var current = false }
         let history = History()
-        let view = ChapterReader(store: store, features: features) { scope, summary in
+        let view = ChapterReader(store: store, features: features) { scope, _ in
             // After withdrawal, the history read deliberately returns the old page.
             var base = scope
             base.expand = nil
@@ -101,8 +101,8 @@ extension SnapshotRenderer {
 
             store.state.tasks = [conversation(native, headline: "Searching")]
             store.summaries.installFixture(complete.rows, store: store)
-            try checkOrder(["Searching", "Chapter summaries"])
-            try checkOrder(["Chapter summaries", "Verified the download and its signing key.",
+            try checkOrder(["Searching", "Current chapter"])
+            try checkOrder(["Current chapter", "Verified the download and its signing key.",
                             "Latest turn 4", "Confirmed the release signature."])
             try rejectChapterText(preview + ["checksum"], in: host)
             let retry = try element(in: host, text: "Retry chapter history", enabled: true)
