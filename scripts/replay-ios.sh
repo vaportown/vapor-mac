@@ -193,14 +193,15 @@ if scenario == "offline-forum-prepare":
     sys.exit(0)  # Database setup only. Capture the actual edit and reopen below.
 
 # SwiftUI can publish the checkpoint before the simulator draws its first frame.
-# On a busy device the retry can take as long as the interrupted capture.
-# Keep the fast timeout normally and give just that retry twice as long.
+# A simulator that already needed tens of seconds for a valid checkpoint
+# can spend more than 40s capturing it. Give only its single retry more time.
 # Never repeat the action or accept an unfinished file from the timed out call.
 image = dest.with_suffix(".png")
 with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
     stalled = False
     retried_validation = False
     capture_timeout = 20
+    retry_timeout = 90 if elapsed >= 20 else 40
     blank_delay = 0.4
     for frame in range(8):
         candidate = Path(scratch, f"screen-{frame}.png")
@@ -210,9 +211,9 @@ with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
         except subprocess.TimeoutExpired:
             if stalled or frame == 7:
                 sys.exit(f"Simulator screenshot timed out for {scenario} on capture {frame + 1} after {capture_timeout}s")
-            print(f"::warning::Simulator screenshot timed out for {scenario}. Retrying only the capture for up to 40s.", flush=True)
+            print(f"::warning::Simulator screenshot timed out for {scenario}. Retrying only the capture for up to {retry_timeout}s.", flush=True)
             stalled = True
-            capture_timeout = 40
+            capture_timeout = retry_timeout
             continue
         capture_timeout = 20
         # A busy runner can stall the local decoder after capture succeeded.

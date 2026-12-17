@@ -83,6 +83,10 @@ if journey in ("ci", "access", "session-details"):
         ("ios-activity-paused", "ios-activity-resumed", "ios-activity-waiting", "ios-activity-ready"),
     ))
     selected.append((
+        "SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse",
+        ("ios-question-review", "ios-question-check", "ios-question-received"),
+    ))
+    selected.append((
         "SessionRowActionTests/testReturningFromALaterSessionKeepsTheListPosition",
         ("ios-list-start", "ios-list-end", "ios-list-back", "ios-list-swipe"),
     ))

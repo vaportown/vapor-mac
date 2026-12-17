@@ -5,6 +5,45 @@ import XCTest
 
 @MainActor
 final class SessionRowActionTests: XCTestCase {
+    // spec[verify notification.needs-you.declared] spec[verify notification.answer.seen-version]
+    func testCheckQuestionReceiptAfterLostDeliveryResponse() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "paired-question"
+        app.launch()
+        func tap(_ name: String) {
+            let button = app.buttons[name]
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 12), name)
+            assertTapTarget(button)
+            button.tap()
+        }
+        func capture(_ name: String) {
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = name
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        tap("ios.question.scan")
+        tap("notification-form-option-0")
+        tap("notification-form-choose")
+        let confirm = app.buttons["notification-form-confirm"]
+        XCTAssertTrue(confirm.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertTrue(app.staticTexts["Now"].exists)
+        capture("ios-question-review")
+        tap("notification-form-confirm")
+        XCTAssertTrue(app.buttons["ios.question.receipt"].wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertFalse(confirm.exists)
+        capture("ios-question-check")
+        tap("ios.question.receipt")
+        XCTAssertTrue(app.staticTexts["ios.question.received"].wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertFalse(confirm.exists)
+        capture("ios-question-received")
+        tap("ios.question.close")
+        XCTAssertTrue(app.buttons["ios.question.scan"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.staticTexts["ios.question.received"].exists)
+    }
+
     // spec[verify session.grid.layout]
     func testReturningFromALaterSessionKeepsTheListPosition() {
         continueAfterFailure = false

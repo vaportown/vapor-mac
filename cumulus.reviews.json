@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Checked ios-session-activity and ios-cloud-state-recovery after combining the two runner updates. The former requires the synthetic chapter disclosure checkpoint and verifies withdrawal when the connection pauses in session-details. The latter still initializes the SQLite replica before the edit and reopen checkpoints in replay-ios.sh. Simulator playback requires the dedicated CI runner.",
-    "fingerprint": "1d064cf968fc5d0ec3c692253e5fd113e3655d4e559de5bfc47679f1dc8550dd"
+    "evidence": "Mapped ios-session-activity and ios-session-question using pinned vlint 0.9.3. Session-details passed on 795414cb for the chapter disclosure and paused updates, and on e52e58bc for reviewing one choice and recovering a lost receipt. The combined runner exercises those actions in sequence. The delayed simulator retry tests preserve the same app checkpoint and reject a second stall.",
+    "fingerprint": "4781ae640b2f42a154f49b2766d05b5ab6a508da36d37c2314657db6c81220ab"
   },
   "mac.minimum": {
     "assessment": "supported",

@@ -2121,6 +2121,10 @@ private struct IOSSessionDetail: View {
                 // A submitted prompt can fill several screens. Keep the verified question by the header.
                 .sessionForumQuestion(task: task, client: current ? client : nil, onAnswer: onAnswer)
                 .id(store.accountVisit)
+                if current && task.state.isActive {
+                    IOSPairedQuestion(store: store, task: task, visit: store.accountVisit)
+                        .id(IOSPairedQuestion.Identity(task, visit: store.accountVisit))
+                }
                 // Move a request above the title without remounting the prompt reader.
                 VStack(alignment: .leading, spacing: 8) {
                     if requestFirst {
