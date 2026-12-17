@@ -155,7 +155,11 @@ struct IOSPromptEditor: UIViewRepresentable {
             }
         }
 
-        @objc func dismissKeyboard() {
+        @objc func pressEscape() {
+            (editor as? PromptTextView)?.invokeCommand(input: UIKeyCommand.inputEscape, modifiers: [])
+        }
+
+        func dismissKeyboard() {
             guard !parent.dismissOverlay(), let editor, editor.isFirstResponder,
                   editor.resignFirstResponder() else { return }
             parent.didLeaveEditor()
@@ -185,7 +189,7 @@ struct IOSPromptEditor: UIViewRepresentable {
             row.axis = .horizontal
             row.distribution = .fillEqually
             for (button, title, label, handler) in [
-                (UIButton(type: .system), VaporShortcut.escape.symbols, "Hide keyboard", #selector(dismissKeyboard)),
+                (UIButton(type: .system), VaporShortcut.escape.symbols, "Hide keyboard", #selector(pressEscape)),
                 (UIButton(type: .system), "Undo", "Undo edit", #selector(undoEdit)),
                 (UIButton(type: .system), "Redo", "Redo edit", #selector(redoEdit)),
                 (UIButton(type: .system), "↑", "Move up one line", #selector(up)),
@@ -227,39 +231,68 @@ struct IOSPromptEditor: UIViewRepresentable {
             let redo = UIKeyCommand(input: "z", modifierFlags: [.command, .shift], action: #selector(replayEdit(_:)))
             undo.wantsPriorityOverSystemBehavior = true
             redo.wantsPriorityOverSystemBehavior = true
-            let escape = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(leavePrompt))
+            let escape = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(leavePrompt(_:)))
             escape.discoverabilityTitle = "Hide keyboard"
             escape.wantsPriorityOverSystemBehavior = true
-            let select = UIKeyCommand(input: "a", modifierFlags: .command, action: #selector(selectPrompt))
+            let select = UIKeyCommand(input: "a", modifierFlags: .command, action: #selector(selectPrompt(_:)))
             select.discoverabilityTitle = "Select all"
             select.wantsPriorityOverSystemBehavior = true
-            let send = UIKeyCommand(input: "\r", modifierFlags: .command, action: #selector(sendPrompt))
+            let send = UIKeyCommand(input: "\r", modifierFlags: .command, action: #selector(sendPrompt(_:)))
             send.discoverabilityTitle = "Send prompt"
             return [escape, select, send, undo, redo] + (super.keyCommands ?? [])
         }
 
         private var canHandleCommand: Bool {
-            isFirstResponder && isEditable && markedTextRange == nil
+            isFirstResponder && isEditable && markedTextRange == nil && delegate is Coordinator
         }
 
-        @objc private func selectPrompt() {
+        override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+            switch action {
+            case #selector(leavePrompt(_:)), #selector(selectPrompt(_:)),
+                 #selector(sendPrompt(_:)), #selector(replayEdit(_:)):
+                return canHandleCommand
+            default:
+                return super.canPerformAction(action, withSender: sender)
+            }
+        }
+
+        // Use the same responder commands for the accessory and physical key
+        // presses UIKit delivers to the text view without matching a shortcut.
+        @discardableResult
+        func invokeCommand(input: String, modifiers: UIKeyModifierFlags) -> Bool {
+            guard canHandleCommand,
+                  let command = keyCommands?.first(where: { $0.input == input && $0.modifierFlags == modifiers }),
+                  let action = command.action, canPerformAction(action, withSender: command) else { return false }
+            return UIApplication.shared.sendAction(action, to: self, from: command, for: nil)
+        }
+
+        override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            if presses.count == 1, let key = presses.first?.key {
+                let modifiers = key.modifierFlags.intersection([.command, .control, .alternate, .shift])
+                if key.keyCode == .keyboardEscape, modifiers.isEmpty,
+                   invokeCommand(input: UIKeyCommand.inputEscape, modifiers: []) { return }
+                if key.charactersIgnoringModifiers.lowercased() == "a", modifiers == .command,
+                   invokeCommand(input: "a", modifiers: .command) { return }
+            }
+            super.pressesBegan(presses, with: event)
+        }
+
+        @objc private func selectPrompt(_ command: UIKeyCommand) {
             guard canHandleCommand, isSelectable else { return }
             // Keep the next replacement on UIKit's native typing and undo path.
             selectedTextRange = textRange(from: beginningOfDocument, to: endOfDocument)
         }
 
-        @objc private func leavePrompt() {
+        @objc private func leavePrompt(_ command: UIKeyCommand) {
             guard canHandleCommand else { return }
             (delegate as? Coordinator)?.dismissKeyboard()
         }
 
         override func accessibilityPerformEscape() -> Bool {
-            guard canHandleCommand else { return super.accessibilityPerformEscape() }
-            leavePrompt()
-            return true
+            invokeCommand(input: UIKeyCommand.inputEscape, modifiers: []) || super.accessibilityPerformEscape()
         }
 
-        @objc private func sendPrompt() {
+        @objc private func sendPrompt(_ command: UIKeyCommand) {
             guard canHandleCommand else { return }
             (delegate as? Coordinator)?.send()
         }
