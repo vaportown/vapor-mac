@@ -2,6 +2,14 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.70
+
+- On Mac and iPhone, return from a Forum thread or question to the same part of the list.
+- In Apps, go back from an item without losing your place in a long list. A new search starts at the top.
+- In a shared space, go back from an item to the same filtered results.
+- On Mac, scroll to more Missions and older sessions while a detail stays open beside the list.
+- Keep your place in Latest when a session gets its title while you scroll through automatically arranged cards.
+
 ## 0.14.69
 
 - Send a short prompt faster when you have a long history of cleared drafts.

@@ -73,9 +73,9 @@
   },
   "mac.minimum": {
     "assessment": "supported",
-    "date": "2026-12-15",
-    "evidence": "On 0eec7e43 with the README edits, Package.swift sets macOS v14 and scripts/bundle-app.sh writes LSMinimumSystemVersion 14.0. The README, agent guide, and seven replay prerequisites agree. Rex requires macOS 15. VaporOverlayScrollView uses AppKit. Only DisplayScrollTests requests a frame rate.",
-    "fingerprint": "703bdc114ff6f170c6958e0f1b7cd32b63d1e9d5676b716ecf7485ec50dd338d"
+    "date": "2026-12-17",
+    "evidence": "At ec4d6e98, Package.swift targets .macOS(.v14) and scripts/bundle-app.sh sets LSMinimumSystemVersion to 14.0. All seven macOS 14+ journey prerequisites, AGENTS and the README agree, including the revised grid test names. The README lists macOS 15+ separately for Rex.",
+    "fingerprint": "587829d3dfc512028d10dfa68c762f059b7a4d6a52e183bda53c49bdcf9242b2"
   },
   "panel.controls": {
     "assessment": "supported",
