@@ -321,9 +321,61 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
     /// Evaluates a semantic UI slot by composing `:replace`, `:around`, and `:after` lenses
     /// around `.defaultSlot` (Emacs `defadvice` / CLIM presentation semantics).
     public func evaluateSlot(_ context: VaporSlotContext) -> VaporViewNode {
+        let bytes = context.slot == .workspacePages ? nil : context.task.flatMap { try? JSONEncoder().encode($0) }
+        return evaluateSlot(context, entity: bytes.flatMap { String(data: $0, encoding: .utf8) } ?? "{}")
+    }
+
+    /// Keep the input and its encoded form together for a single device read.
+    /// Only the fingerprint may outlive that read in the fallback cache.
+    package struct SessionSlotInput {
+        fileprivate let task: VaporTask
+        package let bytes: Data?
+
+        package init(_ task: VaporTask, using encoder: JSONEncoder) {
+            self.task = task
+            bytes = try? encoder.encode(task)
+        }
+    }
+
+    package func evaluateTaskSlots(_ slots: [VaporSlotId], input: SessionSlotInput) -> [VaporSlotId: VaporViewNode]? {
+        guard !Task.isCancelled else { return nil }
+        let requested: [VaporSlotId]
+        #if canImport(VaporCoreBindings) && canImport(CryptoKit)
+        if let surface, lock.withLock({ customLenses.isEmpty }), surface.usesBundledSessionSlots() {
+            // A stock tile and a default slot both resolve to the same live
+            // avatar in sessionVisual. Keep unusual and legacy tiles on the
+            // presenter path and never skip a custom slot.
+            guard slots.contains(.sessionRowLeadingVisual),
+                  !Self.usesNativeAvatar(input.task) else { return [:] }
+            requested = [.sessionRowLeadingVisual]
+        } else {
+            requested = slots
+        }
+        #else
+        requested = slots
+        #endif
+        let entity = input.bytes.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        var row: [VaporSlotId: VaporViewNode] = [:]
+        for slot in requested {
+            guard !Task.isCancelled else { return nil }
+            let node = evaluateSlot(VaporSlotContext(slot: slot, task: input.task), entity: entity)
+            if node != .defaultSlot { row[slot] = node }
+        }
+        return row
+    }
+
+    private static func usesNativeAvatar(_ task: VaporTask) -> Bool {
+        guard let art = task.facets["session-art"] else { return task.sessionArtIconSha256 == nil }
+        guard let digest = art["icon_sha256"]?.stringValue, digest.utf8.count == 64, digest.allSatisfy(\.isHexDigit) else {
+            return false
+        }
+        if let glyph = art["fallback_glyph"], glyph.stringValue.flatMap(admittedGlyph) == nil { return false }
+        if let accent = art["accent_hex"], accent.stringValue.flatMap(admittedAccent) == nil { return false }
+        return true
+    }
+
+    private func evaluateSlot(_ context: VaporSlotContext, entity: String) -> VaporViewNode {
         if context.slot != .workspacePages {
-            let entity = context.task.flatMap { try? JSONEncoder().encode($0) }
-                .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
             if let wire = projectSlot(context.slot.rawValue, entity: entity),
                let node = Self.nativeSlot(wire, task: context.task, projecting: context.slot) {
                 return applyCustomLenses(to: node, context: context)
@@ -352,6 +404,7 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
         let base = #"{"kind":"default_slot"}"#
         #if canImport(VaporCoreBindings)
         if let surface, let json = try? surface.evaluateSlot(slot: slot, entityJson: entity, defaultJson: base) {
+            if json == base { return .object(["kind": .string("default_slot")]) }
             return try? JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
         }
         #endif
@@ -402,6 +455,14 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
         return decodeAdmittedSlot(wire, task: task, deferMark: slot?.drawsSessionAvatar == true)
     }
 
+    private static func admittedGlyph(_ text: String) -> String? {
+        text.utf8.count <= 16 && text.count == 1 ? text : nil
+    }
+
+    private static func admittedAccent(_ text: String) -> String? {
+        [7, 9].contains(text.utf8.count) && text.first == "#" && text.dropFirst().allSatisfy(\.isHexDigit) ? text : nil
+    }
+
     private static func decodeAdmittedSlot(_ wire: JSONValue, task: VaporTask?, deferMark: Bool) -> VaporViewNode? {
         switch wire["kind"]?.stringValue {
         case "default_slot": return .defaultSlot
@@ -415,8 +476,8 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
                 sizePt: min(128, max(1, wire["size_pt"]?.doubleValue ?? 18)),
                 statusMark: wraps && !deferMark ? task.map { TaskPresentation.mark(for: $0) } : nil,
                 wrapsDefaultSlot: wraps,
-                fallbackGlyph: glyph.flatMap { $0.count == 1 && $0.utf8.count <= 16 ? $0 : nil },
-                accentHex: accent.flatMap { [7, 9].contains($0.utf8.count) && $0.first == "#" && $0.dropFirst().allSatisfy(\.isHexDigit) ? $0 : nil },
+                fallbackGlyph: glyph.flatMap(admittedGlyph),
+                accentHex: accent.flatMap(admittedAccent),
                 child: wraps && !deferMark ? nil : child
             )
         case "badge_pill": return wire["label"]?.stringValue.map { .badgePill(text: $0) }

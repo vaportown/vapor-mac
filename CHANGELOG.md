@@ -2,6 +2,13 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.72
+
+- Vapor now bundles Vapor Browser 0.12.14. Agents can capture large screenshots faster, and the browser releases more memory between captures.
+- Session lists stay responsive when a reconnect brings in many updates at once.
+- On Mac and iPhone, keep scrolling while Vapor prepares a long session list after a refresh or reconnect.
+- Session lists open faster on Mac and iPhone when you use the built-in card artwork and actions.
+
 ## 0.14.71
 
 - In the bundled Vapor Browser 0.12.12, Back and Forward keep your History filter and bring the session you opened back into view, even if it moved when the agent visited another page.

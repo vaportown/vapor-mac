@@ -9,6 +9,33 @@ import XCTest
 @testable import VaporMacCore
 
 final class DevicePackageConsentTests: XCTestCase {
+    func testDeviceRowRechecksApprovedSlotsAfterInstallationAndReopen() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        func device(_ id: String) throws -> VaporAppCoreBridge {
+            try VaporAppCoreBridge(surface: SurfaceCore.open(deviceId: id, path: dir.appendingPathComponent(id + ".db").path))
+        }
+        let key = Curve25519.Signing.PrivateKey()
+        let publisher = key.publicKey.rawRepresentation.map { String(format: "%02x", $0) }.joined()
+        let permissions = #"{"storage":false,"facets_read":[],"facets_write":[],"ml":[],"network":[],"ui_slots":["session.row.badges"]}"#
+        let source = #"export default definePlugin({id:"example/row",slots:{"session.row.badges":{mode:"replace",render(task){return {kind:"badge_pill",label:task.title,accent_hex:'#ffffff'};}}}});"#
+        let (raw, package) = try signed(id: "example/row", key: key, publisher: publisher, permissions: permissions, source: source)
+        let task = VaporTask(id: "row", prompt: "Review", title: "Reading", provider: .codex, cwd: "/work",
+                             project: "app", rexSession: "app", state: .working, headline: "", createdAtSecs: 1, updatedAtSecs: 2)
+        let input = VaporAppCoreBridge.SessionSlotInput(task, using: JSONEncoder())
+        func row(_ device: VaporAppCoreBridge) throws -> [VaporSlotId: VaporViewNode] {
+            try XCTUnwrap(device.evaluateTaskSlots([.sessionRowLeadingVisual, .sessionRowBadges], input: input))
+        }
+        let mac = try device("mac")
+        try mac.stagePackage(raw, package: package)
+        XCTAssertTrue(try row(mac).isEmpty)
+        try mac.installReviewedLocalPackage(mac.previewLocalPackage(package))
+        XCTAssertEqual(try row(mac)[.sessionRowBadges], .badgePill(text: "Reading"))
+        XCTAssertEqual(try row(device("mac"))[.sessionRowBadges], .badgePill(text: "Reading"))
+        XCTAssertTrue(try row(device("phone")).isEmpty)
+    }
+
     func testPairedDeviceRequiresOwnApprovalAndKeepsItAfterRestart() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
