@@ -11,6 +11,40 @@ import os
 // spec[ref view.remote.biometric-presence+2]
 // spec[ref view.browser.embedded]
 extension TabVideoTests {
+    /// Shared with Vapor Browser. The four disposable X9.63 public keys
+    /// and independent SHA-256 vectors fix the byte order across both packages.
+    func testWatchMediaTranscriptMatchesBothPackages() throws {
+        let host = try XCTUnwrap(Data(base64Encoded: "BAsMkz3GhPo1uuHZEDmyQbs7mzelhc9ad5sQe3uFBeT7+1h4iIn4kr3sN1hDEn3atGSjhdpky/9yL2aooZoGMZY="))
+        let viewer = try XCTUnwrap(Data(base64Encoded: "BFbrwvqqznLzJvTw8LCEdsoIXoXQP2rU47aAa8jCdz2yM5FeeYtzKEWgQGDfQMg4GzEbNiEhXI2BJj4x3XyyIqs="))
+        let viewerKey = try XCTUnwrap(Data(base64Encoded: "BNgWs/Tr727xc6CcPL60IjsNc8McDzzwvbqeflCXL7/yBzfVvHZdDww85GOJk09fnlyzV/x0wnJ6tbzlCN9mG0Y="))
+        let hostKey = try XCTUnwrap(Data(base64Encoded: "BAEA3ocRj9xKmBEOX76GJBdSEiEjjDX2z+YZkqgGqYhKF1sgpzHUP3fyATny/R0DcTIH1nU1VBVl3TsBnFpQzpY="))
+        let context = try TabContext(ownerID: "sample", hostID: "studio", hostDeviceID: "dev_host", deviceID: "dev_phone")
+        let peer = try TabPeer(context: context, hostPublicKey: host, viewerPublicKey: viewer)
+        let visit = try XCTUnwrap(UUID(uuidString: "12345678-9ABC-4DEF-ABCD-0123456789AB"))
+        let id = try XCTUnwrap(UUID(uuidString: "ABCDEF12-3456-4789-A123-456789ABCDEF"))
+        let handoff = "ABCDEFFF-1234-4A56-8AB0-0123456789AB"
+        let view = Data("v7".utf8)
+        let challenge = Data(repeating: 7, count: 32)
+        let offer = Data(repeating: 1, count: 32)
+        let answer = Data(repeating: 2, count: 32)
+        let payload = Data("test-answer".utf8)
+        let target = try TabWatchTarget(peer: peer, visit: visit, session: "s7", tab: "t7", handoff: handoff,
+                                        page: TabWatchPage(task: "task7", document: "doc7", profile: "café"),
+                                        origin: "https://example.invalid")
+        let request = TabWatchOffer(target: target, view: view, challenge: challenge, fingerprint: offer,
+                                    viewerKey: viewerKey, requestedAt: .now, expiresInMS: 60_000)
+        let observed = TabWatchConnection(id: id, target: target, view: view, offerFingerprint: offer,
+                                          answerFingerprint: answer, payloadDigest: digest(payload))
+        let media = try TabWatchMedia(observed, offer: request, hostKey: hostKey)
+        let nonce = Data(repeating: 8, count: 32)
+        let picture = media.picture(nonce, revision: 0x0102_0304_0506_0708, timestamp: 0x90ab_cdef,
+                                    annexB: Data([0, 0, 0, 1, 0x65, 0xab]))
+        func hex(_ bytes: Data) -> String { bytes.map { String(format: "%02x", $0) }.joined() }
+        XCTAssertEqual(hex(media.binding), "b1295e2c42055619527dcda61cf3ee9406dd30b213ae6af01b42b80f6620a506")
+        XCTAssertEqual(hex(digest(media.pulse(nonce))), "b5c313ce1851e228303dd672408ad6bf89891c346f5de67ad24006f11347807e")
+        XCTAssertEqual(hex(digest(picture)), "5bc732b8e36b579e5a0a082a2849abab8acd5db2a0dd7a762084d508fc066c50")
+    }
+
     func testWatchHostPulsesCannotKeepAStalePictureVisible() async throws {
         let source = try TabWatchFixture()
         let watch = try await source.opened()
