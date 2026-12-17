@@ -2,6 +2,13 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.67
+
+- Open Automatic summaries on this Mac from a session without a summary. Check the host version, included agents and fuel before choosing whether to turn summaries on.
+- New Mac host installs keep summarizing after an oversized reply. The large turn stays in place with an explanation, and the next eligible reply can get a summary.
+- Session status drops the previous tool label as soon as an agent waits, finishes or fails. The last summary stays readable while the next turn is in progress.
+- When a new summary arrives before chapter history, retrying reopens the earlier chapter you were reading.
+
 ## 0.14.66
 
 - Find related open sessions together in Map, or choose Latest to see what changed most recently. The grid fits the window, keeps finished turns in place and remembers a size you choose.
