@@ -118,7 +118,7 @@ final class SurfaceConnectionTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(try apply(#"{"kind":"http","sequence":7,"started_sequence":3,"status":200,"resource":"health","body":{"status":"ok","version":"current"}}"#).daemonVersion, "current")
     }
 
-    func testLargeSessionListPreservesWireTiesAndUnshownRequestsAcrossEventReplay() throws {
+    func testLargeSessionListPreservesWireTiesAndUnshownRequestsAcrossEventReplay() async throws {
         func task(_ id: String, _ title: String, host: String = "a", time: UInt64 = 9, waiting: Bool = false) -> TaskRecord {
             TaskRecord(id: id, prompt: title, title: title, provider: .codex, cwd: "/tmp", project: "local",
                        rexSession: "fixture", state: .working, headline: "", createdAtSecs: 1, updatedAtSecs: time,
@@ -130,8 +130,8 @@ final class SurfaceConnectionTests: XCTestCase, @unchecked Sendable {
         tasks += [old, removed, task("same", "First", time: 12, waiting: true), task("same", "Last", time: 12),
                   task("same", "Stale", time: 11, waiting: true), task("same", "Other host", host: "b", time: 12)]
         let body = String(decoding: try JSONEncoder().encode(tasks), as: UTF8.self)
-        let bytes = Data(#"{"kind":"http","sequence":11,"started_sequence":9,"status":200,"resource":"tasks","body":\#(body)}"#.utf8)
-        let frame = try JSONDecoder().decode(SurfaceFrame.self, from: bytes)
+        let message = #"{"kind":"http","sequence":11,"started_sequence":9,"status":200,"resource":"tasks","body":\#(body)}"#
+        let frame = try await SurfaceFrame.decodeMessage(message)
         guard case .tasks(let received) = frame.change else { return XCTFail("Expected a task list") }
         XCTAssertEqual(received, tasks)
         var state = PoolState(), feed = SurfaceFeed()

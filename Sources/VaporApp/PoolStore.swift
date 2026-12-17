@@ -10,6 +10,17 @@ import VaporMacCore
 import VaporML
 import VaporUI
 
+private extension VaporClient {
+    #if compiler(>=6.2)
+    @concurrent
+    #endif
+    func fetchSessionList() async throws -> PreparedSessionList {
+        let tasks = try await fetchTasks()
+        try Task.checkCancellation()
+        return PreparedSessionList(tasks, collectingPermissionWaits: false)
+    }
+}
+
 enum VaporNoticeTone: String, Equatable {
     case info
     case error

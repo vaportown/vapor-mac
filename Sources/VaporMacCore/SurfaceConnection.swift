@@ -11,20 +11,9 @@ package struct PreparedSessionList: Sendable {
     package let tracked: [TaskRecord]
     package let notifications: NeedsYouNotificationSnapshot
 
-    init(_ tasks: [TaskRecord], collectingPermissionWaits: Bool) {
+    package init(_ tasks: [TaskRecord], collectingPermissionWaits: Bool) {
         tracked = PoolReducer.trackedTasks(tasks)
         notifications = NeedsYouNotificationSnapshot(tasks, collectingPermissionWaits: collectingPermissionWaits)
-    }
-}
-
-extension VaporClient {
-    #if compiler(>=6.2)
-    @concurrent
-    #endif
-    package func fetchSessionList() async throws -> PreparedSessionList {
-        let tasks = try await fetchTasks()
-        try Task.checkCancellation()
-        return PreparedSessionList(tasks, collectingPermissionWaits: false)
     }
 }
 
@@ -48,6 +37,16 @@ public struct SurfaceFrame: Decodable, Sendable {
     // two projections while decoding, before returning to either app's UI.
     // Only the feed can decide whether to accept them and replay newer events.
     fileprivate var preparedTasks: PreparedSessionList?
+
+    #if compiler(>=6.2)
+    @concurrent
+    #endif
+    static func decodeMessage(_ raw: String) async throws -> SurfaceFrame {
+        let data = Data(raw.utf8)
+        var frame = try JSONDecoder().decode(SurfaceFrame.self, from: data)
+        frame.wireBytes = data.count
+        return frame
+    }
 
     private enum Keys: String, CodingKey {
         case kind, sequence, body, status, resource, attempt
@@ -280,14 +279,9 @@ public final class SurfaceConnection: Sendable {
         self.mode = mode
         session = try SurfaceSession.open(endpoint: mode.surfaceEndpoint(), relay: mode.isCloudRelay, bearer: mode.bearerToken)
     }
-    #if compiler(>=6.2)
-    @concurrent
-    #endif
     public func next() async throws -> SurfaceFrame? {
         guard let raw = await session.nextMessage() else { return nil }
-        var frame = try JSONDecoder().decode(SurfaceFrame.self, from: Data(raw.utf8))
-        frame.wireBytes = raw.utf8.count
-        return frame
+        return try await SurfaceFrame.decodeMessage(raw)
     }
     @discardableResult public func refresh() -> UInt64 { session.refresh() }
     public func stop() { session.stop() }
