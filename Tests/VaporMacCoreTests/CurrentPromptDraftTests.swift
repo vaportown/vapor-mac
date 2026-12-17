@@ -236,6 +236,31 @@ final class CurrentPromptDraftTests: XCTestCase, @unchecked Sendable {
 
 @MainActor
 final class CurrentPromptDraftHistoryTests: XCTestCase, @unchecked Sendable {
+    // spec[verify compose.undo.programmatic]
+    func testGroupedUndoCanReachBackIntoBothUnchangedEdges() async throws {
+        let draft = CurrentPromptDraft()
+        draft.edit(text: "😁a京", dictation: UUID())
+        let original = draft.editorState
+        var history: [CurrentPromptDraft.EditorState.NativeEdit] = []
+        // Both ends return to the same text. Intermediate steps change a
+        // low surrogate and the final letter on either side of the edit.
+        for text in ["😁b京", "😃b京", "😃b海", "😁b海", "😁b京", "😁c京"] {
+            let previous = draft.editorState
+            draft.edit(text: text)
+            history.append(try XCTUnwrap(previous.nativeEdit(to: draft.editorState, replacing: nil)))
+        }
+        let edited = draft.editorState
+        let undo = try XCTUnwrap(edited.replay(history, undoing: true, to: original.text))
+        XCTAssertEqual(undo.count, history.count)
+        XCTAssertEqual(undo.state, original)
+        let redo = try XCTUnwrap(undo.state.replay(history.reversed(), undoing: false, to: edited.text))
+        XCTAssertEqual(redo.state, edited)
+        XCTAssertEqual(redo.count, history.count)
+        XCTAssertEqual(edited.replay(history, undoing: true, to: "😁b京")?.count, 1)
+        XCTAssertNil(edited.replay(history, undoing: true, to: "�a京"))
+        XCTAssertNil(CurrentPromptDraft().editorState.replay(history, undoing: true, to: original.text))
+    }
+
     func testBrowsingIsReadOnlyAndUsingThePreviewKeepsTheCurrentWriting() async throws {
         for kind in CurrentPromptDraft.Previous.allCases {
             let draft = CurrentPromptDraft()
@@ -395,6 +420,10 @@ final class CurrentPromptDraftStorageTests: XCTestCase, @unchecked Sendable {
         }
         let first = "café\n" + String(repeating: #"{"cleared":[]}"#, count: 4_000)
         let second = "cafe\u{301}\n" + String(repeating: #"{"cleared":[]}"#, count: 4_000)
+        // These canonically equivalent drafts must round-trip byte for byte.
+        let firstBytes = Data(first.utf8)
+        let secondBytes = Data(second.utf8)
+        XCTAssertNotEqual(firstBytes, secondBytes)
         draft.edit(text: first)
         draft.edit(text: "")
         XCTAssertEqual(try disk().cleared.count, 1)
@@ -404,11 +433,11 @@ final class CurrentPromptDraftStorageTests: XCTestCase, @unchecked Sendable {
         let sending = try disk()
         XCTAssertEqual(sending.body, draft.body)
         XCTAssertEqual(sending.launchUnconfirmed, true)
-        XCTAssertTrue(try XCTUnwrap(sending.cleared.first).text.utf8.elementsEqual(first.utf8))
+        XCTAssertEqual(Data(try XCTUnwrap(sending.cleared.first).text.utf8), firstBytes)
         draft.rejectLaunch(revision: draft.revision)
         XCTAssertNil(try disk().launchUnconfirmed)
         draft.recoverClearedDraft()
-        XCTAssertTrue(draft.body.text.utf8.elementsEqual(first.utf8))
+        XCTAssertEqual(Data(draft.body.text.utf8), firstBytes)
         // The displaced text takes the same index formerly occupied by first.
         draft.edit(text: second)
         draft.edit(text: "Still editing")
@@ -418,11 +447,11 @@ final class CurrentPromptDraftStorageTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(try disk().cleared.count, 2)
         draft.edit(text: #"A literal ,"cleared": inside the active draft"#)
         let saved = try disk()
-        XCTAssertTrue(try XCTUnwrap(saved.cleared.last).text.utf8.elementsEqual(second.utf8))
+        XCTAssertEqual(Data(try XCTUnwrap(saved.cleared.last).text.utf8), secondBytes)
         let reopened = CurrentPromptDraft(file: file)
         XCTAssertEqual(reopened.body, draft.body)
         reopened.recoverClearedDraft()
-        XCTAssertTrue(reopened.body.text.utf8.elementsEqual(second.utf8))
+        XCTAssertEqual(Data(reopened.body.text.utf8), secondBytes)
         XCTAssertTrue(reopened.flush())
     }
 

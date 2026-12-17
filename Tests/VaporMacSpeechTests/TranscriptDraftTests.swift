@@ -7,6 +7,75 @@ import XCTest
 
 @MainActor
 final class TranscriptDraftTests: XCTestCase, @unchecked Sendable {
+    // spec[verify compose.editor.round-trip]
+    func testNativeOffsetsAndWholeCharactersCanHaveDifferentSharedEdges() async {
+        let raw = PromptTextEdit(from: "😀", to: "😁😀")
+        XCTAssertEqual(raw.old, NSRange(location: 1, length: 0))
+        XCTAssertEqual(raw.new, NSRange(location: 1, length: 2))
+        let characters = PromptTextEdit.characterEdit(from: "😀", to: "😁😀", replacing: nil)
+        XCTAssertEqual(characters.old, NSRange(location: 0, length: 0))
+        XCTAssertEqual(characters.new, NSRange(location: 0, length: 2))
+
+        // Two different scalars that share their low surrogate.
+        let end = PromptTextEdit(from: "\u{10000}", to: "\u{10400}")
+        XCTAssertEqual(end.old, NSRange(location: 0, length: 1))
+        XCTAssertEqual(end.new, NSRange(location: 0, length: 1))
+        let prefix = String(repeating: "🧭\u{0}京", count: 500)
+        let change = PromptTextEdit.characterEdit(from: prefix + "e", to: prefix + "e\u{301}", replacing: nil)
+        XCTAssertEqual(change.old, NSRange(location: prefix.utf16.count, length: 1))
+        XCTAssertEqual(change.new, NSRange(location: prefix.utf16.count, length: 2))
+    }
+
+    // spec[verify compose.undo.programmatic]
+    func testOverlappingEdgesKeepValidNativeRangesAndRejectStaleOnes() async {
+        let hint = NSRange(location: 1, length: 0)
+        let edit = PromptTextEdit(from: "aa", to: "aaa", replacing: hint)
+        XCTAssertEqual(edit.old, hint)
+        XCTAssertEqual(edit.new, NSRange(location: 1, length: 1))
+        XCTAssertEqual(PromptTextEdit(from: "aa", to: "aaa").old, NSRange(location: 2, length: 0))
+        let stale = PromptTextEdit(from: "aa", to: "aab", replacing: hint)
+        XCTAssertEqual(stale.old, NSRange(location: 2, length: 0))
+        XCTAssertEqual(stale.new, NSRange(location: 2, length: 1))
+        let wrapped = PromptTextEdit(from: "京🎙️", to: "a京🎙️b")
+        XCTAssertEqual(wrapped.old, NSRange(location: 0, length: 0))
+        XCTAssertEqual(wrapped.new, NSRange(location: 0, length: 1))
+    }
+
+    // spec[verify compose.editor.round-trip]
+    func testEditorStringsBridgedFromUTF16KeepTheSameOffsets() async {
+        func bridge(_ text: String) -> String {
+            let units = Array(text.utf16)
+            return NSString(characters: units, length: units.count) as String
+        }
+        let original = String(repeating: "🦊", count: 128)
+        let inserted = original + "🦊"
+        let valid = NSRange(location: 8, length: 0)
+        let stale = NSRange(location: 999, length: 1)
+        for hint in [valid, stale, nil] {
+            let expected = PromptTextEdit(from: original, to: inserted, replacing: hint)
+            XCTAssertEqual(PromptTextEdit(from: bridge(original), to: inserted, replacing: hint), expected)
+            XCTAssertEqual(PromptTextEdit(from: original, to: bridge(inserted), replacing: hint), expected)
+            XCTAssertEqual(PromptTextEdit(from: bridge(original), to: bridge(inserted), replacing: hint), expected)
+        }
+    }
+
+    #if canImport(ObjectiveC)
+    // spec[verify compose.editor.round-trip]
+    func testTheBridgeCanRepairTheMatchingNeighborOfAnEdit() async {
+        let common = Array(String(repeating: "京", count: 40).utf16)
+        func bridge(_ middle: [UInt16]) -> String {
+            let text = common + middle + common
+            return NSString(characters: text, length: text.count) as String
+        }
+        let scalar = bridge([0xd800, 0xdc00])
+        for other in [bridge([0xd800, 0x41]), bridge([0x41, 0xdc00])] {
+            let edit = PromptTextEdit(from: scalar, to: other)
+            XCTAssertEqual(edit.old, NSRange(location: common.count, length: 2))
+            XCTAssertEqual(edit.new, edit.old)
+        }
+    }
+    #endif
+
     func testLoadingInvalidRangesDropsOnlyBadAnnotations() async {
         var body = PromptDraftBody()
         body.text = "😀 hello there"

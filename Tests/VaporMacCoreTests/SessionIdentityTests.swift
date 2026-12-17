@@ -34,6 +34,33 @@ final class SessionIdentityTests: XCTestCase {
     }
 
     // spec[verify sync.compat.released-apps+2]
+    func testBridgedEditorTextUsesExactCodeUnits() {
+        let prefix = String(repeating: "🧭京\0", count: 32)
+        func bridge(_ text: String) -> String {
+            let units = Array(text.utf16)
+            return NSString(characters: units, length: units.count) as String
+        }
+        let a = prefix + "e\u{301}\u{327}"
+        let b = prefix + "e\u{327}\u{301}"
+        XCTAssertEqual(a, b)
+        XCTAssertTrue(SessionIdentity.same(bridge(a), a))
+        XCTAssertFalse(SessionIdentity.same(bridge(a), bridge(b)))
+        XCTAssertFalse(SessionIdentity.same(b, bridge(a)))
+        XCTAssertFalse(SessionIdentity.same(bridge(a), bridge(a + "\0")))
+        #if canImport(ObjectiveC)
+        // The bridge may preserve isolated halves which Swift reads as U+FFFD.
+        let units = Array(prefix.utf16)
+        func raw(_ tail: [UInt16]) -> String {
+            let text = units + tail
+            return NSString(characters: text, length: text.count) as String
+        }
+        XCTAssertTrue(SessionIdentity.same(raw([0xd800]), raw([0xfffd])))
+        XCTAssertTrue(SessionIdentity.same(raw([0x41, 0xdc00]), raw([0x41, 0xfffd])))
+        XCTAssertFalse(SessionIdentity.same(raw([0xd800, 0xdc00]), raw([0xd800, 0xfffd])))
+        #endif
+    }
+
+    // spec[verify sync.compat.released-apps+2]
     func testLocalAndPairedKeysAreDistinctWithoutChangingOrdinaryIDsOrWireBytes() throws {
         XCTAssertEqual(row(nil, "task-123-4").hostIdentity, "task-123-4")
         XCTAssertEqual(row("studio", "task-123-4").hostIdentity, "studio:task-123-4")

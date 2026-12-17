@@ -99,7 +99,7 @@ public final class PromptEditorUndo {
     /// An abandoned edit leaves the displayed text unchanged and must not block a refresh.
     public func hasUncommittedChange(_ text: String, in draft: CurrentPromptDraft) -> Bool {
         guard owner === draft, let displayed else { return false }
-        return !displayed.text.utf8.elementsEqual(text.utf8)
+        return !SessionIdentity.same(displayed.text, text)
     }
 
     /// The draft already has the incoming text. Pair the editor's outgoing text with
@@ -117,14 +117,14 @@ public final class PromptEditorUndo {
             manager?.removeAllActions()
             return nil
         }
-        if let displayed, !displayed.text.utf8.elementsEqual(editor.text.utf8) {
+        if let displayed, !SessionIdentity.same(displayed.text, editor.text) {
             forgetTyping()
             return nil
         }
         var before = editor
         before.state = displayed
         if let displayed, let incoming, displayed != incoming {
-            if displayed.text.utf8.elementsEqual(incoming.text.utf8) { forgetTyping() }
+            if SessionIdentity.same(displayed.text, incoming.text) { forgetTyping() }
             else { before.replacement = displayed.rewrittenRange(to: incoming) }
         }
         return before
@@ -150,7 +150,7 @@ public final class PromptEditorUndo {
             forgetTyping()
             manager?.removeAllActions()
         }
-        guard !visible.utf8.elementsEqual(draft.body.text.utf8), visible.utf8.elementsEqual(displayed.text.utf8),
+        guard !SessionIdentity.same(visible, draft.body.text), SessionIdentity.same(visible, displayed.text),
               let text = PromptTextEdit.replacing(range, in: visible, with: words) else { return nil }
         // The next render will see the combined text. Keep the intervening model
         // change here so Undo reaches the text on which native offsets were based.
@@ -184,7 +184,7 @@ public final class PromptEditorUndo {
         guard !installed || draft === owner else { forgetTyping(); return }
         let before = draft.editorState
         separateTyping()
-        if let displayed, !displayed.text.utf8.elementsEqual(before.text.utf8) {
+        if let displayed, !SessionIdentity.same(displayed.text, before.text) {
             guard manager?.isUndoing != true, manager?.isRedoing != true else { return }
             _ = rebase(text, replacing: range, dictation: dictation, in: draft)
             return
@@ -235,7 +235,7 @@ public final class PromptEditorUndo {
                         editor: Snapshot, draft: CurrentPromptDraft?) -> Snapshot? {
         if draft == nil, expected == nil, saved.state == nil { return editor }
         guard let draft, draft === owner, let expected, let state = saved.state,
-              editor.text.utf8.elementsEqual(expected.text.utf8),
+              SessionIdentity.same(editor.text, expected.text),
               draft.restoreEditorState(state, replacing: expected) else { return nil }
         displayed = state
         var inverse = editor
