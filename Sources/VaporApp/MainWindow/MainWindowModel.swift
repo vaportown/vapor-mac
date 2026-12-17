@@ -583,8 +583,12 @@ final class MainWindowModel {
         gridSections(store, rows: arrangement(store)).layout
     }
 
+    func gridMembers(_ store: PoolStore, rows: GridArrangement) -> MissionGridSections {
+        missionGrid.sections(store, layout: rows.layout, archived: showsArchive, filter: filter)
+    }
+
     func gridSections(_ store: PoolStore, rows: GridArrangement) -> MissionGridSections {
-        var sections = missionGrid.sections(store, layout: rows.layout, archived: showsArchive, filter: filter)
+        var sections = gridMembers(store, rows: rows)
         if let projection = sessionMap.projection(store: store, rows: rows) {
             sections.layout.sessions = projection.applying(to: sections.layout.sessions)
             if projection.embeddingCount > 0 { sections.sessionMap = projection }
@@ -663,8 +667,9 @@ final class MainWindowModel {
         GridMenu.open(waiting[next], store: store, model: self, reveal: true)
     }
 
-    func selectionOrder(_ store: PoolStore) -> [String] {
-        drawn(gridSections(store, rows: gridDocument(store))).map(\.hostIdentity)
+    /// The open panel only needs to know when a session enters or leaves the grid.
+    func selectionMembership(_ store: PoolStore) -> Set<String> {
+        Set(drawn(gridMembers(store, rows: gridDocument(store))).map(\.hostIdentity))
     }
 
     /// The cells on screen, in the order the keyboard walks them.

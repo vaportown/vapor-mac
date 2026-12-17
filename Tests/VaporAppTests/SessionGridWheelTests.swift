@@ -190,6 +190,11 @@ final class SessionGridWheelTests: XCTestCase {
         await settle(host)
         let rows = model.gridDocument(store)
         let revision = rows.activityRevision
+        nonisolated(unsafe) var membershipChanged = false
+        let members = withObservationTracking {
+            model.selectionMembership(store)
+        } onChange: { membershipChanged = true }
+        XCTAssertEqual(members, Set(initial))
         center.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
         scroll.contentView.scroll(to: CGPoint(x: 0, y: 160))
         scroll.reflectScrolledClipView(scroll.contentView)
@@ -208,6 +213,11 @@ final class SessionGridWheelTests: XCTestCase {
         XCTAssertEqual(rows.activityRevision, revision + 1)
         XCTAssertEqual(Array(model.walkOrder(store).prefix(3)), [initial[7], initial[5], initial[2]])
         XCTAssertEqual(model.selectedTask(store)?.headline, "Edited 2")
+        XCTAssertFalse(membershipChanged)
+        XCTAssertEqual(model.selectionMembership(store), Set(model.walkOrder(store)))
+        model.filter = "Generated title"
+        XCTAssertTrue(membershipChanged)
+        XCTAssertEqual(model.selectionMembership(store), [initial[2]])
         XCTAssertFalse(window.isVisible)
         XCTAssertFalse(store.allowConnections)
     }

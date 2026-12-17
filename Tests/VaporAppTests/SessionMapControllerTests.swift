@@ -3,6 +3,7 @@
 
 #if DEBUG
 import AppKit
+import Observation
 import SwiftUI
 import VaporMacCore
 import VaporML
@@ -23,6 +24,8 @@ final class SessionMapControllerTests: XCTestCase {
         var map: SessionMap? { controller.projection(store: store, rows: rows) }
         var order: [String] { model.walkOrder(store) }
         var installed = true
+        var singleTopic = false
+        var modelGeneration: String { singleTopic ? "fixture-2" : "fixture" }
         var busy = 0
         var lookups = 0
         var delays: [Duration] = []
@@ -63,7 +66,7 @@ final class SessionMapControllerTests: XCTestCase {
                 busy -= 1
                 throw LocalLLMRouter.BackgroundEmbeddingError.busy
             }
-            return installed ? "fixture" : nil
+            return installed ? modelGeneration : nil
         }
 
         func data(_ batch: SessionSummaryRequest) throws -> Data {
@@ -91,17 +94,20 @@ final class SessionMapControllerTests: XCTestCase {
             batches.append(request.inputs)
             let vectors = request.inputs.map { subject in
                 var vector = [Int8](repeating: 0, count: 256)
-                vector[subject == "Export invoices" ? 0 : 1] = 100
+                vector[singleTopic || subject == "Export invoices" ? 0 : 1] = 100
                 return MLEmbeddingItem(vecInt8: vector, vecBitsHex: "")
             }
             onEmbed?()
-            return MLEmbedResponse(modelId: "embeddinggemma-2", embeddings: vectors, generation: "fixture",
+            return MLEmbedResponse(modelId: "embeddinggemma-2", embeddings: vectors, generation: modelGeneration,
                                    purpose: request.purpose)
         }
 
-        func refresh() async {
+        var request: SessionMapController.Request? {
             let sections = model.gridSections(store, rows: rows)
-            let request = controller.request(store: store, sessions: sections.layout.sessions, rows: rows, model: model)
+            return controller.request(store: store, sessions: sections.layout.sessions, rows: rows, model: model)
+        }
+
+        func refresh() async {
             await controller.resolve(request, store: store, model: model)
         }
 
@@ -159,6 +165,46 @@ final class SessionMapControllerTests: XCTestCase {
             XCTAssertEqual(window.map, map)
             XCTAssertEqual(window.lookups, 3)
         }
+    }
+
+    // spec[verify session.grid.foreground] spec[verify session.grid.embeddings] spec[verify session.grid.private]
+    func testReactivationRechecksTheSameRequestAndPublishesOnlyAChangedMap() async throws {
+        let window = Window()
+        let controller = window.controller
+        controller.setForeground(true)
+        let request = try XCTUnwrap(window.request)
+        await window.refresh()
+        let original = try XCTUnwrap(window.map)
+        XCTAssertEqual(window.order, ["a", "c", "e", "b", "d", "f"])
+        XCTAssertEqual(window.reads.count, 1)
+
+        nonisolated(unsafe) var changes = 0
+        withObservationTracking { _ = window.map } onChange: { changes += 1 }
+        controller.suspend()
+        controller.setForeground(true)
+        await window.refresh()
+        XCTAssertEqual(window.reads.count, 2)
+        XCTAssertEqual(window.map, original)
+        XCTAssertEqual(changes, 0)
+
+        // A replacement model can regroup the same six unchanged chapters.
+        controller.suspend()
+        window.singleTopic = true
+        controller.setForeground(true)
+        XCTAssertEqual(window.request, request)
+        await window.refresh()
+        XCTAssertEqual(window.reads.count, 3)
+        XCTAssertEqual(changes, 1)
+        XCTAssertEqual(window.map?.topicCount, 1)
+        XCTAssertEqual(window.order, ["a", "b", "c", "d", "e", "f"])
+
+        controller.suspend()
+        window.onRead = { [unowned window] in window.store.state.subscriptionRequired = true }
+        controller.setForeground(true)
+        await window.refresh()
+        XCTAssertEqual(window.reads.count, 4)
+        XCTAssertNil(window.map)
+        XCTAssertNil(window.store.summaries.mapWatch)
     }
 
     // spec[verify session.grid.private] spec[verify session.grid.avatar]
