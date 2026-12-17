@@ -10,17 +10,18 @@ import VaporUI
 extension SnapshotRenderer {
     // spec[verify session.summary.generated+2] spec[verify summary.pending.original]
     static func renderChapterChanges(to folder: URL) throws -> [String] {
+        let now: UInt64 = 1_765_000_600
         func conversation(_ id: String, state: TaskState = .working, headline: String = "Reading files") -> TaskRecord {
             var task = TaskRecord(id: "release", prompt: "Check the archive", title: "", provider: .codex,
                 cwd: "/example", project: "demo", rexSession: "shell", sessionId: "wrapper", state: state,
-                headline: headline, createdAtSecs: 1, updatedAtSecs: 2)
+                headline: headline, createdAtSecs: now - 60, updatedAtSecs: now - 2)
             task.facets["vapor.native_session"] = .object(["provider": .string("codex"), "id": .string(id)])
             return task
         }
         let native = "11111111-1111-1111-1111-111111111111"
         let task = conversation(native)
         let other = conversation("22222222-2222-2222-2222-222222222222")
-        let store = makeStore(nowSecs: 4, tasks: [task])
+        let store = makeStore(nowSecs: now, tasks: [task])
         let features = DaemonFeatures(version: nil, features: ["history-chapters-v1", "history-session-summaries-v2"], host: "demo")
         guard let request = SessionSummaryRequest(tasks: [task], features: features, local: true),
               let replacement = SessionSummaryRequest(tasks: [other], features: features, local: true),
