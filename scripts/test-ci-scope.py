@@ -113,6 +113,12 @@ class CIScopeTests(unittest.TestCase):
         cls.required_script = step_run_script(cls.workflow_text, "Check every build result")
         cls.ios_paths = parse_ios_paths(cls.check_script)
 
+    def test_release_checks_have_a_separate_pending_slot(self):
+        queue = self.workflow_text.split("concurrency:", 1)[1].split("permissions:", 1)[0]
+        self.assertIn("group: ci-${{ github.event_name == 'push' && "
+                      "startsWith(github.event.head_commit.message, 'Release Vapor ') && 'release' || github.ref }}", queue)
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", queue)
+
     @staticmethod
     def checkpoint_script():
         fixture = (ROOT / "scripts/replay-ios.sh").read_text(encoding="utf-8")
