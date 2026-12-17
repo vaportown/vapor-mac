@@ -33,6 +33,23 @@ final class MenuKeyboardTests: XCTestCase {
         XCTAssertEqual(PanelChoice.height(touch: false, compact: 30), 30)
     }
 
+    func testPanelKeysRespectMenuOwnershipAndNeverOpenAnAppOnRepeat() {
+        func press(_ key: KeyEquivalent, from id: String = "forum", flags: EventModifiers = [],
+                   repeated: Bool = false, active: Bool = true, menuOpen: Bool = false) -> PanelChoice.Response {
+            PanelChoice.response(key, from: id, in: ["forum", "notes"], axis: .vertical, rtl: false,
+                                 modifiers: flags, repeated: repeated, active: active, menuOpen: menuOpen)
+        }
+        XCTAssertEqual(press(.downArrow, repeated: true), .move("notes"))
+        XCTAssertEqual(press(.upArrow), .consume)
+        XCTAssertEqual(press(.downArrow, flags: .command), .ignore)
+        XCTAssertEqual(press(.downArrow, active: false), .ignore)
+        XCTAssertEqual(press(.return, menuOpen: true), .ignore)
+        XCTAssertEqual(press(.space, from: "removed"), .ignore)
+        XCTAssertEqual(press(.return, repeated: true), .consume)
+        XCTAssertEqual(press(.space), .activate)
+        XCTAssertEqual(press(.return), .activate)
+    }
+
     private func key(_ code: UInt16, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
         try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
                                       windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "",

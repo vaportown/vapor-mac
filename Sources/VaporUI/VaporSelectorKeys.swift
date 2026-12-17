@@ -93,8 +93,19 @@ package struct PanelChoice {
         #endif
     }
 
+    enum Response: Equatable { case ignore, consume, activate, move(String) }
+
+    static func response(_ key: KeyEquivalent, from id: String, in ids: [String],
+                         axis: Axis, rtl: Bool, modifiers: EventModifiers, repeated: Bool,
+                         active: Bool, menuOpen: Bool) -> Response {
+        guard active, !menuOpen, modifiers.selectionModifiers.isEmpty, ids.contains(id) else { return .ignore }
+        if key == .return || key == .space { return repeated ? .consume : .activate }
+        guard let next = destination(key, from: id, in: ids, axis: axis, rtl: rtl) else { return .ignore }
+        return next == id ? .consume : .move(next)
+    }
+
     package static func destination(_ key: KeyEquivalent, from id: String, in ids: [String],
-                            axis: Axis, rtl: Bool) -> String? {
+                                    axis: Axis, rtl: Bool) -> String? {
         guard let current = ids.firstIndex(of: id) else { return nil }
         let direction: KeyEquivalent
         switch (axis, key) {
@@ -132,17 +143,15 @@ struct PanelChoiceFocus: ViewModifier {
             .onChange(of: focused, initial: true) { _, active in owner?.selectorFocus(token, active: active) }
             .onDisappear { owner?.selectorFocus(token, active: false) }
             .onKeyPress { press in
-                guard focused, owner?.isMenuOpen != true, press.modifiers.selectionModifiers.isEmpty,
-                      choice.enabledIDs.contains(choice.id) else { return .ignored }
-                if press.key == .return || press.key == .space {
-                    if press.phase != .repeat { activate() }
-                    return .handled
+                switch PanelChoice.response(press.key, from: choice.id, in: choice.enabledIDs,
+                                            axis: choice.axis, rtl: direction == .rightToLeft,
+                                            modifiers: press.modifiers, repeated: press.phase == .repeat,
+                                            active: focused, menuOpen: owner?.isMenuOpen == true) {
+                case .ignore: return .ignored
+                case .consume: break
+                case .activate: activate()
+                case .move(let id): choice.focus.wrappedValue = id
                 }
-                guard let target = PanelChoice.destination(press.key, from: choice.id, in: choice.enabledIDs,
-                                                           axis: choice.axis, rtl: direction == .rightToLeft) else {
-                    return .ignored
-                }
-                choice.focus.wrappedValue = target
                 return .handled
             }
     }

@@ -81,6 +81,9 @@ package struct ConversationTabs: View {
             .frame(height: PanelChoice.rowHeight(36))
             .onChange(of: ids) { _, current in
                 if let focused, !current.contains(focused) { self.focused = nil }
+                if let target = focused ?? selected, current.contains(target) {
+                    proxy.scrollTo(target, anchor: .center)
+                }
             }
             .onChange(of: focused ?? selected, initial: true) { _, id in
                 if let id { proxy.scrollTo(id, anchor: .center) }
