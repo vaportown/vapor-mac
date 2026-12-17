@@ -54,7 +54,7 @@ public struct VaporSessionHistoryView: View {
                 Text("Session history").font(VaporFont.bold(15))
             }.vaporPageMargin()
             if let displayed = browser.displayed {
-                VaporSmoothScrollView {
+                VaporSmoothScrollView(wheelTargetsViewport: true) {
                     VStack(alignment: .leading, spacing: 10) {
                         let title = displayed.displayTitle
                         let abbreviated = browser.page?.previewIds.contains(where: { SessionIdentity.same($0, displayed.id) }) == true
@@ -109,7 +109,7 @@ public struct VaporSessionHistoryView: View {
                     if page.tasks.isEmpty {
                         Text(page.nextCursor == nil ? "No sessions matched." : "No matches on this page. Continue to search older sessions.").font(VaporFont.reading(13)).vaporPageMargin()
                     }
-                    VaporSmoothScrollView {
+                    VaporSmoothScrollView(wheelTargetsViewport: true) {
                         VStack(alignment: .leading, spacing: 4) {
                             ForEach(page.tasks, id: \.identityKey) { row in
                                 Button { browser.displayed = row } label: {

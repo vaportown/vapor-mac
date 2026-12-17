@@ -266,17 +266,17 @@ struct MainSidebarView: View {
         private let total: Int
 
         @MainActor init(store: PoolStore, accounts: [AccountRecord]) {
+            let state = store.accountPresentation
             let logins = accounts.filter { !$0.isPreviousLogin }
             total = logins.count
             if !store.isConnected || store.isDaemonAnsweringSlowly {
                 notice = store.connectionSubtitle
                 candidates = []
-            } else if !store.state.hasCurrentHosts {
+            } else if !state.hasCurrentHosts {
                 notice = "Awaiting connection"
                 candidates = []
             } else {
                 notice = nil
-                let state = store.state
                 candidates = logins.filter { account in
                     let target = AccountActionTarget(row: account, origin: store.connectionMode, hosts: state.hosts)
                     return target.unavailableReason(in: state) == nil

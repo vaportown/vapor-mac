@@ -6,13 +6,13 @@ import SwiftUI
 import VaporUI
 
 extension EnvironmentValues {
-    @Entry var menuScroll: MenuScrollActivity? = nil
+    @Entry var sessionScroll: SessionScrollActivity? = nil
 }
 
-/// The panel has one viewport. Only its display clock and the action under
-/// the pointer need to catch up after scrolling. Session data stays live.
+/// Each viewport has its own clock and pending action. Only those two states
+/// need to catch up after scrolling. Session data stays live.
 @MainActor @Observable
-final class MenuScrollActivity {
+final class SessionScrollActivity {
     let controller = VaporScrollController(wheelTargetsViewport: true)
     private(set) var displayTime: UInt64?
     @ObservationIgnored private var scrolling = false
@@ -38,6 +38,10 @@ final class MenuScrollActivity {
         }
     }
 
+    func cancelHover(id: String) {
+        if pending?.id == id { pending = nil }
+    }
+
     func finish(cancelled: Bool = false) {
         scrolling = false
         displayTime = latestTime
@@ -47,9 +51,10 @@ final class MenuScrollActivity {
 }
 
 /// Observe ticks in a leaf so they don't invalidate the scroll document.
-struct MenuScrollObserver: View {
+struct SessionScrollObserver: View {
     let store: PoolStore
-    let activity: MenuScrollActivity
+    let activity: SessionScrollActivity
+    let isOpen: Bool
 
     var body: some View {
         Color.clear
@@ -60,7 +65,7 @@ struct MenuScrollObserver: View {
             .onReceive(NotificationCenter.default.publisher(for: NSScrollView.didEndLiveScrollNotification)) { note in
                 if let scroll = note.object as? NSScrollView, scroll === activity.controller.scrollView { activity.finish() }
             }
-            .onChange(of: store.isPopoverOpen) { _, open in
+            .onChange(of: isOpen) { _, open in
                 if !open { activity.finish(cancelled: true) }
             }
             .onDisappear { activity.finish(cancelled: true) }
