@@ -149,6 +149,11 @@ function section(next) {
   for (let item of ["intro", "play", "done"]) id(item).hidden = next !== item;
   window.scrollTo(0, 0);
 }
+function opening(active) {
+  // Keep the chosen width stable while the first image decodes.
+  for (const control of ["wide", "narrow", "start"]) id(control).disabled = active;
+  id("start").textContent = active ? "Opening…" : "Start lookups";
+}
 function home() {
   generation++;
   current = null;
@@ -159,8 +164,7 @@ function home() {
   surface.querySelectorAll(".cell").forEach((cell) => cell.remove());
   grid.removeAttribute("src");
   id("error").hidden = true;
-  id("start").disabled = false;
-  id("start").textContent = "Start lookups";
+  opening(false);
   id("rounds").replaceChildren();
   id("results").replaceChildren();
   choose(width);
@@ -254,8 +258,7 @@ async function reveal() {
   startTime = performance.now();
 }
 id("start").onclick = () => {
-  id("start").disabled = true;
-  id("start").textContent = "Opening…";
+  opening(true);
   id("error").hidden = true;
   try {
     queue = makeSet(width);
