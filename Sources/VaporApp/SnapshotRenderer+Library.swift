@@ -226,7 +226,9 @@ extension SnapshotRenderer {
                 _ = try element(in: host, text: "Off")
             } catch {
                 try writePNG(host, to: stopped, size: size)
-                throw failure("Link settings at revision \(consent.revision), \(consent.scope). \(error)")
+                throw NSError(domain: "LinkSettingsReplay", code: consent.revision, userInfo: [
+                    NSLocalizedDescriptionKey: "Link settings at revision \(consent.revision), \(consent.scope). \(error.localizedDescription)"
+                ])
             }
             guard consent.revision == 3, consent.scope == "off" else { throw CocoaError(.fileReadCorruptFile) }
         }
