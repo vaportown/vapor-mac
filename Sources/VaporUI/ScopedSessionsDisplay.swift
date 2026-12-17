@@ -37,7 +37,8 @@ final class ScopedSessionsDisplay {
     /// The SDK authorizes only one 50-row window at a time. Keep numeric
     /// positions during a scroll, never row values from a previous grant.
     struct Window: Equatable, Hashable {
-        let first: Int
+        /// Explicit jumps start a fresh viewport. Scrolling keeps the old one.
+        let navigation: Int
         let range: Range<Int>
         let extent: Int
         let total: Int
@@ -59,13 +60,13 @@ final class ScopedSessionsDisplay {
                 }
                 return min(total - 50, max(start + step, row + 1 - 50))
             }
-            guard start > first, visible.minY <= Self.space(first..<start, heights) + lead else { return nil }
-            var row = first, y: CGFloat = 0
+            guard start > 0, visible.minY <= Self.space(0..<start, heights) + lead else { return nil }
+            var row = 0, y: CGFloat = 0
             while row < start, y + (heights[row] ?? 44) + 3 <= visible.minY {
                 y += (heights[row] ?? 44) + 3
                 row += 1
             }
-            return max(first, min(start - step, row))
+            return max(0, min(start - step, row))
         }
 
         static func space(_ range: Range<Int>, _ heights: [Int: CGFloat]) -> CGFloat {
@@ -247,7 +248,7 @@ final class ScopedSessionsDisplay {
                 }
             }
             let range = Int(start)..<(Int(start) + items.count)
-            window = Window(first: min(window?.first ?? range.lowerBound, range.lowerBound), range: range,
+            window = Window(navigation: window?.navigation ?? navigation, range: range,
                             extent: min(Int(count), max(window?.extent ?? 0, range.upperBound)), total: Int(count))
             rows = items
             offset = start

@@ -170,10 +170,11 @@ private protocol VaporDocumentLayout: AnyObject {
 
 final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView, VaporDocumentLayout {
     fileprivate weak var motion: VaporScrollController?
+    fileprivate var initialOffsetY: CGFloat = 0
 
     override func reflectScrolledClipView(_ clipView: NSClipView) {
         super.reflectScrolledClipView(clipView)
-        motion?.moved(to: clipView.bounds, height: documentView?.frame.height ?? 0)
+        motion?.moved(in: self, to: clipView.bounds, height: documentView?.frame.height ?? 0)
     }
 
     private let hostingController: NSHostingController<VaporScrollDocument<Content>>
@@ -235,6 +236,19 @@ final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView, Vapor
     override func layout() {
         super.layout()
         syncDocumentFrame()
+        if initialOffsetY > 0, measuredWidth != nil, contentView.bounds.height > 0 {
+            let end = max(0, hostingView.frame.height - contentView.bounds.height)
+            // A saved selection can arrive before the first measurement.
+            // Keep its reveal and the page's landing point in one movement.
+            let reveal = pendingReveal.map { $0.bottom - contentView.bounds.height } ?? 0
+            let target = min(max(initialOffsetY, contentView.bounds.minY, reveal), end)
+            initialOffsetY = 0
+            pendingReveal = nil
+            motion?.revealing = true
+            defer { motion?.revealing = false }
+            contentView.scroll(to: NSPoint(x: 0, y: target))
+            reflectScrolledClipView(contentView)
+        }
         guard pendingReveal != nil, measuredWidth != nil, !revealScheduled else { return }
         // AppKit can size the document and then resize the clip in separate
         // layout passes in this turn. Apply only the most recent request.
@@ -289,6 +303,7 @@ final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView, Vapor
 #if os(iOS)
 private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UIScrollViewDelegate {
     fileprivate weak var motion: VaporScrollController?
+    fileprivate var initialOffsetY: CGFloat = 0
     private let hostingController: UIHostingController<VaporScrollDocument<Content>>
     private var hostingView: UIView { hostingController.view }
     private var lastScrollResetToken: Int = 0
@@ -365,6 +380,13 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
     override func layoutSubviews() {
         super.layoutSubviews()
         syncDocumentFrame()
+        if initialOffsetY > 0, measuredWidth != nil, bounds.height > 0 {
+            let target = min(max(initialOffsetY, contentOffset.y), max(0, contentSize.height - bounds.height))
+            initialOffsetY = 0
+            motion?.revealing = true
+            defer { motion?.revealing = false }
+            setContentOffset(CGPoint(x: 0, y: target), animated: false)
+        }
         updateIndicatorGeometry()
     }
 
@@ -404,7 +426,7 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        motion?.moved(to: bounds, height: contentSize.height)
+        motion?.moved(in: self, to: bounds, height: contentSize.height)
         guard window != nil, updateIndicatorGeometry() else { return }
         if indicatorThumbLayer.opacity < 1 { showIndicator(true) }
         guard fade.show(at: CACurrentMediaTime()) else { return }
@@ -447,13 +469,13 @@ public final class VaporScrollController {
     fileprivate var revealing = false
     private var lastY: CGFloat = 0
 
-    fileprivate func moved(to bounds: CGRect, height: CGFloat) {
-        guard let onScroll, bounds.height > 0, height > 0 else { return }
+    fileprivate func moved(in view: AnyObject, to bounds: CGRect, height: CGFloat) {
+        guard view === scrollView, bounds.height > 0, height > 0 else { return }
         let y = min(max(0, bounds.minY), max(0, height - bounds.height))
         let previous = lastY
         lastY = y
         guard !revealing, y != previous else { return }
-        onScroll(bounds, height, y > previous)
+        onScroll?(bounds, height, y > previous)
     }
 
     #if os(macOS)
@@ -469,12 +491,17 @@ public final class VaporScrollController {
 
     func attach(_ view: NSScrollView) {
         guard view !== scrollView else { return }
+        lastY = view.contentView.bounds.minY
         scrollView = view
         (view.contentView as? VaporGPUClipView)?.wheelTargetsViewport = wheelTargetsViewport
         didAttach?(view)
     }
     #elseif os(iOS)
-    fileprivate weak var scrollView: UIScrollView?
+    fileprivate weak var scrollView: UIScrollView? {
+        didSet {
+            if scrollView !== oldValue { lastY = scrollView?.contentOffset.y ?? 0 }
+        }
+    }
     #endif
 
     public init() {}
@@ -556,6 +583,7 @@ public final class VaporScrollController {
 public struct VaporSmoothScrollView<Content: View>: NSViewRepresentable {
     public var scrollToTopTrigger: Int
     public var controller: VaporScrollController?
+    private let initialOffsetY: CGFloat
     private let keepsTopVisible: Bool
     @ViewBuilder public let content: () -> Content
 
@@ -563,17 +591,20 @@ public struct VaporSmoothScrollView<Content: View>: NSViewRepresentable {
         scrollToTopTrigger: Int = 0,
         controller: VaporScrollController? = nil,
         keepsTopVisible: Bool = true,
+        initialOffsetY: CGFloat = 0,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.scrollToTopTrigger = scrollToTopTrigger
         self.controller = controller
         self.keepsTopVisible = keepsTopVisible
+        self.initialOffsetY = initialOffsetY
         self.content = content
     }
 
     public func makeNSView(context: Context) -> NSScrollView {
         let root = content()
         let scrollView = VaporHostingScrollView(rootView: root, environment: context.environment, keepsTopVisible: keepsTopVisible)
+        scrollView.initialOffsetY = initialOffsetY
         scrollView.motion = controller
         controller?.attach(scrollView)
         return scrollView
@@ -599,21 +630,25 @@ public struct VaporSmoothScrollView<Content: View>: NSViewRepresentable {
 public struct VaporSmoothScrollView<Content: View>: UIViewRepresentable {
     public var scrollToTopTrigger: Int
     public var controller: VaporScrollController?
+    private let initialOffsetY: CGFloat
     @ViewBuilder public let content: () -> Content
 
     public init(
         scrollToTopTrigger: Int = 0,
         controller: VaporScrollController? = nil,
+        initialOffsetY: CGFloat = 0,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.scrollToTopTrigger = scrollToTopTrigger
         self.controller = controller
+        self.initialOffsetY = initialOffsetY
         self.content = content
     }
 
     public func makeUIView(context: Context) -> UIScrollView {
         let root = content()
         let scrollView = VaporIOSHostingScrollView(rootView: root, environment: context.environment)
+        scrollView.initialOffsetY = initialOffsetY
         scrollView.motion = controller
         controller?.scrollView = scrollView
         return scrollView

@@ -255,7 +255,9 @@ private struct ScopedSessionsContent: View {
                     }
                     .padding(.horizontal, 10).vaporPageMargin()
                 }
-                tableBody(layout, compact: compact, window: window)
+                GeometryReader { viewport in
+                    tableBody(layout, compact: compact, window: window, height: viewport.size.height)
+                }
                     // Keep the last authorized row reachable by scrolling on
                     // displays tall enough to show an entire grant at once.
                     .frame(maxHeight: window.total > 50 ? 47 * 45 : .infinity)
@@ -286,13 +288,16 @@ private struct ScopedSessionsContent: View {
     }
 
     private func tableBody(_ layout: ScopedSessionsLayout, compact: Bool,
-                           window: ScopedSessionsDisplay.Window) -> some View {
+                           window: ScopedSessionsDisplay.Window, height: CGFloat) -> some View {
         let start = window.range.lowerBound
         let end = window.range.upperBound
-        return VaporSmoothScrollView(controller: scroll) {
+        // Explicit Next, Previous and Reopen enter at the requested grant.
+        // Reserve only geometry above it so the wheel can still move back.
+        let initialY = ScopedSessionsDisplay.Window.space(0..<start, rowHeights)
+        return VaporSmoothScrollView(controller: scroll, initialOffsetY: initialY) {
             VStack(spacing: 3) {
-                if start > window.first {
-                    space(window.first..<start)
+                if start > 0 {
+                    space(0..<start)
                 }
                 if display.state == .loading { space(window.range) }
                 ForEach(Array(display.rows.enumerated()), id: \.element.id) { index, row in
@@ -347,6 +352,9 @@ private struct ScopedSessionsContent: View {
                     space(end..<window.extent)
                 }
             }
+            // A short final page still lands at the top. Without this minimum,
+            // the clip would show empty space above one or two remaining rows.
+            .frame(minHeight: start > 0 && window.range.count < 50 ? initialY + height : nil, alignment: .top)
             .vaporPageMargin()
             .coordinateSpace(name: "scopedSessionsRows")
             .onPreferenceChange(Heights.self) { heights in
@@ -362,6 +370,7 @@ private struct ScopedSessionsContent: View {
                 focused = id
             }
         }
+        .id(window.navigation)
         .onChange(of: editing, initial: true) {
             guard !editing else { scroll.onScroll = nil; return }
             scroll.onScroll = { [weak reader = display, heights = _rowHeights] bounds, height, forward in
