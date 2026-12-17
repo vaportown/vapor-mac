@@ -6,13 +6,30 @@ import UIKit
 import UserNotifications
 import VaporMacCore
 
+enum IOSNotificationAccess {
+    static func read() async -> PhoneNotifications.Access {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        switch settings.authorizationStatus {
+        case .authorized: return .authorized(alerts: settings.alertSetting == .enabled)
+        case .provisional: return .provisional
+        case .ephemeral: return .ephemeral
+        case .denied: return .denied
+        case .notDetermined: return .notDetermined
+        @unknown default: return .unknown
+        }
+    }
+
+    static func request() async {
+        // The following settings read is authoritative even if the prompt failed.
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound])
+    }
+}
+
 /// Handles APNs device token registration and push notification deep-links on iOS.
 @MainActor
 final class PushNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     weak var store: IOSPoolStore? {
         didSet {
-            if let pendingToken { store?.handleAPNsDeviceToken(pendingToken) }
-            if let pendingError { store?.handlePushRegistrationError(pendingError) }
             if let store, let pendingRoute {
                 self.pendingRoute = nil
                 store.handlePushRoute(pendingRoute)
@@ -24,8 +41,6 @@ final class PushNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNot
         pendingRoute = nil
     }
 
-    private var pendingToken: String?
-    private var pendingError: String?
     private var pendingRoute: PushRoute?
 
     func application(
@@ -42,31 +57,11 @@ final class PushNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNot
         return true
     }
 
-    func requestAuthorizationAndRegister() {
-        let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .badge, .sound]) { [weak self] granted, error in
-            Task { @MainActor [weak self] in
-                if let error {
-                    self?.pendingError = error.localizedDescription
-                    self?.store?.handlePushRegistrationError(error.localizedDescription)
-                    return
-                }
-                if granted {
-                    UIApplication.shared.registerForRemoteNotifications()
-                } else {
-                    self?.pendingError = "Push notifications are disabled in iOS Settings."
-                    self?.store?.handlePushRegistrationError("Push notifications are disabled in iOS Settings.")
-                }
-            }
-        }
-    }
-
     func application(
         _ application: UIApplication,
         didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
     ) {
         let hexToken = deviceToken.map { String(format: "%02x", $0) }.joined()
-        pendingToken = hexToken
         store?.handleAPNsDeviceToken(hexToken)
     }
 
@@ -74,7 +69,6 @@ final class PushNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNot
         _ application: UIApplication,
         didFailToRegisterForRemoteNotificationsWithError error: Error
     ) {
-        pendingError = error.localizedDescription
         store?.handlePushRegistrationError(error.localizedDescription)
     }
 

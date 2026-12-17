@@ -953,6 +953,8 @@
         {"action": "Replace One with Two, relaunch, and preview the earlier draft.", "expect": "The editor keeps Two while the preview offers Use draft for One.", "image": "ios-recent-preview.png"},
         {"action": "Enter a draft, open Recent prompts, and search with the typo \"realy\".", "expect": "Review relay changes appears and the draft keeps its text.", "image": "ios-recent-search.png"},
         {"action": "Touch and hold the attachment button.", "expect": "Add attachment appears as a hint. The picker stays closed.", "image": "ios-attach-hint.png"},
+        {"action": "Find a session, finish searching, and tap its actions button.", "expect": "The filter keeps its text. Open session and Copy prompt appear without a long press.", "image": "ios-session-actions.png"},
+        {"action": "Start a new session, enter a draft, and press Escape.", "expect": "The keyboard hides. Reopening New session recovers the same unsent draft.", "image": "ios-prompt-unfocused.png"},
         {"action": "Press Send while the keyboard is open and the connection fails.", "expect": "The error appears above the keyboard. Cancel and reopen the composer to see the same draft without the old error.", "image": "ios-send-failure.png"},
         {"action": "Choose Auto for the Mac, send a prompt, and lose the launch reply.", "expect": "Vapor asks you to check Sessions before sending again. Editing the draft clears the warning.", "image": "ios-send-unconfirmed.png"},
         {"action": "After a lost reply, tap Send again without changing the draft.", "expect": "Check Sessions keeps the draft. Only Send again starts a second request.", "image": "ios-send-repeat.png"},
@@ -1008,6 +1010,27 @@
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-access-and-hosts/steps/7/action",
       "value": "Open Logins and choose Mac Studio.",
+      "expect": ["journeys.replay"],
+      "expectBroken": []
+    },
+    "replay.ios-notifications-off": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-access-and-hosts/steps/11/image",
+      "value": "ios-notifications-restored.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-notifications-restored": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-access-and-hosts/steps/12/image",
+      "value": "ios-notifications-off.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.summary-allowance": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/system-settings-recovery/steps/3/expect",
+      "value": "The host can afford another turn.",
       "expect": ["journeys.replay"],
       "expectBroken": []
     },
@@ -1766,8 +1789,15 @@
     "docs.rotation.exclusion": {
       "kind": "document",
       "path": "AGENTS.md",
-      "before": "Antigravity sessions do not switch at a limit",
-      "after": "Antigravity sessions switch at a limit",
+      "before": "An Antigravity quota error in a log alone cannot trigger a switch",
+      "after": "A log entry can trigger a switch",
+      "expect": ["rotation.handoff"]
+    },
+    "docs.rotation.antigravity": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "above an empty editor",
+      "after": "anywhere in the output",
       "expect": ["rotation.handoff"]
     },
     "docs.rotation.scope": {
@@ -2025,43 +2055,43 @@
     },
     "reset.onboarding-image": {
       "path": "vlint.journeys.json",
-      "before": "14-account-menu-open.png",
-      "after": "14-account-menu-hidden.png",
+      "pointer": "/journeys/onboarding-first-run/steps/12/image",
+      "value": "14-account-menu-hidden.png",
       "expect": ["reset.sign-in"],
       "expectBroken": ["reset.sign-in"]
     },
     "reset.recovery-image": {
       "path": "vlint.journeys.json",
-      "before": "12-recovery-claim-reset-signin.png",
-      "after": "13-recovery-remote-offline.png",
+      "pointer": "/journeys/recovery-actionable-errors/steps/0/image",
+      "value": "13-recovery-remote-offline.png",
       "expect": ["reset.recovery"],
       "expectBroken": ["reset.recovery"]
     },
     "reset.settings-image": {
       "path": "vlint.journeys.json",
-      "before": "35-main-settings-accounts.png",
-      "after": "35-main-settings.png",
+      "pointer": "/journeys/main-window-sessions/steps/11/image",
+      "value": "35-main-settings.png",
       "expect": ["reset.request"],
       "expectBroken": ["reset.request"]
     },
     "reset.onboarding-action": {
       "path": "vlint.journeys.json",
-      "before": "Open the menu for a ready Claude harness with Vapor Browser installed.",
-      "after": "Open a remote Codex harness.",
+      "pointer": "/journeys/onboarding-first-run/steps/12/action",
+      "value": "Open a remote Codex harness.",
       "expect": ["reset.sign-in"],
       "expectBroken": []
     },
     "reset.recovery-action": {
       "path": "vlint.journeys.json",
-      "before": "Show the warning for a Claude reset that needs sign-in.",
-      "after": "Submit a live claim.",
+      "pointer": "/journeys/recovery-actionable-errors/steps/0/action",
+      "value": "Submit a live claim.",
       "expect": ["reset.recovery"],
       "expectBroken": []
     },
     "reset.settings-action": {
       "path": "vlint.journeys.json",
-      "before": "Open the Logins tab in Settings.",
-      "after": "Open Extensions.",
+      "pointer": "/journeys/main-window-sessions/steps/11/action",
+      "value": "Open Extensions.",
       "expect": ["reset.request"],
       "expectBroken": []
     },
@@ -3369,8 +3399,8 @@
     },
     "share.ci-select": {
       "path": ".github/workflows/ci.yml",
-      "before": "journey: [preview, composer-history, draft-recovery, access, share]",
-      "after": "journey: [preview, composer-history, draft-recovery, access]",
+      "before": "journey: [preview, composer-history, draft-recovery, host-access, session-details, share]",
+      "after": "journey: [preview, composer-history, draft-recovery, host-access, session-details]",
       "expect": ["share.draft"],
       "expectBroken": ["share.draft"]
     },

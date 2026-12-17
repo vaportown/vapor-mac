@@ -872,13 +872,18 @@
         },
         {
           "action": "Open Music in a wider panel.",
-          "expect": "Night Bus shows the title, credits, and actions to load audio or save the project. Audio has not been requested.",
+          "expect": "Night Bus shows the title, credits and who can read the score from a player link. No audio request or copy has occurred.",
           "image": "music-project.png"
         },
         {
           "action": "Load audio after the WAV becomes unavailable.",
           "expect": "Audio verification fails. Save project and Load audio remain available.",
           "image": "music-unavailable.png"
+        },
+        {
+          "action": "Open the same take in the compact panel and choose Copy player link.",
+          "expect": "The panel confirms the copy. The test clipboard receives only the selected score in the web player URL, with no new audio request.",
+          "image": "music-copied.png"
         },
         {
           "action": "Find Forum posts by meaning while the host can return only some text matches.",
@@ -905,6 +910,11 @@
         },
         {
           "action": "Use the synthetic microphone for two updates and stop the meeting.",
+          "expect": "Finishing meeting transcript appears. The microphone label and Stop meeting disappear while the last words are being processed.",
+          "image": "notes-finishing.png"
+        },
+        {
+          "action": "Wait for the final words to arrive.",
           "expect": "The separate transcript contains the words once, with Resume, Save to Notes, and Discard. The prompt stays untouched.",
           "image": "notes-captured.png"
         },
@@ -961,6 +971,8 @@
         "Sources/VaporUI/MeetingNoteLibrary.swift",
         "Tests/VaporAppTests/MeetingNoteLibraryTests.swift",
         "Sources/VaporApp/SnapshotRenderer+MeetingNotes.swift",
+        "Sources/VaporApp/DispatchBar.swift",
+        "Tests/VaporAppTests/SpeechStoreTests.swift",
         "Sources/VaporApp/PoolStore+MeetingNotes.swift",
         "Tests/VaporMacCoreTests/MeetingNoteTests.swift"
       ]
@@ -1002,6 +1014,29 @@
         "Tests/VaporAppTests/HomeComposerTests.swift",
         "Tests/VaporAppTests/CompactJourneyTests.swift"
       ]
+    },
+    "system-settings-recovery": {
+      "title": "Check login, microphone access, and automatic summaries",
+      "start": "Offscreen Mac Settings controls with fixed permission states. The replay never reads or changes this device’s permissions.",
+      "steps": [
+        {"action": "Read the rows while login needs approval and the microphone is unavailable.", "expect": "Both rows show a way to check their setting. The microphone row covers the case where macOS already shows access.", "image": "settings-check.png"},
+        {"action": "Return with login and microphone access granted.", "expect": "The login switch is on. Microphone shows Allowed.", "image": "settings-confirmed.png"},
+        {"action": "Check automatic summaries while an older host finishes two sessions.", "expect": "Settings explains when the installed host update can take over. No consent or restart control appears.", "image": "settings-summary-update.png"},
+        {"action": "After the update, expand automatic summaries with one fuel left and two needed per turn.", "expect": "The allowance shows used or reserved fuel, the next reset, and a way to turn summaries off.", "image": "settings-summary-allowance.png"}
+      ],
+      "run": ["bash", "scripts/replay-home.sh"],
+      "sources": ["Sources/VaporApp/PermissionCenter.swift", "Sources/VaporApp/SettingsView.swift", "Sources/VaporApp/OnboardingWindow.swift", "Sources/VaporApp/SpeechCapture.swift", "Sources/VaporApp/AutomaticSummaries.swift", "Sources/VaporApp/SnapshotRenderer.swift", "Tests/VaporAppTests/PermissionRefreshTests.swift", "Tests/VaporAppTests/AutomaticSummaryTests.swift"]
+    },
+    "keyboard-sessions": {
+      "title": "Leave a prompt, browse sessions, and resume the same draft",
+      "start": "An offscreen Mac window with twelve synthetic sessions routes AppKit keys through the main window controller. No event is posted to other windows.",
+      "steps": [
+        {"action": "Press Command-N, select two words in a multiline draft, and use Down.", "expect": "The editor owns the arrow. No session is selected and Browse sessions shows the key to release the prompt.", "image": "keyboard-edit.png"},
+        {"action": "Press Escape, Down, Right, Down, then Return.", "expect": "The cursor moves to the first cell, across a column, then down one displayed row. The matching session opens.", "image": "keyboard-grid.png"},
+        {"action": "Press Command-N, then Escape and Command-N again.", "expect": "The same text and selection return beside the same session. The draft has never been sent.", "image": "keyboard-resume.png"}
+      ],
+      "run": ["bash", "scripts/replay-home.sh"],
+      "sources": ["Sources/VaporApp/MainWindow/MainWindowController.swift", "Sources/VaporApp/MainWindow/MainWindowModel.swift", "Sources/VaporApp/VaporComposer.swift", "Sources/VaporApp/DispatchBar.swift", "Sources/VaporMacCore/MainWindowKeys.swift", "Sources/VaporMacCore/SpatialNavigation.swift", "Sources/VaporApp/SnapshotRenderer+Compact.swift", "Tests/VaporMacCoreTests/SpatialNavigationTests.swift"]
     },
     "session-grid": {
       "title": "Pin, move, archive, and resize session cells",
@@ -1349,6 +1384,8 @@
         {"action": "Enter a draft, open Recent prompts, and search with the typo \"realy\".", "expect": "Review relay changes appears and the draft keeps its text.", "image": "ios-recent-search.png"},
         {"action": "Replace One with Two, relaunch, and preview the earlier draft.", "expect": "The editor keeps Two while the preview offers Use draft for One.", "image": "ios-recent-preview.png"},
         {"action": "Touch and hold the attachment button.", "expect": "Add attachment appears as a hint. The picker stays closed.", "image": "ios-attach-hint.png"},
+        {"action": "Find a session, finish searching, and tap its actions button.", "expect": "The filter keeps its text. Open session and Copy prompt appear without a long press.", "image": "ios-session-actions.png"},
+        {"action": "Start a new session, enter a draft, and press Escape.", "expect": "The keyboard hides. Reopening New session recovers the same unsent draft.", "image": "ios-prompt-unfocused.png"},
         {"action": "Press Send while the keyboard is open and the connection fails.", "expect": "The error appears above the keyboard. Cancel and reopen the composer to see the same draft without the old error.", "image": "ios-send-failure.png"},
         {"action": "Choose Auto for the Mac, send a prompt, and lose the launch reply.", "expect": "Vapor asks you to check Sessions before sending again. Editing the draft clears the warning.", "image": "ios-send-unconfirmed.png"},
         {"action": "After a lost reply, tap Send again without changing the draft.", "expect": "Check Sessions keeps the draft. Only Send again starts a second request.", "image": "ios-send-repeat.png"},
@@ -1356,7 +1393,7 @@
         {"action": "Tap Draft Mission brief… and edit the title. Go back and discard the edit.", "expect": "New Mission opens with the prompt as its brief. Back returns to the same unsent draft.", "image": "ios-prompt-brief.png"}
       ],
       "run": ["bash", "scripts/replay-ios.sh", "writing"],
-      "sources": ["ios/UITests/PromptDraftRecoveryTests.swift", "Sources/VaporUI/VaporMissionWorkspace.swift", "Sources/VaporUI/MissionWorkspaceModel.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSPoolStore.swift", "ios/UITests/ComposerHistoryTests.swift", "Sources/VaporIOS/IOSPromptEditor.swift", "Sources/VaporUI/VaporDraftHistory.swift", "Sources/VaporUI/VaporComposerHistory.swift"]
+      "sources": ["Sources/VaporIOS/IOSDesign.swift", "Sources/VaporMacCore/SpatialNavigation.swift", "ios/UITests/PromptDraftRecoveryTests.swift", "Sources/VaporUI/VaporMissionWorkspace.swift", "Sources/VaporUI/MissionWorkspaceModel.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSPoolStore.swift", "ios/UITests/ComposerHistoryTests.swift", "Sources/VaporIOS/IOSPromptEditor.swift", "Sources/VaporUI/VaporDraftHistory.swift", "Sources/VaporUI/VaporComposerHistory.swift"]
     },
     "ios-access-and-hosts": {
       "title": "Restore Cloud Relay and choose a Mac for a draft",
@@ -1372,10 +1409,12 @@
         {"action": "Open Logins and choose All Macs.", "expect": "Both harnesses name their Mac. Mac Studio offers Hold. MacBook says Offline and explains how to make changes.", "image": "ios-pool-owners.png"},
         {"action": "Swipe back from a Forum thread.", "expect": "Forum stays selected and shows its search field. Apps has no tab.", "image": "ios-forum-threads.png"},
         {"action": "Open Settings from Forum.", "expect": "Settings lists Apps on this device.", "image": "ios-apps-settings.png"},
-        {"action": "Open Apps on this device.", "expect": "The library offers New app, Open app, and Back. Settings stays selected.", "image": "ios-apps-library.png"}
+        {"action": "Open Apps on this device.", "expect": "The library offers New app, Open app, and Back. Settings stays selected.", "image": "ios-apps-library.png"},
+        {"action": "In Settings, simulate returning with notifications off while a relay registration finishes.", "expect": "iOS says Off and Cloud Relay says Registered. Open notification settings replaces Refresh registration.", "image": "ios-notifications-off.png"},
+        {"action": "Simulate restoring notification access and return to Vapor.", "expect": "iOS says Allowed and Cloud Relay remains Registered. Refresh registration returns without a permission prompt.", "image": "ios-notifications-restored.png"}
       ],
       "run": ["bash", "scripts/replay-ios.sh", "access"],
-      "sources": ["ios/UITests/CompanionRecoveryTests.swift", "ios/UITests/ForumInlinePanelTests.swift", "Sources/VaporIOS/IOSForumPage.swift", "Sources/VaporIOS/IOSDesign.swift", "Sources/VaporIOS/VaporIOSApp.swift", "Sources/VaporIOS/IOSAccessViews.swift", "Sources/VaporIOS/IOSSettingsView.swift", "Sources/VaporIOS/IOSHostsView.swift", "Sources/VaporIOS/IOSPoolView.swift", "Sources/VaporIOS/IOSPoolStore.swift", "Sources/VaporMacCore/CompanionAppStore.swift", "Sources/VaporIOS/IOSPreview.swift"]
+      "sources": ["ios/UITests/CompanionRecoveryTests.swift", "ios/UITests/ForumInlinePanelTests.swift", "Sources/VaporIOS/IOSForumPage.swift", "Sources/VaporIOS/IOSDesign.swift", "Sources/VaporIOS/VaporIOSApp.swift", "Sources/VaporIOS/IOSAccessViews.swift", "Sources/VaporIOS/IOSSettingsView.swift", "Sources/VaporIOS/IOSHostsView.swift", "Sources/VaporIOS/IOSPoolView.swift", "Sources/VaporIOS/IOSPoolStore.swift", "Sources/VaporMacCore/CompanionAppStore.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/PushNotificationDelegate.swift", "Sources/VaporMacCore/PhoneNotifications.swift"]
     },
     "session-browser": {
       "title": "Use a Browser tab in a reply on Mac",

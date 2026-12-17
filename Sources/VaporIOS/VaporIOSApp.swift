@@ -132,11 +132,10 @@ private struct IOSOwnerWindow: View {
         .onAppear {
             pushDelegate.store = store
             store.handleSceneBecameActive()
-            if store.isSignedIn && !store.isPreview { pushDelegate.requestAuthorizationAndRegister() }
         }
         .onChange(of: store.isSignedIn) { _, signedIn in
             showLocalApps = false
-            if signedIn && !store.isPreview { pushDelegate.requestAuthorizationAndRegister() }
+            if signedIn { store.refreshNotifications(.inspect) }
         }
         .task {
             #if DEBUG
@@ -247,7 +246,7 @@ private struct IOSOwnerWindow: View {
             NativeAppsPage(model: localApps, account: store.spacesAccount, close: close)
             #endif
         case .settings:
-            IOSSettingsView(store: store, onRequestPushRegister: pushDelegate.requestAuthorizationAndRegister, openReviewedSessions: openReviewedSessions)
+            IOSSettingsView(store: store, openReviewedSessions: openReviewedSessions)
         }
     }
 }

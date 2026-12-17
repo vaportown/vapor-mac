@@ -1003,7 +1003,67 @@ final class SessionGridAppTests: XCTestCase {
             XCTAssertEqual(revealed.count, records.count)
             XCTAssertEqual(model.selection, revealed.dropFirst(initial.count).first)
             XCTAssertTrue(model.revealsSelection)
+
+            let grid = MainWindowModel(defaults: nil)
+            grid.showsArchive = archived
+            grid.panelWait = {}
+            grid.gridColumns = 5
+            grid.select(try XCTUnwrap(initial.last), store: store)
+            grid.moveSelection(by: 1, store: store, across: true)
+            XCTAssertEqual(grid.selection, revealed[initial.count], "A page may end partway through a grid row")
+            XCTAssertEqual(grid.walkOrder(store), revealed)
+            grid.moveSelection(by: -1, store: store, across: true)
+            XCTAssertEqual(grid.selection, initial.last)
+
+            let boundary = MainWindowModel(defaults: nil)
+            boundary.showsArchive = archived
+            boundary.panelWait = {}
+            boundary.moveToBoundary(last: true, store: store)
+            XCTAssertEqual(boundary.selection, revealed.last)
+            XCTAssertEqual(boundary.walkOrder(store), revealed)
+            boundary.moveToBoundary(last: false, store: store)
+            XCTAssertEqual(boundary.selection, initial.first)
+            XCTAssertEqual(boundary.walkOrder(store), revealed)
         }
+    }
+
+    func testPendingFocusIsConsumedOnceAcrossRemountsAndWindows() {
+        let s = store()
+        s.promptFocusRequest += 1
+        let first = s.promptFocusRequest
+        XCTAssertFalse(s.takePromptFocus(first, menu: true))
+        XCTAssertTrue(s.takePromptFocus(first, menu: false))
+        XCTAssertFalse(s.takePromptFocus(first, menu: false))
+        s.promptFocusRequest += 1
+        s.cancelPromptFocus()
+        XCTAssertFalse(s.takePromptFocus(s.promptFocusRequest, menu: false))
+        s.promptFocusRequest += 1
+        XCTAssertFalse(s.takePromptFocus(first, menu: false))
+        XCTAssertTrue(s.takePromptFocus(s.promptFocusRequest, menu: false))
+    }
+
+    func testGridStartsEachSectionOnANewRowAndForgetsOldColumnsOnResize() throws {
+        let s = store(10)
+        let model = MainWindowModel(defaults: nil)
+        let first = try XCTUnwrap(model.layout(s).sessions.first)
+        model.togglePin(first, store: s)
+        model.gridColumns = 3
+        let rows = model.navigationRows(s)
+        XCTAssertEqual(rows.first, [first.hostIdentity])
+        XCTAssertEqual(rows.flatMap { $0 }, model.walkOrder(s))
+        XCTAssertGreaterThanOrEqual(rows.count, 3)
+        model.select(rows[1][2], store: s)
+        model.moveSelection(by: -1, store: s)
+        XCTAssertEqual(model.selection, first.hostIdentity)
+        model.moveSelection(by: 1, store: s)
+        XCTAssertEqual(model.selection, rows[1][2])
+        model.gridColumns = 1
+        model.moveSelection(by: 1, store: s)
+        XCTAssertEqual(model.selection, rows[2][0])
+        model.moveToBoundary(last: true, store: s)
+        XCTAssertEqual(model.selection, rows.last?.last)
+        model.moveToBoundary(last: false, store: s)
+        XCTAssertEqual(model.selection, first.hostIdentity)
     }
 
     func testArrowKeysWalkQueuedAndFailedPromptsWhereTheyAreDrawn() throws {

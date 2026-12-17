@@ -8,7 +8,6 @@ import VaporUI
 
 struct IOSSettingsView: View {
     let store: IOSPoolStore
-    let onRequestPushRegister: () -> Void
     let openReviewedSessions: () -> Void
     @State private var advancedExpanded = false
     @State private var confirmLeave = false
@@ -75,7 +74,6 @@ struct IOSSettingsView: View {
                             .font(IOSType.body)
                             .foregroundStyle(VaporTheme.ink)
                             .toggleStyle(VaporToggleStyle())
-                            .accessibilityRepresentation { Toggle("Touch feedback", isOn: $hapticsEnabled) }
                             .accessibilityIdentifier("ios.settings.haptics")
                             .padding(.horizontal, 14)
                             .frame(minHeight: IOSMetric.touch)
@@ -87,29 +85,7 @@ struct IOSSettingsView: View {
                             .padding(14)
                     }
 
-                    IOSGroup(title: "Push notifications") {
-                        if store.registeredDevice != nil {
-                            IOSValueRow(label: "Status", value: "Registered", tint: VaporTheme.ok)
-                        } else if store.apnsTokenHex != nil {
-                            IOSValueRow(label: "Status", value: "Token ready", tint: VaporTheme.warn)
-                        } else {
-                            IOSValueRow(label: "Status", value: "Not registered", tint: VaporTheme.inkMuted)
-                        }
-                        if let pushError = store.pushError {
-                            IOSRowDivider()
-                            Text(pushError)
-                                .font(IOSType.caption)
-                                .foregroundStyle(VaporTheme.err)
-                                .padding(14)
-                        }
-                        IOSRowDivider()
-                        IOSActionRow(title: store.registeredDevice == nil ? "Register for notifications" : "Refresh registration") {
-                            guard !store.isPreview else { return }
-                            onRequestPushRegister()
-                            Task { await store.registerPushTokenIfReady() }
-                        }
-                        .disabled(store.isPreview)
-                    }
+                    NotificationSettings(store: store)
 
                     if !store.isPreview {
                         IOSAvailabilitySettings()
@@ -172,6 +148,73 @@ struct IOSSettingsView: View {
             if store.accountDeletion.phase != .idle {
                 IOSDeleteAccountView(store: store)
             }
+        }
+    }
+}
+
+private struct NotificationSettings: View {
+    let store: IOSPoolStore
+    @Environment(\.openURL) private var openURL
+    private var status: PhoneNotifications { store.notifications }
+
+    private var relayLabel: String {
+        switch status.registration {
+        case .apple: "Waiting for iOS…"
+        case .relay: "Registering…"
+        case nil: store.registeredDevice == nil ? "Not registered" : "Registered"
+        }
+    }
+
+    private func value(_ label: String, _ value: String, id: String, warning: Bool = false) -> some View {
+        IOSValueRow(label: label, value: value, tint: warning ? VaporTheme.warn : VaporTheme.ink)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: label))
+            .accessibilityValue(Text(verbatim: value))
+            .accessibilityIdentifier("ios.notifications." + id)
+    }
+
+    var body: some View {
+        IOSGroup(title: "Push notifications") {
+            value("iOS", status.systemLabel, id: "system", warning: status.access == .denied && !status.checking)
+            IOSRowDivider()
+            value("Cloud Relay", relayLabel, id: "relay")
+            if let issue = status.issue {
+                Text(verbatim: issue).font(IOSType.caption).foregroundStyle(VaporTheme.err)
+                    .fixedSize(horizontal: false, vertical: true).padding(14)
+            }
+            if let access = status.access {
+                IOSRowDivider()
+                controls(access).disabled(status.busy || store.isPreview)
+            }
+            #if DEBUG && targetEnvironment(simulator)
+            IOSPreview.notificationControl(in: store)
+            #endif
+        }
+        .onAppear { store.refreshNotifications(.inspect) }
+    }
+
+    @ViewBuilder
+    private func controls(_ access: PhoneNotifications.Access) -> some View {
+        switch access {
+        case .notDetermined:
+            IOSActionRow(title: "Allow notifications") { store.refreshNotifications(.allow) }
+                .accessibilityIdentifier("ios.notifications.allow")
+        case .unknown:
+            IOSActionRow(title: "Check iOS access") { store.refreshNotifications(.inspect) }
+        case .denied, .authorized(false), .provisional, .ephemeral:
+            IOSActionRow(title: "Open notification settings", chevron: true) {
+                guard !store.isPreview, let url = URL(string: UIApplication.openNotificationSettingsURLString) else { return }
+                openURL(url)
+            }
+            .accessibilityIdentifier("ios.notifications.settings")
+        case .authorized(true):
+            EmptyView()
+        }
+        if access.allowsRegistration {
+            IOSActionRow(title: store.registeredDevice == nil ? "Register this device" : "Refresh registration") {
+                store.refreshNotifications(.retry)
+            }
+            .accessibilityIdentifier("ios.notifications.register")
         }
     }
 }

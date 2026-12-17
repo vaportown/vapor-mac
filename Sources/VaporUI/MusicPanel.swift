@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 #if os(macOS)
+import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 import VaporMacCore
@@ -21,6 +22,8 @@ package struct MusicPanel: View {
     let source: PanelLibrary
     let subject: FieldSubject
     let tab: ConversationPanel.Tab
+    private let copyLink: @MainActor (String) -> Bool
+    @State private var copied: Bool?
     @State private var project: MusicTake?
     @State private var player: SelectedMediaSource?
     @State private var export = false
@@ -28,10 +31,16 @@ package struct MusicPanel: View {
     @State private var preview = false
     @State private var attempt = 0
 
-    package init(source: PanelLibrary, subject: FieldSubject, tab: ConversationPanel.Tab) {
+    package init(source: PanelLibrary, subject: FieldSubject, tab: ConversationPanel.Tab,
+                 copyLink: @escaping @MainActor (String) -> Bool = { link in
+                     let clipboard = NSPasteboard.general
+                     clipboard.clearContents()
+                     return clipboard.setString(link, forType: .string)
+                 }) {
         self.source = source
         self.subject = subject
         self.tab = tab
+        self.copyLink = copyLink
     }
 
     package var body: some View {
@@ -51,6 +60,18 @@ package struct MusicPanel: View {
                         Button("Save project…") { export = true }
                             .help("Save a copy for Vapor Music")
                             .accessibilityIdentifier("vapor.take.save")
+                        if let link = project.playerLink {
+                            Button("Copy player link") { copied = copyLink(link) }
+                                .help("Anyone with the link can read the score.")
+                                .accessibilityIdentifier("vapor.take.copy")
+                        }
+                    }
+                    if project.playerLink != nil {
+                        let result = copied.map { $0 ? "Link copied. " : "Couldn’t copy the link. " } ?? ""
+                        Text(verbatim: result + "Anyone with the link can read the score.")
+                            .font(VaporFont.reading(12))
+                            .foregroundStyle(copied == false ? VaporTheme.warn : VaporTheme.inkMuted)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     if let player {
                         SelectedMediaPlayer(source: player).frame(height: 64)
@@ -73,7 +94,7 @@ package struct MusicPanel: View {
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
         .privacySensitive()
         .fileExporter(isPresented: $export, document: project.map(ProjectExport.init), contentType: .data,
-                      defaultFilename: "Take.vmusic") { result in
+                      defaultFilename: "Take-\(tab.id.dropFirst(5).prefix(12)).vmusic") { result in
             if case .failure = result { message = "Couldn’t save a copy of this project." }
         }
         .task(id: attempt) {

@@ -8,6 +8,18 @@ import XCTest
 
 @MainActor
 final class CompactJourneyTests: XCTestCase {
+    // spec[verify ui.focus.prompt] spec[verify ui.focus.navigation]
+    func testLeavingTheEditorKeepsItsDraftAndSelection() throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let paths = try SnapshotRenderer.renderKeyboard(in: folder, baseNow: 1_765_000_600)
+        XCTAssertEqual(paths.count, 3)
+        XCTAssertEqual(Set(try paths.map { try Data(contentsOf: URL(fileURLWithPath: $0)) }).count, 3)
+    }
+
     // spec[verify ui.action.primary] spec[verify notification.inbox.always] spec[verify compose.editor.round-trip]
     func testReviewAndReadingKeepActionsVisibleAndLeaveWorkUnsent() throws {
         _ = NSApplication.shared

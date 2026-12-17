@@ -9,13 +9,16 @@ import VaporUI
 
 private struct MeetingControlFixture: View {
     let capture: MeetingRecording
-    let began = Date(timeIntervalSince1970: 1_765_000_600)
+    static let began = Date(timeIntervalSince1970: 1_765_000_600)
+    @State private var finishing = false
     var body: some View {
-        MeetingControls(meeting: capture, busy: capture.active, recording: capture.active, start: {
-            capture.begin(began)
+        MeetingControls(meeting: capture, busy: capture.active, recording: capture.active && !finishing,
+                        finishing: capture.active && finishing, start: {
+            finishing = false
+            capture.begin(Self.began)
             capture.receive("Discussed")
             capture.receive("Discussed the release plan.")
-        }, stop: { capture.finish(began.addingTimeInterval(4209)) })
+        }, stop: { finishing = true })
     }
 }
 
@@ -58,7 +61,7 @@ extension SnapshotRenderer {
             return note
         }, forget: { _, _ in throw CancellationError() })
         let paths = ["review", "retry", "open", "retry-complete", "captured", "confirmation",
-                     "library", "recovered", "changed", "library-retry", "library-continued"].map {
+                     "library", "recovered", "changed", "library-retry", "library-continued", "finishing"].map {
             folder.appendingPathComponent("notes-" + $0 + ".png")
         }
         let size = NSSize(width: 364, height: 332)
@@ -80,6 +83,10 @@ extension SnapshotRenderer {
             try writePNG(host, to: paths[5], size: size)
             try press("start")
             try press("stop")
+            _ = try element(in: host, text: "Finishing meeting transcript…")
+            try rejectChapterText(["Stop meeting", "Meeting · microphone"], in: host)
+            try writePNG(host, to: paths[11], size: size)
+            draft.meeting.finish(MeetingControlFixture.began.addingTimeInterval(4209))
             _ = try element(in: host, id: "vapor.meeting.resume", enabled: true)
             guard prior == draft.body, draft.meeting.draft.body.text == "Discussed the release plan." else {
                 throw CocoaError(.fileReadCorruptFile)

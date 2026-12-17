@@ -57,9 +57,7 @@ final class SessionRowActionTests: XCTestCase {
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
         app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "1"
         app.launch()
-        let row = app.descendants(matching: .any).matching(identifier: "vapor.sessions.row.studio:studio-build").firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 8))
-        row.tap()
+        let row = openBuildSession(in: app)
         let heading = app.staticTexts["ios.activity.heading"]
         let message = app.staticTexts["ios.activity.message"]
         let help = app.staticTexts["ios.activity.guidance"]
@@ -112,6 +110,50 @@ final class SessionRowActionTests: XCTestCase {
         checkQuestionWhileReadingALongPrompt(in: app)
     }
 
+    // A hosted row can exist before the first layout and before the hit point
+    // reaches the intended session. Observe it twice, then tap the button once.
+    @discardableResult
+    private func openBuildSession(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let row = app.buttons["vapor.sessions.row.studio:studio-build"]
+        func failed(_ message: String) -> XCUIElement {
+            if app.state == .runningForeground {
+                let attachment = XCTAttachment(screenshot: app.screenshot())
+                attachment.name = "Open studio build"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+            }
+            XCTFail(message, file: file, line: line)
+            return row
+        }
+        guard app.wait(for: .runningForeground, timeout: 10) else {
+            return failed("The session list did not enter the foreground.")
+        }
+        let deadline = ProcessInfo.processInfo.systemUptime + 15
+        var previous: CGRect?
+        repeat {
+            if row.exists && row.isHittable {
+                let frame = row.frame
+                if let previous, !frame.isEmpty, abs(previous.midX - frame.midX) < 0.5,
+                   abs(previous.midY - frame.midY) < 0.5, app.frame.contains(frame) {
+                    assertTapTarget(row, file: file, line: line)
+                    row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                    guard app.staticTexts["ios.activity.heading"].wait(for: \.label, toEqual: "Current turn", timeout: 8) else {
+                        return failed("The build row did not open its current turn. Actions open: \(app.buttons["Open session"].exists).")
+                    }
+                    guard app.buttons["ios.preview.next"].wait(for: \.isHittable, toEqual: true, timeout: 8) else {
+                        return failed("The current turn opened without a tappable activity control.")
+                    }
+                    return row
+                }
+                previous = frame
+            } else {
+                previous = nil
+            }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+        } while ProcessInfo.processInfo.systemUptime < deadline
+        return failed("The Mac Studio build row did not settle on screen. Last frame \(String(describing: previous)).")
+    }
+
     // spec[verify notification.browser.private]
     func testBrowserRequestsPointToTheRightDeviceAndLeavePermissionsAlone() {
         continueAfterFailure = false
@@ -119,14 +161,13 @@ final class SessionRowActionTests: XCTestCase {
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
         app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "browser"
         app.launch()
-        let row = app.descendants(matching: .any).matching(identifier: "vapor.sessions.row.studio:studio-build").firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 8))
-        row.tap()
+        openBuildSession(in: app)
         let next = app.buttons["ios.preview.next"]
-        XCTAssertTrue(next.waitForExistence(timeout: 8))
         let heading = app.staticTexts["ios.activity.heading"]
         let text = app.staticTexts["ios.activity.message"]
         let copy = app.buttons["Copy session info"]
+        XCTAssertTrue(text.wait(for: \.label, toEqual: "Running commands", timeout: 8),
+                      "The simulator opened a different session before the first Browser request.")
         for (checkpoint, expected) in [
             ("ios-session-point", "Point to an element in Vapor Browser on Mac Studio."),
             ("ios-session-browser", "Continue in Vapor Browser on Mac Studio."),
@@ -134,6 +175,7 @@ final class SessionRowActionTests: XCTestCase {
         ] {
             next.tap()
             XCTAssertTrue(text.wait(for: \.label, toEqual: expected, timeout: 8))
+            XCTAssertTrue(text.isHittable, checkpoint)
             XCTAssertEqual(heading.label, "Vapor Browser")
             XCTAssertFalse(copy.exists)
             XCTAssertFalse(app.staticTexts["ios.activity.guidance"].exists)
@@ -144,7 +186,10 @@ final class SessionRowActionTests: XCTestCase {
         }
         next.tap()
         XCTAssertTrue(heading.wait(for: \.label, toEqual: "Permission", timeout: 8))
-        XCTAssertTrue(copy.waitForExistence(timeout: 8))
+        XCTAssertEqual(text.label, "Review changes")
+        XCTAssertTrue(app.staticTexts["ios.activity.guidance"].label.contains("Rex"))
+        XCTAssertFalse(app.buttons["Allow once"].exists)
+        XCTAssertTrue(copy.wait(for: \.isHittable, toEqual: true, timeout: 8))
         next.tap()
         XCTAssertTrue(text.wait(for: \.label, toEqual: "Editing files", timeout: 8))
         XCTAssertFalse(next.exists)
@@ -153,9 +198,7 @@ final class SessionRowActionTests: XCTestCase {
     private func checkQuestionWhileReadingALongPrompt(in app: XCUIApplication) {
         app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "scrolled"
         app.launch()
-        let row = app.descendants(matching: .any).matching(identifier: "vapor.sessions.row.studio:studio-build").firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 8))
-        row.tap()
+        openBuildSession(in: app)
         let heading = app.staticTexts["ios.activity.heading"]
         XCTAssertTrue(heading.wait(for: \.isHittable, toEqual: true, timeout: 5))
         app.swipeUp()

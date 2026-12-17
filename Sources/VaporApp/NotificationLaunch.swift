@@ -32,7 +32,7 @@ enum NotificationLaunch {
     static func prepare(enabled: Bool, welcomeShown: Bool,
                         center: some NotificationAuthorizing) async -> NotificationAuthorization {
         let current = await center.authorization()
-        guard NotificationLaunchPolicy.asksAtLaunch(enabled: enabled, authorization: current,
+        guard !Task.isCancelled, NotificationLaunchPolicy.asksAtLaunch(enabled: enabled, authorization: current,
                                                     welcomeShown: welcomeShown) else { return current }
         _ = await center.requestAuthorization()
         return await center.authorization()

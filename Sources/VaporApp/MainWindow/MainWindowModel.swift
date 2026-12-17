@@ -140,6 +140,7 @@ final class MainWindowModel {
     var selection: String? {
         didSet {
             guard selection != oldValue else { return }
+            preferredColumn = nil
             panelFocusRequest = nil
             if selection == nil {
                 panelDelay?.cancel()
@@ -152,7 +153,10 @@ final class MainWindowModel {
     /// The queued or failed prompt the panel shows in place of a session (`PendingDispatch.id`).
     private(set) var pendingSelection: String? {
         didSet {
-            if pendingSelection != oldValue { panelFocusRequest = nil }
+            if pendingSelection != oldValue {
+                preferredColumn = nil
+                panelFocusRequest = nil
+            }
         }
     }
     /// The grid column's width after the person dragged the divider; nil follows the
@@ -192,7 +196,11 @@ final class MainWindowModel {
         didSet { layoutDefaults?.set(density.rawValue, forKey: Self.densityKey) }
     }
     /// Columns the grid drew last, so up and down move a row.
-    var gridColumns = 1
+    var gridColumns = 1 {
+        didSet { if oldValue != gridColumns { preferredColumn = nil } }
+    }
+    @ObservationIgnored private var preferredColumn: Int?
+    @ObservationIgnored var onGridPress: (() -> Void)?
     /// The window is narrower than the two-column layout: the grid is one column of rows
     /// and a session pushes over it.
     var compactLayout = false {
@@ -394,9 +402,10 @@ final class MainWindowModel {
 
     /// Every cell on screen by row key, in the order the arrow keys walk them: sessions
     /// by `hostIdentity`, queued and failed prompts by row id.
-    func walkOrder(_ store: PoolStore) -> [String] {
+    func walkOrder(_ store: PoolStore, onlyDrawn: Bool = true) -> [String] {
         let sections = gridSections(store, rows: arrangement(store))
-        let cells = SessionGrid.walkOrder(sections.layout, archived: showsArchive, recentShown: showsArchive ? archiveShown : recentShown,
+        let shown = showsArchive ? archiveShown : recentShown
+        let cells = SessionGrid.walkOrder(sections.layout, archived: showsArchive, recentShown: onlyDrawn ? shown : .max,
                                           pending: drawnPending(store).map(\.id), hidden: store.pendingDispatches.hiddenTasks)
         return sections.orderedManagers.map(\.hostIdentity) + cells
     }
@@ -519,13 +528,7 @@ final class MainWindowModel {
                 showsArchive = archived
                 filter = ""
             }
-            let placed = layout(store)
-            if !archived, let index = placed.recent.firstIndex(where: { $0.hostIdentity == id }), index >= recentShown {
-                recentShown = (index / SessionGrid.recentPage + 1) * SessionGrid.recentPage
-            }
-            if archived, let index = placed.archived.firstIndex(where: { $0.hostIdentity == id }), index >= archiveShown {
-                archiveShown = (index / SessionGrid.recentPage + 1) * SessionGrid.recentPage
-            }
+            revealPage(for: id, store: store)
         }
         revealsSelection = reveal
         selection = id
@@ -536,25 +539,64 @@ final class MainWindowModel {
         }
     }
 
-    /// Up and down move by a row of cells, left and right by one. Queued and failed
-    /// prompts are cells like any other: landing on one opens its panel.
-    func moveSelection(by delta: Int, store: PoolStore, across: Bool = false) {
-        let step = across ? delta : delta * max(1, gridColumns)
-        let current = pendingSelection ?? selection
-        var order = walkOrder(store)
-        // Holding an arrow can outrun a layout pass. Grow the same section
-        // synchronously before clamping the selection to the last drawn cell.
-        if step > 0, let current, let index = order.firstIndex(of: current), step >= order.count - index {
-            let layout = layout(store)
-            if showsArchive && archiveShown < layout.archived.count {
-                archiveShown += SessionGrid.recentPage
-                order = walkOrder(store)
-            } else if !showsArchive && recentShown < layout.recent.count {
-                recentShown += SessionGrid.recentPage
-                order = walkOrder(store)
-            }
+    private func revealPage(for id: String, store: PoolStore) {
+        let placed = layout(store)
+        if showsArchive {
+            let limit = SessionGrid.pageLimit(for: id, in: placed.archived, shown: archiveShown)
+            if limit != archiveShown { archiveShown = limit }
+        } else {
+            let limit = SessionGrid.pageLimit(for: id, in: placed.recent, shown: recentShown)
+            if limit != recentShown { recentShown = limit }
         }
-        guard let next = SessionBrowser.move(selection: current, by: step, among: order), next != current else { return }
+    }
+
+    /// Build logical rows before clipping to the current page. A page can
+    /// end in the middle of a row or before a new day's section.
+    /// Match the separate grids in SessionGridDocument, including the restart
+    /// at each Recent day and the queued prompts sharing the first Sessions row.
+    func navigationRows(_ store: PoolStore) -> [[String]] {
+        let sections = gridSections(store, rows: arrangement(store))
+        let layout = sections.layout
+        let width = max(1, gridColumns)
+        func cells(_ tasks: [TaskRecord]) -> [String] {
+            tasks.filter { !store.pendingDispatches.hides($0) }.map(\.hostIdentity)
+        }
+        func rows(_ ids: [String]) -> [[String]] {
+            SpatialNavigation.rows(ids, columns: width)
+        }
+        if showsArchive { return rows(cells(layout.archived)) }
+        var result = rows(sections.orderedManagers.map(\.hostIdentity))
+        result += rows(cells(layout.pinned))
+        result += rows(drawnPending(store).map(\.id) + cells(layout.sessions))
+        let recent = Dictionary(grouping: layout.recent) {
+            RecentDay.of($0.updatedAtSecs, startOfTodaySecs: store.startOfTodaySecs)
+        }
+        for day in [RecentDay.today, .yesterday, .earlier] {
+            if let group = recent[day] { result += rows(cells(group)) }
+        }
+        return result
+    }
+
+    func moveSelection(by delta: Int, store: PoolStore, across: Bool = false) {
+        let current = pendingSelection ?? selection
+        let direction: SpatialNavigation.Direction = across ? (delta < 0 ? .left : .right) : (delta < 0 ? .up : .down)
+        // Preserve sequential browsing in single-column lists and compact detail.
+        let rows = across && gridColumns == 1 ? [walkOrder(store, onlyDrawn: false)] : navigationRows(store)
+        guard let move = SpatialNavigation.move(rows: rows, current: current, direction: direction,
+                                                preferredColumn: preferredColumn) else { return }
+        let next = move.id
+        guard next != current else { return }
+        defer { if (pendingSelection ?? selection) == next { preferredColumn = move.preferredColumn } }
+        browse(next, store: store)
+    }
+
+    func moveToBoundary(last: Bool, store: PoolStore) {
+        let order = walkOrder(store, onlyDrawn: false)
+        guard let next = last ? order.last : order.first, next != (pendingSelection ?? selection) else { return }
+        browse(next, store: store)
+    }
+
+    private func browse(_ next: String, store: PoolStore) {
         if !fieldDrafts.isEmpty {
             if let pending = store.visiblePendingDispatches.first(where: { $0.id == next }) {
                 request(.row(.pending(pending), fromMenu: false, reveal: true), store: store)
@@ -568,6 +610,7 @@ final class MainWindowModel {
             selectPending(next, reveal: true)
             return
         }
+        revealPage(for: next, store: store)
         revealsSelection = true
         selection = next
         pane = .sessions
@@ -892,6 +935,7 @@ final class MainWindowModel {
         switch destination {
         case .row(let row, let menu, let reveal):
             if menu { filter = "" }
+            else if !reveal { onGridPress?() }
             switch row {
             case .pending(let pending):
                 selectPending(pending.id, reveal: reveal, pushCompactDetail: menu || compactLayout)

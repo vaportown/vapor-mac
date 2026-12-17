@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import AppKit
+import ServiceManagement
 import SwiftUI
 import VaporMacCore
 import VaporUI
@@ -17,7 +18,8 @@ struct SettingsView: View {
     @State private var advancedExpanded = false
     @State private var urlDraft: String
     private let permissions = PermissionCenter.shared
-    @State private var notificationsToggle: Bool
+    @State private var deliveryRevision = 0
+    @State private var notificationRequest: Task<Void, Never>?
     /// How macOS shows Vapor's notifications, for the hint under the Notifications switch.
     @State private var notificationDelivery: NotificationDelivery?
     @State private var statusNote: String?
@@ -40,7 +42,6 @@ struct SettingsView: View {
         self.onCheckForUpdates = onCheckForUpdates
         self.onQuit = onQuit
         _urlDraft = State(initialValue: store.daemonURLString)
-        _notificationsToggle = State(initialValue: store.notificationsEnabled)
     }
 
     var body: some View {
@@ -79,43 +80,17 @@ struct SettingsView: View {
                             .tracking(0.8)
                             .foregroundStyle(VaporTheme.inkSubtle)
 
-                        if permissions.status(.loginItem) == .needsApproval {
-                            PermissionRow(kind: .loginItem, permissions: permissions)
-                        } else {
-                            Toggle(isOn: Binding(
-                                get: { permissions.status(.loginItem).isGranted },
-                                set: { enabled in permissions.setLaunchAtLogin(enabled) { statusNote = $0 } }
-                            )) {
-                                Text("Open Vapor at login")
-                                    .font(VaporFont.regular(13))
-                                    .foregroundStyle(VaporTheme.ink)
-                                if permissions.waiting(.loginItem) || permissions.requesting.contains(.loginItem) {
-                                    Text("Checking…").font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
-                                }
-                            }
-                            .toggleStyle(VaporToggleStyle())
-                            .disabled(isTranslocated || !NotificationManager.isBundledApp ||
-                                      permissions.waiting(.loginItem) || permissions.requesting.contains(.loginItem))
-                        }
+                        LoginItemSetting(permissions: permissions, isTranslocated: isTranslocated)
 
-                        if isTranslocated {
-                            Text("Move Vapor.app to /Applications to enable Launch at Login.")
-                                .font(VaporFont.reading(11.5))
-                                .foregroundStyle(VaporTheme.inkMuted)
-                        }
-
-                        Toggle(isOn: $notificationsToggle) {
+                        Toggle(isOn: Binding(get: { store.notificationsEnabled }, set: { setNotifications($0) })) {
                             Text("Notifications")
                                 .font(VaporFont.regular(13))
                                 .foregroundStyle(VaporTheme.ink)
                         }
                         .toggleStyle(VaporToggleStyle())
                         .disabled(!NotificationManager.isBundledApp)
-                        .onChange(of: notificationsToggle) { _, enabled in
-                            Task { await updateNotifications(enabled) }
-                        }
 
-                        if notificationsToggle, let hint = notificationHint {
+                        if store.notificationsEnabled, let hint = notificationHint {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(hint)
                                     .font(VaporFont.reading(11.5))
@@ -130,14 +105,6 @@ struct SettingsView: View {
                         }
 
                         TelemetrySettingRow()
-                    }
-                    .task(id: notificationsToggle) {
-                        notificationDelivery = await NotificationManager.shared.delivery()
-                    }
-                    // The person may have changed the style in System Settings and come back.
-                    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                        refreshPermissions()
-                        Task { notificationDelivery = await NotificationManager.shared.delivery() }
                     }
 
                     VaporHairline()
@@ -161,7 +128,6 @@ struct SettingsView: View {
                         PermissionRow(kind: .microphone, permissions: permissions)
                     }
                     // Read once here; only the welcome window keeps polling.
-                    .onAppear(perform: refreshPermissions)
 
                     VaporHairline()
 
@@ -232,14 +198,6 @@ struct SettingsView: View {
                                 .font(VaporFont.reading(11.5))
                                 .foregroundStyle(VaporTheme.inkMuted)
                                 .fixedSize(horizontal: false, vertical: true)
-                            if statusNote.localizedCaseInsensitiveContains("System Settings") {
-                                Button("Open Settings") {
-                                    if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
-                                        NSWorkspace.shared.open(url)
-                                    }
-                                }
-                                .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                            }
                         }
                     }
                 }
@@ -252,6 +210,15 @@ struct SettingsView: View {
 
         }
         .background(VaporTheme.panelBg)
+        .onAppear { refreshPermissions() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshPermissions()
+        }
+        .task(id: deliveryRevision) {
+            guard store.notificationsEnabled else { notificationDelivery = nil; return }
+            let delivery = await NotificationManager.shared.delivery()
+            if !Task.isCancelled { notificationDelivery = delivery }
+        }
     }
 
     private var localEndpointSettings: some View {
@@ -400,7 +367,8 @@ struct SettingsView: View {
     }
 
     private func refreshPermissions() {
-        permissions.refresh([.microphone, .loginItem, .automation])
+        permissions.refreshAfterActivation([.microphone, .loginItem, .automation])
+        deliveryRevision &+= 1
     }
 
     /// What the person can change in System Settings so a session that needs them reaches them.
@@ -417,12 +385,64 @@ struct SettingsView: View {
 
     /// Saves the person's choice, `false` included, and asks macOS when it has never asked.
     /// A denial in System Settings keeps the switch on and shows the hint above.
-    private func updateNotifications(_ enabled: Bool) async {
+    private func setNotifications(_ enabled: Bool) {
         guard enabled != store.notificationsEnabled else { return }
+        notificationRequest?.cancel()
         store.notificationsEnabled = enabled
+        notificationDelivery = nil
+        deliveryRevision &+= 1
         guard enabled else { return }
-        await NotificationLaunch.prepare(enabled: true, welcomeShown: false, center: NotificationManager.shared)
-        notificationDelivery = await NotificationManager.shared.delivery()
+        notificationRequest = Task {
+            guard !Task.isCancelled, store.notificationsEnabled else { return }
+            await NotificationLaunch.prepare(enabled: true, welcomeShown: false, center: NotificationManager.shared)
+            deliveryRevision &+= 1
+        }
+    }
+}
+
+struct LoginItemSetting: View {
+    let permissions: PermissionCenter
+    let isTranslocated: Bool
+
+    var body: some View {
+        let status = permissions.status(.loginItem)
+        if status == .needsApproval {
+            PermissionRow(kind: .loginItem, permissions: permissions)
+        } else {
+            let checking = permissions.waiting(.loginItem)
+            let pending = permissions.loginTarget
+            Toggle(isOn: Binding(get: { permissions.loginSwitchOn },
+                                 set: { permissions.setLaunchAtLogin($0) { _ in } })) {
+                Text("Open Vapor at login")
+                    .font(VaporFont.regular(13))
+                    .foregroundStyle(VaporTheme.ink)
+                if checking || pending != nil {
+                    Text(checking ? "Checking…" : "Saving…")
+                        .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                }
+            }
+            .toggleStyle(VaporToggleStyle())
+            .accessibilityIdentifier("vapor.settings.loginItem")
+            .disabled(isTranslocated || !permissions.canChangeLogin)
+
+            if isTranslocated {
+                guidance("Move Vapor to Applications to open it at login.")
+            } else if let issue = permissions.loginIssue {
+                guidance(issue)
+                Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
+                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                    .accessibilityIdentifier("vapor.settings.loginItem.open")
+            } else if case .unavailable(let why) = status {
+                guidance(why)
+            }
+        }
+    }
+
+    private func guidance(_ message: String) -> some View {
+        Text(message)
+            .font(VaporFont.reading(11.5))
+            .foregroundStyle(VaporTheme.inkMuted)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

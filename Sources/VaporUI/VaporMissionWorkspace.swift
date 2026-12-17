@@ -347,7 +347,7 @@ struct MissionPageView: View {
         .environment(menus)
         .overlay { VaporMenuOverlayHost(coordinator: menus) }
         .coordinateSpace(name: "vaporPanel")
-        .onKeyPress { key in menus.handleHardwareKey(key.key) ? .handled : .ignored }
+        .onKeyPress { key in menus.handleHardwareKey(key.key, modifiers: key.modifiers) ? .handled : .ignored }
         .onChange(of: model.navigationRevision) { _, _ in menus.dismiss() }
         .onChange(of: model.current?.revision) { _, _ in menus.dismiss() }
         .task(id: scenePhase) {

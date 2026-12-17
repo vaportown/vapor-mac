@@ -12,6 +12,12 @@ private let dispatchEnvironment = ["VAPOR_DAEMON_URL": DaemonEndpoint.defaultLoc
 
 @MainActor
 final class ModelPickerTests: XCTestCase {
+    func testSheetTargetsRetainFortyFourPointsAfterScalingAndPixelRounding() {
+        // Leave room for a full physical pixel at each edge on a 2x display.
+        let displayed = VaporTheme.sheetTouch * 377 / 393
+        XCTAssertGreaterThanOrEqual(displayed - 1, 44)
+    }
+
     func testOfflineComposerSkipsStoredCloudCredentials() {
         var reads = 0
         let store = PoolStore(

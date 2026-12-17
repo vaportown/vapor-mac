@@ -6,7 +6,6 @@
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
@@ -16,10 +15,11 @@ root = Path(__file__).resolve().parent.parent
 phone, output = sys.argv[1], Path(sys.argv[2])
 journey = sys.argv[3] if len(sys.argv) > 3 else "share"
 journeys = {
-    "writing": ("ComposerHistoryTests", ("ios-recent-search", "ios-recent-preview", "ios-attach-hint")),
+    "writing": ("ComposerHistoryTests", ("ios-recent-search", "ios-recent-preview", "ios-attach-hint", "ios-session-actions", "ios-prompt-unfocused")),
     "access": ("CompanionRecoveryTests", (
         "ios-access-retry", "ios-settings-retry", "ios-harness-settings", "ios-connected-macs",
         "ios-switched-sessions", "ios-session-mac-picker", "ios-saved-macs", "ios-pool-owners",
+        "ios-notifications-off", "ios-notifications-restored",
     )),
     "share": ("PromptShareTests", ("ios-share-extension", "ios-share-review", "ios-share-restored")),
 }
@@ -33,55 +33,41 @@ if journey == "composer-history":
     selected = [journeys["writing"]]
 elif journey == "draft-recovery":
     selected = [draft_recovery]
+elif journey == "host-access":
+    selected = [journeys["access"]]
+elif journey == "session-details":
+    selected = []
 else:
     selected = list(journeys.values()) if journey == "ci" else [journeys[journey]]
     if journey in ("ci", "writing"):
         selected.append(draft_recovery)
-    if journey in ("ci", "access"):
-        selected.append((
-            "ForumInlinePanelTests/testSwipeFromThreadReturnsToForumThenOpenAppsFromSettings",
-            ("ios-forum-threads", "ios-apps-settings", "ios-apps-library"),
-        ))
-        selected.append(("SessionRowActionTests/testOpenSessionTracksActivityAndRetiresOldRequests", ()))
-        selected.append((
-            "SessionRowActionTests/testReturningFromALaterSessionKeepsTheListPosition",
-            ("ios-list-start", "ios-list-end", "ios-list-back", "ios-list-swipe"),
-        ))
-        selected.append(("SessionRowActionTests/testIdleSessionShowsItsTitleAndOneCopyableRexPathWithoutADecision", ()))
-        selected.append((
-            "SessionRowActionTests/testBrowserRequestsPointToTheRightDeviceAndLeavePermissionsAlone",
-            ("ios-session-point", "ios-session-browser", "ios-session-shared"),
-        ))
-        # Pairing and the single-tab viewer require the iOS 26 CryptoKit API.
-        runtime = json.loads((output / "runner.json").read_text())["runtimeVersion"]
-        if int(runtime.split(".")[0]) >= 26:
-            selected.append(("IOSTabTests", ()))
-            selected.append(("IOSTabScreenTests", (
-                "Shared tab portrait", "Shared tab landscape", "Shared tab returned", "Shared tab stopped",
-            )))
+# The dedicated runner replays all of access. CI uses two fresh simulators
+# so the browser and pairing checks fit alongside the settings returns.
+if journey in ("ci", "access", "host-access"):
+    selected.append((
+        "ForumInlinePanelTests/testSwipeFromThreadReturnsToForumThenOpenAppsFromSettings",
+        ("ios-forum-threads", "ios-apps-settings", "ios-apps-library"),
+    ))
+if journey in ("ci", "access", "session-details"):
+    selected.append(("SessionRowActionTests/testOpenSessionTracksActivityAndRetiresOldRequests", ()))
+    selected.append((
+        "SessionRowActionTests/testReturningFromALaterSessionKeepsTheListPosition",
+        ("ios-list-start", "ios-list-end", "ios-list-back", "ios-list-swipe"),
+    ))
+    selected.append(("SessionRowActionTests/testIdleSessionShowsItsTitleAndOneCopyableRexPathWithoutADecision", ()))
+    selected.append((
+        "SessionRowActionTests/testBrowserRequestsPointToTheRightDeviceAndLeavePermissionsAlone",
+        ("ios-session-point", "ios-session-browser", "ios-session-shared"),
+    ))
+    # Pairing and the single-tab viewer require the iOS 26 CryptoKit API.
+    runtime = json.loads((output / "runner.json").read_text())["runtimeVersion"]
+    if int(runtime.split(".")[0]) >= 26:
+        selected.append(("IOSTabTests", ()))
+        selected.append(("IOSTabScreenTests", (
+            "Shared tab portrait", "Shared tab landscape", "Shared tab returned", "Shared tab stopped",
+        )))
 suites = ["-only-testing:VaporIOSUITests/" + suite for suite, _ in selected]
 checkpoints = [name for _, names in selected for name in names]
-
-
-def export_notification_failure(result, images):
-    # CI collects individual frames, never whole result bundles. Only export
-    # these four explicitly named screenshots of the disposable simulator.
-    try:
-        subprocess.run(["xcrun", "xcresulttool", "export", "attachments", "--only-failures",
-                        "--path", result, "--output-path", images], timeout=30, check=True)
-        for test in json.loads((images / "manifest.json").read_text()):
-            for record in test["attachments"]:
-                title = record["suggestedHumanReadableName"]
-                name = re.match(r"(ios-notification-(?:edge|history)-[01])(?:$|[._ -])", title)
-                if name is None:
-                    continue
-                source = images / Path(record["exportedFileName"]).name
-                if not source.is_symlink() and source.is_file() and source.stat().st_size <= 8 * 1024 * 1024:
-                    png = source.read_bytes()
-                    if png.startswith(b"\x89PNG\r\n\x1a\n"):
-                        (output / f"failed-{name[1]}.png").write_bytes(png)
-    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
-        print("Notification diagnostics unavailable:", type(error).__name__, file=sys.stderr)
 
 
 with tempfile.TemporaryDirectory() as temp:
@@ -91,7 +77,8 @@ with tempfile.TemporaryDirectory() as temp:
         xctestruns = sorted((root / "dist/ios-Debug/Build/Products").glob("*.xctestrun"))
         if len(xctestruns) != 1:
             sys.exit(f"Expected one prebuilt .xctestrun in dist/ios-Debug/Build/Products, found {len(xctestruns)}")
-        cmd = ["xcodebuild", "-quiet", "-xctestrun", str(xctestruns[0]),
+        # XCTest prints the failing source location only in the regular log.
+        cmd = ["xcodebuild", "-xctestrun", str(xctestruns[0]),
                "-destination", "id=" + phone, "-resultBundlePath", str(result),
                "-parallel-testing-enabled", "NO", *suites, "test-without-building"]
     else:
@@ -109,8 +96,19 @@ with tempfile.TemporaryDirectory() as temp:
             if summary.returncode == 0:
                 for failure in json.loads(summary.stdout).get("testFailures", []):
                     print(failure.get("testName"), failure.get("failureText"), file=sys.stderr)
-            if journey in ("ci", "access"):
-                export_notification_failure(result, images)
+            # XCTest does not classify explicit checkpoints as failure attachments.
+            # Retain the synthetic run's images with a separate prefix so the last
+            # reachable step is visible even when a later assertion fails.
+            try:
+                exported = subprocess.run(["xcrun", "xcresulttool", "export", "attachments",
+                                           "--path", result, "--output-path", images],
+                                          timeout=45)
+                if exported.returncode == 0:
+                    for image in images.iterdir():
+                        if image.is_file() and image.suffix.lower() in (".png", ".jpeg", ".jpg"):
+                            shutil.copyfile(image, output / ("failed-" + image.name))
+            except (OSError, subprocess.TimeoutExpired) as error:
+                print("Could not export failure screenshots", error, file=sys.stderr)
             shutil.move(result, output / f"failed-{journey}.xcresult")
         sys.exit(attempt.returncode)
     subprocess.run(["xcrun", "xcresulttool", "export", "attachments", "--path", result,
