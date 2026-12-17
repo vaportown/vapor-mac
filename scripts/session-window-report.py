@@ -10,7 +10,7 @@ from pathlib import Path
 import tempfile
 
 
-SIZES = ("0", "1", "4", "12", "32", "75", "158", "2000", "history", "sample")
+SIZES = ("0", "1", "4", "12", "17", "32", "75", "158", "2000", "history", "sample")
 LAYOUTS = {"map": "Map", "latest": "Latest", "cards": "Cards", "narrow": "Narrow"}
 FOLLOW = {"question": "Question", "finished": "Answered"}
 COUNTS = {"open", "finished", "columns", "sameProjectNeighbor", "withPeer"}

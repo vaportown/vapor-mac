@@ -238,7 +238,7 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/meeting-notes/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/meeting-notes/steps", "each": "/image", "equals": ["notes-confirmation.png", "notes-finishing.png", "notes-captured.png", "notes-review.png", "notes-retry.png", "notes-retry-complete.png", "notes-open.png", "notes-library.png", "notes-recovered.png", "notes-changed.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/session-work-windows/run", "equals": ["bash", "scripts/replay-session-windows.sh"]},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/session-work-windows/steps", "each": "/image", "equals": ["sessions-4.png", "sessions-75.png", "sessions-75-latest.png", "sessions-75-cards.png", "sessions-75-narrow.png", "follow-map-question.png", "follow-map-finished.png", "follow-latest-finished.png", "sessions-history.png", "sessions-2000.png"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/session-work-windows/steps", "each": "/image", "equals": ["sessions-4.png", "sessions-17.png", "sessions-75.png", "sessions-75-latest.png", "sessions-75-cards.png", "sessions-75-narrow.png", "follow-map-question.png", "follow-map-finished.png", "follow-latest-finished.png", "sessions-history.png", "sessions-2000.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/session-work-windows/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/session-work-windows/steps", "each": "/expect"},
         {"path": "scripts/replay-session-windows.sh", "line": "out=\"${VLINT_WALK_DIR:-$PWD/dist/session-windows}\""},

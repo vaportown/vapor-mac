@@ -52,6 +52,8 @@ final class SessionMapTests: XCTestCase {
         XCTAssertEqual(size(1), .large)
         XCTAssertEqual(size(4), .standard)
         XCTAssertEqual(size(12), .standard)
+        XCTAssertEqual(size(16), .standard)
+        XCTAssertEqual(size(17), .compact)
         XCTAssertEqual(size(12, 640), .compact)
         XCTAssertEqual(size(75), .tile)
         XCTAssertEqual(size(2_000), .tile)

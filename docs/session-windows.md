@@ -8,7 +8,7 @@ bash scripts/replay-session-windows.sh
 
 Open `dist/session-windows/index.html` in a browser. Select a workload, then use the arrow keys to switch layouts. Choose **Pair with Map** for a side-by-side comparison. **Latest** changes the order, **Cards** uses standard density, and **Narrow** shows the map in a smaller window.
 
-The sweep covers 0, 1, 4, 12, 32, 75, 158, and 2,000 open sessions. **History** has 11 open, 46 finished, and 18 failed. **Question** and **Answered** follow one selected session among 75. Compare its latest result and unsent draft across the interruption.
+The sweep covers 0, 1, 4, 12, 17, 32, 75, 158, and 2,000 open sessions. At 17, compare the titles in **Map** and **Cards**. A compact title can wrap to a second line while all 17 sessions stay visible. **History** has 11 open, 46 finished, and 18 failed. **Question** and **Answered** follow one selected session among 75. Compare its latest result and unsent draft across the interruption.
 
 The report counts fully visible cells through 160 sessions. **Project neighbors** measures adjacency among open sessions with a peer in the same project. Measure recognition time and rendering speed separately.
 

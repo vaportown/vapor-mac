@@ -66,7 +66,7 @@ class SessionWindowTests(unittest.TestCase):
         self.assertNotIn(b"Traceback", result.stderr)
 
     def test_scale_sweep_supplies_distinct_native_records(self):
-        for count in (0, 1, 4, 12, 32, 75, 158, 2000):
+        for count in (0, 1, 4, 12, 17, 32, 75, 158, 2000):
             with self.subTest(count=count):
                 data = self.load("--count", count, "--open-only")
                 self.assertEqual(data["now_secs"], BASE)

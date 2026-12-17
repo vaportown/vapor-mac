@@ -41,7 +41,7 @@ elif [[ $# -eq 1 && $1 == --current ]]; then
 elif [[ $# -gt 0 ]]; then
   generate sample "$@"
 else
-  for count in 0 1 4 12 32 75 158 2000; do
+  for count in 0 1 4 12 17 32 75 158 2000; do
     generate "$count" --count "$count" --open-only
   done
   generate history --count 75

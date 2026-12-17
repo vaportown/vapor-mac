@@ -823,7 +823,7 @@ struct SessionCell: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .top, spacing: 7) {
                     markView
-                    titleRow(display, lines: 1)
+                    titleRow(display, lines: 2)
                 }
                 HStack(spacing: 6) {
                     chip

@@ -154,11 +154,11 @@ final class SessionWindowReplayTests: XCTestCase {
             }
         }
         let sample = FileManager.default.fileExists(atPath: folder.appendingPathComponent("sample.json").path)
-        for name in sample ? ["sample"] : ["0", "1", "4", "12", "32", "75", "158", "2000", "history"] {
+        for name in sample ? ["sample"] : ["0", "1", "4", "12", "17", "32", "75", "158", "2000", "history"] {
             try autoreleasepool {
                 let frame = try read(name)
                 try draw("sessions-" + name, frame: frame, size: wide)
-                if ["12", "32", "75", "158", "history", "sample"].contains(name) {
+                if ["12", "17", "32", "75", "158", "history", "sample"].contains(name) {
                     try draw("sessions-\(name)-latest", frame: frame, size: wide, order: .latest)
                     try draw("sessions-\(name)-cards", frame: frame, size: wide, density: .standard)
                 }
@@ -168,6 +168,11 @@ final class SessionWindowReplayTests: XCTestCase {
             }
         }
         if !sample {
+            let compact = try XCTUnwrap(measurements["sessions-17"])
+            XCTAssertEqual(compact.columns, 5)
+            XCTAssertEqual(compact.visibleOpen, 17)
+            XCTAssertEqual(measurements["sessions-17-latest"]?.visibleOpen, 17)
+            XCTAssertEqual(measurements["sessions-17-cards"]?.visibleOpen, 16)
             let automatic = try XCTUnwrap(measurements["sessions-75"])
             let cards = try XCTUnwrap(measurements["sessions-75-cards"])
             let latest = try XCTUnwrap(measurements["sessions-75-latest"])

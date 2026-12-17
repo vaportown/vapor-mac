@@ -980,6 +980,11 @@
           "image": "sessions-4.png"
         },
         {
+          "action": "Grow the same window to 17 open sessions.",
+          "expect": "Fit shows all 17 sessions in five columns. Long titles wrap to a second line above the project and result.",
+          "image": "sessions-17.png"
+        },
+        {
           "action": "Open 75 sessions without setting a filter.",
           "expect": "Map puts related sessions together. The tiles keep the same marks as the cards. Each session has a title and a state.",
           "image": "sessions-75.png"

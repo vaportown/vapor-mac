@@ -77,7 +77,7 @@ class WindowReportTests(unittest.TestCase):
         return html
 
     def test_scale_history_and_follow_use_the_same_window_for_each_layout(self):
-        cases = {f"sessions-{n}": counts(total=n) for n in (0, 1, 4, 12, 32, 75, 158, 2000)}
+        cases = {f"sessions-{n}": counts(total=n) for n in (0, 1, 4, 12, 17, 32, 75, 158, 2000)}
         cases["sessions-history"] = counts(finished=64, visible=20)
         cases["sessions-75-latest"] = counts(neighbors=12)
         cases["sessions-75-cards"] = counts(columns=3, visible=13)
