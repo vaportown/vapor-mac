@@ -113,6 +113,8 @@ struct PanelAppChoices: View {
             app == .forum || (app == .notes && notes) || (browser && app == .browser)
                 || (links && app == .links) || (files && (app == .music || app == .files))
         }.map(\.rawValue)
+        let scrollSpace = space
+        let currentFocus = focused
         VaporSmoothScrollView(controller: scroll) {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(apps, id: \.rawValue) { app in
@@ -132,7 +134,7 @@ struct PanelAppChoices: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("vapor.panel.app." + app.rawValue)
                     .onGeometryChange(for: CGRect.self) { proxy in
-                        focused == app.rawValue ? proxy.frame(in: .named(space)) : .zero
+                        currentFocus == app.rawValue ? proxy.frame(in: .named(scrollSpace)) : .zero
                     } action: { frame in
                         if !frame.isEmpty { scroll.reveal(top: frame.minY, bottom: frame.maxY) }
                     }
@@ -146,7 +148,7 @@ struct PanelAppChoices: View {
             .font(VaporFont.regular(12))
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .coordinateSpace(name: space)
+            .coordinateSpace(name: scrollSpace)
         }
         .onChange(of: available) { _, ids in
             if let focused, !ids.contains(focused) { self.focused = nil }

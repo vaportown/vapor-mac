@@ -75,7 +75,7 @@ struct VaporSelectorFocus: ViewModifier {
 /// Only move focus here. Activating the focused button still goes through
 /// the same draft check as a tap. Removed or disabled items are never targets.
 // spec[impl ui.focus.navigation] spec[impl ui.focus.touch]
-struct PanelChoice {
+package struct PanelChoice {
     let id: String
     let enabledIDs: [String]
     let axis: Axis
@@ -93,7 +93,7 @@ struct PanelChoice {
         #endif
     }
 
-    static func destination(_ key: KeyEquivalent, from id: String, in ids: [String],
+    package static func destination(_ key: KeyEquivalent, from id: String, in ids: [String],
                             axis: Axis, rtl: Bool) -> String? {
         guard let current = ids.firstIndex(of: id) else { return nil }
         let direction: KeyEquivalent
