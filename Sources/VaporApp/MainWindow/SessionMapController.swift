@@ -132,6 +132,10 @@ final class SessionMapController {
             guard current() else { return }
             let watcher = SessionSummaryCache.MapWatch(host: request.access.host,
                 selections: Set(request.members.values.map(\.selection)))
+            // Replacing the watch also retires its result. If this read is
+            // cancelled and the former set returns, rebuild it with a full
+            // set of observations before accepting its order again.
+            if result != nil { result = nil }
             watch = watcher
             store.summaries.mapWatch = watcher
             let engine = provider ?? SessionMapEmbeddings(observe: { [weak cache = store.summaries] batch, rows in
