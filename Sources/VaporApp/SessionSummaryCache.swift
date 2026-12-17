@@ -113,6 +113,32 @@ final class SessionSummaryCache {
         }
     }
     private(set) var titleRevision = UUID()
+    // A scroll may drop every visible row. Compare later reads (including
+    // misses) with the bounded set the map actually read. The map owns the
+    // watch, which holds only change tokens, never offscreen summary text.
+    @MainActor final class MapWatch {
+        let host: Data
+        let selections: Set<SessionSummaryRequest.Selection>
+        var tokens: [SessionSummaryRequest.Selection: Int] = [:]
+
+        init(host: Data, selections: Set<SessionSummaryRequest.Selection>) {
+            self.host = host
+            self.selections = selections
+        }
+    }
+    @ObservationIgnored weak var mapWatch: MapWatch?
+    private(set) var digestRevision = UUID()
+
+    func observeMapRead(_ request: SessionSummaryRequest, _ loaded: [SessionSummary]) {
+        guard let watch = mapWatch, watch.host == Data(request.hostID.utf8) else { return }
+        var changed = false
+        for selection in request.tasks where watch.selections.contains(selection) {
+            let row = loaded.first { $0.selection == selection }
+            let token = (row.map(SessionMapEmbeddings.generatedInputs) ?? []).hashValue
+            if let prior = watch.tokens.updateValue(token, forKey: selection), prior != token { changed = true }
+        }
+        if changed { digestRevision = UUID() }
+    }
     private var titles: [String: Title] = [:] {
         didSet { if oldValue != titles { titleRevision = UUID() } }
     }
@@ -134,7 +160,7 @@ final class SessionSummaryCache {
     }
 
     // Keep the per-conversation hashes off the main actor in both directions.
-    @concurrent private static func readBatch(_ request: SessionSummaryRequest) async throws -> Data {
+    @concurrent static func readBatch(_ request: SessionSummaryRequest) async throws -> Data {
         try Task.checkCancellation()
         let input = try JSONEncoder().encode(request)
         try Task.checkCancellation()
@@ -373,6 +399,7 @@ final class SessionSummaryCache {
                             awaitPublication = true
                         }
                     }
+                    self.observeMapRead(request, loaded)
                     if admitted != self.titles { self.titles = admitted }
                     if updated != self.rows { self.rows = updated }
                     self.scheduleExpiry()

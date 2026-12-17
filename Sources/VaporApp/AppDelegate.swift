@@ -735,13 +735,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func menuLargerCells(_ sender: Any?) {
         guard mainWindowController?.canChangeGrid == true else { return }
         guard let model = mainWindowController?.model else { return }
-        model.density = model.density.stepped(1)
+        model.zoom(1)
     }
 
     @objc func menuSmallerCells(_ sender: Any?) {
         guard mainWindowController?.canChangeGrid == true else { return }
         guard let model = mainWindowController?.model else { return }
-        model.density = model.density.stepped(-1)
+        model.zoom(-1)
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

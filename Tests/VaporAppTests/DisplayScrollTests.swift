@@ -339,6 +339,8 @@ final class DisplayScrollTests: XCTestCase {
         var windowModel: MainWindowModel?
         let host = NSHostingView(rootView: SnapshotRenderer.makeMainWindow(store: store) { model, _ in windowModel = model })
         let model = try XCTUnwrap(windowModel)
+        // The paired cadence measurement moves the same one-column rows in every run.
+        model.chooseDensity(.list)
         let size = MainWindowMetrics.compactPreviewSize
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size),
                               styleMask: [.titled], backing: .buffered, defer: false, screen: display)

@@ -265,6 +265,7 @@ struct QueuedDispatchRow: View {
     var metaLines = 1
     /// Drawn as a grid cell: the row fills the cell and takes its shape and rim.
     var isCell = false
+    var tile = false
     var isSelected = false
     let onEditDraft: () -> Void
     /// A click on the row. Nil leaves the row unclickable.
@@ -297,7 +298,26 @@ struct QueuedDispatchRow: View {
     private var awaits: Bool { store.awaitsSession(pending) }
     private var tint: Color { Self.tint(pending) }
 
-    var body: some View {
+    /// Sending a prompt in a busy grid should not expand every tile to a card.
+    /// The same click opens the full progress or recovery panel.
+    @ViewBuilder private var contents: some View {
+        if tile {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 4) {
+                    AnimatedSessionMark(kind: Self.markKind(pending)).frame(width: 14, height: 15)
+                    Text(verbatim: stateLabel).font(VaporFont.regular(10)).lineLimit(2)
+                        .foregroundStyle(pending.isFailed ? tint : VaporTheme.inkMuted)
+                }
+                .frame(height: 24, alignment: .leading).opacity(showsActions ? 0 : 1)
+                VaporMarkdownPreview(pending.titleSource, size: 11, role: .heading)
+                    .lineLimit(3).foregroundStyle(VaporTheme.ink).privacySensitive()
+            }
+        } else {
+            row
+        }
+    }
+
+    private var row: some View {
         HStack(alignment: .top, spacing: 8) {
             AnimatedSessionMark(kind: Self.markKind(pending))
                 .frame(width: 14, height: 15, alignment: .center)
@@ -342,23 +362,27 @@ struct QueuedDispatchRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, verticalPadding)
-        .frame(maxWidth: .infinity, maxHeight: isCell ? .infinity : nil, alignment: .topLeading)
-        .background(background)
-        .contentShape(shape)
-        .onTapGesture { onSelect?() }
-        .overlay(alignment: .topTrailing) { actions }
-        .flashOnChange(of: Self.signal(pending), key: pending.id, tint: tint)
-        .onHover { isHovering = $0 }
-        .animation(reduceMotion ? nil : SessionListMotion.spring, value: pending.phase)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showsActions)
-        .help(helpText)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(pending.title), \(stateLabel)")
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : (onSelect == nil ? [] : .isButton))
-        .accessibilityAction { onSelect?() }
-        .accessibilityIdentifier("vapor.dispatch.pending.\(pending.isFailed ? "failed" : "queued")")
+    }
+
+    var body: some View {
+        contents
+            .padding(.horizontal, 8)
+            .padding(.vertical, verticalPadding)
+            .frame(maxWidth: .infinity, maxHeight: isCell ? .infinity : nil, alignment: .topLeading)
+            .background(background)
+            .contentShape(shape)
+            .onTapGesture { onSelect?() }
+            .overlay(alignment: .topTrailing) { actions }
+            .flashOnChange(of: Self.signal(pending), key: pending.id, tint: tint)
+            .onHover { isHovering = $0 }
+            .animation(reduceMotion ? nil : SessionListMotion.spring, value: pending.phase)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showsActions)
+            .help(helpText)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("\(pending.title), \(stateLabel)")
+            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : (onSelect == nil ? [] : .isButton))
+            .accessibilityAction { onSelect?() }
+            .accessibilityIdentifier("vapor.dispatch.pending.\(pending.isFailed ? "failed" : "queued")")
     }
 
     private var stateLabel: String {

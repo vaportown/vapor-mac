@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Reconciled the panel steps with afd93e98, including the revised iOS prompt history. The pinned vlint 0.9.3 map and summary list 40 journeys and 267 steps. A copy with version 2 or a missing action failed. An extra step and note passed. Matched both iPhone lists to the runner and traced VLINT_WALK_DIR through Home, iPhone and the four test runners. Inspected the compact composer and both 320 point Music and Links checkpoints.",
-    "fingerprint": "76eb400b67b658d25e4092a5b7b30f9caa50d661f86fcfe23186957e7a81ea03"
+    "evidence": "On 40a9d1e8 with fd30cd57 and the iOS capture retry, vlint 0.9.3 listed 42 journeys and 284 steps. Version 2 and a missing action failed. A note and extra step parsed. Verified 12 output paths and 61 iOS capture names. Eight runner tests passed. The capture loop sleeps only after verified blank frames, up to 18 seconds total over eight attempts. Thirteen offscreen Home journeys matched 114 images. At 320 points Draft opened Music and Reading list restored the PDF suggestion without audio or copying. All six panel probes and 506 Cumulus cases passed.",
+    "fingerprint": "223b963a0565e2c3c8ce91cef4c22b0c74445bf2ec56dd9c87a81e5cb76ce265"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -85,9 +85,9 @@
   },
   "reset.recovery": {
     "assessment": "supported",
-    "date": "2026-12-15",
-    "evidence": "On aa4893e2 with the login changes, PoolStore checks the sign-in reason and the current local Claude login. SnapshotRenderer uses the same resetSignInMessage with connections disabled and empty actions. The recovery image showed Open Sign-In and Retry. All 17 ClaimResetHostSafetyTests passed without redeeming an offer.",
-    "fingerprint": "aec0b6f0e7a3e9ad55da0303901bbe8bf933c909d38af44c93fd5423f7797e3f"
+    "date": "2026-12-17",
+    "evidence": "On 40a9d1e8 with fd30cd57, verified that PoolStore checks the Claude sign-in reason and current local Claude sign-in before showing Open Sign-In and Retry. SnapshotRenderer uses the same resetSignInMessage with connections disabled and empty actions. The offscreen Home image showed both buttons and the shared warning. Edits to the title, setup and expected result each reopened this claim.",
+    "fingerprint": "05e1d0f5bf2283e403b67f5458f7f81693069f2160c7aa40fd39c7e7731791d1"
   },
   "reset.request": {
     "assessment": "supported",
@@ -146,7 +146,7 @@
   "spec.pin": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Compared field.panel.above-title with vapor-spec 902570fe. The native pin check and the locked CI checker accepted this checkout and rejected a modified index with a recomputed digest. The panel probe reopened only spec.pin and the date probe reopened none.",
-    "fingerprint": "962c905d65060f5d64b9b2cca2a07525a7543fe54b4b00fb0a977129889ddd17"
+    "evidence": "At index ce317a1a5d2d, Cumulus 0.16.0 displayed field.panel.above-title from vapor-spec 20404009c2fb3b69fce894685b76d9c315a86279. The index matched the committed bytes and both pin checks passed. In a disposable copy both checks rejected a changed rule with a recomputed digest. Probing the rule reopened only spec.pin and the date probe affected no claims.",
+    "fingerprint": "6ebb561e68400aa07558cacdc93e9cf724effaa1d2f67c0c3e43a0a6d50f0b4c"
   }
 }
