@@ -604,6 +604,97 @@ final class SessionActivityProjectionTests: XCTestCase {
         }
     }
 
+    // spec[verify session.grid.scale] spec[verify session.archive.list]
+    func testArchiveKeepsItsOrderWhileHiddenAndDisplayedRowsMoveInTheFeed() {
+        let first = row("same", host: "café")
+        let second = row("other", host: "desk", state: .exited)
+        let open = row("same", host: "cafe\u{301}")
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [first, second, open])
+        store.marks.archive(first)
+        store.marks.archive(second)
+        let model = MainWindowModel(defaults: nil)
+        model.showsArchive = true
+        let rows = model.gridDocument(store)
+        let order = model.selectionOrder(store)
+        XCTAssertEqual(Set(order), [first.hostIdentity, second.hostIdentity])
+
+        nonisolated(unsafe) var documents = 0, changed = 0, unchanged = 0
+        withObservationTracking { _ = model.selectionOrder(store) } onChange: { documents += 1 }
+        withObservationTracking { _ = rows[second.hostIdentity] } onChange: { changed += 1 }
+        withObservationTracking { _ = rows[first.hostIdentity] } onChange: { unchanged += 1 }
+        let hidden = row(open.id, host: open.hostId, updated: 270, headline: "Reading files")
+        store.state.tasks = [hidden, first, second]
+        XCTAssertEqual(documents, 0)
+        XCTAssertEqual(changed, 0)
+        let edit = row(second.id, host: second.hostId, state: .exited, updated: 280, headline: "Build finished")
+        store.state.tasks = [edit, hidden, first]
+        XCTAssertEqual(documents, 0)
+        XCTAssertEqual(changed, 1)
+        XCTAssertEqual(unchanged, 0)
+        XCTAssertTrue(rows === model.gridDocument(store))
+        XCTAssertEqual(rows[edit.hostIdentity], edit)
+        XCTAssertEqual(model.selectionOrder(store), order)
+        XCTAssertEqual(rows.layout, fresh(model, store))
+    }
+
+    // spec[verify session.archive.list]
+    func testOlderSessionReaderFollowsHostChangesWithoutFollowingHeadlines() {
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let store = PoolStore(session: session, environment: [
+            "VAPOR_DAEMON_URL": "http://127.0.0.1:9", "VAPOR_MAC_LOG_PATH": "/dev/null",
+        ], locateRex: { nil })
+        let host = HostSummary(hostId: "desk", name: "Desk", online: true, lastSeenSecs: 0,
+                               projectCount: 0, activeTasks: 0)
+        store.state = PoolState(connection: .connected(hasInitialSnapshot: true), tasks: [row("one")], hosts: [host])
+        store.sessionsLoaded = true
+        let model = MainWindowModel(defaults: nil)
+        model.showsArchive = true
+        nonisolated(unsafe) var changes = 0
+        let readers = withObservationTracking {
+            OlderSessionSource.targets(store, model: model)
+        } onChange: { changes += 1 }
+        XCTAssertEqual(readers.map(\.host), ["desk"])
+        store.state.tasks[0] = row("one", headline: "Reading files")
+        XCTAssertEqual(changes, 0)
+        store.state.connection = .disconnected
+        XCTAssertEqual(changes, 1)
+        XCTAssertTrue(OlderSessionSource.targets(store, model: model).isEmpty)
+    }
+
+    // spec[verify session.archive.list] spec[verify session.grid.stable-order]
+    func testArchiveRechecksMembershipAndOlderSessionExclusions() {
+        let first = row("old", host: "desk")
+        let second = row("returning", host: "desk")
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [first, row("open")])
+        store.marks.archive(first)
+        store.marks.archive(second)
+        let model = MainWindowModel(defaults: nil)
+        model.showsArchive = true
+        nonisolated(unsafe) var documents = 0
+        withObservationTracking { _ = model.gridDocument(store) } onChange: { documents += 1 }
+        store.state.tasks[1] = row("replacement")
+        XCTAssertEqual(documents, 1)
+        _ = model.gridDocument(store)
+        store.state.tasks[1] = second
+        XCTAssertNil(store.sessionArrangement)
+        XCTAssertEqual(model.gridDocument(store).layout.archived.count, 2)
+        store.state.tasks[0] = row(first.id, host: "away")
+        XCTAssertNil(store.sessionArrangement)
+        XCTAssertEqual(model.gridDocument(store).layout.archived, [second])
+        store.state.tasks = [second, second]
+        XCTAssertNil(store.sessionArrangement)
+        store.state.tasks = [first, second]
+        store.marks.unarchive(second)
+        XCTAssertEqual(model.gridDocument(store).layout.archived, [first])
+
+        model.filter = "Running tests"
+        XCTAssertTrue(model.gridDocument(store).layout.isEmpty)
+        store.state.tasks[0] = row(first.id, host: first.hostId, headline: "Running tests")
+        XCTAssertNil(store.sessionArrangement)
+        XCTAssertEqual(model.gridDocument(store).layout.archived.map(\.id), [first.id])
+    }
+
     // spec[verify session.grid.stable-order] spec[verify session.archive.list]
     func testOrderMembershipAndSearchChangesGoThroughThePresenter() {
         let original = [row("one"), row("two", state: .exited), row("three", state: .exited, updated: 220)]
@@ -630,9 +721,9 @@ final class SessionActivityProjectionTests: XCTestCase {
         XCTAssertNil(store.sessionArrangement)
         XCTAssertTrue(model.layout(store).sessions.isEmpty)
         model.request(.archive, store: store)
-        _ = model.layout(store)
+        let archive = model.gridDocument(store)
         store.state.tasks[0] = row("one", headline: "Hidden")
-        XCTAssertNil(store.sessionArrangement)
+        XCTAssertTrue(archive === model.gridDocument(store))
         XCTAssertEqual(model.layout(store).archived.first?.headline, "Hidden")
     }
 }
