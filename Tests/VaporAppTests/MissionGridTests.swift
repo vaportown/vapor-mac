@@ -165,7 +165,7 @@ private actor DeferredMissionPage {
         let source = MissionGridScope(store)
         await model.missionGrid.load(source) { _, _ in try missionPage("desk", ids: ["run"], running: true) }
         XCTAssertEqual(model.layout(store).sessions.map(\.id), ["other"])
-        XCTAssertEqual(model.selectionOrder(store), ["run", "other"])
+        XCTAssertEqual(model.selectionMembership(store), ["run", "other"])
         XCTAssertEqual(model.walkOrder(store), ["run", "other"])
         model.moveSelection(by: 1, store: store, across: true)
         XCTAssertEqual(model.selection, run.hostIdentity)

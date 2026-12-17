@@ -308,7 +308,12 @@ final class SessionMapController {
                     // Freeze fallback slots before filtering, retaining the same
                     // topic for each mapped identity at every window size.
                     let fallback = model.gridDocument(store).layout.sessions.filter { request.members[$0.hostIdentity] != nil }
-                    result = map.map { (request, $0.projected(onto: fallback)) }
+                    let projected = map.map { $0.projected(onto: fallback) }
+                    // Recheck access, bindings and chapters on every return. An
+                    // unchanged result needn't move the cards a second time.
+                    if !reuse || result?.map != projected {
+                        result = projected.map { (request, $0) }
+                    }
                     recheck = false
                     if let map {
                         progress = nil
