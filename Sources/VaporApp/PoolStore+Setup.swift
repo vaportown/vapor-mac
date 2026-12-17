@@ -38,8 +38,7 @@ extension PoolStore {
     }
 
     func needsLoginCheck(_ account: AccountRecord, at now: UInt64) -> Bool {
-        managesProviderClients && account.provider == .antigravity && account.id == "antigravity:local"
-            && account.readiness.isReady && trailRunways.nativeLogin(for: account, at: now) == nil
+        managesProviderClients && account.readiness.isReady && googleLoginConfirmation(for: account)?.contains(now) == false
     }
 
     func setupIssue(for account: AccountRecord, at now: UInt64) -> String? {

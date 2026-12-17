@@ -15,6 +15,13 @@
       "expect": ["setup.guided"],
       "expectBroken": []
     },
+    "setup.automatic-google": {
+      "path": "Sources/VaporApp/PoolStore.swift",
+      "before": "await self.importLocalAccounts(google: .hostOnly)",
+      "after": "await self.importLocalAccounts(google: .requested)",
+      "expect": ["setup.guided"],
+      "expectBroken": ["setup.guided"]
+    },
     "setup.check-signature": {
       "path": "Sources/VaporApp/ClientInstaller.swift",
       "before": "try verifySignature(executable, client: client)",

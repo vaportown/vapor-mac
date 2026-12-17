@@ -19,6 +19,34 @@ final class ClientInstallerTests: XCTestCase {
         return home
     }
 
+    func testStatusCheckRejectsUnsignedCommandsAndRunsOnlyTheStatusSubcommand() async throws {
+        let home = try temporaryHome()
+        let agy = home.appendingPathComponent("agy")
+        let marker = home.appendingPathComponent("agy.ran")
+        try """
+        #!/bin/sh
+        touch "$0.ran"
+        test "$#" = 2 && test "$1" = login && test "$2" = --status &&
+        test "$AGY_CLI_DISABLE_AUTO_UPDATE" = true && test "$BROWSER" = /usr/bin/false &&
+        test "$PWD" = /
+        """.write(to: agy, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: agy.path)
+        let installer = ClientInstaller(directories: [home.path])
+        XCTAssertTrue(installer.installed(.agy))
+        let signedIn = await installer.antigravitySignedIn()
+        XCTAssertFalse(signedIn)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+
+        let process = ClientInstaller.statusProcess(agy, home: home.path)
+        XCTAssertEqual(process.environment?.count, 4)
+        XCTAssertEqual(process.environment?["HOME"], home.path)
+        XCTAssertTrue(SetupCommand.run(process, timeout: 2))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+        let failed = ClientInstaller.statusProcess(agy, home: home.path)
+        failed.arguments = ["login"]
+        XCTAssertFalse(SetupCommand.run(failed, timeout: 2))
+    }
+
     func testEachVendorHasOneExplicitCommandAndFeedPerMacArchitecture() async throws {
         XCTAssertNil(ProviderClient(.unknown("future")))
         XCTAssertEqual(ProviderClient.allCases.map(\.rawValue), ["claude", "codex", "agy"])

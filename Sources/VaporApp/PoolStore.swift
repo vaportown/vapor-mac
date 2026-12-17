@@ -930,8 +930,7 @@ final class PoolStore {
 
     private var unconfirmedAntigravity: AccountRecord? {
         state.filteredAccounts.first {
-            $0.provider == .antigravity && $0.id == "antigravity:local" && $0.readiness.isReady
-                && trailRunways.nativeLogin(for: $0, at: nowSecs) == nil
+            $0.readiness.isReady && googleLoginConfirmation(for: $0)?.contains(nowSecs) == false
         }
     }
 
@@ -1451,6 +1450,7 @@ final class PoolStore {
         daemonTimeouts = 0
         trailRead = nil
         trailRunways = TrailRunways()
+        clientSetup.setGoogleCheck(nil)
         accountInventory = nil
         accountSyncOperation = nil
         verifyingAccount = nil
@@ -1924,7 +1924,7 @@ final class PoolStore {
                 let mode = connectionMode
                 Task { [weak self] in
                     guard let self, self.connectionMode == mode else { return }
-                    await self.importLocalAccounts()
+                    await self.importLocalAccounts(google: .hostOnly)
                 }
             } else {
                 UserDefaults.standard.set(true, forKey: discoveryDefaultsKey)
@@ -3238,6 +3238,13 @@ final class PoolStore {
 
     @discardableResult
     func importLocalAccounts() async -> ImportAccountsResponse? {
+        await importLocalAccounts(google: .requested)
+    }
+
+    private enum GoogleCheck { case hostOnly, requested, finishedSignIn }
+
+    @discardableResult
+    private func importLocalAccounts(google: GoogleCheck) async -> ImportAccountsResponse? {
         guard connectionMode.isLocalLoopback else {
             errorMessage = "Find logins on the Mac that runs your sessions."
             return nil
@@ -3251,13 +3258,25 @@ final class PoolStore {
         do {
             let response = try await targetClient.importLocalAccounts()
             guard accountSyncOperation == operation, connectionMode == targetClient.mode else { return nil }
-            accountInventory = response
             if response.includesAntigravityProfile {
                 trailRead = nil
                 trailRunways.invalidateAntigravityLogin()
             }
+            if google != .hostOnly || !response.includesAntigravityProfile { clientSetup.setGoogleCheck(nil) }
+            if response.includesAntigravityProfile && managesProviderClients && google != .hostOnly {
+                // The login runner already requires both login and login --status
+                // to succeed. An explicit discovery may check status on its own.
+                let confirmed = google == .finishedSignIn ? true : await clientSetup.checkGoogleLogin()
+                guard !Task.isCancelled, accountSyncOperation == operation, connectionMode == targetClient.mode,
+                      managesProviderClients else { return nil }
+                if confirmed {
+                    nowSecs = UInt64(Date().timeIntervalSince1970)
+                    clientSetup.setGoogleCheck(nowSecs)
+                }
+            }
+            accountInventory = response
             accountDiscoveryRevision &+= 1
-            if !hasDaemonURLEnvOverride { UserDefaults.standard.set(true, forKey: discoveryDefaultsKey) }
+            if allowConnections && !hasDaemonURLEnvOverride { UserDefaults.standard.set(true, forKey: discoveryDefaultsKey) }
             activeConnection?.refresh()
             recorder.record(level: .info, event: "import_local_accounts",
                             detail: "imported=\(response.imported.count) skipped=\(response.skipped.count)",
@@ -3278,7 +3297,7 @@ final class PoolStore {
     func finishLocalSignIn(_ plan: ProfileLoginPlan) async -> String? {
         guard connectionMode.isLocalLoopback, plan.hasCompletedLogin else { return nil }
         let targetClient = client
-        guard let receipt = await importLocalAccounts(), targetClient.mode == connectionMode else { return nil }
+        guard let receipt = await importLocalAccounts(google: .hostOnly), targetClient.mode == connectionMode else { return nil }
         if let issue = receipt.profileRegistrationIssue(provider: plan.provider, accountId: plan.accountId) {
             errorMessage = issue
             return nil
@@ -3350,6 +3369,8 @@ final class PoolStore {
 
         let plan: ProfileLoginPlan?
         if provider == .antigravity {
+            clientSetup.setGoogleCheck(nil)
+            trailRunways.invalidateAntigravityLogin()
             plan = nil
         } else {
             do {
@@ -3401,7 +3422,7 @@ final class PoolStore {
                                 self.harnessLogin = .failed(provider: provider, message: msg)
                             }
                         } else {
-                            let receipt = await self.importLocalAccounts()
+                            let receipt = await self.importLocalAccounts(google: .finishedSignIn)
                             guard !Task.isCancelled, self.harnessLoginOperation == operation, self.connectionMode.isLocalLoopback else { return }
                             self.harnessLoginOperation = nil
                             self.harnessLoginFinalizeTask = nil

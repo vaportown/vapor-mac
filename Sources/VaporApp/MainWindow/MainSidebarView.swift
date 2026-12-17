@@ -279,13 +279,13 @@ struct MainSidebarView: View {
         private let notice: String?
         private let candidates: [AccountRecord]
         private let total: Int
-        private let googleLogin: ClosedRange<UInt64>?
+        private let googleLogin: PoolStore.GoogleLoginConfirmation?
 
         @MainActor init(store: PoolStore, accounts: [AccountRecord]) {
             let state = store.accountPresentation
             let logins = accounts.filter { !$0.isPreviousLogin }
             total = logins.count
-            var confirmation: ClosedRange<UInt64>?
+            var confirmation: PoolStore.GoogleLoginConfirmation?
             if !store.isConnected || store.isDaemonAnsweringSlowly {
                 notice = store.connectionSubtitle
                 candidates = []
@@ -302,10 +302,7 @@ struct MainSidebarView: View {
                     if let client = ProviderClient(account.provider), store.clientSetup.states[client]?.needsInstall == true {
                         return false
                     }
-                    if account.provider == .antigravity, account.id == "antigravity:local" {
-                        confirmation = store.trailRunways.nativeLoginValidity(for: account)
-                        return confirmation != nil
-                    }
+                    if let login = store.googleLoginConfirmation(for: account) { confirmation = login }
                     return true
                 }
             }

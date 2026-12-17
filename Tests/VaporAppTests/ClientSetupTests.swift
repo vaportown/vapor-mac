@@ -60,6 +60,22 @@ final class ClientSetupTests: XCTestCase {
         XCTAssertEqual(setup.states[.claude], .installed)
     }
 
+    func testGoogleCheckDoesNotSurviveRemovalOrReinstallation() async {
+        let commands = Commands()
+        commands.add(.agy)
+        let setup = ClientSetup()
+        setup.start(.init(installed: commands.installed, install: { _, _ in XCTFail() }))
+        await setup.refresh()?.value
+        setup.setGoogleCheck(1_000)
+        XCTAssertEqual(setup.googleCheck, 1_000)
+        commands.remove(.agy)
+        await setup.refresh()?.value
+        setup.setGoogleCheck(1_100)
+        commands.add(.agy)
+        await setup.refresh()?.value
+        XCTAssertNil(setup.googleCheck)
+    }
+
     func testOneDownloadAcrossViewsRejectsDuplicatesAndIgnoresLateProgress() async throws {
         let commands = Commands()
         let setup = ClientSetup()

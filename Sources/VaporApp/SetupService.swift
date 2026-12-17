@@ -185,6 +185,14 @@ struct SetupServiceInstaller: Sendable {
         process.arguments = [script.path, "--host-only"] + (registerOnly ? ["--register-service"] :
             ["--vapor-version", LocalDaemonDiscovery.pinnedRelease, "--start-new-host"])
         process.environment = environment(from: ProcessInfo.processInfo.environment)
+        return SetupCommand.run(process, timeout: timeout)
+    }
+}
+
+/// A setup command returns only its exit status. Keep its output and the
+/// person's current project out of the app, logs, and diagnostic snapshots.
+enum SetupCommand {
+    static func run(_ process: Process, timeout: TimeInterval) -> Bool {
         process.currentDirectoryURL = URL(fileURLWithPath: "/")
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
@@ -193,7 +201,7 @@ struct SetupServiceInstaller: Sendable {
         process.terminationHandler = { _ in finished.signal() }
         do { try process.run() } catch { return false }
         guard finished.wait(timeout: .now() + timeout) == .success else {
-            // Include a stalled download, but only signal our own process group.
+            // Only signal our own process group.
             let pid = process.processIdentifier
             if process.isRunning, pid > 1 {
                 kill(getpgid(pid) == pid ? -pid : pid, SIGTERM)

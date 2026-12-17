@@ -23,13 +23,37 @@ final class ClientSetup {
     struct Operations: Sendable {
         let installed: @Sendable (ProviderClient) -> Bool
         let install: @Sendable (ProviderClient, @escaping ClientInstaller.Progress) async throws -> Void
+        var antigravitySignedIn: @Sendable () async -> Bool = { false }
 
         static func local(_ installer: ClientInstaller = ClientInstaller()) -> Self {
-            Self(installed: installer.installed, install: installer.install)
+            Self(installed: installer.installed, install: installer.install,
+                 antigravitySignedIn: installer.antigravitySignedIn)
         }
     }
 
-    private(set) var states: [ProviderClient: State] = [:]
+    private(set) var states: [ProviderClient: State] = [:] {
+        didSet {
+            if oldValue[.agy] == .installed && states[.agy] != .installed { setGoogleCheck(nil) }
+        }
+    }
+    @ObservationIgnored private var checkRevision: UInt64 = 0
+
+    /// This is evidence of sign-in only. The host remains the sole source of
+    /// the Google address and plan. Forget the result on disconnect or removal.
+    private(set) var googleCheck: UInt64?
+
+    func setGoogleCheck(_ time: UInt64?) {
+        checkRevision &+= 1
+        googleCheck = states[.agy] == .installed ? time : nil
+    }
+
+    func checkGoogleLogin() async -> Bool {
+        guard let operations, states[.agy] == .installed else { return false }
+        let revision = checkRevision
+        let success = await operations.antigravitySignedIn()
+        return success && revision == checkRevision
+    }
+
     @ObservationIgnored private var operations: Operations?
     @ObservationIgnored private var scan: Task<Void, Never>?
     @ObservationIgnored private var jobs: [ProviderClient: (id: UUID, task: Task<Void, Never>)] = [:]
@@ -132,6 +156,22 @@ final class ClientSetup {
 }
 
 extension PoolStore {
+    struct GoogleLoginConfirmation: Equatable {
+        let host: ClosedRange<UInt64>?
+        let checked: UInt64?
+
+        func contains(_ now: UInt64) -> Bool {
+            if host?.contains(now) == true { return true }
+            guard let checked, now >= checked else { return false }
+            return now - checked <= 900
+        }
+    }
+
+    func googleLoginConfirmation(for row: AccountRecord) -> GoogleLoginConfirmation? {
+        guard row.provider == .antigravity, row.id == "antigravity:local" else { return nil }
+        return GoogleLoginConfirmation(host: trailRunways.nativeLoginValidity(for: row), checked: clientSetup.googleCheck)
+    }
+
     func isLocalSetupAccount(_ account: AccountRecord) -> Bool {
         AccountActionTarget(row: account, origin: connectionMode, hosts: accountPresentation.hosts).isLocal
     }

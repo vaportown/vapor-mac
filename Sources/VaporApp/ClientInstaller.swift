@@ -22,12 +22,36 @@ struct ClientInstaller: Sendable {
     }
 
     func installed(_ client: ProviderClient) -> Bool {
-        directories.contains { directory in
+        command(client) != nil
+    }
+
+    private func command(_ client: ProviderClient) -> URL? {
+        for directory in directories {
             let file = URL(fileURLWithPath: directory).appendingPathComponent(client.rawValue)
             var info = stat()
-            return stat(file.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG
-                && FileManager.default.isExecutableFile(atPath: file.path)
+            if stat(file.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+               FileManager.default.isExecutableFile(atPath: file.path) { return file }
         }
+        return nil
+    }
+
+    /// A manual check can confirm the local login without the host's Python
+    /// status-line helper. Never launch a shell, ask for credentials or read output.
+    @concurrent func antigravitySignedIn() async -> Bool {
+        guard let file = command(.agy)?.resolvingSymlinksInPath(), !Task.isCancelled,
+              (try? verifySignature(file, client: .agy)) != nil,
+              !Task.isCancelled else { return false }
+        let process = Self.statusProcess(file, home: FileManager.default.homeDirectoryForCurrentUser.path)
+        return SetupCommand.run(process, timeout: 6)
+    }
+
+    static func statusProcess(_ file: URL, home: String) -> Process {
+        let process = Process()
+        process.executableURL = file
+        process.arguments = ["login", "--status"]
+        process.environment = ["HOME": home, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+                               "AGY_CLI_DISABLE_AUTO_UPDATE": "true", "BROWSER": "/usr/bin/false"]
+        return process
     }
 
     func install(_ client: ProviderClient, progress: @escaping Progress) async throws {
