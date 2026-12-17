@@ -188,6 +188,14 @@ extension SnapshotRenderer {
                 try key(45, "n", .command)
                 _ = try element(in: host, id: "vapor.prompt.browse")
             }
+            @MainActor func waitForPanel(_ selection: String?) throws {
+                // Return opens the panel synchronously. Focus loss and the
+                // resulting accessibility tree can arrive on different turns.
+                guard let selection, model.panelSelection == selection, window.firstResponder !== editor else {
+                    throw failure("Expected the selected panel with focus outside the editor")
+                }
+                _ = try element(in: host, id: "vapor.panel", excluding: "vapor.prompt.browse", timeout: .seconds(5))
+            }
             try edit()
             guard window.firstResponder === editor else { throw failure("New session did not focus the editor") }
             let draftRange = (draft as NSString).range(of: "last build")
@@ -207,9 +215,9 @@ extension SnapshotRenderer {
             try key(MainWindowKeys.downArrow, "\u{f701}")
             guard model.selection == rows[1][min(1, rows[1].count - 1)] else { throw failure("Down skipped a row") }
             try key(MainWindowKeys.returnKey, "\r")
-            _ = try element(in: host, id: "vapor.panel", excluding: "vapor.prompt.browse")
             let selected = model.selection
-            guard selected != nil, model.panelSelection == selected, window.firstResponder !== editor else {
+            try waitForPanel(selected)
+            guard model.selection == selected, model.panelSelection == selected, window.firstResponder !== editor else {
                 throw failure("Opening the panel stole grid focus")
             }
             try writePNG(host, to: browsing, size: size)
@@ -220,7 +228,7 @@ extension SnapshotRenderer {
                 throw failure("Returning to the prompt changed the draft or sent it")
             }
             try key(MainWindowKeys.escapeKey, "\u{1b}")
-            _ = try element(in: host, id: "vapor.panel", excluding: "vapor.prompt.browse")
+            try waitForPanel(selected)
             guard model.selection == selected, model.panelSelection == selected, window.firstResponder !== editor else {
                 throw failure("Escape closed the conversation before leaving the editor")
             }

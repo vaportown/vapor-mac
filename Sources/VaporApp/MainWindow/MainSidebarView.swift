@@ -75,7 +75,8 @@ struct MainSidebarView: View {
                 }
                 .frame(width: geometry.size.width, height: height, alignment: .top)
             }
-            WorkspaceFooter(store: store, model: model, status: status)
+            WorkspaceFooter(store: store, model: model, status: status,
+                            gridOverlay: route.connected && !writing ? overlayCoordinator : nil)
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .background(isCompact ? VaporTheme.panelBg : VaporTheme.footerBg)
@@ -297,6 +298,7 @@ struct WorkspaceFooter: View {
     let store: PoolStore
     let model: MainWindowModel
     let status: MainSidebarView.HarnessStatus?
+    var gridOverlay: VaporOverlayCoordinator?
 
     // spec[impl ui.button.effect]
     var body: some View {
@@ -317,7 +319,11 @@ struct WorkspaceFooter: View {
                     ])
                     .help([VaporShortcut.showArchived.labelling("Archived"), VaporShortcut.forum.labelling("Forum")]
                         .joined(separator: "\n"))
-                    Spacer(minLength: 0)
+                    if let gridOverlay {
+                        SessionTopicKey(store: store, model: model, overlay: gridOverlay)
+                    } else {
+                        Spacer(minLength: 0)
+                    }
                     if let status {
                         LiveClock(store: store) { now in
                             let label = status.label(at: now)

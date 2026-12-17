@@ -24,6 +24,26 @@ public struct SessionMap: Equatable, Sendable {
 
     private let positions: [String: Int]
     private var topics: [String: Int] = [:]
+    private var names: [Int: String] = [:]
+
+    package struct Topic: Equatable, Sendable, Identifiable {
+        package let id: Int
+        package let name: String
+    }
+
+    /// spec[impl session.grid.topics]
+    /// Use the same name on a cell and in the key. Filtering changes the
+    /// number of visible members, never the name or colour of the group.
+    package func subject(for id: String) -> Topic? {
+        guard let slot = topics[id] else { return nil }
+        return Topic(id: slot, name: names[slot] ?? "Topic \(slot + 1)")
+    }
+
+    package func named(with documents: [String: SessionTopicNames.Document]) -> Self {
+        var result = self
+        result.names = SessionTopicNames.names(for: topics, documents: documents)
+        return result
+    }
 
     package var embeddingCount: Int { topics.count }
     package var topicCount: Int { Set(topics.values).count }
@@ -79,8 +99,8 @@ public struct SessionMap: Equatable, Sendable {
     }
 
     /// spec[impl session.grid.semantic] spec[impl session.grid.embeddings]
-    /// Follow the closest unused neighbor, starting with the newest session.
-    /// The order and avatar colours share one matrix of cosine similarities.
+    /// Start with the newest session. Finish one topic before moving to
+    /// another, then improve the order within each topic.
     /// Only the bounded embedding worker builds it, never a view or key event.
     public static func semanticOrder(_ ids: [String], vectors: [String: [Float]]) throws -> SessionMap? {
         guard ids.count <= embeddingLimit else { return nil }
@@ -107,19 +127,70 @@ public struct SessionMap: Equatable, Sendable {
                 similarity[j * count + i] = dot
             }
         }
+        var linkage = similarity
+        let topics = try subjectGroups(available, similarity: &linkage)
+        let slots = available.map { topics[$0] }
         var remaining = Array(1..<count)
         var path = [0]
         while let last = path.last, !remaining.isEmpty {
             let row = last * count
             var next = 0
-            for i in remaining.indices where similarity[row + remaining[i]] > similarity[row + remaining[next]] {
-                next = i
+            for i in remaining.indices.dropFirst() {
+                let same = slots[remaining[i]] == slots[last]
+                let bestSame = slots[remaining[next]] == slots[last]
+                let closer = similarity[row + remaining[i]] > similarity[row + remaining[next]]
+                if (same && !bestSame) || (same == bestSame && closer) {
+                    next = i
+                }
             }
             path.append(remaining.remove(at: next))
         }
+        try improveNeighbors(&path, slots: slots, similarity: similarity)
         var map = Self(order: path.map { available[$0] })
-        map.topics = try subjectGroups(available, similarity: &similarity)
+        map.topics = topics
         return map
+    }
+
+    /// A greedy walk can strand a session far from its closest match. One
+    /// bounded 2-opt pass reverses stretches inside a topic. Only the two
+    /// boundary edges change. Keep the first session in each group fixed.
+    private static func improveNeighbors(_ path: inout [Int], slots: [Int?], similarity: [Float]) throws {
+        let count = path.count
+        var nearest = [Int?](repeating: nil, count: count)
+        for i in path.indices {
+            var best = -Float.infinity
+            for j in path.indices where i != j {
+                let score = similarity[i * count + j]
+                if score > best {
+                    nearest[i] = j
+                    best = score
+                } else if score == best {
+                    // Equal vectors carry no preference. Keep their start order.
+                    nearest[i] = nil
+                }
+            }
+        }
+        func edge(_ i: Int, _ j: Int) -> Float {
+            guard j < count else { return 0 }
+            let a = path[i], b = path[j]
+            guard slots[a] == slots[b] else { return 0 }
+            // Count both directions when a pair are each other's closest match.
+            return similarity[a * count + b] + (nearest[a] == b ? 1 : 0) + (nearest[b] == a ? 1 : 0)
+        }
+        for i in 0..<(count - 2) {
+            try Task.checkCancellation()
+            var gain: Float = 0.0001
+            var end = i + 1
+            for j in (i + 2)..<count {
+                guard slots[path[i]] == slots[path[j]] else { break }
+                let delta = edge(i, j) - edge(i, i + 1) + edge(i + 1, j + 1) - edge(j, j + 1)
+                if delta > gain {
+                    gain = delta
+                    end = j
+                }
+            }
+            if end > i + 1 { path[(i + 1)...end].reverse() }
+        }
     }
 
     /// spec[impl session.grid.avatar]
@@ -169,6 +240,8 @@ public struct SessionMap: Equatable, Sendable {
     package func projected(onto rows: [TaskRecord]) -> Self {
         var result = Self(order: applying(to: rows).map(\.hostIdentity))
         result.topics = topics.filter { result.positions[$0.key] != nil }
+        let visible = Set(result.topics.values)
+        result.names = names.filter { visible.contains($0.key) }
         return result
     }
 

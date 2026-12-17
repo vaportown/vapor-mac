@@ -97,6 +97,23 @@ final class SessionMapEmbeddingsTests: XCTestCase {
         XCTAssertEqual(vector[1], 1 / Float(10).squareRoot(), accuracy: 0.0001)
     }
 
+    // spec[verify session.grid.private] spec[verify session.grid.topics]
+    func testDisplayNamesNeverReuseAPathOrAddressFromTheEmbeddingFallback() async throws {
+        let model = Model()
+        let provider = model.provider()
+        let tasks = [task("path", title: "", project: "/demo/private-roadmap"),
+                     task("url", title: "", project: "https://example.invalid/private-roadmap"),
+                     task("named", title: "", project: "Orchestra")]
+        for _ in 0..<2 {
+            let snapshot = try await provider.snapshot(for: tasks, features: features, isCurrent: { true })
+            XCTAssertEqual(snapshot.vectors.count, 3)
+            let ids = tasks.map(\.hostIdentity)
+            let names = SessionTopicNames.names(for: [ids[0]: 0, ids[1]: 0, ids[2]: 1], documents: snapshot.documents)
+            XCTAssertEqual(names, [0: "Other", 1: "Orchestra"])
+        }
+        XCTAssertEqual(model.requests.count, 1)
+    }
+
     // spec[verify summary.reader.recovery]
     func testCorrectionsWithdrawalsAndWrapperChangesInvalidateTheVector() async throws {
         let model = Model()
