@@ -260,7 +260,7 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/continuous-session-history/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/continuous-session-history/steps", "each": "/expect"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/continuous-session-history/steps", "each": "/image", "equals": ["history-start-360.png", "history-retry-360.png", "history-continued-360.png", "history-return-360.png", "history-start-760.png", "history-retry-760.png", "history-continued-760.png", "history-return-760.png"]},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-return/steps", "each": "/image", "equals": ["ios-list-start.png", "ios-list-end.png", "ios-list-back.png", "ios-list-swipe.png"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-return/steps", "each": "/image", "equals": ["ios-list-start.png", "ios-list-end.png", "ios-list-back.png", "ios-list-swipe.png", "ios-list-push.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-browser/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-browser/steps/0/image", "equals": "ios-session-point.png"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-browser/steps/1/image", "equals": "ios-session-browser.png"},

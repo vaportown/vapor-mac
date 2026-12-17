@@ -54,6 +54,10 @@ if journey in ("ci", "access", "session-details"):
         "SessionRowActionTests/testReturningFromALaterSessionKeepsTheListPosition",
         ("ios-list-start", "ios-list-end", "ios-list-back", "ios-list-swipe"),
     ))
+    selected.append((
+        "SessionRowActionTests/testReturningFromAPushedSessionRevealsItsPageWithoutPriorScrolling",
+        ("ios-list-push",),
+    ))
     selected.append(("SessionRowActionTests/testIdleSessionShowsItsTitleAndOneCopyableRexPathWithoutADecision", ()))
     selected.append((
         "SessionRowActionTests/testBrowserRequestsPointToTheRightDeviceAndLeavePermissionsAlone",

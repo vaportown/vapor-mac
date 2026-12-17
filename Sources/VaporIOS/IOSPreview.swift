@@ -136,7 +136,7 @@ enum IOSPreview {
 
     private static var laterSessions: [TaskRecord] {
         #if targetEnvironment(simulator)
-        if ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "session-list" {
+        if ["session-list", "session-push"].contains(ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? "") {
             let rows = (1...SessionGrid.recentPage).map { index in
                 task(id: "studio-ready-\(index)", host: "studio", title: "Review build \(index)", state: .idle, headline: "Ready")
             }
@@ -191,6 +191,9 @@ enum IOSPreview {
         if scenario == .sessionRowActions, ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "paused" {
             advanceActivity(&store.state, step: 2)
             advanceActivity(&store.state, step: 3)
+        }
+        if scenario == .sessionRowActions, ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "session-push" {
+            store.handlePushRoute(PushRoute(hostId: "studio", taskId: "studio-closed"))
         }
         #endif
         switch scenario {

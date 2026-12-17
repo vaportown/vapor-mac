@@ -212,7 +212,6 @@ struct IOSTasksView: View {
             requestPromptFocus = false
         }
         .onChange(of: store.accountVisit) { _, _ in resetCursor() }
-        .onChange(of: store.state.selectedHostId) { _, _ in resetCursor() }
         .onChange(of: mission) { _, visit in
             if visit == nil { clearMissionEditor() }
         }
@@ -582,6 +581,9 @@ struct IOSTasksView: View {
     private func resetList() {
         visibleSessions = SessionGrid.recentPage
         resetCursor()
+        // A push can switch hosts and clear a filter in the same update as
+        // opening detail. Restore only a target resolved in the new scope.
+        if query.isEmpty, !searching, let task = inspectedTask { selectSession(task.hostIdentity) }
         scrollController = VaporScrollController()
         listRevision &+= 1
     }
@@ -660,6 +662,11 @@ struct IOSTasksView: View {
                     let groups = VaporAppCoreBridge.shared.sessionGroups(tasks, query: query, width: Float(width))
                     let sections = store.sessionActivity.sections(groups)
                     let columns = Self.gridColumns(width: width)
+                    // A notification can open detail before this viewport exists.
+                    // A working session can also move below the fold while read.
+                    let required = keyboardSelection.map {
+                        SessionGrid.pageLimit(for: $0, in: sections.flatMap(\.rows), shown: visibleSessions)
+                    } ?? visibleSessions
                     VaporSmoothScrollView(scrollToTopTrigger: listRevision, controller: scrollController,
                                           initialOffsetY: scrollController.verticalOffset) {
                         VStack(alignment: .leading, spacing: 8) {
@@ -676,6 +683,13 @@ struct IOSTasksView: View {
                                 revealKeyboardSelection = false
                                 scrollController.reveal(top: frame.minY - 6, bottom: frame.maxY + 6)
                             }
+                    }
+                    // The wide sidebar stays mounted when switching hosts.
+                    // React to an unmet page even if both targets need page two.
+                    .onChange(of: required > visibleSessions ? required : nil, initial: true) { _, limit in
+                        guard let limit, limit > visibleSessions else { return }
+                        revealKeyboardSelection = true
+                        visibleSessions = limit
                     }
                 }
             }
@@ -789,6 +803,7 @@ struct IOSTasksView: View {
         guard mission == nil, store.sessionSelection.pending != nil, store.selectedTab == .tasks,
               store.isSignedIn, !store.state.subscriptionRequired,
               let task = store.sessionSelection.requested(in: visibleTasks) else { return }
+        query = ""
         open(task)
     }
 

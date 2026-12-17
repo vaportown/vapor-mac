@@ -144,6 +144,23 @@ final class SessionGridTests: XCTestCase {
         XCTAssertEqual(SessionGrid.drawnOrder(layout, archived: false, recentShown: SessionGrid.recentPage).count, 24)
     }
 
+    func testReturnFromNotificationRevealsALaterClosedSessionWithoutShrinkingThePage() throws {
+        let target = task("late", state: .exited, host: "studio")
+        let first = (0..<SessionGrid.recentPage).map { task("first-\($0)", host: "studio") }
+        let rows = [task("late", host: "other")] + first + [target]
+        var selection = CompanionSessionSelection()
+        selection.receive(PushRoute(hostId: "studio", taskId: target.id))
+        let requested = try XCTUnwrap(selection.requested(in: rows))
+        selection.open(requested)
+        let id = try XCTUnwrap(selection.inspected(in: rows)?.hostIdentity)
+        let limit = SessionGrid.pageLimit(for: id, in: rows, shown: SessionGrid.recentPage)
+        XCTAssertEqual(limit, 2 * SessionGrid.recentPage)
+        XCTAssertEqual(rows.prefix(limit).last?.hostIdentity, target.hostIdentity)
+        XCTAssertEqual(SessionGrid.pageLimit(for: id, in: [target] + first, shown: limit), limit)
+        XCTAssertEqual(SessionGrid.pageLimit(for: id, in: Array(rows.dropLast()), shown: SessionGrid.recentPage),
+                       SessionGrid.recentPage)
+    }
+
     func testHostQualifiedIdsKeepTwoMacsApart() {
         let one = task("t1", host: "studio"), two = task("t1", host: "laptop")
         var marks = SessionMarks()

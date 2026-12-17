@@ -49,6 +49,28 @@ final class SessionRowActionTests: XCTestCase {
         }
     }
 
+    // spec[verify session.grid.layout]
+    func testReturningFromAPushedSessionRevealsItsPageWithoutPriorScrolling() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "session-push"
+        app.launch()
+        let back = app.buttons["Back"]
+        XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        let last = app.buttons["vapor.sessions.row.studio:studio-closed"]
+        XCTAssertFalse(last.exists)
+        back.tap()
+        XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertFalse(app.buttons["vapor.sessions.row.studio:studio-build"].isHittable)
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = "ios-list-push"
+        image.lifetime = .keepAlways
+        add(image)
+        last.tap()
+        XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    }
+
     // spec[verify session.grid.activity] spec[verify approval-request.left-needs-you]
     // spec[verify markdown.rich.shared]
     func testOpenSessionTracksActivityAndRetiresOldRequests() {
