@@ -12,11 +12,15 @@ final class SessionRowActionTests: XCTestCase {
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
         app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "paired-question"
         app.launch()
-        func tap(_ name: String) {
+        func tap(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
             let button = app.buttons[name]
-            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 12), name)
-            assertTapTarget(button)
-            button.tap()
+            guard button.wait(for: \.isHittable, toEqual: true, timeout: 12),
+                  button.wait(for: \.isEnabled, toEqual: true, timeout: 6) else {
+                capture("ios-question-blocked-" + name)
+                XCTFail("Expected an enabled, hittable \(name)", file: file, line: line)
+                return
+            }
+            tapSheetTarget(button, in: app, name, file: file, line: line)
         }
         func capture(_ name: String) {
             let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -25,10 +29,26 @@ final class SessionRowActionTests: XCTestCase {
             add(image)
         }
         tap("ios.question.scan")
+        // The first cold layout can move the choices as the question settles.
+        // Hittability alone doesn't tell us the choice landed or Review is enabled.
+        let option = app.buttons["notification-form-option-0"]
+        let choose = app.buttons["notification-form-choose"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 12))
+        XCTAssertTrue(choose.wait(for: \.isEnabled, toEqual: false, timeout: 6))
         tap("notification-form-option-0")
+        guard option.wait(for: \.isSelected, toEqual: true, timeout: 6) else {
+            capture("ios-question-missing-choice")
+            XCTFail("Now was not selected")
+            return
+        }
         tap("notification-form-choose")
         let confirm = app.buttons["notification-form-confirm"]
-        XCTAssertTrue(confirm.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        guard confirm.wait(for: \.isHittable, toEqual: true, timeout: 6) else {
+            capture("ios-question-missing-review")
+            XCTFail("Review did not open")
+            return
+        }
+        XCTAssertEqual(app.staticTexts["notification-form-recipient"].label, "Answer to session studio-build")
         XCTAssertTrue(app.staticTexts["Now"].exists)
         capture("ios-question-review")
         tap("notification-form-confirm")
