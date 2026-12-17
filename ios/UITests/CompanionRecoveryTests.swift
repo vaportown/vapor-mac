@@ -31,49 +31,49 @@ final class CompanionRecoveryTests: XCTestCase {
     private func sessionNotification(in home: XCUIApplication) -> XCUIElement? {
         let title = "Session needs you"
         let label = NSPredicate(format: "label CONTAINS %@", title)
-        let icon = home.icons.firstMatch
-        let search = home.searchFields.firstMatch
+        func keepOnFailure(_ step: String) {
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = "ios-notification-\(step)"
+            image.lifetime = .deleteOnSuccess
+            add(image)
+        }
         func findCard() -> XCUIElement? {
             let button = home.buttons.matching(label).firstMatch
-            if button.waitForExistence(timeout: 6) { return button }
-            // A card may expose its title separately from its actions.
-            let text = home.staticTexts[title]
-            if text.exists { return text }
-            let cell = home.cells.matching(label).firstMatch
-            return cell.exists ? cell : nil
+            _ = button.waitForExistence(timeout: 4)
+            // An offscreen title can exist before history is visible. A card
+            // can also expose a separate title instead of a button.
+            for item in [button, home.staticTexts.matching(label).firstMatch,
+                         home.cells.matching(label).firstMatch, home.otherElements.matching(label).firstMatch]
+                where item.exists && item.wait(for: \.isHittable, toEqual: true, timeout: 1.5) {
+                return item
+            }
+            return nil
         }
-        func pullDown() {
-            // Icons enter the accessibility tree during the Home transition.
-            // Wait for touch input, then start inside the top left edge.
-            XCTAssertTrue(icon.wait(for: \.isHittable, toEqual: true, timeout: 6),
-                          "SpringBoard did not expose an interactive Home Screen.")
-            let start = home.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.002))
-            let end = home.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.8))
-            start.press(forDuration: 0.1, thenDragTo: end)
-        }
-        pullDown()
-        if let card = findCard() { return card }
+        // SpringBoard can report an offscreen icon first. Its hit target has
+        // no bearing on a system edge gesture. Wait for the Home transition,
+        // then verify the result by locating the actual notification.
+        for visit in 0..<2 {
+            if visit > 0 { XCUIDevice.shared.press(.home) }
+            _ = home.icons.firstMatch.waitForExistence(timeout: 6)
+            let x: CGFloat = visit == 0 ? 0.22 : 0.13
+            let edge = home.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0))
+            let bottom = home.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.82))
+            edge.press(forDuration: 0.1, thenDragTo: bottom)
+            if let card = findCard() { return card }
+            keepOnFailure("edge-\(visit)")
+            let search = home.searchFields.firstMatch
+            if search.exists && search.isHittable { continue }
 
-        let path: String
-        if search.exists && search.isHittable {
-            path = "dismissed Search"
-            XCUIDevice.shared.press(.home)
-            pullDown()
-        } else if icon.exists && icon.isHittable {
-            path = "Home Screen remained interactive"
-            pullDown()
-        } else {
-            // Passive deliveries can be in history below the new cards.
-            // Reveal them without closing Notification Center or tapping a card.
-            path = "revealed history"
+            // Quiet notifications can be below the fold in history. Reveal
+            // them before leaving the shade. Only the caller taps a card.
             let start = home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.78))
-            let end = home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32))
+            let end = home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
             start.press(forDuration: 0.1, thenDragTo: end)
+            if let card = findCard() { return card }
+            keepOnFailure("history-\(visit)")
         }
-        if let card = findCard() { return card }
         let matches = home.descendants(matching: .any).matching(label).count
-        XCTFail("Notification Center did not show \(title) after \(path). " +
-                "Home interactive=\(icon.exists && icon.isHittable), search=\(search.exists), title matches=\(matches).")
+        XCTFail("Notification Center did not show \(title) in new notifications or history. Title matches=\(matches).")
         return nil
     }
 

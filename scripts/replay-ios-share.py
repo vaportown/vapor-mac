@@ -6,6 +6,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -60,6 +61,29 @@ else:
             )))
 suites = ["-only-testing:VaporIOSUITests/" + suite for suite, _ in selected]
 checkpoints = [name for _, names in selected for name in names]
+
+
+def export_notification_failure(result, images):
+    # CI collects individual frames, never whole result bundles. Only export
+    # these four explicitly named screenshots of the disposable simulator.
+    try:
+        subprocess.run(["xcrun", "xcresulttool", "export", "attachments", "--only-failures",
+                        "--path", result, "--output-path", images], timeout=30, check=True)
+        for test in json.loads((images / "manifest.json").read_text()):
+            for record in test["attachments"]:
+                title = record["suggestedHumanReadableName"]
+                name = re.match(r"(ios-notification-(?:edge|history)-[01])(?:$|[._ -])", title)
+                if name is None:
+                    continue
+                source = images / Path(record["exportedFileName"]).name
+                if not source.is_symlink() and source.is_file() and source.stat().st_size <= 8 * 1024 * 1024:
+                    png = source.read_bytes()
+                    if png.startswith(b"\x89PNG\r\n\x1a\n"):
+                        (output / f"failed-{name[1]}.png").write_bytes(png)
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
+        print("Notification diagnostics unavailable:", type(error).__name__, file=sys.stderr)
+
+
 with tempfile.TemporaryDirectory() as temp:
     result = Path(temp, journey + ".xcresult")
     images = Path(temp, "attachments")
@@ -85,6 +109,8 @@ with tempfile.TemporaryDirectory() as temp:
             if summary.returncode == 0:
                 for failure in json.loads(summary.stdout).get("testFailures", []):
                     print(failure.get("testName"), failure.get("failureText"), file=sys.stderr)
+            if journey in ("ci", "access"):
+                export_notification_failure(result, images)
             shutil.move(result, output / f"failed-{journey}.xcresult")
         sys.exit(attempt.returncode)
     subprocess.run(["xcrun", "xcresulttool", "export", "attachments", "--path", result,
