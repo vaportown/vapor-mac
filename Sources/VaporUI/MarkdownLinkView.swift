@@ -23,6 +23,9 @@ final class MarkdownLinkView: NSTextView, @MainActor NSLayoutManagerDelegate {
     private var style: MarkdownTextStyle?
     private var enabled = true
     private(set) var chips = [MarkdownChip]()
+    // A stack asks for the collapsed, ideal and fitted widths on each pass.
+    // Keep a few immutable text extents per view, never the text of a prior row.
+    private var measurements: [(width: CGFloat, rect: CGRect)] = []
     private var fragments = [Int: [MarkdownChip.Fragment]]()
     private weak var trackedClip: NSClipView?
     private var tracking: NSTrackingArea?
@@ -37,6 +40,7 @@ final class MarkdownLinkView: NSTextView, @MainActor NSLayoutManagerDelegate {
         stopTrackingLink()
         self.spans = spans
         self.style = style
+        measurements.removeAll(keepingCapacity: true)
         chips.removeAll(keepingCapacity: true)
         fragments.removeAll(keepingCapacity: true)
         let text = NSMutableAttributedString()
@@ -80,8 +84,19 @@ final class MarkdownLinkView: NSTextView, @MainActor NSLayoutManagerDelegate {
     func measure(_ proposed: CGFloat?) -> CGSize {
         guard let container = textContainer, let layout = layoutManager else { return .zero }
         let width = max(1, min(proposed ?? 100_000, 100_000))
-        layoutText(width: width)
-        let rect = layout.usedRect(for: container)
+        let available = max(1, width - 2 * textContainerInset.width)
+        let rect: CGRect
+        if let cached = measurements.first(where: { $0.width == available }) {
+            rect = cached.rect
+        } else {
+            layoutText(width: width)
+            rect = layout.usedRect(for: container)
+            // A subsequent proposal can be a cache hit without another frame
+            // assignment. Leave selection and accessibility at the drawn width.
+            if bounds.width > 0 { layoutText(width: bounds.width) }
+            if measurements.count == 4 { measurements.removeFirst() }
+            measurements.append((available, rect))
+        }
         return CGSize(width: proposed?.isFinite == true ? width : ceil(rect.maxX) + 2 * textContainerInset.width,
                       height: ceil(rect.maxY))
     }

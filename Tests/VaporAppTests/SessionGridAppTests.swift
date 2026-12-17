@@ -332,10 +332,15 @@ final class SessionGridAppTests: XCTestCase {
         let model = MainWindowModel(defaults: nil)
         let tasks = model.layout(s).sessions
         XCTAssertGreaterThan(tasks.count, 1)
+        let bounds = GridMenu.Edges(tasks)
+        let reversed = GridMenu.Edges(Array(tasks.reversed()))
         for task in tasks {
             let menu = GridMenu.items(task: task, store: s, model: model, section: .sessions)
-            let actions = GridMenu.assistiveItems(task: task, store: s, model: model, section: .sessions, edges: .init(tasks))
+            let edges = bounds.forSession(task.hostIdentity)
+            let actions = GridMenu.assistiveItems(task: task, store: s, model: model, section: .sessions, edges: edges)
             XCTAssertEqual(actions.dropFirst().map(\.id), menu.map(\.id))
+            let endpoint = task.hostIdentity == bounds.first || task.hostIdentity == bounds.last
+            XCTAssertEqual(edges != reversed.forSession(task.hostIdentity), endpoint)
         }
     }
 

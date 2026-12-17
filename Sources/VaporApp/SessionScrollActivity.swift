@@ -9,13 +9,14 @@ extension EnvironmentValues {
     @Entry var sessionScroll: SessionScrollActivity? = nil
 }
 
-/// Each viewport has its own clock and pending action. Only those two states
-/// need to catch up after scrolling. Session data stays live.
+/// Each viewport catches up its clock and hover after scrolling. In
+/// Latest the grid also keeps sessions under the pointer as updates arrive.
 @MainActor @Observable
 final class SessionScrollActivity {
     let controller = VaporScrollController(wheelTargetsViewport: true)
     private(set) var displayTime: UInt64?
     @ObservationIgnored private var scrolling = false
+    @ObservationIgnored private weak var latestGrid: MainWindowModel.GridArrangement?
     @ObservationIgnored private var latestTime: UInt64?
     @ObservationIgnored private var pending: (id: String, target: Binding<Bool>)?
 
@@ -24,8 +25,16 @@ final class SessionScrollActivity {
         if !scrolling { displayTime = time }
     }
 
-    func begin() {
+    func begin(grid: MainWindowModel.GridArrangement? = nil) {
         scrolling = true
+        follow(grid)
+    }
+
+    func follow(_ grid: MainWindowModel.GridArrangement?) {
+        guard scrolling, grid !== latestGrid else { return }
+        latestGrid?.setScrollingLatest(false)
+        latestGrid = grid
+        grid?.setScrollingLatest(true)
     }
 
     // spec[impl ui.row.context-actions]
@@ -43,6 +52,7 @@ final class SessionScrollActivity {
     }
 
     func finish(cancelled: Bool = false) {
+        follow(nil)
         scrolling = false
         displayTime = latestTime
         if !cancelled { pending?.target.wrappedValue = true }
@@ -55,12 +65,14 @@ struct SessionScrollObserver: View {
     let store: PoolStore
     let activity: SessionScrollActivity
     let isOpen: Bool
+    var latestGrid: MainWindowModel.GridArrangement?
 
     var body: some View {
         Color.clear
             .onChange(of: store.nowSecs, initial: true) { _, time in activity.tick(time) }
+            .onChange(of: latestGrid.map(ObjectIdentifier.init)) { _, _ in activity.follow(latestGrid) }
             .onReceive(NotificationCenter.default.publisher(for: NSScrollView.willStartLiveScrollNotification)) { note in
-                if let scroll = note.object as? NSScrollView, scroll === activity.controller.scrollView { activity.begin() }
+                if let scroll = note.object as? NSScrollView, scroll === activity.controller.scrollView { activity.begin(grid: latestGrid) }
             }
             .onReceive(NotificationCenter.default.publisher(for: NSScrollView.didEndLiveScrollNotification)) { note in
                 if let scroll = note.object as? NSScrollView, scroll === activity.controller.scrollView { activity.finish() }

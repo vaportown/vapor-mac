@@ -1,0 +1,2 @@
+- Scroll through Latest while sessions update. Cards keep their places until you finish scrolling, then return to the newest order. Questions and status changes still appear as they arrive.
+- Reuse text measurements when you scroll past links in a Mission or session card.

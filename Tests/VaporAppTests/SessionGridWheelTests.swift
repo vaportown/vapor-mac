@@ -150,6 +150,105 @@ final class SessionGridWheelTests: XCTestCase {
         }
     }
 
+    // spec[verify session.grid.recent] spec[verify session.grid.identity]
+    func testLatestKeepsItsTargetsDuringLiveScrollAndCatchesUpOnRelease() async throws {
+        _ = NSApplication.shared
+        let now: UInt64 = 1_799_222_400
+        func task(_ i: Int, edited: UInt64? = nil) -> TaskRecord {
+            TaskRecord(id: "fixture-\(i)", prompt: "Build", title: "Session \(i)", provider: .codex,
+                       cwd: "/work/app", project: "app", rexSession: "fixture", state: .working,
+                       headline: edited == nil ? "Reading" : "Edited \(i)", createdAtSecs: now - 200,
+                       updatedAtSecs: edited ?? now - UInt64(i))
+        }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: (0..<36).map { task($0) })
+        let model = MainWindowModel(defaults: nil)
+        model.chooseOrder(.latest)
+        model.density = .standard
+        let grid = SessionGridView(store: store, model: model, overlayCoordinator: VaporOverlayCoordinator())
+        let host = NSHostingView(rootView: grid)
+        host.sizingOptions = []
+        let window = FixtureWindow(contentRect: CGRect(x: 0, y: 0, width: 680, height: 410),
+                                   styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        await settle(host)
+        func viewport(_ parent: NSView) -> NSScrollView? {
+            if let scroll = parent as? NSScrollView,
+               (scroll.documentView?.frame.height ?? 0) > scroll.bounds.height + 200 { return scroll }
+            for child in parent.subviews {
+                if let found = viewport(child) { return found }
+            }
+            return nil
+        }
+        let scroll = try XCTUnwrap(viewport(host))
+        let center = NotificationCenter.default
+        let initial = model.walkOrder(store)
+        XCTAssertEqual(initial, (0..<36).map { task($0).hostIdentity })
+        model.select(initial[2], store: store)
+        await settle(host)
+        let rows = model.gridDocument(store)
+        let revision = rows.activityRevision
+        center.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        scroll.contentView.scroll(to: CGPoint(x: 0, y: 160))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        for i in [5, 2, 7] {
+            store.state.tasks[i] = task(i, edited: now + UInt64(i + 1))
+            await settle(host)
+            XCTAssertEqual(model.walkOrder(store), initial)
+            XCTAssertEqual(rows[initial[i]]?.headline, "Edited \(i)")
+        }
+        center.post(name: NSScrollView.didEndLiveScrollNotification, object: NSScrollView())
+        XCTAssertEqual(rows.activityRevision, revision)
+        XCTAssertEqual(model.selection, initial[2])
+        center.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        await settle(host)
+        XCTAssertEqual(rows.activityRevision, revision + 1)
+        XCTAssertEqual(Array(model.walkOrder(store).prefix(3)), [initial[7], initial[5], initial[2]])
+        XCTAssertEqual(model.selectedTask(store)?.headline, "Edited 2")
+        XCTAssertFalse(window.isVisible)
+        XCTAssertFalse(store.allowConnections)
+    }
+
+    // spec[verify session.grid.recent]
+    func testLatestPublishesOnlyNewOrdersAndReleasesAnInterruptedGesture() throws {
+        let now: UInt64 = 1_799_222_400
+        func task(_ i: Int, _ time: UInt64) -> TaskRecord {
+            TaskRecord(id: "item-\(i)", prompt: "Build", title: "Session \(i)", provider: .codex,
+                       cwd: "/work/app", project: "app", rexSession: "fixture", state: .working,
+                       headline: "Updated \(time)", createdAtSecs: now - 100, updatedAtSecs: time)
+        }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: (0..<6).map { task($0, now - UInt64($0)) })
+        let model = MainWindowModel(defaults: nil)
+        model.chooseOrder(.latest)
+        let rows = model.gridDocument(store)
+        let order = model.walkOrder(store)
+        let revision = rows.activityRevision
+        for t in 1...6 {
+            store.state.tasks[0] = task(0, now + UInt64(t))
+            XCTAssertEqual(model.walkOrder(store), order)
+        }
+        XCTAssertEqual(rows.activityRevision, revision)
+        XCTAssertEqual(rows[order[0]]?.headline, "Updated \(now + 6)")
+        let scrolling = SessionScrollActivity()
+        scrolling.begin(grid: rows)
+        store.state.tasks[3] = task(3, now + 10)
+        store.state.tasks[3] = task(3, now - 3)
+        scrolling.finish()
+        XCTAssertEqual(rows.activityRevision, revision)
+        scrolling.begin(grid: rows)
+        store.state.tasks[4] = task(4, now + 20)
+        XCTAssertEqual(model.walkOrder(store), order)
+        scrolling.finish(cancelled: true)
+        XCTAssertEqual(model.walkOrder(store).first, order[4])
+        XCTAssertEqual(rows.activityRevision, revision + 1)
+        // A tied timestamp falls back to creation time and then identity.
+        store.state.tasks[2] = task(2, now + 20)
+        XCTAssertEqual(model.walkOrder(store).first, order[2])
+        XCTAssertEqual(rows.activityRevision, revision + 2)
+        XCTAssertTrue(rows === model.gridDocument(store))
+    }
+
     func testMissionProjectAndHostInputsIgnoreUnrelatedTrafficButKeepExactPaths() throws {
         let store = MenuScrollFixture.store()
         func project(_ path: String) -> ProjectInfo {
