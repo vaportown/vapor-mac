@@ -141,6 +141,57 @@ class CIScopeTests(unittest.TestCase):
                     exec(replay, {})
                 command.assert_not_called()
 
+    def test_access_shards_cover_the_full_journey_once_on_each_runtime(self):
+        from unittest.mock import patch
+        script = ROOT / "scripts/replay-ios-share.py"
+        source = script.read_text(encoding="utf-8")
+        plan = compile(source[:source.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
+        with tempfile.TemporaryDirectory() as folder:
+            def selected(journey):
+                context = {"__file__": str(script)}
+                with patch("sys.argv", [str(script), "phone", folder, journey]):
+                    exec(plan, context)
+                return context["selected"]
+
+            for runtime in (17, 26):
+                Path(folder, "runner.json").write_text('{"runtimeVersion":"%d.0"}' % runtime)
+                access, sessions = selected("host-access"), selected("session-details")
+                self.assertTrue(access and sessions)
+                self.assertEqual(access + sessions, selected("access"))
+                self.assertEqual("IOSTabTests" in dict(sessions), runtime >= 26)
+                self.assertIn("CompanionRecoveryTests", dict(access))
+                self.assertTrue(any(name.startswith("SessionRowActionTests/") for name, _ in sessions))
+        matrix = next(line for line in self.jobs["ios-journey"].splitlines() if "journey: [" in line)
+        for shard in ("host-access", "session-details"):
+            self.assertIn(shard, matrix)
+            self.assertIn('== "' + shard + '"', (ROOT / "scripts/replay-ios.sh").read_text())
+
+    def test_failed_replay_exports_only_diagnostic_images_and_still_fails(self):
+        import runpy
+        from unittest.mock import patch
+        script = ROOT / "scripts/replay-ios-share.py"
+        def command(args, **kwargs):
+            if args[0] == "xcodebuild":
+                Path(args[args.index("-resultBundlePath") + 1]).mkdir()
+                return subprocess.CompletedProcess(args, 65)
+            if "summary" in args:
+                return subprocess.CompletedProcess(args, 0, stdout='{"testFailures":[]}')
+            self.assertIn("--only-failures", args)
+            images = Path(args[args.index("--output-path") + 1])
+            images.mkdir()
+            for name in ("failure.jpg", "screen.png", "recording.mov", "data.txt"):
+                (images / name).write_bytes(b"synthetic")
+            return subprocess.CompletedProcess(args, 0)
+
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, VAPOR_IOS_PREBUILT="0"), \
+                patch("sys.argv", [str(script), "phone", folder, "writing"]), \
+                patch("subprocess.run", side_effect=command):
+            with self.assertRaises(SystemExit) as failed:
+                runpy.run_path(str(script))
+            self.assertEqual(failed.exception.code, 65)
+            self.assertEqual({p.name for p in Path(folder).iterdir()},
+                             {"failed-failure.jpg", "failed-screen.png", "failed-writing.xcresult"})
+
     def test_workflow_jobs_wire_run_mac_and_run_ios_independently(self):
         detect_lines = {line.strip() for line in self.jobs["detect-mac-changes"].splitlines()}
         self.assertIn("run_mac: ${{ steps.check.outputs.run_mac }}", detect_lines)
