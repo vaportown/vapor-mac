@@ -478,7 +478,9 @@
       "start": "An offscreen Mac session has a synthetic question, two choices and one registered iPhone. No real grant is created.",
       "steps": [
         {"action": "Open Answer on iPhone and choose Test phone.", "expect": "The review shows this phone, the whole question, both choices and Allow this iPhone. No approval has run.", "image": "question-phone-review.png"},
-        {"action": "Choose Allow this iPhone, lose its response and choose Check sharing.", "expect": "The Mac finds the active grant and offers Stop sharing without approving twice.", "image": "question-phone-recovery.png"}
+        {"action": "Choose Allow this iPhone, lose its response and choose Check sharing.", "expect": "The Mac finds the active grant and offers Stop sharing without approving twice.", "image": "question-phone-recovery.png"},
+        {"action": "Select the same phone for a one-time session permission.", "expect": "Review the exact request and both alternatives. The Mac has not issued access.", "image": "decision-phone-review.png"},
+        {"action": "Share this request, lose the response and check sharing.", "expect": "The existing grant is visible with a stop action. The Mac does not repeat the grant.", "image": "decision-phone-recovery.png"}
       ],
       "run": ["bash", "scripts/replay-home.sh"],
       "sources": [

@@ -13,20 +13,22 @@ final class ShareQuestionTests: XCTestCase {
     private let stamp = "2026-12-17T13:00:00.000Z"
 
     private func service(
+        permission: Data? = nil,
         live: @escaping @Sendable () -> Bool = { true },
         onPhones: @escaping () async throws -> Void = {},
         run: @escaping (String, Data) async throws -> Data
     ) throws -> QuestionSharing {
         let row = Data(#"{"id":"ntf_a","title":"Which time?","session_id":"build","updated":"\#(stamp)"}"#.utf8)
         let item = try JSONDecoder().decode(NotificationFormList.Item.self, from: row)
-        let local = Data(#"{"id":"ntf_a","session_id":"build","title":"Which time?","state":"open","updated":"\#(stamp)","request":{"answer_path":"mailbox","answer":{"kind":"text"},"actions":[{"id":"reply","label":"Reply"},{"id":"dismiss","label":"Dismiss"},{"id":"open","label":"Open"}]}}"#.utf8)
+        let local = permission ?? Data(#"{"id":"ntf_a","session_id":"build","title":"Which time?","state":"open","updated":"\#(stamp)","request":{"answer_path":"mailbox","answer":{"kind":"text"},"actions":[{"id":"reply","label":"Reply"},{"id":"dismiss","label":"Dismiss"},{"id":"open","label":"Open"}]}}"#.utf8)
         let access = NotificationFormAccess(host: "studio", mountID: "local", surface: "mac", receiptKey: { _ in "" },
             show: { _ in
                 guard live() else { throw CancellationError() }
                 return try JSONDecoder().decode(NotificationFormRecord.self, from: local)
             },
             answer: { _, _ in throw CocoaError(.userCancelled) })
-        return QuestionSharing(item: item, access: access, phones: { _ in
+        return QuestionSharing(item: item, access: access, phones: { decision in
+            XCTAssertEqual(decision, permission != nil)
             try await onPhones()
             return try QuestionPhone.candidates(Data(Self.devices.utf8), host: "studio")
         }, run: run)
@@ -39,6 +41,42 @@ final class ShareQuestionTests: XCTestCase {
         "form":{"id":"ntf_a","session_id":"\#(session)","title":"Which time?","state":"open","updated":"\#(stamp)",
         "request":{"answer_path":"mailbox","answer":{"kind":"text"},"actions":[{"id":"reply","label":"Reply","surfaces":["ios"]}]}}}
         """#.utf8)
+    }
+
+    func testOnePhoneReviewsTheExactPermissionBeforeAnyApproval() async throws {
+        let form = #"""
+        {"id":"ntf_a","session_id":"build","title":"Read the build log?","state":"open","updated":"\#(stamp)",
+         "request":{"answer_path":"mailbox","answer":{"kind":"approval"},"actions":[
+          {"id":"allow_once","label":"Allow once","surfaces":["ios"]},
+          {"id":"reject_once","label":"Reject once","surfaces":["ios"]}]}}
+        """#
+        let prepared = try XCTUnwrap(JSONSerialization.jsonObject(with: prepared()) as? [String: Any])
+        for changed in [false, true] {
+            var calls: [String] = []
+            let sharing = try service(permission: Data(form.utf8)) { op, data in
+                calls.append(op)
+                if op == "approve" { return Data(#"{"applied":true}"#.utf8) }
+                let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+                XCTAssertEqual(body["actions"] as? [String], ["allow_once", "reject_once"])
+                let sent = changed ? form.replacingOccurrences(of: "build log", with: "entire directory") : form
+                return try JSONSerialization.data(withJSONObject: [
+                    "locator": try XCTUnwrap(prepared["locator"]),
+                    "form": try JSONSerialization.jsonObject(with: Data(sent.utf8)),
+                ])
+            }
+            let phones = try await sharing.candidates()
+            let phone = try XCTUnwrap(phones.first)
+            if changed {
+                do { _ = try await sharing.prepare(phone); XCTFail("Changed permission") } catch {}
+                XCTAssertEqual(calls, ["prepare"])
+            } else {
+                let review = try await sharing.prepare(phone)
+                XCTAssertEqual(calls, ["prepare"])
+                let code = try await sharing.approve(review)
+                XCTAssertFalse(code.contains("build log"))
+                XCTAssertEqual(calls, ["prepare", "approve"])
+            }
+        }
     }
 
     func testOnlyOneApprovedQuestionIsInTheCode() async throws {
