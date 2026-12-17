@@ -17,7 +17,7 @@ struct SessionMapLegend {
             hint = "Latest shows the last activity first. Choose Map to group related sessions."
         } else if basis == .learned, let map, map.embeddingCount > 0 {
             label = wide ? "Map · Topics" : "Topics"
-            hint = "EmbeddingGemma 2 grouped \(map.embeddingCount) sessions on this Mac. Sessions in a topic share a color."
+            hint = "EmbeddingGemma 2 grouped \(map.embeddingCount) sessions on this Mac. Outlines match the topics below. Choose a name to find its sessions."
         } else if count < 3 {
             label = wide ? "Map · Started" : "Started"
             hint = "Map shows start order until three sessions can be grouped. Latest shows the last activity first."
@@ -73,7 +73,7 @@ struct SessionMapControls: View {
             }
         }
         if movable > 1 {
-            let legend = SessionMapLegend(model.sessionMap.basis(store: store, rows: rows),
+            let legend = SessionMapLegend(map == nil ? model.sessionMap.basis(store: store, rows: rows) : .learned,
                                           map: map, count: movable, wide: width >= 520, relay: store.connectionMode.isCloudRelay)
             VaporMiniSegmented(
                 selection: Binding(get: { model.sessionMap.order }, set: { model.chooseOrder($0) }),

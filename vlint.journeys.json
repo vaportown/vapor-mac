@@ -711,15 +711,31 @@
         "scripts/session-window-report.py"
       ]
     },
+    "session-linked-cards": {
+      "title": "Read linked titles in Recent",
+      "start": "Full Xcode on a Mac. The hidden window uses invented sessions and makes no connection to a host.",
+      "steps": [
+        {"action": "Open Recent with two links in the middle column.", "expect": "Both links fit on the second title line. The cards align with the plain titles on either side.", "image": "linked-recent-compact-6.png"},
+        {"action": "Load a longer history at the same width.", "expect": "Reused cells keep eight points between successive rows. The project label and close status stay inside each card.", "image": "linked-recent-compact-36.png"},
+        {"action": "Narrow the window to a list.", "expect": "The linked title fits on one line and the link target stays inside its own row. The gap returns between every pair of rows.", "image": "linked-recent-list-6.png"}
+      ],
+      "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.SessionLinkLayoutTests"],
+      "sources": [
+        "Sources/VaporApp/MainWindow/SessionGridView.swift",
+        "Tests/VaporAppTests/SessionLinkLayoutTests.swift"
+      ]
+    },
     "session-window-model": {
       "title": "Compare related sessions at two window widths",
       "start": "Full Xcode on an Apple silicon Mac. Set VAPOR_MODELS_DIR to an absolute path to a test store containing the installed EmbeddingGemma 2 and its receipt. The replay runs offscreen using generated sessions. Open lookup.html to try finding sessions before comparing the orders. Without a model, run session-work-windows.",
       "steps": [
         {"action": "Open the model comparison and choose 12 sessions in a wide window.", "expect": "Map shows Topics after the local model groups the sessions in Low Power Mode. The cards keep their activity and latest summaries. All three orders use the same 12 sessions.", "image": "12-1180-model.png"},
-        {"action": "Choose 75 sessions and look for neighbors that share a subject.", "expect": "Similar sessions share an avatar color. Each keeps its pixel pattern and state dot. The table counts direct neighbors across the entire grid.", "image": "75-1180-model.png"},
-        {"action": "Compare the same window with Project and title.", "expect": "Projects appears in place of Topics. The same titles and avatar shapes remain, with project tints and the original avatar colors.", "image": "75-1180-project.png"},
-        {"action": "Switch to Latest when you remember when the work happened.", "expect": "The comparison puts the most recent activity first. The learned order remains beside it.", "image": "75-1180-latest.png"},
+        {"action": "Choose 75 sessions and find a subject in the key below the grid.", "expect": "The outline and avatar match the topic name in the key. Each avatar keeps its pixel pattern and state dot. Members of a topic appear together.", "image": "75-1180-model.png"},
+        {"action": "Compare the same window with Project and title.", "expect": "Projects appears in place of Topics. Project colors replace the group colors. The topic key and outlines disappear.", "image": "75-1180-project.png"},
+        {"action": "Switch to Latest when you remember when the work happened.", "expect": "The most recent activity appears first. The same sessions remain available without topic labels.", "image": "75-1180-latest.png"},
         {"action": "Choose 158 sessions and Narrow.", "expect": "The same order reflows to four columns. The counts use the new neighbors without wrapping across rows.", "image": "158-390-model.png"},
+        {"action": "Open the topics menu at the bottom of the window.", "expect": "The menu lists each name, color, and session count in grid order.", "image": "158-390-key.png"},
+        {"action": "Press End and Return to find the last topic.", "expect": "The group comes into view with a heavier outline. The choice leaves the filter and current session alone.", "image": "158-390-located.png"},
         {"action": "Return to Wide to see more of the same sessions.", "expect": "The model keeps its reading order while the window fits more columns.", "image": "158-1180-model.png"}
       ],
       "run": ["bash", "scripts/replay-session-windows.sh", "--model"],
@@ -728,6 +744,8 @@
         "Tests/VaporAppTests/SessionMapControllerTests.swift",
         "Tests/VaporAppTests/SessionWindowLookups.swift",
         "scripts/session-window-lookup.html",
+        "Sources/VaporApp/MainWindow/SessionTopicKey.swift",
+        "Sources/VaporMacCore/SessionTopicNames.swift",
         "Sources/VaporApp/MainWindow/SessionMapController.swift",
         "Sources/VaporApp/MainWindow/SessionMapControls.swift",
         "Sources/VaporApp/MainWindow/SessionGridView.swift",
@@ -748,8 +766,16 @@
         {"action": "Open the window with two hundred sessions.", "expect": "The grid fits its columns to the window. Recent groups the first 24 ended sessions by day. Scroll down to see the next group or choose More recent sessions.", "image": "73-grid-two-hundred.png"},
         {"action": "Click a cell, or move to it with the arrow keys and press Return.", "expect": "The session panel opens on the right with today's detail: status, prompt, and details. Arrow keys open it once the selection rests for 150 ms; Return opens it at once and moves keyboard focus into it, and nothing outside Vapor comes forward. The header has the Rex button with the tooltip Open in Rex (Command-Shift-R), or disabled with Started outside Rex when no Rex pane exists.", "image": "74-grid-panel.png"},
         {"action": "Right-click a cell.", "expect": "The menu fits without scrolling and offers Open in Rex (Command-Shift-R), Pin, Archive, Move earlier, Move later, and Copy prompt.", "image": "75-grid-context-menu.png"},
-        {"action": "Choose Archived in the footer.", "expect": "The grid lists archived sessions, newest first. Scroll down to see the next 24 sessions or choose More archived sessions. Sessions returns to the live list. Command-Delete restores the selection.", "image": "76-grid-archive.png"},
-        {"action": "Right-click an archived cell.", "expect": "Unarchive is the only item.", "image": "77-grid-archive-menu.png"},
+        {
+          "action": "Choose Archived in the footer.",
+          "expect": "The grid lists archived sessions, newest first. Scroll down to see the next 24 sessions or choose More archived sessions. Sessions returns to the live list. Command-Delete restores the selection.",
+          "image": "76-grid-archive.png"
+        },
+        {
+          "action": "Right-click an archived cell.",
+          "expect": "Unarchive is the only item.",
+          "image": "77-grid-archive-menu.png"
+        },
         {"action": "With the grid focused at the standard cell size, press Command-minus once.", "expect": "Compact cells show the session mark and title above the project chip and latest report.", "image": "78-grid-compact-cells.png"},
         {"action": "Press Command-plus until the largest cells appear.", "expect": "The release session has an automatic chapter title, Reading files, and its last result. Preview an import shows the original answer while it is being summarized.", "image": "79-grid-large-summary.png"},
         {"action": "Open the menu bar with the same sessions.", "expect": "The menu and grid use the same chapter titles and turn summaries. An active summary keeps the preview readable.", "image": "79-menu-session-summaries.png"},

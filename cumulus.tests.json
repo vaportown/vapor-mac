@@ -1029,6 +1029,20 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.linked-cards-checkpoint": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/session-linked-cards/steps/1/image",
+      "value": "linked-recent-compact-6.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.linked-cards-action": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/session-linked-cards/steps/1/action",
+      "value": "Read more rows in Recent.",
+      "expect": ["journeys.replay"],
+      "expectBroken": []
+    },
     "replay.avatar-colors": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/session-window-model/steps/1/expect",

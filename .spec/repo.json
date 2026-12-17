@@ -29,6 +29,9 @@
     "session.grid.silhouette": [
       {"kind": "journey", "file": "vlint.journeys.json", "key": "session-window-model"}
     ],
+    "session.grid.topics": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "session-window-model"}
+    ],
     "session.grid.zoom": [
       {"kind": "journey", "file": "vlint.journeys.json", "key": "session-work-windows"}
     ],

@@ -89,6 +89,43 @@ final class SessionMapTests: XCTestCase {
         XCTAssertEqual(one.applying(to: ids.map { row($0, "A") }).map(\.id), ids)
     }
 
+    // spec[verify session.grid.topics]
+    func testABridgeCannotSplitOneNamedTopicAroundAnother() throws {
+        let items = [row("a", "Invoice export"), row("b", "Invoice layout"),
+                     row("c", "Invoice dates"), row("d", "Audio trim")]
+        func unit(_ x: Float, _ y: Float) -> [Float] { [x, y] + [Float](repeating: 0, count: 254) }
+        // From b, d is closer than c. Across all three invoices it belongs
+        // to a different group, so we should visit c before leaving the group.
+        let vectors = ["a": unit(1, 0), "b": unit(0.98, 0.17), "c": unit(0.91, -0.40), "d": unit(0.75, 0.66)]
+        let map = try XCTUnwrap(SessionMap.semanticOrder(items.map(\.hostIdentity), vectors: vectors))
+        let documents = Dictionary(uniqueKeysWithValues: items.map {
+            ($0.hostIdentity, SessionTopicNames.Document(title: $0.title, project: "studio", inputs: []))
+        })
+        let named = map.named(with: documents).projected(onto: items)
+        XCTAssertEqual(named.topicCount, 2)
+        XCTAssertEqual(named.applying(to: items).map(\.id), ["a", "b", "c", "d"])
+        XCTAssertEqual(named.subject(for: "a")?.name, "Invoice")
+        XCTAssertEqual(named.subject(for: "a"), named.subject(for: "c"))
+        XCTAssertNotEqual(named.subject(for: "a"), named.subject(for: "d"))
+        let filtered = named.projected(onto: [items[1], items[3]])
+        XCTAssertEqual(filtered.subject(for: "b"), named.subject(for: "a"))
+        XCTAssertNil(filtered.subject(for: "c"))
+    }
+
+    // spec[verify session.grid.semantic]
+    func testKeepsClosestPairsTogetherWhenAGreedyWalkWouldStrandTheLastSession() throws {
+        let items = ["a", "b", "c", "d", "e"].map { row($0, "Draft") }
+        let ids = items.map(\.hostIdentity)
+        let directions = [0, -6, 14, -7, 3].map { Float($0) * .pi / 180 }
+        let vectors = Dictionary(uniqueKeysWithValues: zip(ids, directions.map {
+            [cos($0), sin($0)] + [Float](repeating: 0, count: 254)
+        }))
+        let map = try XCTUnwrap(SessionMap.semanticOrder(ids, vectors: vectors))
+        XCTAssertEqual(map.topicCount, 1)
+        // A greedy walk gives a, e, b, d, c. The closest match for c is e.
+        XCTAssertEqual(map.applying(to: items).map(\.id), ["a", "e", "c", "b", "d"])
+    }
+
     func testSharedDocumentContextDoesNotCollapseSmallSetsIntoOneColour() throws {
         let ids = ["a", "b", "c", "d"]
         var vectors: [String: [Float]] = [:]

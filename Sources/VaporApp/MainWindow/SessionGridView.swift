@@ -194,6 +194,11 @@ private struct SessionGridDocument: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .coordinateSpace(name: "vaporSessionGrid")
                 .summaryDocument(store, grid: .init(archived: model.showsArchive, filtering: filtering), renderWindow: renderWindow)
+                .backgroundPreferenceValue(SessionFrames.self) { frames in
+                    if sections.sessionMap != nil {
+                        SessionTopicJump(controller: model.sessionMap, activity: activity, frames: frames)
+                    }
+                }
                 .environment(\.sessionScroll, activity)
                 .animation(reduceMotion ? nil : SessionListMotion.spring, value: motionSignature(layout))
                 // Return to the idle value after each request. The next open
@@ -399,7 +404,10 @@ private struct SessionGridDocument: View {
         let startOfToday = store.startOfTodaySecs
         let days = Dictionary(grouping: shown) { RecentDay.of($0.updatedAtSecs, startOfTodaySecs: startOfToday) }
         VStack(alignment: .leading, spacing: 6) {
-            VaporSectionHeader(header(GridSection.recent.title, count: sessions.count))
+            VaporSectionHeader(header(GridSection.recent.title, count: sessions.count)) {
+                Text("By day · Project colors")
+                    .font(VaporFont.regular(10.5)).foregroundStyle(VaporTheme.inkSubtle).lineLimit(1)
+            }
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("vapor.grid.section.recent")
             ForEach([RecentDay.today, .yesterday, .earlier], id: \.self) { day in
@@ -459,7 +467,7 @@ private struct SessionGridDocument: View {
             guard let task = rows[key] else { return nil }
             return SessionCell(input: .init(task: task), identity: key, store: store, model: model,
                                overlayCoordinator: overlayCoordinator, section: section, edges: edges?.forSession(key), density: density,
-                               topic: map?.topic(for: key), cellSpace: cellSpace, accounts: accounts, leases: leases, relay: relay,
+                               topic: map?.subject(for: key), cellSpace: cellSpace, accounts: accounts, leases: leases, relay: relay,
                                hostName: snapshot.showsSessionHost ? snapshot.hostName(for: task.hostId) : nil, pooled: pooled)
         }
         let lastPrompt = items.lastIndex { item in
@@ -725,7 +733,7 @@ struct SessionCell: View {
     let section: GridSection
     let edges: GridMenu.Edges?
     let density: GridDensity
-    var topic: Int?
+    var topic: SessionMap.Topic?
     let cellSpace: Namespace.ID
     let accounts: [AccountRecord]
     let leases: [Lease]
@@ -754,6 +762,7 @@ struct SessionCell: View {
         let changed = !old.sameSession(as: new)
         if changed {
             activity?.cancelHover(id: previous)
+            model.sessionMap.clearPointer(leaving: previous)
             hovered = nil
             overActions = false
         }
@@ -764,9 +773,15 @@ struct SessionCell: View {
         if !inside && overActions { overActions = false }
         let id = identity
         let value = $hovered
+        let controller = model.sessionMap, subject = topic?.id
         let target = Binding(get: { value.wrappedValue == id }, set: { enabled in
-            if enabled { value.wrappedValue = id }
-            else if value.wrappedValue == id { value.wrappedValue = nil }
+            if enabled {
+                value.wrappedValue = id
+                if let subject { controller.point(at: id, topic: subject) }
+            } else if value.wrappedValue == id {
+                value.wrappedValue = nil
+                controller.clearPointer(leaving: id)
+            }
         })
         if let activity {
             activity.hover(inside, id: id, target: target)
@@ -787,13 +802,16 @@ struct SessionCell: View {
 #endif
         let display = store.display(task)
         Group {
-            let view = cell(display).matchedGeometryEffect(id: identity, in: cellSpace, properties: .position)
+            let view = cell(display)
             if pooled {
+                // Rebinding a fixed slot isn't a move. Keep it out of the
+                // matched geometry graph as the viewport advances.
                 view
             } else {
-                view.dropDestination(for: String.self) { subjects, _ in
-                    GridMenu.drop(subjects, on: task, store: store, model: model)
-                }
+                view.matchedGeometryEffect(id: identity, in: cellSpace, properties: .position)
+                    .dropDestination(for: String.self) { subjects, _ in
+                        GridMenu.drop(subjects, on: task, store: store, model: model)
+                    }
             }
         }
         // Keep the drag source mounted when the pointer scrolls the grid.
@@ -815,7 +833,8 @@ struct SessionCell: View {
             content(display)
                 .padding(.horizontal, density == .overview ? 5 : density.isTile ? 7 : 10)
                 .padding(.vertical, density == .overview ? 4 : density.isTile ? 6 : density == .list ? 7 : 9)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                .frame(height: CGFloat(density.cellHeight), alignment: .topLeading)
                 .background(background)
                 .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
@@ -848,6 +867,7 @@ struct SessionCell: View {
         .onHover(perform: setHover)
         .onDisappear {
             activity?.cancelHover(id: identity)
+            model.sessionMap.clearPointer(leaving: identity)
             dismissActions(for: identity)
         }
         .vaporContextMenu(id: "main.session.\(identity)", coordinator: overlayCoordinator, minWidth: 180) {
@@ -994,7 +1014,8 @@ struct SessionCell: View {
             case .overview: 16
             case .list, .compact: size
             }
-            VaporSlotRenderer.sessionAvatar(id: id, size: side, status: status, topic: topic)
+            VaporSlotRenderer.sessionAvatar(id: id, size: side, status: status, topic: topic?.id,
+                                            projectSlot: store.marks.slot(for: task.project))
             #if DEBUG
                 .onAppear { SessionGridMeasurement.active?.avatarMounts += 1 }
             #endif
@@ -1009,7 +1030,9 @@ struct SessionCell: View {
 
     @ViewBuilder
     private func titleRow(_ display: SessionDisplay, lines: Int) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        // A native link view reports its bottom edge as its baseline.
+        // Aligning that edge to the clock pushes a wrapped link into the next row.
+        HStack(alignment: .top, spacing: 6) {
             VaporMarkdownPreview(display.titleSource, size: density == .large ? 14 : 12, role: .title)
                 .privacySensitive()
                 .foregroundStyle(VaporTheme.ink)
@@ -1095,7 +1118,7 @@ struct SessionCell: View {
     private var background: some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         let fill = isSelected ? VaporTheme.tabActiveBg : (isHovering ? VaporTheme.rowHover : VaporTheme.calloutBg)
-        let tint = density == .list ? nil : topic.flatMap(EntityAvatar.topicTint)
+        let tint = density == .list ? nil : topic.flatMap { EntityAvatar.topicTint($0.id) }
             ?? VaporProjectChip.tint(slot: store.marks.slot(for: task.project), scheme: scheme, contrast: contrast)
         shape.fill(mark == .needsYou ? VaporTheme.warn.opacity(isSelected ? 0.20 : 0.10) : fill)
             .overlay {
@@ -1103,15 +1126,18 @@ struct SessionCell: View {
                     shape.fill(tint.opacity(isSelected ? 0.20 : density.isTile ? 0.10 : 0.045))
                 }
             }
-            .overlay(
-                shape.strokeBorder(
-                    mark == .needsYou ? VaporTheme.warn : VaporTheme.ruleSubtle,
-                    lineWidth: mark == .needsYou ? 2 : 0.5
-                )
-            )
+            .overlay {
+                if mark == .needsYou || topic == nil {
+                    shape.strokeBorder(mark == .needsYou ? VaporTheme.warn : VaporTheme.ruleSubtle,
+                                       lineWidth: mark == .needsYou ? 2 : 0.5)
+                }
+                if let topic {
+                    SessionTopicOutline(topic: topic.id, controller: model.sessionMap, inset: mark == .needsYou ? 2 : 0)
+                }
+            }
             .overlay {
                 if isSelected {
-                    shape.inset(by: mark == .needsYou ? 3 : 0)
+                    shape.inset(by: (mark == .needsYou ? 3 : 0) + (topic == nil ? 0 : 2))
                         .strokeBorder(VaporTheme.selectionRing, lineWidth: 1.5)
                         .allowsHitTesting(false)
                 }
@@ -1146,7 +1172,7 @@ struct SessionCell: View {
         if let line = display.status, !line.isEmpty { lines.append(line) }
         if let extra = display.supplement { lines.append(extra.text) }
         if !task.project.isEmpty { lines.append(task.project) }
-        if let topic { lines.append("Topic \(topic + 1)") }
+        if let topic { lines.append("Topic · \(topic.name)") }
         if !SessionActions.canOpenInRex(task) { lines.append("Running in a terminal outside Rex") }
         return lines.joined(separator: "\n")
     }
@@ -1155,7 +1181,7 @@ struct SessionCell: View {
         let state = display.progress ?? SessionMarkView.spokenState(mark)
         return [display.title, task.project.isEmpty ? nil : "project \(task.project)", state,
                 display.status == state ? nil : display.status, display.supplement?.text, modelLabel,
-                topic.map { "topic \($0 + 1)" }, store.marks.isPinned(task) ? "pinned" : nil]
+                topic.map { "topic \($0.name)" }, store.marks.isPinned(task) ? "pinned" : nil]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
             .joined(separator: ", ")

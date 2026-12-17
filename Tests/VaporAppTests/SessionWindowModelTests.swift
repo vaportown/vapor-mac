@@ -15,11 +15,12 @@ import XCTest
 /// encoder. The hidden window, keyboard and colour measurements share its map.
 @MainActor
 final class SessionWindowModelTests: XCTestCase {
-    private typealias Frame = SessionWindowReplayTests.Observation
+    typealias Frame = SessionWindowReplayTests.Observation
     private typealias Matches = [String: [String]]
-    private struct Scene {
+    struct Scene {
         let store: PoolStore
         let model: MainWindowModel
+        let overlay: VaporOverlayCoordinator
         let view: AnyView
     }
 
@@ -103,11 +104,6 @@ final class SessionWindowModelTests: XCTestCase {
         }
         let input = URL(fileURLWithPath: try XCTUnwrap(env["VAPOR_WINDOW_FIXTURES"]), isDirectory: true)
         let output = URL(fileURLWithPath: try XCTUnwrap(env["VLINT_WALK_DIR"]), isDirectory: true)
-        let path = try XCTUnwrap(env["VAPOR_MODELS_DIR"])
-        guard path.hasPrefix("/"), ModelArtifactStore.shared.modelsRootURL.standardizedFileURL ==
-                URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL else {
-            throw CocoaError(.fileReadNoPermission)
-        }
         _ = NSApplication.shared
         VaporFonts.register()
         var report: [String: Measurement] = [:]
@@ -118,29 +114,22 @@ final class SessionWindowModelTests: XCTestCase {
             guard frame.tasks.count == count, frame.tasks.allSatisfy(\.state.isActive) else {
                 throw CocoaError(.fileReadCorruptFile)
             }
-            let learned = try scene(frame)
+            let learned = try Self.scene(frame)
             let store = learned.store
             let model = learned.model
             let controller = model.sessionMap
-            let lowPower = count != 75
             var vectors: [String: [Float]] = [:]
-            controller.replay = .init(store: ObjectIdentifier(store), lowPower: lowPower, wait: {
-                try await Task.sleep(for: $0)
-            }, makeProvider: { observe in
-                self.encoder(frame, store: store, lowPower: lowPower, observe: observe)
-            }, measure: { vectors = $0 })
-            controller.setForeground(true)
-            let rows = model.gridDocument(store)
-            let initial = model.gridSections(store, rows: rows).layout.sessions
-            let request = try XCTUnwrap(controller.request(store: store, sessions: initial, rows: rows, model: model))
-            await controller.resolve(request, store: store, model: model)
-            XCTAssertEqual(controller.basis(store: store, rows: rows), .learned)
-            let map = try XCTUnwrap(controller.projection(store: store, rows: rows),
-                                    "The designated store needs an installed EmbeddingGemma 2 model.")
+            let initial = model.walkOrder(store)
+            let map = try await Self.learn(frame, in: learned, lowPower: count != 75) { vectors = $0 }
             let ids = frame.tasks.map(\.hostIdentity)
             XCTAssertEqual(map.embeddingCount, count)
+            let key = try XCTUnwrap(controller.key(store: store, model: model))
+            let subjects = model.walkOrder(store).compactMap { map.subject(for: $0) }
+            XCTAssertEqual(subjects.count, count)
+            XCTAssertEqual(key.entries.flatMap { Array(repeating: $0.topic, count: $0.count) }, subjects)
+            XCTAssertEqual(Set(key.entries.map { $0.topic.name }).count, map.topicCount)
             XCTAssertEqual(vectors.count, count)
-            XCTAssertNotEqual(model.walkOrder(store), initial.map(\.hostIdentity))
+            XCTAssertNotEqual(model.walkOrder(store), initial)
             let ranked = try ranking(ids, vectors: vectors)
             vectors.removeAll()
             let pairs = ranked.pairs
@@ -153,13 +142,14 @@ final class SessionWindowModelTests: XCTestCase {
                 for name in ["model", "project", "latest"] {
                     let key = "\(count)-\(width)-\(name)"
                     report[key] = try autoreleasepool {
-                        let sample = try (name == "model" ? learned : scene(frame, latest: name == "latest"))
+                        let sample = try (name == "model" ? learned : Self.scene(frame, latest: name == "latest"))
                         let basis: SessionMapController.Basis = name == "model" ? .learned : name == "latest" ? .latest : .local
                         return try render(sample, width: width, name: name, basis: basis, summaries: frame.summaries.count,
                                           matches: ranked.matches, lookups: &lookups, to: output.appendingPathComponent(key + ".png"))
                     }
                 }
             }
+            if count == 158 { try jumpToLastTopic(learned, in: output) }
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
@@ -168,9 +158,38 @@ final class SessionWindowModelTests: XCTestCase {
         try lookups.write(to: output.appendingPathComponent("lookup.html"))
     }
 
+    /// Use the same offline controller for generated sweeps and redacted
+    /// samples. Only open sessions contribute, even in a long Recent list.
+    static func learn(_ frame: Frame, in scene: Scene, lowPower: Bool,
+                      measure: (@MainActor ([String: [Float]]) -> Void)? = nil) async throws -> SessionMap {
+        let path = try XCTUnwrap(ProcessInfo.processInfo.environment["VAPOR_MODELS_DIR"])
+        let store = scene.store, model = scene.model
+        guard !store.allowConnections, path.hasPrefix("/"), ModelArtifactStore.shared.modelsRootURL.standardizedFileURL ==
+                URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL else {
+            throw CocoaError(.fileReadNoPermission)
+        }
+        let controller = model.sessionMap
+        controller.replay = .init(store: ObjectIdentifier(store), lowPower: lowPower, wait: {
+            try await Task.sleep(for: $0)
+        }, makeProvider: { observe in
+            encoder(frame, store: store, lowPower: lowPower, observe: observe)
+        }, measure: measure)
+        controller.setForeground(true)
+        let rows = model.gridDocument(store)
+        let open = model.gridSections(store, rows: rows).layout.sessions
+        let request = try XCTUnwrap(controller.request(store: store, sessions: open, rows: rows, model: model),
+                                    "Use a window with 3 to \(SessionMap.embeddingLimit) open sessions or omit --model.")
+        await controller.resolve(request, store: store, model: model)
+        XCTAssertEqual(controller.basis(store: store, rows: rows), .learned)
+        let map = try XCTUnwrap(controller.projection(store: store, rows: rows),
+                                "The designated store needs an installed EmbeddingGemma 2 model.")
+        XCTAssertTrue(frame.tasks.allSatisfy { $0.state.isActive || map.topic(for: $0.hostIdentity) == nil })
+        return map
+    }
+
     /// Only the encoder may use a local installation. No model download, live
     /// endpoint or external reader is involved in the comparison.
-    private func encoder(_ frame: Frame, store: PoolStore, lowPower: Bool,
+    private static func encoder(_ frame: Frame, store: PoolStore, lowPower: Bool,
                          observe: @escaping SessionMapEmbeddings.Observe) -> SessionMapEmbeddings {
         let chapters = frame.summaries.mapValues { [$0.title, $0.chapter, $0.latest] }
         return SessionMapEmbeddings(authorize: {
@@ -192,17 +211,63 @@ final class SessionWindowModelTests: XCTestCase {
         }, lowPower: { lowPower }, observe: observe)
     }
 
-    private func scene(_ frame: Frame, latest: Bool = false) throws -> Scene {
+    static func scene(_ frame: Frame, latest: Bool = false) throws -> Scene {
         let store = SnapshotRenderer.makeStore(nowSecs: frame.now_secs, tasks: [])
         store.daemonFeatures = DaemonFeatures(version: nil, features: ["history-session-summaries-v2"], host: "demo")
         frame.install(in: store)
         store.marks.noteProjects(in: store.state.filteredTasks)
         var model: MainWindowModel?
-        let view = SnapshotRenderer.makeMainWindow(store: store) { current, _ in
+        var overlay: VaporOverlayCoordinator?
+        let view = SnapshotRenderer.makeMainWindow(store: store) { current, coordinator in
             model = current
+            overlay = coordinator
             if latest { current.chooseOrder(.latest) }
         }
-        return Scene(store: store, model: try XCTUnwrap(model), view: view)
+        return Scene(store: store, model: try XCTUnwrap(model), overlay: try XCTUnwrap(overlay), view: view)
+    }
+
+    // spec[verify session.grid.topics] spec[verify session.grid.private]
+    private func jumpToLastTopic(_ scene: Scene, in folder: URL) throws {
+        let model = scene.model, store = scene.store, overlay = scene.overlay
+        let size = CGSize(width: 390, height: 780)
+        let selection = model.selection
+        let order = model.walkOrder(store)
+        let key = try XCTUnwrap(model.sessionMap.key(store: store, model: model))
+        let target = try XCTUnwrap(key.entries.last)
+        let file = folder.appendingPathComponent("158-390-located.png")
+        try SnapshotRenderer.renderPNG(view: scene.view.environment(\.accessibilityEnabled, true), to: file,
+                                       size: size) { host in
+            @MainActor func open() throws {
+                let menu = try SnapshotRenderer.element(in: host, id: "vapor.grid.topics.menu", enabled: true)
+                XCTAssertEqual(menu.accessibilityPerformPress?(), true)
+                // Capture the open menu once its reveal has settled.
+                RunLoop.main.run(until: Date().addingTimeInterval(0.45))
+                host.layoutSubtreeIfNeeded()
+                XCTAssertEqual(overlay.visibleItems.map(\.title), key.entries.map { $0.topic.name })
+                XCTAssertEqual(overlay.visibleItems.map(\.detail), key.entries.map { String($0.count) })
+            }
+            XCTAssertNil(try SessionWindowReplayTests.visibleCells(host)[target.first])
+            try open()
+            try SnapshotRenderer.writePNG(host, to: folder.appendingPathComponent("158-390-key.png"), size: size)
+            XCTAssertTrue(overlay.handleHardwareKey(.end))
+            XCTAssertTrue(overlay.handleHardwareKey(.return))
+            XCTAssertNil(overlay.activeMenu)
+            XCTAssertEqual(model.sessionMap.spotlight?.topic, target.id)
+            let deadline = ContinuousClock.now + .seconds(4)
+            while try SessionWindowReplayTests.visibleCells(host)[target.first] == nil, ContinuousClock.now < deadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+                host.layoutSubtreeIfNeeded()
+            }
+            // Allow the outgoing overlay to fade before photographing the group.
+            RunLoop.main.run(until: Date().addingTimeInterval(0.22))
+            host.layoutSubtreeIfNeeded()
+            XCTAssertNotNil(try SessionWindowReplayTests.visibleCells(host)[target.first])
+            XCTAssertEqual(model.selection, selection)
+            XCTAssertEqual(model.walkOrder(store), order)
+            XCTAssertTrue(model.filter.isEmpty)
+            XCTAssertFalse(host.window?.isVisible ?? true)
+            XCTAssertFalse(store.allowConnections)
+        }
     }
 
     private func render(_ scene: Scene, width: Int, name: String, basis: SessionMapController.Basis,

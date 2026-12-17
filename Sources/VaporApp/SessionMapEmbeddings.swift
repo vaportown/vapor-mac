@@ -74,14 +74,28 @@ actor SessionMapEmbeddings {
 
     func vectors(for tasks: [TaskRecord], features: DaemonFeatures?,
                  isCurrent: @escaping @MainActor @Sendable () -> Bool = { true }) async throws -> [String: [Float]] {
+        try await snapshot(for: tasks, features: features, isCurrent: isCurrent).vectors
+    }
+
+    struct Snapshot: Sendable {
+        let vectors: [String: [Float]]
+        let documents: [String: SessionTopicNames.Document]
+    }
+
+    // spec[impl session.grid.private] spec[impl session.grid.topics]
+    // Build the names from the same authorized read as the vectors. Keep
+    // neither the phrases nor the summaries in the embedding cache.
+    func snapshot(for tasks: [TaskRecord], features: DaemonFeatures?,
+                  isCurrent: @escaping @MainActor @Sendable () -> Bool) async throws -> Snapshot {
         try Task.checkCancellation()
         revision &+= 1
         let visit = Visit(revision: revision, isCurrent: isCurrent)
         do {
-            let next = try await refresh(tasks, features: features, visit: visit)
+            var labels: [String: SessionTopicNames.Document] = [:]
+            let next = try await refresh(tasks, features: features, visit: visit, labels: &labels)
             try check(visit)
             cache = next
-            return next.mapValues { $0.vector }
+            return Snapshot(vectors: next.mapValues { $0.vector }, documents: labels)
         } catch LocalLLMRouter.BackgroundEmbeddingError.busy {
             // A reserved GPU slot changes no permissions. Keep the last complete
             // cache for the retry, which checks access and rereads every digest.
@@ -94,7 +108,8 @@ actor SessionMapEmbeddings {
         }
     }
 
-    private func refresh(_ tasks: [TaskRecord], features: DaemonFeatures?, visit: Visit) async throws -> Cache {
+    private func refresh(_ tasks: [TaskRecord], features: DaemonFeatures?, visit: Visit,
+                         labels: inout [String: SessionTopicNames.Document]) async throws -> Cache {
         let host = features?.host ?? ""
         let local = tasks.prefix(SessionMap.embeddingLimit).filter {
             $0.state.isActive && SessionSummaryRequest.Selection($0, host: host) != nil
@@ -113,11 +128,17 @@ actor SessionMapEmbeddings {
             var pending: [Document] = []
             for task in batch {
                 guard let selection = SessionSummaryRequest.Selection(task, host: host) else { continue }
-                let inputs = summaries[selection] ?? Self.fallback(task)
+                let title = Self.label(task.title)
+                let project = Self.label((task.project as NSString).lastPathComponent)
+                let fallback = [title, project].filter { !$0.isEmpty }.joined(separator: " ")
+                let inputs = summaries[selection] ?? (fallback.isEmpty ? [] : [fallback])
                 guard !inputs.isEmpty else { continue }
                 let key = Key(host: host, selection: selection, generation: installed,
                               digest: SHA256.hash(data: try JSONEncoder().encode(inputs)))
                 let id = task.hostIdentity
+                // The vector fallback can use a basename. A displayed label
+                // must reject paths and URLs before splitting them into words.
+                labels[id] = .init(title: title, project: Self.label(task.project), inputs: summaries[selection] ?? [])
                 if let hit = cache[id], hit.key == key {
                     next[id] = hit
                 } else {
@@ -182,12 +203,10 @@ actor SessionMapEmbeddings {
         return inputs
     }
 
-    private static func fallback(_ task: TaskRecord) -> [String] {
+    private static func label(_ source: String) -> String {
         // TaskPresentation.title can substitute the first prompt line or the working directory.
-        let labels = [task.title, (task.project as NSString).lastPathComponent]
-            .map { TaskPresentation.oneLine(String($0.prefix(160))) }
-            .filter { !$0.isEmpty && $0.utf8.count <= 640 && $0.rangeOfCharacter(from: .controlCharacters) == nil }
-        return labels.isEmpty ? [] : [labels.joined(separator: " ")]
+        let label = TaskPresentation.oneLine(String(source.prefix(160)))
+        return label.utf8.count <= 640 && label.rangeOfCharacter(from: .controlCharacters) == nil ? label : ""
     }
 
     private static func vector(_ items: ArraySlice<MLEmbeddingItem>) throws -> [Float] {
