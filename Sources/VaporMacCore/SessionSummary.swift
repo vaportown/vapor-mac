@@ -218,6 +218,17 @@ public struct SessionSummary: Sendable, Equatable {
         SessionSummaryRequest.Selection(task, host: hostID) == selection
     }
 
+    /// Only a delayed page from this conversation may keep an earlier chapter
+    /// selected. A withdrawal or a new outline drops the selection.
+    package func earlierChapterToRetry(_ first: Int?, from page: SessionChapters?) -> Int? {
+        guard let first, hasDigest, first < chapter.first, let page, page.source == .summaries,
+              row.trailID == page.trailSessionID,
+              page.chapters.contains(where: { $0.first == first && $0.last < chapter.first && $0.turns != nil }) else {
+            return nil
+        }
+        return first
+    }
+
     /// Expanding a chapter includes its turns. Compare the parts shared with
     /// the grid, including corrections that keep the same exchange ID.
     fileprivate func matches(_ page: SessionChapters) -> Bool {

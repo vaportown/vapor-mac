@@ -191,6 +191,40 @@ class CIScopeTests(unittest.TestCase):
                         self.assertEqual(dest.with_suffix(".png").read_bytes(), b"visible")
                 self.assertEqual(remaining, [])
 
+    def test_stalled_validator_rereads_the_same_png_once_without_repeating_the_action(self):
+        from unittest.mock import patch
+        replay = self.checkpoint_script()
+        for retry, error in [(0, None), (1, "Could not verify"), (None, "Frame validation timed out")]:
+            with self.subTest(retry=retry), tempfile.TemporaryDirectory() as folder:
+                source, dest = Path(folder, "source.json"), Path(folder, "capture.json")
+                source.write_text('{"scenario":"mission-detail","passed":true,"networkAttempts":0,'
+                                  '"keychainLoaded":false,"pushRegistrationRequested":false}', encoding="utf-8")
+                args = ["-", str(source), str(dest), "mission-detail", "device", "bundle"]
+                captures, checks = [], []
+
+                def run(command, *, timeout, **options):
+                    if command != ["check-frame"]:
+                        self.assertEqual(command[:-1], ["xcrun", "simctl", "io", "device", "screenshot"])
+                        captures.append(command[-1])
+                        command[-1].write_bytes(b"same capture")
+                        return subprocess.CompletedProcess(command, 0)
+                    checks.append(timeout)
+                    self.assertEqual(options["stdin"].read(), b"same capture")
+                    if len(checks) == 1 or retry is None:
+                        raise subprocess.TimeoutExpired(command, timeout)
+                    return subprocess.CompletedProcess(command, retry)
+
+                with patch("sys.argv", args), patch.dict(os.environ, VAPOR_IOS_FRAME_CHECK="check-frame"), \
+                        patch("builtins.print"), patch("subprocess.run", run):
+                    if error:
+                        with self.assertRaisesRegex(SystemExit, error):
+                            exec(replay, {})
+                    else:
+                        exec(replay, {})
+                        self.assertEqual(dest.with_suffix(".png").read_bytes(), b"same capture")
+                self.assertEqual(len(captures), 1)
+                self.assertEqual(checks, [10, 30])
+
     def test_access_shards_cover_the_full_journey_once_on_each_runtime(self):
         from unittest.mock import patch
         script = ROOT / "scripts/replay-ios-share.py"

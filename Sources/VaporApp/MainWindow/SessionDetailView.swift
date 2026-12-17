@@ -68,6 +68,11 @@ struct SessionDetailView: View {
                 } else if let summary {
                     CurrentChapterText(display: SessionChapterDisplay(summary: summary), reply: summary.replyExcerpt)
                 }
+                if active, SessionSummarySetup.offered(provider: task.provider, host: task.hostId,
+                                                       localHost: store.confirmedApprovalHost, summary: summary) {
+                    AutomaticSummarySettings(store: store, sessionProvider: task.provider)
+                        .id(task.hostIdentity)
+                }
                 let source = active ? store.forumSource(for: task) : nil
                 SessionDetailSection {
                     let activity = store.state.activity(for: task)
@@ -290,7 +295,7 @@ struct SessionDetailView: View {
         }
     }
 
-    private var statusBlock: some View {
+    var statusBlock: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 7) {
                 SessionMarkView(mark: mark)
