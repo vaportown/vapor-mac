@@ -82,7 +82,7 @@ struct SettingsView: View {
 
                         LoginItemSetting(permissions: permissions, isTranslocated: isTranslocated)
 
-                        Toggle(isOn: Binding(get: { store.notificationsEnabled }, set: setNotifications)) {
+                        Toggle(isOn: Binding(get: { store.notificationsEnabled }, set: { setNotifications($0) })) {
                             Text("Notifications")
                                 .font(VaporFont.regular(13))
                                 .foregroundStyle(VaporTheme.ink)
@@ -210,7 +210,7 @@ struct SettingsView: View {
 
         }
         .background(VaporTheme.panelBg)
-        .onAppear(perform: refreshPermissions)
+        .onAppear { refreshPermissions() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshPermissions()
         }
