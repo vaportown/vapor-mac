@@ -86,7 +86,7 @@ final class SessionSummaryCache {
 
     @ObservationIgnored private var surfaces: [UUID: Surface] = [:]
     @ObservationIgnored private var plan: Plan?
-    @ObservationIgnored private var recheckAt: Instant?
+    @ObservationIgnored private var recheck: (at: Instant, early: Bool)?
     @ObservationIgnored private var readerCheckAt: Instant?
     private var readerRevision: UInt64 = 0
     @ObservationIgnored private(set) var refresh: Task<Void, Never>?
@@ -267,8 +267,8 @@ final class SessionSummaryCache {
             self.readerCheckAt = now().advanced(by: Self.interval)
             readerRevision &+= 1
         }
-        guard let recheckAt, now() >= recheckAt, let plan, !plan.visible.isEmpty, active() else { return }
-        load(plan, while: active)
+        guard let recheck, now() >= recheck.at, let plan, !plan.visible.isEmpty, active() else { return }
+        load(plan, allowEarlyCheck: !recheck.early, while: active)
     }
 
     /// Recheck on connection, visibility, or session changes.
@@ -311,7 +311,7 @@ final class SessionSummaryCache {
         guard force || next != plan else { return }
         refresh?.cancel()
         refresh = nil
-        recheckAt = nil
+        recheck = nil
         expiry?.cancel()
         expiry = nil
         expire()
@@ -345,14 +345,17 @@ final class SessionSummaryCache {
         load(next, completed: completed)
     }
 
-    private func load(_ next: Plan, completed: Set<String> = [], while allowed: @escaping () -> Bool = { true }) {
-        recheckAt = nil
+    private func load(_ next: Plan, completed: Set<String> = [], allowEarlyCheck: Bool = true,
+                      while allowed: @escaping () -> Bool = { true }) {
+        recheck = nil
         refresh = Task { [weak self, read, wait, now] in
             // Match the terminal's interval after all batches and preview reads
             // settle. A cancelled read must never arm a replacement visit.
-            var interval = Self.interval
+            var early = false
             defer {
-                if !Task.isCancelled { self?.recheckAt = now().advanced(by: interval) }
+                if !Task.isCancelled {
+                    self?.recheck = (now().advanced(by: early ? .seconds(2) : Self.interval), early)
+                }
             }
             typealias Batch = (request: SessionSummaryRequest, witnessed: [String: Publication], publicationOnly: Bool)
             var batch = next.requests.map { Batch($0, [:], false) }
@@ -368,14 +371,22 @@ final class SessionSummaryCache {
                     do {
                         let data = try await read(request)
                         loaded = try await Self.decode(data, for: request)
-                        if attempt == 0, !completed.isEmpty, request.tasks.contains(where: { selection in
-                            guard completed.contains(selection.taskID) else { return false }
+                        if allowEarlyCheck, !early,
+                           loaded.count < request.tasks.count || (attempt == 0 && !completed.isEmpty),
+                           request.tasks.contains(where: { selection in
+                            let id = selection.taskID
+                            guard next.visible.contains(id) else { return false }
+                            let finished = attempt == 0 && completed.contains(id)
+                            let shown = self?.rows[id]
+                            guard finished || shown?.hasDigest == true else { return false }
+                            // A verified row can disappear during publication.
+                            // Clear it now and check once on the foreground clock.
+                            guard let received = loaded.first(where: { $0.taskID == id }) else { return true }
                             // A read of the previous turn can also beat indexing.
-                            guard let received = loaded.first(where: { $0.taskID == selection.taskID }) else { return true }
-                            guard let shown = self?.rows[selection.taskID] else { return false }
+                            guard finished, let shown else { return false }
                             return received.showsSameTurn(as: shown)
                         }) {
-                            interval = .seconds(2)
+                            early = true
                         }
                     } catch {
                         // Failed refreshes cannot leave a previously permitted excerpt visible.
