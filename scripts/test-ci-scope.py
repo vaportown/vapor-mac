@@ -383,7 +383,7 @@ class CIScopeTests(unittest.TestCase):
         text = script.read_text()
         plan = compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
         for case in ("ready", "combined", "wrong-device", "stale", "late", "crash", "wrong-screen", "signed-in",
-                     "network", "keychain", "push", "failed"):
+                     "network", "keychain", "push", "failed", "removal-error", "removal-timeout"):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
                 output = Path(folder)
                 scope = {"__file__": str(script)}
@@ -402,8 +402,14 @@ class CIScopeTests(unittest.TestCase):
                     self.assertEqual(args[:2], ["xcrun", "simctl"])
                     self.assertEqual(args[3], "phone")
                     self.assertTrue(options["check"])
-                    self.assertLessEqual(options["timeout"], 60)
+                    self.assertLessEqual(options["timeout"], 120 if args[2] == "uninstall" else 60)
                     actions.append(args[2])
+                    if args[2] == "uninstall":
+                        self.assertEqual(args[4:], ["town.vapor.ios"])
+                        if case == "removal-error":
+                            raise subprocess.CalledProcessError(1, args)
+                        if case == "removal-timeout":
+                            raise subprocess.TimeoutExpired(args, options["timeout"])
                     if args[2] == "launch":
                         self.assertEqual(options["env"]["SIMCTL_CHILD_VAPOR_IOS_PREVIEW_SCENARIO"], "onboarding")
                         if case == "crash":
@@ -426,8 +432,14 @@ class CIScopeTests(unittest.TestCase):
                         self.assertTrue(checkpoint.exists())
                     elif case == "ready":
                         launch("phone", output, "Vapor.app", "host-access")
-                        self.assertEqual(actions, ["install", "get_app_container", "launch", "terminate", "uninstall"])
+                        self.assertEqual(actions, ["install", "get_app_container", "launch", "uninstall"])
                         self.assertEqual(json.loads(runner.read_text())["firstLaunchSeconds"], 2)
+                    elif case in ("removal-error", "removal-timeout"):
+                        failure = subprocess.TimeoutExpired if case == "removal-timeout" else subprocess.CalledProcessError
+                        with self.assertRaises(failure):
+                            launch("phone", output, "Vapor.app", "composer-history")
+                        self.assertEqual(actions, ["install", "get_app_container", "launch", "uninstall"])
+                        self.assertNotIn("firstLaunchSeconds", json.loads(runner.read_text()))
                     else:
                         with self.assertRaises(subprocess.CalledProcessError if case == "crash" else SystemExit):
                             launch("phone", output, "Vapor.app", "host-access")

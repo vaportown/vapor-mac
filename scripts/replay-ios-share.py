@@ -28,7 +28,7 @@ def confirm_first_launch(device, output, app, journey):
 
     def control(action, *args, **options):
         return subprocess.run(["xcrun", "simctl", action, device, *args],
-                              check=True, timeout=60, **options)
+                              check=True, timeout=120 if action == "uninstall" else 60, **options)
 
     control("install", str(app))
     home = control("get_app_container", bundle, "data", capture_output=True, text=True).stdout.strip()
@@ -47,11 +47,14 @@ def confirm_first_launch(device, output, app, journey):
             and result.get("keychainLoaded") is False and result.get("pushRegistrationRequested") is False):
         sys.exit("First launch did not confirm the offline signed-out screen.")
     elapsed = round(time.monotonic() - start, 2)
-    control("terminate", bundle)
+    # Uninstall also stops the app. A separate terminate can stall on a
+    # newly booted phone. Spend the same bounded cleanup time on removal
+    # and require it to succeed before XCTest can install a clean copy.
+    print(f"Signed-out screen ready in {elapsed}s. Removing the fixture.", flush=True)
     control("uninstall", bundle)
     record["firstLaunchSeconds"] = elapsed
     (output / "runner.json").write_text(json.dumps(record, indent=2) + "\n")
-    print(f"Signed-out screen ready in {elapsed}s. Starting XCTest with a clean install.", flush=True)
+    print("Starting XCTest with a clean install.", flush=True)
 
 
 def run_prebuilt(cmd, result, device):
