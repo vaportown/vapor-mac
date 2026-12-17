@@ -19,9 +19,9 @@
   },
   "browser.bundle": {
     "assessment": "supported",
-    "date": "2026-12-16",
-    "evidence": "Admitted Browser 0.10.5 build 35 from immutable release cdd6a6f7, asset 892109844. The archive matched its pinned SHA-256 and Sparkle signature. Developer ID, notarization and Gatekeeper passed. LocalBrowserDiscovery matches the manifest. All 15 staging and four helper tests passed. The staged app matched the verified release file for file. The release wrapper passes --preserve-browser-signature and the bundler compares the embedded app after signing.",
-    "fingerprint": "c3ea22d314ee75e33b4b2298aa7391c1cf444e6fa71679c1c561f7a67a7313fc"
+    "date": "2026-12-17",
+    "evidence": "Vapor Browser 0.12.2 build 43 from immutable release 9c1d3e27, asset 893755757, passed GitHub attestation, SHA-256, Sparkle signature, Developer ID, notarization, and Gatekeeper checks. The Mac staging script downloaded a matching helper. All files, modes, and link targets matched the verified archive. LocalBrowserDiscovery offers the pinned version. The release workflow uses release-bundle-app.sh and preserves the signature through the final bundle comparison. Four helper tests and 15 staging tests passed, including a changed root mode with either umask.",
+    "fingerprint": "3ae9707073d6f3f7290143b2730535ae1f41c9ab69b4285f57171c9521afbe36"
   },
   "browser.shortcut": {
     "assessment": "supported",

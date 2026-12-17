@@ -1,0 +1,1 @@
+- Use a phone passkey in an embedded sign-in when the page allows it. The bundled Vapor Browser 0.12.2 shows both sites and asks for approval each time.
