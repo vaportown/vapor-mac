@@ -150,6 +150,57 @@ final class SessionGridWheelTests: XCTestCase {
         }
     }
 
+#if DEBUG
+    // spec[verify session.grid.layout] spec[verify session.grid.identity]
+    func testArrowMovesOnlyChangeTheTwoCardsSharingTheHighlight() async throws {
+        _ = NSApplication.shared
+        for count in [16, 100] {
+            let now: UInt64 = 1_799_222_400
+            let tasks = (0..<count).map { i in
+                TaskRecord(id: "fixture-\(i)", prompt: "Build", title: "Session \(i)", provider: .codex,
+                           cwd: "/work/app", project: "app", rexSession: "fixture", state: .working,
+                           headline: "Reading", createdAtSecs: now - 200, updatedAtSecs: now - UInt64(i))
+            }
+            let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
+            let model = MainWindowModel(defaults: nil)
+            model.chooseOrder(.latest)
+            model.chooseDensity(.standard)
+            let grid = SessionGridView(store: store, model: model, overlayCoordinator: VaporOverlayCoordinator())
+            let host = NSHostingView(rootView: grid)
+            host.sizingOptions = []
+            let window = FixtureWindow(contentRect: CGRect(x: 0, y: 0, width: 1_180, height: 680),
+                                       styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            defer { window.close() }
+            await settle(host)
+            let order = model.walkOrder(store)
+            let first = try XCTUnwrap(order.first)
+            let next = try XCTUnwrap(order.dropFirst(model.gridColumns).first)
+            model.moveToBoundary(last: false, store: store)
+            await settle(host)
+            XCTAssertEqual(model.selection, first)
+            let previous = SessionGridMeasurement.active
+            let measurement = SessionGridMeasurement()
+            SessionGridMeasurement.active = measurement
+            defer { SessionGridMeasurement.active = previous }
+            var highlights = [String: Bool]()
+            measurement.observeCard = { highlights[$0] = $1 }
+            for (delta, old, new) in [(1, first, next), (-1, next, first)] {
+                highlights.removeAll()
+                model.moveSelection(by: delta, store: store)
+                await settle(host)
+                XCTAssertEqual(model.selection, new)
+                XCTAssertFalse(model.revealsSelection)
+                XCTAssertEqual(highlights, [old: false, new: true])
+                XCTAssertEqual(measurement.placements, 0)
+                XCTAssertEqual(measurement.mappedFrames, 0)
+            }
+            XCTAssertFalse(window.isVisible)
+        }
+    }
+#endif
+
     // spec[verify session.grid.recent] spec[verify session.grid.identity]
     func testLatestKeepsItsTargetsDuringLiveScrollAndCatchesUpOnRelease() async throws {
         _ = NSApplication.shared

@@ -547,7 +547,8 @@ final class SessionSummaryCacheTests: XCTestCase {
             VStack(spacing: 12) {
                 SessionCell(input: .init(task: task), identity: task.hostIdentity, store: store, model: model,
                             overlayCoordinator: overlay, section: .sessions, edges: nil, density: .standard,
-                            cellSpace: space, accounts: [], leases: [], relay: false, hostName: nil, pooled: true)
+                            cellSpace: space, accounts: [], leases: [], relay: false, hostName: nil, pooled: true,
+                            isSelected: model.pane == .sessions && model.selection == task.hostIdentity)
                     .frame(height: 120)
                 TaskRowView(task: task, store: store, showHostBadge: false, overlayCoordinator: overlay)
                 SessionDetailView(task: task, store: store, model: model)

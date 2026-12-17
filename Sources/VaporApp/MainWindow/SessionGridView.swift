@@ -110,6 +110,28 @@ private struct SessionActivityOrder<Content: View>: View {
     }
 }
 
+/// A pending keyboard reveal should not invalidate the entire scroll document.
+private struct SessionSelectionReveal: ViewModifier {
+    let model: MainWindowModel
+    let activity: SessionScrollActivity
+
+    func body(content: Content) -> some View {
+        content
+            // Return to the idle value after each request. The next open
+            // may target the same row after the person scrolled elsewhere.
+            .transformPreference(SelectedSessionFrameKey.self) { [requested = model.revealsSelection] rect in
+                if !requested { rect = .zero }
+            }
+            .onPreferenceChange(SelectedSessionFrameKey.self) { rect in
+                // Only after a keyboard move or an open from the menu bar: the grid
+                // never pulls the view away from where the person scrolled.
+                guard rect != .zero, model.revealsSelection else { return }
+                model.revealsSelection = false
+                activity.controller.reveal(top: rect.minY - 6, bottom: rect.maxY + 6)
+            }
+    }
+}
+
 private struct SessionGridDocument: View {
     let store: PoolStore
     let model: MainWindowModel
@@ -201,18 +223,7 @@ private struct SessionGridDocument: View {
                 }
                 .environment(\.sessionScroll, activity)
                 .animation(reduceMotion ? nil : SessionListMotion.spring, value: motionSignature(layout))
-                // Return to the idle value after each request. The next open
-                // may target the same row after the person scrolled elsewhere.
-                .transformPreference(SelectedSessionFrameKey.self) { [requested = model.revealsSelection] rect in
-                    if !requested { rect = .zero }
-                }
-                .onPreferenceChange(SelectedSessionFrameKey.self) { rect in
-                    // Only after a keyboard move or an open from the menu bar: the grid
-                    // never pulls the view away from where the person scrolled.
-                    guard rect != .zero, model.revealsSelection else { return }
-                    model.revealsSelection = false
-                    activity.controller.reveal(top: rect.minY - 6, bottom: rect.maxY + 6)
-                }
+                .modifier(SessionSelectionReveal(model: model, activity: activity))
             }
             .background {
                 SessionScrollObserver(store: store, activity: activity, isOpen: store.isMainWindowOpen,
@@ -463,12 +474,15 @@ private struct SessionGridDocument: View {
         let accounts = snapshot.accounts
         let leases = snapshot.leases
         let relay = store.connectionMode.isCloudRelay
+        // SessionCellContent observes selection here. A card only needs to
+        // redraw when its own highlight changes.
         let cell: (String, Bool) -> SessionCell? = { key, pooled in
             guard let task = rows[key] else { return nil }
             return SessionCell(input: .init(task: task), identity: key, store: store, model: model,
                                overlayCoordinator: overlayCoordinator, section: section, edges: edges?.forSession(key), density: density,
                                topic: map?.subject(for: key), cellSpace: cellSpace, accounts: accounts, leases: leases, relay: relay,
-                               hostName: snapshot.showsSessionHost ? snapshot.hostName(for: task.hostId) : nil, pooled: pooled)
+                               hostName: snapshot.showsSessionHost ? snapshot.hostName(for: task.hostId) : nil, pooled: pooled,
+                               isSelected: model.pane == .sessions && model.selection == key)
         }
         let lastPrompt = items.lastIndex { item in
             if case .queued = item { return true }
@@ -740,6 +754,7 @@ struct SessionCell: View {
     let relay: Bool
     let hostName: String?
     let pooled: Bool
+    let isSelected: Bool
 
     @State private var hovered: String?
     @State private var overActions = false
@@ -750,7 +765,6 @@ struct SessionCell: View {
     @Environment(\.vaporSessionSlotProjection) private var slots
 
     private var mark: TaskMark { TaskPresentation.mark(for: task) }
-    private var isSelected: Bool { model.pane == .sessions && model.selection == identity }
     private func dismissActions(for id: String) {
         let menu = "main.session." + id
         if overlayCoordinator.isOpen(id: menu) { overlayCoordinator.dismiss() }
@@ -799,6 +813,7 @@ struct SessionCell: View {
     var body: some View {
 #if DEBUG
         let _ = SessionGridMeasurement.active?.recordBody(identity)
+        let _ = SessionGridMeasurement.active?.observeCard?(identity, isSelected)
 #endif
         let display = store.display(task)
         Group {
@@ -1406,25 +1421,34 @@ private struct RecycledSessionRows: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
 
+    private func document(keeping keys: Set<String>) -> SessionGridBand.Document {
+        .init(ids: ids, columns: columns, size: size, gap: CGFloat(GridDensity.gap), keep: keys)
+    }
+
     var body: some View {
         let full = accessibility || voiceOver || switchControl
         let index = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
-        let menu = overlay.keyboardContextMenuID ?? overlay.activeMenu?.id
-        let prefix = "main.session."
-        let context = menu.flatMap { $0.hasPrefix(prefix) ? String($0.dropFirst(prefix.count)) : nil }
-        let selected = model.pane == .sessions ? model.selection : nil
-        let keep = Set([selected, context].compactMap { $0 })
-        let grid = SessionGridBand.Document(ids: ids, columns: columns, size: size, gap: CGFloat(GridDensity.gap), keep: keep)
+        let grid = document(keeping: [])
         Color.clear
             .frame(width: grid.extent.width, height: grid.extent.height)
             .background {
                 GeometryReader { geo in
                     let origin = geo.frame(in: .named("summaryDocument")).origin
+                    // Keep the selected card and open menu mounted. Their
+                    // identities do not affect the document or row positions.
+                    let menu = overlay.keyboardContextMenuID ?? overlay.activeMenu?.id
+                    let prefix = "main.session."
+                    let context = menu.flatMap { $0.hasPrefix(prefix) ? String($0.dropFirst(prefix.count)) : nil }
+                    let selected = model.pane == .sessions ? model.selection : nil
+                    let keep = Set([selected, context].compactMap { $0 })
                     let selection = selected.flatMap { index[$0] }
                     let frame = selection.map { grid.rect($0, origin: geo.frame(in: .named("vaporSessionGrid")).origin) }
                     SessionDocumentFrames(grid: grid, index: index, origin: origin)
                         .equatable()
                         .preference(key: SelectedSessionFrameKey.self, value: frame ?? .zero)
+                        .onChange(of: document(keeping: keep), initial: true) { _, document in
+                            window.attach(band, document: document)
+                        }
                 }
             }
             .overlay(alignment: .topLeading) {
@@ -1436,9 +1460,6 @@ private struct RecycledSessionRows: View {
                 guard full || band.keyboard || band.positions.contains(where: { $0.key == key }) else { return nil }
                 return rows[key]
             })
-            .onChange(of: grid, initial: true) { _, grid in
-                window.attach(band, document: grid)
-            }
             .onDisappear { window.detach(band) }
     }
 }
