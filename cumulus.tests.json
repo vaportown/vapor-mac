@@ -941,8 +941,8 @@
     },
     "replay.writing-append": {
       "path": "vlint.journeys.json",
-      "before": "\"image\": \"compact-prompt-history.png\"\n        }",
-      "after": "\"image\": \"compact-prompt-history.png\"\n        },\n        {\"action\": \"Close the history.\", \"expect\": \"The draft keeps its text.\", \"image\": \"compact-prompt-restored.png\"}",
+      "before": "\"image\": \"compact-prompt-history.png\"}",
+      "after": "\"image\": \"compact-prompt-history.png\"},\n        {\"action\": \"Close the history.\", \"expect\": \"The draft keeps its text.\", \"image\": \"compact-prompt-restored.png\"}",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
@@ -1167,6 +1167,20 @@
       "before": "VLINT_WALK_DIR",
       "after": "WALK_DIR",
       "expect": ["journeys.replay"]
+    },
+    "replay.continuous-history-page": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/continuous-session-history/steps/1/image",
+      "value": "history-start-360.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-return-to-place": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-session-return/steps/3/expect",
+      "value": "The list jumps to the first row.",
+      "expect": ["journeys.replay"],
+      "expectBroken": []
     },
     "replay.ios-output": {
       "path": "scripts/replay-ios.sh",
@@ -1852,8 +1866,8 @@
     "docs.fuel.neighbor": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "before": "The last confirmed ledger revision stays visible.\",\n          \"image\": \"51-mission-retry.png\"",
-      "after": "The last saved revision stays visible.\",\n          \"image\": \"51-mission-retry.png\"",
+      "before": "The last confirmed ledger revision stays visible.\", \"image\": \"51-mission-retry.png\"",
+      "after": "The last saved revision stays visible.\", \"image\": \"51-mission-retry.png\"",
       "expect": []
     },
     "docs.replay.agent": {
