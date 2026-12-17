@@ -32,14 +32,14 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Checked both SVGs and their text alternative against the menu and window handlers, Sparkle and RexInstaller signature and Finder paths. Compared the setup, harness choice, draft and attachment controls with the offscreen captures and model picker tests. At v0.7.40 dispatch.rs tries a matching split before a reusable pane with a default cap of four. The CLI accepts direct claude and codex sessions independently of menu dispatch.",
-    "fingerprint": "fe6b9e9d607cdcbfd2a80fab41da481e27065106d5e52c968b04a94e3bea58a2"
+    "evidence": "Compared light and dark diagrams, labels and text alternative with the menu, main window, setup and signature paths. Offscreen setup and dispatch fixtures and model picker tests passed. At d47e089a dispatch.rs prefers space in a matching split before reusing an exited pane, capped at four by default. The CLI accepts interactive Claude Code and Codex without Rex.",
+    "fingerprint": "45e4b93944f1fe498a1de677920d2d853445e64aeda1f14276c97444ab9f3b27"
   },
   "dispatch.recovery": {
     "assessment": "supported",
-    "date": "2026-12-16",
-    "evidence": "Compared PendingDispatch and PoolStore at f689efb5 with state.rs and model_dispatch.rs in Vapor 0.7.40 at 687bd542. The Mac keeps the originating host and request ID. A receipt lookup cannot start a session. ModelPickerTests, DispatchTimeoutTests, and PendingDispatchStoreTests cover refusal, an explicit send, repeated lookup, timeout, and restart. The dispatch recovery replay retains the two-line draft.",
-    "fingerprint": "b1738c127c986e475b9b458dd7086b856139724ccead9dc29e9cb427502f2fe6"
+    "date": "2026-12-17",
+    "evidence": "ModelPickerTests, PendingDispatchTests, sequence, file, store, queued and timeout suites passed with offscreen dispatch-failure-recovery. Inspected slow, missing, rejected and queued captures. Compared the two draft lines, model, host, request ID and attempt count after reopening, refusal and connection changes. At d47e089a the receipt key includes the local caller. Under the dispatch lock, only a missing receipt with Start can launch.",
+    "fingerprint": "fd9e9e2f163668726ba8f57a46ca2893df71ff3c6a81137e00b1c97f2785b618"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -49,27 +49,27 @@
   },
   "host.install": {
     "assessment": "supported",
-    "date": "2026-12-16",
-    "evidence": "Tested four combinations of --with-vapor and --start-new-host using the 0.7.40 installer pin, isolated app directories, and local test downloads. All four installed the app. Only --with-vapor requested the host, and only the pair of switches requested daemon install. The Python fixtures also exercise a managed host and interrupted downloads.",
-    "fingerprint": "f35051c020294728cabfacad2e19160dd3f83379b874c1cabedd3f79f52a7985"
+    "date": "2026-12-17",
+    "evidence": "Ran the disposable host installer suite and AccountOnboardingTests for v0.7.46. Compared app-only, host-only, with-vapor and explicit start-new-host paths. Managed installs refuse a new host start and startup never runs implicitly.",
+    "fingerprint": "9a4f2ae6972ac000f3a8cece2d80816d890ddc18f6de9e13854081200d57d911"
   },
   "host.release": {
     "assessment": "supported",
-    "date": "2026-12-16",
-    "evidence": "Compared scripts/install.sh and LocalDaemonDiscovery after f689efb5. Both select Vapor 0.7.40 at 687bd542. The Mac onboarding suite checks the host-only command and the fresh install option. The installer fixture requested the tagged script on first use and update --version 0.7.40 --yes for an older managed pair.",
-    "fingerprint": "ad35fb7028307be5b63de14207062433f85fe379eb6278dc92c5beafc6c07f4a"
+    "date": "2026-12-17",
+    "evidence": "Both pins select v0.7.46, d47e089a. Verified the immutable release, matching source commit and SHA256SUMS for the Mac archive. AccountOnboardingTests, DaemonFeaturesTests and 19 installer cases cover equal fresh and update arguments, automatic summary support, and the current host floor.",
+    "fingerprint": "a0f928c49616fbf3e3c5bdaf4510d2040d11d1903c1c557820ddd8c03d035fcc"
   },
   "host.update": {
     "assessment": "supported",
-    "date": "2026-12-16",
-    "evidence": "At 2840b2af, the onboarding and daemon feature tests passed. Onboarding displayed Update daemon for the older host and hid it for a newer prerelease. Traced the endpoint and reported version check through PoolStore to the Terminal installer. All 17 host installer tests passed, covering loaded services, running processes, occupied ports, and preservation of matching or newer pairs.",
-    "fingerprint": "783b8221822919ce5c733b6436522af919f93fc8a9c158db0ca5f8248a2ad86a"
+    "date": "2026-12-17",
+    "evidence": "All 19 installer fixtures passed. Checked the Terminal and copy actions against the packaged install-vapor.sh and the v0.7.46 arguments. A loaded service, process, occupied port, or unknown probe blocks replacement. Matching current and newer pairs stay untouched. Pending, unsupported and backported hosts have distinct guidance.",
+    "fingerprint": "5761b204c8afdc689fa9595810d8b9bc557d635484725c788e33f4f9b5ecdd7f"
   },
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "vlint 0.9.3 covers 38 journeys and 239 steps. Version 2 was rejected. Compared VLINT_WALK_DIR runners with both iOS checkpoint lists, including notification recovery, and the compact composer. Checked extra, missing and unrelated step edits in 492 Cumulus scenarios. Nine offscreen Mac journeys passed, including the meeting-finishing state. Simulator replays use CI. Confirmed that host-access and session-details together select the full access suite on iOS 17 and 26, and failure screenshots preserve the failing status.",
-    "fingerprint": "d9c42f0b2fcda0047190213e2e78c9649ce4798b4994c7f8817d9219336af9cd"
+    "evidence": "vlint 0.9.3 lists 38 journeys with 241 steps and rejected version 2. Compared the map, VLINT_WALK_DIR destinations, iPhone checkpoint lists and compact composer. Offscreen system-settings-recovery shows login, microphone, staged update and insufficient fuel. Cumulus tests cover added, removed and unrelated steps and a changed allowance expectation. The host-access and session-details shards together cover the full access replay, with separate diagnostic images on failure.",
+    "fingerprint": "d77c35c064bb834402c0c22a2a015435ac12f69da3feecbdee9be6a9d043fc5b"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -115,15 +115,15 @@
   },
   "rotation.handoff": {
     "assessment": "supported",
-    "date": "2026-12-16",
-    "evidence": "Vapor 0.7.40 at 687bd542. swap.rs 5297–5481 checks that the replacement is ready and rechecks activity in the original. The limit path handles Claude Code and Codex. An Antigravity quota reading alone does not cause a swap. The Claude and Codex readers cap the handoff at 20 public turns. swap.rs 5213–5234 reads up to 80 terminal lines and stage.rs can retain the path to the transcript.",
-    "fingerprint": "ae0809d94570a06b29917902ccfe49997b0dc70a60bc2666986db188d0db07ca"
+    "date": "2026-12-17",
+    "evidence": "Inspected d47e089a swap.rs replacement and original progress, writer and frame checks, quota renewal in rotation.rs, both providers’ 20-turn filters and optional transcript paths. The Antigravity screen classifier and e2e_pty_rotation require the notice, reset, error ID and empty editor. A log alone cannot trigger a switch.",
+    "fingerprint": "610c758350917340ba43ede390fa912aa8ac80a29d4844437703dd5a23b1b934"
   },
   "session.archive": {
     "assessment": "supported",
-    "date": "2026-12-16",
-    "evidence": "Ran SessionGridAppTests, SessionGridTests, MainWindowKeysTests, and OlderSessionTests over 45e1bb3a. SessionArchive waits for the selected host to confirm closure, including a closed pane, missing capability, or host change. At Vapor 0.7.40 state/archive.rs stops work and checks the selected pane. Captures 76 and 77 show the local archive and menu. Unarchive changes a local mark. SessionGrid sorts newest first, and Show more adds 24 rows. The older reader preserves host, query, and cursor. An abbreviated preview cannot open the incomplete end of a URL.",
-    "fingerprint": "c7dcca519836d461d28b6a5a8446893400381c022f08150eb63a9710da7a005b"
+    "date": "2026-12-17",
+    "evidence": "SessionGridAppTests and OlderSessionTests cover working and closed panes, filters, timestamp order, the first 24, host and connection changes, archive and restoration without launch. Inspected 76-grid-archive and 77-grid-archive-menu. At d47e089a vapord state/archive.rs rechecks the selected pane, stops work before it closes, and accepts an already closed pane only after rechecking its state and questions.",
+    "fingerprint": "8cea14e6e72acb8664aae77042d4440ae98a274328f1ff2d4074eb9cadce28f9"
   },
   "session.prompts": {
     "assessment": "supported",
