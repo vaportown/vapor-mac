@@ -1558,10 +1558,31 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
-    "replay.ios-nearby-reading": {
+    "replay.ios-reading-guide": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "The old tab must disappear while session updates continue.",
+      "after": "Keep the old tab after the saved article changes.",
+      "expect": ["journeys.replay"]
+    },
+    "replay.ios-reading-changed": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-nearby-reading/steps/1/image",
       "value": "ios-links-page.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-reading-reviewed": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-nearby-reading/steps/2/image",
+      "value": "ios-links-changed.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-nearby-reading": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-nearby-reading/steps/3/image",
+      "value": "ios-links-reviewed.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },

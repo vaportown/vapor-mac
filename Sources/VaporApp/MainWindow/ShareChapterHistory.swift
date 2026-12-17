@@ -144,10 +144,19 @@ struct ShareChapterHistory: View {
                 guard attempt == visit else { throw CocoaError(.fileReadNoPermission) }
                 let subject = FieldSubject(selectedTask, mode: .local(.defaultLocal), hosts: store.state.hosts)
                 if let first, prior?.acceptsTabs == true, NearbyReading.Offer.isArticle(first) {
-                    guard store.nearbyReading.connection(for: subject) == visit,
-                          subject.permits(.local(.defaultLocal), projects: store.state.projects),
-                          store.daemonFeatures?.features.contains("links-v1") == true else { return Data() }
-                    return store.nearbyReading.frame(first, visit: visit)
+                    guard let shown = prior?.reading, shown == store.nearbyReading.offer else { return Data() }
+                    guard permitsLink(visit, subject, selectedTask) else {
+                        store.nearbyReading.withdraw(shown)
+                        return Data()
+                    }
+                    let block = await store.nearbyReading.frame(first, visit: visit)
+                    let row = try selected(generation)
+                    guard attempt == visit, !Task.isCancelled else { throw CancellationError() }
+                    guard permitsLink(visit, subject, row), store.nearbyReading.offer == shown else {
+                        store.nearbyReading.withdraw(shown)
+                        return Data()
+                    }
+                    return block
                 }
                 if let first, prior?.acceptsTabs == true, NearbyFilePreview.Offer.matches(first) {
                     let block = await store.nearbyFiles.frame(first, visit: visit)
@@ -166,11 +175,17 @@ struct ShareChapterHistory: View {
                 }
                 let row = try selected(generation)
                 var result = try SharedChapterHistory(page, prompt: row.prompt, input: grant.input)
-                if result.acceptsTabs, store.nearbyReading.connection(for: subject) == visit,
-                   subject == FieldSubject(row, mode: .local(.defaultLocal), hosts: store.state.hosts),
-                   subject.permits(.local(.defaultLocal), projects: store.state.projects),
-                   store.daemonFeatures?.features.contains("links-v1") == true {
-                    result.reading = store.nearbyReading.offer
+                if result.acceptsTabs, permitsLink(visit, subject, row) {
+                    if store.nearbyReading.offer != nil {
+                        let link = await store.nearbyReading.confirmed(visit: visit)
+                        let current = try selected(generation)
+                        guard attempt == visit, !Task.isCancelled else { throw CancellationError() }
+                        if permitsLink(visit, subject, current), store.nearbyReading.offer == link {
+                            result.reading = link
+                        } else if let link {
+                            store.nearbyReading.withdraw(link)
+                        }
+                    }
                 } else {
                     store.nearbyReading.detach(visit)
                 }
@@ -219,6 +234,13 @@ struct ShareChapterHistory: View {
         } catch {
             if !Task.isCancelled, attempt == visit { stop(failed: true) }
         }
+    }
+
+    private func permitsLink(_ visit: UUID, _ subject: FieldSubject, _ task: TaskRecord) -> Bool {
+        store.nearbyReading.connection(for: subject) == visit
+            && subject == FieldSubject(task, mode: .local(.defaultLocal), hosts: store.state.hosts)
+            && subject.permits(.local(.defaultLocal), projects: store.state.projects)
+            && store.daemonFeatures?.features.contains("links-v1") == true
     }
 
     /// Only the person can authorize a host check. An agent's pinned tab,

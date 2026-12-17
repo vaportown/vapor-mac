@@ -454,21 +454,36 @@ final class SessionRowActionTests: XCTestCase {
         tap("summary")
         tap("next")
         XCTAssertTrue(page.wait(for: \.label, toEqual: "Page 2 of 2", timeout: 5))
-        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        image.name = "ios-links-page"
-        image.lifetime = .keepAlways
-        add(image)
+        func capture(_ name: String) {
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = name
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        capture("ios-links-page")
         tap("done")
         XCTAssertTrue(page.waitForNonExistence(timeout: 5))
+        tap("open")
+        XCTAssertTrue(page.wait(for: \.label, toEqual: "Page 1 of 2", timeout: 5))
         let next = app.buttons["ios.preview.next"]
-        XCTAssertTrue(next.wait(for: \.isHittable, toEqual: true, timeout: 6))
-        for _ in 0..<3 { next.tap() }
-        XCTAssertTrue(tab.waitForNonExistence(timeout: 5))
+        let activity = app.staticTexts["ios.activity.message"]
+        tapSheetTarget(next, in: app, "Change the PDF on the Mac")
+        XCTAssertTrue(activity.wait(for: \.label, toEqual: "Editing files", timeout: 6))
+        XCTAssertTrue(page.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(tab.exists)
+        XCTAssertFalse(app.buttons["ios.links.summary"].exists)
+        capture("ios-links-changed")
+        tapSheetTarget(next, in: app, "Review the revised PDF on the Mac")
+        XCTAssertTrue(tab.waitForExistence(timeout: 6))
         XCTAssertFalse(page.exists)
-        let cleared = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        cleared.name = "ios-links-cleared"
-        cleared.lifetime = .keepAlways
-        add(cleared)
+        tap("open")
+        XCTAssertTrue(page.wait(for: \.label, toEqual: "Page 1 of 3", timeout: 5))
+        capture("ios-links-reviewed")
+        tapSheetTarget(next, in: app, "Disconnect the Mac")
+        XCTAssertTrue(app.staticTexts["ios.activity.heading"].wait(for: \.label, toEqual: "Updates paused", timeout: 6))
+        XCTAssertTrue(page.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(tab.waitForNonExistence(timeout: 5))
+        capture("ios-links-cleared")
     }
 
     // spec[verify summary.media.context] spec[verify session.attachment.verified]

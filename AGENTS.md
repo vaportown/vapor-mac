@@ -347,7 +347,9 @@ On dedicated devices, connect the same session for summaries. In Files on the Ma
 
 ## Shared reading on iPhone
 
-Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-nearby-reading` on a dedicated simulator runner. Read the second PDF page and check that disconnecting clears the title and body. The fixture substitutes a sender for the camera and nearby network. Run `bash scripts/check-apple.sh debug VaporAppTests.PanelLibraryTests` for offscreen consent and cancellation tests and `bash scripts/check-apple.sh debug VaporTabLinkTests.NearbyHistoryTests` for encrypted loopback.
+Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-nearby-reading` on a dedicated simulator runner. Read the second PDF page, close the reader, and reopen it. Change the saved copy on the Mac. The old tab must disappear while session updates continue. Approve the three-page revision and verify it waits for another tap. Disconnect while reading and check that the title and body disappear. The simulator supplies a synthetic sender.
+
+Run `bash scripts/check-apple.sh debug VaporAppTests.PanelLibraryTests` for offscreen consent and cancellation. Run `bash scripts/check-apple.sh debug VaporAppTests.NearbyLinkDisplayTests` for encrypted loopback with synthetic replies to the local article lookup. Run `bash scripts/check-apple.sh debug VaporMacCoreTests.NearbyReadingTests` for delayed replies after closing and reconnecting. On dedicated devices, remove a shared article on the Mac while it is open on the iPhone. Verify that the session remains readable and the article disappears.
 
 Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-session-panel` on a dedicated iPhone simulator. Choose an app, revisit it, and close every tab. The empty picker can reopen the approved PDF without granting library access. The tabs last for this visit on this phone. Music links to the public player. Check Vapor Browser pairing, installed apps, and device handoff separately.
 

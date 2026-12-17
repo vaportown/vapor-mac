@@ -152,7 +152,8 @@ if journey in ("ci", "access", "session-media"):
                      ("ios-files-text", "ios-files-unreadable", "ios-files-image", "ios-files-withdrawn")))
     selected.append(("SessionRowActionTests/testNewTabFindsAppsAndTheExactSharedItemAfterClosingEveryTab",
                      ("ios-panel-apps", "ios-panel-tabs", "ios-panel-reading")))
-    selected.append(("SessionRowActionTests/testReadOneSharedPDFAndClearItOnDisconnect", ("ios-links-page", "ios-links-cleared")))
+    selected.append(("SessionRowActionTests/testReadOneSharedPDFAndClearItOnDisconnect",
+                     ("ios-links-page", "ios-links-changed", "ios-links-reviewed", "ios-links-cleared")))
     selected.append(("SessionRowActionTests/testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect",
                      ("ios-history-pending", "ios-history-rollover", "ios-history-file",
                       "ios-history-reconnect", "ios-history-restored")))

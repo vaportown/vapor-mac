@@ -458,20 +458,31 @@ private struct ShareSavedLink: View {
                         .accessibilityIdentifier("vapor.links.send")
                 }.disabled(sending)
             } else {
-                if failed { Text("Couldn’t share. Refresh this article and check the phone connection.") }
+                if failed { Text("This link isn’t shared. Refresh the article and check the iPhone connection.") }
                 Button("Share with iPhone…") { reviewing = true }
                     .accessibilityIdentifier("vapor.links.share")
             }
         }
         .font(VaporFont.reading(12))
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-        .task(id: sending) {
-            guard sending else { return }
-            defer { sending = false; reviewing = false }
+        .task(id: sending) { [sending] in
+            guard sending, !Task.isCancelled else { return }
+            defer { self.sending = false; reviewing = false }
             do {
-                sent = try await source.share(subject, reviewed: item, visit: visit)
+                let offer = try await source.share(subject, reviewed: item, visit: visit)
+                guard !Task.isCancelled, reading.offer == offer else {
+                    reading.withdraw(offer)
+                    return
+                }
+                sent = offer
                 failed = false
-            } catch { failed = true }
+            } catch { if !Task.isCancelled { failed = true } }
+        }
+        .onChange(of: reading.offer) { _, current in
+            if let sent, current != sent {
+                self.sent = nil
+                failed = true
+            }
         }
         .onDisappear { withdraw() }
     }

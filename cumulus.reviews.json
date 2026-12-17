@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "After a16f1269, the pinned vlint 0.9.3 map and map --summary listed 61 journeys, 18 commands and 390 image references. All 50 documented names, runner paths and source paths matched. I traced VLINT_WALK_DIR through session windows, compact composer and iOS outputs. The session-media group includes all five folder checkpoints exactly once on iOS 17 and 26. Version 2 and a missing action failed. An extra step changed the count and a note left it unchanged. The app and UI tests compiled for the simulator. Native replay stays on dedicated runners.",
-    "fingerprint": "3611874444189a5829a695448d82e459e1222943cce8e1fa6ae43d1b9a263e46"
+    "evidence": "At 9cd7b17f with the Links update, vlint 0.9.3 map and map --summary listed 61 journeys, 18 commands and 392 image references. All 50 documented names, runner paths and source paths matched. I traced VLINT_WALK_DIR through the session windows, compact composer and iOS outputs. The session-media group selects all five folder and four PDF checkpoints once on iOS 17 and 26. Version 2 and a missing action failed. Adding a step changed the count and a note left it unchanged. The app and UI tests compiled for the simulator. Native replay stays on dedicated runners.",
+    "fingerprint": "382fca12799326bf69026f5944ddf78409ba597ac3b3749f28b6e357dee507ca"
   },
   "mac.minimum": {
     "assessment": "supported",

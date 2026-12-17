@@ -150,8 +150,8 @@ struct IOSChapterHistory: View {
                     try files.receive(bytes, for: request)
                     continue
                 }
-                if let request = reading.request {
-                    let bytes = try await link.update(expand: request)
+                if let request = reading.pending {
+                    let bytes = try await link.update(expand: request.index)
                     guard live() else { throw CancellationError() }
                     try reading.receive(bytes, for: request)
                     continue
@@ -183,7 +183,7 @@ struct IOSChapterHistory: View {
                 // summary can arrive without a corresponding activity event.
                 let idle = !next.pending && reading.offer == nil && !files.available
                 let deadline = ContinuousClock.now + .seconds(idle ? 5 : 2)
-                while files.pending == nil && reading.request == nil && expand == first && live() && ContinuousClock.now < deadline {
+                while files.pending == nil && reading.pending == nil && expand == first && live() && ContinuousClock.now < deadline {
                     if sent != revision && ContinuousClock.now >= issued + .seconds(1) { break }
                     try await Task.sleep(for: .milliseconds(150))
                 }

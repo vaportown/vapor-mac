@@ -1099,10 +1099,12 @@
       "start": "The Mac shares a single reviewed PDF on the foreground session connection. Use the synthetic Mac Studio and iPhone.",
       "steps": [
         {"action": "Tap the Test flight tab, expand the summary and read the second page.", "expect": "The tab names example.org. The reader shows page 2 of 2 from the saved PDF.", "image": "ios-links-page.png"},
-        {"action": "Choose Done, then disconnect the Mac.", "expect": "The reader closes and the shared tab disappears. No saved reading list becomes available.", "image": "ios-links-cleared.png"}
+        {"action": "Choose Done. Reopen the PDF and change the saved copy on the Mac.", "expect": "Editing files appears in the active session. The previous title, summary, and pages disappear.", "image": "ios-links-changed.png"},
+        {"action": "Review and share the revised PDF on the Mac, then tap Test flight again.", "expect": "The new tab waits for a tap and opens page 1 of 3.", "image": "ios-links-reviewed.png"},
+        {"action": "Disconnect the Mac with the revised PDF open.", "expect": "The reader closes and the shared tab disappears. No saved reading list becomes available.", "image": "ios-links-cleared.png"}
       ],
-      "run": ["bash", "scripts/replay-ios.sh", "access"],
-      "sources": ["Sources/VaporIOS/IOSReadingTab.swift", "Sources/VaporIOS/IOSChapterHistory.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporMacCore/NearbyReading.swift", "Sources/VaporApp/MainWindow/ShareChapterHistory.swift", "Sources/VaporUI/LinksPanel.swift", "Tests/VaporAppTests/PanelLibraryTests.swift", "Tests/VaporMacCoreTests/NearbyReadingTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
+      "run": ["bash", "scripts/replay-ios.sh", "session-media"],
+      "sources": ["Sources/VaporIOS/IOSReadingTab.swift", "Sources/VaporIOS/IOSChapterHistory.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporMacCore/NearbyReading.swift", "Sources/VaporApp/MainWindow/ShareChapterHistory.swift", "Sources/VaporUI/LinksPanel.swift", "Sources/VaporUI/PanelLibrary.swift", "Tests/VaporAppTests/PanelLibraryTests.swift", "Tests/VaporAppTests/NearbyLinkDisplayTests.swift", "Tests/VaporMacCoreTests/NearbyReadingTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
     },
     "ios-turn-image": {
       "title": "Review one image from a completed turn on iPhone",

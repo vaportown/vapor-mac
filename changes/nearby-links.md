@@ -1,0 +1,1 @@
+- Changing or removing a shared article or PDF on the Mac closes its preview on iPhone. Share the revised copy again when you’re ready.

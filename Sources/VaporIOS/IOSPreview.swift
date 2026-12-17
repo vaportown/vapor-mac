@@ -424,7 +424,9 @@ enum IOSPreview {
             if mode == "handoff" {
                 SummaryPreview(store: store, input: input, step: task.provider == .codex ? 0 : 2, offerInput: false)
             }
-            if mode == "reading" { ReadingPreview(reader: reading) }
+            if mode == "reading" {
+                ReadingPreview(reader: reading, step: task.updatedAtSecs > now ? task.updatedAtSecs - now : 0)
+            }
             if mode == "files" { FilePreviewFixture(reader: files) }
             if mode == "folder" {
                 FolderPreviewFixture(reader: files, step: task.updatedAtSecs > now ? task.updatedAtSecs - now : 0)
@@ -556,25 +558,42 @@ enum IOSPreview {
         }
     }
 
-    /// This fixture carries one reviewed PDF over the same bounded request
-    /// and response paths. Disconnecting clears the tab without saving it.
+    /// Change a saved PDF on the Mac while the phone is reading it. A second
+    /// review is required before the revised copy can become a tab.
     private struct ReadingPreview: View {
+        @MainActor private final class Saved { var revision = 1 }
         let reader: NearbyReading.Reader
+        let step: UInt64
         @State private var publisher = NearbyReading.Publisher()
         @State private var visit = UUID()
+        @State private var saved = Saved()
 
         var body: some View {
             let subject = FieldSubject(kind: .session, id: "studio-build", host: "studio", project: "demo")
             Text("Reading summaries").font(IOSType.caption)
-                .onAppear {
-                    publisher.attach(visit, subject: subject)
-                    reader.update(try? publisher.share(visit: visit, subject: subject, title: "Test flight",
-                        site: "example.org", pdf: true, summary: "Two stages.",
-                        markdown: "## Preparation\n\nPrepare the build.\u{c}## Release\n\nPublish the archive."))
+                .task(id: step) { [step] in
+                    guard !Task.isCancelled else { return }
+                    saved.revision = step == 0 ? 1 : 2
+                    if step == 0 || step == 2 {
+                        publisher.attach(visit, subject: subject)
+                        let revision = saved.revision
+                        let original = "## Preparation\n\nPrepare the build.\u{c}## Release\n\nPublish the archive."
+                        let revised = "## Review\n\nCheck the signed archive.\u{c}" + original
+                        _ = try? publisher.share(visit: visit, subject: subject, title: "Test flight",
+                            site: "example.org", pdf: true, summary: step == 0 ? "Two stages." : "Three stages.",
+                            markdown: step == 0 ? original : revised) { [saved] in
+                            guard saved.revision == revision else { throw CancellationError() }
+                        }
+                    }
+                    let current = await publisher.confirmed(visit: visit)
+                    guard !Task.isCancelled else { return }
+                    reader.update(current)
                 }
-                .task(id: reader.request) {
-                    guard let request = reader.request else { return }
-                    try? reader.receive(publisher.frame(request, visit: visit), for: request)
+                .task(id: reader.pending) { [request = reader.pending] in
+                    guard let request, reader.pending == request, !Task.isCancelled else { return }
+                    let block = await publisher.frame(request.index, visit: visit)
+                    guard !Task.isCancelled else { return }
+                    try? reader.receive(block, for: request)
                 }
                 .onDisappear { publisher.detach(visit); reader.update(nil) }
         }
@@ -653,7 +672,7 @@ enum IOSPreview {
         var facets = [String: JSONValue]()
         let mode = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"]
         let browser = mode == "browser"
-        let live = mode == "live-history" || mode == "folder"
+        let live = mode == "live-history" || mode == "folder" || mode == "reading"
         switch step {
         case 1...2 where live:
             attention = nil
