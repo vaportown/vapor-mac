@@ -2358,8 +2358,8 @@
     },
     "diagram.dispatch": {
       "path": "Sources/VaporMacCore/VaporClient.swift",
-      "before": "path: \"/v1/dispatch\", body: JSONEncoder().encode(request)",
-      "after": "path: \"/v1/sessions\", body: JSONEncoder().encode(request)",
+      "before": "path: \"/v1/dispatch\", queryItems: query,",
+      "after": "path: \"/v1/sessions\", queryItems: query,",
       "expect": ["dispatch.diagram"],
       "expectBroken": ["dispatch.diagram"]
     },
