@@ -20,8 +20,8 @@
   "browser.bundle": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "LocalBrowserDiscovery and browser-release.json select Vapor Browser 0.12.14 (55), commit 0049903f and asset 895658342. The staging script admitted the matching tag, SHA-256 digest, Developer ID team, notarization and Gatekeeper result. The embedded helper matched the independently verified release by content, mode and link target. All 15 staging tests and four helper tests passed. The release wrapper uses --preserve-browser-signature and bundle-app.sh verifies the copied helper under Contents/Helpers.",
-    "fingerprint": "199aa936c8989d1050ef6c2f81307c352de2dbea0b4f3778302e2b882de8937f"
+    "evidence": "LocalBrowserDiscovery and browser-release.json select Vapor Browser 0.12.16 (57), commit 9f399f39 and asset 896109370. The wrapper stages that release. The bundler copies it to Contents/Helpers, preserves its signature and compares the result. The independent downloads matched and the staging and helper tests passed.",
+    "fingerprint": "dce4d7671ca26579ef7f00c5639b26456d4c69e96d32f44a0fa69fb99f316a2b"
   },
   "browser.shortcut": {
     "assessment": "supported",
