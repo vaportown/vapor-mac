@@ -86,6 +86,17 @@ public struct SessionMark: Codable, Equatable, Sendable {
     public var sessionId: String?
     public var pinned: Bool
     public var gridKey: String?
+    /// Fractional indexing sometimes gives an untouched neighbor a key.
+    /// Only that exact key is automatic. Older keys and subsequent edits by
+    /// another client are positions the person chose.
+    private var automaticKey: String?
+    public var hasManualPosition: Bool { gridKey != nil && gridKey != automaticKey }
+
+    package mutating func place(at key: String?, automatic: Bool) {
+        gridKey = key
+        automaticKey = automatic ? key : nil
+    }
+
     public var archivedAtMs: Int64?
     private let legacyTitle: LegacyTitle?
     public var updatedAtMs: Int64
@@ -108,6 +119,7 @@ public struct SessionMark: Codable, Equatable, Sendable {
         case sessionId = "session_id"
         case pinned
         case gridKey = "grid_key"
+        case automaticKey = "automatic_grid_key"
         case archivedAtMs = "archived_at_ms"
         case legacyTitle = "title"
         case updatedAtMs = "updated_at_ms"
@@ -121,6 +133,7 @@ public struct SessionMark: Codable, Equatable, Sendable {
         pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
         // A key this app could not have written is dropped rather than trusted to sort.
         gridKey = try c.decodeIfPresent(String.self, forKey: .gridKey).flatMap { FractionalKey.isValid($0) ? $0 : nil }
+        if let key = try? c.decode(String.self, forKey: .automaticKey), gridKey == key { automaticKey = key }
         archivedAtMs = try c.decodeIfPresent(Int64.self, forKey: .archivedAtMs)
         legacyTitle = try c.decodeIfPresent(LegacyTitle.self, forKey: .legacyTitle)
             .flatMap { $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
@@ -549,7 +562,19 @@ public enum SessionGrid {
         for task in cells + layout.tasks(in: from).filter({ $0.hostIdentity == subject }) {
             if let key = lookup.mark(for: task)?.gridKey { keys[task.hostIdentity] = key }
         }
-        let changed = keysForMove(subject: subject, to: index, order: cells.map(\.hostIdentity), keys: keys)
+        // spec[impl session.marks.order-converges+2]
+        // Keep the chosen slots, including the dragged cell's starting slot.
+        // Fill the others in deterministic key/start order so neither chapter
+        // similarity nor the latest activity is written to the marks file.
+        var order = cells.map(\.hostIdentity)
+        if section == .sessions {
+            let free = cells.indices.filter {
+                order[$0] != subject && lookup.mark(for: cells[$0])?.hasManualPosition != true
+            }
+            let stable = personOrder(free.map { cells[$0] }, lookup: lookup)
+            for (index, row) in zip(free, stable) { order[index] = row.hostIdentity }
+        }
+        let changed = keysForMove(subject: subject, to: index, order: order, keys: keys)
         return GridChange(subject: subject, keys: changed, pinned: from != .pinned && section == .pinned ? true : nil)
     }
 
@@ -596,11 +621,10 @@ public enum SessionGrid {
             return GridChange(subject: subject, keys: [:], clearsKey: true, pinned: false)
         }
         let lookup = SessionMarks.Lookup(marks)
-        var keys: [String: String] = [:]
-        for task in layout.sessions { if let key = lookup.mark(for: task)?.gridKey { keys[task.hostIdentity] = key } }
-        var changed = keysForMove(subject: subject, to: layout.sessions.count, order: layout.sessions.map(\.hostIdentity), keys: keys)
-        if changed[subject] == nil { changed[subject] = FractionalKey.between(nil, nil) }
-        return GridChange(subject: subject, keys: changed, pinned: false)
+        // The unplaced prefix always sorts ahead of any key. Returning one pin to
+        // the end must not save an inferred position for every other session.
+        let last = layout.sessions.reversed().lazy.compactMap { lookup.mark(for: $0)?.gridKey }.first
+        return GridChange(subject: subject, keys: [subject: FractionalKey.between(last, nil)], pinned: false)
     }
 
     private static func strictlyAscending(_ keys: [String]) -> Bool {
@@ -732,6 +756,7 @@ public enum ProjectPalette {
 /// count alone and no cell measures its text.
 public enum GridDensity: String, CaseIterable, Sendable {
     case list
+    case tile
     case compact
     case standard
     case large
@@ -744,6 +769,7 @@ public enum GridDensity: String, CaseIterable, Sendable {
     public var cellWidth: Double? {
         switch self {
         case .list: return nil
+        case .tile: return 104
         case .compact: return 220
         case .standard: return 280
         case .large: return 360
@@ -753,6 +779,7 @@ public enum GridDensity: String, CaseIterable, Sendable {
     public var cellHeight: Double {
         switch self {
         case .list: return 52
+        case .tile: return 82
         case .compact: return 72
         case .standard: return 120
         case .large: return 176
@@ -768,6 +795,32 @@ public enum GridDensity: String, CaseIterable, Sendable {
     public func columns(width: Double) -> Int {
         guard let cell = effective(width: width).cellWidth else { return 1 }
         return max(1, Int((width + Self.gap) / (cell + Self.gap)))
+    }
+
+    /// spec[impl session.grid.semantic]
+    /// Keep a readable report in a small set. One more row is cheaper than
+    /// shrinking a handful of cards when a person opens the reader beside them.
+    public static func fitting(count: Int, width: Double, height: Double) -> GridDensity {
+        guard width >= listBelowWidth else { return .list }
+        let height = min(900, max(300, height - 44))
+        func fits(_ size: Self) -> Bool {
+            let rows = Int((height + gap) / (size.cellHeight + gap))
+            return size.effective(width: width) == size && count <= max(1, rows) * size.columns(width: width)
+        }
+        if count > 0 && count <= 3 && fits(.large) { return .large }
+        if count <= 4 || fits(.standard) { return .standard }
+        if count <= 12 || fits(.compact) { return .compact }
+        return .tile
+    }
+
+    /// Fill the available height before shortening a title. The width limit
+    /// keeps small sets from stretching into a row of mostly empty tiles.
+    public func fittedColumns(count: Int, width: Double, height: Double) -> Int {
+        let limit = columns(width: width)
+        guard self == .tile else { return limit }
+        let rows = max(1, Int((max(0, height - 46) + Self.gap) / (cellHeight + Self.gap)))
+        let wanted = max(1, (max(0, count) + rows - 1) / rows)
+        return min(limit, max(wanted, Int((width / 172).rounded(.up))))
     }
 
     /// One step larger or smaller, stopping at either end.

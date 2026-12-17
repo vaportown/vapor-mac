@@ -1,0 +1,1 @@
+- Find related open sessions together in Map, or choose Latest to see what changed most recently. The grid fits the window, keeps finished turns in place and remembers a size you choose.

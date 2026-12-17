@@ -31,7 +31,7 @@ struct SessionTabPreview: View {
                     .accessibilityHidden(true)
             }
         }
-        .background(PreviewVisibility { visible in
+        .background(ForegroundVisibility { visible in
             onScreen = visible
             if !visible { preview = nil }
         })
@@ -135,8 +135,8 @@ struct SessionPreviewImage: View {
 }
 
 /// The scroll view mounts its entire document. Read the clip before asking
-/// Browser for pixels, including after the window moves behind another app.
-private struct PreviewVisibility: NSViewRepresentable {
+/// for pixels or starting map work, including after the window moves behind another app.
+struct ForegroundVisibility: NSViewRepresentable {
     let report: (Bool) -> Void
 
     func makeNSView(context: Context) -> Probe { Probe() }

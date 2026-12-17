@@ -191,18 +191,49 @@ final class MainWindowModel {
     var recentShown = SessionGrid.recentPage
     /// How many archived sessions the archive draws.
     var archiveShown = SessionGrid.recentPage
-    /// Cell size, kept on this Mac.
+    let sessionMap = SessionMapController()
+    /// An explicit zoom level persists. Fitting a window never writes a preference.
+    private(set) var chosenDensity: GridDensity? {
+        didSet { layoutDefaults?.set(chosenDensity?.rawValue, forKey: Self.densityKey) }
+    }
+    var fittedDensity: GridDensity = .standard
     var density: GridDensity {
-        didSet { layoutDefaults?.set(density.rawValue, forKey: Self.densityKey) }
+        get { chosenDensity ?? fittedDensity }
+        set { chooseDensity(newValue) }
+    }
+
+    func chooseDensity(_ size: GridDensity?) {
+        chosenDensity = size
+        if selection != nil { revealsSelection = true }
+    }
+
+    func zoom(_ delta: Int) {
+        guard delta != 0 else { return }
+        if compactLayout {
+            if !showsArchive { chooseDensity(delta < 0 ? .tile : .list) }
+        } else {
+            chooseDensity(density.stepped(delta))
+        }
+    }
+
+    func chooseOrder(_ order: SessionMap.Order) {
+        guard sessionMap.order != order else { return }
+        preferredColumn = nil
+        sessionMap.order = order
+        if selection != nil { revealsSelection = true }
     }
     /// Columns the grid drew last, so up and down move a row.
     var gridColumns = 1 {
         didSet { if oldValue != gridColumns { preferredColumn = nil } }
     }
-    @ObservationIgnored private var preferredColumn: Int?
+    var missionColumns = 1 {
+        didSet { if oldValue != missionColumns { preferredColumn = nil } }
+    }
+    // Remember an overshoot only for the short row that borrowed a column.
+    // A live update can move the selection without changing its identity.
+    @ObservationIgnored private var preferredColumn: (target: Int, row: [String])?
     @ObservationIgnored var onGridPress: (() -> Void)?
-    /// The window is narrower than the two-column layout: the grid is one column of rows
-    /// and a session pushes over it.
+    /// On a narrow window the reader replaces the grid while a session is open.
     var compactLayout = false {
         didSet {
             // A resize can hide the grid in the middle of the panel delay.
@@ -220,12 +251,12 @@ final class MainWindowModel {
     private static let densityKey = "vapor.grid.density"
     private static let gridWidthKey = "vapor.main.gridWidth"
 
-    /// `defaults == nil` (journeys) starts at the standard size and remembers nothing.
+    /// Offscreen journeys pass nil so they always start with automatic sizing.
     init(defaults: UserDefaults? = .standard) {
         let directory = defaults.flatMap { _ in SessionMarksStore.appURL()?.deletingLastPathComponent().appendingPathComponent("MissionMarks", isDirectory: true) }
         missionGrid = MissionGrid(marksDirectory: directory)
         layoutDefaults = defaults
-        density = defaults?.string(forKey: Self.densityKey).flatMap(GridDensity.init(rawValue:)) ?? .standard
+        chosenDensity = defaults?.string(forKey: Self.densityKey).flatMap(GridDensity.init(rawValue:))
         chosenGridWidth = (defaults?.object(forKey: Self.gridWidthKey) as? NSNumber)?.doubleValue
     }
 
@@ -256,12 +287,30 @@ final class MainWindowModel {
     final class GridArrangement {
         @ObservationIgnored private(set) var inputs: GridInputs
         @ObservationIgnored private(set) var layout: SessionGridLayout
+        let openCount: Int
+        let unplaced: Set<String>
+        private(set) var activityRevision = 0
+        @ObservationIgnored private var latest: SessionMap?
+        private(set) var bindingRevision = 0
+        private(set) var requests: Set<String>
         private let positions: [String: (section: GridSection, offset: Int)]
         @ObservationIgnored private var drawn: [String: TaskRecord] = [:]
 
-        init(inputs: GridInputs, layout: SessionGridLayout) {
+        // A held arrow key must not sort thousands of records for each step.
+        var latestOrder: SessionMap {
+            _ = activityRevision
+            if let latest { return latest }
+            let map = SessionMap.latest(layout.sessions.filter { unplaced.contains($0.hostIdentity) })
+            latest = map
+            return map
+        }
+
+        init(inputs: GridInputs, layout: SessionGridLayout, openCount: Int, unplaced: Set<String>) {
             self.inputs = inputs
             self.layout = layout
+            self.openCount = openCount
+            self.unplaced = unplaced
+            requests = Set(layout.sessions.lazy.filter(\.needsYou).map(\.hostIdentity))
             var positions: [String: (GridSection, Int)] = [:]
             for section in GridSection.allCases {
                 for (offset, row) in layout.tasks(in: section).enumerated() {
@@ -346,7 +395,7 @@ final class MainWindowModel {
                layout.pinned.isEmpty, layout.recent.isEmpty, layout.archived.isEmpty,
                tasks.count == positions.count, tasks.count == layout.sessions.count,
                layout.sessions.elementsEqual(tasks, by: { old, next in
-                   old.createdAtSecs == next.createdAtSecs && old.state.isActive && next.state.isActive
+                   old.canRefreshSubject(with: next) && old.state.isActive && next.state.isActive
                        && SessionIdentity.same(old.id, next.id) && SessionIdentity.same(old.hostId, next.hostId)
                }) {
                 return SessionGridLayout(sessions: tasks)
@@ -359,7 +408,32 @@ final class MainWindowModel {
         // snapshot until the row next comes into view.
         func refresh(inputs: GridInputs, layout: SessionGridLayout) {
             self.inputs = inputs
+            let previous = self.layout.sessions
+            let next = layout.sessions
+            // Observe public timestamps only in Latest. A new conversation
+            // can take over a wrapper without moving that row or its neighbors.
+            var activity = false, attention = false, binding = false
+            let canEmbed = (3...SessionMap.embeddingLimit).contains(unplaced.count)
+            for i in previous.indices {
+                if previous[i].updatedAtSecs != next[i].updatedAtSecs { activity = true }
+                if previous[i].needsYou != next[i].needsYou { attention = true }
+                if canEmbed, !binding,
+                   previous[i].provider != next[i].provider || previous[i].pid != next[i].pid
+                    || !SessionIdentity.same(previous[i].accountId, next[i].accountId)
+                    || !SessionIdentity.same(previous[i].sessionId, next[i].sessionId)
+                    || SessionIdentity.Native(previous[i]) != SessionIdentity.Native(next[i]) {
+                    binding = true
+                }
+            }
             self.layout = layout
+            if attention {
+                requests = Set(layout.sessions.lazy.filter(\.needsYou).map(\.hostIdentity))
+            }
+            if activity {
+                latest = nil
+                activityRevision &+= 1
+            }
+            if binding { bindingRevision &+= 1 }
             for (id, old) in drawn {
                 guard let position = positions[id] else { continue }
                 let next = layout.tasks(in: position.section)[position.offset]
@@ -376,7 +450,11 @@ final class MainWindowModel {
     }
 
     func gridSections(_ store: PoolStore, rows: GridArrangement) -> MissionGridSections {
-        missionGrid.sections(store, layout: rows.layout, archived: showsArchive, filter: filter)
+        var sections = missionGrid.sections(store, layout: rows.layout, archived: showsArchive, filter: filter)
+        if let projection = sessionMap.projection(store: store, rows: rows) {
+            sections.layout.sessions = projection.applying(to: sections.layout.sessions)
+        }
+        return sections
     }
 
     func arrangement(_ store: PoolStore) -> GridArrangement {
@@ -396,15 +474,32 @@ final class MainWindowModel {
         // A cold grid must observe the same inputs as a warm one. Reading
         // store.state here would subscribe the whole grid to the first edit.
         let all = state.visibleSessionGroups(query: "")
-        var open = all.needsYou + all.working + all.ready
-        var ended = all.done
+        // spec[impl session.grid.keep-finished] spec[impl session.grid.semantic]
+        // Ready is still open. A client exit belongs in Recent and never creates
+        // an archive mark. Filter the finished arrangement so a search cannot
+        // change which subjects belong together or change the zoom level.
+        let lookup = store.marks.lookup
+        var layout = SessionGrid.arrange(open: all.needsYou + all.working + all.ready, ended: all.done,
+                                         lookup: lookup, archived: showsArchive)
+        let floating = layout.sessions.filter { lookup.mark(for: $0)?.hasManualPosition != true }
+        let unplaced = Set(floating.map(\.hostIdentity))
+        let openCount = layout.pinned.count + layout.sessions.count
+        if floating.count > 2 {
+            let fallback = SessionMap(order: SessionMap.localOrder(floating))
+            layout.sessions = fallback.applying(to: layout.sessions)
+        }
         if !query.isEmpty {
             let matched = Set(SessionBrowser.ordered(state.visibleSessionGroups(query: filter)).map(\.hostIdentity))
-            open = SessionGrid.filter(open, query: query, matched: matched) { store.summaries.chapterTitle($0) }
-            ended = SessionGrid.filter(ended, query: query, matched: matched) { store.summaries.chapterTitle($0) }
+            func matching(_ tasks: [TaskRecord]) -> [TaskRecord] {
+                SessionGrid.filter(tasks, query: query, matched: matched) { store.summaries.chapterTitle($0) }
+            }
+            layout.pinned = matching(layout.pinned)
+            layout.sessions = matching(layout.sessions)
+            layout.recent = matching(layout.recent)
+            layout.archived = matching(layout.archived)
+            layout.pinnedEnded.formIntersection(layout.pinned.map(\.hostIdentity))
         }
-        let layout = SessionGrid.arrange(open: open, ended: ended, lookup: store.marks.lookup, archived: showsArchive)
-        let arrangement = GridArrangement(inputs: inputs, layout: layout)
+        let arrangement = GridArrangement(inputs: inputs, layout: layout, openCount: openCount, unplaced: unplaced)
         store.sessionArrangement = arrangement
         if !query.isEmpty, !showsArchive { arrangement.rememberSearch(state.filteredTasks) }
         return arrangement
@@ -412,6 +507,15 @@ final class MainWindowModel {
 
     func ordered(_ store: PoolStore) -> [TaskRecord] {
         drawn(store)
+    }
+
+    /// Go to a question in this section without narrowing the grid or
+    /// acknowledging anything. Check against live rows before opening it.
+    func openNextRequest(_ store: PoolStore) {
+        let waiting = layout(store).sessions.filter { $0.needsYou && !store.pendingDispatches.hides($0) }
+        guard !waiting.isEmpty else { return }
+        let next = waiting.firstIndex { $0.hostIdentity == selection }.map { ($0 + 1) % waiting.count } ?? 0
+        GridMenu.open(waiting[next], store: store, model: self, reveal: true)
     }
 
     func selectionOrder(_ store: PoolStore) -> [String] {
@@ -624,7 +728,7 @@ final class MainWindowModel {
             SpatialNavigation.rows(ids, columns: width)
         }
         if showsArchive { return rows(cells(layout.archived)) }
-        var result = rows(sections.orderedManagers.map(\.hostIdentity))
+        var result = SpatialNavigation.rows(sections.orderedManagers.map(\.hostIdentity), columns: missionColumns)
         result += rows(cells(layout.pinned))
         result += rows(drawnPending(store).map(\.id) + cells(layout.sessions))
         let recent = Dictionary(grouping: layout.recent) {
@@ -641,12 +745,16 @@ final class MainWindowModel {
         let direction: SpatialNavigation.Direction = across ? (delta < 0 ? .left : .right) : (delta < 0 ? .up : .down)
         // Preserve sequential browsing in single-column lists and compact detail.
         let rows = across && gridColumns == 1 ? [walkOrder(store, onlyDrawn: false)] : navigationRows(store)
+        let preferred = preferredColumn.flatMap { rows.contains($0.row) ? $0.target : nil }
         guard let move = SpatialNavigation.move(rows: rows, current: current, direction: direction,
-                                                preferredColumn: preferredColumn) else { return }
+                                                preferredColumn: preferred) else { return }
         let next = move.id
         guard next != current else { return }
-        defer { if (pendingSelection ?? selection) == next { preferredColumn = move.preferredColumn } }
         browse(next, store: store)
+        if (pendingSelection ?? selection) == next, let target = move.preferredColumn,
+           let short = rows.first(where: { $0.count <= target && $0.last == next }) {
+            preferredColumn = (target, short)
+        }
     }
 
     func moveToBoundary(last: Bool, store: PoolStore) {

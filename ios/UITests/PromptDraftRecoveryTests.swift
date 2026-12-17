@@ -246,7 +246,15 @@ final class PromptDraftRecoveryTests: XCTestCase {
         XCTAssertTrue(confirmed.waitForExistence(timeout: 8), "The explicit repeat did not return the new session.")
         open.tap()
         XCTAssertTrue(prompt.waitForExistence(timeout: 5), "The prompt did not reopen after the confirmed launch.")
-        XCTAssertEqual(prompt.value as? String, "")
+        // UIKit can omit the accessibility value of an empty text view.
+        // Also check the send state and type into the field without clearing it.
+        let value = prompt.value
+        XCTAssertTrue(value == nil || value as? String == "", "The confirmed prompt was retained.")
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        XCTAssertFalse(send.isEnabled, "An empty prompt should not be sendable.")
         XCTAssertFalse(warning.exists)
+        prompt.tap()
+        prompt.typeText("fresh")
+        checkTyping("fresh", in: prompt, app: app, name: "after-confirmation")
     }
 }

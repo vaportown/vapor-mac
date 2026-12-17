@@ -32,8 +32,8 @@ private func sessionPositions(_ tasks: [TaskRecord]) -> [String: Int]? {
 
 extension SessionGridLayout {
     /// spec[impl session.grid.stable-order]
-    /// The grid combines all three open buckets before applying marks and creation order.
-    /// Only Recent uses the last update. The caller must have the same marks and host
+    /// The base grid combines all three open buckets before applying marks and subject order.
+    /// Latest is a separate projection. The caller must have the same marks and host
     /// and an unfiltered grid. The menu and search keep the presenter's own ordering.
     package func refreshingActivity(_ tasks: [TaskRecord], lookup: SessionMarks.Lookup) -> SessionGridLayout? {
         guard !tasks.isEmpty, tasks.count <= PoolState.maxTrackedTasks,
@@ -44,7 +44,7 @@ extension SessionGridLayout {
             for row in rows {
                 guard let index = positions.removeValue(forKey: row.hostIdentity) else { return nil }
                 let next = tasks[index]
-                guard next.createdAtSecs == row.createdAtSecs,
+                guard row.canRefreshSubject(with: next),
                       next.state == row.state || (row.state.isActive && next.state.isActive),
                       !recent || next.updatedAtSecs == row.updatedAtSecs else { return nil }
                 result.append(next)

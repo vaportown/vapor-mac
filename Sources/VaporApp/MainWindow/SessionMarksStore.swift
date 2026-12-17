@@ -132,11 +132,14 @@ final class SessionMarksStore {
         change(event: event, detail: "\(grid.subject) \(grid.keys.count) keys") { next in
             for (subject, key) in grid.keys {
                 guard let task = byId[subject] else { continue }
-                next.update(task, nowMs: stamp) { $0.gridKey = key }
+                next.update(task, nowMs: stamp) { mark in
+                    let automatic = subject != grid.subject && !mark.pinned && !mark.hasManualPosition
+                    mark.place(at: key, automatic: automatic)
+                }
             }
             if let task = byId[grid.subject], grid.clearsKey || grid.pinned != nil {
                 next.update(task, nowMs: stamp) {
-                    if grid.clearsKey { $0.gridKey = nil }
+                    if grid.clearsKey { $0.place(at: nil, automatic: false) }
                     if let pinned = grid.pinned { $0.pinned = pinned }
                 }
             }

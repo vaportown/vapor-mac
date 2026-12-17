@@ -1,2 +1,0 @@
-- Choose All notes in the iPhone prompt to revisit a meeting for the selected Mac after its session closes. The transcript stays on the phone until you delete it or sign out.
-- On Mac, open Media in a session reply to read a Vapor sketch as a drawing, enlarge it or inspect its source.

@@ -235,6 +235,9 @@ final class SessionRenderTests: XCTestCase {
         store.state.hosts = [HostSummary(hostId: "desk", name: "Desk", online: true, lastSeenSecs: now,
                                          projectCount: 1, activeTasks: tasks.count)]
         let model = MainWindowModel(defaults: nil)
+        // The standard zoom uses equal Mission and session columns. The
+        // automatic map can fit more sessions in a row than Missions.
+        model.density = .standard
         let page = try missionPage("desk", ids: tasks.prefix(7).map(\.id), running: true)
         await model.missionGrid.load(MissionGridScope(store)) { _, _ in page }
         let missions = model.missionGrid.rows
@@ -453,6 +456,7 @@ final class SessionRenderTests: XCTestCase {
         let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
         let model = MainWindowModel(defaults: nil)
         model.compactLayout = true
+        model.chooseDensity(.list)
 #if DEBUG
         let measurement = SessionGridMeasurement()
         let previous = SessionGridMeasurement.active
@@ -846,6 +850,9 @@ final class SessionRenderTests: XCTestCase {
         let model = MainWindowModel(defaults: nil)
         let menus = VaporOverlayCoordinator()
         model.compactLayout = true
+        // The adjacent prompt is above the first session in the list. In
+        // the tile grid it is to the left (SessionMapNavigationTests).
+        model.chooseDensity(.list)
         let content = ZStack(alignment: .topLeading) {
             SessionGridView(store: store, model: model, overlayCoordinator: menus)
             VaporMenuOverlayHost(coordinator: menus)

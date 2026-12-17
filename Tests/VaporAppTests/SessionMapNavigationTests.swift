@@ -1,0 +1,264 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import AppKit
+import SwiftUI
+import VaporMacCore
+import VaporUI
+import XCTest
+@testable import VaporApp
+
+@MainActor
+final class SessionMapNavigationTests: XCTestCase {
+    private let now: UInt64 = 1_765_000_600
+
+    private func row(_ id: String, _ start: UInt64, _ update: UInt64, _ project: String,
+                     state: TaskState = .working, wrapper: String? = nil, title: String? = nil) -> TaskRecord {
+        let question = state == .waiting ? TaskAttention(kind: .question, message: "Which edition?", sinceSecs: update) : nil
+        return TaskRecord(id: id, prompt: "OK", title: title ?? "Check \(project) \(id)", provider: .codex, cwd: "",
+                          project: project, rexSession: "", sessionId: wrapper, state: state, headline: "",
+                          createdAtSecs: start, updatedAtSecs: update, attention: question)
+    }
+
+    func testMapTracksReplacedTitlesAndBindingsWithoutReorderingForStateAlone() throws {
+        let first = try XCTUnwrap(SessionMapController.Member(row("one", 1, 50, "park"), host: "desk"))
+        XCTAssertEqual(first, SessionMapController.Member(row("one", 1, 60, "park", state: .idle), host: "desk"))
+        XCTAssertNotEqual(first, SessionMapController.Member(row("one", 1, 60, "park", title: "Read trails"), host: "desk"))
+        XCTAssertNotEqual(first, SessionMapController.Member(row("one", 1, 60, "park", wrapper: "next"), host: "desk"))
+    }
+
+    // spec[verify session.grid.recent] spec[verify session.grid.identity] spec[verify session.grid.keep-finished]
+    func testReturnToTheSameSessionPreservesSavedOrderAndKeepsFinishedTurnsOpen() throws {
+        let a = row("one", 50, 60, "park"), b = row("two", 40, 80, "desk"), c = row("three", 30, 70, "park")
+        let pin = row("pin", 55, 90, "park")
+        let m = row("m", 10, 99, "desk"), n = row("n", 20, 100, "desk")
+        let ended = row("old", 1, 110, "desk", state: .exited)
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [a, b, c, m, n, pin, ended])
+        var marks = SessionMarks()
+        marks.update(pin, nowMs: 5) { $0.pinned = true }
+        marks.update(m, nowMs: 5) { $0.gridKey = "B" }
+        marks.update(n, nowMs: 5) { $0.gridKey = "D" }
+        store.marks.replaceForJourney(marks, now: Date(timeIntervalSince1970: TimeInterval(now)))
+        let model = MainWindowModel(defaults: nil)
+        let initial = model.walkOrder(store)
+        XCTAssertEqual(initial, ["pin", "one", "three", "two", "m", "n", "old"])
+        let frozen = store.marks.revision
+        model.select("three", store: store)
+        model.chooseOrder(.latest)
+        XCTAssertEqual(model.walkOrder(store), ["pin", "two", "three", "one", "m", "n", "old"])
+        XCTAssertEqual(model.panelTask(store), c)
+        model.moveSelection(by: 1, store: store, across: true)
+        XCTAssertEqual(model.selectedTask(store), a)
+        let finished = row("one", 50, 111, "park", state: .idle)
+        store.state.tasks[0] = finished
+        XCTAssertEqual(model.walkOrder(store), ["pin", "one", "two", "three", "m", "n", "old"])
+        model.chooseOrder(.map)
+        XCTAssertEqual(model.walkOrder(store), initial)
+        XCTAssertEqual(model.selectedTask(store), finished)
+        XCTAssertEqual(model.layout(store).recent, [ended])
+        XCTAssertEqual(store.marks.revision, frozen)
+        store.state.tasks[0] = row("one", 50, 112, "park", state: .failed)
+        XCTAssertEqual(model.layout(store).recent.map(\.id), ["one", "old"])
+        XCTAssertFalse(store.marks.isArchived(finished))
+    }
+
+    // spec[verify session.marks.order-converges+2] spec[verify session.grid.reorder]
+    func testTwoManualMovesLeaveUntouchedNeighborsFreeInBothViewsAndAfterReload() throws {
+        let a = row("a", 50, 51, "park"), b = row("b", 40, 90, "desk")
+        let c = row("c", 30, 70, "park"), d = row("d", 20, 80, "desk"), e = row("e", 10, 99, "park")
+        let items = [a, b, c, d, e]
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: items)
+        let model = MainWindowModel(defaults: nil)
+        XCTAssertEqual(model.walkOrder(store), ["a", "c", "e", "b", "d"])
+        model.select("c", store: store)
+        model.drop(b, on: c, store: store)
+        XCTAssertEqual(model.walkOrder(store), ["a", "b", "c", "e", "d"])
+        XCTAssertEqual(model.arrangement(store).unplaced, ["a", "c", "d", "e"])
+        // The on-disk slots contain the canonical order for untouched cells.
+        XCTAssertEqual(SessionGrid.personOrder(items, marks: store.marks.marks).map(\.id), ["a", "b", "c", "d", "e"])
+        model.chooseOrder(.latest)
+        XCTAssertEqual(model.walkOrder(store), ["e", "b", "d", "c", "a"])
+        model.step(d, by: 2, store: store)
+        XCTAssertEqual(model.walkOrder(store), ["e", "b", "c", "a", "d"])
+        XCTAssertEqual(model.arrangement(store).unplaced, ["a", "c", "e"])
+        XCTAssertEqual(model.selectedTask(store)?.id, c.id)
+        let data = try JSONEncoder().encode(store.marks.marks)
+        let saved = try JSONDecoder().decode(SessionMarks.self, from: data)
+        let next = SnapshotRenderer.makeStore(nowSecs: now, tasks: items)
+        next.marks.replaceForJourney(saved, now: Date(timeIntervalSince1970: TimeInterval(now)))
+        let reopened = MainWindowModel(defaults: nil)
+        XCTAssertEqual(reopened.walkOrder(next), ["a", "b", "c", "e", "d"])
+        reopened.chooseOrder(.latest)
+        XCTAssertEqual(reopened.walkOrder(next), ["e", "b", "c", "a", "d"])
+        XCTAssertEqual(next.marks.marks, saved)
+    }
+
+    // spec[verify ui.focus.navigation] spec[verify session.grid.recent]
+    func testVerticalArrowsFollowTheSelectedColumnAfterReordering() {
+        let tasks = (1...8).map { (i: Int) -> TaskRecord in
+            let update: UInt64 = i == 3 ? 100 : UInt64(50 + i)
+            return row("r\(i)", UInt64(i), update, "park")
+        }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
+        let model = MainWindowModel(defaults: nil)
+        model.gridColumns = 3
+        model.select("r6", store: store)
+        model.moveSelection(by: 1, store: store)
+        XCTAssertEqual(model.selection, "r3")
+        model.chooseOrder(.latest)
+        XCTAssertEqual(model.navigationRows(store).first?.first, "r3")
+        model.moveSelection(by: 1, store: store)
+        XCTAssertEqual(model.selection, "r6")
+
+        // Down from column three to the end of a short row. A new update
+        // takes that session to column one without changing the window width.
+        model.select("r4", store: store)
+        model.moveSelection(by: 1, store: store)
+        XCTAssertEqual(model.selection, "r1")
+        store.state.tasks[0] = row("r1", 1, 101, "park")
+        XCTAssertEqual(model.navigationRows(store).first?.first, "r1")
+        model.moveSelection(by: 1, store: store)
+        XCTAssertEqual(model.selection, "r7")
+    }
+
+    // spec[verify session.grid.recent] spec[verify ui.focus.navigation]
+    func testColumnSurvivesTwoShortRecentRowsAcrossThePageBoundaryInEitherOrder() {
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [])
+        let morning = store.startOfTodaySecs
+        let page = 24
+        let prior = morning - 86_400
+        let open = [row("a", 1, now, "park"), row("b", 2, now - 2, "desk"), row("c", 3, now - 1, "park")]
+        let ended = (0..<(page + 2)).map { i -> TaskRecord in
+            let time = (i < page ? morning : morning - 60) + UInt64(page + 2 - i)
+            return row("ended-\(i)", prior, time, "park", state: .exited)
+        }
+        store.state.tasks = open + ended
+        for order in SessionMap.Order.allCases {
+            let model = MainWindowModel(defaults: nil)
+            model.panelWait = {}
+            model.recentShown = page
+            model.gridColumns = 5
+            model.chooseOrder(order)
+            let initial = model.walkOrder(store)
+            XCTAssertEqual(initial.count, open.count + page)
+            // The last full row ends in column five. Today has four cells left
+            // on the first page. Yesterday has two on the next page.
+            model.select("ended-19", store: store)
+            for (direction, index) in [(1, 23), (1, 25), (-1, 23), (-1, 19)] {
+                model.moveSelection(by: direction, store: store)
+                XCTAssertEqual(model.selection, "ended-\(index)")
+                XCTAssertTrue(model.walkOrder(store).contains("ended-\(index)"))
+            }
+            XCTAssertEqual(model.walkOrder(store), initial + ["ended-24", "ended-25"])
+        }
+    }
+
+    // spec[verify session.grid.fallback] spec[verify session.grid.semantic]
+    func testSearchNarrowsTheSameMapAndAReboundWrapperCannotUseOldContext() {
+        let items = (1...45).map { i in
+            row("r\(i)", UInt64(i), 60, i.isMultiple(of: 2) ? "park" : "train")
+        }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: items)
+        let model = MainWindowModel(defaults: nil)
+        let rows = model.arrangement(store)
+        XCTAssertNil(SessionMapController.Request(store, sessions: items, rows: rows))
+        let full = model.layout(store).sessions
+        XCTAssertEqual(rows.openCount, 45)
+        store.state.tasks[2] = row("r3", 3, 70, "train", wrapper: "other")
+        XCTAssertEqual(rows.bindingRevision, 1)
+        XCTAssertEqual(model.layout(store).sessions.map(\.id), full.map(\.id))
+        model.filter = "park"
+        XCTAssertEqual(model.layout(store).sessions, full.filter { $0.project == "park" })
+        XCTAssertEqual(model.arrangement(store).openCount, 45)
+        model.filter = "not-in-the-window"
+        XCTAssertTrue(model.walkOrder(store).isEmpty)
+        model.filter = ""
+        XCTAssertEqual(model.walkOrder(store), full.map(\.id))
+        model.chooseDensity(.standard)
+        model.zoom(-1)
+        XCTAssertEqual(model.chosenDensity, .compact)
+        model.compactLayout = true
+        model.zoom(-1)
+        XCTAssertEqual(model.chosenDensity, .tile)
+        model.zoom(1)
+        XCTAssertEqual(model.chosenDensity, .list)
+        model.chooseDensity(nil)
+        XCTAssertNil(model.chosenDensity)
+    }
+
+    #if DEBUG
+    // spec[verify session.grid.compare] spec[verify session.grid.recent]
+    func testMapControlsReachAWaitingSessionWithoutAFilter() throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        var tasks: [TaskRecord] = []
+        for i in 0..<32 {
+            let status: TaskState = [28, 29].contains(i) ? .waiting : .working
+            tasks.append(row("window-\(i)", UInt64(i), UInt64(100 - i), "park", state: status))
+        }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
+        var model: MainWindowModel!
+        let view = SnapshotRenderer.makeMainWindow(store: store) { current, _ in model = current }
+        try SnapshotRenderer.renderPNG(view: view.environment(\.accessibilityEnabled, true), to: temporarySnapshotURL(),
+                                       size: CGSize(width: 1180, height: 780)) { host in
+            @MainActor func press(_ name: String) throws {
+                let control = try SnapshotRenderer.element(in: host, id: "vapor.grid." + name, enabled: true)
+                XCTAssertEqual(control.accessibilityPerformPress?(), true)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.12))
+                host.layoutSubtreeIfNeeded()
+            }
+            XCTAssertEqual(model.density, .tile)
+            try press("size")
+            try press("size.standard")
+            XCTAssertEqual(model.chosenDensity, .standard)
+            try press("size")
+            try press("size.fit")
+            XCTAssertNil(model.chosenDensity)
+            XCTAssertEqual(model.density, .tile)
+            try press("order.latest")
+            XCTAssertEqual(model.sessionMap.order, .latest)
+            try press("order.map")
+            XCTAssertEqual(model.sessionMap.order, .map)
+            try press("next-request")
+            XCTAssertEqual(model.selectedTask(store)?.id, "window-29")
+            model.openNextRequest(store)
+            XCTAssertEqual(model.selectedTask(store)?.id, "window-28")
+            XCTAssertEqual(model.filter, "")
+            XCTAssertEqual(model.walkOrder(store).count, 32)
+            XCTAssertFalse(host.window?.isVisible ?? true)
+        }
+    }
+
+    // spec[verify session.grid.identity]
+    func testNarrowMapKeepsItsScaleWhenAPromptNeedsRecovery() throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        let items = (1...40).map { row("r\($0)", UInt64($0), 60, "park") }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: items)
+        let failed = PendingDispatch(id: "draft", prompt: "Check this map", composerText: "Check this map", project: nil,
+                                     provider: nil, hostId: nil, connection: store.connectionMode.connectionKey,
+                                     createdAtSecs: now, phase: .failed("The Mac was busy.", .refused))
+        var model: MainWindowModel!
+        let view = SnapshotRenderer.makeMainWindow(store: store) { current, _ in model = current }
+        try SnapshotRenderer.renderPNG(view: view.environment(\.accessibilityEnabled, true), to: temporarySnapshotURL(),
+                                       size: CGSize(width: 390, height: 780)) { host in
+            let order = model.walkOrder(store)
+            let first = try XCTUnwrap(order.first)
+            XCTAssertEqual(model.gridColumns, 3)
+            store.pendingDispatches.enqueue(failed)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+            host.layoutSubtreeIfNeeded()
+            XCTAssertEqual(model.density, .tile)
+            XCTAssertEqual(model.gridColumns, 3)
+            XCTAssertEqual(model.walkOrder(store), [failed.id] + order)
+            model.select(first, store: store)
+            model.moveSelection(by: -1, store: store, across: true)
+            XCTAssertEqual(model.pendingSelection, failed.id)
+            model.moveSelection(by: 1, store: store, across: true)
+            XCTAssertEqual(model.selection, first)
+            XCTAssertFalse(host.window?.isVisible ?? true)
+            XCTAssertFalse(store.allowConnections)
+        }
+    }
+    #endif
+}
