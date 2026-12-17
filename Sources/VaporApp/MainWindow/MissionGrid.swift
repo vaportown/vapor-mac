@@ -141,22 +141,48 @@ final class MissionGridItem {
     let gridKey: MissionGridKey
     let status: MissionStatus
     let activeRunId: String?
-    let title: String
-    let project: String
-    fileprivate(set) var mission: VaporMission
+    @ObservationIgnored private var value: VaporMission
 
     init(_ mission: VaporMission) {
         gridKey = mission.gridKey
         status = mission.status
         activeRunId = mission.activeRunId
-        title = mission.brief.title
-        project = mission.brief.project
-        self.mission = mission
+        value = mission
     }
 
-    func matches(_ next: VaporMission) -> Bool {
+    var mission: VaporMission {
+        access(keyPath: \.mission)
+        return value
+    }
+
+    // A filter needs the current spelling, but never reads fuel or results.
+    private var searchText: (title: String, project: String) {
+        access(keyPath: \.searchText)
+        return (value.brief.title, value.brief.project)
+    }
+
+    fileprivate func contains(_ query: String) -> Bool {
+        let text = searchText
+        return text.title.localizedCaseInsensitiveContains(query) || text.project.localizedCaseInsensitiveContains(query)
+    }
+
+    fileprivate func update(_ next: VaporMission) {
+        // A filter can match a combining mark even when Swift compares the
+        // two spellings as equal. Notify both readers from one stored record.
+        let renamed = !SessionIdentity.same(value.brief.title, next.brief.title)
+            || !SessionIdentity.same(value.brief.project, next.brief.project)
+        guard renamed || value != next else { return }
+        withMutation(keyPath: \.mission) {
+            if renamed {
+                withMutation(keyPath: \.searchText) { value = next }
+            } else {
+                value = next
+            }
+        }
+    }
+
+    fileprivate func matches(_ next: VaporMission) -> Bool {
         gridKey == next.gridKey && status == next.status && SessionIdentity.same(activeRunId, next.activeRunId)
-            && title == next.brief.title && project == next.brief.project
     }
 }
 
@@ -195,9 +221,7 @@ final class MissionGrid {
                 items = newValue.map(MissionGridItem.init)
                 return
             }
-            for (item, mission) in zip(items, newValue) where item.mission != mission {
-                item.mission = mission
-            }
+            for (item, mission) in zip(items, newValue) { item.update(mission) }
         }
     }
     private(set) var more: [Data: String] = [:]
@@ -235,9 +259,7 @@ final class MissionGrid {
         }
         let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
         let inScope = items.filter { ($0.status == .ended) == archived && scope.includes($0.gridKey.host) }
-        let visible = query.isEmpty ? inScope : inScope.filter {
-            $0.title.localizedCaseInsensitiveContains(query) || $0.project.localizedCaseInsensitiveContains(query)
-        }
+        let visible = query.isEmpty ? inScope : inScope.filter { $0.contains(query) }
         var result = MissionGridSections(missions: visible, showsMissions: !visible.isEmpty || failed || !more.isEmpty, layout: layout)
         guard !archived, !visible.isEmpty else { return result }
 

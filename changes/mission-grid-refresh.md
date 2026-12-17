@@ -1,0 +1,1 @@
+- When a Mission changes its title or project, its card and search results update without rebuilding the other cards in the unfiltered grid.

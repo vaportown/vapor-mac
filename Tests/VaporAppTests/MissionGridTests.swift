@@ -15,13 +15,13 @@ func missionPage(_ host: String, id: String, next: String? = nil) throws -> Miss
 
 func missionPage(_ host: String, ids: [String], next: String? = nil, running: Bool = false,
                  result: String? = nil, status: MissionStatus = .active, runID: String? = nil,
-                 summary: String? = nil) throws -> MissionPage {
+                 summary: String? = nil, title: String? = nil, project: String = "fixture") throws -> MissionPage {
     let rows: [[String: Any]] = ids.map { id in [
         "id": id, "host": host, "revision": 1, "status": status.rawValue, "balance_microfuel": 12,
         "last_result": result as Any, "last_summary": summary as Any,
         "active_run_id": (running ? (runID ?? id) : nil) as Any,
         "pending_wake": false, "goals": [], "brief": [
-            "title": "Review " + id, "project": "fixture", "cwd": "/fixture", "instructions": "Review",
+            "title": title ?? ("Review " + id), "project": project, "cwd": "/fixture", "instructions": "Review",
             "work_class": "routine", "daily_microfuel": 20, "capacity_microfuel": 30,
             "estimate_microfuel": 1, "wake": ["kind": "manual"]
         ]
@@ -99,6 +99,73 @@ private actor DeferredMissionPage {
         XCTAssertEqual(model.layout(store).sessions.map(\.id), ["run"])
     }
 
+    // spec[verify mission.grid.section] spec[verify session.grid.activity]
+    func testRenamingAMissionUpdatesTheCardAndSearchWithoutRebuildingTheGrid() async throws {
+        let store = missionStore([session("other")])
+        let model = MainWindowModel(defaults: nil)
+        let grid = model.missionGrid
+        let scope = MissionGridScope(store)
+        func cards(_ query: String) -> [MissionGridItem] {
+            grid.sections(store, layout: SessionGridLayout(), archived: false, filter: query).missions
+        }
+        await grid.load(scope) { _, _ in try missionPage("desk", id: "notes") }
+        nonisolated(unsafe) var layoutChanges = 0, titleChanges = 0, projectChanges = 0
+        let initial = withObservationTracking { cards("") } onChange: { layoutChanges += 1 }
+        let card = try XCTUnwrap(initial.first)
+        let titles = withObservationTracking { cards("Notes") } onChange: { titleChanges += 1 }
+        XCTAssertTrue(titles.first === card)
+        await grid.refresh(scope) { _, _ in try missionPage("desk", ids: ["notes"], title: "Compile") }
+        XCTAssertEqual(titleChanges, 1)
+        XCTAssertEqual(card.mission.brief.title, "Compile")
+        XCTAssertTrue(cards("Notes").isEmpty)
+        XCTAssertTrue(cards("compile").first === card)
+        let projects = withObservationTracking { cards("vapor") } onChange: { projectChanges += 1 }
+        XCTAssertTrue(projects.isEmpty)
+        await grid.refresh(scope) { _, _ in
+            try missionPage("desk", ids: ["notes"], title: "Compile", project: "Vapor")
+        }
+        XCTAssertEqual(projectChanges, 1)
+        XCTAssertEqual(card.mission.brief.project, "Vapor")
+        XCTAssertTrue(cards("vapor").first === card)
+        XCTAssertTrue(cards("fixture").isEmpty)
+        XCTAssertEqual(layoutChanges, 0)
+        await grid.refresh(scope) { _, _ in
+            try missionPage("desk", ids: ["notes"], status: .ended, title: "Compile", project: "Vapor")
+        }
+        XCTAssertEqual(layoutChanges, 1)
+        XCTAssertTrue(cards("").isEmpty)
+    }
+
+    // spec[verify mission.grid.section] spec[verify session.grid.activity]
+    func testMissionSearchTracksTheExactSpellingButIgnoresResultChanges() async throws {
+        let store = missionStore([])
+        let grid = MissionGrid()
+        let scope = MissionGridScope(store)
+        func cards(_ query: String) -> [MissionGridItem] {
+            grid.sections(store, layout: SessionGridLayout(), archived: false, filter: query).missions
+        }
+        let first = "caf\u{e9}", second = "cafe\u{301}"
+        await grid.load(scope) { _, _ in try missionPage("desk", ids: ["notes"], title: first) }
+        let item = try XCTUnwrap(cards("").first)
+        nonisolated(unsafe) var changes = 0, redraws = 0
+        let initial = withObservationTracking { cards("caf") } onChange: { changes += 1 }
+        XCTAssertTrue(initial.first === item)
+        await grid.refresh(scope) { _, _ in
+            try missionPage("desk", ids: ["notes"], result: "Done", title: first)
+        }
+        XCTAssertEqual(changes, 0)
+        let previous = withObservationTracking { item.mission } onChange: { redraws += 1 }
+        XCTAssertEqual(previous.lastResult, "Done")
+        await grid.refresh(scope) { _, _ in
+            try missionPage("desk", ids: ["notes"], result: "Done", title: second)
+        }
+        XCTAssertEqual(changes, 1)
+        XCTAssertEqual(redraws, 1)
+        XCTAssertTrue(cards("").first === item)
+        XCTAssertTrue(item.mission.brief.title.utf8.elementsEqual(second.utf8))
+        XCTAssertEqual(!cards("\u{301}").isEmpty, second.localizedCaseInsensitiveContains("\u{301}"))
+    }
+
     #if DEBUG
     // spec[verify mission.grid.section] spec[verify session.grid.activity]
     func testRefreshingAPagedMissionUpdatesItsCardWithoutRebuildingSessions() async throws {
@@ -153,6 +220,13 @@ private actor DeferredMissionPage {
         let updated = try await label(moreEnabled: true)
         XCTAssertTrue(updated.contains("Tests passed"))
         XCTAssertFalse(grid.busy)
+        XCTAssertEqual(measurement.cellBodies, count)
+        await grid.refresh(source) { _, _ in
+            try missionPage("desk", ids: ["work"], next: "two", title: "Review changes")
+        }
+        let renamed = try await label(moreEnabled: true)
+        XCTAssertTrue(renamed.contains("Review changes"))
+        XCTAssertFalse(renamed.contains("Review work"))
         XCTAssertEqual(measurement.cellBodies, count)
     }
     #endif
