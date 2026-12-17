@@ -52,46 +52,56 @@ package struct ConversationTabs: View {
 
     package var body: some View {
         let ids = tabs.map(\.id)
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal) {
-                HStack(spacing: 4) {
-                    ForEach(tabs) { tab in
-                        FieldPageButton(panelChoice: PanelChoice(id: tab.id, enabledIDs: ids,
-                                                                 axis: .horizontal, focus: $focused)) {
-                            choose(tab)
-                        } label: {
-                            HStack(spacing: 4) {
-                                VaporGlyphIcon(glyph: tab.app.icon, size: 13).accessibilityHidden(true)
-                                Text(verbatim: tab.title).font(VaporFont.regular(12)).lineLimit(1)
-                                if tab.isPinned { VaporGlyphIcon(glyph: .pin, size: 10).accessibilityHidden(true) }
-                            }
-                            .padding(.horizontal, 8).frame(minWidth: 44, minHeight: PanelChoice.rowHeight(30))
-                            .background(selected == tab.id ? VaporTheme.fieldBg : .clear, in: RoundedRectangle(cornerRadius: 6))
-                            .contentShape(Rectangle())
+        // AppKit can hide the children of a horizontal scroll area even when
+        // every tab fits. Expose the buttons directly until scrolling is needed.
+        ViewThatFits(in: .horizontal) {
+            strip(ids).fixedSize(horizontal: true, vertical: false)
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal) { strip(ids) }
+                    .scrollIndicators(.hidden)
+                    .onChange(of: ids) { _, current in
+                        if let target = focused ?? selected, current.contains(target) {
+                            proxy.scrollTo(target, anchor: .center)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text(verbatim: tab.title))
-                        .accessibilityAddTraits(selected == tab.id ? .isSelected : [])
-                        .accessibilityIdentifier("vapor.panel.tab." + tab.id)
-                        .id(tab.id)
                     }
-                }
-                .padding(.horizontal, 8)
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel("Panel tabs")
-            }
-            .scrollIndicators(.hidden)
-            .frame(height: PanelChoice.rowHeight(36))
-            .onChange(of: ids) { _, current in
-                if let focused, !current.contains(focused) { self.focused = nil }
-                if let target = focused ?? selected, current.contains(target) {
-                    proxy.scrollTo(target, anchor: .center)
-                }
-            }
-            .onChange(of: focused ?? selected, initial: true) { _, id in
-                if let id { proxy.scrollTo(id, anchor: .center) }
+                    .onChange(of: focused ?? selected, initial: true) { _, id in
+                        if let id { proxy.scrollTo(id, anchor: .center) }
+                    }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: PanelChoice.rowHeight(36))
+        .onChange(of: ids) { _, current in
+            if let focused, !current.contains(focused) { self.focused = nil }
+        }
+    }
+
+    private func strip(_ ids: [String]) -> some View {
+        HStack(spacing: 4) {
+            ForEach(tabs) { tab in
+                FieldPageButton(panelChoice: PanelChoice(id: tab.id, enabledIDs: ids,
+                                                         axis: .horizontal, focus: $focused)) {
+                    choose(tab)
+                } label: {
+                    HStack(spacing: 4) {
+                        VaporGlyphIcon(glyph: tab.app.icon, size: 13).accessibilityHidden(true)
+                        Text(verbatim: tab.title).font(VaporFont.regular(12)).lineLimit(1)
+                        if tab.isPinned { VaporGlyphIcon(glyph: .pin, size: 10).accessibilityHidden(true) }
+                    }
+                    .padding(.horizontal, 8).frame(minWidth: 44, minHeight: PanelChoice.rowHeight(30))
+                    .background(selected == tab.id ? VaporTheme.fieldBg : .clear, in: RoundedRectangle(cornerRadius: 6))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: tab.title))
+                .accessibilityAddTraits(selected == tab.id ? .isSelected : [])
+                .accessibilityIdentifier("vapor.panel.tab." + tab.id)
+                .id(tab.id)
+            }
+        }
+        .padding(.horizontal, 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Panel tabs")
     }
 }
 
