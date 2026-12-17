@@ -2,6 +2,11 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.71
+
+- In the bundled Vapor Browser 0.12.12, Back and Forward keep your History filter and bring the session you opened back into view, even if it moved when the agent visited another page.
+- On Mac, the Missions sidebar checks the next page when the first page has no matches for your filter or Archive.
+
 ## 0.14.70
 
 - On Mac and iPhone, return from a Forum thread or question to the same part of the list.
