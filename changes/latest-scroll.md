@@ -1,0 +1,2 @@
+- Scroll through Latest without each activity update reshuffling the current group of cards. The group catches up when you finish scrolling. Questions and status changes still appear as they arrive.
+- Reuse text measurements when you scroll past links in a Mission or session card.

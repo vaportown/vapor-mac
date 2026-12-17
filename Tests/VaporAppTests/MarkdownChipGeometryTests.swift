@@ -8,6 +8,52 @@ import XCTest
 
 @MainActor
 final class MarkdownChipGeometryTests: XCTestCase {
+    func testRepeatedStackProposalsLeaveVisibleLinkAtItsReadingWidth() throws {
+        _ = NSApplication.shared
+        let view = MarkdownLinkView(usingTextLayoutManager: false)
+        view.isEditable = false
+        view.isHorizontallyResizable = false
+        view.isVerticallyResizable = false
+        view.textContainerInset = CGSize(width: 3, height: 0)
+        let container = try XCTUnwrap(view.textContainer)
+        container.widthTracksTextView = false
+        container.heightTracksTextView = false
+        container.lineFragmentPadding = 0
+        view.layoutManager?.delegate = view
+        let chip = try XCTUnwrap(MarkdownParagraph.Span.address("https://example.invalid/notes"))
+        var style = MarkdownTextStyle(size: 13, title: false)
+        for compact in [true, false] {
+            style.compact = compact
+            style.lines = compact ? 2 : 0
+            view.install([.text("Read "), chip], style: style, enabled: true)
+            let collapsed = view.measure(6)
+            let ideal = view.measure(nil)
+            let fixed = view.measure(223)
+            view.setFrameSize(fixed)
+            let targets = view.rects(for: 0)
+            XCTAssertFalse(targets.isEmpty)
+            XCTAssertEqual(view.measure(6), collapsed)
+            XCTAssertEqual(container.containerSize.width, 217)
+            XCTAssertEqual(view.measure(.infinity), ideal)
+            XCTAssertEqual(container.containerSize.width, 217)
+            XCTAssertEqual(view.measure(100_000), CGSize(width: 100_000, height: ideal.height))
+            _ = view.measure(147)
+            XCTAssertEqual(container.containerSize.width, 217)
+            XCTAssertEqual(view.measure(223), fixed)
+            XCTAssertEqual(view.rects(for: 0), targets)
+
+            let long = MarkdownParagraph.Span.text(String(repeating: "More notes. ", count: 40))
+            view.install([long, chip], style: style, enabled: true)
+            let next = view.measure(223)
+            XCTAssertGreaterThan(next.height, fixed.height)
+            view.setFrameSize(next)
+            XCTAssertEqual(view.rects(for: 0).isEmpty, compact)
+            style.lines = 1
+            view.install([long, chip], style: style, enabled: true)
+            XCTAssertLessThan(view.measure(223).height, next.height)
+        }
+    }
+
     // spec[verify markdown.link.target-shown]
     func testVisibleRangeFollowsTheLineLimitAndWidthAcrossReuse() throws {
         _ = NSApplication.shared

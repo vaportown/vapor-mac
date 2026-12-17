@@ -89,6 +89,34 @@ final class CompanionSessionRowTests: XCTestCase {
         XCTAssertEqual(row.nowSecs, 70)
     }
 
+    // spec[verify session.live.freshness]
+    func testRowsDropOldActivityWhenOnlyTheStateChanges() throws {
+        func row(_ state: TaskState, _ headline: String) -> (label: String, body: String, color: Color)? {
+            let record = task(state, headline)
+            return VaporTaskRowContent(task: record, nowSecs: 3).callout(for: SessionDisplay(record))
+        }
+
+        // Each fixture keeps the same session, headline and update time as the state changes.
+        for label in ["Thinking", "Reading files", "Editing files", "Running commands", "Searching",
+                      "Calling tools", "Working", "Waiting for client status"] {
+            XCTAssertEqual(row(.working, label)?.label, label)
+            let wait = try XCTUnwrap(row(.waiting, label))
+            XCTAssertEqual(wait.label, "Waiting for client status")
+            XCTAssertTrue(wait.body.isEmpty)
+            let failure = try XCTUnwrap(row(.failed, label))
+            XCTAssertEqual(failure.label, "Session failed")
+            XCTAssertTrue(failure.body.isEmpty)
+            XCTAssertNil(row(.launching, label))
+        }
+
+        for state: TaskState in [.waiting, .failed, .launching] {
+            let result = "Reading files finished."
+            XCTAssertEqual(row(state, result)?.body, result)
+        }
+        XCTAssertEqual(row(.waiting, "")?.body, task(.waiting).prompt)
+        XCTAssertEqual(row(.failed, "")?.body, task(.failed).prompt)
+    }
+
     // spec[verify session.grid.activity] spec[verify session.summary.older-daemon]
     func testRowKeepsActivityAndFailurePriorityWhenTheHostHasNoSummary() {
         func projection(_ state: TaskState, _ headline: String = "", landing: Bool = false)

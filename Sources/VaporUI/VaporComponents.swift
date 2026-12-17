@@ -320,14 +320,16 @@ public struct VaporTaskRowContent: View {
         case .working:
             return (display.activity ?? "Working", display.status ?? "", VaporTheme.rexBlue)
         case .waiting, .failed, .launching:
+            // spec[impl session.live.freshness]
             let headline = task.headline.trimmingCharacters(in: .whitespacesAndNewlines)
+            let stale = TaskPresentation.isActivityHeadline(headline)
             if task.state == .launching {
-                return headline.isEmpty ? nil : ("Launching", headline, VaporTheme.rexBlue)
+                return headline.isEmpty || stale ? nil : ("Launching", headline, VaporTheme.rexBlue)
             }
-            let body = headline.isEmpty ? task.prompt : headline
-            return task.state == .waiting
-                ? ("Waiting for input", body, VaporTheme.warn)
-                : ("Session failed", body, VaporTheme.err)
+            let body = headline.isEmpty ? task.prompt : (stale ? "" : headline)
+            if task.state == .failed { return ("Session failed", body, VaporTheme.err) }
+            let waiting = stale ? display.activity : nil
+            return (waiting ?? "Waiting for input", body, VaporTheme.warn)
         case .idle, .exited, .unknown:
             return nil
         }

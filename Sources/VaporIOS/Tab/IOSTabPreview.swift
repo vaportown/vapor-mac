@@ -22,6 +22,10 @@ struct IOSTabPreview: View {
             guard scene == .active, session == nil else { return }
             do {
                 let fixture = try TabFixture(streaming: true)
+                // Match the streaming session tests. Prepare the simulated Mac's
+                // first page and cold JPEG codec before the link deadline starts.
+                try await fixture.prepareFirstFrame()
+                guard !Task.isCancelled, scene == .active, session == nil else { return }
                 let model = IOSTabSession(fixture.actions())
                 session = model
                 model.scan()

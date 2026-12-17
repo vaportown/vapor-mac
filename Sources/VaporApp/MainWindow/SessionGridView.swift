@@ -183,7 +183,10 @@ private struct SessionGridDocument: View {
                     activity.controller.reveal(top: rect.minY - 6, bottom: rect.maxY + 6)
                 }
             }
-            .background { SessionScrollObserver(store: store, activity: activity, isOpen: store.isMainWindowOpen) }
+            .background {
+                SessionScrollObserver(store: store, activity: activity, isOpen: store.isMainWindowOpen,
+                                      latestGrid: model.sessionMap.order == .latest ? rows : nil)
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .accessibilityElement(children: .contain)
             .accessibilityLabel(model.showsArchive ? "Archived sessions" : "Sessions")
@@ -395,7 +398,7 @@ private struct SessionGridDocument: View {
         let cell: (String, Bool) -> SessionCell? = { key, pooled in
             guard let task = rows[key] else { return nil }
             return SessionCell(input: .init(task: task), identity: key, store: store, model: model,
-                               overlayCoordinator: overlayCoordinator, section: section, edges: edges, density: density,
+                               overlayCoordinator: overlayCoordinator, section: section, edges: edges?.forSession(key), density: density,
                                cellSpace: cellSpace, accounts: accounts, leases: leases, relay: relay,
                                hostName: snapshot.showsSessionHost ? snapshot.hostName(for: task.hostId) : nil, pooled: pooled)
         }
@@ -1115,13 +1118,24 @@ struct SessionCellActions: ViewModifier {
 enum GridMenu {
     /// The section already knows its boundaries. Rebuilding the whole layout
     /// for each cell's accessibility actions would make drawing quadratic.
-    struct Edges {
+    struct Edges: Equatable {
         let first: String?
         let last: String?
 
         init(_ tasks: [TaskRecord]) {
             first = tasks.first?.hostIdentity
             last = tasks.last?.hostIdentity
+        }
+
+        private init(first: String?, last: String?) {
+            self.first = first
+            self.last = last
+        }
+
+        // Changing the first or last session only affects move actions for
+        // the old and new endpoints. Other cards keep the same input.
+        func forSession(_ key: String) -> Self {
+            Self(first: first == key ? key : nil, last: last == key ? key : nil)
         }
     }
 

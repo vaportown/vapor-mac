@@ -551,9 +551,13 @@ private final class IOSTabStub: URLProtocol {
         wait(for: [enabled], timeout: 5)
         XCTAssertEqual(local.value as? String, "1")
         capture("Shared tab local setup")
+        XCTAssertTrue(open.wait(for: \.isHittable, toEqual: true, timeout: 5))
         open.tap()
         let stop = app.buttons["ios.browser.stop"]
-        XCTAssertTrue(stop.waitForExistence(timeout: 8))
+        guard stop.waitForExistence(timeout: 8) else {
+            capture("Shared tab missing first frame")
+            return XCTFail("The shared tab did not show its stop control within eight seconds of opening.")
+        }
         XCTAssertTrue(app.staticTexts["ios.browser.delivery"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts["ios.browser.delivery"].label, "Local screen updates")
         capture("Shared tab portrait")

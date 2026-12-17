@@ -308,7 +308,9 @@ final class MainWindowModel {
         let openCount: Int
         let unplaced: Set<String>
         private(set) var activityRevision = 0
-        @ObservationIgnored private var latest: SessionMap?
+        @ObservationIgnored private var latest: (map: SessionMap, indices: [Int])?
+        @ObservationIgnored private var scrollingLatest = false
+        @ObservationIgnored private var latestChanged = false
         private(set) var bindingRevision = 0
         private(set) var requests: Set<String>
         private let positions: [String: (section: GridSection, offset: Int)]
@@ -317,10 +319,36 @@ final class MainWindowModel {
         // A held arrow key must not sort thousands of records for each step.
         var latestOrder: SessionMap {
             _ = activityRevision
-            if let latest { return latest }
-            let map = SessionMap.latest(layout.sessions.filter { unplaced.contains($0.hostIdentity) })
-            latest = map
+            if let latest { return latest.map }
+            let rows = layout.sessions
+            let indices = rows.indices.filter { unplaced.contains(rows[$0].hostIdentity) }
+                .sorted { SessionMap.precedesInLatest(rows[$0], rows[$1]) }
+            let map = SessionMap(order: indices.map { rows[$0].hostIdentity })
+            latest = (map, indices)
             return map
+        }
+
+        // Hold just the permutation during a live scroll. Each slot still
+        // reads the current record, including a new question or failure.
+        func setScrollingLatest(_ scrolling: Bool) {
+            scrollingLatest = scrolling
+            guard !scrolling, latestChanged else { return }
+            latestChanged = false
+            invalidateIfReordered()
+        }
+
+        // refresh preserves base positions. The newest row getting another
+        // message rarely changes rank. Keep the existing document in that case.
+        private func invalidateIfReordered() {
+            guard let indices = latest?.indices else { return }
+            let rows = layout.sessions
+            for (left, right) in zip(indices, indices.dropFirst()) {
+                if SessionMap.precedesInLatest(rows[right], rows[left]) {
+                    latest = nil
+                    activityRevision &+= 1
+                    return
+                }
+            }
         }
 
         init(inputs: GridInputs, layout: SessionGridLayout, openCount: Int, unplaced: Set<String>) {
@@ -447,9 +475,12 @@ final class MainWindowModel {
             if attention {
                 requests = Set(layout.sessions.lazy.filter(\.needsYou).map(\.hostIdentity))
             }
-            if activity {
-                latest = nil
-                activityRevision &+= 1
+            if activity, latest != nil {
+                if scrollingLatest {
+                    latestChanged = true
+                } else {
+                    invalidateIfReordered()
+                }
             }
             if binding { bindingRevision &+= 1 }
             for (id, old) in drawn {
