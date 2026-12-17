@@ -177,11 +177,15 @@ final class PermissionRefreshTests: XCTestCase {
             center.setLaunchAtLogin(true) { XCTAssertNotNil($0) }
             await waitFor { center.loginTarget == nil }
             XCTAssertFalse(center.loginSwitchOn)
+            let welcome = PermissionRow(kind: .loginItem, permissions: center)
             XCTAssertNotNil(center.loginIssue)
+            XCTAssertEqual(welcome.detail, center.loginIssue)
+            XCTAssertEqual(center.status(.loginItem).actionLabel, "Allow")
             center.refreshAfterActivation([.loginItem])
             await waitFor { center.status(.loginItem) == .granted }
             XCTAssertTrue(center.loginSwitchOn)
             XCTAssertNil(center.loginIssue)
+            XCTAssertEqual(welcome.detail, PermissionKind.loginItem.reason)
             XCTAssertEqual(login.calls, 4)
         }
     }

@@ -336,14 +336,15 @@ struct PermissionRow: View {
         OnboardingCard(
             done: status.isGranted,
             title: kind.isRecommended ? kind.title : "\(kind.title) · optional",
-            detail: detail(status),
+            detail: detail,
             trailing: AnyView(trailing(status, busy: busy))
         )
         .accessibilityIdentifier("vapor.permission.\(kind.rawValue)")
     }
 
-    private func detail(_ status: PermissionStatus) -> String {
-        switch status {
+    var detail: String {
+        if kind == .loginItem, let issue = permissions.loginIssue { return issue }
+        switch permissions.status(kind) {
         case .denied where kind == .microphone:
             return "Check Vapor in System Settings. If microphone access is already on, quit Vapor and reopen it from Applications."
         case .denied: return "Turned off. Switch Vapor on in System Settings, then come back."
