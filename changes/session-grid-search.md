@@ -1,0 +1,2 @@
+- Keep scrolling through filtered sessions as their status changes. A session enters or leaves the results as soon as it starts or stops matching.
+- Vapor includes Vapor Browser 0.12.2. Agents can read large pages faster and continue once a new control or upload preview appears.

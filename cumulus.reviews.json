@@ -19,9 +19,9 @@
   },
   "browser.bundle": {
     "assessment": "supported",
-    "date": "2026-12-16",
-    "evidence": "Admitted Browser 0.10.5 build 35 from immutable release cdd6a6f7, asset 892109844. The archive matched its pinned SHA-256 and Sparkle signature. Developer ID, notarization and Gatekeeper passed. LocalBrowserDiscovery matches the manifest. All 15 staging and four helper tests passed. The staged app matched the verified release file for file. The release wrapper passes --preserve-browser-signature and the bundler compares the embedded app after signing.",
-    "fingerprint": "c3ea22d314ee75e33b4b2298aa7391c1cf444e6fa71679c1c561f7a67a7313fc"
+    "date": "2026-12-17",
+    "evidence": "Vapor Browser 0.12.2 build 43 is pinned to immutable source 9c1d3e27 and asset 893755757. I verified the digest, Developer ID, notarization and Sparkle signature. The wrapper preserves the nested signature and compares the bundle after signing. The 15 staging and 4 embedding tests passed along with 41 helper and core tests.",
+    "fingerprint": "3ae9707073d6f3f7290143b2730535ae1f41c9ab69b4285f57171c9521afbe36"
   },
   "browser.shortcut": {
     "assessment": "supported",

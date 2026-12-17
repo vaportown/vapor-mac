@@ -469,7 +469,7 @@ public enum LocalBrowserDiscovery {
     public static let defaultBaseURL = URL(string: "http://127.0.0.1:7846")!
 
     /// Matches `Resources/Builtins/browser-release.json` (checked by `scripts/verify-repo.sh`).
-    public static let pinnedVersion = "0.10.5"
+    public static let pinnedVersion = "0.12.2"
     public static let installCommand = "curl -fsSL https://raw.githubusercontent.com/vaportown/vapor-browser/v\(pinnedVersion)/scripts/install.sh | sh -s -- --version \(pinnedVersion) --vapor-plugin && ~/.local/bin/vapor-browser service install"
 
     /// Ordered fixed candidate `.app` bundle paths for `VaporBrowser.app`.
