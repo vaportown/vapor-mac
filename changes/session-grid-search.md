@@ -1,1 +1,0 @@
-- Keep scrolling through filtered sessions as their status changes. A session enters or leaves the results as soon as it starts or stops matching.
