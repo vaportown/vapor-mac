@@ -221,6 +221,9 @@ bunx --package "$vlint_package" vlint walk keyboard-sessions system-settings-rec
 bunx --package "$vlint_package" vlint walk read-session-chapters
 bunx --package "$vlint_package" vlint walk session-grid session-work-windows
 bunx --package "$vlint_package" vlint walk review-mission-answer compose-above-sessions meeting-notes panel-library panel-files read-sketch
+bunx --package "$vlint_package" vlint walk share-session-question
+
+# For panel-library, check Replies only, explicit inclusion of writing, and turning saving off in the offscreen Mac replay.
 ```
 
 The keyboard replay sends synthetic events to the main window handler with activation prohibited. Keep marked text, menus, editors, and lists in that order when routing keys. Escape leaves one layer per press. Check arrows against displayed rows after filtering and resizing. Verify a visible touch action on a dedicated iOS runner with `ios-prompt-history`. Check menu handoff with `bash scripts/check-apple.sh debug VaporAppTests.MenuKeyboardTests`.
@@ -266,8 +269,10 @@ Use the dedicated simulator runner to replay the companion screens, access recov
 
 ```bash
 bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-cloud-state-recovery
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-share-to-prompt ios-access-and-hosts ios-prompt-history ios-session-return ios-session-activity
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-share-to-prompt ios-access-and-hosts ios-prompt-history ios-meeting-notes ios-session-return ios-session-activity
 ```
+
+Replay `ios-meeting-notes` only on the dedicated iPhone simulator runner. The test uses synthetic speech and a private temporary folder. Check that retry after an interrupted save opens the original 62-minute meeting even when a newer meeting exists. A physical microphone, background recording and recognition accuracy require separate device testing.
 
 Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-session-question` on the dedicated simulator runner. The synthetic grant exercises review, a missing response and a receipt check. Verify real camera scanning, device grant and delivery separately on an authorized test Mac and iPhone with the mailbox enabled.
 
@@ -306,6 +311,22 @@ The last two `vlint walk missions` checkpoints render the shared phone question 
 The shared Mission views render a synthetic host ledger, an unconfirmed command, and a Forum answer received while an older host waits for fuel. Check the fuel-share upgrade notice on both platforms. A failed request for shares must clear the previous allocation weights.
 
 `MissionWireTests` covers exact fuel units, host and cursor validation, and stable retry identities. `VaporAppTests.MissionRecoveryTests` checks that a grant with a lost acknowledgement is applied once and that an authenticated refresh recovers an exact Forum answer without a Mission revision change.
+
+## Nearby summary reader
+
+On a dedicated iPhone runner, replay `ios-session-activity` with the pinned vlint command above. The simulator uses synthetic summaries. Open an earlier chapter and check that the page disappears when updates pause. Reconnecting requires another grant. Run `bash scripts/check-apple.sh debug VaporTabLinkTests.NearbyHistoryTests` for headless loopback checks. Physical scanning requires two devices using the same vapor.town sign-in and local network. Use a synthetic session. In its Mac detail, choose Share summaries with iPhone, then Allow summary sharing. In the iPhone session, choose Read summaries and tap the code. Choose Stop sharing on the Mac and check that the phone clears its page.
+
+## Nearby file previews
+
+Use a dedicated simulator runner for `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-nearby-file`. The fixture uses a generated PNG and plain text. Run `bash scripts/check-apple.sh debug VaporAppTests.PanelFileTests` for the Mac consent tests. A compatible host advertises `files-preview-person-v1`.
+
+On dedicated devices, connect the same session for summaries. In Files on the Mac, open a permitted PNG or text file, choose Share preview with iPhone and confirm. Verify that the phone shows only the file type and size until tapped. Close the Mac preview while the phone is reading it. Check that a pending block cannot reopen the preview. Repeat after revoking access to the file.
+
+## Shared reading on iPhone
+
+Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-nearby-reading` on a dedicated simulator runner. Read the second PDF page and check that disconnecting clears the title and body. The fixture substitutes a sender for the camera and nearby network. Run `bash scripts/check-apple.sh debug VaporAppTests.PanelLibraryTests` for offscreen consent and cancellation tests and `bash scripts/check-apple.sh debug VaporTabLinkTests.NearbyHistoryTests` for encrypted loopback.
+
+On two dedicated devices using the same vapor.town sign-in, share summaries for a single session. Open a saved article on the Mac and choose Share with iPhone. Confirm that the phone receives just the title and site before a tap. Stop sharing the article or close its Mac tab and verify it clears on the phone. A new article needs its own confirmation.
 
 ## Session history journey
 

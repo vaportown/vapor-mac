@@ -20,8 +20,8 @@
   "browser.bundle": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "LocalBrowserDiscovery and browser-release.json select Vapor Browser 0.12.14 (55), commit 0049903f and asset 895658342. The staging script admitted the matching tag, SHA-256 digest, Developer ID team, notarization and Gatekeeper result. The embedded helper matched the independently verified release by content, mode and link target. All 15 staging tests and four helper tests passed. The release wrapper uses --preserve-browser-signature and bundle-app.sh verifies the copied helper under Contents/Helpers.",
-    "fingerprint": "199aa936c8989d1050ef6c2f81307c352de2dbea0b4f3778302e2b882de8937f"
+    "evidence": "LocalBrowserDiscovery and browser-release.json select Vapor Browser 0.12.16 (57), commit 9f399f39 and asset 896109370. The wrapper stages that release. The bundler copies it to Contents/Helpers, preserves its signature and compares the result. The independent downloads matched and the staging and helper tests passed.",
+    "fingerprint": "dce4d7671ca26579ef7f00c5639b26456d4c69e96d32f44a0fa69fb99f316a2b"
   },
   "browser.shortcut": {
     "assessment": "supported",
@@ -32,14 +32,14 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Compared both diagram themes and the alternative text with menu and window dispatch, direct CLI sessions, login choice and setup captures. Checked Rex signature and Finder actions, Sparkle configuration and picker tests. At c05d61e6 pane selection still favors room in a matching split before an exited pane and the default limit is four.",
-    "fingerprint": "07c9ab1a2e3959c12615576bac04d18308adbb0dea79b6a5c63b92251ced492b"
+    "evidence": "Compared the changes since the diagram review with the picker, menu, window and CLI handoff. The images, shortcuts, pane placement and login selection are unchanged. The optional help probe submits no draft. The 26 picker cases verified placement and one dispatch, and the window and shortcut suites passed.",
+    "fingerprint": "b375aa2e1c0207f465ae9376f976cf5d3646e6ab525e8df49a1413ed7e812e3f"
   },
   "dispatch.recovery": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "At c05d61e6 the host checks the original key under the dispatch lock and only starts on Missing with Start. Compared recovery captures against the draft, model, host, request ID and send count. Picker, pending dispatch, store, sequence, file, queue and timeout tests cover refusal, interrupted connection, missing support, mismatched receipt and restoration.",
-    "fingerprint": "9c432854b14fd905ea932ac75fdb6cc24c6b42412a706829903a4264fdd70cf0"
+    "evidence": "Reviewed the initial send and Check launch code against the original receipt path. The authorship marker travels only on a scoped prompt. ModelPickerTests, PendingDispatchStoreTests and the sequence, file, timeout, connection, queued and recovery suites passed. Offscreen dispatch-failure-recovery drew all 12 steps and the Worker contract fixture matches byte for byte.",
+    "fingerprint": "48c9253edae61652ae51c27f6ad73c1e9c0ec3c149008f30fbbbc14990fba53f"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "vlint 0.9.3 map and map --summary listed 48 journeys and 321 steps. Matched all 37 names in the agent commands to the registered runners and traced VLINT_WALK_DIR through their scripts and XCTest helpers. Checked the compact composer, session windows and iOS image paths against the map. In a disposable copy vlint refused version 2 and a missing action. Cumulus rejected a distinct extra image step and left the fingerprint unchanged for a note. The six hidden Mac journeys passed 62 steps, including zoom during a question. The installed EmbeddingGemma 2 comparison checked actual button order and 256 visible avatar colors per appearance at two widths. The ordinary replay fit all 75 sessions at desktop width and 32 in the narrow window. The session-details runner for ios-session-question captures review, the missing response, and the receipt in that order. PR #486 exercised six Core cases. The simulator fixture uses no camera or Keychain. Leave physical scanning and deployed service checks separate, and visible and simulator runs on dedicated runners.",
-    "fingerprint": "276786795ba8ecdc0f974f3526a8d4cd441ba77130e0e216a84ccbddb6bc0af0"
+    "evidence": "vlint 0.9.3 map and map --summary listed 52 journeys and 333 steps. Matched the 41 names in the agent commands to their runners. Traced VLINT_WALK_DIR and the iPhone image paths. Confirmed the checkpoints and actions against Cumulus. In a disposable copy vlint rejected version 2 and a missing action. Cumulus rejected an extra checkpoint and kept the same journey fingerprint for a note. Six hidden Mac journeys passed 62 steps, including zoom during a question. The installed EmbeddingGemma 2 comparison checked button order and 256 avatar colors per appearance. Fit showed 75 at desktop width and 32 in the narrow window. The iPhone journeys for reading, files and Notes keep their preview and withdrawal checks from #495. Their simulator and camera runs still need dedicated runners.",
+    "fingerprint": "d20555b38acf1a380c22ba32b7d01348492d1203c11fdf23cc51dddd56201955"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -86,8 +86,8 @@
   "reset.recovery": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "On 40a9d1e8 with fd30cd57, verified that PoolStore checks the Claude sign-in reason and current local Claude sign-in before showing Open Sign-In and Retry. SnapshotRenderer uses the same resetSignInMessage with connections disabled and empty actions. The offscreen Home image showed both buttons and the shared warning. Edits to the title, setup and expected result each reopened this claim.",
-    "fingerprint": "05e1d0f5bf2283e403b67f5458f7f81693069f2160c7aa40fd39c7e7731791d1"
+    "evidence": "Inspected 12-recovery-claim-reset-signin.png on 5fd66c42. The simulated warning and both Open Sign-In and Retry buttons are visible. PoolStore checks the current local harness and Claude sign-in reason. SnapshotRenderer uses the shared warning text with empty actions. The journey step values remain unchanged.",
+    "fingerprint": "000933e5184e12597f8d19af43ebd5951d7dc042f7dc26aaf59cde0efc733b06"
   },
   "reset.request": {
     "assessment": "supported",

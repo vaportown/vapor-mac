@@ -396,6 +396,74 @@ final class SessionSlotScopeTests: XCTestCase {
         XCTAssertEqual(local.node(slot, task: waiting), .stack(axis: .horizontal, children: [avatar, own, fixed]))
     }
 
+    func testPublishingAChangeOnlyInvalidatesTheControlThatReadsIt() async {
+        let a = task("studio"), b = task("studio", id: "other")
+        let request = SessionSlotLoader.Request(input: .init(records: [a, b], mode: nil, host: "studio"), grants: 0)
+        let publication = SessionSlotLoader.Publication()
+        let ticket = publication.begin(request)
+        let stable = OSAllocatedUnfairLock(initialState: 0)
+        let changed = OSAllocatedUnfairLock(initialState: 0)
+        withObservationTracking {
+            let display = publication.presented(request)
+            _ = display.node(.sessionRowLeadingVisual, task: a)
+            _ = display.node(.sessionRowContextMenu, task: a)
+            _ = display.node(.sessionRowBadges, task: b)
+            _ = display.node(.composerTools, task: nil)
+        } onChange: {
+            stable.withLock { $0 += 1 }
+        }
+        let display = publication.presented(request)
+        withObservationTracking {
+            XCTAssertEqual(display.node(.sessionRowBadges, task: a), .defaultSlot)
+        } onChange: {
+            changed.withLock { $0 += 1 }
+        }
+
+        let reply = await read([a, b], host: "studio")
+        publication.publish(reply, ticket: ticket)
+        XCTAssertEqual(changed.withLock { $0 }, 1)
+        XCTAssertEqual(display.node(.sessionRowBadges, task: a), .badgePill(text: "Second"))
+        XCTAssertEqual(display.node(.composerChips, task: nil), .badgePill(text: "Second"))
+        XCTAssertEqual(stable.withLock { $0 }, 0)
+
+        // A repeated read can remove a control while keeping the row.
+        let next = publication.begin(request)
+        publication.publish(.init(), ticket: next)
+        XCTAssertEqual(display.node(.sessionRowBadges, task: a), .defaultSlot)
+        XCTAssertEqual(display.node(.composerChips, task: nil), .defaultSlot)
+        XCTAssertEqual(stable.withLock { $0 }, 0)
+    }
+
+    func testLiveMenusCannotFollowAReplacementOrReturnAfterWithdrawal() async {
+        let original = task("studio"), another = task("studio", session: "other")
+        func request(_ row: VaporTask, grants: Int = 0) -> SessionSlotLoader.Request {
+            .init(input: .init(records: [row], mode: nil, host: "studio"), grants: grants)
+        }
+        let publication = SessionSlotLoader.Publication()
+        let first = request(original)
+        let ticket = publication.begin(first)
+        let menu = VaporSlotId.sessionRowContextMenu
+        let reply = await VaporSessionSlotProjection.resolve(tasks: [original], hostId: "studio", remote: true,
+                                                              runtime: VaporAppCoreBridge()) { _, _, _ in
+            ["same": [menu.rawValue: .object(["kind": .string("badge_pill"), "label": .string("Review")])]]
+        }
+        publication.publish(reply, ticket: ticket)
+        let held = publication.presented(first)
+        XCTAssertEqual(held.node(menu, task: original), .badgePill(text: "Review"))
+        XCTAssertEqual(held.node(menu, task: another), .defaultSlot)
+        XCTAssertEqual(publication.presented(request(another)).node(menu, task: original), .defaultSlot)
+        let revoked = request(original, grants: 1)
+        XCTAssertEqual(publication.presented(revoked).node(menu, task: original), .defaultSlot)
+        let next = publication.begin(revoked)
+        publication.publish(reply, ticket: ticket)
+        XCTAssertEqual(publication.presented(revoked).node(menu, task: original), .defaultSlot)
+        publication.publish(reply, ticket: next)
+        XCTAssertEqual(publication.presented(revoked).node(menu, task: original), .badgePill(text: "Review"))
+        XCTAssertEqual(held.node(menu, task: original), .defaultSlot)
+        _ = publication.begin(request(another, grants: 1))
+        XCTAssertEqual(publication.presented(revoked).node(menu, task: original), .defaultSlot)
+    }
+
     func testOnlyChangedOrWithdrawnControlsInvalidateAnObservedProjection() async {
         let current = task("studio")
         let value = await read([current], host: "studio")

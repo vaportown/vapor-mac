@@ -54,7 +54,8 @@ journeys = {
 # prevent the other suites from running and reporting their own failures.
 draft_recovery = (
     "PromptDraftRecoveryTests",
-    ("ios-send-failure", "ios-send-unconfirmed", "ios-send-repeat", "ios-mission-action", "ios-prompt-brief"),
+    ("ios-send-failure", "ios-send-unconfirmed", "ios-send-repeat", "ios-mission-action", "ios-prompt-brief",
+     "ios-notes-interrupted", "ios-notes-opened"),
 )
 if journey == "composer-history":
     selected = [journeys["writing"]]
@@ -77,6 +78,10 @@ if journey in ("ci", "access", "host-access"):
          "ios-apps-later", "ios-apps-editor", "ios-apps-return"),
     ))
 if journey in ("ci", "access", "session-details"):
+    selected.append(("SessionRowActionTests/testNearbyFilePreviewReplacesTextWithPNGAndDisconnects",
+                     ("ios-files-text", "ios-files-image", "ios-files-withdrawn")))
+    selected.append(("SessionRowActionTests/testReadOneSharedPDFAndClearItOnDisconnect", ("ios-links-page", "ios-links-cleared")))
+    selected.append(("SessionRowActionTests/testSummaryHistoryClosesWhenUpdatesPause", ("ios-summary-turns",)))
     selected.append((
         "SessionRowActionTests/testOpenSessionTracksActivityAndRetiresOldRequests",
         ("ios-activity-paused", "ios-activity-resumed", "ios-activity-waiting", "ios-activity-ready"),

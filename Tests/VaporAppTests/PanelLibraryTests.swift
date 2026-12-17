@@ -22,6 +22,84 @@ import VaporMacCore
               proposal_for: kept ? nil : self.kept, proposal_revision: kept ? nil : 7)
     }
 
+    func testClosingArticleWithdrawsTheTabAndCancelsAnUnfinishedShare() throws {
+        @MainActor final class Reads { var count = 0 }
+        let scope = FieldSubject(kind: .session, id: "conversation", host: "east", project: "demo")
+        let saved = item(id: kept, revision: 1, kept: true)
+        for delayed in [false, true] {
+            let publisher = NearbyReading.Publisher()
+            publisher.attach(UUID(), subject: scope)
+            let reads = Reads()
+            let recheck = PausedPanelRead()
+            let source = PanelLibrary(links: true, reading: publisher) { _, action, _, _ in
+                switch action {
+                case .read:
+                    reads.count += 1
+                    if delayed, reads.count == 2 { await recheck.pause() }
+                    return try JSONEncoder().encode(saved)
+                case .status: return Data(#"{"enabled":false}"#.utf8)
+                case .list: return Data(#"{"mode":"lexical","hits":[]}"#.utf8)
+                default: throw CancellationError()
+                }
+            }
+            let host = NSHostingView(rootView: LinksPanel(source: source, subject: scope, target: kept)
+                .environment(\.accessibilityEnabled, true))
+            host.sizingOptions = []
+            let rect = NSRect(x: 0, y: 0, width: 560, height: 420)
+            let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+            window.contentView = host
+            host.frame = rect
+            defer { window.contentView = nil }
+            func press(_ id: String) throws {
+                let button = try SnapshotRenderer.element(in: host, id: "vapor.links." + id, enabled: true)
+                XCTAssertTrue(button.accessibilityPerformPress?() == true)
+            }
+            try press("share")
+            XCTAssertNil(publisher.offer)
+            try press("send")
+            if delayed { recheck.waitForStart() }
+            else {
+                _ = try SnapshotRenderer.element(in: host, id: "vapor.links.withdraw", enabled: true)
+                XCTAssertNotNil(publisher.offer)
+            }
+            try press("back")
+            _ = try SnapshotRenderer.element(in: host, text: "No links in this view.")
+            if delayed { recheck.resume() }
+            XCTAssertEqual(reads.count, 2)
+            XCTAssertNil(publisher.offer)
+        }
+    }
+
+    func testOnlyTheReviewedSavedBytesCanBecomeANearbyTab() async throws {
+        let scope = FieldSubject(kind: .session, id: "conversation", host: "east", project: "demo")
+        let publisher = NearbyReading.Publisher()
+        let visit = UUID()
+        publisher.attach(visit, subject: scope)
+        let reviewed = item(id: kept, revision: 1, kept: true, markdown: "é")
+        func source(_ remote: PanelLibrary.Item) -> PanelLibrary {
+            PanelLibrary(links: true, reading: publisher) { selected, action, _, _ in
+                XCTAssertEqual(selected, scope)
+                XCTAssertEqual(action, .read)
+                return try JSONEncoder().encode(remote)
+            }
+        }
+        for changed in [item(id: kept, revision: 1, kept: true, markdown: "e\u{301}"),
+                        item(id: kept, revision: 2, kept: true, markdown: "é"),
+                        item(id: proposal, revision: 1, kept: false)] {
+            do {
+                _ = try await source(changed).share(scope, reviewed: reviewed, visit: visit)
+                XCTFail("A changed article reached the phone.")
+            } catch {}
+            XCTAssertNil(publisher.offer)
+        }
+        let offer = try await source(reviewed).share(scope, reviewed: reviewed, visit: visit)
+        XCTAssertEqual(publisher.offer, offer)
+        XCTAssertEqual(offer.site, "example.org")
+        XCTAssertTrue(offer.pdf)
+        publisher.detach(visit)
+        XCTAssertNil(publisher.offer)
+    }
+
     // spec[verify library.reader.search] spec[verify library.reader.open]
     func testPageDenialWithdrawsLinkReviewAndRejectsLateReadsAndReceipts() throws {
         @MainActor final class Calls {
@@ -350,15 +428,66 @@ import VaporMacCore
             }
         }
         let start = try await source.policy(scope)
-        XCTAssertFalse(start)
+        XCTAssertFalse(start.enabled)
         let on = try await source.policy(scope, change: true)
-        XCTAssertTrue(on)
+        XCTAssertTrue(on.enabled)
         let choices = try await source.choices(scope)
-        let receipt = try await source.save(scope, url: XCTUnwrap(choices.first))
+        let receipt = try await source.save(scope, choice: XCTUnwrap(choices.first))
         XCTAssertEqual(receipt.id, saved.id)
         let off = try await source.policy(scope, change: false)
-        XCTAssertFalse(off)
+        XCTAssertFalse(off.enabled)
         XCTAssertFalse(PanelLibrary.Item.validAddress("https://private@example.org"))
+    }
+
+    // spec[verify library.capture.prompt-links+2]
+    func testPrivateNoteAndSharedPromptKeepSeparateChoicesForTheSameURL() async throws {
+        let scope = FieldSubject(kind: .session, id: "draft", host: "east", project: "paper")
+        let saved = item(id: kept, revision: 7, kept: true)
+        let source = PanelLibrary(links: true, host: "east", writingPolicy: true) { _, action, _, bytes in
+            if action == .choices {
+                return try JSONSerialization.data(withJSONObject: ["urls": [saved.url], "private_urls": [saved.url]])
+            }
+            XCTAssertEqual(action, .save)
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+            XCTAssertEqual(body["private"] as? Bool, true)
+            return try JSONEncoder().encode(saved)
+        }
+        let choices = try await source.choices(scope)
+        XCTAssertEqual(choices.map(\.personal), [false, true])
+        _ = try await source.save(scope, choice: XCTUnwrap(choices.last))
+    }
+
+    func testRepliesOnlyPolicyRequiresAnExplicitUpgradeOnTheSameHost() async throws {
+        let source = PanelLibrary(links: true, host: "east", writingPolicy: true) { _, action, _, data in
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            XCTAssertEqual(body["host_id"] as? String, "east")
+            XCTAssertEqual(body["scope"] as? String, "writing")
+            switch action {
+            case .status:
+                XCTAssertNil(body["revision"])
+                return Data(#"{"enabled":true,"scope":"replies","host_id":"east","revision":3}"#.utf8)
+            case .on:
+                XCTAssertEqual(body["revision"] as? Int, 3)
+                return Data(#"{"enabled":true,"scope":"writing","host_id":"east","revision":4}"#.utf8)
+            case .off:
+                XCTAssertEqual(body["revision"] as? Int, 4)
+                return Data(#"{"enabled":false,"scope":"off","host_id":"east","revision":5}"#.utf8)
+            default: throw CancellationError()
+            }
+        }
+        let before = try await source.policy(subject)
+        XCTAssertEqual(before.scope, .replies)
+        let writing = try await source.policy(subject, change: true, revision: before.revision)
+        XCTAssertEqual(writing.scope, .writing)
+        let off = try await source.policy(subject, change: false, revision: writing.revision)
+        XCTAssertEqual(off.scope, .off)
+        let other = FieldSubject(kind: .session, id: "abc", host: "west", project: "paper")
+        for (target, revision) in [(subject, nil as UInt64?), (other, before.revision)] {
+            do {
+                _ = try await source.policy(target, change: true, revision: revision)
+                XCTFail("A change needs a matching host and a revision")
+            } catch { XCTAssertEqual((error as? CocoaError)?.code, .fileReadCorruptFile) }
+        }
     }
 
     // spec[verify library.reader.search]

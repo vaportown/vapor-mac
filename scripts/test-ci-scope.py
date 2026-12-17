@@ -179,6 +179,8 @@ class CIScopeTests(unittest.TestCase):
         for frames, error in [
             (["visible"], None),
             (["slow", "slow"], None),
+            (["loaded", "loaded"], None),
+            (["loaded", "timeout"], "Simulator screenshot timed out"),
             (["timeout", "timeout"], "Simulator screenshot timed out"),
             (["timeout", "blank", "visible"], None),
             (["timeout", "blank", "timeout"], "Simulator screenshot timed out"),
@@ -206,12 +208,17 @@ class CIScopeTests(unittest.TestCase):
                         # A busy device needs 30 seconds for either invocation.
                         self.assertLessEqual(timeout, 40)
                         frame = "visible" if timeout >= 30 else "timeout"
+                    if frame == "loaded":
+                        # A 27.4s checkpoint once preceded a stalled 40s retry.
+                        self.assertEqual(timeout, 20 if remaining else 90)
+                        frame = "visible" if timeout >= 60 else "timeout"
                     command[-1].write_bytes(frame.encode())
                     if frame == "timeout":
                         raise subprocess.TimeoutExpired(command, timeout)
                     return subprocess.CompletedProcess(command, 0)
 
                 with patch("sys.argv", args), patch.dict(os.environ, VAPOR_IOS_FRAME_CHECK="check-frame"), \
+                        patch("time.monotonic", side_effect=[0, 0, 27.4 if frames[0] == "loaded" else 0.1]), \
                         patch("builtins.print"), patch("time.sleep") as pause, patch("subprocess.run", run):
                     if error:
                         with self.assertRaisesRegex(SystemExit, error):

@@ -50,6 +50,7 @@ struct IOSSessionsView: View {
     }
     private var missionsOnline: Bool { store.macChoices.permitsMissions }
     @State private var showNewTaskSheet = false
+    @State private var openedMeeting: (visit: UUID, target: MeetingNote.Opening)?
     @State private var pendingShareScope: String?
     @Environment(\.scenePhase) private var scenePhase
     private var inspectedTask: TaskRecord? {
@@ -449,7 +450,11 @@ struct IOSSessionsView: View {
         let mode = store.client.mode
         let canRead = !store.isPreview && store.isSignedIn && store.macChoices.permitsMissionSession(task.hostId)
         let reader = canRead ? store.client : nil
-        return VaporFieldDetail(subject: FieldSubject(task, mode: mode, hosts: store.state.hosts), client: reader,
+        var panel = reader
+        #if DEBUG && targetEnvironment(simulator)
+        if store.isPreview, IOSPreview.meetingStorage != nil { panel = store.client }
+        #endif
+        return VaporFieldDetail(subject: FieldSubject(task, mode: mode, hosts: store.state.hosts), client: panel,
                                 projects: store.state.projects) {
             GeometryReader { pane in
                 IOSSessionDetail(store: store, task: task, client: reader, hostName: store.state.hostName(for: task.hostId),
@@ -494,12 +499,14 @@ struct IOSSessionsView: View {
     }
 
     private func closeDetail() {
+        openedMeeting = nil
         store.inspectedTaskIdentity = nil
         listFocused = true
     }
 
     /// Opens a session in the panel, leaving any other pane.
     private func open(_ task: TaskRecord) {
+        openedMeeting = nil
         searching = false
         selectSession(task.hostIdentity)
         store.focusSessions()
@@ -508,8 +515,17 @@ struct IOSSessionsView: View {
         store.inspectedTaskIdentity = task.hostIdentity
     }
 
+    private var meetingStorage: DeviceMeetingNotes? {
+        guard store.isPreview else { return .shared }
+        #if DEBUG && targetEnvironment(simulator)
+        return IOSPreview.meetingStorage
+        #else
+        return nil
+        #endif
+    }
+
     private var deviceNotes: MeetingNoteSource? {
-        guard store.isSignedIn, !store.isPreview, !store.state.subscriptionRequired else { return nil }
+        guard store.isSignedIn, let storage = meetingStorage, !store.state.subscriptionRequired else { return nil }
         let visit = store.accountVisit
         let mode = store.client.mode
         let owner = store.currentDraft
@@ -532,15 +548,18 @@ struct IOSSessionsView: View {
                 return MeetingNoteSource.Destination(task, scope: scope)
             }
         }
-        let storage = DeviceMeetingNotes.shared
         var source = MeetingNoteSource(device: .ios, visit: visit, sessions: sessions, save: { note, selected in
             guard showNewTaskSheet, note.subject == selected.subject, sessions().contains(where: { $0.matches(selected) })
             else { throw CancellationError() }
-            try await storage.save(note, mode: mode)
-            guard showNewTaskSheet, sessions().contains(where: { $0.matches(selected) }) else {
+            let target = try await storage.save(note, mode: mode)
+            #if DEBUG && targetEnvironment(simulator)
+            if store.isPreview { try await IOSPreview.interruptMeetingSave(storage, note: note, mode: mode) }
+            #endif
+            guard !Task.isCancelled, showNewTaskSheet, sessions().contains(where: { $0.matches(selected) }) else {
                 throw MeetingNoteSource.Failure.savedWithoutTab
             }
             open(selected.task)
+            openedMeeting = (visit, target)
         }, list: { subject in
             guard sessions().contains(where: { $0.subject == subject }) else { throw CancellationError() }
             let value = try await storage.list(subject, mode: mode)
@@ -555,6 +574,7 @@ struct IOSSessionsView: View {
             guard sessions().contains(where: { $0.subject == subject }) else { throw CancellationError() }
             try await storage.forget(subject, id: id, mode: mode)
         })
+        if let openedMeeting, openedMeeting.visit == visit { source.opening = openedMeeting.target }
         // Only the explicit All notes action reads a saved meeting without a live session.
         if let host = selectedMac() {
             source.includeDeviceLibrary(host: host, mode: mode, storage: storage) {
@@ -1373,6 +1393,11 @@ private struct IOSNewTaskSheet: View {
                                 start: { startMicrophone(.handsFree, meeting: store.currentDraft.meeting) },
                                 stop: { stopMicrophone() })
             }
+            #if DEBUG && targetEnvironment(simulator)
+            if store.isPreview, IOSPreview.meetingStorage != nil {
+                IOSPreview.meetingControls(store.currentDraft.meeting)
+            }
+            #endif
             if !store.currentDraft.meeting.hasWords && meetingCapture == nil {
                 TranscriptActions(draft: store.currentDraft, recording: recording.id ?? finishingTake)
             }
@@ -2057,6 +2082,8 @@ private struct IOSSessionDetail: View {
 
     @State private var copiedSession: String?
     @State private var revealRequest = 0
+    @State private var reading = NearbyReading.Reader()
+    @State private var files = NearbyFilePreview.Reader()
 
     private var mac: String {
         guard let hostName, !hostName.isEmpty, hostName != task.hostId else { return "your Mac" }
@@ -2079,6 +2106,12 @@ private struct IOSSessionDetail: View {
     }
 
     var body: some View {
+        IOSReadingTab(reader: reading, files: files, current: store.sessionActivity.isCurrent(task)) {
+            conversation
+        }
+    }
+
+    private var conversation: some View {
         let display = SessionDisplay(task)
         let current = store.sessionActivity.isCurrent(task)
         let activity = IOSSessionActivity(task, display: display, current: current, mac: mac)
@@ -2134,6 +2167,13 @@ private struct IOSSessionDetail: View {
                     if promptIsTitle { prompt }
                     if !requestFirst { card }
                 }
+                if current, !store.isPreview, let scope = SharedChapterScope(task) {
+                    IOSChapterHistory(store: store, task: task, scope: scope, visit: store.accountVisit, reading: reading, files: files)
+                        .id(scope).id(store.accountVisit)
+                }
+                #if DEBUG && targetEnvironment(simulator)
+                if current, store.isPreview { IOSPreview.summaryHistory(for: task, reading: reading, files: files) }
+                #endif
                 if current { VaporSessionSlot(.sessionDetailAttentionCard, task: task) }
                 if #available(iOS 26, *), !store.isPreview, current, activity.needsYou,
                    let need = task.browserNeed, need.shared, let host = store.macChoices.host(task.hostId) {

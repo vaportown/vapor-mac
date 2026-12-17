@@ -7,8 +7,8 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: "0.14.72"
-    CURRENT_PROJECT_VERSION: "115"
+    MARKETING_VERSION: "0.14.74"
+    CURRENT_PROJECT_VERSION: "117"
 
 packages:
   VaporMac:
@@ -71,9 +71,9 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         BGTaskSchedulerPermittedIdentifiers: ["town.vapor.ios.dictation.*"]
         UIBackgroundModes: [processing, audio]
-        NSBonjourServices: ["_vapor-tab._tcp"]
-        NSLocalNetworkUsageDescription: "Receive encrypted screen updates from a shared Vapor Browser tab on your paired Mac."
-        NSCameraUsageDescription: "Scan a pairing code in Vapor Browser or take a photo to attach to a prompt."
+        NSBonjourServices: ["_vapor-tab._tcp", "_vapor-reads._tcp"]
+        NSLocalNetworkUsageDescription: "Read encrypted session summaries or view a shared Vapor Browser tab on your nearby Mac."
+        NSCameraUsageDescription: "Scan a code for session summaries or Vapor Browser, or attach a photo to a prompt."
         NSFaceIDUsageDescription: "Confirm it’s you when pairing with Vapor Browser or opening a shared tab."
         NSLocationWhenInUseUsageDescription: "Preview your location for a prompt or set a Mission reminder for when you arrive or leave."
         NSCalendarsFullAccessUsageDescription: "Vapor checks calendar blocks on this device so you can preview your busy time before adding it to a prompt."

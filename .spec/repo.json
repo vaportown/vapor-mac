@@ -32,12 +32,24 @@
     "session.grid.zoom": [
       {"kind": "journey", "file": "vlint.journeys.json", "key": "session-work-windows"}
     ],
+    "library.reader.chip": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-nearby-reading"}
+    ],
+    "app.notes.open": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "meeting-notes"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-meeting-notes"}
+    ],
+    "app.notes.save": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "meeting-notes"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-meeting-notes"}
+    ],
     "session.live.freshness": [
       {"kind": "journey", "file": "vlint.journeys.json", "key": "read-session-chapters"},
       {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-session-activity"}
     ],
     "session.timeline.live-history": [
-      {"kind": "journey", "file": "vlint.journeys.json", "key": "read-session-chapters"}
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "read-session-chapters"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-session-activity"}
     ],
     "ui.focus.prompt": [
       {"kind": "journey", "file": "vlint.journeys.json", "key": "keyboard-sessions"},

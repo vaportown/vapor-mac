@@ -81,6 +81,9 @@ final class PoolStore {
     #endif
 
     let summaries = SessionSummaryCache()
+    let nearbyReading = NearbyReading.Publisher()
+    let nearbyFiles = NearbyFilePreview.Publisher()
+    @ObservationIgnored weak var chapterAccess: SharedChapterAccess?
     let sessionRequests = SessionRequestList()
     let sessionInputs: SessionInputs
     let sessionBrowser = SessionBrowserStore()
@@ -220,12 +223,10 @@ final class PoolStore {
         // spec[impl session.grid.scale]
         // A retained arrangement already verified the order of Pinned,
         // Sessions, and Recent. Only their changed cells need a redraw.
-        if let inputs = gridInputs, let previous, previous === sessionArrangement {
-            let layout = previous.layout
-            let displayed = layout.pinned.count + layout.sessions.count + layout.recent.count
-            if (displayed == state.tasks.count || previous.stableSearchCount == state.tasks.count),
-               inputs.matches(state) { return }
-        }
+        // Advance the hidden rows even when a prior change already
+        // invalidated the document and the view hasn't read it again.
+        if let previous, previous === sessionArrangement,
+           previous.updateHiddenRows(state.tasks), gridInputs?.matches(state) == true { return }
         withMutation(keyPath: \.gridPresentation) { gridInputs = nil }
     }
 
@@ -288,6 +289,13 @@ final class PoolStore {
     }
 
     private func refreshSessionApprovalHost() {
+        if let chapterAccess {
+            if confirmedApprovalHost == nil || daemonFeatures?.features.contains("history-chapters-v1") != true {
+                chapterAccess.revoke()
+            } else {
+                chapterAccess.observe(state)
+            }
+        }
         let notesHost = !state.subscriptionRequired && daemonFeatures?.features.contains("notes-v1") == true
             && daemonFeatures?.features.contains("conversation-panel-v1") == true ? confirmedApprovalHost : nil
         if !SessionIdentity.same(confirmedNotesHost, notesHost) { confirmedNotesHost = notesHost }
@@ -624,6 +632,7 @@ final class PoolStore {
     var isMainWindowOpen = false {
         didSet {
             guard isMainWindowOpen != oldValue else { return }
+            if !isMainWindowOpen { chapterAccess?.revoke() }
             surfaceVisibilityChanged(opened: isMainWindowOpen)
         }
     }
@@ -2274,12 +2283,16 @@ final class PoolStore {
                 route: route
             )
             let resp: DispatchResponse
+            let personPrompt = !checking && pending.attachments.isEmpty
+                && pending.prompt.utf8.elementsEqual(pending.composerText.utf8)
             if case .local(let endpoint) = destination.mode, route != nil || receipt != nil {
+                let identify = personPrompt && daemonFeatures?.features.contains("links-writing-v1") == true
                 resp = try await NativeModelDispatch.start(req, endpoint: endpoint,
+                                                           personPrompt: identify,
                                                            receipt: receipt, run: runModelCLI)
             } else {
                 guard receipt == nil && !checking else { throw NativeModelDispatch.StartError.unconfirmed }
-                resp = try await destination.dispatchTask(req)
+                resp = try await destination.dispatchTask(req, personPrompt: personPrompt)
             }
             var task = resp.task
             if task.hostId == nil { task.hostId = target }
@@ -3061,7 +3074,10 @@ final class PoolStore {
     /// A reply for the previous connection can arrive after the person switches back.
     /// An automatic socket retry during a local reset repair keeps the same connection.
     @ObservationIgnored private(set) var connectionGeneration: UInt64 = 0 {
-        didSet { if confirmedNoteLibrary != nil { confirmedNoteLibrary = nil } }
+        didSet {
+            chapterAccess?.revoke()
+            if confirmedNoteLibrary != nil { confirmedNoteLibrary = nil }
+        }
     }
 
     func harnessReplyCheck(_ selection: HarnessSelection?) -> @MainActor () -> Bool {

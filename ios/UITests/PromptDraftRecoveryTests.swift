@@ -5,11 +5,12 @@ import XCTest
 
 @MainActor
 final class PromptDraftRecoveryTests: XCTestCase {
-    private func newSession(automatic: Bool = false, malformedReply: Bool = false) -> XCUIApplication {
+    private func newSession(automatic: Bool = false, malformedReply: Bool = false, meeting: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
         app.launchEnvironment["VAPOR_IOS_DRAFT_TEST_ID"] = UUID().uuidString
+        if meeting { app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "meeting-note" }
         if malformedReply { app.launchEnvironment["VAPOR_IOS_DRAFT_MALFORMED_REPLY"] = "1" }
         app.launch()
         let newSession = app.buttons["New session"]
@@ -86,6 +87,56 @@ final class PromptDraftRecoveryTests: XCTestCase {
         XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 8), "Send stayed disabled after the failure.")
         XCTAssertEqual(app.textViews["vapor.compose.prompt"].value as? String, "sample")
         return failure
+    }
+
+    // The disposable simulator supplies recognized words and advances the
+    // clock. It never opens the microphone or reaches the paired service.
+    // spec[verify app.notes.save] spec[verify app.notes.open]
+    func testInterruptedMeetingSaveOpensTheReviewedTranscriptAndPreservesPrompt() {
+        let app = newSession(meeting: true)
+        app.buttons["Hide keyboard"].tap()
+        func tap(_ id: String) {
+            let button = app.buttons[id]
+            XCTAssertTrue(button.waitForExistence(timeout: 6), id)
+            for _ in 0..<3 where !button.isHittable {
+                if button.frame.midY < app.frame.midY { app.swipeDown() }
+                else { app.swipeUp() }
+            }
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 5), id)
+            XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: 5), id)
+            assertTapTarget(button)
+            button.tap()
+        }
+        tap("vapor.meeting.review")
+        XCTAssertFalse(app.buttons["vapor.meeting.stop"].exists)
+        tap("vapor.meeting.start")
+        XCTAssertTrue(app.staticTexts["vapor.meeting.status"].waitForExistence(timeout: 5))
+        tap("vapor.meeting.stop")
+        tap("vapor.meeting.save")
+        tap("vapor.notes.session.studio-build")
+        tap("vapor.notes.save")
+        let retry = app.buttons["vapor.notes.save"]
+        XCTAssertTrue(retry.wait(for: \.label, toEqual: "Retry save and open", timeout: 6))
+        XCTAssertEqual(app.textViews["vapor.compose.prompt"].value as? String, "sample")
+        capture("ios-notes-interrupted", in: app)
+        tap("vapor.notes.save")
+        let duration = app.staticTexts["Duration"]
+        XCTAssertTrue(duration.waitForExistence(timeout: 8))
+        XCTAssertEqual(duration.value as? String, "1:02:30")
+        XCTAssertEqual(app.staticTexts["Recorded in"].value as? String, "iPhone")
+        XCTAssertTrue(app.buttons["vapor.notes.back"].exists)
+        capture("ios-notes-opened", in: app)
+        tap("vapor.notes.back")
+        let notes = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "vapor.notes.open.studio-build."))
+        XCTAssertTrue(notes.element(boundBy: 1).waitForExistence(timeout: 6))
+        XCTAssertEqual(notes.count, 2, "Retry must not create a third meeting.")
+        app.buttons["Back"].tap()
+        XCTAssertTrue(app.buttons["New session"].waitForExistence(timeout: 6))
+        app.buttons["New session"].tap()
+        let prompt = app.textViews["vapor.compose.prompt"]
+        XCTAssertTrue(prompt.waitForExistence(timeout: 6))
+        XCTAssertEqual(prompt.value as? String, "sample")
+        XCTAssertFalse(app.buttons["vapor.meeting.save"].exists)
     }
 
     // spec[verify list.create-target] spec[verify compose.draft.recover]
@@ -185,6 +236,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
     }
 
     // spec[verify compose.send.observed-revision]
+    // spec[ref library.capture.prompt-links+2]
     func testUnreadableResponseRequiresConfirmationOnlyAfterDispatch() {
         let app = newSession(malformedReply: true)
         // Losing the capability GET does not start work. The next tap can make the first POST.

@@ -879,18 +879,82 @@ public struct VaporSessionSlotProjection: Equatable, Sendable {
     private struct Row: Equatable, Sendable {
         let source: Source
         let slots: [VaporSlotId: VaporViewNode]
+        var live: Controls?
     }
     private var sessions: [String: Row] = [:]
     private var composer: [VaporSlotId: VaporViewNode] = [:]
+    private var draft: Controls?
 
+    // A reply is an immutable snapshot. The window observes a control at
+    // the point of use, so a new badge doesn't re-layout the scroll view,
+    // the composer, or even the leading visual in the same card.
+    @MainActor
+    fileprivate final class Controls: Equatable {
+        @MainActor @Observable
+        final class Field {
+            var node: VaporViewNode = .defaultSlot
+        }
+        private var fields: [VaporSlotId: Field] = [:]
+
+        nonisolated static func == (lhs: Controls, rhs: Controls) -> Bool { lhs === rhs }
+
+        func node(_ key: VaporSlotId) -> VaporViewNode {
+            // Reading a default subscribes to its first replacement too.
+            // Adding a different slot must not invalidate the dictionary.
+            if let field = fields[key] { return field.node }
+            let field = Field()
+            fields[key] = field
+            return field.node
+        }
+
+        func update(_ slots: [VaporSlotId: VaporViewNode]) {
+            for (key, field) in fields {
+                let next = slots[key] ?? .defaultSlot
+                if field.node != next { field.node = next }
+            }
+            for (key, node) in slots where node != .defaultSlot && fields[key] == nil {
+                let field = Field()
+                field.node = node
+                fields[key] = field
+            }
+        }
+    }
+
+    @MainActor
+    fileprivate func binding(_ sources: [String: Source], reset: Bool) -> Self {
+        var next = self
+        if reset || next.draft == nil {
+            next.draft?.update([:])
+            next.draft = Controls()
+        }
+        for (key, row) in sessions where reset || row.source != sources[key] {
+            row.live?.update([:])
+            next.sessions[key] = nil
+        }
+        for (key, source) in sources where next.sessions[key] == nil {
+            next.sessions[key] = Row(source: source, slots: [:], live: Controls())
+        }
+        return next
+    }
+
+    @MainActor
+    fileprivate func update(_ snapshot: Self, from previous: Self) {
+        if snapshot.composer != previous.composer { draft?.update(snapshot.composer) }
+        for (key, row) in sessions where snapshot.sessions[key] != previous.sessions[key] {
+            let reply = snapshot.sessions[key]
+            row.live?.update(reply?.source == row.source ? reply?.slots ?? [:] : [:])
+        }
+    }
+
+    @MainActor
     public func node(_ slot: VaporSlotId, task: VaporTask?) -> VaporViewNode {
-        guard let task else { return composer[slot] ?? .defaultSlot }
+        guard let task else { return draft?.node(slot) ?? composer[slot] ?? .defaultSlot }
         // spec[impl session.grid.activity]
         // Keep default slots in the template, even inside a stack or tile.
         // Only the current record knows whether its native icon needs attention.
         let node: VaporViewNode
         if let row = sessions[task.hostIdentity], row.source == Source(task) {
-            node = row.slots[slot] ?? .defaultSlot
+            node = row.live?.node(slot) ?? row.slots[slot] ?? .defaultSlot
         } else {
             node = .defaultSlot
         }
@@ -1152,6 +1216,8 @@ struct SessionSlotLoader: ViewModifier {
     @MainActor @Observable
     final class Publication {
         private var value = VaporSessionSlotProjection()
+        private var display = VaporSessionSlotProjection()
+        @ObservationIgnored private var bindings: [String: VaporSessionSlotProjection.Source] = [:]
         @ObservationIgnored private var ticket: UUID?
         @ObservationIgnored private var mode: RelayConnectionMode?
         @ObservationIgnored private var host: String?
@@ -1166,22 +1232,36 @@ struct SessionSlotLoader: ViewModifier {
                 && SessionIdentity.same(draftHost, request.draftHost)
         }
 
-        func visible(_ request: Request) -> VaporSessionSlotProjection {
-            // Subscribe before the first read establishes its scope.
-            var current = value
+        private func eligible(_ projection: VaporSessionSlotProjection, for request: Request) -> VaporSessionSlotProjection {
             guard matches(request) else { return .init() }
+            var current = projection
             current.retain(request.sources)
             return current
+        }
+
+        // Read the observed property before checking the scope. The first
+        // reply or a new binding must wake views that saw an empty result.
+        func visible(_ request: Request) -> VaporSessionSlotProjection {
+            eligible(value, for: request)
+        }
+
+        func presented(_ request: Request) -> VaporSessionSlotProjection {
+            eligible(display, for: request)
         }
 
         // Reuse unaffected rows, but discard withdrawn bindings before a
         // replacement read. A switch away and back needs a new reply.
         func begin(_ request: Request) -> UUID {
-            let retained = visible(request)
-            if retained != value { value = retained }
+            let sameScope = matches(request)
+            if !sameScope || bindings != request.sources {
+                let retained = visible(request)
+                display = display.binding(request.sources, reset: !sameScope)
+                bindings = request.sources
+                if retained != value { value = retained }
+            }
             // Another update may supersede this read before it can publish.
             // Keep eligible rows from the last completed read across that gap.
-            if matches(request) {
+            if sameScope {
                 fallback.retain(request.input.records, matching: request.sources)
             } else {
                 fallback = VaporSessionSlotProjection.Fallback()
@@ -1204,7 +1284,10 @@ struct SessionSlotLoader: ViewModifier {
                      fallback: VaporSessionSlotProjection.Fallback = VaporSessionSlotProjection.Fallback()) {
             guard ticket == self.ticket else { return }
             self.fallback = fallback
-            if result != value { value = result }
+            if result != value {
+                display.update(result, from: value)
+                value = result
+            }
         }
     }
 
@@ -1224,7 +1307,7 @@ struct SessionSlotLoader: ViewModifier {
     func body(content: Content) -> some View {
         let request = input.map { Request(input: $0, grants: grantsRevision) }
         content
-            .environment(\.vaporSessionSlotProjection, request.map(publication.visible) ?? .init())
+            .environment(\.vaporSessionSlotProjection, request.map(publication.presented) ?? .init())
             .onReceive(NotificationCenter.default.publisher(for: .vaporDeviceExtensionsChanged)) { _ in grantsRevision &+= 1 }
             .task(id: request) {
                 guard !Task.isCancelled else { return }

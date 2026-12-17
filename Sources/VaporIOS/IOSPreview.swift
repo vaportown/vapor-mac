@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 #if DEBUG
+import CryptoKit
 import Foundation
 import SwiftUI
 import UIKit
@@ -343,6 +344,35 @@ enum IOSPreview {
         }
     }
 
+    /// Use an isolated encrypted store, the real draft and Notes reader. The
+    /// simulator supplies speech and a lost handoff without opening a mic.
+    static let meetingStorage: DeviceMeetingNotes? = {
+        guard IOSPreviewScenario.current == .sessionRowActions, let id = IOSPreviewScenario.draftTestID,
+              ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "meeting-note" else { return nil }
+        return DeviceMeetingNotes(root: FileManager.default.temporaryDirectory
+            .appendingPathComponent("meetings-" + id.uuidString, isDirectory: true))
+    }()
+
+    static func meetingControls(_ meeting: MeetingRecording) -> some View {
+        let start = Date(timeIntervalSince1970: TimeInterval(now) - 3750)
+        return MeetingControls(meeting: meeting, busy: meeting.active, recording: meeting.active, start: {
+            meeting.begin(start)
+            meeting.receive("Launch review")
+            meeting.receive("Launch review confirmed for Friday.")
+        }, stop: {
+            meeting.finish(start.addingTimeInterval(3750))
+        })
+    }
+
+    static func interruptMeetingSave(_ storage: DeviceMeetingNotes, note: MeetingNote, mode: RelayConnectionMode) async throws {
+        guard storage === meetingStorage else { throw CancellationError() }
+        guard try await storage.list(note.subject, mode: mode).count == 1 else { return }
+        let newer = MeetingNote(subject: note.subject, id: UUID(), title: "Later meeting",
+                                transcript: "A different meeting.", source: .ios, timing: nil)
+        try await storage.save(newer, mode: mode)
+        throw MeetingNoteSource.Failure.savedWithoutTab
+    }
+
     static var isQuestionFixture: Bool {
         IOSPreviewScenario.current == .sessionRowActions &&
             ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "paired-question"
@@ -368,12 +398,108 @@ enum IOSPreview {
         }
     }
 
+    @ViewBuilder static func summaryHistory(for task: TaskRecord, reading: NearbyReading.Reader, files: NearbyFilePreview.Reader) -> some View {
+        if IOSPreviewScenario.current == .sessionRowActions, task.id == "studio-build",
+           let mode = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] {
+            if mode == "history" { SummaryPreview() }
+            if mode == "reading" { ReadingPreview(reader: reading) }
+            if mode == "files" { FilePreviewFixture(reader: files) }
+        }
+    }
+
+    /// Feed the same block validator and PNG decoder as the nearby session.
+    /// Only the simulator owns this synthetic host and its two fixed records.
+    private struct FilePreviewFixture: View {
+        let reader: NearbyFilePreview.Reader
+        @State private var publisher = NearbyFilePreview.Publisher()
+        @State private var visit = UUID()
+        @State private var image = false
+        private let subject = FieldSubject(kind: .session, id: "studio-build", host: "studio", project: "demo")
+
+        var body: some View {
+            Button("Share test image") { image = true }
+                .buttonStyle(.ios(.secondary))
+                .accessibilityIdentifier("ios.files.offerImage")
+                .task(id: image) {
+                    let bytes: Data
+                    if image {
+                        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 240, height: 104))
+                        bytes = renderer.pngData { context in
+                            UIColor.black.setFill()
+                            context.fill(CGRect(x: 0, y: 0, width: 240, height: 104))
+                            UIColor.systemOrange.setFill()
+                            for (i, value) in [30, 50, 38, 65, 59, 82].enumerated() {
+                                context.fill(CGRect(x: 13 + i * 37, y: 92 - value, width: 26, height: value))
+                            }
+                        }
+                    } else { bytes = Data("Build verified on Mac Studio.".utf8) }
+                    let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+                    guard let selection = NearbyFilePreview.Selection(file: "f_" + String(repeating: "1", count: 26),
+                        mime: image ? "image/png" : "text/plain", bytes: bytes.count, sha256: digest) else { return }
+                    publisher.attach(visit, subject: subject) { _, index in index == nil ? Data() : bytes }
+                    reader.update(try? await publisher.approve(selection, subject: subject, visit: visit))
+                }
+                .task(id: reader.request) {
+                    guard let request = reader.request else { return }
+                    try? reader.receive(await publisher.frame(request, visit: visit), for: request)
+                }
+                .onDisappear { publisher.detach(visit); reader.update(nil) }
+        }
+    }
+
+    /// This fixture carries one reviewed PDF over the same bounded request
+    /// and response paths. Disconnecting clears the tab without saving it.
+    private struct ReadingPreview: View {
+        let reader: NearbyReading.Reader
+        @State private var publisher = NearbyReading.Publisher()
+        @State private var visit = UUID()
+
+        var body: some View {
+            let subject = FieldSubject(kind: .session, id: "studio-build", host: "studio", project: "demo")
+            Text("Reading summaries").font(IOSType.caption)
+                .onAppear {
+                    publisher.attach(visit, subject: subject)
+                    reader.update(try? publisher.share(visit: visit, subject: subject, title: "Test flight",
+                        site: "example.org", pdf: true, summary: "Two stages.",
+                        markdown: "## Preparation\n\nPrepare the build.\u{c}## Release\n\nPublish the archive."))
+                }
+                .task(id: reader.request) {
+                    guard let request = reader.request else { return }
+                    try? reader.receive(publisher.frame(request, visit: visit), for: request)
+                }
+                .onDisappear { publisher.detach(visit); reader.update(nil) }
+        }
+    }
+
+    private struct SummaryPreview: View {
+        @State private var expand: Int?
+        @State private var opened = false
+
+        var body: some View {
+            if opened {
+                let turns = expand == 1 ? #","turns":["Built the app.","Signed the archive."]"# : ""
+                let data = Data("""
+                {"chapters":[{"first":1,"last":2,"summary":"Prepared the build."\(turns)},
+                  {"first":3,"last":3,"summary":"Started release checks."}],
+                 "latest":"Verified the signature.","pending":false}
+                """.utf8)
+                if let page = try? SharedChapterHistory.read(data, expand: expand) {
+                    IOSChapterHistoryCard(page: page, expand: $expand)
+                }
+            } else {
+                Button("Read summaries") { opened = true }
+                    .buttonStyle(.ios(.secondary, fill: true))
+                    .accessibilityIdentifier("ios.history.read")
+            }
+        }
+    }
+
     /// Hold each synthetic update until the test has inspected the open session.
     @ViewBuilder static func activityControl(in store: IOSPoolStore, for task: TaskRecord) -> some View {
         let mode = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? ""
         let limit: UInt64 = mode == "1" ? 7 : 5
         if store.isPreview, IOSPreviewScenario.current == .sessionRowActions,
-           ["1", "scrolled", "browser"].contains(mode),
+           ["1", "scrolled", "browser", "history", "reading", "files"].contains(mode),
            task.hostId == "studio", task.id == "studio-build", (now..<(now + limit)).contains(store.nowSecs) {
             let tick = store.nowSecs
             Button("Next") {
@@ -595,6 +721,10 @@ final class IOSPreviewNetworkBlocker: URLProtocol, @unchecked Sendable {
         }
         if draft, let id = IOSPreviewScenario.draftTestID, request.httpMethod == "POST", let url = request.url,
            url.path == (malformed ? "/api/relay/v2/dispatch" : "/api/relay/v1/dispatch") {
+            if malformed && request.value(forHTTPHeaderField: "X-Vapor-Prompt-Author") != "person" {
+                client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+                return
+            }
             // Count POSTs across relaunches of this test's app without recording the request.
             let attempt = Self.counter.lock.withLock { () -> UInt8 in
                 Self.counter.value += 1

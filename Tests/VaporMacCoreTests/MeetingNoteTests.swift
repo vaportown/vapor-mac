@@ -152,6 +152,33 @@ final class MeetingNoteTests: XCTestCase, @unchecked Sendable {
     }
 
     #if canImport(CryptoKit)
+    @MainActor func testOpeningAnInterruptedSaveNeverSelectsANewerMeeting() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let mode = RelayConnectionMode.cloudRelay(baseURL: URL(string: "https://relay.example")!, token: "fixture")
+        let store = DeviceMeetingNotes(root: folder)
+        let first = try note("Reviewed transcript")
+        let newer = try note("Different meeting")
+        let initial = try await store.save(first, mode: mode)
+        try await store.save(newer, mode: mode)
+        let opened = try await store.save(first, mode: mode)
+        XCTAssertEqual(opened, initial)
+        let rows = try await store.list(first.subject, mode: mode)
+        XCTAssertEqual(rows.map(\.id), [newer.id, first.id])
+        for other in [FieldSubject(kind: .session, id: scope.id, host: "west", project: "paper"),
+                      FieldSubject(kind: .session, id: "session-b", host: "east", project: "paper")] {
+            XCTAssertNil(opened.target(for: try MeetingNote.Subject(other)))
+        }
+        let target = try XCTUnwrap(opened.target(for: first.subject))
+        let page = ConversationPanel.phoneNotes(for: first.subject, latest: target)
+        XCTAssertEqual(page.tabs.first { $0.id == page.focus }?.target, first.id)
+        try await store.forget(first.subject, id: first.id, mode: mode)
+        do {
+            _ = try await store.read(first.subject, id: target, mode: mode)
+            XCTFail("An unavailable note must never select another meeting.")
+        } catch CocoaError.fileNoSuchFile {}
+    }
+
     @MainActor func testPhoneSealsOnlyPerPairingAndRejectsConflictingRetries() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

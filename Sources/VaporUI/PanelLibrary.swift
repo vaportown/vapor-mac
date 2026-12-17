@@ -11,15 +11,23 @@ import VaporMacCore
 package struct PanelLibrary: Sendable {
     package enum Action: String, Sendable { case files, list, search, read, keep, forget, meta, cat, status, on, off, choices, save }
     package let links: Bool
+    let writingPolicy: Bool
+    let reading: NearbyReading.Publisher?
+    let preview: NearbyFilePreview.Publisher?
     private let host: Data?
     private let generation: UInt64
     let pdf: (@Sendable (Data) -> CGImage?)?
     package let run: @MainActor @Sendable (FieldSubject, Action, String?, Data) async throws -> Data
 
-    package init(links: Bool, host: String? = nil, generation: UInt64 = 0, pdf: (@Sendable (Data) -> CGImage?)? = nil,
+    package init(links: Bool, host: String? = nil, generation: UInt64 = 0, writingPolicy: Bool = false,
+                 reading: NearbyReading.Publisher? = nil, preview: NearbyFilePreview.Publisher? = nil,
+                 pdf: (@Sendable (Data) -> CGImage?)? = nil,
                  run: @escaping @MainActor @Sendable (FieldSubject, Action, String?, Data) async throws -> Data) {
+        self.reading = reading
+        self.preview = preview
         self.pdf = pdf
         self.links = links
+        self.writingPolicy = writingPolicy
         self.host = host.map { Data($0.utf8) }
         self.generation = generation
         self.run = run
@@ -31,10 +39,11 @@ package struct PanelLibrary: Sendable {
         let target: String?
         let host: Data?
         let generation: UInt64
+        let writingPolicy: Bool
     }
 
     func scope(_ subject: FieldSubject, target: String?) -> some Hashable {
-        Scope(subject: subject, target: target, host: host, generation: generation)
+        Scope(subject: subject, target: target, host: host, generation: generation, writingPolicy: writingPolicy)
     }
 
     private struct Request: Encodable {
@@ -44,6 +53,7 @@ package struct PanelLibrary: Sendable {
         var filter: Filter?
         var semantic: Bool?
         var url: String?
+        var `private`: Bool?
 
         init(_ source: FieldSubject) throws {
             subject = try JSONDecoder().decode([String: String].self, from: ConversationPanel.query(source))
@@ -148,31 +158,72 @@ package struct PanelLibrary: Sendable {
         }
     }
 
-    func policy(_ scope: FieldSubject, change: Bool? = nil) async throws -> Bool {
-        struct Policy: Decodable { let enabled: Bool }
-        guard links else { throw CocoaError(.featureUnsupported) }
-        let action: Action = change.map { $0 ? .on : .off } ?? .status
-        let bytes = try await run(scope, action, nil, Data())
-        let state = try JSONDecoder().decode(Policy.self, from: bytes)
-        guard change == nil || state.enabled == change else { throw CocoaError(.fileReadCorruptFile) }
-        return state.enabled
+    struct Policy: Decodable {
+        enum Coverage: String, Decodable { case off, replies, writing }
+        let enabled: Bool
+        let revision: UInt64?
+        let scope: Coverage?
+        let host_id: String?
     }
 
-    func choices(_ scope: FieldSubject) async throws -> [String] {
-        struct Choice: Decodable { let urls: [String] }
+    func policy(_ subject: FieldSubject, change: Bool? = nil, revision: UInt64? = nil) async throws -> Policy {
+        struct Setting: Encodable {
+            let host_id: String
+            let scope = "writing"
+            let revision: UInt64?
+        }
+        guard links else { throw CocoaError(.featureUnsupported) }
+        let action: Action = change.map { $0 ? .on : .off } ?? .status
+        var input = Data()
+        if writingPolicy {
+            guard let host, let selected = subject.host, host == Data(selected.utf8),
+                  (change == nil) == (revision == nil) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            input = try JSONEncoder().encode(Setting(host_id: selected, revision: revision))
+        }
+        let bytes = try await run(subject, action, nil, input)
+        let state = try JSONDecoder().decode(Policy.self, from: bytes)
+        guard change == nil || state.enabled == change else { throw CocoaError(.fileReadCorruptFile) }
+        if writingPolicy {
+            guard let scope = state.scope, let read = state.revision,
+                  SessionIdentity.same(state.host_id, subject.host),
+                  state.enabled == (scope != .off), change != true || scope == .writing,
+                  !state.enabled || read > 0,
+                  revision.map({ $0 < UInt64.max && read == $0 + 1 }) ?? true else { throw CocoaError(.fileReadCorruptFile) }
+        }
+        return state
+    }
+
+    struct Choice: Hashable {
+        let url: String
+        let personal: Bool
+    }
+
+    func choices(_ scope: FieldSubject) async throws -> [Choice] {
+        struct Batch: Decodable { let urls: [String]; let private_urls: [String]? }
         guard links, scope.kind == .session else { throw CocoaError(.featureUnsupported) }
         let data = try await run(scope, .choices, nil, JSONEncoder().encode(Request(scope)))
-        let urls = try JSONDecoder().decode(Choice.self, from: data).urls
-        guard urls.count <= 256, urls.allSatisfy(Item.validAddress), Set(urls).count == urls.count else {
+        let batch = try JSONDecoder().decode(Batch.self, from: data)
+        let personal = batch.private_urls ?? []
+        guard batch.urls.count <= 256, personal.count <= 256, personal.isEmpty || writingPolicy else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let urls = batch.urls.map { Choice(url: $0, personal: false) } + personal.map { Choice(url: $0, personal: true) }
+        guard urls.allSatisfy({ Item.validAddress($0.url) }), Set(urls).count == urls.count else {
             throw CocoaError(.fileReadCorruptFile)
         }
         return urls
     }
 
-    func save(_ scope: FieldSubject, url: String) async throws -> Item {
-        guard links, scope.kind == .session, Item.validAddress(url) else { throw CocoaError(.coderInvalidValue) }
+    func save(_ scope: FieldSubject, choice: Choice) async throws -> Item {
+        let url = choice.url
+        guard links, scope.kind == .session, Item.validAddress(url), !choice.personal || writingPolicy else {
+            throw CocoaError(.coderInvalidValue)
+        }
         var request = try Request(scope)
         request.url = url
+        if choice.personal { request.private = true }
         let response = try await run(scope, .save, nil, JSONEncoder().encode(request))
         let saved = try JSONDecoder().decode(Item.self, from: response)
         guard saved.valid, saved.kept, saved.url.utf8.elementsEqual(url.utf8) else { throw CocoaError(.fileReadCorruptFile) }
@@ -209,6 +260,20 @@ package struct PanelLibrary: Sendable {
         let item = try JSONDecoder().decode(Item.self, from: bytes)
         guard item.valid, item.id == id else { throw CocoaError(.fileReadCorruptFile) }
         return item
+    }
+
+    /// A reload, a pending edit or a different host must not silently change
+    /// what the person agreed to share.
+    @MainActor func share(_ scope: FieldSubject, reviewed: Item, visit: UUID) async throws -> NearbyReading.Offer {
+        guard reviewed.kept, reviewed.valid, let reading, reading.connection(for: scope) == visit, preview?.offer == nil,
+              let site = URLComponents(string: reviewed.url)?.host else { throw CancellationError() }
+        let fresh = try await read(scope, id: reviewed.id)
+        guard !Task.isCancelled, preview?.offer == nil, fresh.kept, fresh.revision == reviewed.revision,
+              fresh.format == reviewed.format, fresh.title.utf8.elementsEqual(reviewed.title.utf8),
+              fresh.url.utf8.elementsEqual(reviewed.url.utf8), fresh.summary.utf8.elementsEqual(reviewed.summary.utf8),
+              fresh.markdown.utf8.elementsEqual(reviewed.markdown.utf8) else { throw CancellationError() }
+        return try reading.share(visit: visit, subject: scope, title: reviewed.title, site: site,
+                                 pdf: reviewed.format == "pdf", summary: reviewed.summary, markdown: reviewed.markdown)
     }
 
     /// Keep and forget both require the precise revision on screen. A stale

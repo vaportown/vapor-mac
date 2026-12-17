@@ -37,6 +37,7 @@ public struct MeetingNoteSource: Sendable {
         library = MeetingNoteLibrary(host: host, mode: mode, device: storage, isCurrent: isCurrent)
     }
 
+    public var opening: MeetingNote.Opening?
     package var library: MeetingNoteLibrary?
     let device: MeetingNote.Source
     let connection: MeetingNoteLibrary.Connection?
@@ -159,7 +160,9 @@ struct SaveMeetingNote: View {
                             if draft.revision == revision { saved() }
                             cancel()
                         } catch MeetingNoteSource.Failure.savedWithoutTab {
-                            message = "Saved. Couldn’t open the tab. Check the session, close a tab if needed, then retry."
+                            message = source.device == .ios
+                                ? "Saved on this iPhone. Reconnect to the session and retry to open this note."
+                                : "Saved. Couldn’t open the tab. Check the session, close a tab if needed, then retry."
                         } catch {
                             message = "Couldn’t confirm the save. Check Notes in this session before retrying."
                         }
@@ -206,7 +209,7 @@ struct SaveMeetingNote: View {
             Spacer(minLength: 2)
             Text(verbatim: destination.task.project).lineLimit(1).foregroundStyle(VaporTheme.inkMuted)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, minHeight: source.device == .ios ? 44 : nil)
         .contentShape(Rectangle())
     }
 }
@@ -677,7 +680,10 @@ public struct MeetingControls: View {
         Button("Resume") { copyStatus = nil; confirming = true }
             .disabled(!canRecord)
             .accessibilityIdentifier("vapor.meeting.resume")
-        if source != nil, !meeting.exceedsNoteLimit { Button("Save to Notes…") { reviewing = true } }
+        if source != nil, !meeting.exceedsNoteLimit {
+            Button("Save to Notes…") { reviewing = true }
+                .accessibilityIdentifier("vapor.meeting.save")
+        }
         Button("Discard…") { discarding = true }
     }
 }

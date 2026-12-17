@@ -75,6 +75,12 @@ private struct FileReader: View {
                             failure
                         } else if let file, let preview {
                             heading(file)
+                            if let publisher = source.preview, let visit = publisher.connection(for: subject),
+                               let selection = file.shareable(preview) {
+                                ShareFilePreview(source: source, subject: subject, file: file, selection: selection,
+                                                 publisher: publisher, visit: visit)
+                                    .id([visit.uuidString, file.id, file.sha256])
+                            }
                             if file.playable {
                                 Button(media ? "Close media" : "Load media") { reload(play: !media) }
                                     .accessibilityIdentifier("vapor.files.media")
@@ -208,6 +214,83 @@ private struct FileReader: View {
         case .details(let message):
             Text(verbatim: message).font(VaporFont.reading(12)).foregroundStyle(VaporTheme.inkMuted)
         }
+    }
+}
+
+private extension PanelFile {
+    func shareable(_ shown: Preview) -> NearbyFilePreview.Selection? {
+        switch (mime, shown) {
+        case ("image/png", .image), ("text/plain", .text), ("text/markdown", .text), ("application/json", .text):
+            NearbyFilePreview.Selection(file: id, mime: mime, bytes: bytes, sha256: sha256)
+        default: nil
+        }
+    }
+}
+
+private struct ShareFilePreview: View {
+    let source: PanelLibrary
+    let subject: FieldSubject
+    let file: PanelFile
+    let selection: NearbyFilePreview.Selection
+    let publisher: NearbyFilePreview.Publisher
+    let visit: UUID
+    @State private var reviewing = false
+    @State private var sending = false
+    @State private var message: String?
+    @State private var sent: NearbyFilePreview.Offer?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if let sent, publisher.offer == sent {
+                Button("Stop sharing this preview") { withdraw() }
+                    .accessibilityIdentifier("vapor.files.withdraw")
+            } else if reviewing {
+                Text(file.mime == "image/png"
+                     ? "Share this PNG, including any embedded metadata, with the iPhone reading this session?"
+                     : "Share this entire document with the iPhone reading this session?")
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Leaving this file ends sharing. Other files stay private.")
+                    .fixedSize(horizontal: false, vertical: true)
+                VaporActionRow {
+                    Button("Cancel") { reviewing = false }
+                    Button("Share this preview") { sending = true }
+                        .accessibilityIdentifier("vapor.files.send")
+                }.disabled(sending)
+            } else {
+                if let message { Text(verbatim: message).fixedSize(horizontal: false, vertical: true) }
+                Button("Share preview with iPhone…") { reviewing = true }
+                    .accessibilityIdentifier("vapor.files.share")
+            }
+        }
+        .font(VaporFont.reading(12))
+        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+        .task(id: sending) {
+            guard sending else { return }
+            defer { sending = false; reviewing = false }
+            do {
+                let fresh = try await PanelFile.read(source, subject, id: file.id)
+                guard !Task.isCancelled, source.reading?.offer == nil, fresh == file,
+                      fresh.name.utf8.elementsEqual(file.name.utf8) else { throw CancellationError() }
+                let approved = try await publisher.approve(selection, subject: subject, visit: visit)
+                guard !Task.isCancelled, source.reading?.offer == nil else {
+                    publisher.withdraw(approved)
+                    throw CancellationError()
+                }
+                sent = approved
+                message = nil
+            } catch {
+                message = "This Mac couldn’t share the selected file. Refresh the preview and check access."
+            }
+        }
+        .onChange(of: publisher.offer) { _, offer in
+            if let sent, offer != sent { message = "Preview sharing ended." }
+        }
+        .onDisappear { withdraw() }
+    }
+
+    private func withdraw() {
+        if let sent { publisher.withdraw(sent) }
+        sent = nil
     }
 }
 #endif
