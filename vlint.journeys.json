@@ -1049,10 +1049,11 @@
         {"action": "Read the rows while login needs approval and the microphone is unavailable.", "expect": "Both rows show a way to check their setting. The microphone row covers the case where macOS already shows access.", "image": "settings-check.png"},
         {"action": "Return with login and microphone access granted.", "expect": "The login switch is on. Microphone shows Allowed.", "image": "settings-confirmed.png"},
         {"action": "Check automatic summaries while an older host finishes two sessions.", "expect": "Settings explains when the installed host update can take over. No consent or restart control appears.", "image": "settings-summary-update.png"},
-        {"action": "After the update, expand automatic summaries with one fuel left and two needed per turn.", "expect": "The allowance shows used or reserved fuel, the next reset, and a way to turn summaries off.", "image": "settings-summary-allowance.png"}
+        {"action": "After the update, expand automatic summaries with one fuel left and two needed per turn.", "expect": "The allowance shows used or reserved fuel, the next reset, and a way to turn summaries off.", "image": "settings-summary-allowance.png"},
+        {"action": "Open Automatic summaries on this Mac from a narrow Codex session without a summary.", "expect": "The disclosure checks the policy once. It explains that summaries are off and apply to new conversations. The wider scope remains unselected.", "image": "session-summary-setup.png"}
       ],
       "run": ["bash", "scripts/replay-home.sh"],
-      "sources": ["Sources/VaporApp/PermissionCenter.swift", "Sources/VaporApp/SettingsView.swift", "Sources/VaporApp/OnboardingWindow.swift", "Sources/VaporApp/SpeechCapture.swift", "Sources/VaporApp/AutomaticSummaries.swift", "Sources/VaporApp/SnapshotRenderer.swift", "Tests/VaporAppTests/PermissionRefreshTests.swift", "Tests/VaporAppTests/AutomaticSummaryTests.swift"]
+      "sources": ["Sources/VaporApp/PermissionCenter.swift", "Sources/VaporApp/SettingsView.swift", "Sources/VaporApp/OnboardingWindow.swift", "Sources/VaporApp/SpeechCapture.swift", "Sources/VaporApp/AutomaticSummaries.swift", "Sources/VaporApp/MainWindow/SessionDetailView.swift", "Sources/VaporApp/SnapshotRenderer.swift", "Tests/VaporAppTests/PermissionRefreshTests.swift", "Tests/VaporAppTests/AutomaticSummaryTests.swift"]
     },
     "keyboard-sessions": {
       "title": "Leave a prompt, browse sessions, and resume the same draft",

@@ -483,7 +483,25 @@ enum SnapshotRenderer {
             _ = try element(in: host, id: "vapor.settings.summaries.fuel")
             _ = try element(in: host, text: "Turn off summaries", enabled: true)
         }
-        return [before.path, after.path, staged.path, allowance.path]
+        let session = folder.appendingPathComponent("session-summary-setup.png")
+        var reads = 0
+        let setup = SessionSummarySetup(provider: .codex, supported: true,
+                                        capabilities: .init(healthVersion: old.version, features: old)) { arguments in
+            guard arguments == ["history", "auto-summaries", "status"] else { throw CocoaError(.userCancelled) }
+            reads += 1
+            return Data(#"{"enabled":false,"source":"off","daily_microfuel":0,"per_turn_microfuel":0,"used_microfuel":0,"since":0}"#.utf8)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(VaporTheme.panelBg)
+        .environment(\.accessibilityEnabled, true)
+        try renderPNG(view: setup, to: session, size: CGSize(width: 320, height: 390)) { host in
+            let toggle = try element(in: host, id: "vapor.session.summaries.setup")
+            guard reads == 0, toggle.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
+            _ = try element(in: host, text: "Send Claude Code to Claude Sonnet", enabled: true)
+            guard reads == 1 else { throw CocoaError(.userCancelled) }
+        }
+        return [before.path, after.path, staged.path, allowance.path, session.path]
     }
 
     #endif

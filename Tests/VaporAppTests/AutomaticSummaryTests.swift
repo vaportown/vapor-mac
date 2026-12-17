@@ -12,6 +12,31 @@ final class AutomaticSummaryTests: XCTestCase {
     private let on = Data(#"{"enabled":true,"source":"claude","daily_microfuel":20000000,"per_turn_microfuel":2000000,"used_microfuel":0,"since":1}"#.utf8)
     private let read = ["history", "auto-summaries", "status"]
 
+    func testSessionSetupRequiresKnownProviderAndConfirmedLocalHost() {
+        func offered(_ provider: ProviderKind, _ host: String?, _ local: String?) -> Bool {
+            SessionSummarySetup.offered(provider: provider, host: host, localHost: local, summary: nil)
+        }
+        XCTAssertTrue(offered(.codex, "mac", "mac"))
+        XCTAssertTrue(offered(.antigravity, nil, "mac"))
+        XCTAssertFalse(offered(.unknown("pending"), "mac", "mac"))
+        XCTAssertFalse(offered(.claude, "mac", nil))
+        XCTAssertFalse(offered(.claude, "remote", "mac"))
+        XCTAssertFalse(offered(.codex, "\u{00e9}", "e\u{301}"))
+    }
+
+    func testSessionExplainsSourceAndRemainingAllowanceWithoutGuessingTurnState() throws {
+        let decoder = JSONDecoder()
+        let disabled = try decoder.decode(AutomaticSummaries.Policy.self, from: off)
+        XCTAssertTrue(disabled.guidance(for: .codex).contains("Off on this Mac"))
+        let onlyClaude = try decoder.decode(AutomaticSummaries.Policy.self, from: on)
+        XCTAssertTrue(onlyClaude.guidance(for: .codex).contains("Claude Code only"))
+        XCTAssertTrue(onlyClaude.guidance(for: .antigravity).contains("Antigravity"))
+        XCTAssertTrue(onlyClaude.guidance(for: .claude).contains("new conversations"))
+        let empty = AutomaticSummaries.Policy(enabled: true, source: "all", daily: 2_000_000,
+                                              perTurn: 2_000_000, used: 1, since: 1)
+        XCTAssertTrue(empty.guidance(for: .codex).contains("Waiting for fuel"))
+    }
+
     func testReadingNeverOptsInAndWritesRequireAReviewedPolicy() async throws {
         let model = AutomaticSummaries()
         XCTAssertNil(model.change(enabled: true))
