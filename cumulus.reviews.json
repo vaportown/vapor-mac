@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "On the phone branch after beeef760 the pinned vlint 0.9.3 map and map --summary listed 60 journeys, 18 commands, 389 steps and 385 image references. All 38 documented names, sources and runner paths resolve. The share, turn image and live summaries checkpoints match the attachment exporter. The two media journeys select session-media. The runner tests cover the ordered partition of both iOS matrices. Isolated copies rejected version 2 and a missing action, accepted a note and counted the added step. The prior offscreen run captured all five prompt-to-Mission images, including 320 and 780 points.",
-    "fingerprint": "6f44ab2c1845c2d3deb64cc7bc7c563dd22b6770eadafad5c3d7b844a031d1a9"
+    "evidence": "Pinned vlint 0.9.3 mapped all 60 journeys and 389 steps with 385 checkpoint references. All 38 documented replay names resolve. I checked the sources and expected captures in the three affected iPhone journeys against the runner and the assertions, including reachability of earlier chapters above the collapsed scan control. The invalid version and missing action fixtures failed as intended. Extra steps changed the count. The dedicated iOS runner executes the interactive steps.",
+    "fingerprint": "cb7492560ae7c45bf57acb24776b7c09a42a80994dbce5ba943aa318e30d5a59"
   },
   "mac.minimum": {
     "assessment": "supported",

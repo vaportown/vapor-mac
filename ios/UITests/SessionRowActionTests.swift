@@ -616,11 +616,25 @@ final class SessionRowActionTests: XCTestCase {
         app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "history"
         app.launch()
         openBuildSession(in: app)
+        let conversation = app.scrollViews.containing(.staticText, identifier: "ios.activity.heading").firstMatch
+        func reveal(_ element: XCUIElement, in viewport: XCUIElement) {
+            XCTAssertTrue(element.waitForExistence(timeout: 6))
+            for _ in 0..<3 where !element.isHittable {
+                if element.frame.midY < viewport.frame.midY { viewport.swipeDown() }
+                else { viewport.swipeUp() }
+            }
+            guard element.wait(for: \.isHittable, toEqual: true, timeout: 4) else {
+                let failure = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                failure.name = "ios-history-unreachable"
+                failure.lifetime = .keepAlways
+                add(failure)
+                XCTFail("\(element.identifier) at \(element.frame) unreachable within \(viewport.frame)")
+                return
+            }
+        }
         func tap(_ id: String) {
             let control = app.buttons["ios.history." + id]
-            XCTAssertTrue(control.waitForExistence(timeout: 6))
-            for _ in 0..<3 where !control.isHittable { app.swipeUp() }
-            XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 4))
+            reveal(control, in: conversation)
             assertTapTarget(control)
             control.tap()
         }
@@ -654,6 +668,11 @@ final class SessionRowActionTests: XCTestCase {
         checkClosed()
         tap("read")
         checkSummaries()
+        let scan = app.buttons["ios.history.scanInput"]
+        XCTAssertTrue(scan.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(conversation.waitForExistence(timeout: 5))
+        XCTAssertLessThan(abs(scan.frame.minY - conversation.frame.maxY), 44,
+                          "The collapsed input control should sit directly below the conversation.")
         XCTAssertFalse(earlier.exists)
         tap("earlier")
         XCTAssertTrue(earlier.waitForExistence(timeout: 5))
@@ -680,7 +699,7 @@ final class SessionRowActionTests: XCTestCase {
         prompt.typeText("Check the app")
         let queue = app.buttons["ios.input.queue"]
         XCTAssertTrue(queue.wait(for: \.isEnabled, toEqual: true, timeout: 5))
-        XCTAssertTrue(queue.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        reveal(queue, in: app.scrollViews.containing(.button, identifier: "ios.input.queue").firstMatch)
         assertTapTarget(queue)
         queue.tap()
         let queued = app.staticTexts["ios.input.queued"]
@@ -718,8 +737,7 @@ final class SessionRowActionTests: XCTestCase {
         next.tap()
         XCTAssertTrue(activity.wait(for: \.label, toEqual: "Editing files", timeout: 5))
         checkSummaries()
-        for _ in 0..<3 where !firstText.isHittable { app.swipeUp() }
-        XCTAssertTrue(firstText.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        reveal(firstText, in: conversation)
         XCTAssertTrue(secondText.exists)
     }
 

@@ -2120,10 +2120,14 @@ private struct IOSSessionDetail: View {
     // spec[impl session.timeline.composer]
     var body: some View {
         IOSReadingTab(reader: reading, files: files, current: store.sessionActivity.isCurrent(task)) {
-            conversation
-            if let input, store.sessionActivity.isCurrent(task) {
-                // spec[impl session.live.phone]
-                IOSPairedInput.Inline(store: store, invitation: input).id(input.id)
+            // Apply the reader's flexible frame once. Otherwise the scan button
+            // and the conversation each take half the remaining height.
+            VStack(spacing: 0) {
+                conversation
+                if let input, store.sessionActivity.isCurrent(task) {
+                    // spec[impl session.live.phone]
+                    IOSPairedInput.Inline(store: store, invitation: input).id(input.id)
+                }
             }
         }
     }

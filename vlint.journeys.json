@@ -1122,7 +1122,7 @@
       "title": "Follow an iPhone session through a reconnect and a harness switch",
       "start": "Open Build iOS companion on the synthetic Mac Studio and watch its current turn.",
       "steps": [
-        {"action": "Read summaries and expand the first chapter.", "expect": "The current chapter appears above the latest turn. Reading alone cannot send a message.", "image": "ios-summary-turns.png"},
+        {"action": "Read summaries and expand the first chapter.", "expect": "The conversation scrolls down to the scan button, with the current chapter above the latest turn. Reading alone cannot send a message.", "image": "ios-summary-turns.png"},
         {"action": "Hide the turns. Scan the separate session code, queue Check the app and disconnect.", "expect": "A receipt appears beneath this conversation. Reconnecting restores neither the summary nor the editor.", "image": "ios-history-reply.png"},
         {"action": "Advance from a command to a question, a permission request and a lost connection.", "expect": "Updates pause. The previous request, response instructions and timestamp disappear.", "image": "ios-activity-paused.png"},
         {"action": "Reconnect and advance past Working.", "expect": "Editing files appears in the same session. The previous request stays hidden.", "image": "ios-activity-resumed.png"},
