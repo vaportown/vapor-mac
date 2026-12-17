@@ -226,7 +226,7 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/review-mission-answer/run", "equals": ["bash", "scripts/replay-home.sh"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/share-session-question/run", "equals": ["bash", "scripts/replay-home.sh"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/share-session-question/steps", "each": "/action"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/share-session-question/steps", "each": "/image", "equals": ["question-phone-review.png", "question-phone-recovery.png"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/share-session-question/steps", "each": "/image", "equals": ["question-phone-review.png", "question-phone-recovery.png", "decision-phone-review.png", "decision-phone-recovery.png"]},
         {"path": "Sources/VaporApp/SnapshotRenderer+Question.swift"},
         {"path": "Sources/VaporApp/SnapshotRenderer.swift", "line": "writtenPaths.append(contentsOf: try renderQuestionSharing(in: dirURL))"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/compose-above-sessions/run", "equals": ["bash", "scripts/replay-home.sh"]},
