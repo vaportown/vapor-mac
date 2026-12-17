@@ -118,10 +118,50 @@ public struct VaporMission: Codable, Equatable, Identifiable, Sendable {
     public let balanceMicrofuel: Int64
     public let goals: [MissionGoal]
     public let lastResult: String?
+    public private(set) var lastSummary: String?
     public let activeRunId: String?
     public let pendingWake: Bool
     public let nextWorkClass: MissionWork?
     public let pendingEvent: MissionEvent?
+
+    // Derived text is local and transient. Keep it out of re-encoded records.
+    private enum CodingKeys: String, CodingKey {
+        case id, host, revision, status, brief, fundingPool, balanceMicrofuel, goals
+        case lastResult, activeRunId, pendingWake, nextWorkClass, pendingEvent
+    }
+}
+
+// spec[impl summary.mission.replies]
+extension VaporMission {
+    fileprivate static let localSummaryKey = CodingUserInfoKey(rawValue: "town.vapor.local-mission-summary")!
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        host = try values.decode(String.self, forKey: .host)
+        revision = try values.decode(UInt64.self, forKey: .revision)
+        status = try values.decode(MissionStatus.self, forKey: .status)
+        brief = try values.decode(MissionBrief.self, forKey: .brief)
+        fundingPool = try values.decodeIfPresent(String.self, forKey: .fundingPool)
+        balanceMicrofuel = try values.decode(Int64.self, forKey: .balanceMicrofuel)
+        goals = try values.decode([MissionGoal].self, forKey: .goals)
+        lastResult = try values.decodeIfPresent(String.self, forKey: .lastResult)
+        activeRunId = try values.decodeIfPresent(String.self, forKey: .activeRunId)
+        pendingWake = try values.decode(Bool.self, forKey: .pendingWake)
+        nextWorkClass = try values.decodeIfPresent(MissionWork.self, forKey: .nextWorkClass)
+        pendingEvent = try values.decodeIfPresent(MissionEvent.self, forKey: .pendingEvent)
+
+        enum Derived: String, CodingKey { case lastSummary }
+        guard decoder.userInfo[Self.localSummaryKey] as? Bool == true, let lastResult,
+              let raw = try? decoder.container(keyedBy: Derived.self).decode(String.self, forKey: .lastSummary)
+        else { return }
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.utf8.count <= 512,
+              text.utf8.count < lastResult.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count,
+              !text.unicodeScalars.contains(where: { $0.properties.generalCategory == .control || $0 == "\u{2028}" || $0 == "\u{2029}" }),
+              SessionChapters.isGenerated(text) else { return }
+        lastSummary = text
+    }
 }
 
 public struct MissionCommand: Codable, Equatable, Sendable {
@@ -304,9 +344,10 @@ public enum MissionWire {
         return try encoder.encode(command)
     }
 
-    public static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+    public static func decode<T: Decodable>(_ type: T.Type, from data: Data, localSummaries: Bool = false) throws -> T {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
+        decoder.userInfo[VaporMission.localSummaryKey] = localSummaries
         return try decoder.decode(type, from: data)
     }
 
@@ -353,14 +394,14 @@ extension VaporClient {
 
     public func missions(host: String?, after: String? = nil) async throws -> MissionPage {
         let (data, limit) = try await missionPageData("/v1/missions", host: host, after: after)
-        var page = try MissionWire.decode(MissionPage.self, from: data)
+        var page = try MissionWire.decode(MissionPage.self, from: data, localSummaries: mode == .local(.defaultLocal))
         try MissionWire.validate(page, host: host, after: after, limit: limit)
         page.nextCursor = try page.continuation.next(ids: page.missions.map(\.id), limit: limit)
         return page
     }
 
     private func missionResult(_ data: Data, host: String, id: String) throws -> VaporMission {
-        let mission = try MissionWire.decode(VaporMission.self, from: data)
+        let mission = try MissionWire.decode(VaporMission.self, from: data, localSummaries: mode == .local(.defaultLocal))
         guard SessionIdentity.same(mission.host, host), mission.id == id else { throw VaporClientError.invalidResponse }
         return mission
     }

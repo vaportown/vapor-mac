@@ -1,0 +1,2 @@
+- Open a local Mission’s ✦ summary to read the full result. When the summary is unavailable, long replies stay folded under an Excerpt label.
+- Oversized session turns now explain the size limit without offering an unavailable original.

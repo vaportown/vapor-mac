@@ -197,7 +197,8 @@ final class SessionChapterTests: XCTestCase {
         let page = try XCTUnwrap(scope.read(fixture("supplied_digests")))
         let turn = try XCTUnwrap(page.latestTurn)
         XCTAssertNil(legacy.original(turn))
-        for status in ["Summary unavailable. Turn failed.", "Summary unavailable. Turn interrupted."] {
+        for status in ["Summary unavailable. Turn failed.", "Summary unavailable. Turn interrupted.",
+                       "Summary unavailable. Turn exceeds the size limit."] {
             let failed = SessionChapters.Turn(turn: turn.turn, exchangeID: turn.exchangeID, summary: status)
             XCTAssertTrue(SessionChapters.isStatus(status))
             XCTAssertFalse(SessionChapters.isGenerated(status))
