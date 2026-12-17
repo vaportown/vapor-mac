@@ -107,7 +107,7 @@ for swift_file in screens:
         if stock_control.search(code):
             errors.append(f"{swift_file}:{number}: use the shared Vapor control or scroller")
         # Navigation stays in the responsive surface. Authentication and temporary row controls use sheets.
-        session_actions = swift_file.name == "IOSTasksView.swift" and code.strip() in {
+        session_actions = swift_file.name == "IOSSessionsView.swift" and code.strip() in {
             ".sheet(item: $restoreMenu) { entry in",
             ".sheet(item: $rowMenu, onDismiss: performArchiveAfterMenu) { target in",
             ".sheet(item: Binding(get: { archive.stopOffer(in: store) }, set: { archive.stop = $0 })) { offer in",

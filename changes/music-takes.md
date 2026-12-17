@@ -1,1 +1,0 @@
-- Play four-minute takes through the end of the effects. Save a separate project file for each take or copy its score as a Vapor Music player link.

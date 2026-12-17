@@ -981,6 +981,52 @@ final class SessionGridAppTests: XCTestCase {
         }
     }
 
+    // spec[verify session.archive.list]
+    func testArrowKeysRevealTheNextBatchOfClosedAndArchivedSessionsBeforeLayout() throws {
+        let now: UInt64 = 1_765_000_000
+        let records = (0..<(2 * SessionGrid.recentPage)).map { index in
+            TaskRecord(id: "done-\(index)", prompt: "Archive test", title: "Example", provider: .codex,
+                       cwd: "/fixture", project: "demo", rexSession: "", state: .exited, headline: "",
+                       createdAtSecs: now - 100, updatedAtSecs: now - UInt64(index))
+        }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: records)
+        for archived in [false, true] {
+            if archived { for record in records { store.marks.archive(record) } }
+            let model = MainWindowModel(defaults: nil)
+            model.showsArchive = archived
+            model.panelWait = {}
+            let initial = model.walkOrder(store)
+            XCTAssertEqual(initial.count, SessionGrid.recentPage)
+            model.select(try XCTUnwrap(initial.last), store: store)
+            model.moveSelection(by: 1, store: store, across: true)
+            let revealed = model.walkOrder(store)
+            XCTAssertEqual(revealed.count, records.count)
+            XCTAssertEqual(model.selection, revealed.dropFirst(initial.count).first)
+            XCTAssertTrue(model.revealsSelection)
+
+            let grid = MainWindowModel(defaults: nil)
+            grid.showsArchive = archived
+            grid.panelWait = {}
+            grid.gridColumns = 5
+            grid.select(try XCTUnwrap(initial.last), store: store)
+            grid.moveSelection(by: 1, store: store, across: true)
+            XCTAssertEqual(grid.selection, revealed[initial.count], "A page may end partway through a grid row")
+            XCTAssertEqual(grid.walkOrder(store), revealed)
+            grid.moveSelection(by: -1, store: store, across: true)
+            XCTAssertEqual(grid.selection, initial.last)
+
+            let boundary = MainWindowModel(defaults: nil)
+            boundary.showsArchive = archived
+            boundary.panelWait = {}
+            boundary.moveToBoundary(last: true, store: store)
+            XCTAssertEqual(boundary.selection, revealed.last)
+            XCTAssertEqual(boundary.walkOrder(store), revealed)
+            boundary.moveToBoundary(last: false, store: store)
+            XCTAssertEqual(boundary.selection, initial.first)
+            XCTAssertEqual(boundary.walkOrder(store), revealed)
+        }
+    }
+
     func testPendingFocusIsConsumedOnceAcrossRemountsAndWindows() {
         let s = store()
         s.promptFocusRequest += 1

@@ -15,6 +15,8 @@ private final class ControlledSessionsReader: ScopedSessionsReading, @unchecked 
     private var current = #"{"kind":"loading"}"#
     private var ended = false
     private var targets: [(String, String)] = []
+    private var offsets: [UInt16] = []
+    var requests: [UInt16] { lock.withLock { offsets } }
     var waiting: Bool { lock.withLock { pending != nil } }
     var stopped: Bool { lock.withLock { ended } }
     var lastTarget: (String, String)? { lock.withLock { targets.last } }
@@ -30,7 +32,7 @@ private final class ControlledSessionsReader: ScopedSessionsReading, @unchecked 
     }
     func currentMessage() -> String { lock.withLock { current } }
     func page(offset: UInt16) -> Bool {
-        lock.withLock { current = #"{"kind":"loading"}"#; return !ended }
+        lock.withLock { offsets.append(offset); current = #"{"kind":"loading"}"#; return !ended }
     }
     func locate(id: String, revision: String) -> Bool {
         lock.withLock {
@@ -265,6 +267,166 @@ extension ScopedSessionsReaderTests {
         }
         host.layoutSubtreeIfNeeded()
         return visit(host)
+    }
+
+    // spec[verify ui.surfaces.shared]
+    func testScrollingARestrictedTableKeepsTheClipAndReauthorizesRowsInBothDirections() async throws {
+        try await checkRestrictedScroll(height: 580)
+    }
+
+    func testScrollingATallRestrictedTableAfterSelection() async throws {
+        try await checkRestrictedScroll(height: 1_460)
+    }
+
+    func testNextAndReopenedReferencesAllowScrollingBackAcrossTheGrant() async throws {
+        try await checkRestrictedScroll(height: 580, jumpTo: 86)
+    }
+
+    func testAShortFinalGrantStillOpensAtTheTopAndScrollsBack() async throws {
+        try await checkRestrictedScroll(height: 580, jumpTo: 51, total: 52)
+    }
+
+    func testCancellingLayoutReviewReturnsToTheSameAuthorizedRowsWithoutASelection() async throws {
+        try await checkRestrictedScroll(height: 580, reviewLayout: true)
+    }
+
+    func testReversingADragDuringARestrictedReadFollowsTheLatestPosition() async throws {
+        let reader = ControlledSessionsReader()
+        let display = ScopedSessionsDisplay(scope: UUID())
+        let run = Task { await display.read { _ in reader } }
+        defer { display.stop(); run.cancel() }
+        func emit(_ start: Int) throws {
+            reader.emit(try snapshot((start..<(start + 50)).map { ($0, "Row \($0)", $0 + 1) },
+                                     offset: start, total: 200))
+        }
+        try await eventually { reader.waiting }
+        try emit(0)
+        try await eventually { display.state == .page && reader.waiting }
+        display.moved(visible: CGRect(x: 0, y: 1900, width: 550, height: 450),
+                      height: 2350, forward: true, heights: [:])
+        try await eventually { reader.requests == [25] && display.rows.isEmpty }
+        display.moved(visible: CGRect(x: 0, y: 0, width: 550, height: 450),
+                      height: 2350, forward: false, heights: [:])
+        XCTAssertEqual(reader.requests, [25], "One grant at a time")
+        try emit(25)
+        try await eventually { reader.requests == [25, 0] && display.rows.isEmpty }
+        try emit(0)
+        try await eventually { display.rows.first?.name == "Row 0" && display.state == .page }
+        XCTAssertEqual(reader.requests, [25, 0])
+    }
+
+    private func checkRestrictedScroll(height: CGFloat, reviewLayout: Bool = false,
+                                       jumpTo: Int? = nil, total: Int = 100) async throws {
+        let reader = ControlledSessionsReader()
+        let fuel: ScopedFuelOpener = { _ in
+            XCTFail("Cancelling review must not open the Fuel reader")
+            throw ScopedSessionsReaderError.unavailable
+        }
+        let view = ScopedSessionsView(scopeID: UUID(), openFuel: reviewLayout ? fuel : nil) { _ in reader }
+            .environment(\.accessibilityEnabled, true)
+        let host = NSHostingView(rootView: view)
+        host.sizingOptions = []
+        let frame = CGRect(x: 0, y: 0, width: 550, height: height)
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        host.frame = frame
+        defer { window.contentView = nil; reader.stop() }
+
+        func emit(_ start: Int) throws {
+            let end = min(start + 50, total)
+            reader.emit(try snapshot((start..<end).map { ($0, "Row \($0)", $0 + 1) },
+                                     offset: start, total: total))
+        }
+        func findRow(_ index: Int) -> NSObject? {
+            nativeNode("row-r-" + String(format: "%032x", index), in: host)
+        }
+        func viewport(_ view: NSView) -> NSScrollView? {
+            if let scroll = view as? VaporOverlayScrollView { return scroll }
+            for child in view.subviews {
+                if let scroll = viewport(child) { return scroll }
+            }
+            return nil
+        }
+        try await eventually { reader.waiting }
+        try emit(0)
+        try await eventually { findRow(0) != nil && reader.waiting }
+        if let jumpTo {
+            func press(_ suffix: String) throws {
+                let element = try XCTUnwrap(nativeNode(suffix, in: host))
+                XCTAssertTrue((element as AnyObject).accessibilityPerformPress?() == true, suffix)
+            }
+            try press("next")
+            try await eventually { reader.requests == [50] && findRow(0) == nil }
+            for reopen in [false, true] {
+                if reopen {
+                    try press("reopen")
+                    try await eventually { reader.lastTarget != nil && findRow(0) == nil }
+                }
+                try emit(50)
+                try await eventually { findRow(50) != nil && reader.waiting }
+                let table = try XCTUnwrap(viewport(host))
+                let clip = table.contentView
+                try await eventually { clip.bounds.minY >= 50 * 47 - 1 }
+                if reopen {
+                    try await eventually { clip.bounds.maxY >= CGFloat(jumpTo * 47 + 44) - 1 }
+                } else {
+                    XCTAssertEqual(clip.bounds.minY, 50 * 47, accuracy: 1)
+                    let row = try XCTUnwrap(findRow(jumpTo))
+                    XCTAssertTrue((row as AnyObject).accessibilityPerformPress?() == true)
+                    try await eventually { (self.nativeNode("save", in: host) as AnyObject?)?.isAccessibilityEnabled?() == true }
+                    try press("save")
+                }
+                let previous: [UInt16] = reopen ? [50, 0] : [50]
+                XCTAssertEqual(reader.requests, previous, "A jump must not issue another read")
+                clip.scroll(to: .zero)
+                table.reflectScrolledClipView(clip)
+                try await eventually { reader.requests == previous + [0] && findRow(50) == nil }
+                try emit(0)
+                try await eventually { findRow(0) != nil && reader.waiting }
+            }
+            XCTAssertEqual(reader.requests, [50, 0, 0])
+            return
+        }
+        let scroll = try XCTUnwrap(viewport(host))
+        let clip = scroll.contentView
+        let document = try XCTUnwrap(scroll.documentView)
+        try await eventually { document.bounds.height > 2_000 }
+        let first = document.bounds.height
+        let y = first - clip.bounds.height - 55
+        clip.scroll(to: NSPoint(x: 0, y: y))
+        scroll.reflectScrolledClipView(clip)
+        try await eventually { reader.requests.count == 1 && findRow(0) == nil && findRow(49) == nil }
+        let next = try XCTUnwrap(reader.requests.first)
+        XCTAssertTrue((1...25).contains(Int(next)))
+        XCTAssertEqual(clip.bounds.minY, y, accuracy: 1)
+        try emit(Int(next))
+        try await eventually { findRow(50) != nil && findRow(49) != nil && document.bounds.height > first }
+        XCTAssertNil(findRow(0))
+        XCTAssertTrue(viewport(host) === scroll)
+        XCTAssertEqual(clip.bounds.minY, y, accuracy: 1)
+        if reviewLayout {
+            for id in ["scoped-fuel-edit", "scoped-fuel-cancel"] {
+                let button = try SnapshotRenderer.element(in: host, id: id, enabled: true)
+                XCTAssertTrue(button.accessibilityPerformPress?() == true, id)
+            }
+            try await eventually { findRow(49) != nil }
+            let restored = try XCTUnwrap(viewport(host))
+            XCTAssertEqual(restored.contentView.bounds.minY, y, accuracy: 1)
+            XCTAssertEqual(reader.requests, [next])
+            return
+        }
+        let focus = try XCTUnwrap(findRow(46))
+        XCTAssertEqual((focus as AnyObject).accessibilityPerformPress?(), true)
+        try await eventually { (self.nativeNode("save", in: host) as AnyObject?)?.isAccessibilityEnabled?() == true }
+        XCTAssertEqual(reader.requests, [next])
+        clip.scroll(to: .zero)
+        scroll.reflectScrolledClipView(clip)
+        try await eventually { reader.requests == [next, 0] && findRow(50) == nil }
+        try emit(0)
+        try await eventually { findRow(0) != nil && findRow(50) == nil }
+        reader.emit(#"{"kind":"unavailable"}"#)
+        try await eventually { self.nativeNode("state", in: host) != nil && findRow(0) == nil }
+        XCTAssertEqual(reader.requests, [next, 0])
     }
 
     private func withFixture(_ mode: String, perform: @MainActor (URL, URL) async throws -> Void) async throws {

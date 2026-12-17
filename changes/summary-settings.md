@@ -1,2 +1,0 @@
-- Settings explains when an update or a daily fuel limit prevents automatic summaries. Returning to Vapor checks this Mac’s current choice without changing it.
-- New Mac host installations include support for automatic summaries, Notes, and Links. Automatic summaries require your permission.

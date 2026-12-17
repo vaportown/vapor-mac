@@ -263,12 +263,14 @@ Use the dedicated simulator runner to replay the companion screens, access recov
 
 ```bash
 bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-cloud-state-recovery
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-share-to-prompt ios-access-and-hosts ios-prompt-history
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-share-to-prompt ios-access-and-hosts ios-prompt-history ios-session-return
 ```
 
 The writing replay searches Recent prompts, reopens a draft after relaunch, and checks that pressing and holding Add attachment shows a hint without opening the picker. It also checks the guidance above the keyboard when the phone is offline or a launch reply times out. After a timeout, only Send again can repeat the unchanged prompt. The Mission check opens a prompt as a brief on an online Mac and returns to the original draft.
 
-The dedicated runner needs Xcode, XcodeGen, and an available iOS simulator runtime. The script creates a fresh owned simulator, verifies app-exported projection assertions before each screenshot, then terminates the app and shuts down and deletes only that simulator. Preview initialization skips Keychain and lifecycle networking, blocks accidental HTTP, disables interaction, and never requests APNs permissions. The checkpoints cover onboarding, selected-host sessions and quotas, and subscription and login recovery; they are layout and state evidence, not a live auth interaction or live APNs qualification. Inspect every PNG and `runner.json` cleanup evidence.
+The dedicated runner needs Xcode, XcodeGen, and an available iOS simulator runtime. The script creates a fresh simulator and checks the app's state before capturing each preview. If only the system bars have appeared, it retries the screenshot without repeating the action. The limit of eight captures includes one allowed simulator timeout. The next attempt uses a fresh file. A blank XCTest attachment fails immediately. Inspect every PNG for the expected content and check `runner.json` to confirm the simulator was removed.
+
+Preview initialization skips Keychain and lifecycle networking, blocks accidental HTTP, disables interaction, and never requests APNs permissions. The checkpoints cover onboarding, selected-host sessions and quotas, and subscription and login recovery. Live authentication and push delivery require separate evidence.
 
 The offline Forum checkpoints use a fixture SQLite database in the fresh simulator. The real application queues a post, terminates, then reopens the thread with its original body and both pending operations.
 
@@ -297,3 +299,11 @@ Run the pinned `vlint map` and `vlint walk missions` directly, like `main-window
 The shared Mission views render a synthetic host ledger, an unconfirmed command, and a Forum answer received while an older host waits for fuel. Check the fuel-share upgrade notice on both platforms. A failed request for shares must clear the previous allocation weights.
 
 `MissionWireTests` covers exact fuel units, host and cursor validation, and stable retry identities. `VaporAppTests.MissionRecoveryTests` checks that a grant with a lost acknowledgement is applied once and that an authenticated refresh recovers an exact Forum answer without a Mission revision change.
+
+## Session history journey
+
+Run the offscreen Mac journey at narrow and wide widths. It uses the shared Mac and iPhone history view with a synthetic host. The first read of older sessions fails. Check the retry control, the rows on both sides of the page boundary, and the restored position after leaving a result. The replay runs without a simulator, sign-in, or daemon.
+
+```bash
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk continuous-session-history
+```

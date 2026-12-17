@@ -314,7 +314,9 @@ final class ComposerHistoryTests: XCTestCase {
             format: "identifier == %@ AND label == %@", "vapor.icon.tooltip", attachmentLabel
         )).firstMatch
         attach.press(forDuration: 0.65)
-        XCTAssertTrue(help.waitForExistence(timeout: 2))
+        // The gesture has already crossed the hold threshold. Query now,
+        // before XCTest's first scheduled poll consumes half the hint lifetime.
+        XCTAssertTrue(help.exists || help.waitForExistence(timeout: 2), "Missing Add attachment hint after holding the button.")
         capture("ios-attach-hint", in: app)
         XCTAssertFalse(context.exists)
         attach.tap()

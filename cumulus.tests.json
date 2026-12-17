@@ -1213,10 +1213,36 @@
       "after": "WALK_DIR",
       "expect": ["journeys.replay"]
     },
+    "replay.continuous-history-page": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/continuous-session-history/steps/1/image",
+      "value": "history-start-360.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-return-to-place": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-session-return/steps/3/expect",
+      "value": "The list jumps to the first row.",
+      "expect": ["journeys.replay"],
+      "expectBroken": []
+    },
     "replay.ios-output": {
       "path": "scripts/replay-ios.sh",
-      "before": "screenshot \"$OUT_DIR/$checkpoint_name.png\"",
-      "after": "screenshot \"/tmp/$checkpoint_name.png\"",
+      "before": "image = dest.with_suffix(\".png\")",
+      "after": "image = Path(\"/tmp\") / dest.with_suffix(\".png\").name",
+      "expect": ["journeys.replay"]
+    },
+    "replay.ios-empty-frame": {
+      "path": "ios/Journeys/CheckFrame.swift",
+      "before": "if !visible { exit(75) }",
+      "after": "if !visible { exit(0) }",
+      "expect": ["journeys.replay"]
+    },
+    "replay.ios-attachment": {
+      "path": "scripts/replay-ios-share.py",
+      "before": "VAPOR_IOS_FRAME_CHECK",
+      "after": "SKIP_FRAME_CHECK",
       "expect": ["journeys.replay"]
     },
     "replay.share-output": {
@@ -2576,6 +2602,20 @@
       "expect": ["session.archive"],
       "expectBroken": ["session.archive"]
     },
+    "archive.scroll": {
+      "path": "Sources/VaporUI/VaporPageBoundary.swift",
+      "before": "id: error == nil ? id : nil",
+      "after": "id: id",
+      "expect": ["session.archive"],
+      "expectBroken": ["session.archive"]
+    },
+    "archive.older.retry": {
+      "path": "README.md",
+      "before": "If the connection drops, choose **Retry**.",
+      "after": "If the connection drops, start a new search.",
+      "kind": "document",
+      "expect": ["session.archive"]
+    },
     "archive.older.scope": {
       "path": "Sources/VaporApp/MainWindow/OlderSessions.swift",
       "before": "guard archived, current, state.hasCurrentHosts",
@@ -2837,8 +2877,8 @@
     },
     "prompt.excerpt-control": {
       "path": "Sources/VaporUI/VaporComposerHistory.swift",
-      "before": "visibleCount += 25",
-      "after": "visibleCount += 30",
+      "before": "limit: $visibleCount, step: 25",
+      "after": "limit: $visibleCount, step: 30",
       "expect": [],
       "expectBroken": []
     },
@@ -3326,21 +3366,21 @@
       "expectBroken": []
     },
     "share.review-view": {
-      "path": "Sources/VaporIOS/IOSTasksView.swift",
+      "path": "Sources/VaporIOS/IOSSessionsView.swift",
       "before": "IOSSharedPromptReview(store: store, draft: store.currentDraft, inbox: inbox)",
       "after": "EmptyView()",
       "expect": ["share.draft"],
       "expectBroken": ["share.draft"]
     },
     "share.review-position": {
-      "path": "Sources/VaporIOS/IOSTasksView.swift",
+      "path": "Sources/VaporIOS/IOSSessionsView.swift",
       "before": "            sharedContent\n            editor(height: height)",
       "after": "            editor(height: height)\n            sharedContent",
       "expect": ["share.draft"],
       "expectBroken": ["share.draft"]
     },
     "share.preview-neighbor": {
-      "path": "Sources/VaporIOS/IOSTasksView.swift",
+      "path": "Sources/VaporIOS/IOSSessionsView.swift",
       "before": "A note from the share sheet.",
       "after": "A shared note.",
       "expect": [],

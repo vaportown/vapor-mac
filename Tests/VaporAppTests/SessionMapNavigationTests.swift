@@ -121,6 +121,38 @@ final class SessionMapNavigationTests: XCTestCase {
         XCTAssertEqual(model.selection, "r7")
     }
 
+    // spec[verify session.grid.recent] spec[verify ui.focus.navigation]
+    func testColumnSurvivesTwoShortRecentRowsAcrossThePageBoundaryInEitherOrder() {
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [])
+        let morning = store.startOfTodaySecs
+        let page = 24
+        let prior = morning - 86_400
+        let open = [row("a", 1, now, "park"), row("b", 2, now - 2, "desk"), row("c", 3, now - 1, "park")]
+        let ended = (0..<(page + 2)).map { i -> TaskRecord in
+            let time = (i < page ? morning : morning - 60) + UInt64(page + 2 - i)
+            return row("ended-\(i)", prior, time, "park", state: .exited)
+        }
+        store.state.tasks = open + ended
+        for order in SessionMap.Order.allCases {
+            let model = MainWindowModel(defaults: nil)
+            model.panelWait = {}
+            model.recentShown = page
+            model.gridColumns = 5
+            model.chooseOrder(order)
+            let initial = model.walkOrder(store)
+            XCTAssertEqual(initial.count, open.count + page)
+            // The last full row ends in column five. Today has four cells left
+            // on the first page. Yesterday has two on the next page.
+            model.select("ended-19", store: store)
+            for (direction, index) in [(1, 23), (1, 25), (-1, 23), (-1, 19)] {
+                model.moveSelection(by: direction, store: store)
+                XCTAssertEqual(model.selection, "ended-\(index)")
+                XCTAssertTrue(model.walkOrder(store).contains("ended-\(index)"))
+            }
+            XCTAssertEqual(model.walkOrder(store), initial + ["ended-24", "ended-25"])
+        }
+    }
+
     // spec[verify session.grid.fallback] spec[verify session.grid.semantic]
     func testSearchNarrowsTheSameMapAndAReboundWrapperCannotUseOldContext() {
         let items = (1...45).map { i in

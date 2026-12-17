@@ -134,6 +134,19 @@ enum IOSPreview {
 
     static let now: UInt64 = 1_765_000_600
 
+    private static var laterSessions: [TaskRecord] {
+        #if targetEnvironment(simulator)
+        if ["session-list", "session-push"].contains(ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? "") {
+            let rows = (1...SessionGrid.recentPage).map { index in
+                task(id: "studio-ready-\(index)", host: "studio", title: "Review build \(index)", state: .idle, headline: "Ready")
+            }
+            // A single closed session sorts after the first page regardless of ties.
+            return rows + [task(id: "studio-closed", host: "studio", title: "Check release", state: .exited, headline: "Finished")]
+        }
+        #endif
+        return []
+    }
+
     static func configure(_ store: IOSPoolStore, scenario: IOSPreviewScenario) {
         store.nowSecs = now
         if scenario == .appsEmpty { return }
@@ -178,6 +191,9 @@ enum IOSPreview {
         if scenario == .sessionRowActions, ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "paused" {
             advanceActivity(&store.state, step: 2)
             advanceActivity(&store.state, step: 3)
+        }
+        if scenario == .sessionRowActions, ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "session-push" {
+            store.handlePushRoute(PushRoute(hostId: "studio", taskId: "studio-closed"))
         }
         #endif
         switch scenario {
@@ -243,7 +259,7 @@ enum IOSPreview {
                      prompt: scrolled ? String(repeating: "Compare both test runs and list the changes.\n\n", count: 40) : nil,
                      terminal: scenario == .terminalDetail),
                 task(id: "laptop-docs", host: "laptop", title: "Update documentation", state: .idle, headline: "Ready"),
-            ],
+            ] + (scenario == .sessionRowActions ? laterSessions : []),
             projects: [
                 ProjectInfo(name: "vapor", path: "/home/dev/src/vapor", activeRexSession: true, hostId: "studio"),
                 ProjectInfo(name: "vapor-mac", path: "/home/dev/src/vapor-mac", activeRexSession: false, hostId: "laptop"),
@@ -442,8 +458,9 @@ enum IOSPreview {
         case .onboarding:
             valid = !store.isSignedIn && store.state.accounts.isEmpty && store.errorMessage == nil
         case .tasks, .sessionRowActions, .sessionArchive:
+            let extra = scenario == .sessionRowActions ? laterSessions.count : 0
             valid = store.isSignedIn && store.billing?.isPro == true && store.state.hosts.count == 2
-                && store.state.filteredTasks.count == 2 && store.state.filteredTasks.allSatisfy { $0.hostId == "studio" }
+                && store.state.filteredTasks.count == 2 + extra && store.state.filteredTasks.allSatisfy { $0.hostId == "studio" }
                 && (scenario != .tasks || store.state.filteredTasks.filter(\.needsYou).map(\.id) == ["studio-review"])
         case .pool:
             valid = store.isSignedIn && store.selectedTab == .pool && store.state.accounts.count == 2
