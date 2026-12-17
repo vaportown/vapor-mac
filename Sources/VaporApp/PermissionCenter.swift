@@ -23,6 +23,7 @@ final class PermissionCenter {
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var activationObserver: NSObjectProtocol?
     @ObservationIgnored private(set) var reads: [PermissionKind: Task<Void, Never>] = [:]
+    @ObservationIgnored private var pendingRefresh: Set<PermissionKind> = []
     private let microphone: @Sendable () -> PermissionStatus
     private let loginItem: @Sendable () -> PermissionStatus
     private let changeLogin: @Sendable (Bool) throws -> Void
@@ -45,7 +46,7 @@ final class PermissionCenter {
     func startWatching() {
         guard !isWatching else { return }
         isWatching = true
-        refresh()
+        refreshAfterActivation()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
@@ -53,7 +54,7 @@ final class PermissionCenter {
         activationObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refresh() }
+            MainActor.assumeIsolated { self?.refreshAfterActivation() }
         }
     }
 
@@ -71,10 +72,21 @@ final class PermissionCenter {
         stopWatching()
         for read in reads.values { read.cancel() }
         reads.removeAll()
+        pendingRefresh.removeAll()
         statuses = fixed
     }
 
     func waiting(_ kind: PermissionKind) -> Bool { !frozen && statuses[kind] == nil }
+
+    /// An answer already on its way can predate a change in System Settings.
+    /// Queue one fresh read per busy service. Timer ticks never queue more work.
+    func refreshAfterActivation(_ kinds: [PermissionKind] = PermissionKind.allCases) {
+        guard !frozen else { return }
+        for kind in kinds where reads[kind] != nil || requesting.contains(kind) {
+            pendingRefresh.insert(kind)
+        }
+        refresh(kinds)
+    }
 
     /// A privacy service can stop replying. Keep one independent read per
     /// permission, even across repeated appearances and Welcome timer ticks.
@@ -91,6 +103,10 @@ final class PermissionCenter {
                 }
                 guard !Task.isCancelled else { return }
                 reads[kind] = nil
+                if pendingRefresh.remove(kind) != nil {
+                    refresh([kind])
+                    return
+                }
                 if kind == .automation { publishAutomation(status) }
                 else if let status { set(kind, status) }
             }
@@ -109,7 +125,13 @@ final class PermissionCenter {
         // A status read started before the user's action can return after it.
         reads[kind]?.cancel()
         reads[kind] = nil
+        pendingRefresh.remove(kind)
         return true
+    }
+
+    private func finishRequest(_ kind: PermissionKind) {
+        requesting.remove(kind)
+        if pendingRefresh.remove(kind) != nil { refresh([kind]) }
     }
 
     /// spec[impl ui.button.effect]
@@ -130,11 +152,14 @@ final class PermissionCenter {
         }
         guard begin(kind) else { return }
         Task {
-            defer { requesting.remove(kind) }
+            defer { finishRequest(kind) }
             switch kind {
             case .microphone:
-                _ = await AVCaptureDevice.requestAccess(for: .audio)
-                set(.microphone, await Self.background(microphone))
+                if await AVCaptureDevice.requestAccess(for: .audio) {
+                    set(.microphone, .granted)
+                } else {
+                    set(.microphone, await Self.background(microphone))
+                }
             case .notifications:
                 _ = await NotificationManager.shared.requestAuthorization()
                 set(.notifications, await Self.notificationStatus())
@@ -150,7 +175,7 @@ final class PermissionCenter {
     func setLaunchAtLogin(_ enabled: Bool, completion: @escaping (String?) -> Void) {
         guard enabled != status(.loginItem).isGranted, begin(.loginItem) else { return }
         Task {
-            defer { requesting.remove(.loginItem) }
+            defer { finishRequest(.loginItem) }
             let (actual, error) = await Self.background { [changeLogin, loginItem] in
                 var message: String?
                 do { try changeLogin(enabled) } catch { message = error.localizedDescription }
@@ -182,11 +207,19 @@ final class PermissionCenter {
 
     // MARK: - Reading each permission
 
+    /// The shipping capture route runs in Vapor. Checking the embedded speech
+    /// service would report another process's status and launch an idle helper.
     nonisolated static func microphoneStatus() -> PermissionStatus {
-        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        microphonePermission(AVCaptureDevice.authorizationStatus(for: .audio))
+    }
+
+    nonisolated static func microphonePermission(_ status: AVAuthorizationStatus) -> PermissionStatus {
+        switch status {
         case .authorized: return .granted
         case .notDetermined: return .notDetermined
-        default: return .denied
+        case .denied: return .denied
+        case .restricted: return .unavailable("macOS restricts microphone access on this Mac.")
+        @unknown default: return .unavailable("Vapor couldn’t verify microphone access.")
         }
     }
 

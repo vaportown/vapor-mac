@@ -69,9 +69,18 @@ struct SpeechServices {
         makeCapture: { EngineSpeechCapture(vocabulary: $0) },
         modelAvailable: { NativeSpeechBackend.isAvailable() },
         checkAuthorization: { reply in
-            readAuthorization({ AVCaptureDevice.authorizationStatus(for: .audio) == .authorized }, reply: reply)
+            readAuthorization({ PermissionCenter.microphoneStatus().isGranted }) { granted in
+                if PermissionCenter.shared.status(.microphone).isGranted != granted {
+                    PermissionCenter.shared.refreshAfterActivation([.microphone])
+                }
+                reply(granted)
+            }
         },
-        requestAccess: { await AVCaptureDevice.requestAccess(for: .audio) },
+        requestAccess: {
+            let granted = await AVCaptureDevice.requestAccess(for: .audio)
+            PermissionCenter.shared.refreshAfterActivation([.microphone])
+            return granted
+        },
         isVoiceOverRunning: { NSWorkspace.shared.isVoiceOverEnabled },
         playStartCue: { StartCuePlayer.shared.play(then: $0) }
     )

@@ -344,6 +344,8 @@ struct PermissionRow: View {
 
     private func detail(_ status: PermissionStatus) -> String {
         switch status {
+        case .denied where kind == .microphone:
+            return "Check Vapor in System Settings. If microphone access is already on, quit Vapor and reopen it from Applications."
         case .denied: return "Turned off. Switch Vapor on in System Settings, then come back."
         case .needsApproval: return "Approve Vapor in System Settings, Login Items."
         case .unavailable(let why): return "\(kind.reason) \(why)"
