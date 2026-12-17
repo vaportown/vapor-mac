@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "At d906e228 the pinned map and summary covered 40 journeys. Version 2 and a missing action failed. A note and extra step parsed. Verified the Mac and iOS runners pass VLINT_WALK_DIR, the compact prompt and iOS checkpoint lists remain unchanged, and all five new phone library and sketch attachment frames were written by the offscreen Mac renderer. Inspected the 320 point results after a session disappears, the visit closes and an unsupported diagram opens. Native touch replays stay on dedicated runners.",
-    "fingerprint": "689f3b57920c77e359899b79f1ef357562a1eee872378b4b6053d2c73a9e9da7"
+    "evidence": "Map on 355f16fa plus recovery edits covers 40 journeys, 262 steps and all five new meeting and sketch images. The 34 iPhone captures match the runner. Version 2 failed. CI 49977701021 passed all five interaction jobs, including deleting A before Two. A simulated 30s capture failed twice at 20s, then passed with one longer retry. Eight runner tests include partial, blank and invalid images. A 750 ms Mac focus delay produced the three distinct control PNGs after waiting for Browse sessions to appear and disappear.",
+    "fingerprint": "c7e2e5ced7bd46c233486ab5e18be59a8e3c357abda276883ce582acc62893e4"
   },
   "mac.minimum": {
     "assessment": "supported",

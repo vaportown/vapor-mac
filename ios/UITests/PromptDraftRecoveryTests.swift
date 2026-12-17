@@ -20,8 +20,12 @@ final class PromptDraftRecoveryTests: XCTestCase {
         if automatic {
             let chooser = app.buttons["ios.target.mac"]
             if !chooser.isHittable { app.swipeUp() }
+            XCTAssertTrue(chooser.wait(for: \.isHittable, toEqual: true, timeout: 5))
             chooser.tap()
-            app.buttons["ios.target.auto"].tap()
+            let automatic = app.buttons["ios.target.auto"]
+            XCTAssertTrue(automatic.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            automatic.tap()
+            XCTAssertTrue(automatic.waitForNonExistence(timeout: 5), "Mac picker did not close after choosing Auto.")
         }
         prompt.tap()
         // A newly created simulator can present the system keyboard's slide-to-type introduction.
@@ -41,9 +45,13 @@ final class PromptDraftRecoveryTests: XCTestCase {
         if first != expected {
             capture("ios-\(name)-first-read", in: app)
             let complete = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: field)
-            guard XCTWaiter.wait(for: [complete], timeout: 5) == .completed else {
+            // Accessibility can finish the snapshot after the last predicate
+            // poll. Check the actual final text even if the waiter timed out.
+            _ = XCTWaiter.wait(for: [complete], timeout: 5)
+            let last = field.value as? String
+            guard last == expected else {
                 capture("ios-\(name)-after-wait", in: app)
-                return XCTFail("Expected \(expected). First read \(first ?? "<missing>"), last read \(field.value as? String ?? "<missing>").")
+                return XCTFail("Expected \(expected). First read \(first ?? "<missing>"), last read \(last ?? "<missing>").")
             }
         }
         XCTAssertEqual(field.value as? String, expected)
@@ -59,9 +67,15 @@ final class PromptDraftRecoveryTests: XCTestCase {
     private func send(in app: XCUIApplication, expecting error: String, capture name: String? = nil) -> XCUIElement {
         let send = app.buttons["ios.prompt.send"]
         XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 5), "Send did not become enabled after typing.")
+        XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 5), "The keyboard still covers Send.")
         send.tap()
         let failure = app.staticTexts[error]
-        XCTAssertTrue(failure.waitForExistence(timeout: 8), "Missing send result: \(error)")
+        guard failure.waitForExistence(timeout: 8) else {
+            // Never repeat a send to diagnose a missing acknowledgement.
+            capture("ios-send-missing", in: app)
+            XCTFail("Missing send result: \(error)")
+            return failure
+        }
         if let name { capture(name, in: app) }
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "Keyboard missing after the failed send.")
