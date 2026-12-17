@@ -26,6 +26,22 @@ public struct MeetingNote: Codable, Sendable, Equatable, Identifiable {
         }
     }
 
+    /// The phone can open the precise save, including an idempotent retry,
+    /// without retaining transcript text or a title in the navigation state.
+    public struct Opening: Hashable, Sendable {
+        public let subject: Subject
+        public let id: String
+
+        fileprivate init(_ saved: MeetingNote) {
+            subject = saved.subject
+            id = saved.id
+        }
+
+        public func target(for key: Subject) -> String? {
+            key == subject && MeetingNote.validID(id) ? id : nil
+        }
+    }
+
     public let subject: Subject
     public let id: String
     public let title: String
@@ -210,14 +226,15 @@ public actor DeviceMeetingNotes {
         return row
     }
 
-    public func save(_ note: MeetingNote, mode: RelayConnectionMode) throws {
+    @discardableResult
+    public func save(_ note: MeetingNote, mode: RelayConnectionMode) throws -> MeetingNote.Opening {
         guard note.source == .ios else { throw CocoaError(.coderInvalidValue) }
         _ = try note.saveBody()
         var values = try notes(note.subject, mode: mode)
         if let existing = values.first(where: { $0.id == note.id }) {
             guard existing.confirms(note) else { throw CocoaError(.fileWriteFileExists) }
             try register(note.subject, mode: mode, recent: false)
-            return
+            return .init(existing)
         }
         var saved = note
         saved.created_at = UInt64(Date().timeIntervalSince1970)
@@ -227,6 +244,7 @@ public actor DeviceMeetingNotes {
         try Task.checkCancellation()
         try register(note.subject, mode: mode, recent: true)
         try store(mode).writeDraft(data, name: key(note.subject))
+        return .init(saved)
     }
 
     package func forget(_ displayed: MeetingNote, mode: RelayConnectionMode) throws {

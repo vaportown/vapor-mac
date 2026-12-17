@@ -269,8 +269,10 @@ Use the dedicated simulator runner to replay the companion screens, access recov
 
 ```bash
 bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-cloud-state-recovery
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-share-to-prompt ios-access-and-hosts ios-prompt-history ios-session-return ios-session-activity
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-share-to-prompt ios-access-and-hosts ios-prompt-history ios-meeting-notes ios-session-return ios-session-activity
 ```
+
+Replay `ios-meeting-notes` only on the dedicated iPhone simulator runner. The test uses synthetic speech and a private temporary folder. Check that retry after an interrupted save opens the original 62-minute meeting even when a newer meeting exists. A physical microphone, background recording and recognition accuracy require separate device testing.
 
 Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-session-question` on the dedicated simulator runner. The synthetic grant exercises review, a missing response and a receipt check. Verify real camera scanning, device grant and delivery separately on an authorized test Mac and iPhone with the mailbox enabled.
 

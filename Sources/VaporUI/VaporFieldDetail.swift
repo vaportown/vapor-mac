@@ -216,6 +216,21 @@ public struct VaporFieldDetail<Detail: View>: View {
     @State private var reading: FieldForumReading?
     @State private var drafts = Set<UUID>()
     @Environment(\.meetingNotes) private var notes
+    #if os(iOS)
+    private struct PhoneNotesRequest: Equatable {
+        let subject: FieldSubject
+        let visit: UUID?
+        let opening: MeetingNote.Opening?
+    }
+
+    private var phoneNotesRequest: PhoneNotesRequest? {
+        guard let subject, let notes, let client, scene != .background,
+              subject.permits(client.mode, projects: projects),
+              let key = try? MeetingNote.Subject(subject) else { return nil }
+        return PhoneNotesRequest(subject: subject, visit: notes.visit,
+                                 opening: notes.opening?.subject == key ? notes.opening : nil)
+    }
+    #endif
     #if os(macOS)
     @Environment(\.conversationPanelSource) private var panelSource
     @Environment(\.panelLibrary) private var library
@@ -342,14 +357,23 @@ public struct VaporFieldDetail<Detail: View>: View {
             }
         }
         #else
-        .task(id: notes != nil && scene != .background ? subject : nil) {
-            guard let notes, let subject, let client, scene != .background,
-                  subject.permits(client.mode, projects: projects),
-                  let key = try? MeetingNote.Subject(subject),
-                  let latest = try? await notes.list(key).first, !Task.isCancelled,
-                  latest.valid(for: key, hasText: false), drafts.isEmpty else { return }
-            let page = FieldForumReading(subject, mode: client.mode)
-            page.apply(.phoneNotes(for: key, latest: latest.id))
+        .task(id: phoneNotesRequest) {
+            guard let request = phoneNotesRequest, let notes, let client,
+                  let key = try? MeetingNote.Subject(request.subject) else { return }
+            let target: String
+            if let opening = request.opening {
+                // A later save may already be first. If this note disappeared,
+                // the reader offers All notes instead of opening a different one.
+                guard let saved = opening.target(for: key) else { return }
+                target = saved
+            } else {
+                guard let latest = try? await notes.list(key).first, latest.valid(for: key, hasText: false)
+                else { return }
+                target = latest.id
+            }
+            guard !Task.isCancelled, request == phoneNotesRequest, drafts.isEmpty else { return }
+            let page = FieldForumReading(request.subject, mode: client.mode)
+            page.apply(.phoneNotes(for: key, latest: target))
             reading = page
         }
         #endif

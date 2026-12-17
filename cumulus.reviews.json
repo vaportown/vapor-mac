@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "The pinned vlint 0.9.3 combined replay passed share-session-question, review-mission-answer, panel-library and dispatch-failure-recovery with 27 distinct images for 28 steps. Verified both iOS handoffs remain mapped. The iOS question and nearby history jobs passed individually. The compact map parses identically to 5fd66c42. All 526 cases pass with the CI pin.",
-    "fingerprint": "01da93698806f7c5405db2d8a48aa2c508d065560017e4483b137708923d93f6"
+    "evidence": "Mapped ios-meeting-notes with pinned vlint 0.9.3. Reviewed both checkpoint assertions for the lost save and exact retry against the simulator fixture. All ten shared meeting tests and all 527 Cumulus cases passed. The iOS replay requires a dedicated simulator. Speech and elapsed time are synthetic.",
+    "fingerprint": "611f1c92ed56dac0366ecad6584d9e4b5ca9be39d198ccf62d819fad75043e47"
   },
   "mac.minimum": {
     "assessment": "supported",
