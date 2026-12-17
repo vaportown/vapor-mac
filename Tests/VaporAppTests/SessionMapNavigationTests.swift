@@ -93,6 +93,34 @@ final class SessionMapNavigationTests: XCTestCase {
         XCTAssertEqual(next.marks.marks, saved)
     }
 
+    // spec[verify ui.focus.navigation] spec[verify session.grid.recent]
+    func testVerticalArrowsFollowTheSelectedColumnAfterReordering() {
+        let tasks = (1...8).map { (i: Int) -> TaskRecord in
+            let update: UInt64 = i == 3 ? 100 : UInt64(50 + i)
+            return row("r\(i)", UInt64(i), update, "park")
+        }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
+        let model = MainWindowModel(defaults: nil)
+        model.gridColumns = 3
+        model.select("r6", store: store)
+        model.moveSelection(by: 1, store: store)
+        XCTAssertEqual(model.selection, "r3")
+        model.chooseOrder(.latest)
+        XCTAssertEqual(model.navigationRows(store).first?.first, "r3")
+        model.moveSelection(by: 1, store: store)
+        XCTAssertEqual(model.selection, "r6")
+
+        // Down from column three to the end of a short row. A new update
+        // takes that session to column one without changing the window width.
+        model.select("r4", store: store)
+        model.moveSelection(by: 1, store: store)
+        XCTAssertEqual(model.selection, "r1")
+        store.state.tasks[0] = row("r1", 1, 101, "park")
+        XCTAssertEqual(model.navigationRows(store).first?.first, "r1")
+        model.moveSelection(by: 1, store: store)
+        XCTAssertEqual(model.selection, "r7")
+    }
+
     // spec[verify session.grid.fallback] spec[verify session.grid.semantic]
     func testSearchNarrowsTheSameMapAndAReboundWrapperCannotUseOldContext() {
         let items = (1...45).map { i in

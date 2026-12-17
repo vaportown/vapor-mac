@@ -218,6 +218,7 @@ final class MainWindowModel {
 
     func chooseOrder(_ order: SessionMap.Order) {
         guard sessionMap.order != order else { return }
+        preferredColumn = nil
         sessionMap.order = order
         if selection != nil { revealsSelection = true }
     }
@@ -228,7 +229,9 @@ final class MainWindowModel {
     var missionColumns = 1 {
         didSet { if oldValue != missionColumns { preferredColumn = nil } }
     }
-    @ObservationIgnored private var preferredColumn: Int?
+    // Remember an overshoot only for the short row that borrowed a column.
+    // A live update can move the selection without changing its identity.
+    @ObservationIgnored private var preferredColumn: (target: Int, row: [String])?
     @ObservationIgnored var onGridPress: (() -> Void)?
     /// On a narrow window the reader replaces the grid while a session is open.
     var compactLayout = false {
@@ -674,12 +677,16 @@ final class MainWindowModel {
         let direction: SpatialNavigation.Direction = across ? (delta < 0 ? .left : .right) : (delta < 0 ? .up : .down)
         // Preserve sequential browsing in single-column lists and compact detail.
         let rows = across && gridColumns == 1 ? [walkOrder(store)] : navigationRows(store)
+        let preferred = preferredColumn.flatMap { rows.contains($0.row) ? $0.target : nil }
         guard let move = SpatialNavigation.move(rows: rows, current: current, direction: direction,
-                                                preferredColumn: preferredColumn) else { return }
+                                                preferredColumn: preferred) else { return }
         let next = move.id
         guard next != current else { return }
-        defer { if (pendingSelection ?? selection) == next { preferredColumn = move.preferredColumn } }
         browse(next, store: store)
+        if (pendingSelection ?? selection) == next, let target = move.preferredColumn,
+           let short = rows.first(where: { $0.count <= target && $0.last == next }) {
+            preferredColumn = (target, short)
+        }
     }
 
     func moveToBoundary(last: Bool, store: PoolStore) {
