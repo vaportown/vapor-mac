@@ -97,8 +97,11 @@ final class SpeechComposerInsertionTests: XCTestCase {
         XCTAssertEqual(textView.string, "Hi there")
     }
 
-    private func area(_ draft: CurrentPromptDraft) -> VaporComposerTextArea {
-        let binding = Binding(get: { draft.body.text }, set: { draft.edit(text: $0) })
+    private func area(_ draft: CurrentPromptDraft, didRead: @escaping () -> Void = {}) -> VaporComposerTextArea {
+        let binding = Binding(get: {
+            didRead()
+            return draft.body.text
+        }, set: { draft.edit(text: $0) })
         return VaporComposerTextArea(text: binding, placeholder: "", isEnabled: true, focusRequest: 0,
             onFocusChange: { _ in }, onSubmit: {}, onAttach: { _ in }, onNotice: { _ in },
             onWidthChange: { _ in }, onDropTargetChange: { _ in }, speech: ComposerSpeech(draft: draft))
@@ -110,6 +113,30 @@ final class SpeechComposerInsertionTests: XCTestCase {
         scroll.composerTextView.delegate = coordinator
         coordinator.update(scroll)
         return coordinator
+    }
+
+    func testMovingTheCaretReadsTheDraftOnlyToFinishComposition() {
+        let draft = CurrentPromptDraft()
+        draft.edit(text: "Draft")
+        var reads = 0
+        let coordinator = area(draft) { reads += 1 }.makeCoordinator()
+        let change = Notification(name: NSTextView.didChangeSelectionNotification, object: textView)
+        textView.string = "Draft"
+        let initialReads = reads
+        coordinator.textViewDidChangeSelection(change)
+        XCTAssertEqual(reads, initialReads)
+
+        let other = UUID()
+        draft.compositionChanged(coordinator.composerID, active: true)
+        draft.compositionChanged(other, active: true)
+        textView.string = "Uncommitted"
+        coordinator.textViewDidChangeSelection(change)
+        draft.compositionChanged(other, active: false)
+        XCTAssertTrue(draft.hasMarkedText)
+        textView.string = "Draft"
+        coordinator.textViewDidChangeSelection(change)
+        XCTAssertFalse(draft.hasMarkedText)
+        XCTAssertEqual(draft.body.text, "Draft")
     }
 
     func testTypingBeforeTheNextRenderReconcilesTheEditorAndDraft() throws {

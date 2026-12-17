@@ -1394,8 +1394,8 @@ struct VaporComposerTextArea: NSViewRepresentable {
             guard let view = notification.object as? NSTextView else { return }
             if view.hasMarkedText() {
                 parent.speech.draft?.compositionChanged(composerID, active: true)
-            } else if view.string == parent.text {
-                parent.speech.draft?.compositionChanged(composerID, active: false)
+            } else if let draft = parent.speech.draft, draft.hasMarkedText, view.string == parent.text {
+                draft.compositionChanged(composerID, active: false)
             }
         }
 

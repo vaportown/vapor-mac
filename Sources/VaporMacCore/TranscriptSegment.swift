@@ -103,7 +103,7 @@ public struct PromptTextEdit: Sendable, Equatable {
 
     /// Count the matching UTF-16 units at either end if storage permits.
     static func contiguousEdges(_ a: String, _ b: String) -> (Int, Int)? {
-        guard a.isContiguousUTF8, b.isContiguousUTF8 else { return SessionIdentity.borrowedUTF16Edges(a, b) }
+        guard a.isContiguousUTF8, b.isContiguousUTF8 else { return SessionIdentity.foundationUTF16Edges(a, b) }
         // Compare complete scalars first. Two different scalars can also share
         // one UTF-16 surrogate, so finish each edge with a unit check.
         var source = a, target = b
