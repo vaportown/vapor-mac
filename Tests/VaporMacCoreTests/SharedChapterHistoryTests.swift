@@ -5,7 +5,8 @@ import Foundation
 import XCTest
 @testable import VaporMacCore
 
-final class SharedChapterHistoryTests: XCTestCase {
+// Linux XCTest discovery passes this stateless fixture to its MainActor test.
+final class SharedChapterHistoryTests: XCTestCase, @unchecked Sendable {
     private func row(_ host: String = "fixture-host", wrapper: String? = "fixture-wrapper",
                      created: UInt64 = 1, native: Bool = true) -> TaskRecord {
         var record = TaskRecord(id: "fixture-task", prompt: "Private request.", title: "", provider: .claude,

@@ -44,7 +44,7 @@ struct ShareChapterHistory: View {
                     .accessibilityIdentifier("vapor.history.allow")
             } else {
                 if failed {
-                    Text("Sharing ended. Check both devices use the same account and local network, then create a new code.")
+                    Text("Sharing ended. Check both devices use the same vapor.town account and local network, then create a new code.")
                         .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.inkMuted)
                 }
                 Button("Share summaries with iPhone…") { reviewing = true }

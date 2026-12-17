@@ -110,7 +110,7 @@ struct IOSChapterHistory: View {
         func live() -> Bool {
             attempt == id && !Task.isCancelled && scene == .active && current
         }
-        let ended = "Sharing ended. Check both devices use the same account and local network, then scan a new code."
+        let ended = "Sharing ended. Check both devices use the same vapor.town account and local network, then scan a new code."
         do {
             guard live(), let token = store.cloudToken else { throw CancellationError() }
             store.chapterAccess?.revoke()
