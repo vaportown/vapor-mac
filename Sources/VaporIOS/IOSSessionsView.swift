@@ -508,11 +508,17 @@ struct IOSSessionsView: View {
         let visit = store.accountVisit
         let mode = store.client.mode
         let owner = store.currentDraft
+        let selectedMac: @MainActor @Sendable () -> String? = {
+            guard visit == store.accountVisit, store.isSignedIn, !store.state.subscriptionRequired,
+                  mode == store.client.mode, store.currentDraft === owner else { return nil }
+            let host = owner.body.destination?.host ?? store.state.selectedHostId
+                ?? (store.state.hosts.count == 1 ? store.state.hosts[0].hostId : nil)
+            return store.macChoices.permitsMissionSession(host) ? host : nil
+        }
         let sessions: @MainActor @Sendable () -> [MeetingNoteSource.Destination] = {
             guard visit == store.accountVisit, store.isSignedIn, !store.state.subscriptionRequired,
                   mode == store.client.mode, store.currentDraft === owner else { return [] }
-            let requested = owner.body.destination?.host ?? store.state.selectedHostId
-                ?? (store.state.hosts.count == 1 ? store.state.hosts[0].hostId : nil)
+            let requested = selectedMac()
             return visibleTasks.compactMap { task in
                 let scope = FieldSubject(task, mode: mode, hosts: store.state.hosts)
                 guard store.macChoices.permitsMissionSession(task.hostId),
@@ -522,7 +528,7 @@ struct IOSSessionsView: View {
             }
         }
         let storage = DeviceMeetingNotes.shared
-        return MeetingNoteSource(device: .ios, visit: visit, sessions: sessions, save: { note, selected in
+        var source = MeetingNoteSource(device: .ios, visit: visit, sessions: sessions, save: { note, selected in
             guard showNewTaskSheet, note.subject == selected.subject, sessions().contains(where: { $0.matches(selected) })
             else { throw CancellationError() }
             try await storage.save(note, mode: mode)
@@ -544,6 +550,13 @@ struct IOSSessionsView: View {
             guard sessions().contains(where: { $0.subject == subject }) else { throw CancellationError() }
             try await storage.forget(subject, id: id, mode: mode)
         })
+        // Only the explicit All notes action reads a saved meeting without a live session.
+        if let host = selectedMac() {
+            source.includeDeviceLibrary(host: host, mode: mode, storage: storage) {
+                showNewTaskSheet && SessionIdentity.same(selectedMac(), host)
+            }
+        }
+        return source
     }
 
     private func newSessionSheet(wide: Bool) -> some View {
@@ -1347,11 +1360,11 @@ private struct IOSNewTaskSheet: View {
                     }
                 }
             voiceControls
-            if !store.isPreview && modelAvailable {
+            if !store.isPreview {
                 MeetingControls(meeting: store.currentDraft.meeting, busy: voiceBusy,
                                 recording: meetingCapture != nil && (voicePhase == .preparing || voicePhase == .listening),
                                 finishing: meetingCapture != nil && voicePhase == .finishing,
-                                canRecord: microphoneAccess.mayStart,
+                                canRecord: modelAvailable && microphoneAccess.mayStart,
                                 start: { startMicrophone(.handsFree, meeting: store.currentDraft.meeting) },
                                 stop: { stopMicrophone() })
             }

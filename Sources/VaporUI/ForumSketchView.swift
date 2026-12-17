@@ -4,6 +4,32 @@
 import SwiftUI
 import VaporMacCore
 
+/// Only the bounded Vapor sketch profile can create drawing primitives.
+/// Preserve all other diagram source as selectable, inert text.
+// spec[impl summary.media.render]
+package struct AttachmentDiagram: View {
+    let source: String
+    let sketch: ForumSketch?
+
+    package init(source: String) {
+        self.source = source
+        sketch = ForumSketch.read(source)
+    }
+
+    package var body: some View {
+        if let sketch {
+            ForumSketchView(sketch: sketch, source: source).id(source)
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Diagram source").font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
+                Text(verbatim: source).font(VaporFont.code(12)).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityIdentifier("vapor.diagram.source")
+        }
+    }
+}
+
 /// Keep the description next to the drawing, including when the source is open.
 struct ForumSketchView: View {
     let sketch: ForumSketch

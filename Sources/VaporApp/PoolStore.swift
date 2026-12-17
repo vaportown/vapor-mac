@@ -86,14 +86,20 @@ final class PoolStore {
             return
         }
         guard inputs.revision != state.sessionListRevision else { return }
-        guard inputs.query.isEmpty, !inputs.archived, inputs.marksRevision == marks.revision,
-              let refreshed = arrangement.refreshingActivity(state.filteredTasks, lookup: marks.lookup) else {
+        guard !inputs.archived, inputs.marksRevision == marks.revision else {
+            sessionArrangement = nil
+            return
+        }
+        let refreshed = inputs.titleRevision == nil
+            ? arrangement.refreshingActivity(state.filteredTasks, lookup: marks.lookup)
+            : arrangement.refreshingSearch(state.filteredTasks, lookup: marks.lookup, summaries: summaries)
+        guard let refreshed else {
             sessionArrangement = nil
             return
         }
         let current = MainWindowModel.GridInputs(revision: state.sessionListRevision, host: inputs.host,
                                                 marksRevision: inputs.marksRevision, archived: false,
-                                                query: inputs.query, titleRevision: nil)
+                                                query: inputs.query, titleRevision: inputs.titleRevision)
         arrangement.refresh(inputs: current, layout: refreshed)
     }
 
@@ -205,7 +211,8 @@ final class PoolStore {
         // Sessions, and Recent. Only their changed cells need a redraw.
         if let inputs = gridInputs, let previous, previous === sessionArrangement {
             let layout = previous.layout
-            if layout.pinned.count + layout.sessions.count + layout.recent.count == state.tasks.count,
+            let displayed = layout.pinned.count + layout.sessions.count + layout.recent.count
+            if (displayed == state.tasks.count || previous.stableSearchCount == state.tasks.count),
                inputs.matches(state) { return }
         }
         withMutation(keyPath: \.gridPresentation) { gridInputs = nil }

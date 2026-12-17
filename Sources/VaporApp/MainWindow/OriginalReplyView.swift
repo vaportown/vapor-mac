@@ -122,7 +122,7 @@ private struct ReplyAttachment: View {
         case "image": "image"
         case "video": "video"
         case "audio": "audio"
-        case "diagram": "diagram source"
+        case "diagram": "diagram"
         case "document": "first page"
         default: nil
         }
@@ -148,10 +148,7 @@ private struct ReplyAttachment: View {
                         case .media(let stream):
                             SelectedMediaPlayer(source: stream).frame(height: attachment.kind == "audio" ? 64 : 240)
                         case .source(let text):
-                            // Preserve source without treating SVG, Mermaid,
-                            // or diagram JSON as executable markup.
-                            Text(verbatim: text).font(VaporFont.code(12)).textSelection(.enabled)
-                                .fixedSize(horizontal: false, vertical: true)
+                            AttachmentDiagram(source: text)
                         case nil:
                             Text(failed ? "Preview unavailable. Open the session in Rex to check this attachment." : "Loading preview…")
                         }

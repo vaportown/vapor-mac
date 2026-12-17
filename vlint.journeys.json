@@ -802,12 +802,23 @@
           "action": "Return to Drawing.",
           "expect": "The same drawing reopens with its description and Enlarge control.",
           "image": "sketch-recovered.png"
+        },
+        {
+          "action": "Open the same diagram as an attachment at 320 points.",
+          "expect": "The drawing, description, Enlarge and Source fit below the attachment label.",
+          "image": "sketch-attachment.png"
+        },
+        {
+          "action": "Read an attachment in a different diagram format.",
+          "expect": "The source remains selectable with its label. No embedded markup runs.",
+          "image": "sketch-attachment-source.png"
         }
       ],
       "run": ["bash", "scripts/replay-home.sh"],
       "sources": [
         "Sources/VaporMacCore/ForumSketch.swift",
         "Sources/VaporUI/ForumSketchView.swift",
+        "Sources/VaporApp/MainWindow/OriginalReplyView.swift",
         "Sources/VaporUI/VaporMarkdown.swift",
         "Sources/VaporApp/SnapshotRenderer+Sketch.swift",
         "Tests/VaporAppTests/MarkdownSketchTests.swift"
@@ -962,6 +973,21 @@
           "action": "Remove the saved note elsewhere and choose Refresh.",
           "expect": "The transcript disappears. Return to All notes, refresh, or go back to the prompt.",
           "image": "notes-changed.png"
+        },
+        {
+          "action": "Open All notes in the shared iPhone prompt controls at 320 points with no sessions.",
+          "expect": "Notes lists the meeting for the selected Mac from the encrypted device library. The transcript stays closed.",
+          "image": "notes-phone-library.png"
+        },
+        {
+          "action": "Open Planning call.",
+          "expect": "The reader shows its duration and original transcript even though the session was removed.",
+          "image": "notes-phone-recovered.png"
+        },
+        {
+          "action": "Withdraw access while the reader is open and refresh.",
+          "expect": "The old transcript disappears and the reader offers a way back.",
+          "image": "notes-phone-withdrawn.png"
         }
       ],
       "run": ["bash", "scripts/replay-home.sh"],
@@ -969,6 +995,7 @@
         "Sources/VaporUI/TranscriptActions.swift",
         "Sources/VaporUI/MeetingNotes.swift",
         "Sources/VaporUI/MeetingNoteLibrary.swift",
+        "Sources/VaporIOS/IOSSessionsView.swift",
         "Tests/VaporAppTests/MeetingNoteLibraryTests.swift",
         "Sources/VaporApp/SnapshotRenderer+MeetingNotes.swift",
         "Sources/VaporApp/DispatchBar.swift",

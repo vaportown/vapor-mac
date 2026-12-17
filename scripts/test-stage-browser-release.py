@@ -202,6 +202,7 @@ class AdmissionTests(unittest.TestCase):
                 source = Path(directory) / "source.app"
                 binary = source / "Contents/MacOS/vapor-browser"
                 binary.parent.mkdir(parents=True)
+                source.chmod(0o755)  # The root-mode case must change permissions even under umask 077.
                 binary.write_bytes(b"admitted signed executable")
                 binary.chmod(0o755)
                 signature = source / "Contents/_CodeSignature/CodeResources"

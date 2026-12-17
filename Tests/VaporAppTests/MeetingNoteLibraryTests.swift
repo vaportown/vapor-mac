@@ -11,6 +11,42 @@ import VaporMacCore
 @testable import VaporUI
 
 @MainActor final class MeetingNoteLibraryTests: XCTestCase {
+    // spec[verify writing.meeting.recovery]
+    func testPhoneLibraryRequiresTheCurrentVisitAndRejectsAnotherHost() async throws {
+        @MainActor final class Access { var active = true }
+        let access = Access()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let storage = DeviceMeetingNotes(root: folder)
+        let mode = RelayConnectionMode.cloudRelay(baseURL: URL(string: "https://relay.example")!, token: "fixture")
+        let session = try note("former").subject
+        let entry = MeetingNote(subject: session, id: uuid, title: "Debrief", transcript: "Discuss later", source: .ios, timing: nil)
+        try await storage.save(entry, mode: mode)
+        let reader = MeetingNoteLibrary(host: "east", mode: mode, device: storage, isCurrent: { access.active })
+        let rows = try await reader.page(offset: 0)
+        let listed = try XCTUnwrap(rows.first)
+        XCTAssertNil(listed.transcript)
+        let opened = try await reader.read(listed)
+        XCTAssertTrue(opened.confirms(entry))
+        do {
+            _ = try await reader.read(note("former", host: "west").indexEntry)
+            XCTFail("Another Mac’s note must not be opened.")
+        } catch {}
+        access.active = false
+        do {
+            _ = try await reader.read(listed)
+            XCTFail("A closed visit must not open a note.")
+        } catch is CancellationError {}
+        do {
+            try await reader.forget(opened)
+            XCTFail("A closed visit must not delete a note.")
+        } catch is CancellationError {}
+        access.active = true
+        try await reader.forget(opened)
+        let after = try await reader.page(offset: 0)
+        XCTAssertTrue(after.isEmpty)
+    }
+
     func testMeetingControlsFollowMicrophoneWhileTranscriptFinishes() throws {
         XCTAssertNil(MeetingCaptureStatus(recording: false, active: false, finishing: false))
         let preparing = try XCTUnwrap(MeetingCaptureStatus(recording: true, active: false, finishing: false))
