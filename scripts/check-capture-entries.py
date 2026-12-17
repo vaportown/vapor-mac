@@ -418,14 +418,14 @@ MAC_PLIST_KEYS = {
     "CFBundleTypeRole", "CFBundleURLName", "CFBundleURLSchemes", "CFBundleURLTypes", "CFBundleVersion", "LSMinimumSystemVersion",
     "LSUIElement", "NSAppleEventsUsageDescription", "NSHighResolutionCapable", "NSHumanReadableCopyright", "NSMicrophoneUsageDescription",
     "SUEnableAutomaticChecks", "SUFeedURL", "SUPublicEDKey", "VaporOfficialBuild", "VaporTerminalDictationProtocol",
-    "VaporPDFRendererHashes",
+    "VaporPDFRendererHashes", "NSBonjourServices", "NSLocalNetworkUsageDescription",
 }
 PHONE_PLIST_KEYS = {
     "BGTaskSchedulerPermittedIdentifiers", "CFBundleDevelopmentRegion", "CFBundleExecutable", "CFBundleIdentifier",
     "CFBundleInfoDictionaryVersion", "CFBundleName", "CFBundlePackageType", "CFBundleShortVersionString", "CFBundleTypeRole",
     "CFBundleURLName", "CFBundleURLSchemes", "CFBundleURLTypes", "CFBundleVersion", "ITSAppUsesNonExemptEncryption",
     "NSHumanReadableCopyright", "NSMicrophoneUsageDescription",
-    # Local screen updates require an explicit choice and a verified shared tab.
+    # Local screen updates and session summaries each require explicit permission.
     # Discovery carries a fresh per-view name and accepts no audio or input.
     "NSBonjourServices", "NSLocalNetworkUsageDescription",
     # Pairing and opening a shared tab ask the device to verify the person.
@@ -632,7 +632,9 @@ def scan_plists(root=ROOT):
     bundle = (root / "scripts/bundle-app.sh").read_text(encoding="utf-8")
     compare(problems, "Mac Info.plist keys", set(re.findall(r"<key>(\w+)</key>", bundle)), MAC_PLIST_KEYS)
     template = bundle[bundle.index("<plist "):bundle.index("</plist>") + len("</plist>")]
-    plistlib.loads(template.replace("${OFFICIAL_BUILD_KEY}", "").encode())
+    mac = plistlib.loads(template.replace("${OFFICIAL_BUILD_KEY}", "").encode())
+    if mac.get("NSBonjourServices") != ["_vapor-reads._tcp"]:
+        problems.append("Mac discovery: expected only the session summary service")
     phone = plistlib.loads((root / "ios/Info.plist").read_bytes())
     keys, schemes = set(), set()
 
@@ -649,8 +651,8 @@ def scan_plists(root=ROOT):
 
     walk(phone)
     compare(problems, "phone Info.plist keys", keys, PHONE_PLIST_KEYS)
-    if phone.get("NSBonjourServices") != ["_vapor-tab._tcp"]:
-        problems.append("phone discovery: expected only the shared tab service")
+    if phone.get("NSBonjourServices") != ["_vapor-tab._tcp", "_vapor-reads._tcp"]:
+        problems.append("phone discovery: expected only the shared tab and session summary services")
     share = plistlib.loads((root / "ios/Share/Info.plist").read_bytes())
     expected = {"NSExtensionPointIdentifier": "com.apple.share-services",
                 "NSExtensionPrincipalClass": "$(PRODUCT_MODULE_NAME).ShareViewController",

@@ -266,7 +266,7 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-activity/run", "equals": ["bash", "scripts/replay-ios.sh", "access"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-activity/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-activity/steps", "each": "/expect"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-activity/steps", "each": "/image", "equals": ["ios-activity-paused.png", "ios-activity-resumed.png", "ios-activity-waiting.png", "ios-activity-ready.png"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-activity/steps", "each": "/image", "equals": ["ios-summary-turns.png", "ios-activity-paused.png", "ios-activity-resumed.png", "ios-activity-waiting.png", "ios-activity-ready.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-return/run", "equals": ["bash", "scripts/replay-ios.sh", "access"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-return/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-return/steps", "each": "/expect"},

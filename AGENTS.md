@@ -304,6 +304,10 @@ The shared Mission views render a synthetic host ledger, an unconfirmed command,
 
 `MissionWireTests` covers exact fuel units, host and cursor validation, and stable retry identities. `VaporAppTests.MissionRecoveryTests` checks that a grant with a lost acknowledgement is applied once and that an authenticated refresh recovers an exact Forum answer without a Mission revision change.
 
+## Nearby summary reader
+
+On a dedicated iPhone runner, replay `ios-session-activity` with the pinned vlint command above. The simulator uses synthetic summaries. Open an earlier chapter and check that the page disappears when updates pause. Reconnecting requires another grant. Run `bash scripts/check-apple.sh debug VaporTabLinkTests.NearbyHistoryTests` for headless loopback checks. Physical scanning requires two devices using the same vapor.town sign-in and local network. Use a synthetic session. In its Mac detail, choose Share summaries with iPhone, then Allow summary sharing. In the iPhone session, choose Read summaries and tap the code. Choose Stop sharing on the Mac and check that the phone clears its page.
+
 ## Session history journey
 
 Run the offscreen Mac journey at narrow and wide widths. It uses the shared Mac and iPhone history view with a synthetic host. The first read of older sessions fails. Check the retry control, the rows on both sides of the page boundary, and the restored position after leaving a result. The replay runs without a simulator, sign-in, or daemon.

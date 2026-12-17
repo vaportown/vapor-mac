@@ -1729,13 +1729,14 @@
       "title": "Follow a session through a reconnect on iPhone",
       "start": "Open Build iOS companion on the synthetic Mac Studio and watch its current turn.",
       "steps": [
+        {"action": "Read summaries. Expand the first chapter, then hide its turns and disconnect.", "expect": "The current chapter appears above the latest turn. Disconnecting clears the page, and reconnecting leaves it closed.", "image": "ios-summary-turns.png"},
         {"action": "Advance from a command to a question, a permission request and a lost connection.", "expect": "Updates pause. The previous request, response instructions and timestamp disappear.", "image": "ios-activity-paused.png"},
         {"action": "Reconnect and advance past Working.", "expect": "Editing files appears in the same session. The previous request stays hidden.", "image": "ios-activity-resumed.png"},
         {"action": "Have the Mac report a wait without changing the tool label or timestamp. Go back to Sessions.", "expect": "Waiting for client status replaces Editing files in the open session and its row.", "image": "ios-activity-waiting.png"},
         {"action": "Reopen the same session and return to idle in the same second.", "expect": "The phone shows Waiting for your next message with no instruction to answer the previous request.", "image": "ios-activity-ready.png"}
       ],
       "run": ["bash", "scripts/replay-ios.sh", "access"],
-      "sources": ["Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSSessionActivity.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporMacCore/SessionSummary.swift", "Sources/VaporUI/VaporComponents.swift", "Tests/VaporAppTests/CompanionSessionRowTests.swift", "Tests/VaporMacCoreTests/SessionSummaryTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
+      "sources": ["Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSChapterHistory.swift", "Sources/VaporMacCore/SharedChapterHistory.swift", "Sources/VaporTabLink/NearbyHistory.swift", "Sources/VaporIOS/IOSSessionActivity.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporMacCore/SessionSummary.swift", "Sources/VaporUI/VaporComponents.swift", "Tests/VaporAppTests/CompanionSessionRowTests.swift", "Tests/VaporMacCoreTests/SessionSummaryTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
     },
     "ios-session-return": {
       "title": "Return to a later session on iPhone",

@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Mapped 47 journeys with 313 steps and 15 replay commands using vlint 0.9.3. On 95d459e0 with these changes the seven sidebar, session and history journeys passed all 68 steps. Verified the filtered checkpoint contains Review onboarding. The previous 11 history and sidebar images matched the earlier run, including the interrupted read and Retry. All 12 including the new one matched after integrating the version bump. Inspected changed version labels and dispatch and session states.",
-    "fingerprint": "af57a977b65843470d4cd7130d88e904c90d26ea3ee904af1ae503f0436aaed7"
+    "evidence": "Reviewed ios-session-activity with vlint 0.9.3. Its first checkpoint maps to the synthetic chapter disclosure and disconnect test in the dedicated session-details runner. Cumulus passed all 524 mutations, including the expected image order. Simulator playback requires the dedicated CI runner.",
+    "fingerprint": "e38c02788c4ced732ff21fd4b9eec88cee74413a053e66f06dd8ef679246547d"
   },
   "mac.minimum": {
     "assessment": "supported",

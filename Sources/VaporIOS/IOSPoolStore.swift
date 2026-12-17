@@ -25,9 +25,13 @@ final class IOSPoolStore {
             if oldValue.visit != forumSelection.visit { forumDrafts = ForumDrafts() }
         }
     }
-    private(set) var accountVisit = UUID()
+    @ObservationIgnored weak var chapterAccess: SharedChapterAccess?
+    private(set) var accountVisit = UUID() {
+        didSet { chapterAccess?.revoke() }
+    }
     var state = PoolState() {
         didSet {
+            chapterAccess?.observe(state)
             if (oldValue.hasCurrentHosts && !state.hasCurrentHosts)
                 || !SessionIdentity.same(oldValue.selectedHostId, state.selectedHostId) {
                 accountVisit = UUID()
@@ -41,7 +45,9 @@ final class IOSPoolStore {
     }
     var cachedSessionsAt: UInt64?
     // A socket or one changed row cannot confirm the other rows left from an earlier connection.
-    private(set) var hasSessionList = false
+    private(set) var hasSessionList = false {
+        didSet { if !hasSessionList { chapterAccess?.revoke() } }
+    }
     var sessionActivity: CompanionSessionActivity {
         CompanionSessionActivity(state, hasSessionList: hasSessionList)
     }
@@ -60,11 +66,16 @@ final class IOSPoolStore {
     private(set) var selectedTab: CompanionTab = .tasks {
         didSet {
             if sessionSelection.reader != nil { sessionSelection.reader = nil }
-            if selectedTab != .tasks { sessionSelection.cancelPending() }
+            if selectedTab != .tasks {
+                chapterAccess?.revoke()
+                sessionSelection.cancelPending()
+            }
             if oldValue == .pool && selectedTab != .pool { accountVisit = UUID() }
         }
     }
-    var sessionSelection = CompanionSessionSelection()
+    var sessionSelection = CompanionSessionSelection() {
+        didSet { if sessionSelection.detail != oldValue.detail { chapterAccess?.revoke() } }
+    }
     var inspectedTaskIdentity: String? {
         didSet { if inspectedTaskIdentity == nil { sessionSelection.dismiss() } }
     }

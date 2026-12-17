@@ -118,6 +118,7 @@ targets.append(
     .executableTarget(
         name: "VaporApp",
         dependencies: [
+            "VaporTabLink",
             "VaporMacCore",
             "VaporML",
             "VaporUI",

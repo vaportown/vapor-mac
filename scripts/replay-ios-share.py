@@ -77,6 +77,7 @@ if journey in ("ci", "access", "host-access"):
          "ios-apps-later", "ios-apps-editor", "ios-apps-return"),
     ))
 if journey in ("ci", "access", "session-details"):
+    selected.append(("SessionRowActionTests/testSummaryHistoryClosesWhenUpdatesPause", ("ios-summary-turns",)))
     selected.append((
         "SessionRowActionTests/testOpenSessionTracksActivityAndRetiresOldRequests",
         ("ios-activity-paused", "ios-activity-resumed", "ios-activity-waiting", "ios-activity-ready"),
