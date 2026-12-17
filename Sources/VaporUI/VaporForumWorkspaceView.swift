@@ -23,6 +23,29 @@ package struct VaporForumBack: PreferenceKey, Equatable {
 
 // MARK: - Shared Native `Forum` Workspace Page (macOS Regular/Compact + iOS)
 
+private extension EnvironmentValues {
+    @Entry var measuringForumIndex = false
+}
+
+struct ForumIndexRow: ViewModifier {
+    @Environment(\.measuringForumIndex) private var measuring
+    let row: VaporViewNode
+
+    private var action: String? {
+        switch row {
+        case .threadView(let thread, _, _, _): "forum.thread." + thread.id
+        case .statusBanner(_, _, _, _, let id) where id?.hasPrefix("forum.question.") == true: id
+        default: nil
+        }
+    }
+
+    func body(content: Content) -> some View {
+        if measuring, let action {
+            content.vaporListRow(action)
+        } else { content }
+    }
+}
+
 /// Renders the `@vapor/forum` workspace tab via `VaporSmoothScrollView` and `VaporSlotRenderer`.
 public struct VaporForumWorkspaceView: View {
     public let snapshot: ForumSnapshot
@@ -53,6 +76,14 @@ public struct VaporForumWorkspaceView: View {
     private let hostId: String?
     @Binding private var handoff: WorkspacePageHandoff?
     private var mode: RelayConnectionMode? { client?.mode }
+    private struct IndexScope: Hashable {
+        let mode: RelayConnectionMode?
+        let reader: RelayConnectionMode?
+        let host: Data?
+        let page: InstalledWorkspacePage
+        let device: Bool
+        let query: Data
+    }
     private struct ProjectionInput: Equatable, Sendable {
         let mode: RelayConnectionMode?
         let snapshot: ForumSnapshot
@@ -68,7 +99,6 @@ public struct VaporForumWorkspaceView: View {
         let project: Data
         let thread: String
     }
-    @State private var projection: (ProjectionInput, VaporViewNode)?
 
     private let suppliedDrafts: ForumDrafts?
     @State private var localDrafts = ForumDrafts()
@@ -184,9 +214,14 @@ public struct VaporForumWorkspaceView: View {
         }
         let reading = question != nil || thread != nil
         let searchable = !page.isPersonalForum || mode == nil
-        let input = reading ? nil : ProjectionInput(mode: mode, snapshot: snapshot, page: page, origin: origin,
-                                                    hostId: hostId, filter: searchable ? filter : "",
-                                                    canAnswer: onAnswerQuestion != nil)
+        let query = searchable ? filter : ""
+        // The stock index always projects this snapshot. Only a personal
+        // extension changes renderers when the local catalog wakes up.
+        let source: WorkspacePageCatalog.Origin = page.isPersonalForum ? origin : .device
+        let scope = IndexScope(mode: mode, reader: threadClient?.mode, host: hostId.map { Data($0.utf8) },
+                               page: page, device: source == .device, query: Data(query.utf8))
+        let input = reading ? nil : ProjectionInput(mode: mode, snapshot: snapshot, page: page, origin: source,
+                                                    hostId: hostId, filter: query, canAnswer: onAnswerQuestion != nil)
         return VStack(spacing: 0) {
             if updateFailed, let onRetry {
                 HStack {
@@ -204,44 +239,85 @@ public struct VaporForumWorkspaceView: View {
                 VaporHairline(subtle: true)
             }
 
-            VaporSmoothScrollView(controller: scrollController) {
-                VStack(alignment: .leading, spacing: 14) {
-                    if let question {
-                        questionCard(question)
-                    } else if let thread {
-                        threadDetail(thread)
-                    } else if let input {
-                        if let projection, projection.0 == input {
-                            VaporSlotRenderer(node: projection.1, onAction: handleNodeAction)
-                        } else if mode == nil {
-                            let node = VaporAppCoreBridge.shared.projectForumPage(
-                                snapshot: snapshot, filter: filter, canAnswer: input.canAnswer)
-                            VaporSlotRenderer(node: node, onAction: handleNodeAction)
-                        } else { ProgressView().controlSize(.small) }
-                    }
+            ForumViewport(input: input, client: client, onAction: handleNodeAction) {
+                Self.document(controller: scrollController) {
+                    if let question { questionCard(question) }
+                    else if let thread { threadDetail(thread) }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-                .padding(.bottom, 24)
-                .frame(maxWidth: 720, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
             }
+            .id(scope)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .preference(key: VaporForumBack.self, value: usesWindowBack && reading && handoff == nil ? back : nil)
         .background(VaporTheme.panelBg)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("vapor.forum.workspace")
-        .onChange(of: selectedThreadId) { _, _ in
+        .onChange(of: selectedThreadId) { _, next in
             expandedProject = nil
-            scrollController.scrollToTop(animated: false)
+            if next != nil { scrollController.scrollToTop(animated: false) }
         }
-        .onChange(of: selectedQuestionId) { _, _ in scrollController.scrollToTop(animated: false) }
-        .task(id: input) {
-            guard let input, input.mode != nil else { return }
+        .onChange(of: selectedQuestionId) { _, next in
+            if next != nil { scrollController.scrollToTop(animated: false) }
+        }
+    }
+
+    private static func document<Content: View>(controller: VaporScrollController, position: VaporListPosition? = nil,
+                                                 @ViewBuilder content: @escaping () -> Content) -> some View {
+        VaporSmoothScrollView(controller: controller, initialOffsetY: position?.controller.verticalOffset ?? 0) {
+            VStack(alignment: .leading, spacing: 14, content: content)
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
+                .padding(.bottom, 24)
+                .frame(maxWidth: 720, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .vaporListDocument(position)
+        }
+    }
+
+    // Keep the index controller and projection while reading. Mount the
+    // native clip only when the refreshed list has content to measure.
+    private struct ForumViewport<Detail: View>: View {
+        let input: ProjectionInput?
+        let client: VaporClient?
+        let onAction: @MainActor (String) -> Void
+        @ViewBuilder let detail: () -> Detail
+        @State private var position = VaporListPosition()
+        @State private var projection: (ProjectionInput, VaporViewNode)?
+
+        var body: some View {
+            VStack(spacing: 0) {
+                if let input {
+                    if let projection, projection.0 == input {
+                        list(projection.1)
+                    } else if input.mode == nil {
+                        list(VaporAppCoreBridge.shared.projectForumPage(
+                            snapshot: input.snapshot, filter: input.filter, canAnswer: input.canAnswer))
+                    } else {
+                        ProgressView().controlSize(.small)
+                    }
+                } else {
+                    detail()
+                }
+            }
+            .task(id: input) {
+                if let input, let client { await project(input, client: client) }
+            }
+        }
+
+        private func list(_ node: VaporViewNode) -> some View {
+            VaporForumWorkspaceView.document(controller: position.controller, position: position) {
+                VaporSlotRenderer(node: node, onAction: { id in
+                    position.remember(id)
+                    onAction(id)
+                })
+                .environment(\.measuringForumIndex, true)
+            }
+        }
+
+        private func project(_ input: ProjectionInput, client: VaporClient) async {
             let node: VaporViewNode
-            if input.page.isPersonalForum, let client {
+            if input.page.isPersonalForum {
                 do {
                     switch input.origin {
                     case .loopback:

@@ -10,11 +10,27 @@ public struct NativeAppsPage: View {
     private let account: SpacesAccount?
     @State private var showsSpaces = false
     private let close: (() -> Void)?
-    @State private var scroll = 0
     @Environment(\.scenePhase) private var scenePhase
-    @State private var visible = 60
+    @State private var libraryPosition = VaporListPosition()
+    @State private var itemPosition = VaporListPosition()
+    private static let pageSize = 60
+    @State private var visible = Self.pageSize
     @FocusState var focus: Input?
     enum Input { case name, title }
+
+    private struct Source: Equatable {
+        let model: ObjectIdentifier
+        let visit: UUID?
+        let app: Data?
+    }
+
+    private var position: VaporListPosition? {
+        switch model.page {
+        case .library: libraryPosition
+        case .app: itemPosition
+        default: nil
+        }
+    }
 
     public init(model: NativeAppsModel, account: SpacesAccount? = nil, close: (() -> Void)? = nil) {
         self.model = model
@@ -32,6 +48,12 @@ public struct NativeAppsPage: View {
             }
         }
         .onChange(of: account?.visit) { showsSpaces = false }
+        .onChange(of: Source(model: ObjectIdentifier(model), visit: account?.visit,
+                             app: model.activeID.map { Data($0.utf8) })) { old, new in
+            if old.visit != new.visit || old.model != new.model { libraryPosition = VaporListPosition() }
+            itemPosition = VaporListPosition()
+            visible = Self.pageSize
+        }
         .onDisappear { showsSpaces = false }
     }
 
@@ -58,7 +80,8 @@ public struct NativeAppsPage: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .vaporPageMargin(margin).padding(.vertical, 10)
                 }
-                VaporSmoothScrollView(scrollToTopTrigger: scroll) {
+                let list = position
+                VaporSmoothScrollView(controller: list?.controller, initialOffsetY: list?.controller.verticalOffset ?? 0) {
                     VStack(alignment: .leading, spacing: 16) {
                         if let conflict = model.conflict { compare(conflict) } else { content }
                     }
@@ -66,7 +89,11 @@ public struct NativeAppsPage: View {
                     .frame(maxWidth: .infinity, alignment: .center)
                     .vaporPageMargin(margin)
                     .padding(.vertical, 18)
+                    .vaporListDocument(list)
                 }
+                .id(model.page)
+                .id(model.conflict != nil)
+                .id(list.map(ObjectIdentifier.init))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .disabled(model.busy)
@@ -87,15 +114,17 @@ public struct NativeAppsPage: View {
         }
         .modifier(NativeAppFiles(model: model))
         .onChange(of: model.page) { _, page in
-            visible = 60
-            scroll &+= 1
             focus = page == .create ? .name : page == .item && model.editingID == nil ? .title : nil
         }
-        .onChange(of: model.search) { visible = 60; scroll &+= 1 }
-        .onChange(of: model.conflict) { _, _ in
-            focus = nil
-            scroll &+= 1
+        .onChange(of: Data(model.search.utf8)) {
+            visible = Self.pageSize
+            // Keep the input mounted while typing. A save can also change
+            // the query while the item list is detached.
+            if model.page == .app, itemPosition.controller.visibleBounds != nil {
+                itemPosition.resetSearch()
+            } else { itemPosition = VaporListPosition() }
         }
+        .onChange(of: model.conflict) { focus = nil }
     }
 
     private var title: String {
@@ -241,7 +270,10 @@ public struct NativeAppsPage: View {
         }
         VStack(spacing: 0) {
             ForEach(apps) { app in
-                Button { model.show(app.id) } label: {
+                Button {
+                    libraryPosition.remember(app.id)
+                    model.show(app.id)
+                } label: {
                     HStack(spacing: 12) {
                         VaporGlyphIcon(glyph: .apps, size: 17).foregroundStyle(VaporTheme.inkMuted)
                         Text(verbatim: app.view.name).font(VaporFont.bold(14)).multilineTextAlignment(.leading)
@@ -252,6 +284,7 @@ public struct NativeAppsPage: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("vapor.apps.row")
+                .vaporListRow(app.id)
                 VaporHairline(subtle: true)
             }
         }
@@ -278,8 +311,9 @@ public struct NativeAppsPage: View {
             }
             let groups = app.groups(matching: model.search)
             let total = groups.reduce(0) { $0 + $1.items.count }
+            let depth = returningDepth(groups)
             if total == 0 { explanation("No matching items.") }
-            ForEach(Self.prefix(groups, count: visible)) { group in
+            ForEach(Self.prefix(groups, count: depth)) { group in
                 if !group.title.isEmpty { Text(verbatim: group.title).font(VaporFont.bold(14)) }
                 if app.view.layout == .cards {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 205), spacing: 10, alignment: .topLeading)], alignment: .leading, spacing: 10) {
@@ -296,11 +330,26 @@ public struct NativeAppsPage: View {
                         }
                     }
                 }
-            }
-            if total > visible {
-                VaporPageFooter("More items", limit: $visible, step: 60)
+            }.onAppear { if depth > visible { visible = depth } }
+            if total > depth {
+                VaporPageFooter("More items", limit: $visible, step: Self.pageSize)
+                    .id(Data(model.search.utf8))
             }
         }
+    }
+
+    // Reloading from another window can push the edited item beyond the
+    // previous page. Include its group and row on the very first measurement.
+    private func returningDepth(_ groups: [NativeApp.Group]) -> Int {
+        guard let id = itemPosition.returningID else { return visible }
+        var previous = 0
+        for group in groups {
+            if let index = group.items.firstIndex(where: { $0.id.utf8.elementsEqual(id) }) {
+                return max(visible, ((previous + index) / Self.pageSize + 1) * Self.pageSize)
+            }
+            previous += group.items.count
+        }
+        return visible
     }
 
     private struct Rows: Identifiable {
@@ -322,7 +371,10 @@ public struct NativeAppsPage: View {
 
     private func row(_ item: NativeAppItem, in app: NativeApp) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Button { model.editItem(item) } label: {
+            Button {
+                itemPosition.remember(item.id)
+                model.editItem(item)
+            } label: {
                 VStack(alignment: .leading, spacing: 5) {
                     VaporMarkdownPreview(item.values.title, size: 14, role: .heading)
                     ForEach(app.view.fields, id: \.self) { field in
@@ -349,6 +401,7 @@ public struct NativeAppsPage: View {
             .buttonStyle(.plain)
             .accessibilityLabel(item.favorite ? "Remove favorite" : "Favorite")
         }
+        .vaporListRow(item.id)
     }
 
     func explanation(_ text: String) -> some View {

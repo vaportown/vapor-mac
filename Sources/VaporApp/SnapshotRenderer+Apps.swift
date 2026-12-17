@@ -14,10 +14,14 @@ extension SnapshotRenderer {
         defer { try? journey.close() }
         let store = makeStore(nowSecs: baseNow, tasks: [], browserTabs: [])
         store.state.accounts = []
-        // Share the library across visits. Each window owns its navigation and accessibility tree.
-        @MainActor func appsWindow() -> some View {
+        // A cached empty snapshot from one window can appear ready before
+        // the next window's load even starts. Give the empty preview its own
+        // model. The item, design and share views continue the same visit.
+        let preview = try AppsJourney()
+        defer { try? preview.close() }
+        @MainActor func appsWindow(_ visit: AppsJourney) -> some View {
             makeMainWindow(store: store) { model, _ in
-                model.apps = journey.model
+                model.apps = visit.model
                 model.pane = .apps
             }.environment(\.accessibilityEnabled, true)
         }
@@ -29,20 +33,21 @@ extension SnapshotRenderer {
         @MainActor func check(_ scene: AppsJourney.Scene) throws {
             guard journey.matches(scene) else { throw NativeAppsError("Unexpected app state for " + scene.rawValue) }
         }
+        @MainActor func waitForLibrary(_ visit: AppsJourney, in host: NSView) throws {
+            _ = try element(in: host, id: "vapor.apps.new", inScroll: true, enabled: true, timeout: .seconds(12))
+            guard visit.matches(.empty) else { throw NativeAppsError("Expected an empty library") }
+        }
 
         let empty = folder.appendingPathComponent("apps-empty.png")
         let items = folder.appendingPathComponent("apps-items.png")
         let design = folder.appendingPathComponent("apps-design.png")
         let share = folder.appendingPathComponent("apps-share.png")
-        try renderPNG(view: appsWindow(), to: empty, size: MainWindowMetrics.minimumSize) { host in
-            _ = try element(in: host, id: "vapor.apps.new", inScroll: true, enabled: true)
+        try renderPNG(view: appsWindow(preview), to: empty, size: MainWindowMetrics.minimumSize) { host in
+            try waitForLibrary(preview, in: host)
             _ = try element(in: host, id: "vapor.apps.open", inScroll: true)
-            try check(.empty)
         }
-        try renderPNG(view: appsWindow(), to: items, size: MainWindowMetrics.defaultSize) { host in
-            // The second window reloads the library. A busy library skips population.
-            _ = try element(in: host, id: "vapor.apps.new", inScroll: true, enabled: true)
-            try check(.empty)
+        try renderPNG(view: appsWindow(journey), to: items, size: MainWindowMetrics.defaultSize) { host in
+            try waitForLibrary(journey, in: host)
             // Creating, signing, and reopening the fixture on disk can take
             // longer than a control lookup. Start looking only once it is ready.
             var populated = false
@@ -63,7 +68,7 @@ extension SnapshotRenderer {
             try check(.items)
         }
         let compact = MainWindowMetrics.compactPreviewSize
-        try renderPNG(view: appsWindow(), to: share, size: compact) { host in
+        try renderPNG(view: appsWindow(journey), to: share, size: compact) { host in
             try press("edit", in: host, inScroll: true)
             _ = try element(in: host, id: "vapor.apps.layout.tag", inScroll: true)
             try check(.design)

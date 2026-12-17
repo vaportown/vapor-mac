@@ -1,0 +1,3 @@
+- On Mac and iPhone, return from a Forum thread or question to the same part of the list.
+- In Apps, go back from an item without losing your place in a long list. A new search starts at the top.
+- In a shared space, go back from an item to the same filtered results.

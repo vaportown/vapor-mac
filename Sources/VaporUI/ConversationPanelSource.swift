@@ -202,7 +202,7 @@ struct PinnedNativeApp: View {
             if let app {
                 TextField("Search this app", text: $search).textFieldStyle(.plain).padding(6)
                     .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5))
-                    .onChange(of: search) { _, _ in limit = 40 }
+                    .onChange(of: Data(search.utf8)) { limit = 40 }
                 let rows = app.groups(matching: search).flatMap { group in
                     group.items.map { (title: group.title, item: $0) }
                 }
@@ -230,6 +230,7 @@ struct PinnedNativeApp: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .id(Data(search.utf8))
             } else if failed {
                 Text("This app isn’t available on this device.").font(VaporFont.reading(12))
             } else {

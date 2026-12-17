@@ -306,3 +306,17 @@ Run the offscreen Mac journey at narrow and wide widths. It uses the shared Mac 
 ```bash
 bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk continuous-session-history
 ```
+
+## Reading position in Forum and Apps
+
+Run the Mac replay offscreen with synthetic threads. Compare the index before opening a late thread and after going back. The thread should start at the top, and the list should keep its place through a refresh. No simulator, host connection, or sign-in is needed. A separate test inserts six newer threads and checks that the selected row stays in view.
+
+```bash
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk forum-return-to-list apps-return-to-list spaces-return-to-list
+```
+
+In Apps, scroll past the first 60 books and open *Inside a tide pool*. The editor starts at the top. Going back should leave that book in the same place.
+
+In Spaces, find a guide and go back after opening it. Check that the search survives a return to the same space and clears after access ends. Use synthetic memberships only.
+
+On the dedicated iPhone runner, use the pinned `ios-access-and-hosts` command above. Compare `ios-forum-later.png` and `ios-forum-return.png` after Back. Compare `ios-apps-later.png` and `ios-apps-return.png` after an edge swipe. The selected row should stay within two points of its original position.

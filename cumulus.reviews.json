@@ -13,15 +13,15 @@
   },
   "apps.spaces": {
     "assessment": "supported",
-    "date": "2026-12-16",
-    "evidence": "On the changes over 347ff86b with the 0.7.35 SDK, reviewed SpacesView, SpaceItems, SpaceReview, SpacesModel, and SpaceService. The compact post review showed the destination, audience, and literal Markdown including the link target before any write. SpacesFlowTests and SpaceServiceTests passed for invitation and membership changes, exact request fields, private layout choices, signed design exchange, and sign-out. The custom app and pinned tab showed the same three destinations at widths of 296 and 558 points.",
-    "fingerprint": "cab8d55aa2d34f4f9188073de704ec77bad053016b68369eaeb4005029a15e05"
+    "date": "2026-12-17",
+    "evidence": "Traced Spaces, joining by invitation, membership refresh and the signed exchange through SpacesView, SpaceItems, SpaceReview, SpacesModel and SpaceService. Opening and filtering only read items. Confirm sends the reviewed copy. The view choice and the saved item position are local. SpaceServiceTests and SpacesFlowTests cover request fields, sign-out, 60 new items above the selected guide, filter changes and lost access.",
+    "fingerprint": "27b8f6e9ab139975a94d96a52fa06a40518f9cdd9b522ee74c7805431af73a55"
   },
   "browser.bundle": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "On 9b6918e the discovery fallback and release wrapper both select Browser 0.12.3 (44), source a0b732d and immutable asset 893830397. verify-repo.sh passed the staging, helper and provisioning cases. The wrapper preserves the admitted helper signature, uses ditto to copy Contents/Helpers/VaporBrowser.app and compares the shipped contents. Verified the download checksum, signature, team, Sparkle key, staple and Gatekeeper. The local standalone installation exactly matched the source. A private host and the signed binary preserved the project, title, reason and icon across restart without exposing the labels to agent search.",
-    "fingerprint": "484a399f960494f2f7c30d6bd18189cd37667c8ee78e42df52541cb2f1f84e14"
+    "evidence": "Verified the immutable Browser 0.12.6 build 47 asset against its release pin, SHA-256, source 9c32bbcb, signing identity and notarization. Traced LocalBrowserDiscovery, release-bundle-app.sh, stage-browser-release.py and bundle-app.sh into the nested helper. The bundler preserves the Browser signature and compares the copy. Ran the staging and helper tests.",
+    "fingerprint": "59a2399d2c0032a4150966ca83153019f1fbea05a8aa03fbf988d36c3f55706d"
   },
   "browser.shortcut": {
     "assessment": "supported",
@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "Reconciled the panel steps with afd93e98, including the revised iOS prompt history. The pinned vlint 0.9.3 map and summary list 40 journeys and 267 steps. A copy with version 2 or a missing action failed. An extra step and note passed. Matched both iPhone lists to the runner and traced VLINT_WALK_DIR through Home, iPhone and the four test runners. Inspected the compact composer and both 320 point Music and Links checkpoints.",
-    "fingerprint": "76eb400b67b658d25e4092a5b7b30f9caa50d661f86fcfe23186957e7a81ea03"
+    "evidence": "Mapped 43 journeys to 13 commands with vlint 0.9.3 and traced VLINT_WALK_DIR, the compact composer and all iPhone checkpoint names to their output paths. The command is tracked if Spaces drops out of the replay. Verified version 2 and a missing action fail. An extra valid step and a note are accepted. Ran all 35 offscreen Mac journeys including Forum, Apps and Spaces. Compared before and return captures. Simulator interaction runs on the dedicated iPhone runner.",
+    "fingerprint": "d54d5f54e97ae2d5f1903d68d66e410d1bfe8b404e32ed5a236e5759b8f56d74"
   },
   "mac.minimum": {
     "assessment": "supported",

@@ -46,7 +46,8 @@ else:
 if journey in ("ci", "access", "host-access"):
     selected.append((
         "ForumInlinePanelTests/testSwipeFromThreadReturnsToForumThenOpenAppsFromSettings",
-        ("ios-forum-threads", "ios-apps-settings", "ios-apps-library"),
+        ("ios-forum-threads", "ios-forum-later", "ios-forum-return", "ios-apps-settings", "ios-apps-library",
+         "ios-apps-later", "ios-apps-editor", "ios-apps-return"),
     ))
 if journey in ("ci", "access", "session-details"):
     selected.append(("SessionRowActionTests/testOpenSessionTracksActivityAndRetiresOldRequests", ()))

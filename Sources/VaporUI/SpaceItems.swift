@@ -24,9 +24,9 @@ extension SpacesView {
         if space.items.isEmpty {
             explanation("No items yet.")
         } else {
-            let groups = model.groups(space, design: design)
-            if groups.isEmpty { explanation("No matching items.") }
-            ForEach(groups, id: \.key) { group in
+            let page = itemPage(model.groups(space, design: design))
+            if page.groups.isEmpty { explanation("No matching items.") }
+            ForEach(page.groups, id: \.key) { group in
                 if let field = design?.layout.group {
                     heading(group.key.isEmpty ? "No \(field.rawValue)" : group.key)
                 }
@@ -34,14 +34,41 @@ extension SpacesView {
                     itemRow(item, design: design)
                     if design?.layout != .cards { VaporHairline(subtle: true) }
                 }
+            }.onAppear { if page.limit > model.visibleItems { model.visibleItems = page.limit } }
+            if page.more {
+                VaporPageFooter("More items", limit: $model.visibleItems, step: SpacesModel.pageSize)
+                    .id(Data(model.search.utf8))
             }
         }
+    }
+
+    // Slice the already-authorized snapshot in display order. A refresh in
+    // the reader can put more than a page of new items ahead of this row.
+    private func itemPage(_ groups: [(key: String, value: [SpaceItem])])
+        -> (groups: [(key: String, value: ArraySlice<SpaceItem>)], limit: Int, more: Bool) {
+        let step = SpacesModel.pageSize
+        var limit = model.visibleItems
+        if let id = model.itemPosition.returningID,
+           let row = groups.lazy.flatMap(\.value).enumerated().first(where: { $0.element.id.utf8.elementsEqual(id) }) {
+            limit = max(limit, (row.offset / step + 1) * step)
+        }
+        var result: [(String, ArraySlice<SpaceItem>)] = []
+        var count = 0
+        for group in groups {
+            if count < limit { result.append((group.key, group.value.prefix(limit - count))) }
+            count += group.value.count
+            if count > limit { break }
+        }
+        return (result, limit, count > limit)
     }
 
     private func itemRow(_ item: SpaceItem, design: NativeAppDesign?) -> some View {
         let favorite = model.choices.favorites.contains(item.id)
         return HStack(alignment: .top, spacing: 8) {
-            Button { model.show(.item(item.id)) } label: {
+            Button {
+                model.itemPosition.remember(item.id)
+                model.show(.item(item.id))
+            } label: {
                 VStack(alignment: .leading, spacing: 6) {
                     VaporMarkdownPreview(item.values.title, size: 15, role: .heading)
                     ForEach(design?.fields ?? [.author, .note, .tag], id: \.self) { field in
@@ -68,6 +95,7 @@ extension SpacesView {
         }
         .padding(design?.layout == .cards ? 12 : 0)
         .background(design?.layout == .cards ? VaporTheme.fieldBg : Color.clear, in: RoundedRectangle(cornerRadius: 10))
+        .vaporListRow(item.id)
     }
 
     // spec[impl shared-space.reader]

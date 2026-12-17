@@ -1013,16 +1013,65 @@
       "expect": ["journeys.replay"],
       "expectBroken": []
     },
+    "replay.return-command": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "apps-return-to-list spaces-return-to-list",
+      "after": "apps-return-to-list session-grid",
+      "expect": ["journeys.replay"]
+    },
+    "replay.ios-forum-return": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-access-and-hosts/steps/10/image",
+      "value": "ios-forum-later.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-apps-return": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-access-and-hosts/steps/15/image",
+      "value": "ios-apps-later.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.space-reader-position": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/spaces-return-to-list/steps/2/expect",
+      "value": "Back clears the filter and jumps to the first item.",
+      "expect": ["journeys.replay"],
+      "expectBroken": []
+    },
+    "replay.space-reader-image": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/spaces-return-to-list/steps/2/image",
+      "value": "spaces-item-top.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.app-shelf-position": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/apps-return-to-list/steps/2/expect",
+      "value": "Reading list jumps to the first book.",
+      "expect": ["journeys.replay"],
+      "expectBroken": []
+    },
+    "replay.app-shelf-editor": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/apps-return-to-list/steps/1/image",
+      "value": "apps-list-restored.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.ios-notifications-off": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-access-and-hosts/steps/11/image",
+      "pointer": "/journeys/ios-access-and-hosts/steps/16/image",
       "value": "ios-notifications-restored.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
     "replay.ios-notifications-restored": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-access-and-hosts/steps/12/image",
+      "pointer": "/journeys/ios-access-and-hosts/steps/17/image",
       "value": "ios-notifications-off.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
@@ -1174,6 +1223,20 @@
       "value": "history-start-360.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
+    },
+    "replay.forum-index-after-back": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/forum-return-to-list/steps/2/image",
+      "value": "forum-detail-top.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.forum-index-after-refresh": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/forum-return-to-list/steps/2/expect",
+      "value": "Forum opens at the first row again.",
+      "expect": ["journeys.replay"],
+      "expectBroken": []
     },
     "replay.ios-return-to-place": {
       "path": "vlint.journeys.json",
