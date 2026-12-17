@@ -278,6 +278,11 @@ public enum TaskPresentation {
         }
     }
 
+    /// State and headline can arrive separately. Only the exact activity labels expire.
+    package static func isActivityHeadline(_ headline: String) -> Bool {
+        activity(headline) != nil || headline == "Waiting for client status"
+    }
+
     /// When an older wrapper resumes without a new activity, the headline can
     /// contain the question the person answered. Keep only host status reports.
     private static func workingStatus(_ task: TaskRecord) -> String? {
@@ -315,7 +320,7 @@ public enum TaskPresentation {
         let headline: String
         if task.state == .working {
             headline = workingStatus(task) ?? ""
-        } else if activity(task.headline) != nil || task.headline == "Waiting for client status" {
+        } else if isActivityHeadline(task.headline) {
             headline = ""
         } else {
             headline = oneLine(task.headline)
