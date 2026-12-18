@@ -304,13 +304,17 @@ public actor TelemetryClient {
         scheduleFlush(after: flushDelay)
     }
 
-    private func recordDailyActive() {
+    private static let dayFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.timeZone = TimeZone(identifier: "UTC")
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
-        let day = formatter.string(from: now())
+        return formatter
+    }()
+
+    private func recordDailyActive() {
+        let day = Self.dayFormatter.string(from: now())
         guard local.lastActiveDay != day, block() == nil else { return }
         local.lastActiveDay = day
         saveLocal()
@@ -341,9 +345,10 @@ public actor TelemetryClient {
     private func sendSpooled() async {
         guard !droppedBecauseBlocked() else { return }
         let cutoff = now().addingTimeInterval(-Self.maxAge)
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        spool.removeAll { ($0.attempts >= Self.maxAttempts) || (formatter.date(from: $0.timestamp).map { $0 < cutoff } ?? true) }
+        spool.removeAll { event in
+            event.attempts >= Self.maxAttempts
+                || (TelemetryConsent.date(fromRFC3339: event.timestamp).map { $0 < cutoff } ?? true)
+        }
         while !spool.isEmpty {
             // The CLI or the settings switch may have turned sending off during the last batch.
             guard !droppedBecauseBlocked() else { return }

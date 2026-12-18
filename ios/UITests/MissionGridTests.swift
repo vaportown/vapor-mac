@@ -46,10 +46,16 @@ final class MissionGridTests: XCTestCase {
             XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 8))
             assertTapTarget(row)
         }
+        // A compressed 44-point target can pass the ordering checks while
+        // its title draws over the Mission. Both rows include activity cards.
+        let nested = try XCTUnwrap(assertSheetTarget(build, "Build iOS companion"))
+        let ordinary = try XCTUnwrap(assertSheetTarget(other, "Review relay changes"))
+        XCTAssertGreaterThanOrEqual(nested.height, 78)
+        XCTAssertGreaterThanOrEqual(ordinary.height, 78)
         XCTAssertLessThan(notes.frame.maxY, publish.frame.minY)
-        XCTAssertLessThan(publish.frame.maxY, build.frame.minY)
-        XCTAssertLessThan(build.frame.maxY, other.frame.minY)
-        XCTAssertGreaterThan(build.frame.minX, other.frame.minX)
+        XCTAssertLessThan(publish.frame.maxY, nested.minY)
+        XCTAssertLessThan(nested.maxY, ordinary.minY)
+        XCTAssertGreaterThan(nested.minX, ordinary.minX)
         XCTAssertEqual(app.buttons.matching(identifier: build.identifier).count, 1)
         let fuel = notes.label + " " + (notes.value as? String ?? "")
         XCTAssertTrue(fuel.contains("12 fuel available"), fuel)
@@ -81,7 +87,9 @@ final class MissionGridTests: XCTestCase {
         XCTAssertTrue(notes.wait(for: \.isHittable, toEqual: true, timeout: 8))
         XCTAssertTrue(publish.waitForNonExistence(timeout: 8))
         XCTAssertTrue(build.wait(for: \.isHittable, toEqual: true, timeout: 8))
-        XCTAssertEqual(build.frame.minX, other.frame.minX, accuracy: 1)
+        let restored = try XCTUnwrap(assertSheetTarget(build, "Build iOS companion after withdrawal"))
+        XCTAssertEqual(restored.minX, other.frame.minX, accuracy: 1)
+        XCTAssertEqual(restored.height, nested.height, accuracy: 1)
         capture("ios-mixed-recovered")
         tapSheetTarget(build, in: app, "Build iOS companion", titleBand: true)
         // spec[verify session.panel.open]

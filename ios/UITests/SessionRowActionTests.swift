@@ -599,6 +599,75 @@ final class SessionRowActionTests: XCTestCase {
         capture("ios-panel-reading")
     }
 
+    // spec[verify files.preview.from-paired-host] spec[verify forum.page.rich]
+    // spec[verify markdown.remote.no-fetch] spec[verify session.live.revocation]
+    func testForumOpensOnlyTheReferencedShareAndReturnsAfterWithdrawal() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "forum-image"
+        app.launch()
+        openBuildSession(in: app)
+        let toggle = app.buttons["vapor.field.toggle"]
+        let caption = app.descendants(matching: .any)["ios.forum.image.caption"]
+        let guide = app.staticTexts["ios.forum.image.guide"]
+        let open = app.buttons["ios.forum.image.open"]
+        let files = app.buttons["ios.files.open"]
+        let image = app.images["ios.files.image"]
+        let next = app.buttons["ios.preview.next"]
+        let expand = app.buttons["vapor.panel.expand"]
+        func tap(_ control: XCUIElement, _ name: String) {
+            XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 8), name)
+            tapSheetTarget(control, in: app, name)
+        }
+        func checkCaption() {
+            XCTAssertTrue(caption.wait(for: \.label, toEqual: "Six orange bars compare the build checks.", timeout: 8))
+            XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "f_11111111")).firstMatch.exists)
+            XCTAssertFalse(image.exists)
+        }
+        func capture(_ name: String) {
+            XCTAssertEqual(app.state, .runningForeground)
+            let picture = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation,
+                                        uniformTypeIdentifier: "public.png")
+            XCTAssertEqual(app.state, .runningForeground)
+            picture.name = "ios-forum-image-" + name
+            picture.lifetime = .keepAlways
+            add(picture)
+        }
+        // A different library row has exactly the same image bytes.
+        XCTAssertTrue(files.waitForExistence(timeout: 8))
+        tap(toggle, "Open Forum")
+        tap(expand, "Expand")
+        tap(app.buttons["vapor.forum.thread.checks"], "Build checks")
+        checkCaption()
+        XCTAssertTrue(guide.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertFalse(open.exists)
+        capture("copy")
+
+        tap(app.buttons["Return to conversation"], "Return to conversation")
+        tap(next, "Share the referenced file")
+        tap(expand, "Expand")
+        XCTAssertTrue(open.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        checkCaption()
+        XCTAssertFalse(guide.exists)
+        capture("ready")
+        tap(open, "Open shared PNG")
+        XCTAssertTrue(image.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Expand Forum", timeout: 5))
+        XCTAssertEqual(image.label, "Shared PNG preview")
+        capture("open")
+
+        tap(next, "Withdraw the shared file")
+        XCTAssertTrue(image.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(files.waitForNonExistence(timeout: 8))
+        tap(toggle, "Reopen Forum")
+        tap(expand, "Expand")
+        checkCaption()
+        XCTAssertTrue(guide.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertFalse(open.exists)
+        capture("withdrawn")
+    }
+
     // spec[verify library.reader.chip] spec[verify library.reader.markdown] spec[verify session.live.revocation]
     // spec[verify library.reader.search] spec[verify library.reader.open] spec[verify library.reader.summary]
     func testReadOneSharedPDFAndClearItOnDisconnect() {

@@ -248,6 +248,7 @@ final class TelemetryTests: XCTestCase {
         let (second, _, _) = makeClient(store: store, transport: transport, version: "0.14.3", defaults: defaults)
         await second.start()
         await second.flush()
+        XCTAssertFalse(transport.events.contains { $0["event"] as? String == "app_daily_active" })
         let applied = transport.events.first { $0["event"] as? String == "update_applied" }
         let properties = applied?["properties"] as? [String: Any]
         XCTAssertEqual(properties?["from_version"] as? String, "0.14.2")
@@ -293,6 +294,12 @@ final class TelemetryTests: XCTestCase {
         let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
         let event = try XCTUnwrap((wire["batch"] as? [[String: Any]])?.first)
         XCTAssertEqual(Set(event.keys), ["event", "distinct_id", "uuid", "timestamp", "properties"])
+        XCTAssertEqual(event["timestamp"] as? String, "2025-12-06T05:46:40.000Z")
+        let fraction = Date(timeIntervalSince1970: 0.125)
+        XCTAssertEqual(TelemetryConsent.rfc3339(fraction), "1970-01-01T00:00:00.125Z")
+        XCTAssertEqual(TelemetryConsent.date(fromRFC3339: "1970-01-01T00:00:00.125Z"), fraction)
+        XCTAssertNil(TelemetryConsent.date(fromRFC3339: "invalid"))
+        XCTAssertEqual(TelemetryConsent.rfc3339(now), "2025-12-06T05:46:40.000Z")
         XCTAssertEqual((event["properties"] as? [String: Any])?["app"] as? String, "vapor-ios")
         XCTAssertEqual((event["properties"] as? [String: Any])?["schema_v"] as? Int, 1)
     }

@@ -1226,6 +1226,18 @@
       "run": ["bash", "scripts/replay-ios.sh", "session-details"],
       "sources": ["Sources/VaporIOS/IOSMusicPanel.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporIOS/IOSPoolStore.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSReviewedDocumentPicker.swift", "Sources/VaporMacCore/PhoneMusic.swift", "Sources/VaporMacCore/MusicProject.swift", "Sources/VaporUI/PhoneMusicPreview.swift", "Sources/VaporUI/MusicTake.swift", "Sources/VaporUI/SelectedMediaSource.swift", "Tests/VaporMacCoreTests/PhoneMusicTests.swift", "Tests/VaporMacCoreTests/MusicProjectTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
     },
+    "ios-forum-image": {
+      "title": "Open the PNG from a saved Forum post on iPhone",
+      "start": "Open Build iOS companion on the dedicated simulator. The synthetic Mac shares a copy of the chart with identical bytes and a different file ID.",
+      "steps": [
+        {"action": "Open Forum, expand the panel and choose Build checks.", "expect": "The caption describes six orange bars. The post explains how to share the PNG. The copy cannot open from the post.", "image": "ios-forum-image-copy.png"},
+        {"action": "Return to the conversation. Share the referenced file on the Mac, then expand Forum again.", "expect": "Open shared PNG appears beside the caption. The image stays closed.", "image": "ios-forum-image-ready.png"},
+        {"action": "Tap Open shared PNG.", "expect": "The chart opens above the conversation. Forum folds and keeps the thread selected.", "image": "ios-forum-image-open.png"},
+        {"action": "Withdraw the preview on the Mac and reopen Forum.", "expect": "The image and Files tab disappear. The thread keeps the caption and shows how to restore access.", "image": "ios-forum-image-withdrawn.png"}
+      ],
+      "run": ["bash", "scripts/replay-ios.sh", "session-details"],
+      "sources": ["Sources/VaporIOS/IOSForumImage.swift", "Sources/VaporIOS/IOSFilePreview.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporUI/VaporFieldDetail.swift", "Sources/VaporUI/ForumImagePreview.swift", "Sources/VaporUI/VaporForumWorkspaceView.swift", "Sources/VaporMacCore/ForumImage.swift", "Sources/VaporMacCore/NearbyFilePreview.swift", "Sources/VaporMacCore/PhonePanelOffer.swift", "Tests/VaporMacCoreTests/NearbyFilePreviewTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
+    },
     "ios-nearby-reading": {
       "title": "Read a saved PDF from a nearby Mac on iPhone",
       "start": "The Mac shares a single reviewed PDF on the foreground session connection. Use the synthetic Mac Studio and iPhone.",
@@ -1277,7 +1289,7 @@
       "title": "Find an illustrated Forum post on iPhone",
       "start": "Forum shows saved discussions on the dedicated iPhone simulator. Check notifications has 14 posts. Only post 13 mentions delivery.",
       "steps": [
-        {"action": "Search Forum for delivery and hide the keyboard.", "expect": "Check notifications previews the delivery path. Build report leaves the list.", "image": "ios-sketch-result.png"},
+        {"action": "Search Forum for delivery and hide the keyboard.", "expect": "Check notifications explains that the relay forwards alerts to your iPhone. The diagram source stays hidden. Build report leaves the list.", "image": "ios-sketch-result.png"},
         {"action": "Tap Check notifications.", "expect": "The matching post opens with its Relay to iPhone drawing and a description. The first 12 posts stay out of the way.", "image": "ios-sketch-drawing.png"},
         {"action": "Tap Enlarge.", "expect": "The drawing opens at full size. Fit drawing and Source remain reachable.", "image": "ios-sketch-enlarged.png"},
         {"action": "Tap Source.", "expect": "The original diagram text appears below the description. Drawing stays above the text.", "image": "ios-sketch-source.png"},
@@ -1291,7 +1303,7 @@
       "title": "Open a Mission or its session on iPhone",
       "start": "Sessions on iPhone shows two Missions on the selected Mac Studio. The synthetic host accepts reads only.",
       "steps": [
-        {"action": "Find Review release notes and Ship the build in Sessions.", "expect": "Both Missions appear above ordinary sessions. Build iOS companion appears once under Ship the build.", "image": "ios-mixed-sessions.png"},
+        {"action": "Find Review release notes and Ship the build in Sessions.", "expect": "Build iOS companion appears once below Ship the build. Its title and activity card fit between the Mission and the Working section without overlapping either.", "image": "ios-mixed-sessions.png"},
         {"action": "Tap Review release notes.", "expect": "The paused Mission fills the narrow screen. Back stays reachable and the list leaves the accessibility tree.", "image": "ios-mixed-paused.png"},
         {"action": "Rotate the phone to landscape.", "expect": "The list appears on the left and the same paused Mission remains open on the right.", "image": "ios-mixed-wide.png"},
         {"action": "Return to portrait, swipe back from the leading edge and tap Ship the build as the Mac withdraws it.", "expect": "The phone reports that the Mission is unavailable and offers Reload Mission. No session opens in its place.", "image": "ios-mixed-withdrawal.png"},
