@@ -149,21 +149,58 @@ class CIScopeTests(unittest.TestCase):
                                  [("paired_last_sync", "1765000600")])
 
     def test_static_simulator_commands_are_timeboxed(self):
-        from unittest.mock import patch
+        import json
+        from unittest.mock import call, patch
         fixture = (ROOT / "scripts/replay-ios.sh").read_text()
-        start = fixture.index("import subprocess, sys", fixture.index("preview_control()"))
+        marker = 'python3 -IB - "$OUT_DIR/runner.json" "$@" <<\'PY\'\n'
+        start = fixture.index(marker, fixture.index("preview_control()")) + len(marker)
         script = compile(fixture[start:fixture.index("\nPY\n", start)], "preview-control", "exec")
         commands = re.findall(r'preview_control (\d+) ([a-z_]+) "\$TASK_DEVICE"', fixture)
         self.assertEqual(commands, [("120", "install"), ("60", "get_app_container"),
                                     ("30", "terminate"), ("120", "launch")])
+        device = "12345678-90AB-4CDE-8123-0123456789AB"
+        bundle = "town.vapor.ios"
         for limit, action in commands:
-            args = ["-", limit, action, "device", "town.vapor.ios"]
-            with self.subTest(action=action), patch("sys.argv", args), patch("subprocess.run") as run:
+            with self.subTest(action=action), tempfile.TemporaryDirectory() as folder, patch("subprocess.run") as run:
+                receipt = Path(folder, "runner.json")
+                receipt.write_text(json.dumps(dict(ownedSimulator=device, previewBuild="Debug")))
+                command = ["xcrun", "simctl", action, device, bundle]
+                args = ["-", str(receipt), limit, *command[2:]]
                 run.side_effect = subprocess.TimeoutExpired(action, int(limit))
-                with self.assertRaisesRegex(SystemExit, f"{action} timed out"):
+                with patch("sys.argv", args), self.assertRaisesRegex(SystemExit, f"{action} timed out"):
                     exec(script, {})
-                run.assert_called_once_with(["xcrun", "simctl", action, "device", "town.vapor.ios"],
-                                            timeout=int(limit), check=True)
+                calls = [call(command, timeout=int(limit), check=True)]
+                if action == "terminate":
+                    calls.append(call(command, timeout=15, check=True))
+                self.assertEqual(run.call_args_list, calls)
+
+        command = ["xcrun", "simctl", "terminate", device, bundle]
+        timeout = subprocess.TimeoutExpired(command, 30)
+        error = subprocess.CalledProcessError(1, command)
+        for case in ("closed", "other-device", "alias", "release", "other-app", "error", "second-error"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder, patch("subprocess.run") as run:
+                receipt = Path(folder, "runner.json")
+                owned = "booted" if case == "alias" else device
+                receipt.write_text(json.dumps(dict(ownedSimulator=owned,
+                                                   previewBuild="Release" if case == "release" else "Debug")))
+                args = ["-", str(receipt), "30", "terminate", device.replace("1", "2") if case == "other-device" else owned,
+                        "other" if case == "other-app" else bundle]
+                run.side_effect = [error if case == "error" else timeout, error if case == "second-error" else None]
+                with patch("sys.argv", args):
+                    if case == "closed":
+                        exec(script, {})
+                    elif case in ("error", "second-error"):
+                        with self.assertRaises(subprocess.CalledProcessError):
+                            exec(script, {})
+                    else:
+                        with self.assertRaisesRegex(SystemExit, "task-owned"):
+                            exec(script, {})
+                        run.assert_not_called()
+                        continue
+                calls = [call(command, timeout=30, check=True)]
+                if case in ("closed", "second-error"):
+                    calls.append(call(command, timeout=15, check=True))
+                self.assertEqual(run.call_args_list, calls)
 
     def test_slow_static_preview_requires_the_original_live_application(self):
         import json
