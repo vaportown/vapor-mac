@@ -65,8 +65,9 @@ final class MissionScheduleTests: XCTestCase {
         capture("ios-interval-return")
 
         preview("B65F3B18")
-        XCUIDevice.shared.press(.home)
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 6) || app.state == .runningBackgroundSuspended)
+        guard pressHomeToBackground(app) else {
+            return XCTFail("Vapor did not enter the background. State \(app.state).")
+        }
         app.activate()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 8))
         closedPreview()
