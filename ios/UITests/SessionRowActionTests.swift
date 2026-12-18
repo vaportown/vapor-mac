@@ -1321,12 +1321,6 @@ final class SessionRowActionTests: XCTestCase {
             XCTAssertFalse(image.exists)
             XCTAssertFalse(problem.exists)
         }
-        func capture(_ name: String) {
-            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-            shot.name = "ios-turn-image-" + name
-            shot.lifetime = .keepAlways
-            add(shot)
-        }
         func verifyImage(label: String = "PNG from turn 5") {
             XCTAssertTrue(image.wait(for: \.isHittable, toEqual: true, timeout: 8))
             XCTAssertEqual(image.label, label)
@@ -1346,42 +1340,44 @@ final class SessionRowActionTests: XCTestCase {
         tap("scan")
         XCTAssertTrue(app.staticTexts["ios.turnImage.instructions"].waitForExistence(timeout: 6))
         review("sample")
-        capture("confirm")
+        checkpoint("ios-turn-image-confirm", in: app) { confirm.isHittable && !image.exists }
         let portraitWidth = window.frame.width
         tap("confirm")
         verifyImage()
         XCTAssertGreaterThan(image.frame.minY, summary.frame.maxY)
-        capture("open")
+        checkpoint("ios-turn-image-open", in: app) { image.isHittable && image.frame.minY > summary.frame.maxY }
         try await rotate(wide: true)
         XCTAssertGreaterThan(window.frame.width, portraitWidth)
         verifyImage()
-        capture("wide")
+        checkpoint("ios-turn-image-wide", in: app) { image.isHittable && image.frame.minX > title.frame.maxX }
         tap("withdraw")
-        verifyRetired("Image sharing ended. Share the image again on your Mac to get a new code.")
-        capture("withdrawn")
+        let ended = "Image sharing ended. Share the image again on your Mac to get a new code."
+        verifyRetired(ended)
+        checkpoint("ios-turn-image-withdrawn", in: app) { problem.label == ended && !image.exists }
         try await rotate(wide: false)
         tap("retry")
         review("damaged")
         tap("confirm")
-        verifyRetired("This PNG couldn’t be opened. Share the image again on your Mac.")
-        capture("unavailable")
+        let damaged = "This PNG couldn’t be opened. Share the image again on your Mac."
+        verifyRetired(damaged)
+        checkpoint("ios-turn-image-unavailable", in: app) { problem.label == damaged && !image.exists }
         tap("retry")
         review("sample")
         tap("confirm")
         verifyImage()
-        capture("recovered")
+        checkpoint("ios-turn-image-recovered", in: app) { image.isHittable && image.label == "PNG from turn 5" }
         tap("withdraw")
-        verifyRetired("Image sharing ended. Share the image again on your Mac to get a new code.")
+        verifyRetired(ended)
         tap("retry")
         let page = "First PDF page from turn 5"
         review("page", label: page)
         let scope = app.staticTexts["ios.turnImage.scope"]
         XCTAssertTrue(scope.label.contains("The PDF stays on your Mac."))
-        capture("page-review")
+        checkpoint("ios-turn-image-page-review", in: app) { confirm.isHittable && title.label == page && !image.exists }
         tap("confirm")
         verifyImage(label: page)
         XCTAssertFalse(scope.exists)
-        capture("page")
+        checkpoint("ios-turn-image-page", in: app) { image.isHittable && image.label == page && !scope.exists }
         app.buttons["Close"].firstMatch.tap()
         XCTAssertTrue(app.buttons["ios.turnImage.scan"].waitForExistence(timeout: 5))
         XCTAssertFalse(image.exists)

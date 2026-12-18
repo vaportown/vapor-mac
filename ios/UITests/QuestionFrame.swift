@@ -3,7 +3,7 @@
 
 import Foundation
 
-/// The prebuilt session-details replay pairs one request with a fresh
+/// The prebuilt detail and media replays pair each request with a fresh
 /// simulator screenshot. No UI action continues while the host captures it.
 enum QuestionFrame {
     struct Failure: Error, CustomStringConvertible {
@@ -31,7 +31,7 @@ enum QuestionFrame {
         try data.write(to: request, options: .atomic)
         // The host gives the first simctl io command up to 90 seconds.
         // Hold the screen for its response plus a short handoff allowance.
-        let first = name == "ios-question-review" || name == "ios-forum-image-copy"
+        let first = name == "ios-question-review" || name == "ios-forum-image-copy" || name == "ios-turn-image-confirm"
         let seconds = first ? 95 : 50
         let deadline = ContinuousClock.now + .seconds(seconds)
         while ContinuousClock.now < deadline {

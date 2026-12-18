@@ -211,7 +211,7 @@ def capture_checkpoints(frames, device, groups, stop, deadline, saved):
     # A cold XCUIScreen query can fail an otherwise healthy test in XCTest.
     # Take one actual screen per request while the runner holds that step.
     request = frames / "request"
-    # XCTest chooses the order of the two methods. Once either starts,
+    # XCTest chooses the method order. Once a method starts,
     # require every checkpoint of that method in order and exactly once.
     pending = list(groups)
     current = ()
@@ -259,10 +259,13 @@ def capture_checkpoints(frames, device, groups, stop, deadline, saved):
 
 
 def run_xctest(arguments, device, deadline, **options):
-    cases = ("SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse",
-             "SessionRowActionTests/testForumOpensOnlyTheReferencedShareAndReturnsAfterWithdrawal")
+    cases = {
+        "session-details": ("SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse",
+                            "SessionRowActionTests/testForumOpensOnlyTheReferencedShareAndReturnsAfterWithdrawal"),
+        "session-media": ("SessionRowActionTests/testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage",),
+    }.get(journey, ())
     groups = [names for case, names in selected if case in cases and "-only-testing:VaporIOSUITests/" + case in arguments]
-    if journey != "session-details" or not groups:
+    if not groups:
         return subprocess.run(arguments, **options)
     record = json.loads((output / "runner.json").read_bytes())
     if (record.get("previewBuild") != "Debug" or record.get("ownedSimulator") != device

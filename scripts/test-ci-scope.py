@@ -1322,6 +1322,16 @@ class CIScopeTests(unittest.TestCase):
         self.assertLess(capture.index("app.state == .runningForeground"), capture.index("QuestionFrame.request(name)"))
         self.assertLess(capture.index("add(image)"), capture.rindex("app.state == .runningForeground"))
 
+    def test_turn_image_holds_the_screen_for_every_capture_and_keeps_the_rotation_diagnostic(self):
+        source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        body = source.split("func testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage()", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(body.count("XCUIScreen.main.screenshot()"), 1)
+        self.assertIn('failure.name = "Turn image rotation failed"', body)
+        for step in ("confirm", "open", "wide", "withdrawn", "unavailable", "recovered", "page-review", "page"):
+            self.assertEqual(body.count('checkpoint("ios-turn-image-' + step + '", in: app) {'), 1)
+        helper = (ROOT / "ios/UITests/QuestionFrame.swift").read_text()
+        self.assertIn('name == "ios-turn-image-confirm"', helper)
+
     def test_question_frames_require_a_fresh_owned_capture_for_each_unchanged_checkpoint(self):
         import json
         import time
@@ -1335,13 +1345,16 @@ class CIScopeTests(unittest.TestCase):
         errors = ("", "owner", "device", "unexpected", "stale", "timeout", "empty", "missing", "assertion")
         checks = [((case,), failure) for failure in errors]
         checks += [((forum,), failure) for failure in errors]
+        image = "SessionRowActionTests/testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage"
+        checks += [((image,), failure) for failure in errors]
         checks += [((case, forum), ""), ((forum, case), ""), ((case, forum), "interleave")]
         for cases, failure in checks:
             flags = ["-only-testing:VaporIOSUITests/" + name for name in sorted(cases)]
             command = ["xcodebuild", "-destination", "platform=iOS Simulator,id=" + phone, *flags, "test-without-building"]
             with self.subTest(cases=cases, failure=failure), tempfile.TemporaryDirectory() as folder:
                 scope = {"__file__": str(script)}
-                with patch("sys.argv", [str(script), phone, folder, "session-details"]):
+                journey = "session-media" if image in cases else "session-details"
+                with patch("sys.argv", [str(script), phone, folder, journey]):
                     exec(plan, scope)
                 path = Path(folder, "runner.json")
                 path.write_text(json.dumps({"ownedSimulator": "other" if failure == "owner" else phone,
