@@ -407,6 +407,20 @@ final class ContinuousListTests: XCTestCase {
         try press("Close preview")
         try await wait(in: host) { abs(document.bounds.height - height) < 1 }
         _ = try card(26, expanded: false)
+
+        // Reports 48 and 49 straddle the first group boundary.
+        move(height - clip.bounds.height)
+        let before = try XCTUnwrap(card(48, expanded: false).accessibilityFrame?())
+        let next = try card(49, expanded: false)
+        let after = try XCTUnwrap(next.accessibilityFrame?())
+        XCTAssertEqual(abs(before.midY - after.midY), 100 + CGFloat(GridDensity.gap), accuracy: 1)
+        XCTAssertTrue(next.accessibilityPerformPress?() == true)
+        try await wait(in: host) { document.bounds.height > height + 60 }
+        move(document.bounds.height - clip.bounds.height)
+        _ = try card(49, expanded: true)
+        try press("Close preview")
+        try await wait(in: host) { abs(document.bounds.height - height) < 1 }
+        _ = try card(49, expanded: false)
         XCTAssertTrue(scroll === viewport(in: host))
         XCTAssertEqual(ArchivePages.reads.withLock { $0 }, ["start", "row-25", "row-25"])
         XCTAssertFalse(surface.isVisible)

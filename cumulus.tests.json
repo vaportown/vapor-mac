@@ -1039,6 +1039,20 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.mission-drop": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/move-missions/run/3",
+      "value": "VaporAppTests.SessionRenderTests/testMissing",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.mission-drop-recovery": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/move-missions/steps/3/image",
+      "value": "mission-drop-removed.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.panel-layout": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/panel-layout/run/3",
