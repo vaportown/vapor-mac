@@ -9,6 +9,14 @@ import Foundation
 @main
 enum CheckSignedAgent {
     static func main() async {
+        // Pull requests can verify the path guard without access to signing,
+        // AppKit, the helper, or any socket.
+        if CommandLine.arguments.dropFirst().elementsEqual(["--check-home"]) {
+            guard let home = getenv("CFFIXED_USER_HOME").map({ String(cString: $0) }),
+                  isolatedHome(home) else { exit(1) }
+            print("Verified a private home for the local service check.")
+            return
+        }
         do { try await check() }
         catch {
             FileHandle.standardError.write(Data("Signed local service check failed. \(error)\n".utf8))
@@ -18,11 +26,36 @@ enum CheckSignedAgent {
 
     enum Failure: Error { case wrongRunner, wrongBundle, unexpectedInventory, serviceUnavailable, incompatibleClientAccepted }
 
+    /// Foundation can spell /private/tmp as /tmp. Require the same private
+    /// directory and a fresh socket location before launching anything.
+    static func isolatedHome(_ path: String) -> Bool {
+        let requested = URL(fileURLWithPath: path, isDirectory: true)
+        let actual = FileManager.default.homeDirectoryForCurrentUser
+        var expected = stat()
+        var resolved = stat()
+        var existing = stat()
+        guard path.hasPrefix("/private/tmp/vapor-agent."),
+              requested.deletingLastPathComponent().path == "/private/tmp",
+              requested.resolvingSymlinksInPath().path == actual.resolvingSymlinksInPath().path,
+              lstat(path, &expected) == 0, expected.st_mode & S_IFMT == S_IFDIR,
+              expected.st_uid == getuid(), expected.st_mode & 0o077 == 0,
+              lstat(actual.path, &resolved) == 0, resolved.st_mode & S_IFMT == S_IFDIR,
+              expected.st_dev == resolved.st_dev, expected.st_ino == resolved.st_ino,
+              LocalEndpoint.standard.path == actual.path + "/.local/state/vapor/agents.sock",
+              lstat(path + "/.local", &existing) != 0, errno == ENOENT
+        else { return false }
+        return true
+    }
+
     /// Simulate an older SDK. This uses the standard authenticated peer check,
     /// sends no prompt, and cannot invoke the SDK's automatic helper launcher.
-    static func rejectIncompatibleClient() throws {
+    static func rejectIncompatibleClient(expectedPID: pid_t) throws {
         let socket = try AgentSocket(timeout: .seconds(5))
         try socket.connect(to: .standard)
+        var peer: pid_t = 0
+        var length = socklen_t(MemoryLayout.size(ofValue: peer))
+        guard getsockopt(socket.fd, SOL_LOCAL, LOCAL_PEERPID, &peer, &length) == 0,
+              length == MemoryLayout<pid_t>.size, peer == expectedPID else { throw Failure.serviceUnavailable }
         try socket.write(AgentWireRequest(version: AgentClient.protocolVersion - 1, prompt: nil))
         let reply: AgentWireReply = try socket.read(within: .seconds(5))
         guard case .failed(.vaporUnavailable) = reply else { throw Failure.incompatibleClientAccepted }
@@ -35,8 +68,7 @@ enum CheckSignedAgent {
               getenv("GITHUB_REPOSITORY").map({ String(cString: $0) }) == "vaportown/vapor-mac",
               getenv("VAPOR_OFFICIAL_BUILD").map({ String(cString: $0) }) == "1",
               let home = getenv("CFFIXED_USER_HOME").map({ String(cString: $0) }),
-              home.hasPrefix("/private/tmp/vapor-agent."),
-              LocalEndpoint.standard.path == home + "/.local/state/vapor/agents.sock"
+              isolatedHome(home)
         else { throw Failure.wrongRunner }
 
         // Start only the candidate we just signed. Do not install it, open AppKit,
@@ -75,7 +107,7 @@ enum CheckSignedAgent {
                 } else {
                     guard status.state == .unsupported else { throw Failure.unexpectedInventory }
                 }
-                try rejectIncompatibleClient()
+                try rejectIncompatibleClient(expectedPID: service.processIdentifier)
                 guard try await client.localStatus() == status, service.isRunning else {
                     throw Failure.unexpectedInventory
                 }
