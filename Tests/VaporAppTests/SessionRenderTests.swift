@@ -759,10 +759,125 @@ final class SessionRenderTests: XCTestCase {
             return Set(band.positions.map(\.key))
         }
         let rows = move(1_200, 642)
-        XCTAssertEqual(rows, Set(ids[18..<34]))
+        XCTAssertEqual(rows, Set(ids[17..<33]))
         XCTAssertEqual(move(1_140, 601), rows)
+        XCTAssertEqual(move(1_080, 601), rows)
         XCTAssertEqual(move(1_200, 660), rows)
-        XCTAssertEqual(move(1_260, 642), Set(ids[19..<35]))
+        XCTAssertEqual(move(1_260, 642), Set(ids[18..<34]))
+    }
+
+    // spec[verify session.grid.layout]
+    func testGridPrefetchCoversHalfARowPastBothEdgesAtFractionalOffsets() {
+        let ids = (0..<100).map(String.init)
+        for columns in [1, 2, 3, 4, 5, 8] {
+            let band = SessionGridBand()
+            let grid = SessionGridBand.Document(ids: ids, columns: columns,
+                                                size: CGSize(width: 84, height: 59), gap: 8, keep: [])
+            band.set(grid)
+            let step = grid.step
+            let height = step * 4
+            let bottom = grid.extent.height - height
+            let offsets = (0...columns).flatMap { i in
+                let edge = (5 + CGFloat(i) / CGFloat(columns)) * step
+                return [edge - 0.25, edge, edge + 0.25]
+            }
+            for y in [0] + offsets + [bottom] + offsets.reversed() {
+                let clip = CGRect(x: 0, y: y, width: grid.extent.width, height: height)
+                band.update(clip: clip, keyboard: false, pressed: false)
+                let keys = Set(band.positions.map(\.key))
+                let buffered = clip.insetBy(dx: 0, dy: -step / 2)
+                let needed = ids.indices.filter { grid.rect($0, origin: .zero).intersects(buffered) }
+                XCTAssertTrue(needed.allSatisfy { keys.contains(ids[$0]) }, "columns \(columns), offset \(y)")
+                XCTAssertEqual(band.positions.count, 9 * columns)
+            }
+        }
+    }
+
+    // spec[verify session.grid.layout]
+    func testGridStartsRecyclingEarlierWhenTheFirstAndLastSetsOverlap() {
+        for count in [79, 80] {
+            let band = SessionGridBand()
+            let ids = (0..<count).map(String.init)
+            band.set(.init(ids: ids, columns: 4, size: CGSize(width: 288, height: 120), gap: 8, keep: []))
+            let clip = CGRect(x: 0, y: 1_024, width: 1_184, height: 640)
+            band.update(clip: clip, keyboard: false, pressed: false)
+            let start = count == 79 ? 23 : 19
+            XCTAssertEqual(Set(band.positions.map(\.key)), Set(ids[start..<(start + 40)]))
+            band.update(clip: clip.offsetBy(dx: 0, dy: -256), keyboard: false, pressed: false)
+            XCTAssertEqual(Set(band.positions.map(\.key)), Set(ids[19..<59]))
+        }
+    }
+
+    // spec[verify session.grid.layout] spec[verify session.grid.identity]
+    func testReversingThenSelectingKeepsTheSameCardsThroughMenuAndDragChanges() {
+        let band = SessionGridBand()
+        let ids = (0..<100).map(String.init)
+        func document(_ order: [String], keeping: Set<String> = []) -> SessionGridBand.Document {
+            .init(ids: order, columns: 4, size: CGSize(width: 288, height: 120), gap: 8, keep: keeping)
+        }
+        band.set(document(ids))
+        let clip = CGRect(x: 0, y: 1_280, width: 1_184, height: 640)
+        band.update(clip: clip, keyboard: false, pressed: false)
+        let keys = band.positions.map(\.key)
+        let selected = ids[42]
+        XCTAssertTrue(keys.contains(selected))
+        band.update(clip: clip.offsetBy(dx: 0, dy: -256), keyboard: false, pressed: false)
+        XCTAssertEqual(band.positions.map(\.key), keys)
+        band.set(document(ids, keeping: [selected]))
+        XCTAssertEqual(band.positions.map(\.key), keys)
+        band.set(document(ids, keeping: [selected, ids[1]]))
+        XCTAssertEqual(Set(band.positions.map(\.key)), Set(keys + [ids[1]]))
+        band.set(document(ids, keeping: [selected]))
+        XCTAssertEqual(band.positions.map(\.key), keys)
+        band.update(clip: clip, keyboard: false, pressed: true)
+        band.finishDrag()
+        XCTAssertEqual(band.positions.map(\.key), keys)
+
+        // A replacement at the same coordinates still needs its new action.
+        var changed = ids
+        changed[44] = "new"
+        band.set(document(changed))
+        XCTAssertTrue(band.positions.contains { $0.key == "new" })
+        XCTAssertFalse(band.positions.contains { $0.key == ids[44] })
+    }
+
+    // spec[verify session.grid.layout] spec[verify session.grid.identity]
+    func testGridRestoresPrefetchWhenScrollingAwayFromEitherEndWithASelection() {
+        for count in [60, 100] {
+            let band = SessionGridBand()
+            let ids = (0..<count).map(String.init)
+            func document(_ index: Int) -> SessionGridBand.Document {
+                .init(ids: ids, columns: 4, size: CGSize(width: 288, height: 120), gap: 8, keep: [ids[index]])
+            }
+            let grid = document(0)
+            let top = CGRect(x: 0, y: 0, width: grid.extent.width, height: 609)
+            let bottom = grid.extent.height - top.height
+            func move(_ y: CGFloat) {
+                let clip = top.offsetBy(dx: 0, dy: y)
+                band.update(clip: clip, keyboard: false, pressed: false)
+                let keys = Set(band.positions.map(\.key))
+                let area = y == 0 || y == bottom ? clip : clip.insetBy(dx: 0, dy: -grid.step / 2)
+                let needed = ids.indices.filter { grid.rect($0, origin: .zero).intersects(area) }
+                XCTAssertTrue(needed.allSatisfy { keys.contains(ids[$0]) }, "count \(count), y \(y)")
+                XCTAssertLessThanOrEqual(keys.count, 41)
+            }
+            band.set(grid)
+            move(0)
+            band.set(document(count - 1))
+            move(bottom)
+            for distance in [16, 42, 92, 146, 336, 493] as [CGFloat] { move(bottom - distance) }
+            move(bottom)
+            band.set(grid)
+            move(0)
+            for distance in [16, 42, 92, 146, 336, 493] as [CGFloat] { move(distance) }
+
+            // Returning from the bottom with the first card still selected
+            // used to drop card 20 just 50 points above the visible area.
+            move(bottom)
+            move(810)
+            XCTAssertTrue(band.positions.contains { $0.key == ids[0] })
+            XCTAssertTrue(band.positions.contains { $0.key == ids[20] })
+        }
     }
 
     // spec[verify session.grid.layout] spec[verify session.grid.identity]

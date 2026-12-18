@@ -316,8 +316,14 @@ final class DisplayScrollTests: XCTestCase {
         XCTAssertEqual(edited.reduce(0, +), 16 + 16)
         let rebinds = try XCTUnwrap(report["rebinds"] as? [Int])
         let steps = rebinds.indices.filter { rebinds[$0] > 0 }
-        XCTAssertEqual(steps.count, 29)
-        XCTAssertEqual(steps.filter { trace.edits.contains($0 + 1) }.count, 14)
+        // One row for prefetch and two for a reversal. The first replacement
+        // is at row 4. The clip reaches row 31 on its last 16-point move.
+        let expected = (4...31).map { row in
+            Int(ceil(Double(row * 60 + 41) / 16)) - 1
+        }
+        XCTAssertEqual(steps, expected)
+        XCTAssertEqual(rebinds.reduce(0, +), expected.count)
+        XCTAssertEqual(steps.filter { trace.edits.contains($0 + 1) }.count, 13)
         XCTAssertEqual(steps.filter { i in shifted.edits.contains { abs($0 - i) <= 1 } }, [118])
         XCTAssertTrue(JSONSerialization.isValidJSONObject(report))
     }
