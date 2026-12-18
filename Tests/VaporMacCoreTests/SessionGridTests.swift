@@ -521,7 +521,7 @@ final class SessionMarksFileTests: XCTestCase {
         marks.projectColours["vapor"] = ProjectColour(slot: 3, firstSeenAtMs: 1, lastActiveAtMs: 2)
         let previous = JSONEncoder()
         previous.outputFormatting = [.sortedKeys, .prettyPrinted]
-        try previous.encode(marks).write(to: url)
+        try SessionMarksFile.writePrivately(previous.encode(marks), to: url)
         let reopened = SessionMarksFile.load(from: url).0
         XCTAssertEqual(reopened, marks)
         try SessionMarksFile.save(reopened, to: url)
