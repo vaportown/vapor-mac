@@ -1211,6 +1211,56 @@ private actor DeferredMissionPage {
         XCTAssertTrue(grid.more.isEmpty)
     }
 
+    // spec[verify mission.grid.section]
+    func testDelayedMissionDropCannotClaimTheNextDrag() async throws {
+        let grid = MissionGrid()
+        let source = scope(host: "a")
+        await grid.load(source) { _, _ in try missionPage("a", ids: ["grid-0", "grid-1", "grid-2", "grid-3"]) }
+        let keys = grid.rows.map(\.gridKey)
+        guard keys.map(\.id) == ["grid-0", "grid-1", "grid-2", "grid-3"] else {
+            return XCTFail("Expected the four Missions in order.")
+        }
+        let session = MissionDropSession()
+        let old = MissionGridDrag(window: grid.dragScope, subject: keys[3].subject)
+        let fresh = MissionGridDrag(window: grid.dragScope, subject: keys[2].subject)
+        session.enter()
+        let delayed = try XCTUnwrap(session.release(on: keys[0], in: grid))
+        await grid.load(source) { _, _ in try missionPage("a", ids: ["grid-1", "grid-2", "grid-3"]) }
+        session.invalidate()
+        session.enter()
+        XCTAssertFalse(delayed(old))
+        let deliver = try XCTUnwrap(session.release(on: keys[1], in: grid))
+        XCTAssertNil(session.release(on: keys[1], in: grid))
+        XCTAssertFalse(delayed(old))
+        XCTAssertTrue(deliver(fresh))
+        XCTAssertFalse(deliver(fresh))
+        XCTAssertEqual(grid.rows.map(\.id), ["grid-2", "grid-1", "grid-3"])
+
+        session.enter()
+        session.exit()
+        XCTAssertNil(session.release(on: keys[2], in: grid))
+        session.enter()
+        let hidden = try XCTUnwrap(session.release(on: keys[2], in: grid))
+        session.invalidate()
+        session.enter()
+        XCTAssertFalse(hidden(old))
+        XCTAssertEqual(grid.rows.map(\.id), ["grid-2", "grid-1", "grid-3"])
+        let valid = try XCTUnwrap(session.release(on: keys[2], in: grid))
+        session.enter()
+        let foreign = try XCTUnwrap(session.release(on: keys[2], in: grid))
+        XCTAssertFalse(foreign(MissionGridDrag(window: UUID(), subject: old.subject)))
+        XCTAssertFalse(foreign(old))
+        session.enter()
+        let selfDrop = try XCTUnwrap(session.release(on: keys[2], in: grid))
+        XCTAssertFalse(selfDrop(fresh))
+        session.enter()
+        // The last provider fails to decode and never delivers a payload.
+        XCTAssertNotNil(session.release(on: keys[1], in: grid))
+        XCTAssertTrue(valid(old))
+        XCTAssertFalse(valid(old))
+        XCTAssertEqual(grid.rows.map(\.id), ["grid-3", "grid-2", "grid-1"])
+    }
+
     func testMissionPinsAndMovesSurviveRelaunchAndStayOnTheirAccountAndHost() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

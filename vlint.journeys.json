@@ -727,6 +727,18 @@
       "run": ["bash", "scripts/replay-home.sh"],
       "sources": ["Sources/VaporApp/PermissionCenter.swift", "Sources/VaporApp/SettingsView.swift", "Sources/VaporApp/OnboardingWindow.swift", "Sources/VaporApp/SpeechCapture.swift", "Sources/VaporApp/AutomaticSummaries.swift", "Sources/VaporApp/MainWindow/SessionDetailView.swift", "Sources/VaporApp/SnapshotRenderer.swift", "Tests/VaporAppTests/PermissionRefreshTests.swift", "Tests/VaporAppTests/AutomaticSummaryTests.swift"]
     },
+    "move-missions": {
+      "title": "Move a Mission after the previous target disappears",
+      "start": "Use a Mac with full Xcode and Metal. A hidden window shows seven running Missions and synthetic sessions from one Mac. The fixture disables connections and app activation.",
+      "steps": [
+        {"action": "Open the narrow grid.", "expect": "Missions appear in one column, starting with Review grid-0.", "image": "mission-drop-narrow.png"},
+        {"action": "Open the last session, return to the first Mission, and widen the grid.", "expect": "The first row shows Review grid-0, Review grid-1, and Review grid-2.", "image": "mission-drop-wide.png"},
+        {"action": "Drag Review grid-3 over Review grid-0. The host removes Review grid-0 before you release.", "expect": "Review grid-1 stays first. The old drag leaves Review grid-3 in place.", "image": "mission-drop-removed.png"},
+        {"action": "Drag Review grid-2 onto Review grid-1 at the same point.", "expect": "Review grid-2 moves to the front. Review grid-1 and Review grid-3 follow in that order.", "image": "mission-drop-moved.png"}
+      ],
+      "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.SessionRenderTests/testMixedGridAlignsBothSectionsAndRevealsTheSelectedSession"],
+      "sources": ["Sources/VaporApp/MainWindow/SessionGridView.swift", "Sources/VaporApp/MainWindow/MissionGrid.swift", "Tests/VaporAppTests/SessionRenderTests.swift", "Tests/VaporAppTests/MissionGridTests.swift"]
+    },
     "keyboard-missions": {
       "title": "Reach a paused Mission from the session grid by keyboard",
       "start": "Open a Mac window with a draft, one paused Mission and 24 sessions on a synthetic host.",
