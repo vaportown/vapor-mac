@@ -1353,7 +1353,7 @@
         {"action": "Scan again, use the damaged reply and tap Open original.", "expect": "The phone explains how to recover. No original or summary remains.", "image": "ios-turn-reply-unavailable.png"},
         {"action": "Scan a fresh test code and confirm Open original again.", "expect": "The original returns under the same turn after a fresh confirmation. Close clears it.", "image": "ios-turn-reply-recovered.png"}
       ],
-      "run": ["bash", "scripts/replay-ios.sh", "session-media"],
+      "run": ["bash", "scripts/replay-ios.sh", "session-actions"],
       "sources": ["Sources/VaporIOS/IOSSharedTurn.swift", "Sources/VaporIOS/IOSChapterHistory.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/Tab/IOSTabScanner.swift", "Sources/VaporUI/NearbyTurn.swift", "Sources/VaporUI/VaporMarkdown.swift", "Sources/VaporTabLink/NearbyHistory.swift", "Sources/VaporMacCore/NearbyFilePreview.swift", "Tests/VaporAppTests/NearbyTurnImageTests.swift", "Tests/VaporTabLinkTests/NearbyHistoryTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
     },
     "ios-forum-sketch": {

@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "On 424437c9 with the iPhone work through f4b1bc4 and the Forum checkpoint changes, pinned vlint 0.9.3 resolves 78 journeys, 31 replay commands and 350 source files. The 535 steps use 527 distinct images. The simulator app and tests compiled. All 34 inventory tests passed, including fresh owned screenshots in both XCTest orders, invalid frame rejection, both Mission row heights and safe dismissal of chat choices. The hosted replay on f68b48a1 showed both row sizes and the anchored popover. The revised gestures and Forum capture still need their hosted run.",
-    "fingerprint": "c389f9c11f1d174353af0ea9ee81aeff575e8aed1bff78ed659aac1b089de338"
+    "evidence": "Against 0aa6a514, vlint 0.9.3 resolves all 78 journeys and their 350 source files. Only ios-turn-reply changes its replay command. Both iOS 17 and 26 select every prior suite and checkpoint exactly once across the four access jobs. The seven reply checkpoints move together from session-media to session-actions. The access and CI test and image sets match the base. All 37 CI scope tests pass, including the mapping from each replay command to its selected tests. The successful media run 50303952847 shows all seven states through recovery. The new assignment runs in simulator CI.",
+    "fingerprint": "03ff91833251dd30bea950f604a7064d200a2fd5e7cb4c221b211a09aca95c68"
   },
   "mac.minimum": {
     "assessment": "supported",
