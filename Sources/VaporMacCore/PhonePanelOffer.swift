@@ -42,8 +42,9 @@ public struct PhonePanelOffer: Equatable, Identifiable, Sendable {
         case (nil, true):
             app = .files
             if let file = files.offer {
-                title = file.label
-                detail = ByteCountFormatter.string(fromByteCount: Int64(file.bytes), countStyle: .file)
+                title = file.name ?? file.label
+                let size = ByteCountFormatter.string(fromByteCount: Int64(file.bytes), countStyle: .file)
+                detail = file.name == nil ? size : file.label + " · " + size
                 action = "Preview shared file"
             } else {
                 title = "Shared folder"

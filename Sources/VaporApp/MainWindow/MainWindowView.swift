@@ -599,8 +599,12 @@ struct MainWindowView: View {
                 }
                 .environment(\.vaporFieldRecord, store.sessionsCurrent ? .session(task) : nil)
                 .environment(\.macForumImages, forumImages(for: task))
+                .environment(\.panelLayoutSharing, { subject, layout, panel, source, current in
+                    AnyView(ShareAppDesign(store: store, model: model, task: task, item: .layout(subject, layout),
+                                           panel: panel, source: source, current: current))
+                })
                 .environment(\.appDesignSharing, { proposal, panel, source, current in
-                    AnyView(ShareAppDesign(store: store, model: model, task: task, proposal: proposal,
+                    AnyView(ShareAppDesign(store: store, model: model, task: task, item: .design(proposal),
                                            panel: panel, source: source, current: current))
                 })
             } else {
@@ -625,7 +629,16 @@ struct MainWindowView: View {
             store.isMainWindowOpen && !store.state.subscriptionRequired && store.connectionGeneration == generation &&
                 SessionIdentity.same(store.confirmedApprovalHost, host)
         }
-        return MissionConversation(host: host, generation: generation, available: available) { args, payload in
+        let schedule = store.cloudToken.map { token in
+            MissionConversation.ScheduleShare(owner: {
+                try CloudHostLinker.requirePerson()
+                guard NSApp.isActive, available(), SessionIdentity.same(store.cloudToken, token) else { throw CancellationError() }
+                let owner = try await store.client.fetchCurrentDeviceUserId(token: token)
+                guard NSApp.isActive, available(), SessionIdentity.same(store.cloudToken, token) else { throw CancellationError() }
+                return owner
+            }, code: { ShareChapterHistory.render($0) })
+        }
+        return MissionConversation(host: host, generation: generation, schedule: schedule, available: available) { args, payload in
             guard available() else { throw CancellationError() }
             if args.starts(with: ["mission", "edit"]) { try CloudHostLinker.requirePerson() }
             // The editing helper has a 60-second budget. Give the local CLI

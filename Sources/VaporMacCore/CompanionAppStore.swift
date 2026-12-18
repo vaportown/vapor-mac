@@ -218,6 +218,14 @@ public struct CompanionMacChoices: Sendable {
         guard let id, selectedHostId == nil || SessionIdentity.same(selectedHostId, id) else { return false }
         return permitsMissions && permits(id)
     }
+
+    /// A Sessions filter can seed a blank draft, but Auto and older drafts
+    /// without a destination do not select a computer for a private transcript.
+    // spec[impl writing.meeting.recovery]
+    public func meetingHost(for draft: PromptDraftBody) -> String? {
+        guard let host = draft.destination?.host, permitsMissionSession(host) else { return nil }
+        return host
+    }
 }
 
 /// A missing snapshot says nothing about how many Macs or sessions a person has.

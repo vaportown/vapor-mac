@@ -24,6 +24,69 @@ final class NearbyFilePreviewTests: XCTestCase, @unchecked Sendable {
         return try XCTUnwrap(ForumImage.read(String(decoding: JSONSerialization.data(withJSONObject: fields), as: UTF8.self)))
     }
 
+    @MainActor func testReviewedFileNameIsOnlyALabelAndCannotRequestDataOrGrantAnotherImage() async throws {
+        let png = try XCTUnwrap(NearbyFilePreview.Selection(file: file, mime: "image/png", bytes: 69, sha256: pngHash))
+        let host = NearbyFilePreview.Publisher()
+        let phone = NearbyFilePreview.Reader()
+        let links = NearbyReading.Reader()
+        host.attach(visit, subject: subject) { _, index in
+            XCTAssertNil(index, "A name must never initiate a file read.")
+            return Data()
+        }
+        let grant = try await host.approve(png, subject: subject, visit: visit, reviewedName: "Café.png")
+        let data = try JSONEncoder().encode(grant)
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains(file))
+        let offer = try JSONDecoder().decode(NearbyFilePreview.Offer.self, from: data)
+        XCTAssertEqual(offer.name, "Café.png")
+        phone.update(offer)
+        let tab = try XCTUnwrap(PhonePanelOffer(links: links, files: phone, subject: subject, current: { true }))
+        XCTAssertEqual(tab.title, "Café.png")
+        XCTAssertTrue(tab.detail.hasPrefix("Shared PNG"))
+        XCTAssertTrue(try tab.permits(image(), in: subject))
+        XCTAssertFalse(try tab.open(image(file: "f_" + String(repeating: "b", count: 26)), in: subject))
+        XCTAssertFalse(tab.open(in: FieldSubject(kind: .session, id: "other", host: "mac", project: "project")))
+        XCTAssertNil(phone.pending)
+        XCTAssertTrue(tab.open(in: subject))
+        XCTAssertNotNil(phone.pending)
+        let next = try await host.approve(png, subject: subject, visit: visit, reviewedName: "Another.png")
+        phone.update(next)
+        XCTAssertNil(phone.pending)
+        XCTAssertFalse(tab.open(in: subject))
+        host.withdraw(next)
+        phone.update(await host.confirmed(visit: visit))
+        XCTAssertFalse(phone.available)
+    }
+
+    @MainActor func testUnsafeNamesCannotBeSentOrReceivedAndTurnGrantsNeverCarryNames() async throws {
+        let host = NearbyFilePreview.Publisher()
+        let phone = NearbyFilePreview.Reader()
+        host.attach(visit, subject: subject) { _, _ in Data() }
+        let original = try await host.approve(selection, subject: subject, visit: visit)
+        let data = try JSONEncoder().encode(original)
+        var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertNil(fields["name"])
+        for unsafe in ["", " ", ".private", "../tool", "one..two", "a/b", #"C:\note"#, "x:y",
+                       "name\nline", "chart\u{202e}gnp", "result-\(file).txt", String(repeating: "q", count: 256)] {
+            XCTAssertNil(NearbyFilePreview.Offer.reviewedName(unsafe))
+            do {
+                _ = try await host.approve(selection, subject: subject, visit: visit, reviewedName: unsafe)
+                XCTFail("An unsafe name cannot be attached to the grant.")
+            } catch is CancellationError {}
+            XCTAssertEqual(host.offer, original)
+            fields["name"] = unsafe
+            let altered = try JSONSerialization.data(withJSONObject: fields)
+            phone.update(try JSONDecoder().decode(NearbyFilePreview.Offer.self, from: altered))
+            XCTAssertFalse(phone.available)
+            XCTAssertNil(phone.pending)
+        }
+        let turn = try NearbyFilePreview.Offer.turn(format: .markdown, bytes: text.count, sha256: digest)
+        let turnBytes = try JSONEncoder().encode(turn)
+        var turnFields = try XCTUnwrap(JSONSerialization.jsonObject(with: turnBytes) as? [String: Any])
+        turnFields["name"] = "meeting.md"
+        let alteredTurn = try JSONSerialization.data(withJSONObject: turnFields)
+        XCTAssertNil(try JSONDecoder().decode(NearbyFilePreview.Offer.self, from: alteredTurn).turnRequest)
+    }
+
     // spec[verify files.preview.from-paired-host] spec[verify forum.page.rich]
     @MainActor func testForumMatchesOneApprovedPNGWithoutSendingItsIdentifierOrReadingOnDisplay() async throws {
         @MainActor final class Visit { var current = true; var reads = 0 }

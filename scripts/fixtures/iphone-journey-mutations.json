@@ -1,0 +1,12 @@
+{
+  "replay.ios-large-prompt": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps/5/expect", "value": "Larger Text hides Cancel while typing.", "expect": ["journeys.replay"], "expectBroken": []},
+  "replay.mac-session-tabs-approval": {"path": "vlint.journeys.json", "pointer": "/journeys/share-session-tabs/steps/1/image", "value": "layout-review-320.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
+  "replay.ios-session-tabs-withdrawal": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-tabs/steps/1/image", "value": "ios-layout-review.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
+  "replay.ios-forum-document-fallback": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-forum-documents/steps/2/image", "value": "ios-forum-card.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
+  "replay.mac-declined-prompt": {"path": "vlint.journeys.json", "pointer": "/journeys/review-session-mission/steps/2/image", "value": "kept-queued-320.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
+  "replay.ios-declined-prompt": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-mission/steps/2/image", "value": "ios-session-queued.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
+  "replay.ios-interval-resume": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-mission-schedule-review/steps/2/image", "value": "ios-interval-draft.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
+  "replay.ios-interval-pending": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-mission-schedule-review/steps/4/image", "value": "ios-interval-checked.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
+  "replay.phone-interval-save": {"path": "vlint.journeys.json", "pointer": "/journeys/approve-phone-interval/steps/1/image", "value": "schedule-preview-320.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
+  "replay.phone-interval-check": {"path": "vlint.journeys.json", "pointer": "/journeys/approve-phone-interval/steps/9/image", "value": "schedule-stop-720.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]}
+}

@@ -372,6 +372,32 @@ class CaptureEntryTests(unittest.TestCase):
         found = entries.scan_symbols({sparkle: "_dlsym\n_NSClassFromString\n"})
         self.assertIn(f"capture symbols in {entries.MAIN_EXECUTABLE}: _OBJC_CLASS_$_AVAudioEngine is listed but no longer found", found)
 
+    def test_schedule_discovery_does_not_accept_missing_or_other_services(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            for name in ["scripts/bundle-app.sh", "ios/Info.plist", "ios/Share/Info.plist", entries.SERVICE_PLIST]:
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_bytes((ROOT / name).read_bytes())
+            self.assertEqual(entries.scan_plists(root), [])
+            phone = root / "ios/Info.plist"
+            info = entries.plistlib.loads(phone.read_bytes())
+            expected = ["_vapor-tab._tcp", "_vapor-reads._tcp", "_vapor-edit._tcp"]
+            self.assertEqual(info["NSBonjourServices"], expected)
+            for services in [expected[:-1], [*expected, "_extra._tcp"], [*expected, "_vapor-edit._tcp"]]:
+                info["NSBonjourServices"] = services
+                phone.write_bytes(entries.plistlib.dumps(info))
+                self.assertIn("phone discovery: expected only the tab, sharing and Mission schedule services",
+                              entries.scan_plists(root))
+            phone.write_bytes((ROOT / "ios/Info.plist").read_bytes())
+            bundle = root / "scripts/bundle-app.sh"
+            source = bundle.read_text()
+            service = "<string>_vapor-edit._tcp</string>"
+            self.assertEqual(source.count(service), 1)
+            for mutation in ["", service * 2, service + "<string>_extra._tcp</string>"]:
+                bundle.write_text(source.replace(service, mutation))
+                self.assertIn("Mac discovery: expected only the sharing and Mission schedule services",
+                              entries.scan_plists(root))
+
     def test_url_types_in_the_service_info_plist_are_caught(self):
         with tempfile.TemporaryDirectory() as folder:
             root = pathlib.Path(folder)
@@ -383,7 +409,7 @@ class CaptureEntryTests(unittest.TestCase):
             info = entries.plistlib.loads(phone.read_bytes())
             info["NSBonjourServices"].append("_other._tcp")
             phone.write_bytes(entries.plistlib.dumps(info))
-            self.assertIn("phone discovery: expected only the shared tab and session summary services", entries.scan_plists(root))
+            self.assertIn("phone discovery: expected only the tab, sharing and Mission schedule services", entries.scan_plists(root))
             phone.write_bytes((ROOT / "ios/Info.plist").read_bytes())
             share = root / "ios/Share/Info.plist"
             info = entries.plistlib.loads(share.read_bytes())

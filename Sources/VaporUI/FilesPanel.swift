@@ -84,7 +84,8 @@ private struct FileReader: View {
                                let selection = file.shareable(preview) {
                                 ShareFilePreview(source: source, subject: subject, file: file, selection: selection,
                                                  publisher: publisher, visit: visit)
-                                    .id([visit.uuidString, file.id, file.sha256])
+                                    .id([visit.uuidString, file.id, file.sha256, file.mime,
+                                         String(file.bytes), Data(file.name.utf8).base64EncodedString()])
                             }
                             if file.playable {
                                 Button(media ? "Close media" : "Load media") { reload(play: !media) }
@@ -336,6 +337,8 @@ private struct ShareFilePreview: View {
     @State private var message: String?
     @State private var sent: NearbyFilePreview.Offer?
 
+    private var reviewedName: String? { NearbyFilePreview.Offer.reviewedName(file.name) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             if let sent, publisher.offer == sent {
@@ -346,6 +349,13 @@ private struct ShareFilePreview: View {
                      ? "Share this PNG, including any embedded metadata, with the iPhone reading this session?"
                      : "Share this entire document with the iPhone reading this session?")
                     .fixedSize(horizontal: false, vertical: true)
+                if let reviewedName {
+                    Text(verbatim: "The iPhone will also see the name “\(reviewedName)”.")
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("The file name will stay on this Mac.")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Text("Leaving this file ends sharing. Other files stay private.")
                     .fixedSize(horizontal: false, vertical: true)
                 VaporActionRow {
@@ -368,7 +378,8 @@ private struct ShareFilePreview: View {
                 let fresh = try await PanelFile.read(source, subject, id: file.id)
                 guard !Task.isCancelled, source.reading?.offer == nil, fresh == file,
                       fresh.name.utf8.elementsEqual(file.name.utf8) else { throw CancellationError() }
-                let approved = try await publisher.approve(selection, subject: subject, visit: visit)
+                let approved = try await publisher.approve(selection, subject: subject, visit: visit,
+                                                           reviewedName: reviewedName)
                 guard !Task.isCancelled, source.reading?.offer == nil else {
                     publisher.withdraw(approved)
                     throw CancellationError()

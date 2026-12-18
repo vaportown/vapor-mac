@@ -1,9 +1,27 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
-#if os(macOS)
+import CryptoKit
 import Foundation
 import VaporMacCore
+
+/// A read may be possible after a nearby review closes. An authorization
+/// to preview or save, unlike the signed-in read, cannot outlive that link.
+@MainActor protocol MissionEditTransport: Sendable {
+    var host: String { get }
+    var generation: UInt64 { get }
+    var available: @MainActor @Sendable () -> Bool { get }
+    var intervalOnly: Bool { get }
+    var connected: Bool { get }
+    func edit(_ request: MissionEdit.Request) async throws -> Data
+}
+
+#if os(macOS)
+extension MissionConversation: MissionEditTransport {
+    var intervalOnly: Bool { false }
+    var connected: Bool { available() }
+}
+#endif
 
 /// A draft belongs to the Mission. A proposal belongs to a particular visit
 /// to that Mission on one connection. Never persist the authorization to save.
@@ -31,6 +49,32 @@ struct MissionEditFlow {
     var receipt: UInt64?
     var confirmedCost: Int64?
     var checkedFrom: UInt64?
+    var expectedSchedule: ExpectedSchedule?
+
+    /// A nearby save claims precisely one changed field. Do not present a
+    /// different definition at that same revision as the authorized result.
+    struct ExpectedSchedule {
+        let status: MissionStatus
+        let pool: String?
+        let stamp: SHA256Digest
+
+        init(_ change: MissionEdit.Change, mission: VaporMission) throws {
+            guard change.field == .interval, let seconds = UInt64(change.after) else {
+                throw VaporClientError.invalidResponse
+            }
+            var brief = mission.brief
+            brief.wake.everySecs = seconds
+            status = mission.status
+            pool = mission.fundingPool
+            stamp = SHA256.hash(data: try MissionWire.encode(brief))
+        }
+
+        func matches(_ mission: VaporMission) -> Bool {
+            guard mission.status == status, SessionIdentity.same(mission.fundingPool, pool),
+                  let data = try? MissionWire.encode(mission.brief) else { return false }
+            return SHA256.hash(data: data) == stamp
+        }
+    }
 
     /// Reconnect may restore a read and its usage notice. It must never
     /// restore the proposal, confirmation, signing capability or request.
@@ -39,6 +83,7 @@ struct MissionEditFlow {
         let original: UInt64
         let receipt: UInt64?
         let cost: Int64?
+        let expectedSchedule: ExpectedSchedule?
         let message: String?
 
         init?(_ flow: MissionEditFlow, mission: VaporMission?) {
@@ -48,15 +93,18 @@ struct MissionEditFlow {
             original = flow.checkedFrom ?? mission.revision
             receipt = flow.receipt
             cost = flow.confirmedCost
+            expectedSchedule = flow.expectedSchedule
             message = flow.message
         }
 
         func matches(_ mission: VaporMission) -> Bool {
             project.elementsEqual(mission.brief.project.utf8) && directory.elementsEqual(mission.brief.cwd.utf8)
+                && (mission.revision != receipt || expectedSchedule?.matches(mission) != false)
         }
 
         var restored: MissionEditFlow {
-            MissionEditFlow(phase: .check, message: message, receipt: receipt, confirmedCost: cost, checkedFrom: original)
+            MissionEditFlow(phase: .check, message: message, receipt: receipt, confirmedCost: cost, checkedFrom: original,
+                            expectedSchedule: expectedSchedule)
         }
     }
 
@@ -92,7 +140,7 @@ struct MissionEditFlow {
 extension MissionWorkspaceModel {
     static var editTime: UInt64 { UInt64(max(0, Date().timeIntervalSince1970)) }
 
-    private func holds(_ record: VaporMission, _ source: MissionConversation, navigation: Int) -> Bool {
+    func holdsEdit(_ record: VaporMission, _ source: any MissionEditTransport, navigation: Int) -> Bool {
         guard !Task.isCancelled, navigationRevision == navigation, screen == .detail, answerReview == nil,
               pending == nil, !chatUnconfirmed, !confirmingEnd, !showingGrant, !showingSignal,
               source.available(), SessionIdentity.same(source.host, host),
@@ -104,13 +152,14 @@ extension MissionWorkspaceModel {
         return old == live
     }
 
-    func canPreviewEdit(_ record: VaporMission, source: MissionConversation) -> Bool {
-        guard case .idle = chatEdit.phase, !busy, MissionEdit.validPrompt(chatDraft),
-              holds(record, source, navigation: navigationRevision), let current else { return false }
-        return MissionEdit.Schedule(current, now: Self.editTime) != nil
+    func canPreviewEdit(_ record: VaporMission, source: any MissionEditTransport) -> Bool {
+        guard case .idle = chatEdit.phase, !busy, source.connected, MissionEdit.validPrompt(chatDraft),
+              holdsEdit(record, source, navigation: navigationRevision), let current else { return false }
+        return source.intervalOnly ? NearbyMissionSchedule.eligible(current, now: Self.editTime)
+            : MissionEdit.Schedule(current, now: Self.editTime) != nil
     }
 
-    func previewEdit(_ record: VaporMission, source: MissionConversation) {
+    func previewEdit(_ record: VaporMission, source: any MissionEditTransport) {
         guard canPreviewEdit(record, source: source),
               let request = MissionEdit.Request(mission: record, prompt: chatDraft, now: Self.editTime) else { return }
         let position = navigationRevision, draft = chatDraft, expires = ContinuousClock.now + .seconds(600)
@@ -118,11 +167,11 @@ extension MissionWorkspaceModel {
         let attempt = chatEdit.id
         work {
             defer { if self.chatEdit.id == attempt, case .previewing = self.chatEdit.phase { self.chatEdit.interrupt() } }
-            guard self.chatEdit.id == attempt, self.holds(record, source, navigation: position), SessionIdentity.same(self.chatDraft, draft),
-                  case .previewing = self.chatEdit.phase else { return }
+            guard self.chatEdit.id == attempt, self.holdsEdit(record, source, navigation: position), SessionIdentity.same(self.chatDraft, draft),
+                  case .previewing = self.chatEdit.phase, source.connected else { return }
             let data = try? await source.edit(request)
             guard !Task.isCancelled, self.chatEdit.id == attempt, case .previewing = self.chatEdit.phase else { return }
-            guard self.holds(record, source, navigation: position), SessionIdentity.same(self.chatDraft, draft),
+            guard self.holdsEdit(record, source, navigation: position), SessionIdentity.same(self.chatDraft, draft),
                   let data, let current = self.current,
                   let result = try? request.read(data, mission: current, now: Self.editTime)
             else {
@@ -131,6 +180,10 @@ extension MissionWorkspaceModel {
             }
             switch result {
             case .proposal(let review):
+                guard source.connected, !source.intervalOnly || NearbyMissionSchedule.interval(review) != nil else {
+                    self.chatEdit = MissionEditFlow(message: "No interval change to review. " + MissionEditFlow.fuel(review.cost))
+                    return
+                }
                 let offer = MissionEditFlow.Offer(review: review, generation: source.generation, navigation: position,
                                                   expires: expires)
                 self.chatEdit = MissionEditFlow(phase: .review(offer))
@@ -143,14 +196,15 @@ extension MissionWorkspaceModel {
     }
 
     private func acceptedEdit(_ offer: MissionEditFlow.Offer, record: VaporMission,
-                              source: MissionConversation) -> MissionEdit.Request? {
+                              source: any MissionEditTransport) -> MissionEdit.Request? {
         guard case .review(let active) = chatEdit.phase, active.review.request.requestId == offer.review.request.requestId,
-              active.generation == source.generation, ContinuousClock.now < active.expires,
-              holds(record, source, navigation: active.navigation), let current else { return nil }
+              active.generation == source.generation, ContinuousClock.now < active.expires, source.connected,
+              !source.intervalOnly || NearbyMissionSchedule.interval(active.review) != nil,
+              holdsEdit(record, source, navigation: active.navigation), let current else { return nil }
         return active.review.acceptance(current, draft: chatDraft, now: Self.editTime)
     }
 
-    func canSaveEdit(_ offer: MissionEditFlow.Offer, record: VaporMission, source: MissionConversation) -> Bool {
+    func canSaveEdit(_ offer: MissionEditFlow.Offer, record: VaporMission, source: any MissionEditTransport) -> Bool {
         !busy && acceptedEdit(offer, record: record, source: source) != nil
     }
 
@@ -166,7 +220,7 @@ extension MissionWorkspaceModel {
         refusedEdit(.stale, cost: active.review.cost, saving: false)
     }
 
-    func saveEdit(_ offer: MissionEditFlow.Offer, record: VaporMission, source: MissionConversation) {
+    func saveEdit(_ offer: MissionEditFlow.Offer, record: VaporMission, source: any MissionEditTransport) {
         guard canSaveEdit(offer, record: record, source: source) else { return }
         let original = chatEdit.id, draft = chatDraft
         work {
@@ -175,11 +229,14 @@ extension MissionWorkspaceModel {
                 self.chatEdit.interrupt()
                 return
             }
+            let expected = try source.intervalOnly ? NearbyMissionSchedule.interval(offer.review).map {
+                try MissionEditFlow.ExpectedSchedule($0, mission: record)
+            } : nil
             self.chatEdit = MissionEditFlow(phase: .applying, confirmedCost: offer.review.cost)
             let attempt = self.chatEdit.id
             let data = try? await source.edit(request)
             guard !Task.isCancelled, self.chatEdit.id == attempt, case .applying = self.chatEdit.phase else { return }
-            guard self.holds(record, source, navigation: offer.navigation),
+            guard self.holdsEdit(record, source, navigation: offer.navigation),
                   SessionIdentity.same(self.chatDraft, draft), let data,
                   let result = try? request.read(data, mission: record, now: Self.editTime)
             else { self.chatEdit.interrupt(); return }
@@ -188,7 +245,7 @@ extension MissionWorkspaceModel {
                 self.chatDraft = ""
                 self.chatEdit = MissionEditFlow(phase: .check,
                     message: "Saved. \(MissionEditFlow.fuel(cost)) Check the Mission for its latest settings.",
-                    receipt: revision, confirmedCost: cost)
+                    receipt: revision, confirmedCost: cost, expectedSchedule: expected)
                 await self.readEditResult(record, source: source, confirmed: true)
             case .refused(let reason, let cost):
                 self.refusedEdit(reason, cost: cost == 0 ? offer.review.cost : cost, saving: true)
@@ -213,12 +270,12 @@ extension MissionWorkspaceModel {
         }
     }
 
-    func checkEdit(_ record: VaporMission, source: MissionConversation) {
-        guard !busy, chatEdit.needsCheck, holds(record, source, navigation: navigationRevision) else { return }
+    func checkEdit(_ record: VaporMission, source: any MissionEditTransport) {
+        guard !busy, chatEdit.needsCheck, holdsEdit(record, source, navigation: navigationRevision) else { return }
         work { await self.readEditResult(record, source: source, confirmed: false) }
     }
 
-    private func readEditResult(_ record: VaporMission, source: MissionConversation, confirmed: Bool) async {
+    private func readEditResult(_ record: VaporMission, source: any MissionEditTransport, confirmed: Bool) async {
         let expected = chatEdit.receipt, attempt = chatEdit.id, position = navigationRevision
         let fresh = try? await loadEditedMission(record, confirmed: confirmed, source: source)
         guard !Task.isCancelled, navigationRevision == position, screen == .detail, chatEdit.id == attempt,
@@ -240,4 +297,3 @@ extension MissionWorkspaceModel {
         chatEdit = MissionEditFlow(message: message)
     }
 }
-#endif

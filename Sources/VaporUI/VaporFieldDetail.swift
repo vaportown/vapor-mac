@@ -85,6 +85,7 @@ final class FieldForumReading {
 
     func select(_ next: ConversationPanel.Tab?) {
         #if os(iOS)
+        phoneRevision &+= 1
         if next != tab { beforeBrowser = next == ConversationPanel.sharedBrowser ? tab : nil }
         #endif
         choosingApp = false
@@ -113,6 +114,7 @@ final class FieldForumReading {
     #if os(iOS)
     var openedNote: MeetingNote.Opening?
     var phoneVisit: PhonePanels.Visit?
+    private(set) var phoneRevision: UInt64 = 0
 
     func rememberOnPhone() {
         guard let tabs, phoneVisit?.subject == subject else { return }
@@ -134,6 +136,7 @@ final class FieldForumReading {
         guard let tabs else { return }
         let next = tabs.sharingOnPhone(pin, for: subject)
         guard next != tabs else { return }
+        phoneRevision &+= 1
         self.tabs = next
         // Never navigate away from a draft, Notes, or the app picker.
         // If the shared tab itself vanished, leave the next app closed.
@@ -280,13 +283,13 @@ public struct VaporFieldDetail<Detail: View>: View {
 
     private var browserPin: PhoneBrowserPin?
     private var music: (() -> AnyView)?
-    private var appDesign: (@MainActor (@escaping @MainActor () -> Bool, @escaping @MainActor (NativeApp) -> Bool) -> AnyView)?
+    private var appDesign: (@MainActor (@escaping @MainActor () -> Bool, @escaping @MainActor (NativeApp) -> Bool, NearbyPanelReview.Destination) -> AnyView)?
 
     public func phoneAppDesign<Design: View>(
-        @ViewBuilder _ make: @escaping @MainActor (@escaping @MainActor () -> Bool, @escaping @MainActor (NativeApp) -> Bool) -> Design
+        @ViewBuilder _ make: @escaping @MainActor (@escaping @MainActor () -> Bool, @escaping @MainActor (NativeApp) -> Bool, NearbyPanelReview.Destination) -> Design
     ) -> Self {
         var view = self
-        view.appDesign = { AnyView(make($0, $1)) }
+        view.appDesign = { AnyView(make($0, $1, $2)) }
         return view
     }
 
@@ -328,6 +331,7 @@ public struct VaporFieldDetail<Detail: View>: View {
     #endif
     #if os(macOS)
     @Environment(\.conversationPanelSource) private var panelSource
+    @Environment(\.panelLayoutSharing) private var panelLayoutSharing
     @Environment(\.panelLibrary) private var library
     @Environment(\.vaporQuoteRecovery) private var recovery
     @Environment(\.vaporFieldRecord) private var record
@@ -363,7 +367,7 @@ public struct VaporFieldDetail<Detail: View>: View {
         let preferredHeight = heightKey.flatMap { sizes.points(for: $0) }
         let allowed = open && client.map { subject?.permits($0.mode, projects: projects) == true } == true
         let tab = selected ? reading?.tab : nil
-        let canRead = allowed && reading?.choosingApp != true && (tab?.app == .forum || reading?.tabs == nil)
+        let canRead = allowed && reading?.choosingApp != true && (tab?.localApp == .forum || reading?.tabs == nil)
             && scene != .background && (drafts.isEmpty || reading?.snapshot == nil)
         let request = canRead ? reading.map { Request(reading: ObjectIdentifier($0), refresh: $0.refresh) } : nil
         // spec[impl field.panel.above-title]
@@ -397,7 +401,7 @@ public struct VaporFieldDetail<Detail: View>: View {
                         }
                         fieldToggle(open: open, showTitle: pins.isEmpty)
                         if !open, let subject {
-                            if browserPin != nil, !pins.contains(where: { $0.app == .browser }) {
+                            if browserPin != nil, !pins.contains(where: { $0.localApp == .browser }) {
                                 browserShortcut(for: subject, current: selected ? reading : nil)
                             }
                             FieldPageButton {
@@ -431,7 +435,7 @@ public struct VaporFieldDetail<Detail: View>: View {
                 }
                 detail.frame(maxWidth: .infinity, maxHeight: .infinity)
                     .environment(\.conversationShowsBrowser, open && allowed && reading?.choosingApp != true
-                                 && tab?.app == .browser && browser != nil)
+                                 && tab?.localApp == .browser && browser != nil)
             }
             #if os(iOS)
             .sheet(isPresented: Binding(get: { sheet }, set: { if !$0 { dismissSheet(compact: compact) } })) {
@@ -617,6 +621,15 @@ public struct VaporFieldDetail<Detail: View>: View {
         })
     }
 
+    private func sharingTabs(_ page: FieldForumReading, tabs: ConversationPanel) -> AnyView? {
+        guard let key = panelRequest, let source = panelSource, let panelLayoutSharing,
+              let layout = try? NearbyPanelLayout(tabs, for: key.subject) else { return nil }
+        return panelLayoutSharing(key.subject, layout, tabs, source) {
+            panelRequest == key && selectedReading === page && !page.folded && !page.saving &&
+                page.tabs == tabs && (page.choosingApp || tabs.tabs.isEmpty)
+        }
+    }
+
     private func save(_ tabs: ConversationPanel?, page: FieldForumReading) {
         guard let tabs, let key = panelRequest, let panelSource, !page.saving else { return }
         page.saving = true
@@ -646,11 +659,11 @@ public struct VaporFieldDetail<Detail: View>: View {
     // A shared request can arrive while the person is reading another
     // tab. Offer a way in without focusing anything or starting a view.
     @ViewBuilder private func browserShortcut(for subject: FieldSubject, current: FieldForumReading?) -> some View {
-        if current == nil || (current?.tab?.app != .browser || current?.choosingApp == true)
-            && current?.tabs?.tabs.contains(where: { $0.app == .browser }) == true {
+        if current == nil || (current?.tab?.localApp != .browser || current?.choosingApp == true)
+            && current?.tabs?.tabs.contains(where: { $0.localApp == .browser }) == true {
             FieldPageButton {
                 let page = currentPhonePanel(for: subject)
-                guard let tab = page.tabs?.tabs.first(where: { $0.app == .browser }) else { return }
+                guard let tab = page.tabs?.tabs.first(where: { $0.localApp == .browser }) else { return }
                 page.select(tab)
                 page.folded = false
             } label: {
@@ -753,7 +766,7 @@ public struct VaporFieldDetail<Detail: View>: View {
             } label: {
                 HStack(spacing: 6) {
                     #if os(iOS)
-                    if showTitle, browserPin != nil, current?.tab?.app == .browser, current?.choosingApp == false {
+                    if showTitle, browserPin != nil, current?.tab?.localApp == .browser, current?.choosingApp == false {
                         VaporGlyphIcon(glyph: .pin, size: 12).accessibilityHidden(true)
                     }
                     #endif
@@ -856,7 +869,8 @@ public struct VaporFieldDetail<Detail: View>: View {
                 }
                 if let tabs = reading.tabs, reading.choosingApp || tabs.tabs.isEmpty {
                     #if os(macOS)
-                    PanelAppChoices(browser: browser != nil, notes: notes != nil) { app in
+                    PanelAppChoices(browser: browser != nil, notes: notes != nil,
+                                    layoutShare: sharingTabs(reading, tabs: tabs)) { app in
                         save(tabs.adding(app), page: reading)
                     }.disabled(reading.saving)
                     #else
@@ -926,21 +940,42 @@ public struct VaporFieldDetail<Detail: View>: View {
     }
 
     private func designPicker(_ reading: FieldForumReading, tabs: ConversationPanel) -> AnyView? {
-        guard reading.subject.kind == .session, tabs.tabs.count < 32 else { return nil }
+        guard reading.subject.kind == .session, let visit = reading.phoneVisit else { return nil }
+        let revision = reading.phoneRevision
         func current() -> Bool {
             scene != .background && selectedReading === reading && !reading.folded && drafts.isEmpty &&
-                reading.tabs == tabs && (reading.choosingApp || tabs.tabs.isEmpty)
+                reading.tabs == tabs && reading.phoneRevision == revision && visit == phoneVisit &&
+                (reading.choosingApp || tabs.tabs.isEmpty)
         }
-        return appDesign?(current) { app in
+        let destination = NearbyPanelReview.Destination(
+            replacing: tabs.phoneLayoutCount, canAddApp: tabs.tabs.count < 32, current: current,
+            fits: { tabs.tabs.count - tabs.phoneLayoutCount + $0.tabs.count <= 32 },
+            apply: { layout in
+                guard scene == .active, current(),
+                      let next = tabs.acceptingOnPhone(layout, for: reading.subject) else { return false }
+                reading.chooseOnPhone(next)
+                reading.expandedSheet = false
+                collapse()
+                return true
+            })
+        return appDesign?(current, { app in
             guard scene == .active, current(), let next = tabs.selectingOnPhone(.custom, installed: app) else { return false }
             reading.chooseOnPhone(next)
             return true
-        }
+        }, destination)
     }
 
     @ViewBuilder private func phonePage(_ reading: FieldForumReading, allowed: Bool) -> some View {
         if let tab = reading.tab {
-            if tab.app == .forum && allowed {
+            if tab.layoutOnly {
+                if let tabs = reading.tabs {
+                    PhoneLayoutGuide(tab: tab) {
+                        guard scene == .active, selectedReading === reading, !reading.folded,
+                              !reading.choosingApp, reading.tabs == tabs, reading.tab == tab else { return }
+                        reading.chooseOnPhone(tabs.selectingOnPhone(tab.app))
+                    }
+                }
+            } else if tab.app == .forum && allowed {
                 ProjectForumPanel(reading: reading, client: client, expand: nil)
                     .environment(\.forumImagePreview, imagePreview(reading, tab: tab))
                     .id(ObjectIdentifier(reading))

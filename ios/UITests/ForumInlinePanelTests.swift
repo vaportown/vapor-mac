@@ -226,18 +226,32 @@ final class ForumInlinePanelTests: XCTestCase {
         XCTAssertFalse(app.buttons["vapor.forum.clear"].exists)
     }
 
+    // spec[verify forum.view.documents]
     func testReadAnAgentCardAndItsOriginalSourceInTheThread() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "forum-inline-panel"
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "forum-documents"
         app.launch()
         let toggle = app.buttons["vapor.forum.inlinePanel.source"]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
-        assertTapTarget(toggle)
-        XCTAssertTrue(app.staticTexts["Passed"].exists)
-        capture("forum-native-panel", in: app)
-        toggle.tap()
         let source = app.staticTexts["vapor.forum.inlinePanel.json"]
+        let unavailable = app.staticTexts["vapor.forum.inlinePanel.unavailable"]
+        let result = app.staticTexts["Passed"]
+        let back = app.buttons["vapor.forum.back"]
+        func press(_ button: XCUIElement, _ label: String) {
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8), label)
+            tapSheetTarget(button, in: app, label)
+        }
+        func checkCard() {
+            XCTAssertTrue(result.waitForExistence(timeout: 10))
+            XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Show source", timeout: 5))
+            assertTapTarget(toggle)
+            XCTAssertTrue(app.staticTexts["iPhone"].exists)
+            XCTAssertFalse(source.exists)
+            XCTAssertFalse(unavailable.exists)
+        }
+        checkCard()
+        capture("ios-forum-card", in: app)
+        press(toggle, "Show source")
         XCTAssertTrue(source.waitForExistence(timeout: 4))
         let raw = #"""
         ```vapor-view-v1
@@ -246,9 +260,32 @@ final class ForumInlinePanelTests: XCTestCase {
         """#
         XCTAssertEqual(source.label, raw)
         XCTAssertEqual(toggle.label, "Show panel")
-        toggle.tap()
-        XCTAssertTrue(app.staticTexts["Passed"].waitForExistence(timeout: 3))
-        XCTAssertEqual(toggle.label, "Show source")
-        XCTAssertFalse(source.exists)
+        XCTAssertFalse(result.exists)
+        capture("ios-forum-code", in: app)
+        press(toggle, "Show panel")
+        checkCard()
+
+        press(back, "Threads")
+        let other = app.buttons["vapor.forum.thread.unsupported"]
+        XCTAssertTrue(other.waitForExistence(timeout: 6))
+        XCTAssertFalse(other.label.contains("vapor-view-v1"))
+        XCTAssertFalse(toggle.exists)
+        press(other, "Other report")
+        XCTAssertTrue(unavailable.waitForExistence(timeout: 5))
+        XCTAssertEqual(unavailable.label, "Vapor can’t display this panel. Here’s the original post.")
+        let fallback = #"""
+        ```vapor-view-v1
+        {"kind":"unsupported","title":"Other report"}
+        ```
+        """#
+        XCTAssertTrue(source.wait(for: \.label, toEqual: fallback, timeout: 5))
+        XCTAssertFalse(toggle.exists)
+        XCTAssertFalse(result.exists)
+        capture("ios-forum-fallback", in: app)
+
+        press(back, "Return to Threads")
+        press(app.buttons["vapor.forum.thread.t"], "Build report")
+        checkCard()
+        capture("ios-forum-reopened", in: app)
     }
 }

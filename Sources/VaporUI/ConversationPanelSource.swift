@@ -96,6 +96,11 @@ package struct ConversationTabs: View {
                     HStack(spacing: 4) {
                         VaporGlyphIcon(glyph: tab.app.icon, size: 13).accessibilityHidden(true)
                         Text(verbatim: tab.title).font(VaporFont.regular(12)).lineLimit(1)
+                        #if os(iOS)
+                        if tab.layoutOnly {
+                            VaporGlyphIcon(glyph: .external, size: 11).accessibilityHidden(true)
+                        }
+                        #endif
                         if tab.isPinned { VaporGlyphIcon(glyph: .pin, size: 10).accessibilityHidden(true) }
                     }
                     .padding(.horizontal, 8).frame(minWidth: 44, minHeight: PanelChoice.rowHeight(30))
@@ -103,7 +108,7 @@ package struct ConversationTabs: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(Text(verbatim: tab.title))
+                .accessibilityLabel(Text(verbatim: tab.layoutOnly ? tab.title + ", layout only" : tab.title))
                 .accessibilityAddTraits(selected == tab.id ? .isSelected : [])
                 .accessibilityIdentifier("vapor.panel.tab." + tab.id)
                 .id(tab.id)
@@ -120,6 +125,7 @@ struct PanelAppChoices: View {
     let browser: Bool
     var notes = false
     #if os(macOS)
+    var layoutShare: AnyView?
     @Environment(\.panelLibrary) private var library
     private var links: Bool { library?.links == true }
     private var files: Bool { library != nil }
@@ -149,6 +155,9 @@ struct PanelAppChoices: View {
         let currentFocus = focused
         VaporSmoothScrollView(controller: scroll) {
             VStack(alignment: .leading, spacing: 6) {
+                #if os(macOS)
+                layoutShare
+                #endif
                 ForEach(apps, id: \.rawValue) { app in
                     let enabled = available.contains(app.rawValue)
                     let choice = PanelChoice(id: app.rawValue, enabledIDs: available, axis: .vertical, focus: $focused)

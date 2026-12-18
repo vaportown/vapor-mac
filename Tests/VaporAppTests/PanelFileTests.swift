@@ -125,9 +125,11 @@ func checkPanelBack<Panel: View>(_ panel: Panel, width: CGFloat, prefix: String,
     }
 
     func testPreviewDoesNotGrantAReadAndClosingTheFileRetiresApproval() throws {
-        @MainActor final class Calls { var approvals = 0 }
-        let entry = row()
-        for delayed in [true, false] {
+        @MainActor final class Calls { var approvals = 0; var renamed = false }
+        enum Scenario { case delayed, shared, unsafe, renamed }
+        for scenario in [Scenario.delayed, .shared, .unsafe, .renamed] {
+            let delayed = scenario == .delayed
+            let entry = row(name: scenario == .unsafe ? "Report-\(id).md" : "Report.md")
             let calls = Calls()
             let publisher = NearbyFilePreview.Publisher()
             let check = PausedPanelRead()
@@ -139,7 +141,7 @@ func checkPanelBack<Panel: View>(_ panel: Panel, width: CGFloat, prefix: String,
             }
             let source = PanelLibrary(links: false, preview: publisher) { [self] _, action, _, _ in
                 switch action {
-                case .meta: return try JSONEncoder().encode(entry)
+                case .meta: return try JSONEncoder().encode(calls.renamed ? row(name: "Changed.md") : entry)
                 case .files: return try JSONEncoder().encode(PanelFile.Page(files: [], next_cursor: nil))
                 case .cat: return content
                 default: throw CancellationError()
@@ -158,13 +160,25 @@ func checkPanelBack<Panel: View>(_ panel: Panel, width: CGFloat, prefix: String,
                 XCTAssertTrue(control.accessibilityPerformPress?() == true)
             }
             try press("share")
+            let notice = scenario == .unsafe ? "The file name will stay on this Mac."
+                : "The iPhone will also see the name “Report.md”."
+            _ = try SnapshotRenderer.element(in: host, text: notice)
             XCTAssertNil(publisher.offer)
             XCTAssertEqual(calls.approvals, 0)
+            calls.renamed = scenario == .renamed
             try press("send")
+            if calls.renamed {
+                _ = try SnapshotRenderer.element(in: host, text:
+                    "This Mac couldn’t share the selected file. Refresh the preview and check access.")
+                XCTAssertEqual(calls.approvals, 0)
+                XCTAssertNil(publisher.offer)
+                continue
+            }
             if delayed { check.waitForStart() }
             else {
                 _ = try SnapshotRenderer.element(in: host, id: "vapor.files.withdraw", enabled: true)
                 XCTAssertEqual(publisher.offer?.format, .markdown)
+                XCTAssertEqual(publisher.offer?.name, scenario == .unsafe ? nil : "Report.md")
             }
             try press("back")
             _ = try SnapshotRenderer.element(in: host, text: "No files available on this Mac.")

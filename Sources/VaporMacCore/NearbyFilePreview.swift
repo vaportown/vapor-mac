@@ -32,6 +32,16 @@ public enum NearbyFilePreview {
             }
         }
 
+        // Display only. A Mac may include the reviewed basename of this
+        // one file. No local path or library identifier belongs in a label.
+        public fileprivate(set) var name: String?
+
+        package static func reviewedName(_ value: String) -> String? {
+            guard NearbyFolder.safe(value), !value.contains(".."),
+                  value.range(of: #"f_[0-9A-Za-z]{26}"#, options: .regularExpression) == nil else { return nil }
+            return value
+        }
+
         let sha256: String
         let first: Int
         // An optional comparison inside the authenticated session. A peer
@@ -42,7 +52,9 @@ public enum NearbyFilePreview {
             guard valid, format == .png, imageBinding?.utf8.count == 64,
                   let selected = Selection(file: image.file, mime: image.mime, bytes: image.bytes, sha256: image.sha256)
             else { return false }
-            return self == selected.offer(first, for: subject)
+            var expected = selected.offer(first, for: subject)
+            expected.name = name
+            return self == expected
         }
 
         fileprivate static let start = 3 << 30
@@ -54,6 +66,7 @@ public enum NearbyFilePreview {
 
         var validBounds: Bool {
             Self.matches(first) && first.isMultiple(of: 16)
+                && name.flatMap(Self.reviewedName) == name
                 && (1...maximumBytes).contains(bytes)
                 && sha256.utf8.count == 64
                 && sha256.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
@@ -68,7 +81,7 @@ public enum NearbyFilePreview {
         }
 
         package var turnRequest: Int? {
-            guard valid, first == Self.start, imageBinding == nil else { return nil }
+            guard valid, first == Self.start, imageBinding == nil, name == nil else { return nil }
             switch format {
             case .png: return bytes <= blockSize ? first : nil
             case .markdown: return bytes <= OriginalTurnRequest.maximumReplyBytes ? first : nil
@@ -248,8 +261,10 @@ public enum NearbyFilePreview {
             if offer == previous { retire() }
         }
 
-        public func approve(_ selection: Selection, subject: FieldSubject, visit: UUID) async throws -> Offer {
-            guard connection(for: subject) == visit, let read, next < NearbyFolder.first else { throw CancellationError() }
+        public func approve(_ selection: Selection, subject: FieldSubject, visit: UUID,
+                            reviewedName: String? = nil) async throws -> Offer {
+            guard connection(for: subject) == visit, let read, next < NearbyFolder.first,
+                  reviewedName.flatMap(Offer.reviewedName) == reviewedName else { throw CancellationError() }
             retire()
             let approval = generation
             let result = try await read(selection, nil)
@@ -257,7 +272,8 @@ public enum NearbyFilePreview {
                 throw CancellationError()
             }
             selected = selection
-            let approved = selection.offer(next, for: subject)
+            var approved = selection.offer(next, for: subject)
+            approved.name = reviewedName
             next += 16
             offer = approved
             return approved

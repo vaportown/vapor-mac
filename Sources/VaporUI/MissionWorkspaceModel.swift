@@ -142,12 +142,10 @@ final class MissionWorkspaceModel {
     private(set) var chatCheckedWithoutMatch = false
     var chatSession: TaskRecord?
     var chatNotice: String?
-    #if os(macOS)
     var chatEdit = MissionEditFlow()
-    let editScroll = VaporScrollController(wheelTargetsViewport: true)
     private var needsEditCheck: Bool { chatEdit.needsCheck }
-    #else
-    private var needsEditCheck: Bool { false }
+    #if os(macOS)
+    let editScroll = VaporScrollController(wheelTargetsViewport: true)
     #endif
     var showingGrant = false
     var showingSignal = false
@@ -188,9 +186,7 @@ final class MissionWorkspaceModel {
             let answer, notes, event, grant, chatDraft: String
             let chatUnconfirmed: Bool
             let chatAttempt: MissionQuestion.Attempt?
-            #if os(macOS)
             var editCheck: MissionEditFlow.PendingRead?
-            #endif
         }
 
         private weak var active: MissionWorkspaceModel?
@@ -242,11 +238,9 @@ final class MissionWorkspaceModel {
                          answer: page.answer, notes: page.notes, event: page.eventId, grant: page.grant,
                          chatDraft: page.chatDraft, chatUnconfirmed: page.chatUnconfirmed,
                          chatAttempt: page.chatAttempt)
-            #if os(macOS)
             if page.screen == .detail {
                 saved?.editCheck = MissionEditFlow.PendingRead(page.chatEdit, mission: page.current)
             }
-            #endif
         }
 
         /// Reauthorize before publishing anything to the replacement editor.
@@ -279,7 +273,6 @@ final class MissionWorkspaceModel {
                         throw VaporClientError.invalidResponse
                     }
                     let unchanged = fresh.revision == revision && Self.stamp(fresh.brief) == digest
-                    #if os(macOS)
                     if let check = saved.editCheck {
                         guard check.matches(fresh) else { throw VaporClientError.invalidResponse }
                         // The host may have committed the save before this read caught up.
@@ -294,9 +287,6 @@ final class MissionWorkspaceModel {
                                   saved.chatAttempt == nil else { throw VaporClientError.invalidResponse }
                         } else if !unchanged { throw VaporClientError.invalidResponse }
                     } else if !unchanged { throw VaporClientError.invalidResponse }
-                    #else
-                    guard unchanged else { throw VaporClientError.invalidResponse }
-                    #endif
                     record = fresh
                     if saved.editor == nil {
                         detail = try await page.readDetail(fresh, strict: true)
@@ -342,9 +332,7 @@ final class MissionWorkspaceModel {
                 page.chatDraft = saved.chatDraft
                 page.chatUnconfirmed = saved.chatUnconfirmed
                 page.chatAttempt = saved.chatAttempt
-                #if os(macOS)
                 if let check = saved.editCheck { page.chatEdit = check.restored }
-                #endif
                 page.grant = saved.grant
                 page.eventId = saved.event
                 page.showingSignal = !saved.event.isEmpty
@@ -446,9 +434,7 @@ final class MissionWorkspaceModel {
     }
 
     private func clearInteraction() {
-        #if os(macOS)
         chatEdit = MissionEditFlow()
-        #endif
         readAlert = nil
         notes = ""
         chatDraft = ""
@@ -578,9 +564,7 @@ final class MissionWorkspaceModel {
     }
 
     func stop() {
-        #if os(macOS)
         chatEdit.interrupt()
-        #endif
         interaction &+= 1
         confirmingEnd = false
         active?.cancel()
@@ -588,10 +572,9 @@ final class MissionWorkspaceModel {
         busy = false
     }
 
-    #if os(macOS)
     /// A confirmed edit can outlive the panel. Read only the same host and
     /// Mission. A failed refresh must never resubmit the helper or the change.
-    func loadEditedMission(_ original: VaporMission, confirmed: Bool, source: MissionConversation) async throws -> VaporMission {
+    func loadEditedMission(_ original: VaporMission, confirmed: Bool, source: any MissionEditTransport) async throws -> VaporMission {
         let attempt = chatEdit.id
         let minimum = max(original.revision, chatEdit.receipt ?? 0)
         if confirmed { changed() }
@@ -603,6 +586,7 @@ final class MissionWorkspaceModel {
               SessionIdentity.same(record.host, original.host), SessionIdentity.same(record.id, original.id),
               SessionIdentity.same(record.brief.project, original.brief.project),
               SessionIdentity.same(record.brief.cwd, original.brief.cwd),
+              (record.revision != chatEdit.receipt || chatEdit.expectedSchedule?.matches(record) != false),
               record.revision >= minimum else { throw VaporClientError.invalidResponse }
         // A revision identifies exactly one brief, even on a second read
         // after reconnect. Never let a conflicting read replace the draft.
@@ -617,7 +601,6 @@ final class MissionWorkspaceModel {
         }
         return record
     }
-    #endif
 
     func work(_ operation: @escaping @MainActor () async throws -> Void) {
         guard !busy else { return }

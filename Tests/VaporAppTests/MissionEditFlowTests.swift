@@ -10,13 +10,14 @@ import VaporMacCore
 @testable import VaporUI
 #if DEBUG
 @testable import VaporApp
+@testable import VaporTabLink
 #endif
 
 /// A read of the new definition is the only permitted HTTP operation.
 class EditedMissionRead: URLProtocol, @unchecked Sendable {
     enum Response { case saved, interrupted, previous, stale, rewrittenSave, otherProject }
     class func next() -> Response { .saved }
-    static func record(saved: Bool) -> Data {
+    class func record(saved: Bool) -> Data {
         Data("""
         {"id":"guides","host":"studio","revision":\(saved ? 8 : 7),"status":"paused","pending_wake":false,
          "balance_microfuel":0,"goals":[],"brief":{"title":"Review the guide","project":"Guides","cwd":"/demo",
@@ -78,12 +79,12 @@ private final class DelayedMissionRead: EditedMissionRead, @unchecked Sendable {
 }
 
 @MainActor
-private final class EditSession {
+final class EditSession {
     let original: VaporMission
     let page: MissionWorkspaceModel
     private let session: URLSession
     private let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    let draft = "Check the guide every two hours with 8 fuel per day."
+    var draft = "Check the guide every two hours with 8 fuel per day."
     var available = true
     var loseReceipt = false
     var result = "proposal"
@@ -114,8 +115,8 @@ private final class EditSession {
                               host: host, journal: MissionCommandJournal(root: root))
     }
 
-    func source(generation: UInt64 = 1) -> MissionConversation {
-        MissionConversation(host: "studio", generation: generation, available: { self.available }) { args, data in
+    func source(generation: UInt64 = 1, schedule: MissionConversation.ScheduleShare? = nil) -> MissionConversation {
+        MissionConversation(host: "studio", generation: generation, schedule: schedule, available: { self.available }) { args, data in
             if args == ["mission", "chat", "--capabilities"] {
                 return Data(#"{"feature":"mission-chat-v1","max_prompt_bytes":4096}"#.utf8)
             }
@@ -139,11 +140,11 @@ private final class EditSession {
                     response["status"] = "paused"
                     response["schedule"] = ["kind": "interval", "next_at_secs": 4_102_444_800,
                                              "time_zone": "UTC", "runs": false] as [String: Any]
-                    response["changes"] = [
+                    response["changes"] = schedule == nil ? [
                         ["field": "instructions", "before": "Check the links.", "after": "Check the guide."],
                         ["field": "daily_microfuel", "before": "12000000", "after": "8000000"],
                         ["field": "interval_secs", "before": "3600", "after": "7200"]
-                    ]
+                    ] : [["field": "interval_secs", "before": "3600", "after": "7200"]]
                 }
             case "apply":
                 XCTAssertEqual(token, self.requests.first?["request_id"] as? String)

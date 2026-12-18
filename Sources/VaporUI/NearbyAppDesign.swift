@@ -17,6 +17,17 @@ public enum NearbyAppDesign {
         return Data(SHA256.hash(data: bytes))
     }
 
+    /// Reject an in-flight page if the login or the selected visit has
+    /// changed, including the initial page shown before any approval.
+    @MainActor public static func verifiedPage(_ expected: String, token: () -> String?,
+                                                current: () -> Bool, receive: () async throws -> Data) async throws -> Data {
+        func valid() -> Bool { !Task.isCancelled && current() && SessionIdentity.same(token(), expected) }
+        guard valid() else { throw CancellationError() }
+        let bytes = try await receive()
+        guard valid() else { throw CancellationError() }
+        return bytes
+    }
+
     /// The encrypted response is one design. Keep the host's tab ID, pin state,
     /// other tabs and local library out of it. A stable reference binds retries
     /// to this suggestion, even if an agent reuses a nonce in another tab.

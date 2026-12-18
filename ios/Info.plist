@@ -41,17 +41,18 @@
 	<array>
 		<string>_vapor-tab._tcp</string>
 		<string>_vapor-reads._tcp</string>
+		<string>_vapor-edit._tcp</string>
 	</array>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Vapor checks calendar blocks on this device so you can preview your busy time before adding it to a prompt.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Scan a code on your Mac to open a shared item or continue a session. You can also attach a photo to a prompt.</string>
+	<string>Scan a Mac code to open a shared item, continue a session or review a Mission. You can also attach a photo to a prompt.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Confirm it’s you when pairing with Vapor Browser or opening a shared tab.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 XTE Industries LLC. All rights reserved.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Connect to your nearby Mac to open shared summaries, replies, images, files, folders, links, or a Vapor Browser tab.</string>
+	<string>Connect to your nearby Mac to review Mission schedules and prompts or to open shared items and Vapor Browser tabs.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Preview your location for a prompt or set a Mission reminder for when you arrive or leave.</string>
 	<key>NSMicrophoneUsageDescription</key>

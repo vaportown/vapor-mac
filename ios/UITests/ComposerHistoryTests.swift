@@ -6,7 +6,11 @@ import XCTest
 @MainActor
 final class ComposerHistoryTests: XCTestCase {
     private func capture(_ name: String, in app: XCUIApplication) {
-        let image = XCTAttachment(screenshot: app.screenshot())
+        guard app.state == .runningForeground || app.wait(for: .runningForeground, timeout: 5) else {
+            return XCTFail("Vapor left the foreground before \(name).")
+        }
+        let image = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
+        XCTAssertEqual(app.state, .runningForeground, "Vapor left the foreground during \(name).")
         image.name = name
         image.lifetime = .keepAlways
         add(image)
@@ -123,9 +127,18 @@ final class ComposerHistoryTests: XCTestCase {
 
     // spec[verify ui.focus.prompt] spec[verify compose.draft.recover]
     func testEscapeLeavesTheUnsentPromptAndPreservesBothLines() {
+        leavePrompt(compact: false)
+    }
+
+    // spec[verify ui.focus.touch] spec[verify ui.focus.prompt]
+    func testLargeTextKeepsTheWayBackAboveTheKeyboardAt320Points() {
+        leavePrompt(compact: true)
+    }
+
+    private func leavePrompt(compact: Bool) {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = compact ? "compact-prompt" : "session-row-actions"
         app.launchEnvironment["VAPOR_IOS_DRAFT_TEST_ID"] = UUID().uuidString
         app.launch()
         let compose = app.buttons["New session"]
@@ -136,11 +149,34 @@ final class ComposerHistoryTests: XCTestCase {
         prompt.tap()
         let intro = app.otherElements["UIContinuousPathIntroductionView"]
         if intro.waitForExistence(timeout: 2) { intro.buttons["Continue"].tap() }
-        let text = "Review the meeting\nKeep the draft"
+        let text = compact ? "Plan\nNext" : "Review the meeting\nKeep the draft"
         enterDraft(text, in: prompt)
         let hide = app.buttons["Hide keyboard"]
         XCTAssertTrue(hide.wait(for: \.isHittable, toEqual: true, timeout: 5), "No touch equivalent for Escape.")
         assertTapTarget(hide)
+        if compact {
+            let cancel = app.buttons["Cancel"]
+            let send = app.buttons["ios.prompt.send"]
+            let title = app.staticTexts["New session"]
+            let keyboard = app.keyboards.firstMatch
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+            XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+            XCTAssertEqual(send.label, "Send prompt")
+            XCTAssertEqual(prompt.label, "Prompt")
+            XCTAssertEqual(hide.label, "Hide keyboard")
+            XCTAssertLessThanOrEqual(prompt.frame.width, 320)
+            XCTAssertGreaterThan(prompt.frame.height, 100, "The editor did not grow with Larger Text.")
+            XCTAssertTrue(title.exists)
+            XCTAssertGreaterThan(title.frame.width, title.frame.height)
+            for button in [cancel, send] {
+                XCTAssertTrue(button.isHittable)
+                assertTapTarget(button)
+                XCTAssertLessThanOrEqual(title.frame.maxY, button.frame.minY + 1)
+                XCTAssertLessThanOrEqual(button.frame.maxY, keyboard.frame.minY)
+            }
+            XCTAssertLessThanOrEqual(cancel.frame.maxX, send.frame.minX)
+            capture("ios-prompt-large-text", in: app)
+        }
         // The software keyboard simulator can log typeKey without delivering a
         // key press. The accessory dispatches the editor's registered Escape
         // UIKeyCommand, including its focus and composition guards.
@@ -154,8 +190,8 @@ final class ComposerHistoryTests: XCTestCase {
         XCTAssertTrue(app.buttons["ios.prompt.send"].wait(for: \.isEnabled, toEqual: true, timeout: 5),
                       "Send stayed disabled after Escape.")
         XCTAssertFalse(app.alerts.firstMatch.exists)
-        capture("ios-prompt-unfocused", in: app)
-        app.buttons["Cancel"].tap()
+        if !compact { capture("ios-prompt-unfocused", in: app) }
+        tapSheetTarget(app.buttons["Cancel"], in: app, "Leave the unsent draft")
         XCTAssertTrue(compose.wait(for: \.isHittable, toEqual: true, timeout: 5), "Cancel did not return to Sessions.")
         compose.tap()
         XCTAssertTrue(prompt.waitForExistence(timeout: 5), "Prompt did not reopen.")

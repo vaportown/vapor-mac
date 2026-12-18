@@ -24,6 +24,7 @@ final class SessionMissionModel {
     private(set) var pending: SessionMission.Request?
     private(set) var busy = false
     private var visit = UUID()
+    @ObservationIgnored private weak var phoneReview: SessionMissionPhone?
     private(set) var draft = ""
     private(set) var edit = UUID()
 
@@ -44,7 +45,14 @@ final class SessionMissionModel {
 
     var unconfirmed: Bool { pending != nil && pending?.id != receipt?.id }
 
+    func attach(_ phone: SessionMissionPhone) {
+        phoneReview?.stop()
+        phoneReview = phone
+    }
+
     func leave() {
+        phoneReview?.stop()
+        phoneReview = nil
         visit = UUID()
         offer = nil
         problem = nil

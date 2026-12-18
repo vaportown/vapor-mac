@@ -21,6 +21,12 @@ package struct ConversationPanel: Codable, Equatable, Sendable {
         fileprivate let pinned: Bool?
         package var isPinned: Bool { pinned ?? true }
 
+        // A slash is invalid in host tab IDs. These references stay on the
+        // phone, and editing one gives it a place in the personal layout.
+        fileprivate var replaceable: Bool { id.hasPrefix("layout/") }
+        package var layoutOnly: Bool { replaceable || id.hasPrefix("saved-layout/") }
+        package var localApp: App? { layoutOnly ? nil : app }
+
         package static func == (lhs: Self, rhs: Self) -> Bool {
             lhs.id == rhs.id && lhs.app == rhs.app && lhs.pinned == rhs.pinned
                 && lhs.title.utf8.elementsEqual(rhs.title.utf8) && SessionIdentity.same(lhs.target, rhs.target)
@@ -127,6 +133,30 @@ package struct ConversationPanel: Codable, Equatable, Sendable {
              ], focus: "forum")
     }
 
+    package func matchesSession(_ subject: FieldSubject) -> Bool {
+        subject.kind == .session && kind == "session" && SessionIdentity.same(host_id, subject.host)
+            && SessionIdentity.same(id, subject.id)
+    }
+
+    // spec[impl field.agent.tabs+2] spec[impl field.agent.visibility+2]
+    package var phoneLayoutCount: Int { tabs.filter(\.replaceable).count }
+
+    /// Apply only the reviewed names and positions. A new review can
+    /// replace earlier shared tabs, never personal pins or local edits.
+    package func acceptingOnPhone(_ layout: NearbyPanelLayout, for subject: FieldSubject) -> Self? {
+        guard matchesSession(subject), tabs.count - phoneLayoutCount + layout.tabs.count <= 32 else { return nil }
+        var result = self
+        result.tabs.removeAll(where: \.replaceable)
+        let personal = result.tabs.count
+        for item in layout.tabs {
+            let key = "layout/" + UUID().uuidString.lowercased()
+            result.tabs.append(Tab(id: key, title: item.title, app: item.app, target: nil, pinned: item.pinned))
+        }
+        result.focus = layout.focus.map { result.tabs[personal + $0].id }
+            ?? result.tabs.first(where: { $0.id == focus })?.id ?? result.tabs.first?.id
+        return result
+    }
+
     package func selectingOnPhone(_ app: App, installed: NativeApp? = nil) -> Self? {
         guard (app == .custom) == (installed != nil) else { return nil }
         if let installed {
@@ -139,7 +169,7 @@ package struct ConversationPanel: Codable, Equatable, Sendable {
         }
         var result = self
         if let existing = tabs.first(where: {
-            $0.app == app && (app != .custom || SessionIdentity.same($0.target, installed?.id))
+            $0.localApp == app && (app != .custom || SessionIdentity.same($0.target, installed?.id))
         }) {
             result.focus = existing.id
         } else {
@@ -160,8 +190,9 @@ package struct ConversationPanel: Codable, Equatable, Sendable {
               tabs.indices.contains(position), Self.validTitle(title) else { return nil }
         var result = self
         result.tabs.remove(at: old)
-        result.tabs.insert(Tab(id: tab.id, title: title, app: tab.app, target: tab.target, pinned: pinned), at: position)
-        result.focus = tab.id
+        let id = tab.replaceable ? "saved-" + tab.id : tab.id
+        result.tabs.insert(Tab(id: id, title: title, app: tab.app, target: tab.target, pinned: pinned), at: position)
+        result.focus = id
         return result
     }
 
@@ -196,7 +227,7 @@ package struct ConversationPanel: Codable, Equatable, Sendable {
         guard let pin, pin.subject == subject, kind == "session",
               SessionIdentity.same(host_id, subject.host), SessionIdentity.same(id, subject.id)
         else { return removing(Self.sharedBrowser) }
-        guard tabs.count < 32, !tabs.contains(where: { $0.app == .browser }) else { return self }
+        guard tabs.count < 32, !tabs.contains(where: { $0.localApp == .browser }) else { return self }
         var next = self
         next.tabs.append(Self.sharedBrowser)
         return next
@@ -215,7 +246,7 @@ package struct ConversationPanel: Codable, Equatable, Sendable {
         guard kind == subject.kind, SessionIdentity.same(host_id, subject.host_id),
               SessionIdentity.same(id, subject.id), MeetingNote.validID(latest),
               var next = selectingOnPhone(.notes),
-              let index = next.tabs.firstIndex(where: { $0.app == .notes }) else { return nil }
+              let index = next.tabs.firstIndex(where: { $0.localApp == .notes }) else { return nil }
         let note = next.tabs[index]
         next.tabs[index] = Tab(id: note.id, title: note.title, app: .notes, target: latest, pinned: note.isPinned)
         return next

@@ -93,7 +93,7 @@ jobs:
 
       - name: Check documentation against the Mac sources and journey runners
         run: |
-          cumulus test
+          python3 scripts/check-cumulus.py
           cumulus check --require-reviews --summary
 
       - name: Check coverage and find unmarked changes

@@ -88,13 +88,13 @@ public enum NearbyFolder {
                   Set(items.map(\.name)).count == items.count else { return false }
             for (index, item) in items.enumerated() {
                 guard safe(item.name), item.id == base + 16 * (index + 1) else { return false }
-                if let file = item.file, !file.validBounds || file.first != item.id { return false }
+                if let file = item.file, !file.validBounds || file.first != item.id || file.name != nil { return false }
             }
             return true
         }
     }
 
-    private static func safe(_ name: String) -> Bool {
+    static func safe(_ name: String) -> Bool {
         guard (1...255).contains(name.utf8.count), !name.hasPrefix("."), !name.contains("/"),
               !name.contains("\\"), !name.contains(":"),
               !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }

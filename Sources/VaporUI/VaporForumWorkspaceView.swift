@@ -647,7 +647,7 @@ struct ForumPostBody: View {
     let source: String
     var preview = false
     @Environment(\.forumImagePreview) private var imagePreview
-    @State private var presentation: (source: String, node: VaporViewNode)?
+    @State private var presentation: (source: String, node: VaporViewNode?)?
     @State private var showsSource = false
 
     var body: some View {
@@ -663,7 +663,7 @@ struct ForumPostBody: View {
                 let result = await ForumPanelReader.shared.read(source)
                 guard !Task.isCancelled else { return }
                 showsSource = false
-                presentation = result.map { (source, $0) }
+                presentation = (source, result)
             }
         } else if preview {
             VaporMarkdownPreview(source, size: 13)
@@ -680,8 +680,8 @@ struct ForumPostBody: View {
     // A thread can open a panel, but its row is one button. Describe the first
     // card without exposing the wire data or mounting controls inside the row.
     private var panelSummary: String? {
-        guard let presentation, SessionIdentity.same(presentation.source, source) else { return nil }
-        var node = presentation.node
+        guard let presentation, SessionIdentity.same(presentation.source, source),
+              var node = presentation.node else { return nil }
         while case let .stack(_, _, children) = node, let first = children.first { node = first }
         guard case let .keyValueCard(title, rows) = node else { return nil }
         let pairs = rows.prefix(2).map { $0.label + " " + $0.value }
@@ -691,22 +691,33 @@ struct ForumPostBody: View {
     private var panelOrSource: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let presentation, SessionIdentity.same(presentation.source, source) {
-                if showsSource {
-                    panelSource.accessibilityIdentifier("vapor.forum.inlinePanel.json")
+                if let node = presentation.node {
+                    if showsSource {
+                        panelSource
+                    } else {
+                        VaporSlotRenderer(node: node)
+                            .accessibilityElement(children: .contain)
+                            .accessibilityIdentifier("vapor.forum.inlinePanel")
+                    }
+                    Button(showsSource ? "Show panel" : "Show source") { showsSource.toggle() }
+                        .buttonStyle(VaporActionButtonStyle())
+                        .accessibilityIdentifier("vapor.forum.inlinePanel.source")
                 } else {
-                    VaporSlotRenderer(node: presentation.node)
-                        .accessibilityElement(children: .contain)
-                        .accessibilityIdentifier("vapor.forum.inlinePanel")
+                    Text("Vapor can’t display this panel. Here’s the original post.")
+                        .font(VaporFont.reading(13)).foregroundStyle(VaporTheme.inkMuted)
+                        .accessibilityIdentifier("vapor.forum.inlinePanel.unavailable")
+                    panelSource
                 }
-                Button(showsSource ? "Show panel" : "Show source") { showsSource.toggle() }
-                    .buttonStyle(VaporActionButtonStyle())
-                    .accessibilityIdentifier("vapor.forum.inlinePanel.source")
-            } else { panelSource }
+            } else {
+                // Never flash the wire data or a previous card while parsing.
+                Text("Opening panel…").font(VaporFont.reading(13)).foregroundStyle(VaporTheme.inkMuted)
+            }
         }
     }
 
     private var panelSource: some View {
         sourceText(font: VaporFont.code(12))
+            .accessibilityIdentifier("vapor.forum.inlinePanel.json")
     }
 
     private func sourceText(font: Font) -> some View {

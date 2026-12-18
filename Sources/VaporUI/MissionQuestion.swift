@@ -4,6 +4,7 @@
 import CryptoKit
 import SwiftUI
 import VaporMacCore
+import VaporTabLink
 
 enum MissionQuestion {
     static func valid(_ prompt: String) -> Bool {
@@ -91,14 +92,46 @@ enum MissionQuestion {
 }
 
 public struct PhoneMissionAccess: Sendable {
+    public struct Schedule: Sendable {
+        public typealias Scanner = @MainActor @Sendable (@escaping (String) -> Void, @escaping () -> Void) -> AnyView
+        let owner: @MainActor @Sendable () async throws -> String?
+        let scan: Scanner
+        let current: @MainActor @Sendable () -> Bool
+        let connect: @MainActor @Sendable (Data, String) throws -> any PhoneScheduleChannel
+        let connectSession: @MainActor @Sendable (Data, String) throws -> any PhoneScheduleChannel
+
+        public init(current: @escaping @MainActor @Sendable () -> Bool,
+                    owner: @escaping @MainActor @Sendable () async throws -> String?, scan: @escaping Scanner) {
+            self.current = current
+            self.owner = owner
+            self.scan = scan
+            connect = { try NearbyScheduleViewer(binding: $0, code: $1) }
+            connectSession = { try NearbyScheduleViewer(binding: $0, code: $1, purpose: .sessionMission) }
+        }
+
+        #if DEBUG
+        init(owner: @escaping @MainActor @Sendable () async throws -> String? = { "synthetic" },
+             scanner: @escaping Scanner,
+             channel: @escaping @MainActor @Sendable (Data, String) throws -> any PhoneScheduleChannel) {
+            current = { true }
+            self.owner = owner
+            scan = scanner
+            connect = channel
+            connectSession = channel
+        }
+        #endif
+    }
+
+    let schedule: Schedule?
     let check: @MainActor @Sendable (String) -> Bool
 
     let readHere: @MainActor @Sendable (TaskRecord) -> Void
 
-    public init(readHere: @escaping @MainActor @Sendable (TaskRecord) -> Void,
+    public init(schedule: Schedule? = nil, readHere: @escaping @MainActor @Sendable (TaskRecord) -> Void,
                 check: @escaping @MainActor @Sendable (String) -> Bool) {
         self.check = check
         self.readHere = readHere
+        self.schedule = schedule
     }
 }
 
@@ -114,6 +147,7 @@ struct PhoneMissionQuestion: View {
     @State private var selected: TaskRecord?
     let open: (TaskRecord) -> Void
     @FocusState private var editing: Bool
+    @State private var scheduling = false
 
     private var canReview: Bool {
         model.canReviewPhoneChat(mission) && access.check(mission.host)
@@ -155,9 +189,24 @@ struct PhoneMissionQuestion: View {
                 }
                 .buttonStyle(VaporActionButtonStyle(variant: .accent))
                 .frame(minWidth: 44, minHeight: 44)
-                .disabled(!model.canAskFromPhone(mission) || !access.check(mission.host))
+                .disabled(!model.canAskFromPhone(mission) || !access.check(mission.host) || model.chatEdit.needsCheck)
                 .accessibilityIdentifier("vapor.mission.chat.send")
             }
+            #if os(iOS)
+            if let schedule = access.schedule, !model.chatUnconfirmed, !editing,
+               model.chatEdit.needsCheck || (mission.status != .ended && mission.brief.wake.kind == .interval) {
+                Button(model.chatEdit.needsCheck ? "Check Mission" : "Edit schedule") {
+                    editing = false
+                    scheduling = true
+                }
+                .frame(minHeight: 44)
+                .disabled(model.busy || model.pending != nil || !schedule.current())
+                .accessibilityIdentifier("vapor.mission.schedule.edit")
+                .sheet(isPresented: $scheduling) {
+                    PhoneMissionSchedule(mission: mission, model: model, access: schedule, check: access.check)
+                }
+            }
+            #endif
             if model.chatUnconfirmed && model.busy {
                 Text("Waiting for confirmation…")
             } else if model.chatUnconfirmed {

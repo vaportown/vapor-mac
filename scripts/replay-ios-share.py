@@ -359,7 +359,7 @@ root = Path(__file__).resolve().parent.parent
 phone, output = sys.argv[1], Path(sys.argv[2])
 journey = sys.argv[3] if len(sys.argv) > 3 else "share"
 journeys = {
-    "writing": ("ComposerHistoryTests", ("ios-recent-search", "ios-recent-preview", "ios-attach-hint", "ios-session-actions", "ios-prompt-unfocused")),
+    "writing": ("ComposerHistoryTests", ("ios-recent-search", "ios-recent-preview", "ios-attach-hint", "ios-session-actions", "ios-prompt-unfocused", "ios-prompt-large-text")),
     "access": ("CompanionRecoveryTests", (
         "ios-access-retry", "ios-settings-retry", "ios-harness-settings", "ios-connected-macs",
         "ios-switched-sessions", "ios-session-mac-picker", "ios-saved-macs", "ios-pool-owners",
@@ -375,7 +375,8 @@ journeys = {
 draft_recovery = (
     "PromptDraftRecoveryTests",
     ("ios-send-failure", "ios-send-unconfirmed", "ios-send-repeat", "ios-link-draft", "ios-mission-action", "ios-prompt-brief",
-     "ios-notes-recovered", "ios-notes-interrupted", "ios-notes-opened", "ios-notes-pinned"),
+     "ios-notes-recovered", "ios-notes-interrupted", "ios-notes-opened", "ios-notes-pinned",
+     "ios-notes-removed", "ios-notes-auto"),
 )
 if journey == "composer-history":
     selected = [journeys["writing"]]
@@ -400,7 +401,14 @@ else:
     selected = list(journeys.values()) if journey == "ci" else [journeys[journey]]
     if journey in ("ci", "writing"):
         selected.append(draft_recovery)
+if journey in ("ci", "writing", "draft-recovery"):
+    selected.append(("MissionScheduleTests", ("ios-interval-draft", "ios-interval-return", "ios-interval-resume",
+                                               "ios-interval-review", "ios-interval-pending", "ios-interval-checked")))
 if journey in ("ci", "writing", "composer-history"):
+    selected.append((
+        "SessionRowActionTests/testKeepRunningSessionAndReviewANewPromptAfterRefusal",
+        ("ios-session-keep", "ios-session-kept", "ios-session-declined", "ios-session-prompt", "ios-session-queued"),
+    ))
     selected.append(("MissionQuestionTests", ("ios-mission-check", "ios-mission-pending", "ios-mission-found", "ios-mission-open", "ios-mission-choices")))
     selected.append(("MissionGridTests", (
         "ios-mixed-sessions", "ios-mixed-paused", "ios-mixed-original", "ios-mixed-wide", "ios-mixed-withdrawal",
@@ -416,6 +424,10 @@ if journey in ("ci", "access", "host-access"):
          "ios-apps-layout", "ios-apps-later", "ios-apps-editor", "ios-apps-return"),
     ))
     selected.append((
+        "ForumInlinePanelTests/testReadAnAgentCardAndItsOriginalSourceInTheThread",
+        ("ios-forum-card", "ios-forum-code", "ios-forum-fallback", "ios-forum-reopened"),
+    ))
+    selected.append((
         "ForumInlinePanelTests/testFindAnIllustratedReplyBeyondTheFirstPageAndReturnToSearch",
         ("ios-sketch-result", "ios-sketch-drawing", "ios-sketch-enlarged",
          "ios-sketch-source", "ios-sketch-thread", "ios-sketch-return"),
@@ -425,7 +437,7 @@ if journey in ("ci", "access", "session-media"):
                      ("ios-folder-list", "ios-folder-text", "ios-folder-image", "ios-folder-empty",
                       "ios-folder-switched", "ios-folder-withdrawn", "ios-folder-reconnected")))
     selected.append(("SessionRowActionTests/testNearbyFilePreviewReplacesTextWithPNGAndDisconnects",
-                     ("ios-files-text", "ios-files-unreadable", "ios-files-image", "ios-files-withdrawn")))
+                     ("ios-files-offer", "ios-files-text", "ios-files-unreadable", "ios-files-image", "ios-files-withdrawn")))
     selected.append(("SessionRowActionTests/testNewTabFindsAppsAndTheExactSharedItemAfterClosingEveryTab",
                      ("ios-panel-apps", "ios-panel-tabs", "ios-panel-reading")))
     selected.append(("SessionRowActionTests/testReadOneSharedPDFAndClearItOnDisconnect",
@@ -467,6 +479,10 @@ if journey in ("ci", "access", "session-actions"):
     selected.append(("PhonePanelTests", (
         "ios-tabs-sized", "ios-tabs-edit", "ios-tabs-pins", "ios-tabs-empty", "ios-tabs-refilled", "ios-tabs-unpinned",
     )))
+    selected.append((
+        "SessionRowActionTests/testReviewSessionTabsAfterAChangeAndKeepPersonalEdits",
+        ("ios-layout-review", "ios-layout-changed", "ios-layout-pins", "ios-layout-guide", "ios-layout-kept"),
+    ))
     selected.append((
         "SessionRowActionTests/testReviewAnAppDesignRecoverAfterWithdrawalAndReopenThePrivateItem",
         ("ios-design-preview", "ios-design-review", "ios-design-withdrawn", "ios-design-reopened"),

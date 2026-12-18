@@ -61,6 +61,8 @@ final class NearbyFolderTests: XCTestCase, @unchecked Sendable {
         try reject([.init(name: "A", id: first + 2, file: nil)])
         try reject([.init(name: "A", id: first + 16, file: .init(format: .png, bytes: 5,
                    sha256: String(repeating: "9", count: 64), first: first + 32))])
+        try reject([.init(name: "A", id: first + 16, file: .init(format: .png, bytes: 5, name: "B",
+                   sha256: String(repeating: "9", count: 64), first: first + 16))])
         try reject([], base: Int.max)
         try reject([], base: first + NearbyFolder.span)
         try reject([], base: first + 1)

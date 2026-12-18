@@ -15,6 +15,34 @@ final class MeetingNoteTests: XCTestCase, @unchecked Sendable {
                     timing: .init(start: Date(timeIntervalSince1970: 100), end: Date(timeIntervalSince1970: 4176)))
     }
 
+    // spec[verify writing.meeting.recovery]
+    @MainActor func testChoosingAutoWithdrawsNotesEvenWithAnExactSessionsFilterAndOnlyOneHost() async {
+        let studio = HostSummary(hostId: "studio", name: "Studio", online: true,
+                                 lastSeenSecs: 1, projectCount: 1, activeTasks: 0)
+        var state = PoolState(connection: .connected(hasInitialSnapshot: true), hosts: [studio], selectedHostId: studio.hostId)
+        let draft = CurrentPromptDraft()
+        func selected() -> String? { CompanionMacChoices(state).meetingHost(for: draft.body) }
+        XCTAssertNil(selected())
+        draft.prepareDestination(host: state.selectedHostId)
+        XCTAssertEqual(selected(), studio.hostId)
+        draft.edit(text: "Unsent")
+        draft.setDestination(host: nil, project: nil)
+        XCTAssertNil(selected())
+        draft.prepareDestination(host: state.selectedHostId)
+        XCTAssertNil(selected(), "Reopening the unsent draft must preserve Auto.")
+        draft.setDestination(host: studio.hostId, project: nil)
+        XCTAssertEqual(selected(), studio.hostId)
+        state.selectedHostId = "laptop"
+        XCTAssertNil(selected())
+        state.selectedHostId = studio.hostId
+        state.hosts = [studio, studio]
+        XCTAssertNil(selected())
+        state.hosts = [studio]
+        state.connection = .reconnecting(attempt: 1, nextRetrySecs: 1)
+        XCTAssertNil(selected())
+        XCTAssertEqual(draft.body.text, "Unsent")
+    }
+
     @MainActor func testOnlyReviewedRecordingEntersThePayload() async throws {
         let draft = CurrentPromptDraft()
         draft.edit(text: "Private instructions")

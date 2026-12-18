@@ -10,6 +10,7 @@ import VaporUI
 struct IOSPromptEditor: UIViewRepresentable {
     @MainActor final class Selection { var range: NSRange? }
     let selection: Selection
+    let font: UIFont
     let draft: CurrentPromptDraft
     @Binding var requestFocus: Bool
     let dismissOverlay: () -> Bool
@@ -343,11 +344,9 @@ struct IOSPromptEditor: UIViewRepresentable {
     func updateUIView(_ editor: UITextView, context: Context) {
         context.coordinator.parent = self
         context.coordinator.focusIfRequested()
-        if editor.markedTextRange == nil {
-            let font = UIFont(name: VaporAppearanceModel.shared.sourceFontName, size: 14)
-                ?? .monospacedSystemFont(ofSize: 14, weight: .regular)
-            if editor.font != font { editor.font = font }
-        }
+        // UIKit and the surrounding SwiftUI editor use the same Dynamic Type
+        // size. Avoid restyling an unfinished input-method composition.
+        if editor.markedTextRange == nil, editor.font != font { editor.font = font }
         context.coordinator.dispatch.isEnabled = sendAction.isEnabled
         context.coordinator.dispatch.accessibilityHint = sendAction.hint
         context.coordinator.voice.isEnabled = voiceAvailable

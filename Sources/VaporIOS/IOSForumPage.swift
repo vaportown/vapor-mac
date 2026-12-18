@@ -142,7 +142,7 @@ struct IOSForumPage: View {
             clear()
             #if DEBUG
             if store.isPreview {
-                if [.forumInlinePanel, .forumWorkflow].contains(IOSPreviewScenario.current) {
+                if [.forumInlinePanel, .forumDocuments, .forumWorkflow].contains(IOSPreviewScenario.current) {
                     var fixture = #"""
                     {"tasks":[],"questions":[],"decisions":[],
                      "threads":[{"id":"t","project":"demo","title":"Build report","status":"open","created_by":"Agent","created_at_secs":1,"updated_at_secs":2}],
@@ -161,6 +161,20 @@ struct IOSForumPage: View {
                         snapshot = saved
                         selection = saved.threads.first?.id
                         #if targetEnvironment(simulator)
+                        if IOSPreviewScenario.current == .forumDocuments {
+                            let fallback = #"""
+                            {"tasks":[],"questions":[],"decisions":[],
+                             "threads":[{"id":"unsupported","project":"demo","title":"Other report","status":"open","created_by":"Agent","created_at_secs":3,"updated_at_secs":4}],
+                             "posts":[{"id":"u","thread_id":"unsupported","project":"demo","author":"Agent","created_at_secs":4,
+                                "body":"```vapor-view-v1\n{\"kind\":\"unsupported\",\"title\":\"Other report\"}\n```"}]}
+                            """#
+                            if let other = try? JSONDecoder().decode(ForumSnapshot.self, from: Data(fallback.utf8)) {
+                                snapshot.threads.append(contentsOf: other.threads)
+                                snapshot.posts.append(contentsOf: other.posts)
+                            }
+                            IOSPreview.writeCheckpoint(store, forumReady: selection == "t" && snapshot.posts.count == 2)
+                            return
+                        }
                         if IOSPreviewScenario.current == .forumInlinePanel {
                             snapshot.threads.append(contentsOf: olderPreviewThreads)
                             if IOSPreview.illustratedForum {
