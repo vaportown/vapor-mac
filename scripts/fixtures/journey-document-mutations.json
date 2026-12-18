@@ -1,0 +1,9 @@
+{
+  "replay.windows-caption": {"path": "vlint.journeys.json", "kind": "document", "before": "Return to the same session by subject or time", "after": "Check a recent session", "expect": []},
+  "replay.review-outcome": {"kind": "document", "path": "vlint.journeys.json", "before": "No answer has been sent.", "after": "The answer has been sent.", "expect": ["journeys.replay"]},
+  "replay.writing-outcome": {"kind": "document", "path": "vlint.journeys.json", "before": "The current prompt and its selection stay intact.", "after": "The earlier draft replaces the editor.", "expect": ["journeys.replay"]},
+  "replay.ios-writing-outcome": {"kind": "document", "path": "vlint.journeys.json", "before": "The picker stays closed.", "after": "The picker opens.", "expect": ["journeys.replay"]},
+  "replay.ios-access-outcome": {"kind": "document", "path": "vlint.journeys.json", "before": "Sending waits for the current list.", "after": "Sending uses the saved list.", "expect": ["journeys.replay"]},
+  "replay.nearby-ios-title": {"kind": "document", "path": "vlint.journeys.json", "before": "Restore Cloud Relay and choose a computer for a draft", "after": "Choose a computer or restore access", "expect": []},
+  "local.chat.unavailable-copy": {"kind": "document", "path": "vlint.journeys.json", "before": "The message editor closes and the draft stays in memory.", "after": "The draft disappears until the model is ready.", "expect": ["chat.local"], "expectSource": ["chat.local"]}
+}

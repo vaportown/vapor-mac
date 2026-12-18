@@ -199,13 +199,29 @@ fi
 # simctl can stop responding after a successful boot. Bound the static
 # preview calls as well as the XCTest setup and the EXIT trap.
 preview_control() {
-    python3 -IB - "$@" <<'PY'
-import subprocess, sys
-timeout, *arguments = sys.argv[1:]
+    python3 -IB - "$OUT_DIR/runner.json" "$@" <<'PY'
+import json, re, subprocess, sys
+from pathlib import Path
+receipt, timeout, *arguments = sys.argv[1:]
+command = ["xcrun", "simctl", *arguments]
+if arguments[0] == "terminate":
+    record = json.loads(Path(receipt).read_bytes())
+    device = record.get("ownedSimulator", "")
+    if (record.get("previewBuild") != "Debug" or arguments != ["terminate", device, "town.vapor.ios"]
+            or not re.fullmatch(r"[A-Fa-f0-9]{8}(?:-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}", device)):
+        sys.exit("Close requires the task-owned preview simulator.")
 try:
-    subprocess.run(["xcrun", "simctl", *arguments], timeout=int(timeout), check=True)
+    subprocess.run(command, timeout=int(timeout), check=True)
 except subprocess.TimeoutExpired:
-    sys.exit(f"Simulator preview {arguments[0]} timed out after {timeout}s.")
+    # A busy simctl timed out between two previews, then closed the same
+    # app in 11s during cleanup. Retry only that close on the owned device.
+    if arguments[0] != "terminate":
+        sys.exit(f"Simulator preview {arguments[0]} timed out after {timeout}s.")
+    print("::warning::Simulator preview close timed out. Retrying once.", file=sys.stderr, flush=True)
+    try:
+        subprocess.run(command, timeout=15, check=True)
+    except subprocess.TimeoutExpired:
+        sys.exit("Simulator preview terminate timed out again after 15s.")
 PY
 }
 preview_control 120 install "$TASK_DEVICE" "$APP_PATH"

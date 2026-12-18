@@ -149,21 +149,58 @@ class CIScopeTests(unittest.TestCase):
                                  [("paired_last_sync", "1765000600")])
 
     def test_static_simulator_commands_are_timeboxed(self):
-        from unittest.mock import patch
+        import json
+        from unittest.mock import call, patch
         fixture = (ROOT / "scripts/replay-ios.sh").read_text()
-        start = fixture.index("import subprocess, sys", fixture.index("preview_control()"))
+        marker = 'python3 -IB - "$OUT_DIR/runner.json" "$@" <<\'PY\'\n'
+        start = fixture.index(marker, fixture.index("preview_control()")) + len(marker)
         script = compile(fixture[start:fixture.index("\nPY\n", start)], "preview-control", "exec")
         commands = re.findall(r'preview_control (\d+) ([a-z_]+) "\$TASK_DEVICE"', fixture)
         self.assertEqual(commands, [("120", "install"), ("60", "get_app_container"),
                                     ("30", "terminate"), ("120", "launch")])
+        device = "12345678-90AB-4CDE-8123-0123456789AB"
+        bundle = "town.vapor.ios"
         for limit, action in commands:
-            args = ["-", limit, action, "device", "town.vapor.ios"]
-            with self.subTest(action=action), patch("sys.argv", args), patch("subprocess.run") as run:
+            with self.subTest(action=action), tempfile.TemporaryDirectory() as folder, patch("subprocess.run") as run:
+                receipt = Path(folder, "runner.json")
+                receipt.write_text(json.dumps(dict(ownedSimulator=device, previewBuild="Debug")))
+                command = ["xcrun", "simctl", action, device, bundle]
+                args = ["-", str(receipt), limit, *command[2:]]
                 run.side_effect = subprocess.TimeoutExpired(action, int(limit))
-                with self.assertRaisesRegex(SystemExit, f"{action} timed out"):
+                with patch("sys.argv", args), self.assertRaisesRegex(SystemExit, f"{action} timed out"):
                     exec(script, {})
-                run.assert_called_once_with(["xcrun", "simctl", action, "device", "town.vapor.ios"],
-                                            timeout=int(limit), check=True)
+                calls = [call(command, timeout=int(limit), check=True)]
+                if action == "terminate":
+                    calls.append(call(command, timeout=15, check=True))
+                self.assertEqual(run.call_args_list, calls)
+
+        command = ["xcrun", "simctl", "terminate", device, bundle]
+        timeout = subprocess.TimeoutExpired(command, 30)
+        error = subprocess.CalledProcessError(1, command)
+        for case in ("closed", "other-device", "alias", "release", "other-app", "error", "second-error"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder, patch("subprocess.run") as run:
+                receipt = Path(folder, "runner.json")
+                owned = "booted" if case == "alias" else device
+                receipt.write_text(json.dumps(dict(ownedSimulator=owned,
+                                                   previewBuild="Release" if case == "release" else "Debug")))
+                args = ["-", str(receipt), "30", "terminate", device.replace("1", "2") if case == "other-device" else owned,
+                        "other" if case == "other-app" else bundle]
+                run.side_effect = [error if case == "error" else timeout, error if case == "second-error" else None]
+                with patch("sys.argv", args):
+                    if case == "closed":
+                        exec(script, {})
+                    elif case in ("error", "second-error"):
+                        with self.assertRaises(subprocess.CalledProcessError):
+                            exec(script, {})
+                    else:
+                        with self.assertRaisesRegex(SystemExit, "task-owned"):
+                            exec(script, {})
+                        run.assert_not_called()
+                        continue
+                calls = [call(command, timeout=30, check=True)]
+                if case in ("closed", "second-error"):
+                    calls.append(call(command, timeout=15, check=True))
+                self.assertEqual(run.call_args_list, calls)
 
     def test_slow_static_preview_requires_the_original_live_application(self):
         import json
@@ -614,17 +651,32 @@ class CIScopeTests(unittest.TestCase):
         script = runpy.run_path(str(ROOT / "scripts/check-cumulus.py"))
         cases = json.loads(script["CASES"].read_bytes())
         self.assertEqual(len(cases), 10)
+        documents = json.loads(script["DOCUMENT_CASES"].read_bytes())
+        self.assertEqual(len(documents), 7)
+        self.assertEqual(sum(not edit["expect"] for edit in documents.values()), 2)
         standard = json.loads((ROOT / "cumulus.tests.json").read_bytes())["cases"]
         self.assertTrue(cases.keys().isdisjoint(standard))
+        self.assertTrue(documents.keys().isdisjoint(cases.keys() | standard.keys()))
         calls = []
 
         def probe(args, **options):
             calls.append(args)
-            self.assertTrue(options["check"])
             self.assertGreater(options["timeout"], 0)
             if len(calls) == 1:
+                self.assertTrue(options["check"])
                 self.assertEqual(args, ["cumulus", "test"])
                 return
+            if args[3] == "--before":
+                self.assertEqual(args[:3], ["cumulus", "probe", "vlint.journeys.json"])
+                self.assertEqual(args[5::2], ["--after", "--json"])
+                case = next(edit for edit in documents.values() if edit["before"] == args[4])
+                expected = case["expect"]
+                status = 0 if expected else quiet_status
+                return subprocess.CompletedProcess(args, status, json.dumps({
+                    "path": args[2], "source": case.get("expectSource", []), "affected": expected,
+                    "document": [] if omit_document else expected, "broken": [],
+                }))
+            self.assertTrue(options["check"])
             self.assertEqual(args[:4], ["cumulus", "probe", "vlint.journeys.json", "--pointer"])
             image = args[4].endswith("/image")
             expected = ["journeys.replay"]
@@ -634,13 +686,25 @@ class CIScopeTests(unittest.TestCase):
             }))
 
         with patch("subprocess.run", side_effect=probe):
-            omit_failure = False
+            quiet_status = 1
+            omit_failure = omit_document = False
             script["main"]()
-            self.assertEqual([call[4] for call in calls[1:]], [case["pointer"] for case in cases.values()])
-            self.assertEqual([json.loads(call[6]) for call in calls[1:]], [case["value"] for case in cases.values()])
+            pointers = calls[1:1 + len(cases)]
+            self.assertEqual([call[4] for call in pointers], [case["pointer"] for case in cases.values()])
+            self.assertEqual([json.loads(call[6]) for call in pointers], [case["value"] for case in cases.values()])
+            self.assertEqual([call[4:7:2] for call in calls[1 + len(cases):]],
+                             [[edit["before"], edit["after"]] for edit in documents.values()])
             calls.clear()
             omit_failure = True
             with self.assertRaisesRegex(ValueError, "changed the wrong claims"):
+                script["main"]()
+            calls.clear()
+            omit_failure, omit_document = False, True
+            with self.assertRaisesRegex(ValueError, "changed the wrong claims"):
+                script["main"]()
+            calls.clear()
+            omit_document, quiet_status = False, 2
+            with self.assertRaisesRegex(ValueError, "unexpected probe status"):
                 script["main"]()
 
     def test_history_append_keeps_all_prior_journey_checks(self):

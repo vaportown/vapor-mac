@@ -42,6 +42,53 @@
       "after": "picker.level = .floating",
       "expect": []
     },
+    "local.chat.follow": {
+      "path": "Sources/VaporApp/OnDeviceChat.swift",
+      "before": "prompt, client: client, history: history, following: following,",
+      "after": "prompt, client: client, history: history, following: nil,",
+      "expect": ["chat.local"],
+      "expectBroken": ["chat.local"]
+    },
+    "local.chat.test-request": {
+      "path": "Sources/VaporApp/OnDeviceChat.swift",
+      "before": "if Self.requestsTestRun(draft) {",
+      "after": "if false {",
+      "expect": ["chat.local"],
+      "expectBroken": ["chat.local"]
+    },
+    "local.chat.undo-unavailable": {
+      "path": "Sources/VaporApp/OnDeviceChatView.swift",
+      "before": "return chat.isReady || chat.folder?.proposal != nil || chat.folder?.undoEntry != nil",
+      "after": "return chat.isReady",
+      "expect": ["chat.local"],
+      "expectBroken": ["chat.local"]
+    },
+    "local.chat.confirm-removal": {
+      "path": "Sources/VaporApp/OnDeviceFileDraft.swift",
+      "before": "do { try await folder.workspace.undoCreatedFile(id) }",
+      "after": "do { try await folder.workspace.undo() }",
+      "expect": ["chat.local"],
+      "expectBroken": ["chat.local"]
+    },
+    "local.chat.create-cancel": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/on-device-new-file/steps/1/expect",
+      "value": "Stopping discards the file name and leaves the draft empty.",
+      "expect": ["chat.local"],
+      "expectBroken": []
+    },
+    "local.chat.file-style": {
+      "path": "Sources/VaporApp/OnDeviceFileForm.swift",
+      "before": "Text(\"Instructions\").font(VaporFont.bold(12)).padding(.top, 4)",
+      "after": "Text(\"Instructions\").font(VaporFont.bold(12)).padding(.top, 8)",
+      "expect": []
+    },
+    "local.chat.file-label": {
+      "path": "Sources/VaporApp/OnDeviceFileForm.swift",
+      "before": ".accessibilityIdentifier(\"vapor.local.filePath\")",
+      "after": ".accessibilityIdentifier(\"vapor.local.newPath\")",
+      "expect": []
+    },
     "local.chat.image": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/on-device-folder/steps/2/image",
@@ -1403,13 +1450,6 @@
       "expect": ["journeys.replay"],
       "expectBroken": []
     },
-    "replay.windows-caption": {
-      "path": "vlint.journeys.json",
-      "kind": "document",
-      "before": "Return to the same session by subject or time",
-      "after": "Check a recent session",
-      "expect": []
-    },
     "replay.model-checkpoints": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/session-window-model/steps/1/image",
@@ -1662,27 +1702,6 @@
       "expect": [],
       "expectBroken": []
     },
-    "replay.review-outcome": {
-      "kind": "document",
-      "path": "vlint.journeys.json",
-      "before": "No answer has been sent.",
-      "after": "The answer has been sent.",
-      "expect": ["journeys.replay"]
-    },
-    "replay.writing-outcome": {
-      "kind": "document",
-      "path": "vlint.journeys.json",
-      "before": "The current prompt and its selection stay intact.",
-      "after": "The earlier draft replaces the editor.",
-      "expect": ["journeys.replay"]
-    },
-    "replay.ios-writing-outcome": {
-      "kind": "document",
-      "path": "vlint.journeys.json",
-      "before": "The picker stays closed.",
-      "after": "The picker opens.",
-      "expect": ["journeys.replay"]
-    },
     "replay.ios-send-failure": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-prompt-history/steps/6/expect",
@@ -1703,13 +1722,6 @@
       "value": "Check Sessions keeps the draft. Checking Sessions starts a second request.",
       "expect": ["journeys.replay"],
       "expectBroken": []
-    },
-    "replay.ios-access-outcome": {
-      "kind": "document",
-      "path": "vlint.journeys.json",
-      "before": "Sending waits for the current list.",
-      "after": "Sending uses the saved list.",
-      "expect": ["journeys.replay"]
     },
     "replay.compact-command": {
       "kind": "document",
@@ -1737,13 +1749,6 @@
       "before": "editor.selectedRange() == selection",
       "after": "editor.selectedRange() != selection",
       "expect": ["journeys.replay"]
-    },
-    "replay.nearby-ios-title": {
-      "kind": "document",
-      "path": "vlint.journeys.json",
-      "before": "Restore Cloud Relay and choose a computer for a draft",
-      "after": "Choose a computer or restore access",
-      "expect": []
     },
     "replay.ios-share": {
       "path": "vlint.journeys.json",

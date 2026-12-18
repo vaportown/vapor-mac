@@ -1120,6 +1120,7 @@ struct VaporComposerTextArea: NSViewRepresentable {
     var speech = ComposerSpeech()
     var trailingInset: CGFloat = 0
     var isTextOnly = false
+    var localInputLabel = "Message on this Mac"
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -1134,7 +1135,7 @@ struct VaporComposerTextArea: NSViewRepresentable {
             textView.isTextOnly = true
             textView.registerForDraggedTypes(textView.acceptableDragTypes)
             textView.setAccessibilityIdentifier("vapor.local.input")
-            textView.setAccessibilityLabel("Message on this Mac")
+            textView.setAccessibilityLabel(localInputLabel)
         }
         textView.delegate = coordinator
         textView.string = text
