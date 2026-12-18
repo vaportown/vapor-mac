@@ -374,6 +374,80 @@ public struct UsageSnapshot: Codable, Equatable, Hashable, Sendable {
     }
 }
 
+/// Lifecycle state of one enrolled harness sharing a host-exclusive login slot (e.g. Antigravity).
+public enum ExclusiveSlotState: String, Codable, Equatable, Hashable, Sendable {
+    case active
+    case parked
+    case switching
+}
+
+/// Metadata stored in `AccountRecord.facets["vapor-exclusive-slot"]`.
+public struct ExclusiveSlotMeta: Codable, Equatable, Hashable, Sendable {
+    public static let facetKey = "vapor-exclusive-slot"
+
+    public var state: ExclusiveSlotState
+    public var email: String?
+    public var browserProfile: String?
+    public var lastActiveAtSecs: UInt64?
+    public var lastSwitchError: String?
+
+    enum CodingKeys: String, CodingKey {
+        case state
+        case email
+        case browserProfile = "browser_profile"
+        case lastActiveAtSecs = "last_active_at_secs"
+        case lastSwitchError = "last_switch_error"
+    }
+
+    public init(
+        state: ExclusiveSlotState,
+        email: String? = nil,
+        browserProfile: String? = nil,
+        lastActiveAtSecs: UInt64? = nil,
+        lastSwitchError: String? = nil
+    ) {
+        self.state = state
+        self.email = email
+        self.browserProfile = browserProfile
+        self.lastActiveAtSecs = lastActiveAtSecs
+        self.lastSwitchError = lastSwitchError
+    }
+}
+
+/// Response from `POST /v1/accounts/{id}/activate`.
+public struct SwitchSlotResponse: Codable, Equatable, Hashable, Sendable {
+    public let accountId: String
+    public let provider: ProviderKind
+    public let switched: Bool
+    public let previousAccountId: String?
+    public let email: String?
+    public let reason: String?
+
+    enum CodingKeys: String, CodingKey {
+        case accountId = "account_id"
+        case provider
+        case switched
+        case previousAccountId = "previous_account_id"
+        case email
+        case reason
+    }
+}
+
+/// Response from `POST /v1/accounts/{id}/renew-sign-in`.
+public struct RenewSignInResponse: Codable, Equatable, Hashable, Sendable {
+    public let accountId: String
+    public let renewed: Bool
+    public let expiresAtSecs: UInt64?
+    public let reason: String?
+
+    enum CodingKeys: String, CodingKey {
+        case accountId = "account_id"
+        case renewed
+        case expiresAtSecs = "expires_at_secs"
+        case reason
+    }
+}
+
 /// Enrolled account metadata stored in `vapord`.
 public struct AccountRecord: Codable, Equatable, Hashable, Identifiable, Sendable {
     public let id: String
@@ -392,6 +466,30 @@ public struct AccountRecord: Codable, Equatable, Hashable, Identifiable, Sendabl
     public var activeSessions: UInt32
     public var activeFrontierSessions: UInt32
     public let supportsImages: Bool
+    /// Open entity facets bag (`Map<Namespace, JSONValue>`) holding slot, login, and plugin metadata.
+    /// Omitted on the wire when empty so v1 golden fixtures remain byte-for-byte compatible.
+    public var facets: [String: JSONValue]
+
+    public var exclusiveSlot: ExclusiveSlotMeta? {
+        guard let raw = facets[ExclusiveSlotMeta.facetKey],
+              let data = try? JSONEncoder().encode(raw) else { return nil }
+        return try? JSONDecoder().decode(ExclusiveSlotMeta.self, from: data)
+    }
+
+    public var claudeLoginExpiresAtSecs: UInt64? {
+        guard let value = facets["vapor-claude-login"]?["expires_at_secs"] else { return nil }
+        switch value {
+        case .int(let n): return UInt64(exactly: n)
+        case .double(let n): return UInt64(exactly: n)
+        default: return nil
+        }
+    }
+
+    public var nativeLoginEmail: String? {
+        guard let raw = facets["vapor-native-login"]?["email"]?.stringValue else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed.lowercased()
+    }
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -405,6 +503,7 @@ public struct AccountRecord: Codable, Equatable, Hashable, Identifiable, Sendabl
         case activeSessions = "active_sessions"
         case activeFrontierSessions = "active_frontier_sessions"
         case supportsImages = "supports_images"
+        case facets
     }
 
     public init(
@@ -418,7 +517,8 @@ public struct AccountRecord: Codable, Equatable, Hashable, Identifiable, Sendabl
         usage: UsageSnapshot? = nil,
         activeSessions: UInt32 = 0,
         activeFrontierSessions: UInt32 = 0,
-        supportsImages: Bool = true
+        supportsImages: Bool = true,
+        facets: [String: JSONValue] = [:]
     ) {
         self.id = id
         self.label = label
@@ -431,6 +531,41 @@ public struct AccountRecord: Codable, Equatable, Hashable, Identifiable, Sendabl
         self.activeSessions = activeSessions
         self.activeFrontierSessions = activeFrontierSessions
         self.supportsImages = supportsImages
+        self.facets = facets
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        label = try container.decode(String.self, forKey: .label)
+        provider = try container.decode(ProviderKind.self, forKey: .provider)
+        pinnedHost = try container.decodeIfPresent(String.self, forKey: .pinnedHost)
+        hostId = try container.decodeIfPresent(String.self, forKey: .hostId)
+        configDir = try container.decodeIfPresent(String.self, forKey: .configDir)
+        readiness = try container.decode(AccountReadiness.self, forKey: .readiness)
+        usage = try container.decodeIfPresent(UsageSnapshot.self, forKey: .usage)
+        activeSessions = try container.decode(UInt32.self, forKey: .activeSessions)
+        activeFrontierSessions = try container.decode(UInt32.self, forKey: .activeFrontierSessions)
+        supportsImages = try container.decode(Bool.self, forKey: .supportsImages)
+        facets = try container.decodeIfPresent([String: JSONValue].self, forKey: .facets) ?? [:]
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(label, forKey: .label)
+        try container.encode(provider, forKey: .provider)
+        try container.encodeIfPresent(pinnedHost, forKey: .pinnedHost)
+        try container.encodeIfPresent(hostId, forKey: .hostId)
+        try container.encodeIfPresent(configDir, forKey: .configDir)
+        try container.encode(readiness, forKey: .readiness)
+        try container.encodeIfPresent(usage, forKey: .usage)
+        try container.encode(activeSessions, forKey: .activeSessions)
+        try container.encode(activeFrontierSessions, forKey: .activeFrontierSessions)
+        try container.encode(supportsImages, forKey: .supportsImages)
+        if !facets.isEmpty {
+            try container.encode(facets, forKey: .facets)
+        }
     }
 }
 
