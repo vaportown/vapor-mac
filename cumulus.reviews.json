@@ -121,9 +121,9 @@
   },
   "session.archive": {
     "assessment": "supported",
-    "date": "2026-12-17",
-    "evidence": "At 76f0dabc, all 40 SessionGridApp, 7 OlderSession, 22 SessionActivityProjection, 12 MainWindowKeys and 45 MissionGrid tests passed on Apple silicon. Reviewed the four Archive checkpoints from the offscreen home replay, covering filter, Sessions return, archived cards and the Unarchive action. Command-Delete leaves edits alone. Running work offers Stop, and recording a close still requires the owning host to confirm the exact session. Refusals and changed selections preserve the mark.",
-    "fingerprint": "386d56f0c356b51b76bddf8d46cc924c7c800effd31a8a5343c2d55e79c09d30"
+    "date": "2026-12-18",
+    "evidence": "At b73a11e5 all 40 SessionGridAppTests, 11 OlderSessionTests, and 11 ContinuousListTests passed. I checked the archive shortcuts during selection and typing in MainWindowKeys.swift. SessionArchive.swift and state/archive.rs at 10165c3d leave working sessions visible and require confirmation from the same host before archiving. Unarchive only clears the local mark. SessionGrid.swift sorts by archive time and SessionGridView.swift reveals 24 at a time, including More archived sessions. I checked the archive and menu captures and all three older-session-previews steps. Retry keeps report 25, fills the same line with 26 and 27, and preserves the preview when scrolling back. OlderSessions.swift checks the host, filter, cursor, and exclusions, keeps Show older available after an empty group, and offers no session actions on marked previews.",
+    "fingerprint": "ad03d570eb0a0380ef7eab647a7a9f0776cb9702903820b90fda6d26c29c98a9"
   },
   "session.prompts": {
     "assessment": "supported",
