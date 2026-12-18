@@ -74,7 +74,7 @@ public final class PairedInputEditor {
     private var draftCurrent: (@MainActor () -> Bool)?
     // Only a receipt ID and timing may leave this visit. A fresh edit
     // discards the prior submission even if the person clears the field.
-    private var lastSubmission: (id: String, text: String)?
+    private var lastSubmission: (id: String, text: String, current: (@MainActor () -> Bool)?)?
     public private(set) var unavailable = false
     public private(set) var busy = false
     public private(set) var changed = false
@@ -84,7 +84,9 @@ public final class PairedInputEditor {
             if !draft.utf8.elementsEqual(oldValue.utf8) {
                 edit = UUID()
                 lastSubmission = nil
-                draftCurrent = nil
+                // Keep the original grant through edits, including undo. Only
+                // clearing the field starts an independent message.
+                if draft.isEmpty { draftCurrent = nil }
             }
         }
     }
@@ -117,6 +119,7 @@ public final class PairedInputEditor {
         guard !unavailable, !Task.isCancelled, channel.current(),
               offer.map({ channel.now() < $0.expires_at }) ?? true else { stop(); return false }
         if draftCurrent?() == false { draft = "" }
+        if lastSubmission?.current?() == false { lastSubmission = nil }
         return true
     }
 
@@ -205,13 +208,14 @@ public final class PairedInputEditor {
     // spec[impl session.live.outcome] spec[impl session.live.steer]
     public func canEdit(_ item: Item) -> Bool {
         !unavailable && !needsReview && !busy && draft.isEmpty
-            && lastSubmission?.id == item.id && items.contains(item)
+            && lastSubmission?.id == item.id && lastSubmission?.current?() != false && items.contains(item)
             && (item.phase == .refused || (item.phase == .expired && item.timing != .steer))
     }
 
     public func editMessage(_ item: Item) -> Bool {
         guard revalidate(), canEdit(item), let lastSubmission else { return false }
         draft = lastSubmission.text
+        draftCurrent = lastSubmission.current
         return true
     }
 
@@ -249,9 +253,9 @@ public final class PairedInputEditor {
                         throw PairedInputError.unavailable
                     }
                     started = true
-                    let text = draft
+                    let submission = (id, draft, draftCurrent)
                     draft = ""
-                    lastSubmission = (id, text)
+                    lastSubmission = submission
                     changed = false
                 }
             }

@@ -181,6 +181,54 @@ extension PairedInputTests {
         XCTAssertEqual(f.saved.map(\.timing), [.steer])
     }
 
+    // spec[verify library.reader.summary] spec[verify session.live.revocation]
+    @MainActor func testSummaryAccessFollowsEditsAndRetriesUntilTheDraftIsCleared() async throws {
+        @MainActor final class Access { var live = true }
+        let text = "Include the saved summary in this Markdown."
+        for change in ["append", "restore", "refused", "expired", "revoked-before-retry", "clear"] {
+            let f = try InputFixture()
+            let permission = Access()
+            let editor = f.open()
+            await editor.refresh()
+            XCTAssertTrue(try editor.insert(text, matching: SharedChapterInput(f.locator), current: { permission.live }))
+            editor.draft += " Keep the labels."
+            if change == "restore" { editor.draft = text }
+            if change == "clear" {
+                editor.draft = ""
+                editor.draft = "A separate request."
+                permission.live = false
+                XCTAssertTrue(editor.revalidate())
+                XCTAssertEqual(editor.draft, "A separate request.")
+                XCTAssertNotNil(editor.intent(for: .queue))
+                continue
+            }
+            if change == "refused" || change == "expired" || change == "revoked-before-retry" {
+                let modified = editor.draft
+                f.outcome = change == "expired" ? "expired" : "refused"
+                await editor.submit(try XCTUnwrap(editor.intent(for: .queue)))
+                let receipt = try XCTUnwrap(editor.items.first)
+                XCTAssertEqual(f.sent.count, 1)
+                if change == "revoked-before-retry" {
+                    permission.live = false
+                    XCTAssertFalse(editor.canEdit(receipt))
+                    XCTAssertFalse(editor.editMessage(receipt))
+                    XCTAssertTrue(editor.draft.isEmpty)
+                    continue
+                }
+                XCTAssertTrue(editor.editMessage(receipt))
+                XCTAssertEqual(editor.draft, modified)
+            }
+            let intent = try XCTUnwrap(editor.intent(for: .queue))
+            let count = f.sent.count
+            permission.live = false
+            XCTAssertNil(editor.intent(for: .queue), change)
+            await editor.submit(intent)
+            XCTAssertTrue(editor.draft.isEmpty, change)
+            XCTAssertEqual(f.sent.count, count, change)
+            XCTAssertFalse(editor.unavailable)
+        }
+    }
+
     // spec[verify session.live.reply] spec[verify session.live.retry]
     // spec[verify session.live.phone]
     @MainActor func testLostReplyIsCheckedAfterReopenWithoutResending() async throws {
