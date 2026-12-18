@@ -35,6 +35,32 @@ final class CompanionRecoveryTests: XCTestCase {
     }
 
     #if DEBUG && targetEnvironment(simulator)
+    /// Cancelling the queue removes its receipt buttons and moves the field.
+    /// Resolve the new layout before the one tap. Never type a second time.
+    private func typeMessage(_ text: String, stage: String, file: StaticString = #filePath, line: UInt = #line) {
+        let prompt = app.textFields["ios.input.text"]
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.waitForNonExistence(timeout: 6),
+              prompt.wait(for: \.isEnabled, toEqual: true, timeout: 8) else {
+            capture("ios-input-\(stage)-blocked")
+            return XCTFail("The session input did not settle before editing.", file: file, line: line)
+        }
+        tapSheetTarget(prompt, in: app, "Message this session", file: file, line: line)
+        let introduction = app.otherElements["UIContinuousPathIntroductionView"]
+        if introduction.waitForExistence(timeout: 2) { introduction.buttons["Continue"].tap() }
+        guard keyboard.waitForExistence(timeout: 8), prompt.isHittable, prompt.isEnabled else {
+            capture("ios-input-\(stage)-focus")
+            return XCTFail("The session input did not open the keyboard.", file: file, line: line)
+        }
+        prompt.typeText(text)
+        let value = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: prompt)
+        _ = XCTWaiter.wait(for: [value], timeout: 6)
+        guard prompt.value as? String == text else {
+            capture("ios-input-\(stage)-incomplete")
+            return XCTFail("The message did not match the typed draft.", file: file, line: line)
+        }
+    }
+
     // spec[verify session.live.reply]
     // spec[verify session.live.phone]
     func testQueueThenCancelASharedSessionMessage() {
@@ -55,8 +81,7 @@ final class CompanionRecoveryTests: XCTestCase {
         }
         XCTAssertFalse(button("ios.input.queue").isEnabled)
         XCTAssertFalse(app.buttons["ios.input.reply"].exists)
-        prompt.tap()
-        prompt.typeText("Check the app")
+        typeMessage("Check the app", stage: "queue")
         XCTAssertTrue(button("ios.input.steer").wait(for: \.isEnabled, toEqual: true, timeout: 5))
         capture("ios-input-ready")
         tap("ios.input.queue")
@@ -71,8 +96,7 @@ final class CompanionRecoveryTests: XCTestCase {
         XCTAssertFalse(app.buttons["ios.input.edit"].exists)
 
         // spec[verify session.live.outcome] spec[verify session.live.steer]
-        prompt.tap()
-        prompt.typeText("Check the tests")
+        typeMessage("Check the tests", stage: "steer")
         tap("ios.input.steer")
         let declined = app.staticTexts["ios.input.refused"]
         XCTAssertTrue(declined.waitForExistence(timeout: 8))

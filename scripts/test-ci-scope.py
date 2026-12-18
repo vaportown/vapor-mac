@@ -383,6 +383,20 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn("attachment.name = name", capture)
         self.assertIn(".keepAlways", capture)
 
+    def test_queue_cancellation_refocuses_before_typing_each_message_once(self):
+        source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()
+        case = source.split("func testQueueThenCancelASharedSessionMessage()", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(case.count("typeMessage("), 2)
+        self.assertLess(case.index('typeMessage("Check the app"'), case.index('tap("ios.input.queue")'))
+        self.assertLess(case.index('tap("ios.input.cancel")'), case.index('typeMessage("Check the tests"'))
+        self.assertLess(case.index('typeMessage("Check the tests"'), case.index('tap("ios.input.steer")'))
+        self.assertNotIn(".typeText(", case)
+        helper = source.split("private func typeMessage(", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(helper.count(".typeText("), 1)
+        self.assertLess(helper.index("tapSheetTarget("), helper.index("keyboard.waitForExistence"))
+        self.assertLess(helper.index("keyboard.waitForExistence"), helper.index(".typeText("))
+        self.assertLess(helper.index(".typeText("), helper.index("value == %@"))
+
     def test_prebuilt_journeys_require_the_archived_frame_checker_without_compiling(self):
         build = step_run_script(self.jobs["ios-compile"], "Build iOS companion and UI test runner once")
         self.assertIn("ios/Journeys/CheckFrame.swift -o dist/ios-Debug/Build/check-frame", build)
