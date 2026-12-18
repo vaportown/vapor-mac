@@ -174,14 +174,22 @@ struct OnboardingView: View {
 
     // MARK: - Pages
 
+    // A SwiftPM launch has no application bundle, so the system icon may be a folder.
+    private static let welcomeIcon: NSImage = {
+        guard let url = Bundle.module.url(forResource: "AppIcon", withExtension: "icns"),
+              let image = NSImage(contentsOf: url) else { return NSApp.applicationIconImage }
+        return image
+    }()
+
     private var welcome: some View {
         let shortcut = shortcutController.state.openingChord
         let open = shortcut.map { "Press \($0.symbols)" } ?? "Click Vapor in the menu bar"
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 14) {
-                Image(nsImage: NSApp.applicationIconImage)
+                Image(nsImage: Self.welcomeIcon)
                     .resizable()
                     .frame(width: 56, height: 56)
+                    .accessibilityHidden(true)
                 heading("Welcome to Vapor",
                         "Send a prompt from anywhere and Vapor runs it on the harness with the most room left.")
             }

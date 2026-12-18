@@ -94,7 +94,14 @@ struct OnDeviceChatView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            if let back {
+            if reviewing {
+                Button("Back") { chat.folder?.showsReview = false }
+                    .buttonStyle(VaporActionButtonStyle(compact: true))
+                    .disabled(chat.activity != .idle)
+                    .vaporActionHint(VaporShortcut.escape.labelling("Back to chat"), id: "vapor.local.reviewBackHint", in: menus)
+                    .accessibilityLabel("Back to chat")
+                    .accessibilityIdentifier("vapor.local.reviewBack")
+            } else if let back {
                 Button(action: back) { Image(systemName: "chevron.backward") }
                     .buttonStyle(VaporToolButtonStyle())
                     .vaporActionHint(VaporShortcut.escape.labelling("Back to sessions"), id: "vapor.local.backHint", in: menus)

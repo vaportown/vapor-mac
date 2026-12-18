@@ -301,7 +301,7 @@
         {"action": "Select After at the same width.", "expect": "The full proposed file fits and the review actions stay available.", "image": "folder-after.png"},
         {"action": "Go back, save a follow-up draft, reopen the review, and choose Apply edit.", "expect": "Only the approved file changes. Undo appears beside its name.", "image": "folder-saved.png"},
         {"action": "Undo that edit. Discard another proposal. Change the file outside Vapor before accepting the next one.", "expect": "Undo restores the original bytes. Discard and a stale approval leave the file alone. Vapor advises asking for a new edit.", "image": "folder-stale.png"},
-        {"action": "Add Intro.swift and Outro.swift to the project. Ask for edits to both files. Choose Next file.", "expect": "The second file shows its own changes. Both edits remain unsaved.", "image": "folder-pair.png"},
+        {"action": "Add Intro.swift and Outro.swift. Ask for edits to both files. Choose Next file. Expand the folder path, go Back, then reopen the review.", "expect": "The second file shows its own changes. Back and Next file both fit at 320 points. Both edits remain unsaved.", "image": "folder-pair.png"},
         {"action": "Apply the second edit. Review and discard the remaining edit. Undo the saved edit.", "expect": "Saving one file returns to chat. The other file requires a new review. Discard and Undo restore the two original files.", "image": "folder-pending.png"}
       ],
       "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.OnDeviceChatTests/testReadReviewApplyUndoAndRejectStaleEdits"],

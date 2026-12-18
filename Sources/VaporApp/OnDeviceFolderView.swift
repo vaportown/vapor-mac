@@ -66,6 +66,7 @@ struct OnDeviceReview: View {
 
     private enum Version: String, CaseIterable { case changes = "Changes", before = "Before", after = "After" }
     @State private var version = Version.changes
+    @State private var showsLocation = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -82,11 +83,25 @@ struct OnDeviceReview: View {
             VaporSmoothScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(verbatim: proposal.path).font(VaporFont.bold(13))
-                    Text(verbatim: (folder.location.path as NSString).abbreviatingWithTildeInPath)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button {
+                        showsLocation.toggle()
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            VaporGlyphIcon(glyph: .folder, size: 11).accessibilityHidden(true)
+                            Text(verbatim: showsLocation ? folder.location.path : folder.location.lastPathComponent)
+                                .fixedSize(horizontal: false, vertical: true)
+                            VaporGlyphIcon(glyph: showsLocation ? .chevronDown : .chevronRight, size: 11)
+                                .accessibilityHidden(true)
+                        }
                         .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
-                        .lineLimit(1).truncationMode(.middle)
-                        .accessibilityLabel("Folder \(folder.location.path)")
-                        .vaporActionHint(folder.location.path, id: "vapor.local.reviewPathHint", in: menus)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Folder \(folder.location.path)")
+                    .accessibilityValue(showsLocation ? "Expanded" : "Collapsed")
+                    .accessibilityIdentifier("vapor.local.reviewFolder")
+                    .vaporActionHint(showsLocation ? "Hide full path" : "Show full path", id: "vapor.local.reviewPathHint", in: menus)
                     VaporHairline(subtle: true)
                     source
                         .font(VaporFont.code(12))
@@ -110,10 +125,9 @@ struct OnDeviceReview: View {
                         .buttonStyle(VaporActionButtonStyle(compact: true))
                         .accessibilityIdentifier("vapor.local.next")
                 } else {
-                    Button("Back") { folder.showsReview = false }
-                        .buttonStyle(VaporActionButtonStyle(compact: true))
-                        .accessibilityLabel("Back to chat")
-                        .accessibilityIdentifier("vapor.local.reviewBack")
+                    Text("Line \(proposal.firstChangedLine)")
+                        .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                        .accessibilityLabel("First change on line \(proposal.firstChangedLine)")
                 }
                 Spacer(minLength: 0)
                 Button("Discard") { chat.discard(proposal.id) }
