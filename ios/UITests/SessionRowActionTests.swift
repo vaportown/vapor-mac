@@ -992,7 +992,11 @@ final class SessionRowActionTests: XCTestCase {
         openBuildSession(in: app)
         let heading = app.staticTexts["ios.activity.heading"]
         XCTAssertTrue(heading.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        app.swipeUp()
+        // The composer can occupy the middle of the screen. Scroll the
+        // conversation itself until the original heading leaves its viewport.
+        let conversation = app.scrollViews.containing(.staticText, identifier: "ios.activity.heading").firstMatch
+        XCTAssertTrue(conversation.waitForExistence(timeout: 5))
+        for _ in 0..<3 where heading.isHittable { conversation.swipeUp() }
         XCTAssertTrue(heading.wait(for: \.isHittable, toEqual: false, timeout: 5))
         app.buttons["ios.preview.next"].tap()
         let question = app.descendants(matching: .any)["ios.activity.question"]
