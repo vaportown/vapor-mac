@@ -97,12 +97,42 @@ if not daemon_pin or not script_pin or daemon_pin[1] != script_pin[1]:
     errors.append("scripts/install.sh VAPOR_PINNED_RELEASE must equal LocalDaemonDiscovery.pinnedRelease")
 if "vaportown/vapor/main/scripts" in (root / "scripts" / "install.sh").read_text(encoding="utf-8"):
     errors.append("scripts/install.sh installs vapor from the mutable main branch; use a release tag")
-# SwiftPM's Linux discovery table cannot reference synchronous main-actor
-# methods. Catch these before building the generated discovery module in CI.
-isolated_test = re.compile(r"@MainActor\s+func\s+(test\w+)\s*\(\s*\)\s*(?:throws\s*)?\{")
-for swift_file in sorted((root / "Tests/VaporMacCoreTests").rglob("*.swift")):
-    for method in isolated_test.finditer(swift_file.read_text(encoding="utf-8")):
-        errors.append(f"{swift_file}: mark @MainActor {method[1]} async for Linux test discovery")
+# Swift 6.0 discovers every Linux test target, even for a single-suite run.
+# Its generated wrappers transfer the test case to each isolated async method.
+linux_manifest = (root / "Package@swift-6.0.swift").read_text(encoding="utf-8")
+test_targets = re.findall(r'\.testTarget\(\s*name:\s*"(\w+)"', linux_manifest)
+test_case = re.compile(r"(?m)^(@MainActor\s+)?(?:final\s+)?class\s+(\w+)\s*:\s*XCTestCase\b([^{]*)\{")
+test_method = re.compile(r"(@MainActor\s+)?func\s+(test\w+)\s*\(\s*\)\s*(async\s*)?(?:throws\s*)?\{")
+for target in test_targets:
+    for swift_file in sorted((root / "Tests" / target).rglob("*.swift")):
+        # Skip the Apple-only declarations in these shared targets.
+        source = []
+        skipped = [False]
+        for line in swift_file.read_text(encoding="utf-8").splitlines():
+            directive = line.strip()
+            if directive.startswith("#if "):
+                skipped.append(bool(re.fullmatch(
+                    r"#if (?:os\(macOS\)(?: \|\| os\(iOS\))?(?: && canImport\(VaporCoreBindings\))?"
+                    r"|canImport\((?:CryptoKit|ObjectiveC|VaporCoreBindings)\))", directive)))
+            elif directive.startswith(("#else", "#elseif")):
+                skipped[-1] = False
+            elif directive.startswith("#endif"):
+                skipped.pop()
+            elif not any(skipped):
+                source.append(line.split("//", 1)[0])
+        text = "\n".join(source)
+        cases = list(test_case.finditer(text))
+        for index, case in enumerate(cases):
+            end = cases[index + 1].start() if index + 1 < len(cases) else len(text)
+            for method in test_method.finditer(text, case.end(), end):
+                if not (case[1] or method[1]):
+                    continue
+                if not method[3]:
+                    errors.append(f"{swift_file}: mark @MainActor {method[2]} async for Linux test discovery")
+                elif not re.search(r"\bSendable\b", case[3]):
+                    errors.append(f"{swift_file}: Linux discovery sends {case[2]} to @MainActor {method[2]}. "
+                                  "Use a Sendable test case or isolate a static helper.")
+                    break
 
 # Swift 6.3.3 crashes in IRGen when it converts a method directly into an
 # isolated setter, including a text field's editor method. Typechecking passes.

@@ -4,7 +4,9 @@
 import XCTest
 import VaporMacCore
 
-final class MobileRecordingTests: XCTestCase {
+// Linux discovery transfers this case to the permission test on the main actor.
+// Every recording, request and simulated system belongs to one invocation.
+final class MobileRecordingTests: XCTestCase, @unchecked Sendable {
     // spec[verify ui.settings.current] spec[verify ui.settings.confirm]
     @MainActor
     func testSettingsAndRecorderReadCurrentAccessEvenWhenAnOlderRequestFinishesLast() async {
@@ -45,8 +47,7 @@ final class MobileRecordingTests: XCTestCase {
     }
 
     // spec[verify ui.settings.current] spec[verify app.notes.transcribe]
-    @MainActor
-    func testReturningWithoutAccessStopsAnOpenRecordingAndNeverResumesIt() async throws {
+    func testReturningWithoutAccessStopsAnOpenRecordingAndNeverResumesIt() throws {
         for mode in [MobileRecording.Mode.hold, .handsFree] {
             for revoked in [MobileRecording.Access.denied, .unknown, .undetermined] {
                 var state = MobileRecording()
