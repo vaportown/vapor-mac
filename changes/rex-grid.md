@@ -1,1 +1,0 @@
-- Read your open sessions in the same order in Vapor and Rex. With a compatible local Vapor host, each tiled window follows your pins, manual positions, and Map or Latest order. Your focused pane keeps the keyboard.
