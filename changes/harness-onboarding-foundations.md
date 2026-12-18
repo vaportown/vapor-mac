@@ -1,2 +1,0 @@
-- Store credentials inside each isolated Codex profile folder during sign-in so adding a second Codex harness does not overwrite the shared macOS Keychain login.
-- Match newly signed-in Claude and Codex profiles by profile directory so email-slug harness IDs are recognized on import.
