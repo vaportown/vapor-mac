@@ -570,6 +570,12 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('app.buttons["New session"]', helper)
         self.assertIn(r'button.wait(for: \.isHittable, toEqual: true, timeout: 12)', helper)
         self.assertNotIn(".tap()", helper)
+        self.assertIn("!settled(button)", helper)
+        sample = source.split("private func tapSample(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("guard settled(button) else", sample)
+        self.assertEqual(sample.count(".tap()"), 1)
+        self.assertEqual(source.count("tapSample(share, in: app)"), 3)
+        self.assertEqual(source.count("tapSample(link, in: app)"), 1)
 
     def test_mission_history_checks_both_row_sizes_and_dismisses_without_opening_a_chat(self):
         grid = (ROOT / "ios/UITests/MissionGridTests.swift").read_text()
@@ -1263,6 +1269,31 @@ class CIScopeTests(unittest.TestCase):
         first = report(early + ready, 2)
         pair = report(case("testHelp", launch) + case("testEscape", no_details) + ready, 2)
         second = report(case("testHelp") + case("testEscape"), 0, 2)
+        def share(name, error=None):
+            return case(name, error).replace("ComposerHistoryTests", "PromptShareTests")
+
+        # The share journey starts with a passing helper before its first
+        # application launch. A second, real launch still has to succeed.
+        activity = "testOnlyAnUnchangedActivityRowGetsOneMoreSelection"
+        helper = share(activity).replace(
+            "    t =    10.69s Open town.vapor.ios\n    t =    10.69s     Launch town.vapor.ios\n"
+            " t = 4.25s Wait for app to idle\n", "")
+        link = share("testLink", launch)
+        text_share = share("testText")
+        scope = {"__file__": str(script)}
+        with tempfile.TemporaryDirectory() as folder, patch("sys.argv", [str(script), "phone", folder, "share"]):
+            exec(plan, scope)
+        selector = ["-only-testing:VaporIOSUITests/PromptShareTests"]
+        def missing(log, count=3):
+            return scope["prelaunch_cases"](report(log, 1, count), selector)
+        self.assertEqual(missing(helper + link + text_share), ["PromptShareTests/testLink"])
+        self.assertEqual(missing(helper + link, 2), [])
+        self.assertEqual(missing(link + helper, 2), [])
+        self.assertEqual(missing(share(activity) + link + text_share), [])
+        self.assertEqual(missing(helper.replace("Tear Down", "Tap\nTear Down") + link + text_share), [])
+        self.assertEqual(missing(helper + text_share + link), [])
+        self.assertEqual(missing(helper + link + text_share, 2), [])
+
         for label, log, again, expected in [
             ("cold", first, second, 0), ("incomplete retry", first, report(case("testHelp"), 0, 1), 65),
             ("cold install", pair, second, 0), ("unknown", pair.replace(launch, no_details), None, 65),

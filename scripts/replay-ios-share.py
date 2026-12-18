@@ -132,6 +132,7 @@ def prelaunch_cases(log, cmd, *, recovery=False):
     timeout = background + r"Timed out while acquiring background assertion\."
     first_launch_timeout = False
     finished = set()
+    without_launch = set()
     missing = []
     current = None
     steps = []
@@ -161,7 +162,7 @@ def prelaunch_cases(log, cmd, *, recovery=False):
             problem = re.fullmatch(r"Start Test at [^\n]+\nSet Up\nOpen town\.vapor\.ios\nLaunch town\.vapor\.ios\n"
                                    r"(?:Terminate town\.vapor\.ios:\d+\n)?" + error + r"([^\n]+)\nTear Down",
                                    "\n".join(steps))
-            if recovery or len(missing) != len(finished) or not problem:
+            if recovery or len(missing) != len(finished - without_launch) or not problem:
                 return []
             reason = problem[1]
             if not missing and re.fullmatch(launch, reason):
@@ -176,6 +177,11 @@ def prelaunch_cases(log, cmd, *, recovery=False):
             missing.append(name)
         elif any(": error:" in step for step in steps):
             return []
+        elif (name == "PromptShareTests/testOnlyAnUnchangedActivityRowGetsOneMoreSelection"
+              and re.fullmatch(r"Start Test at [^\n]+\nSet Up\nTear Down", "\n".join(steps))):
+            # This helper exercises a decision with a fake clock. Its pass
+            # counts in the report, but cannot prove the app ever opened.
+            without_launch.add(name)
         finished.add(name)
         current = None
     # Require the same runner to have gone on to launch and pass a test.
@@ -183,7 +189,7 @@ def prelaunch_cases(log, cmd, *, recovery=False):
     outcome = "passed" if recovery else "failed"
     reports = re.findall(r"^Test Suite 'Selected tests' (\w+) at .+\n\s*Executed (\d+) tests?, "
                          r"with (\d+) failures? \(0 unexpected\) in ", log, re.MULTILINE)
-    if (current or len(finished) <= len(missing)
+    if (current or len(finished - without_launch) <= len(missing)
             or reports != [(outcome, str(len(finished)), str(len(missing)))]
             or not requested.issubset(set(finished) | {key.split("/")[0] for key in finished})):
         return []

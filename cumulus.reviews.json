@@ -140,8 +140,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "Prior iPhone 16 captures and the restored image from 50232908367 show Save, a review above the writing, then the original text and one URL. IOSSessionsView reads the inbox before the editor. All 35 Mac inbox and draft tests passed offscreen, including interruption, retry after failed writes, newer edits and pairing isolation. Run 50233083066 found no New session buttons on relaunch. Run 50232908367 could not reopen the note share. The replay now waits for the button and gives the same unique activity row up to six seconds to settle inside the original deadline. The three-second delay case failed with the previous limit and passed with the new one. Full replays run in CI.",
-    "fingerprint": "2b411f1f5fce3343ca315ae78388d6da759604cd2d8c25574e9cc85d6de4fa97"
+    "evidence": "Run 50340223581, Share job 155310239335 at ebbf101d, shows Cancel and Save to Vapor, the link awaiting Add to draft above the original writing, then one copy after relaunch. IOSSessionsView puts sharedContent before the editor. PromptShareTests, the runner and the journey agree on all three captures. The replay now waits for steady sample controls and distinguishes setup from a first launch. All 38 Mac inbox and draft tests passed, including interrupted transfers, retry after a failed write, newer edits and another pairing.",
+    "fingerprint": "9760653fb6153cba5e895a4f3a4907795bcfa6d43d68e8a18397329029af75b9"
   },
   "shortcut.notation": {
     "assessment": "supported",

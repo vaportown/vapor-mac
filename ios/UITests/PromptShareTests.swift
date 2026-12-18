@@ -13,11 +13,31 @@ final class PromptShareTests: XCTestCase {
         add(image)
     }
 
+    // XCTest can discover a ShareLink while the editor is still moving.
+    // Wait for the same hittable frame twice, then send exactly one tap.
+    private func settled(_ button: XCUIElement) -> Bool {
+        measureSheetTarget(
+            now: { ProcessInfo.processInfo.systemUptime },
+            pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) },
+            read: { button.exists && button.isEnabled && button.isHittable ? button.frame : nil }
+        ).stable
+    }
+
+    private func tapSample(_ button: XCUIElement, in app: XCUIApplication,
+                           file: StaticString = #filePath, line: UInt = #line) {
+        guard settled(button) else {
+            if app.state == .runningForeground { capture("failed-share-sample") }
+            XCTFail("The sample share button did not settle.", file: file, line: line)
+            return
+        }
+        button.tap()
+    }
+
     // An idle application can still have no controls in its accessibility
     // tree after relaunch. Resolve the new window before the single tap.
     private func newSession(in app: XCUIApplication, after phase: String) -> XCUIElement {
         let button = app.buttons["New session"]
-        if !button.wait(for: \.isHittable, toEqual: true, timeout: 12) || !button.isEnabled {
+        if !button.wait(for: \.isHittable, toEqual: true, timeout: 12) || !settled(button) {
             if app.state == .runningForeground { capture("failed-share-" + phase) }
             XCTFail("New session was unavailable after \(phase).")
         }
@@ -238,7 +258,7 @@ final class PromptShareTests: XCTestCase {
         app.buttons["Hide keyboard"].tap()
         let share = app.buttons["vapor.fixture.share-link"]
         XCTAssertTrue(share.waitForExistence(timeout: 5))
-        share.tap()
+        tapSample(share, in: app)
         let save = chooseVapor(in: app, phase: "Save link")
         capture("ios-share-extension")
         assertTapTarget(save)
@@ -294,7 +314,7 @@ final class PromptShareTests: XCTestCase {
         let prompt = app.textViews["vapor.compose.prompt"]
         let text = "A note from the share sheet."
         XCTAssertTrue(share.waitForExistence(timeout: 5), "The text share action was missing on the empty draft.")
-        share.tap()
+        tapSample(share, in: app)
         chooseVapor(in: app, phase: "Cancel note")
         finishShare(.cancel, in: app, phase: "Cancel note")
         app.terminate()
@@ -306,13 +326,13 @@ final class PromptShareTests: XCTestCase {
         XCTAssertEqual(prompt.value as? String ?? "", "", "Cancel changed the empty draft.")
         XCTAssertTrue(share.waitForExistence(timeout: 5), "The text share action was missing after cancellation.")
         XCTAssertFalse(add.exists, "Cancel must leave the draft without a shared item to add.")
-        share.tap()
+        tapSample(share, in: app)
         chooseVapor(in: app, phase: "Save note")
         finishShare(.save, in: app, phase: "Save note")
         // A pending selection survives cancellation of a different share.
         let link = app.buttons["vapor.fixture.share-link"]
         XCTAssertTrue(link.waitForExistence(timeout: 5))
-        link.tap()
+        tapSample(link, in: app)
         chooseVapor(in: app, phase: "Cancel link")
         finishShare(.cancel, in: app, phase: "Cancel link")
         app.terminate()
