@@ -33,7 +33,7 @@ import VaporMacCore
             let recheck = PausedPanelRead()
             let source = PanelLibrary(links: true, reading: publisher) { _, action, _, _ in
                 switch action {
-                case .read:
+                case .read, .confirmLink:
                     reads.count += 1
                     if delayed, reads.count == 2 { await recheck.pause() }
                     return try JSONEncoder().encode(saved)
@@ -79,7 +79,7 @@ import VaporMacCore
         func source(_ remote: PanelLibrary.Item) -> PanelLibrary {
             PanelLibrary(links: true, reading: publisher) { selected, action, _, _ in
                 XCTAssertEqual(selected, scope)
-                XCTAssertEqual(action, .read)
+                XCTAssertEqual(action, .confirmLink)
                 return try JSONEncoder().encode(remote)
             }
         }

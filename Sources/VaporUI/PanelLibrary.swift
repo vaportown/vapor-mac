@@ -9,7 +9,8 @@ import VaporMacCore
 /// Only the selected local host may resolve a tab. Neither an agent's target
 /// nor a piece of Markdown may supply a command, path or destination.
 package struct PanelLibrary: Sendable {
-    package enum Action: String, Sendable { case files, list, search, read, keep, forget, meta, cat, status, on, off, choices, save }
+    package enum Action: String, Sendable { case files, list, search, read, confirmLink, keep, forget, meta, cat, status, on, off, choices, save }
+    package typealias Run = @MainActor @Sendable (FieldSubject, Action, String?, Data) async throws -> Data
     package let links: Bool
     let writingPolicy: Bool
     let reading: NearbyReading.Publisher?
@@ -17,12 +18,12 @@ package struct PanelLibrary: Sendable {
     private let host: Data?
     private let generation: UInt64
     let pdf: (@Sendable (Data) -> CGImage?)?
-    package let run: @MainActor @Sendable (FieldSubject, Action, String?, Data) async throws -> Data
+    package let run: Run
 
     package init(links: Bool, host: String? = nil, generation: UInt64 = 0, writingPolicy: Bool = false,
                  reading: NearbyReading.Publisher? = nil, preview: NearbyFilePreview.Publisher? = nil,
                  pdf: (@Sendable (Data) -> CGImage?)? = nil,
-                 run: @escaping @MainActor @Sendable (FieldSubject, Action, String?, Data) async throws -> Data) {
+                 run: @escaping Run) {
         self.reading = reading
         self.preview = preview
         self.pdf = pdf
@@ -254,9 +255,13 @@ package struct PanelLibrary: Sendable {
 
     func read(_ scope: FieldSubject, id: String) async throws -> Item {
         guard links, Item.validID(id) else { throw CocoaError(.coderInvalidValue) }
+        return try await Self.article(scope, id: id, action: .read, run: run)
+    }
+
+    @concurrent private static func article(_ scope: FieldSubject, id: String, action: Action, run: Run) async throws -> Item {
         var body = try Request(scope)
         body.id = id
-        let bytes = try await run(scope, .read, nil, JSONEncoder().encode(body))
+        let bytes = try await run(scope, action, nil, JSONEncoder().encode(body))
         let item = try JSONDecoder().decode(Item.self, from: bytes)
         guard item.valid, item.id == id else { throw CocoaError(.fileReadCorruptFile) }
         return item
@@ -265,15 +270,21 @@ package struct PanelLibrary: Sendable {
     /// A reload, a pending edit or a different host must not silently change
     /// what the person agreed to share.
     @MainActor func share(_ scope: FieldSubject, reviewed: Item, visit: UUID) async throws -> NearbyReading.Offer {
-        guard reviewed.kept, reviewed.valid, let reading, reading.connection(for: scope) == visit, preview?.offer == nil,
+        guard links, reviewed.kept, reviewed.valid, let reading, reading.connection(for: scope) == visit, preview?.sharing != true,
               let site = URLComponents(string: reviewed.url)?.host else { throw CancellationError() }
-        let fresh = try await read(scope, id: reviewed.id)
-        guard !Task.isCancelled, preview?.offer == nil, fresh.kept, fresh.revision == reviewed.revision,
-              fresh.format == reviewed.format, fresh.title.utf8.elementsEqual(reviewed.title.utf8),
-              fresh.url.utf8.elementsEqual(reviewed.url.utf8), fresh.summary.utf8.elementsEqual(reviewed.summary.utf8),
-              fresh.markdown.utf8.elementsEqual(reviewed.markdown.utf8) else { throw CancellationError() }
+        // The Mac fixes the scope and article at consent. The phone cannot
+        // choose another record or substitute new text for an approved page.
+        let recheck: NearbyReading.Publisher.Recheck = { [run, weak preview] in
+            let fresh = try await Self.article(scope, id: reviewed.id, action: .confirmLink, run: run)
+            guard !Task.isCancelled, preview?.sharing != true, fresh.kept, fresh.revision == reviewed.revision,
+                  fresh.format == reviewed.format, SessionIdentity.same(fresh.title, reviewed.title),
+                  SessionIdentity.same(fresh.url, reviewed.url), SessionIdentity.same(fresh.summary, reviewed.summary),
+                  SessionIdentity.same(fresh.markdown, reviewed.markdown) else { throw CancellationError() }
+        }
+        try await recheck()
         return try reading.share(visit: visit, subject: scope, title: reviewed.title, site: site,
-                                 pdf: reviewed.format == "pdf", summary: reviewed.summary, markdown: reviewed.markdown)
+                                 pdf: reviewed.format == "pdf", summary: reviewed.summary, markdown: reviewed.markdown,
+                                 recheck: recheck)
     }
 
     /// Keep and forget both require the precise revision on screen. A stale

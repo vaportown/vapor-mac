@@ -208,6 +208,87 @@ final class SessionRowActionTests: XCTestCase {
     }
 
     // spec[verify session.live.revocation] spec[verify files.preview.from-paired-host]
+    func testNearbyFolderReturnsToTheSameListAndClosesOnDisconnect() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "folder"
+        app.launch()
+        openBuildSession(in: app)
+        func control(_ id: String, named: String? = nil) -> XCUIElement {
+            let button = app.buttons["ios." + id]
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8), id)
+            if let named {
+                let match = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", named), object: button)
+                XCTAssertEqual(XCTWaiter.wait(for: [match], timeout: 5), .completed, id)
+            }
+            return button
+        }
+        func tap(_ id: String, named: String? = nil) {
+            let button = control(id, named: named)
+            tapSheetTarget(button, in: app, id)
+        }
+        func capture(_ id: String) {
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = id
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        let text = app.staticTexts["ios.files.text"]
+        let tab = control("files.open", named: "Shared folder")
+        func checkClosed() {
+            XCTAssertTrue(text.waitForNonExistence(timeout: 6))
+            XCTAssertFalse(app.buttons["ios.folder.back"].exists)
+            XCTAssertFalse(app.buttons["ios.folder.child"].exists)
+            XCTAssertFalse(app.buttons["ios.folder.file"].exists)
+            XCTAssertFalse(app.staticTexts["Drafts"].exists)
+            XCTAssertFalse(tab.exists)
+        }
+        func openReview() {
+            tap("folder.child", named: "Drafts")
+            tap("folder.file", named: "Review.txt")
+            XCTAssertTrue(text.wait(for: \.label, toEqual: "Ready for the second review.", timeout: 8))
+        }
+        XCTAssertFalse(tab.label.contains("Drafts"))
+        XCTAssertFalse(app.buttons["ios.folder.child"].exists)
+        tap("files.open")
+        _ = control("folder.child", named: "Drafts")
+        XCTAssertFalse(app.buttons["ios.folder.up"].exists)
+        capture("ios-folder-list")
+        openReview()
+        capture("ios-folder-text")
+        tap("folder.back")
+        XCTAssertTrue(text.waitForNonExistence(timeout: 5))
+        _ = control("folder.file", named: "Review.txt")
+        tap("folder.up")
+        tap("folder.next")
+        tap("folder.child", named: "Archives")
+        XCTAssertTrue(app.staticTexts["ios.folder.empty"].waitForExistence(timeout: 6))
+        XCTAssertFalse(text.exists)
+        capture("ios-folder-empty")
+        tap("folder.up")
+        openReview()
+        let activity = app.staticTexts["ios.activity.message"]
+        tap("preview.next")
+        XCTAssertTrue(activity.wait(for: \.label, toEqual: "Editing files", timeout: 6))
+        checkClosed()
+        capture("ios-folder-withdrawn")
+        tap("preview.next")
+        _ = control("files.open", named: "Shared folder")
+        XCTAssertFalse(text.exists)
+        XCTAssertFalse(app.buttons["ios.folder.child"].exists)
+        tap("files.open")
+        openReview()
+        tap("preview.next")
+        XCTAssertTrue(app.staticTexts["ios.activity.heading"].wait(for: \.label, toEqual: "Updates paused", timeout: 6))
+        checkClosed()
+        tap("preview.next")
+        XCTAssertTrue(activity.wait(for: \.label, toEqual: "Running commands", timeout: 6))
+        checkClosed()
+        capture("ios-folder-reconnected")
+    }
+
+    // spec[verify session.live.revocation] spec[verify files.preview.from-paired-host]
     func testNearbyFilePreviewReplacesTextWithPNGAndDisconnects() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -373,21 +454,36 @@ final class SessionRowActionTests: XCTestCase {
         tap("summary")
         tap("next")
         XCTAssertTrue(page.wait(for: \.label, toEqual: "Page 2 of 2", timeout: 5))
-        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        image.name = "ios-links-page"
-        image.lifetime = .keepAlways
-        add(image)
+        func capture(_ name: String) {
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = name
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        capture("ios-links-page")
         tap("done")
         XCTAssertTrue(page.waitForNonExistence(timeout: 5))
+        tap("open")
+        XCTAssertTrue(page.wait(for: \.label, toEqual: "Page 1 of 2", timeout: 5))
         let next = app.buttons["ios.preview.next"]
-        XCTAssertTrue(next.wait(for: \.isHittable, toEqual: true, timeout: 6))
-        for _ in 0..<3 { next.tap() }
-        XCTAssertTrue(tab.waitForNonExistence(timeout: 5))
+        let activity = app.staticTexts["ios.activity.message"]
+        tapSheetTarget(next, in: app, "Change the PDF on the Mac")
+        XCTAssertTrue(activity.wait(for: \.label, toEqual: "Editing files", timeout: 6))
+        XCTAssertTrue(page.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(tab.exists)
+        XCTAssertFalse(app.buttons["ios.links.summary"].exists)
+        capture("ios-links-changed")
+        tapSheetTarget(next, in: app, "Review the revised PDF on the Mac")
+        XCTAssertTrue(tab.waitForExistence(timeout: 6))
         XCTAssertFalse(page.exists)
-        let cleared = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        cleared.name = "ios-links-cleared"
-        cleared.lifetime = .keepAlways
-        add(cleared)
+        tap("open")
+        XCTAssertTrue(page.wait(for: \.label, toEqual: "Page 1 of 3", timeout: 5))
+        capture("ios-links-reviewed")
+        tapSheetTarget(next, in: app, "Disconnect the Mac")
+        XCTAssertTrue(app.staticTexts["ios.activity.heading"].wait(for: \.label, toEqual: "Updates paused", timeout: 6))
+        XCTAssertTrue(page.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(tab.waitForNonExistence(timeout: 5))
+        capture("ios-links-cleared")
     }
 
     // spec[verify summary.media.context] spec[verify session.attachment.verified]

@@ -1075,6 +1075,19 @@
       "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.SessionBrowserPanelTests"],
       "sources": ["Sources/VaporMacCore/BrowserReactContext.swift", "Sources/VaporMacCore/SessionBrowserTab.swift", "Sources/VaporApp/MainWindow/SessionBrowserPanel.swift", "Sources/VaporApp/MainWindow/SessionInputControl.swift", "Sources/VaporApp/MainWindow/SessionBrowserAttachment.swift", "Tests/VaporAppTests/SessionBrowserPanelTests.swift"]
     },
+    "ios-nearby-folder": {
+      "title": "Browse one shared folder and return to the session",
+      "start": "Open Build iOS companion in the dedicated simulator. A synthetic Mac has approved one folder for this visit. Its names stay hidden until you open Files.",
+      "steps": [
+        {"action": "Open the shared folder in Files.", "expect": "Drafts appears in Selected folder. There is no path or parent above the shared root.", "image": "ios-folder-list.png"},
+        {"action": "Open Drafts and choose Review.txt.", "expect": "The preview reads Ready for the second review. Back to folder returns to this list.", "image": "ios-folder-text.png"},
+        {"action": "Return to Drafts, go to the parent, choose Next page and open Archives.", "expect": "The folder has no supported previews. The old text is gone and Parent folder is available.", "image": "ios-folder-empty.png"},
+        {"action": "Return to the parent, reopen Drafts and Review.txt, then stop sharing the folder on the Mac.", "expect": "Editing files appears in the session. The preview, folder controls, and shared tab disappear.", "image": "ios-folder-withdrawn.png"},
+        {"action": "Share again, open the folder, and choose Review.txt. Disconnect and reconnect the Mac.", "expect": "The new share waits for a tap. After reconnect, Running commands appears without a file, folder, or shared tab.", "image": "ios-folder-reconnected.png"}
+      ],
+      "run": ["bash", "scripts/replay-ios.sh", "session-media"],
+      "sources": ["Sources/VaporApp/FolderVisitCommand.swift", "Sources/VaporApp/MainWindow/ShareChapterHistory.swift", "Sources/VaporUI/FilesPanel.swift", "Sources/VaporMacCore/NearbyFolder.swift", "Sources/VaporMacCore/NearbyFolderExample.swift", "Sources/VaporMacCore/NearbyFilePreview.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSReadingTab.swift", "Sources/VaporIOS/IOSFilePreview.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
+    },
     "ios-nearby-file": {
       "title": "Preview a document and image from one nearby session",
       "start": "Open Build iOS companion in the dedicated simulator. A synthetic host offers a single reviewed text file.",
@@ -1103,10 +1116,12 @@
       "start": "The Mac shares a single reviewed PDF on the foreground session connection. Use the synthetic Mac Studio and iPhone.",
       "steps": [
         {"action": "Tap the Test flight tab, expand the summary and read the second page.", "expect": "The tab names example.org. The reader shows page 2 of 2 from the saved PDF.", "image": "ios-links-page.png"},
-        {"action": "Choose Done, then disconnect the Mac.", "expect": "The reader closes and the shared tab disappears. No saved reading list becomes available.", "image": "ios-links-cleared.png"}
+        {"action": "Choose Done. Reopen the PDF and change the saved copy on the Mac.", "expect": "Editing files appears in the active session. The previous title, summary, and pages disappear.", "image": "ios-links-changed.png"},
+        {"action": "Review and share the revised PDF on the Mac, then tap Test flight again.", "expect": "The new tab waits for a tap and opens page 1 of 3.", "image": "ios-links-reviewed.png"},
+        {"action": "Disconnect the Mac with the revised PDF open.", "expect": "The reader closes and the shared tab disappears. No saved reading list becomes available.", "image": "ios-links-cleared.png"}
       ],
-      "run": ["bash", "scripts/replay-ios.sh", "access"],
-      "sources": ["Sources/VaporIOS/IOSReadingTab.swift", "Sources/VaporIOS/IOSChapterHistory.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporMacCore/NearbyReading.swift", "Sources/VaporApp/MainWindow/ShareChapterHistory.swift", "Sources/VaporUI/LinksPanel.swift", "Tests/VaporAppTests/PanelLibraryTests.swift", "Tests/VaporMacCoreTests/NearbyReadingTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
+      "run": ["bash", "scripts/replay-ios.sh", "session-media"],
+      "sources": ["Sources/VaporIOS/IOSReadingTab.swift", "Sources/VaporIOS/IOSChapterHistory.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporMacCore/NearbyReading.swift", "Sources/VaporApp/MainWindow/ShareChapterHistory.swift", "Sources/VaporUI/LinksPanel.swift", "Sources/VaporUI/PanelLibrary.swift", "Tests/VaporAppTests/PanelLibraryTests.swift", "Tests/VaporAppTests/NearbyLinkDisplayTests.swift", "Tests/VaporMacCoreTests/NearbyReadingTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
     },
     "ios-turn-image": {
       "title": "Review one image from a completed turn on iPhone",

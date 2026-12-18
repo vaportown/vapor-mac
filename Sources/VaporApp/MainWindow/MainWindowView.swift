@@ -637,13 +637,15 @@ struct MainWindowView: View {
         return PanelLibrary(links: links, host: host, generation: generation, writingPolicy: writing,
                             reading: store.nearbyReading, preview: store.nearbyFiles, pdf: {
             SelectedPDFPreview.read(data: $0, size: .regular, executable: nil)
-        }) { subject, action, file, data in
+        }) { [weak store] subject, action, file, data in
+            guard let store else { throw CancellationError() }
             @MainActor func allowed() -> Bool {
                 store.isMainWindowOpen && !store.state.subscriptionRequired && store.connectionGeneration == generation
                     && SessionIdentity.same(store.confirmedApprovalHost, host) && SessionIdentity.same(subject.host, host)
                     && subject.permits(.local(.defaultLocal), projects: store.state.projects)
                     && store.daemonFeatures?.features.contains("conversation-panel-v1") == true
                     && (action == .files || file != nil || store.daemonFeatures?.features.contains("links-v1") == true)
+                    && (action != .confirmLink || (store.nearbyReading.connection(for: subject) != nil && !store.nearbyFiles.sharing))
             }
             try Task.checkCancellation()
             guard allowed() else { throw CancellationError() }
@@ -662,14 +664,24 @@ struct MainWindowView: View {
                     throw CancellationError()
                 }
                 args = ["links", action.rawValue] + (writing ? ["--json-stdin"] : [])
+            case .confirmLink:
+                guard file == nil, links else { throw CancellationError() }
+                args = ["links", "read", "--json-stdin"]
             case .read, .search, .list, .forget, .keep, .choices, .save:
                 guard file == nil, links else { throw CancellationError() }
                 args = ["links", action.rawValue, "--json-stdin"]
             }
+            // A nearby reply must fit inside the reader's twelve-second deadline.
+            let timeout: Duration = switch action {
+            case .confirmLink: .seconds(4)
+            case .search: .seconds(75)
+            default: .seconds(30)
+            }
             let output = try await CloudHostLinker.runInstalledCLI(arguments: args, input: data,
-                endpoint: .defaultLocal, timeout: action == .search ? .seconds(75) : .seconds(30))
+                endpoint: .defaultLocal, timeout: timeout)
             try Task.checkCancellation()
             guard allowed() else { throw CancellationError() }
+            if action == .confirmLink { try CloudHostLinker.requirePerson() }
             return output
         }
     }
