@@ -28,11 +28,21 @@ public enum NearbyFileDisplay: Sendable {
             guard !data.contains(0), let text = String(data: data, encoding: .utf8) else { return .unavailable }
             return .text(text)
         }
+        guard let preview = firstFrame(data, types: [UTType.png.identifier], allowAnimation: false) else {
+            return .unavailable
+        }
+        return .image(preview.image)
+    }
+
+    /// A Mac can review an animation's first frame. The phone still accepts
+    /// only a complete, single-image PNG, using the same pixel budget.
+    package static func firstFrame(_ data: Data, types: [String], allowAnimation: Bool) -> (image: CGImage, animated: Bool)? {
         let options = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithData(data as CFData, options),
-              CGImageSourceGetType(source) as String? == UTType.png.identifier,
-              CGImageSourceGetStatus(source) == .statusComplete,
-              CGImageSourceGetCount(source) == 1,
+              let type = CGImageSourceGetType(source) as String?, types.contains(type),
+              CGImageSourceGetStatus(source) == .statusComplete else { return nil }
+        let frames = CGImageSourceGetCount(source)
+        guard frames == 1 || (allowAnimation && frames > 1),
               let info = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [CFString: Any],
               let w = info[kCGImagePropertyPixelWidth] as? Int, let h = info[kCGImagePropertyPixelHeight] as? Int,
               w > 0, h > 0, w <= 16_777_216 / h,
@@ -40,7 +50,7 @@ public enum NearbyFileDisplay: Sendable {
                   kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
                   kCGImageSourceThumbnailMaxPixelSize: 1600
               ] as CFDictionary),
-              CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else { return .unavailable }
-        return .image(image)
+              CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else { return nil }
+        return (image, frames > 1)
     }
 }

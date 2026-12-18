@@ -50,10 +50,15 @@ final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
         func seenLimits() -> [Int] { lock.withLock { requests.map(\.0) } }
         func seenCursors() -> [String?] { lock.withLock { requests.map(\.1) } }
 
-        func reset() { lock.withLock { chats = []; reportedChat = nil; writes = []; revision = 2; eventKey = nil; grants = 0; pageLimit = nil; listPages = []; requests = []; reportedHost = "studio"; poolNeedsUpdate = false; questionRead = nil; questionReads = 0; passReads = 0; historyPage = nil; answers = 0; outage = nil } }
+        func reset() { lock.withLock { chats = []; reportedChat = nil; listed = []; loseReceipt = false; writes = []; revision = 2; eventKey = nil; grants = 0; pageLimit = nil; listPages = []; requests = []; reportedHost = "studio"; poolNeedsUpdate = false; questionRead = nil; questionReads = 0; passReads = 0; historyPage = nil; answers = 0; outage = nil } }
         func evidence() -> ([Data], Int) { lock.withLock { (writes, grants) } }
 
         private var chats: [DispatchRequest] = []
+        private var listed: [TaskRecord] = []
+        private var loseReceipt = false
+        func loseNextChatReceipt() { lock.withLock { loseReceipt = true } }
+        func listChats(_ tasks: [TaskRecord]) { lock.withLock { listed = tasks } }
+        func listedChats() -> [TaskRecord] { lock.withLock { listed } }
         private var reportedChat: (task: String, session: String?)?
         func reportNextChat(task: String, session: String?) { lock.withLock { reportedChat = (task, session) } }
         func dispatched() -> [DispatchRequest] { lock.withLock { chats } }
@@ -87,6 +92,9 @@ final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
                     return (outage, Data())
                 }
                 guard let url = request.url else { throw VaporClientError.invalidURL }
+                if url.lastPathComponent == "tasks", request.httpMethod == "GET" {
+                    return (200, try JSONEncoder().encode(listed))
+                }
                 if url.lastPathComponent == "dispatch" {
                     let input = try JSONDecoder().decode(DispatchRequest.self, from: payload(request))
                     guard input.hostId == "studio", let project = input.project, let cwd = input.cwd else { throw VaporClientError.invalidURL }
@@ -96,6 +104,11 @@ final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
                                           project: project, rexSession: "app", sessionId: reportedChat?.session,
                                           state: .working, headline: "", createdAtSecs: 1, updatedAtSecs: 2, hostId: reportedHost)
                     reportedChat = nil
+                    listed.append(task)
+                    if loseReceipt {
+                        loseReceipt = false
+                        throw URLError(.networkConnectionLost)
+                    }
                     return (200, try JSONEncoder().encode(DispatchResponse(task: task)))
                 }
                 guard URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains(
@@ -980,6 +993,114 @@ final class MissionRecoveryTests: XCTestCase {
         XCTAssertNil(model.chatSession)
         XCTAssertTrue(model.chatUnconfirmed)
         XCTAssertEqual(model.chatDraft, "What is due?")
+    }
+
+    // spec[verify mission.reader.composer] spec[verify mission.reader.target]
+    func testPhoneChecksTheExactLostChatWithoutRepeatingTheDispatch() async throws {
+        let host = MissionTestProtocol.host
+        host.reset()
+        defer { host.reset() }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MissionTestProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let client = VaporClient(mode: .local(.defaultLocal), session: session)
+        let model = MissionWorkspaceModel(client: client, host: "studio")
+        try await model.openFromGrid("welcome")
+        let mission = try XCTUnwrap(model.current)
+        let draft = "When is the next review?"
+        model.chatDraft = draft
+        model.askFromPhone(mission) { $0 == "studio" }
+        try await finish(model)
+        let previous = try XCTUnwrap(model.chatSession)
+        model.chatDraft = draft
+        host.loseNextChatReceipt()
+        model.askFromPhone(mission) { $0 == "studio" }
+        try await finish(model)
+        XCTAssertTrue(model.chatUnconfirmed)
+        XCTAssertEqual(host.dispatched().count, 2)
+        let actual = try XCTUnwrap(host.listedChats().last)
+        XCTAssertNotEqual(previous.prompt, actual.prompt)
+        XCTAssertTrue(actual.prompt.hasSuffix(draft))
+        func check() async throws {
+            model.checkPhoneChat(mission) { $0 == "studio" }
+            model.askFromPhone(mission) { _ in true }
+            try await finish(model)
+            XCTAssertEqual(host.dispatched().count, 2)
+            XCTAssertTrue(host.evidence().0.isEmpty)
+        }
+        model.checkPhoneChat(mission) { _ in false }
+        XCTAssertFalse(model.busy)
+        host.failReads(503)
+        try await check()
+        XCTAssertTrue(model.chatUnconfirmed)
+        XCTAssertFalse(model.chatCheckedWithoutMatch)
+        host.failReads(nil)
+        host.listChats([previous])
+        try await check()
+        XCTAssertTrue(model.chatCheckedWithoutMatch)
+        XCTAssertEqual(model.chatSession, previous)
+        host.listChats([actual, actual])
+        try await check()
+        XCTAssertTrue(model.chatUnconfirmed)
+        XCTAssertFalse(model.chatCheckedWithoutMatch)
+        XCTAssertEqual(model.chatDraft, draft)
+        host.listChats([previous, actual])
+        var calls = 0
+        model.checkPhoneChat(mission) { _ in calls += 1; return calls < 3 }
+        try await finish(model)
+        XCTAssertTrue(model.chatUnconfirmed)
+        XCTAssertEqual(model.chatSession, previous)
+        model.chatDraft = "Could the schedule move to Tuesday?"
+        try await check()
+        XCTAssertEqual(model.chatSession, actual)
+        XCTAssertEqual(model.chatDraft, "Could the schedule move to Tuesday?")
+        XCTAssertFalse(model.chatUnconfirmed)
+        XCTAssertNil(model.chatAttempt)
+        XCTAssertTrue(model.canAskFromPhone(mission))
+    }
+
+    // spec[verify mission.reader.composer] spec[verify mission.reader.target]
+    func testPhoneRecoversChatEvidenceOnlyWithinTheSameVisit() async throws {
+        let host = MissionTestProtocol.host
+        host.reset()
+        defer { host.reset() }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MissionTestProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        func page() -> MissionWorkspaceModel {
+            let client = VaporClient(mode: .cloudRelay(baseURL: URL(string: "https://relay.example/api/relay")!,
+                                                        token: "preview"), session: session)
+            return MissionWorkspaceModel(client: client, host: "studio", journal: MissionCommandJournal(root: root))
+        }
+        let hold = MissionWorkspaceModel.Interruption()
+        let original = page()
+        XCTAssertFalse(hold.attach(original))
+        try await original.open("welcome")
+        let mission = try XCTUnwrap(original.current)
+        original.chatDraft = "What is due?"
+        host.loseNextChatReceipt()
+        original.askFromPhone(mission) { $0 == "studio" }
+        try await finish(original)
+        XCTAssertTrue(original.chatUnconfirmed)
+        hold.detach(original)
+        let resumed = page()
+        XCTAssertTrue(hold.attach(resumed))
+        await hold.recover(resumed)
+        XCTAssertEqual(resumed.chatDraft, "What is due?")
+        XCTAssertTrue(resumed.chatUnconfirmed)
+        let current = try XCTUnwrap(resumed.current)
+        resumed.checkPhoneChat(current) { $0 == "studio" }
+        try await finish(resumed)
+        XCTAssertEqual(resumed.chatSession?.id, "talk")
+        XCTAssertFalse(resumed.chatUnconfirmed)
+        XCTAssertTrue(resumed.chatDraft.isEmpty)
+        XCTAssertFalse(resumed.hasUnsentInput)
+        XCTAssertEqual(host.dispatched().count, 1)
+        XCTAssertTrue(host.evidence().0.isEmpty)
     }
 
     func testMissionChatChecksItsExactRevisionAndNeverWakesAPass() async throws {

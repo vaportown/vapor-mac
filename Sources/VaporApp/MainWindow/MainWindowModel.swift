@@ -137,11 +137,12 @@ final class MainWindowModel {
         didSet {
             if pane != .forum { forumBack = nil }
             if pane != .sessions {
+                missionCursor = nil
                 sessionMissions.close()
                 chapterAccess?.revoke()
                 filterFocusRequest = nil
             }
-            if oldValue != pane { promptLayout = .grid }
+            if oldValue != pane { promptLayout = .grid; sizing = nil }
             if case .mission = oldValue, pane != oldValue { refreshMissions() }
         }
     }
@@ -150,6 +151,7 @@ final class MainWindowModel {
     /// movement. Clicks, Return and navigation within compact detail take effect at once.
     var selection: String? {
         didSet {
+            if selection != nil { missionCursor = nil }
             guard selection != oldValue else { return }
             sessionMissions.close()
             chapterAccess?.revoke()
@@ -166,6 +168,7 @@ final class MainWindowModel {
     /// The queued or failed prompt the panel shows in place of a session (`PendingDispatch.id`).
     private(set) var pendingSelection: String? {
         didSet {
+            if pendingSelection != nil { missionCursor = nil }
             if pendingSelection != oldValue {
                 preferredColumn = nil
                 panelFocusRequest = nil
@@ -176,8 +179,12 @@ final class MainWindowModel {
     /// window. A drag changes it many times a second: `keepGridWidth` stores it once the
     /// drag ends.
     var chosenGridWidth: Double?
+    let panelSizes: PanelSizes
+    private var sizing: (key: PanelSizes.Key?, width: Double?, start: Double)?
     /// The session the panel shows.
-    private(set) var panelSelection: String?
+    private(set) var panelSelection: String? {
+        didSet { if oldValue != panelSelection { sizing = nil } }
+    }
     /// A compact panel mounts after Return. Only the requested panel can take focus.
     enum PanelFocus: Equatable {
         case session(String)
@@ -187,7 +194,9 @@ final class MainWindowModel {
     @ObservationIgnored private var panelDelay: Task<Void, Never>?
     /// The rest the arrow keys wait for before the panel follows (150 ms); tests inject it.
     @ObservationIgnored var panelWait: @MainActor () async -> Void = { try? await Task.sleep(for: .milliseconds(150)) }
-    var filter = ""
+    var filter = "" {
+        didSet { if !SessionIdentity.same(filter, oldValue) { missionCursor = nil } }
+    }
     private(set) var filterFocusRequest: UUID?
     var isFilterFocused = false
     /// In `Compact` (`< 620pt`) single-column mode, tracks whether a session's detail view is pushed onto the root list.
@@ -199,7 +208,9 @@ final class MainWindowModel {
     var windowButtonsInset: CGFloat = 78
 
     /// The grid shows archived sessions instead of the live ones.
-    var showsArchive = false
+    var showsArchive = false {
+        didSet { if oldValue != showsArchive { missionCursor = nil } }
+    }
     /// Number of finished sessions revealed by scrolling or keyboard navigation.
     var recentShown = SessionGrid.recentPage
     /// How many archived sessions the archive draws.
@@ -217,7 +228,7 @@ final class MainWindowModel {
 
     func chooseDensity(_ size: GridDensity?) {
         chosenDensity = size
-        if selection != nil { revealsSelection = true }
+        if selection != nil || missionCursor != nil { revealsSelection = true }
     }
 
     /// Keep the last width breakpoint for keyboard and trackpad actions.
@@ -250,7 +261,7 @@ final class MainWindowModel {
         }
         preferredColumn = nil
         sessionMap.order = order
-        if selection != nil { revealsSelection = true }
+        if selection != nil || missionCursor != nil { revealsSelection = true }
     }
     /// Columns the grid drew last, so up and down move a row.
     var gridColumns = 1 {
@@ -261,7 +272,10 @@ final class MainWindowModel {
     }
     // Remember an overshoot only for the short row that borrowed a column.
     // A live update can move the selection without changing its identity.
-    @ObservationIgnored private var preferredColumn: (target: Int, row: [String])?
+    @ObservationIgnored private var preferredColumn: (target: Int, row: [GridStop])?
+    private(set) var missionCursor: MissionGridCursor? {
+        didSet { if oldValue != missionCursor { preferredColumn = nil; panelFocusRequest = nil } }
+    }
     @ObservationIgnored var onGridPress: (() -> Void)?
     /// On a narrow window the reader replaces the grid while a session is open.
     var compactLayout = false {
@@ -304,6 +318,7 @@ final class MainWindowModel {
         let directory = defaults.flatMap { _ in SessionMarksStore.appURL()?.deletingLastPathComponent().appendingPathComponent("MissionMarks", isDirectory: true) }
         missionGrid = MissionGrid(marksDirectory: directory)
         layoutDefaults = defaults
+        panelSizes = PanelSizes(defaults: defaults)
         chosenDensity = defaults?.string(forKey: Self.densityKey).flatMap(GridDensity.init(rawValue:))
         chosenGridWidth = (defaults?.object(forKey: Self.gridWidthKey) as? NSNumber)?.doubleValue
     }
@@ -760,6 +775,38 @@ final class MainWindowModel {
         return store.state.filteredTasks.first { $0.hostIdentity == panelSelection }
     }
 
+    /// The detail can trail the keyboard cursor. Name the detail that owns
+    /// the divider so a late pointer-up cannot save to a different row.
+    // spec[impl ui.panel.resizable]
+    var splitKey: PanelSizes.Key? {
+        switch pane {
+        case .sessions: panelSelection.map(PanelSizes.Key.session)
+        case .mission(let key): .mission(host: key.host, id: key.id)
+        default: nil
+        }
+    }
+
+    func splitWidth(for key: PanelSizes.Key?) -> Double? {
+        if let sizing, sizing.key == key { return sizing.width }
+        guard let key else { return chosenGridWidth }
+        return panelSizes.points(for: key, fallback: chosenGridWidth)
+    }
+
+    func resizeSplit(_ width: Double?, from rendered: Double, for key: PanelSizes.Key?) {
+        guard key == splitKey else { return }
+        sizing = (key, width, sizing?.start ?? rendered)
+    }
+
+    func commitSplit(for key: PanelSizes.Key?) {
+        guard key == splitKey else { return }
+        guard let sizing, sizing.key == key else { return }
+        self.sizing = nil
+        // A narrow window may have temporarily clamped the initial width.
+        guard sizing.width != sizing.start else { return }
+        if let key { panelSizes.remember(sizing.width, for: key) }
+        else { chosenGridWidth = sizing.width; keepGridWidth() }
+    }
+
     /// Stores the divider's place on this Mac, when a drag ends or a double click resets it.
     func keepGridWidth() {
         if let chosenGridWidth {
@@ -779,14 +826,18 @@ final class MainWindowModel {
         return pending.filter { $0.prompt.localizedCaseInsensitiveContains(query) }
     }
 
-    /// Every cell on screen by row key, in the order the arrow keys walk them: sessions
-    /// by `hostIdentity`, queued and failed prompts by row id.
+    /// Display order for layout comparisons. Keyboard actions keep typed
+    /// destinations so a Mission placement can never dispatch to a session.
     func walkOrder(_ store: PoolStore, onlyDrawn: Bool = true) -> [String] {
+        gridOrder(store, onlyDrawn: onlyDrawn).map(\.label)
+    }
+
+    private func gridOrder(_ store: PoolStore, onlyDrawn: Bool) -> [GridStop] {
         let sections = gridSections(store, rows: arrangement(store))
         let shown = showsArchive ? archiveShown : recentShown
         let cells = SessionGrid.walkOrder(sections.layout, archived: showsArchive, recentShown: onlyDrawn ? shown : .max,
                                           pending: drawnPending(store).map(\.id), hidden: store.pendingDispatches.hiddenTasks)
-        return sections.orderedManagers.map(\.hostIdentity) + cells
+        return sections.missionStops + cells.map(GridStop.row)
     }
 
     /// The queued or failed prompt the panel shows, while its row is listed.
@@ -870,6 +921,7 @@ final class MainWindowModel {
     /// Closes the session panel when its session leaves the list or the filter hides it.
     /// The grid itself never moves a cell to follow a selection.
     func syncSelection(_ store: PoolStore) {
+        if missionCursor != nil, focusedMission(store) == nil { missionCursor = nil }
         if let pending = pendingSelection, panelPending(store) == nil {
             // A late launch may replace its own panel. Leave other panes and their edits in place.
             if pane == .sessions, !sessionsCovered,
@@ -934,17 +986,21 @@ final class MainWindowModel {
     /// Match the separate grids in SessionGridDocument, including the restart
     /// at each Recent day and the queued prompts sharing the first Sessions row.
     func navigationRows(_ store: PoolStore) -> [[String]] {
+        gridStops(store).map { $0.map(\.label) }
+    }
+
+    private func gridStops(_ store: PoolStore) -> [[GridStop]] {
         let sections = gridSections(store, rows: arrangement(store))
         let layout = sections.layout
         let width = max(1, gridColumns)
         func cells(_ tasks: [TaskRecord]) -> [String] {
             tasks.filter { !store.pendingDispatches.hides($0) }.map(\.hostIdentity)
         }
-        func rows(_ ids: [String]) -> [[String]] {
-            SpatialNavigation.rows(ids, columns: width)
+        func rows(_ ids: [String]) -> [[GridStop]] {
+            SpatialNavigation.rows(ids.map(GridStop.row), columns: width)
         }
-        if showsArchive { return rows(cells(layout.archived)) }
-        var result = SpatialNavigation.rows(sections.orderedManagers.map(\.hostIdentity), columns: missionColumns)
+        var result = SpatialNavigation.rows(sections.missionStops, columns: missionColumns)
+        if showsArchive { return result + rows(cells(layout.archived)) }
         result += rows(cells(layout.pinned))
         result += rows(drawnPending(store).map(\.id) + cells(layout.sessions))
         let recent = Dictionary(grouping: layout.recent) {
@@ -956,30 +1012,54 @@ final class MainWindowModel {
         return result
     }
 
+    private var gridPosition: GridStop? {
+        if let missionCursor { return .mission(missionCursor.key) }
+        return (pendingSelection ?? selection).map(GridStop.row)
+    }
+
     func moveSelection(by delta: Int, store: PoolStore, across: Bool = false) {
-        let current = pendingSelection ?? selection
+        let current = gridPosition
         let direction: SpatialNavigation.Direction = across ? (delta < 0 ? .left : .right) : (delta < 0 ? .up : .down)
         // Preserve sequential browsing in single-column lists and compact detail.
-        let rows = across && gridColumns == 1 ? [walkOrder(store, onlyDrawn: false)] : navigationRows(store)
+        let rows = across && gridColumns == 1 ? [gridOrder(store, onlyDrawn: false)] : gridStops(store)
         let preferred = preferredColumn.flatMap { rows.contains($0.row) ? $0.target : nil }
         guard let move = SpatialNavigation.move(rows: rows, current: current, direction: direction,
                                                 preferredColumn: preferred) else { return }
         let next = move.id
         guard next != current else { return }
         browse(next, store: store)
-        if (pendingSelection ?? selection) == next, let target = move.preferredColumn,
+        if gridPosition == next, let target = move.preferredColumn,
            let short = rows.first(where: { $0.count <= target && $0.last == next }) {
             preferredColumn = (target, short)
         }
     }
 
     func moveToBoundary(last: Bool, store: PoolStore) {
-        let order = walkOrder(store, onlyDrawn: false)
-        guard let next = last ? order.last : order.first, next != (pendingSelection ?? selection) else { return }
+        let order = gridOrder(store, onlyDrawn: false)
+        guard let next = last ? order.last : order.first, next != gridPosition else { return }
         browse(next, store: store)
     }
 
-    private func browse(_ next: String, store: PoolStore) {
+    private func browse(_ stop: GridStop, store: PoolStore) {
+        switch stop {
+        case .row(let id): browseRow(id, store: store)
+        case .mission(let key):
+            // A full-width detail replaces the list. Otherwise keep the grid
+            // focused until Return, so another arrow can reach the next card.
+            if needsNavigationConfirmation || (compactLayout && compactShowsDetail) {
+                request(.pane(.mission(key)), store: store)
+                return
+            }
+            panelDelay?.cancel()
+            selection = nil
+            pendingSelection = nil
+            pane = .sessions
+            missionCursor = MissionGridCursor(key: key, connection: store.connectionGeneration, placement: missionGrid.dragScope)
+            revealsSelection = true
+        }
+    }
+
+    private func browseRow(_ next: String, store: PoolStore) {
         if !fieldDrafts.isEmpty {
             if let pending = store.visiblePendingDispatches.first(where: { $0.id == next }) {
                 request(.row(.pending(pending), fromMenu: false, reveal: true), store: store)
@@ -1466,6 +1546,10 @@ final class MainWindowModel {
         }
         if pane != .sessions {
             pane = .sessions
+            return true
+        }
+        if missionCursor != nil {
+            missionCursor = nil
             return true
         }
         if selection != nil {

@@ -40,7 +40,7 @@ struct SessionGridView: View {
                 .onChange(of: limit, initial: true) { _, value in model.gridZoomLimit = value }
                 .onChange(of: columns, initial: true) { _, value in
                     model.gridColumns = value
-                    if model.selection != nil { model.revealsSelection = true }
+                    if model.selection != nil || model.missionCursor != nil { model.revealsSelection = true }
                 }
         }
         .onChange(of: store.gridPresentation.filteredTasks.map(\.project)) { _, _ in
@@ -647,6 +647,15 @@ private struct MissionDropLayout: Equatable {
     }
 }
 
+extension VaporOverlayCoordinator {
+    /// A keyboard request can still be waiting for its row's anchor after
+    /// the host removes the row. A replacement cannot claim that request.
+    func dismissGridActions(_ id: String) {
+        if isOpen(id: id) { dismiss() }
+        if keyboardContextMenuID == id { keyboardContextMenuID = nil }
+    }
+}
+
 /// The session stays reachable from its Mission through the same selection and summary paths as a session row.
 private struct MissionGridCell: View {
     let item: MissionGridItem
@@ -662,7 +671,8 @@ private struct MissionGridCell: View {
         let grid = model.missionGrid
         let mission = item.mission
         let key = item.gridKey
-        let selected = manager.map { model.pane == .sessions && model.selection == $0.hostIdentity } ?? false
+        let selected = manager.map { model.pane == .sessions && model.selection == $0.hostIdentity }
+            ?? (model.missionCursor?.key == key && model.focusedMission(store) == key)
         let details = manager.map { (task: $0, display: store.display($0)) }
         let card = VaporMissionCell(mission, host: host, density: density, selected: selected || model.pane == .mission(key),
                                     pinned: grid.isPinned(key), managerModel: manager?.model, needsYou: manager?.needsYou == true,
@@ -688,6 +698,9 @@ private struct MissionGridCell: View {
         .vaporContextMenu(id: key.subject, coordinator: overlayCoordinator, minWidth: 180) {
             missionActions(key) + sessionActions(key)
         }
+        .onChange(of: scope) { _, _ in overlayCoordinator.dismissGridActions(key.subject) }
+        .onChange(of: manager?.hostIdentity) { _, _ in overlayCoordinator.dismissGridActions(key.subject) }
+        .onDisappear { overlayCoordinator.dismissGridActions(key.subject) }
         .accessibilityActions {
             ForEach(sessionActions(key)) { item in
                 Button(action: item.action) { Text(verbatim: item.title) }
@@ -767,9 +780,7 @@ struct SessionCell: View {
 
     private var mark: TaskMark { TaskPresentation.mark(for: task) }
     private func dismissActions(for id: String) {
-        let menu = "main.session." + id
-        if overlayCoordinator.isOpen(id: menu) { overlayCoordinator.dismiss() }
-        if overlayCoordinator.keyboardContextMenuID == menu { overlayCoordinator.keyboardContextMenuID = nil }
+        overlayCoordinator.dismissGridActions("main.session." + id)
     }
 
     private func updateActions(_ old: GridMenu.Target, _ new: GridMenu.Target) {

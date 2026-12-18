@@ -1,0 +1,121 @@
+{
+  "task": {
+    "id": "session-vapor-54879-1797564071",
+    "host_id": "fixture-host",
+    "session_id": "vapor-54879-1797564071",
+    "provider": "claude",
+    "account_id": "claude:b",
+    "title": "project",
+    "state": "working",
+    "created_at_secs": 1797564071,
+    "updated_at_secs": 1797564075,
+    "origin": "terminal",
+    "project": "project",
+    "cwd": "/tmp/vapor-sample/project",
+    "prompt": "",
+    "rex_session": "",
+    "headline": "Continued on sample B",
+    "facets": {
+      "vapor.native_session": {
+        "account_id": "claude:b",
+        "id": "a2fd26d1-d093-4514-9f46-d2875cba9938",
+        "provider": "claude"
+      }
+    }
+  },
+  "query": {
+    "host_id": "fixture-host",
+    "task_id": "session-vapor-54879-1797564071",
+    "session_id": "vapor-54879-1797564071",
+    "timeline": "claude:1be9d874a0f8dff83ae58c0a"
+  },
+  "reply": {
+    "state": "ready",
+    "host_id": "fixture-host",
+    "task_id": "session-vapor-54879-1797564071",
+    "session_id": "vapor-54879-1797564071",
+    "trail_session_id": "claude:1be9d874a0f8dff83ae58c0a",
+    "source": "indexed_activity",
+    "chapters": [
+      {
+        "first_turn": 1,
+        "last_turn": 1,
+        "summary": "1 finished turn with 0 usage records and 0 tool actions recorded."
+      }
+    ],
+    "latest_turn": {
+      "turn": 1,
+      "exchange_id": "e_7fa2eea3aa89604564c07967",
+      "summary": "Completed. Recorded 0 usage records and 0 tool actions."
+    },
+    "pending_from": null,
+    "earlier": [
+      {
+        "trail_session_id": "claude:51253fa73feec492e632dddc",
+        "source": "indexed_activity",
+        "chapters": [
+          {
+            "first_turn": 1,
+            "last_turn": 1,
+            "summary": "1 finished turn with 0 usage records and 0 tool actions recorded."
+          }
+        ],
+        "latest_turn": {
+          "turn": 1,
+          "exchange_id": "e_d96caa2df33ff0b6616c9aa4",
+          "summary": "Completed. Recorded 0 usage records and 0 tool actions."
+        }
+      }
+    ]
+  },
+  "expand_query": {
+    "host_id": "fixture-host",
+    "task_id": "session-vapor-54879-1797564071",
+    "session_id": "vapor-54879-1797564071",
+    "timeline": "claude:1be9d874a0f8dff83ae58c0a",
+    "earlier": "claude:51253fa73feec492e632dddc",
+    "expand": 1
+  },
+  "expanded": {
+    "state": "ready",
+    "host_id": "fixture-host",
+    "task_id": "session-vapor-54879-1797564071",
+    "session_id": "vapor-54879-1797564071",
+    "trail_session_id": "claude:1be9d874a0f8dff83ae58c0a",
+    "source": "indexed_activity",
+    "chapters": [
+      {
+        "first_turn": 1,
+        "last_turn": 1,
+        "summary": "1 finished turn with 0 usage records and 0 tool actions recorded."
+      }
+    ],
+    "latest_turn": {
+      "turn": 1,
+      "exchange_id": "e_7fa2eea3aa89604564c07967",
+      "summary": "Completed. Recorded 0 usage records and 0 tool actions."
+    },
+    "pending_from": null,
+    "earlier": [
+      {
+        "trail_session_id": "claude:51253fa73feec492e632dddc",
+        "source": "indexed_activity",
+        "chapters": [
+          {
+            "first_turn": 1,
+            "last_turn": 1,
+            "summary": "1 finished turn with 0 usage records and 0 tool actions recorded.",
+            "turns": [
+              {
+                "turn": 1,
+                "exchange_id": "e_d96caa2df33ff0b6616c9aa4",
+                "summary": "Completed. Recorded 0 usage records and 0 tool actions."
+              }
+            ]
+          }
+        ],
+        "latest_turn": null
+      }
+    ]
+  }
+}

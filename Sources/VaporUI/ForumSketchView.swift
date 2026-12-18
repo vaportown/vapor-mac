@@ -18,7 +18,7 @@ package struct AttachmentDiagram: View {
 
     package var body: some View {
         if let sketch {
-            ForumSketchView(sketch: sketch, source: source).id(source)
+            ForumSketchView(sketch: sketch, source: source).id(Data(source.utf8))
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Diagram source").font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
@@ -31,6 +31,7 @@ package struct AttachmentDiagram: View {
 }
 
 /// Keep the description next to the drawing, including when the source is open.
+// spec[impl forum.page.diagrams]
 struct ForumSketchView: View {
     let sketch: ForumSketch
     let source: String
@@ -40,8 +41,15 @@ struct ForumSketchView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            #if os(iOS)
+            // Keep Drawing within reach when the authored source is several screens long.
+            controls
+            description
+            #endif
             if showSource {
                 Text(verbatim: source).font(VaporFont.code(12)).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("vapor.sketch.json")
             } else if expanded {
                 ScrollView([.horizontal, .vertical]) {
                     drawing.frame(width: min(3072, sketch.width), height: min(3072, sketch.height))
@@ -50,22 +58,33 @@ struct ForumSketchView: View {
             } else {
                 drawing.aspectRatio(sketch.width / sketch.height, contentMode: .fit).frame(maxHeight: 360)
             }
-            Text(verbatim: sketch.ariaLabel)
-                .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.secondaryInk)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 8) {
-                if !showSource {
-                    Button(expanded ? "Fit drawing" : "Enlarge") { expanded.toggle() }
-                        .accessibilityIdentifier("vapor.sketch.zoom")
-                }
-                Button(showSource ? "Drawing" : "Source") { showSource.toggle() }
-                    .accessibilityIdentifier("vapor.sketch.source")
-            }
-            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+            #if !os(iOS)
+            description
+            controls
+            #endif
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var description: some View {
+        Text(verbatim: sketch.ariaLabel)
+            .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.secondaryInk)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("vapor.sketch.description")
+    }
+
+    private var controls: some View {
+        HStack(spacing: 8) {
+            if !showSource {
+                Button(expanded ? "Fit drawing" : "Enlarge") { expanded.toggle() }
+                    .accessibilityIdentifier("vapor.sketch.zoom")
+            }
+            Button(showSource ? "Drawing" : "Source") { showSource.toggle() }
+                .accessibilityIdentifier("vapor.sketch.source")
+        }
+        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
     }
 
     private var drawing: some View {

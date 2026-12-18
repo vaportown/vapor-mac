@@ -16,7 +16,7 @@ public struct NativeAppsPage: View {
     private static let pageSize = 60
     @State private var visible = Self.pageSize
     @FocusState var focus: Input?
-    enum Input { case name, title }
+    enum Input: Hashable { case name, title, field(NativeAppDesign.Field), itemLabel, source, search }
 
     private struct Source: Equatable {
         let model: ObjectIdentifier
@@ -95,6 +95,9 @@ public struct NativeAppsPage: View {
                 .id(model.conflict != nil)
                 .id(list.map(ObjectIdentifier.init))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                #if os(iOS)
+                if focus != nil { VaporFormKeyboard { focus = nil } }
+                #endif
             }
             .disabled(model.busy)
             #if os(iOS)
@@ -222,14 +225,13 @@ public struct NativeAppsPage: View {
                     explanation("Share items with friends")
                     VaporGlyphIcon(glyph: .chevronRight, size: 12).foregroundStyle(VaporTheme.inkMuted)
                 }
-                .padding(.vertical, 12).contentShape(Rectangle())
+                .padding(.vertical, 12).frame(minHeight: PanelChoice.rowHeight(0)).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("vapor.apps.spaces")
         case .create:
-            labeled("App name") {
+            labeled("App name", .name) {
                 TextField("Name", text: $model.name)
-                    .focused($focus, equals: .name)
                     .onSubmit(create)
                     .accessibilityIdentifier("vapor.apps.name")
             }
@@ -320,8 +322,8 @@ public struct NativeAppsPage: View {
             explanation("Add your first item. Only you can see it here.")
         } else {
             if app.items.count >= 8 || !model.search.isEmpty {
-                TextField("Find an item", text: $model.search).textFieldStyle(.plain)
-                    .padding(10).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 8))
+                TextField("Find an item", text: $model.search)
+                    .vaporFormField(.search, focus: $focus, inset: 10, radius: 8)
             }
             let groups = app.groups(matching: model.search)
             let total = groups.reduce(0) { $0 + $1.items.count }
@@ -399,7 +401,7 @@ public struct NativeAppsPage: View {
                         }
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: PanelChoice.rowHeight(0), alignment: .leading)
                 .multilineTextAlignment(.leading).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -428,11 +430,10 @@ public struct NativeAppsPage: View {
             .foregroundStyle(VaporTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
     }
 
-    func labeled<Control: View>(_ label: String, @ViewBuilder input: () -> Control) -> some View {
+    func labeled<Control: View>(_ label: String, _ key: Input, @ViewBuilder input: () -> Control) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             caption(label)
-            input().textFieldStyle(.plain).padding(11)
-                .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 8))
+            input().vaporFormField(key, focus: $focus, inset: 11, radius: 8)
                 .accessibilityLabel(Text(verbatim: label))
         }
     }

@@ -683,10 +683,10 @@ final class SessionRowActionTests: XCTestCase {
             assertTapTarget(button)
             button.tap()
         }
-        func review(_ sample: String) {
+        func review(_ sample: String, label: String = "PNG from turn 5") {
             tap(sample)
             XCTAssertTrue(confirm.wait(for: \.isHittable, toEqual: true, timeout: 8))
-            XCTAssertEqual(title.label, "PNG from turn 5")
+            XCTAssertEqual(title.label, label)
             XCTAssertTrue(summary.exists)
             XCTAssertFalse(image.exists)
             XCTAssertFalse(problem.exists)
@@ -697,9 +697,9 @@ final class SessionRowActionTests: XCTestCase {
             shot.lifetime = .keepAlways
             add(shot)
         }
-        func verifyImage() {
+        func verifyImage(label: String = "PNG from turn 5") {
             XCTAssertTrue(image.wait(for: \.isHittable, toEqual: true, timeout: 8))
-            XCTAssertEqual(image.label, "PNG from turn 5")
+            XCTAssertEqual(image.label, label)
             XCTAssertTrue(summary.exists)
             XCTAssertTrue(title.exists)
             XCTAssertFalse(confirm.exists)
@@ -740,6 +740,18 @@ final class SessionRowActionTests: XCTestCase {
         tap("confirm")
         verifyImage()
         capture("recovered")
+        tap("withdraw")
+        verifyRetired("Image sharing ended. Share the image again on your Mac to get a new code.")
+        tap("retry")
+        let page = "First PDF page from turn 5"
+        review("page", label: page)
+        let scope = app.staticTexts["ios.turnImage.scope"]
+        XCTAssertTrue(scope.label.contains("The PDF stays on your Mac."))
+        capture("page-review")
+        tap("confirm")
+        verifyImage(label: page)
+        XCTAssertFalse(scope.exists)
+        capture("page")
         app.buttons["Close"].firstMatch.tap()
         XCTAssertTrue(app.buttons["ios.turnImage.scan"].waitForExistence(timeout: 5))
         XCTAssertFalse(image.exists)

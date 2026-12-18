@@ -197,7 +197,10 @@ struct MissionPageView: View {
         VaporFieldDetail(subject: subject, client: fieldClient, projects: projects) {
             VStack(spacing: 0) {
                 workspace
-                if let phoneAccess, subject != nil, let current = model.current,
+                #if os(iOS)
+                if focusedField != nil { VaporFormKeyboard { focusedField = nil } }
+                #endif
+                if focusedField == nil, let phoneAccess, subject != nil, let current = model.current,
                    phoneAccess.check(current.host) {
                     PhoneMissionQuestion(mission: current, model: model, authorized: phoneAccess.check, open: openSession)
                         .id(Data(current.id.utf8))
@@ -366,7 +369,7 @@ struct MissionPageView: View {
         .overlay { VaporMenuOverlayHost(coordinator: menus) }
         .coordinateSpace(name: "vaporPanel")
         .onKeyPress { key in menus.handleHardwareKey(key.key, modifiers: key.modifiers) ? .handled : .ignored }
-        .onChange(of: model.navigationRevision) { _, _ in menus.dismiss() }
+        .onChange(of: model.navigationRevision) { _, _ in focusedField = nil; menus.dismiss() }
         .onChange(of: model.current?.revision) { _, _ in menus.dismiss() }
         .task(id: scenePhase) {
             guard !frozen, scenePhase == .active else { return }
@@ -779,17 +782,23 @@ struct MissionPageView: View {
             Text(title).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
             TextField("", text: value, axis: multiline ? .vertical : .horizontal)
                 .preference(key: VaporNestedScrollKey.self, value: multiline)
+                #if os(iOS)
+                .font(role.font(16))
+                #else
                 .font(role.font(13))
-                .focused($focusedField, equals: title)
-                .accessibilityLabel(title).textFieldStyle(.plain).lineLimit(multiline ? 2...6 : 1...1)
-                .padding(7).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5))
+                #endif
+                .accessibilityLabel(title).lineLimit(multiline ? 2...6 : 1...1)
+                .vaporFormField(title, focus: $focusedField, inset: 7, radius: 5)
         }
     }
 
     private func choose(_ label: String, value: String, items: [VaporMenuItem]) -> some View {
-        VaporMenuTrigger(id: "mission-" + label, coordinator: menus, items: { items }) { _, _ in
+        VaporMenuTrigger(id: "mission-" + label, coordinator: menus, accessibilityId: "vapor.mission.choice." + label,
+                         items: { items }) { _, _ in
             HStack { Text(label); Text(value.capitalized).foregroundStyle(VaporTheme.accent); VaporGlyphIcon(glyph: .chevronDown, size: 12) }
-                .padding(8).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5))
+                .padding(8).frame(minHeight: PanelChoice.rowHeight(0))
+                .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5))
+                .contentShape(Rectangle())
         }
     }
 }

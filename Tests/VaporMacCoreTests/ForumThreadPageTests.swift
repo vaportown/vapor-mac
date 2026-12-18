@@ -28,6 +28,55 @@ final class ForumThreadPageTests: XCTestCase {
         XCTAssertGreaterThan(dense.postPages(for: thread).count, 1)
     }
 
+    // spec[verify forum.page.search] spec[verify forum.page.diagrams]
+    func testSavedMatchesReachAnIllustratedPostBeyondTheFirstPageAndKeepTheWholeThread() throws {
+        let diagram = """
+        ## Harbor route
+
+        ```vapor-sketch
+        {"layout":"sketch","id":"trip","width":640,"height":160,"ariaLabel":"A direct crossing.",
+        "items":[{"kind":"arrow","points":[[80,80],[560,80]]}]}
+        ```
+        """
+        let posts: [ForumPost] = (1...15).reversed().map { index in
+            let body: String = switch index {
+            case 13: diagram
+            case 2: "Route to the harbor"
+            default: "Note \(index)"
+            }
+            return ForumPost(id: "p\(index)", threadId: thread.id, project: thread.project, authorLabel: "A",
+                             bodyMd: body, createdAt: UInt64(index))
+        }
+        var snapshot = ForumSnapshot(threads: [thread], posts: posts)
+        snapshot.posts.append(.init(id: "outside", threadId: thread.id, project: "other", authorLabel: "B",
+                                    bodyMd: "Harbor route", createdAt: 18))
+        let matches = try XCTUnwrap(snapshot.savedMatches(threadID: thread.id, filter: " ROUTE\nharbor "))
+        XCTAssertEqual(matches.preview.bodyMd, diagram)
+        XCTAssertEqual(snapshot.postPages(for: thread, matches: matches).map { $0.map(\.id) }, [["p13", "p2"]])
+        XCTAssertEqual(snapshot.postPages(for: thread).map(\.count), [12, 3])
+        XCTAssertNil(snapshot.savedMatches(threadID: thread.id, filter: "Test"))
+        XCTAssertNil(snapshot.savedMatches(threadID: thread.id, filter: "route note"))
+        XCTAssertNil(snapshot.savedMatches(threadID: thread.id, filter: " \t"))
+    }
+
+    // spec[verify forum.page.search]
+    func testSavedMatchesRejectEditedReusedRemovedAndAmbiguousPosts() throws {
+        func post(_ body: String = "Open café", at time: UInt64 = 2) -> ForumPost {
+            .init(id: "p", threadId: thread.id, project: thread.project, authorLabel: "A",
+                  bodyMd: body, createdAt: time)
+        }
+        var snapshot = ForumSnapshot(threads: [thread], posts: [post()])
+        let matches = try XCTUnwrap(snapshot.savedMatches(threadID: thread.id, filter: "open"))
+        for replacements in [[], [post("Open cafe\u{301}")], [post(at: 3)], [post(), post("Collision")]] {
+            snapshot.posts = replacements
+            XCTAssertTrue(snapshot.postPages(for: thread, matches: matches).isEmpty)
+        }
+        XCTAssertNil(snapshot.savedMatches(threadID: thread.id, filter: "open"))
+        snapshot.posts = [post()]
+        snapshot.threads.append(thread)
+        XCTAssertNil(snapshot.savedMatches(threadID: thread.id, filter: "open"))
+    }
+
     func testPreviewBindsTheHostProjectAndThreadAndEscapesTheCursor() throws {
         let mode = RelayConnectionMode.cloudRelay(baseURL: URL(string: "https://relay.example")!, token: "fixture")
         let client = VaporClient(mode: mode)

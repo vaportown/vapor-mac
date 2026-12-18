@@ -79,23 +79,52 @@ final class AppsJourneyTests: XCTestCase {
         let url = temporarySnapshotURL()
         let page = NativeAppsPage(model: model).environment(\.accessibilityEnabled, true)
         try SnapshotRenderer.renderPNG(view: page, to: url, size: CGSize(width: 320, height: 420)) { host in
+            // Wait for the real library operation before looking up the next
+            // enabled control. Its accessibility deadline is separate.
+            @MainActor func waitFor(_ destination: NativeAppsModel.Page, after action: String) throws {
+                let deadline = ContinuousClock.now + .seconds(12)
+                while true {
+                    if let error = model.error { throw NativeAppsError("\(action) failed. \(error)") }
+                    if !model.busy, model.snapshot != nil, model.page == destination { return }
+                    guard ContinuousClock.now < deadline else {
+                        throw NativeAppsError("Expected \(destination) after \(action). At \(model.page), busy \(model.busy).")
+                    }
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+                }
+            }
             @MainActor func press(_ id: String, header: Bool = false) throws {
                 let button = try SnapshotRenderer.element(in: host, id: "vapor.apps." + id,
                                                           inScroll: !header, enabled: true)
                 guard button.accessibilityPerformPress?() == true else { throw NativeAppsError("Could not press " + id) }
             }
+            try waitFor(.library, after: "opening Apps")
+            XCTAssertEqual(model.snapshot?.apps.count, 0)
             try press("new")
             _ = try SnapshotRenderer.element(in: host, id: "vapor.apps.create", inScroll: true)
             model.name = "Books"
             try press("create")
+            try waitFor(.app, after: "create")
+            let created = try XCTUnwrap(model.app)
+            XCTAssertEqual(model.snapshot?.apps.map(\.id), [created.id])
+            XCTAssertTrue(created.mine)
+            XCTAssertEqual(created.view.name, "Books")
+            XCTAssertTrue(created.items.isEmpty)
             try press("add")
             _ = try SnapshotRenderer.element(in: host, id: "vapor.apps.item.save")
             model.values.title = "Read next"
             try press("item.save", header: true)
+            try waitFor(.app, after: "item.save")
+            let saved = try XCTUnwrap(model.app)
+            XCTAssertEqual(saved.id, created.id)
+            XCTAssertEqual(saved.items.map(\.values.title), ["Read next"])
             try press("edit")
             try press("layout.tag")
             try press("design.save", header: true)
+            try waitFor(.app, after: "design.save")
+            XCTAssertEqual(model.app?.id, created.id)
             try press("share", header: true)
+            try waitFor(.review, after: "share")
+            XCTAssertEqual(model.review?.app, created.id)
             _ = try SnapshotRenderer.element(in: host, id: "vapor.apps.confirm", text: "Share app", inScroll: true)
             XCTAssertEqual(model.app?.view.layout, .tag)
             XCTAssertEqual(model.app?.items.first?.values.title, "Read next")

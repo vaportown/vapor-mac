@@ -55,6 +55,8 @@ public struct VaporMissionCell: View {
                     }
                     summary.lineLimit(density == .large ? 5 : 2).privacySensitive()
                     Spacer(minLength: 0)
+                }
+                if showsFuel {
                     HStack(spacing: 5) {
                         MissionFuelMeter(mission: mission)
                         Text(MissionWorkspaceModel.fuelBalance(mission.balanceMicrofuel) + " · Daily " + MissionFuel.format(mission.brief.dailyMicrofuel))
@@ -89,6 +91,13 @@ public struct VaporMissionCell: View {
                 .accessibilityIdentifier("vapor.grid.mission.session." + mission.host + "." + mission.id)
             }
         }
+    }
+
+    private var showsFuel: Bool {
+        #if os(iOS)
+        if density == .compact { return true }
+        #endif
+        return density == .standard || density == .large
     }
 
     // spec[impl markdown.rich.shared]

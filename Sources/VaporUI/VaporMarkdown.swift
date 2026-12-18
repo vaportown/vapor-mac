@@ -412,7 +412,7 @@ private struct MarkdownEntry: View {
                 .accessibilityAddTraits(.isHeader)
         case .code:
             if let sketch = entry.sketch {
-                ForumSketchView(sketch: sketch, source: codeText).id(codeText)
+                ForumSketchView(sketch: sketch, source: codeText).id(Data(codeText.utf8))
             } else {
                 VStack(alignment: .leading, spacing: 5) {
                     if !block.info.isEmpty {

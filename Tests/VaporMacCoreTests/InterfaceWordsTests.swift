@@ -215,6 +215,24 @@ final class InterfaceWordsTests: XCTestCase {
         XCTAssertEqual(Self.retiredUses(in: block).map(\.1), ["Read the account"])
     }
 
+    func testFilterKeepsEveryRetiredSpellingSplitAnywhereInAnInterpolation() {
+        let words = ["account", "Account", "ACCOUNTS", "task", "Tasks", "TASK", "seats", "Seat", "SEATS"]
+        let examples = words.flatMap { word in
+            (1..<word.count).map { index in
+                "Text(\"Choose \(word.prefix(index))\\(id)\(word.dropFirst(index))\")"
+            }
+        }
+        let source = (["Text(\"Welcome\")", "let t = \"\"\"", "Read the account", "\"\"\""] + examples)
+            .joined(separator: "\n")
+        for input in [source, examples.joined(separator: "\r\n")] {
+            let full = Self.readableText(in: input).filter { Self.usesRetiredWord($0.1) }
+            let fast = Self.retiredUses(in: input)
+            XCTAssertGreaterThanOrEqual(full.count, examples.count)
+            XCTAssertEqual(fast.map(\.0), full.map(\.0))
+            XCTAssertEqual(fast.map(\.1), full.map(\.1))
+        }
+    }
+
     static func usesRetiredWord(_ text: String) -> Bool {
         if kept.contains(text) { return false }
         var rest = text
@@ -222,9 +240,21 @@ final class InterfaceWordsTests: XCTestCase {
         return retiredPattern.firstMatch(in: rest, range: NSRange(rest.startIndex..., in: rest)) != nil
     }
 
+    private static func tripleQuote(_ first: UnsafeRawPointer, _ end: UnsafeRawPointer) -> Bool {
+        let quote = UInt8(ascii: "\"")
+        var current = first
+        while end - current >= 3 {
+            if current.load(fromByteOffset: 1, as: UInt8.self) == quote,
+               current.load(fromByteOffset: 2, as: UInt8.self) == quote { return true }
+            guard let next = memchr(current + 1, Int32(quote), end - current - 1) else { return false }
+            current = UnsafeRawPointer(next)
+        }
+        return false
+    }
+
     // Without a multiline literal, only lines with a quote can match.
     // Keep every LF so diagnostics still refer to the original source.
-    private static func quotedLines(in source: String) -> String {
+    private static func quotedLines(in source: String, matchingOnly: Bool = false) -> String {
         var copy = source
         return copy.withUTF8 { buffer in
             let bytes = UnsafeRawBufferPointer(buffer)
@@ -235,8 +265,20 @@ final class InterfaceWordsTests: XCTestCase {
             var lines: [UInt8] = []
             while start < end {
                 let next = UnsafeRawPointer(memchr(start, Int32(newline), end - start)) ?? end
-                if memchr(start, Int32(quote), next - start) != nil {
-                    lines.append(contentsOf: UnsafeRawBufferPointer(start: start, count: next - start))
+                if let first = UnsafeRawPointer(memchr(start, Int32(quote), next - start)) {
+                    func contains(_ byte: UInt8) -> Bool {
+                        // Check both cases of a lowercase ASCII letter.
+                        memchr(first, Int32(byte), next - first) != nil
+                            || memchr(first, Int32(byte - (UInt8(ascii: "a") - UInt8(ascii: "A"))), next - first) != nil
+                    }
+                    // All retired spellings require A, T and one of S or C.
+                    // Removing escapes or interpolations can only drop letters.
+                    // Keep triple quotes even when the word is on a later line.
+                    if !matchingOnly || (contains(UInt8(ascii: "a")) && contains(UInt8(ascii: "t"))
+                        && (contains(UInt8(ascii: "s")) || contains(UInt8(ascii: "c"))))
+                        || tripleQuote(first, next) {
+                        lines.append(contentsOf: UnsafeRawBufferPointer(start: start, count: next - start))
+                    }
                 }
                 guard next < end else { break }
                 lines.append(newline)
@@ -251,7 +293,7 @@ final class InterfaceWordsTests: XCTestCase {
     /// only candidate lines, so a scan of every source file stays cheap.
     static func retiredUses(in original: String) -> [(Int, String)] {
         // A triple quote always survives. In that case keep every line in the file.
-        let lines = quotedLines(in: original)
+        let lines = quotedLines(in: original, matchingOnly: true)
         let hasBlock = NSString(string: lines).range(of: "\"\"\"", options: .literal).location != NSNotFound
         let source = hasBlock ? original : lines
         let whole = NSString(string: source)

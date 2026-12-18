@@ -146,6 +146,11 @@ struct IOSSharedTurn: View {
                 Button(isReply ? "Use damaged reply" : "Use damaged image") { [scanner] in scanned("damaged", scanner: scanner) }
                     .buttonStyle(.ios(.secondary, fill: true))
                     .accessibilityIdentifier(kind.control("damaged"))
+                if !isReply {
+                    Button("Use test PDF preview") { [scanner] in scanned("page", scanner: scanner) }
+                        .buttonStyle(.ios(.secondary, fill: true))
+                        .accessibilityIdentifier(kind.control("page"))
+                }
             } else { camera }
             #else
             camera
@@ -192,9 +197,9 @@ struct IOSSharedTurn: View {
                     Text(isReply ? "Opening reply…" : "Opening image…")
                 } else {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(isReply ? "Read this reply from your Mac? This code shares text only. Closing this view ends sharing." :
-                                "Open this image from your Mac? Closing this view ends sharing.")
+                        Text(confirmation(for: preview))
                             .foregroundStyle(VaporTheme.inkMuted)
+                            .accessibilityIdentifier(kind.control("scope"))
                         Button(isReply ? "Open original" : "Open image") {
                             guard scene == .active, current(), selected == nil, self.reader === reader,
                                   reader.preview == preview else { return }
@@ -237,6 +242,18 @@ struct IOSSharedTurn: View {
             guard value.utf8.count <= 128 else { stop(ended); return }
             code = value
             attempt = UUID()
+        }
+
+        private func confirmation(for preview: NearbyTurn.Reader.Preview) -> String {
+            switch preview.part {
+            case .firstPage:
+                "Open an image of the first page? The PDF stays on your Mac. Closing this view ends sharing."
+            case .firstFrame:
+                "Open the first frame? The animation stays on your Mac. Closing this view ends sharing."
+            case nil:
+                isReply ? "Read this reply from your Mac? This code shares text only. Closing this view ends sharing." :
+                    "Open this image from your Mac? Closing this view ends sharing."
+            }
         }
 
         private func stop(_ reason: String? = nil) {

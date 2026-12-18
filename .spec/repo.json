@@ -4,6 +4,23 @@
     "exclude": ["STYLE.md", "WRITING.md", "Vendor/**"]
   },
   "evidence": {
+    "field.panel.above-title": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "panel-layout"}
+    ],
+    "field.panel.height": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "panel-layout"}
+    ],
+    "field.tab.forum-pinned": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "panel-layout"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-session-panel"}
+    ],
+    "session.panel.open": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "session-grid"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-mission-grid"}
+    ],
+    "ui.navigation.field-shortcut": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "panel-layout"}
+    ],
     "mission.reader.latest": [
       {"kind": "journey", "file": "vlint.journeys.json", "key": "missions"},
       {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-cloud-state-recovery"}
@@ -110,6 +127,7 @@
       {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-session-activity"}
     ],
     "session.timeline.one-across-harnesses": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "session-harness-switch"},
       {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-session-activity"}
     ],
     "session.summary.generated": [
@@ -131,9 +149,12 @@
       {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-prompt-history"}
     ],
     "ui.focus.navigation": [
-      {"kind": "journey", "file": "vlint.journeys.json", "key": "keyboard-sessions"}
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "keyboard-sessions"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "keyboard-missions"}
     ],
     "ui.focus.touch": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-access-and-hosts"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-mission-question"},
       {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-prompt-history"}
     ],
     "ui.settings.current": [

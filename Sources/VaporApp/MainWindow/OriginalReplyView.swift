@@ -3,9 +3,7 @@
 
 import CryptoKit
 import SwiftUI
-import UniformTypeIdentifiers
 import VaporMacCore
-import VaporPDFWire
 import VaporUI
 
 extension EnvironmentValues {
@@ -133,7 +131,7 @@ private struct ReplyAttachment: View {
     let request: OriginalTurnRequest
     let reply: OriginalTurnRequest.Reply
     let attachment: OriginalTurnRequest.Attachment
-    private enum Preview: Sendable { case raster(CGImage), png(CGImage), source(String), media(SelectedMediaSource) }
+    private enum Preview: Sendable { case raster(CGImage), png(TurnImage), source(String), media(SelectedMediaSource) }
     @Environment(\.nearbyChapterSelection) private var nearby
     @Environment(\.latestSharedTurn) private var latest
     @State private var preview: Preview?
@@ -163,12 +161,12 @@ private struct ReplyAttachment: View {
                 if showing {
                     Group {
                         switch preview {
-                        case .png(let image):
+                        case .png(let preview):
                             VStack(alignment: .leading, spacing: 6) {
-                                Image(decorative: image, scale: 1).resizable().scaledToFit().frame(maxHeight: 480)
+                                Image(decorative: preview.image, scale: 1).resizable().scaledToFit().frame(maxHeight: 480)
                                 if let nearby, let latest,
                                    let offer = TurnOffer(history: latest, original: request, reply: reply,
-                                                         content: .png(attachment, image)) {
+                                                         content: .png(attachment, preview)) {
                                     ShareTurn(selection: nearby, offer: offer)
                                 }
                             }
@@ -201,31 +199,22 @@ private struct ReplyAttachment: View {
 
     @concurrent private static func fetch(_ request: OriginalTurnRequest, reply: OriginalTurnRequest.Reply,
                                           attachment: OriginalTurnRequest.Attachment) async throws -> Preview {
-        let data: Data
-        switch try await OriginalReplyView.fetchAttachment(request, reply: reply, attachment: attachment) {
+        let content = try await OriginalReplyView.fetchAttachment(request, reply: reply, attachment: attachment)
+        switch content {
         case .diagramSource(let text): return .source(text)
-        case .pdf(let bytes):
-            guard let first = SelectedPDFPreview.read(data: bytes, size: .regular, executable: nil) else {
-                throw CocoaError(.fileReadCorruptFile)
-            }
-            return .raster(first)
         case .media(let bytes, let mime):
             guard let ext = PanelFile.mediaExtension(for: mime),
                   let stream = SelectedMediaSource.openVerifiedMedia(bytes, ext: ext) else {
                 throw CocoaError(.fileReadCorruptFile)
             }
             return .media(stream)
-        case .image(let bytes):
-            if bytes.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]),
-               case .image(let image) = await NearbyFileDisplay.decode(bytes, format: .png) {
-                return .png(image)
+        case .image, .pdf:
+            if let preview = TurnImage(content) { return .png(preview) }
+            // Preserve Mac-only viewing for images outside the sharing budget.
+            if case .image(let bytes) = content, let thumbnail = PanelFile.thumbnail(bytes, types: TurnImage.types) {
+                return .raster(thumbnail)
             }
-            data = bytes
+            throw CocoaError(.fileReadCorruptFile)
         }
-        guard let thumbnail = PanelFile.thumbnail(data, types: [
-            UTType.png.identifier, UTType.jpeg.identifier, UTType.webP.identifier,
-            UTType.gif.identifier, "public.avif", "public.avif-sequence"
-        ]) else { throw CocoaError(.fileReadCorruptFile) }
-        return .raster(thumbnail)
     }
 }

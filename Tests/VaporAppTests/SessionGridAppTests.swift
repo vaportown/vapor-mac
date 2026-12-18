@@ -1114,6 +1114,53 @@ final class SessionGridAppTests: XCTestCase {
         XCTAssertEqual(model.walkOrder(s).filter { $0.hasPrefix("dispatch-") }, ["dispatch-a"])
     }
 
+    // spec[verify ui.panel.resizable] spec[verify session.panel.open]
+    func testDisplayedSessionOwnsItsDividerEvenIfThePointerOutlivesTheSelection() throws {
+        let s = store()
+        let suite = "vapor-splits-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = MainWindowModel(defaults: defaults)
+        model.chosenGridWidth = 382
+        model.keepGridWidth()
+        let rows = model.drawn(s)
+        let first = try XCTUnwrap(rows.first), second = try XCTUnwrap(rows.dropFirst().first)
+        model.select(first.hostIdentity, store: s)
+        let firstKey = try XCTUnwrap(model.splitKey)
+        XCTAssertEqual(model.panelTask(s)?.hostIdentity, first.hostIdentity)
+        model.resizeSplit(504, from: 382, for: firstKey)
+        XCTAssertEqual(model.splitWidth(for: firstKey), 504)
+        XCTAssertEqual(MainWindowModel(defaults: defaults).splitWidth(for: firstKey), 382)
+        model.commitSplit(for: firstKey)
+        model.resizeSplit(380, from: 380, for: firstKey)
+        model.commitSplit(for: firstKey)
+        XCTAssertEqual(model.splitWidth(for: firstKey), 504)
+        model.resizeSplit(350, from: 380, for: firstKey)
+        model.resizeSplit(380, from: 350, for: firstKey)
+        model.commitSplit(for: firstKey)
+        XCTAssertEqual(model.splitWidth(for: firstKey), 504)
+        model.resizeSplit(606, from: 504, for: firstKey)
+        model.select(second.hostIdentity, store: s)
+        let next = try XCTUnwrap(model.splitKey)
+        XCTAssertNotEqual(next, firstKey)
+        model.resizeSplit(610, from: 606, for: firstKey)
+        model.commitSplit(for: firstKey)
+        XCTAssertEqual(model.splitWidth(for: next), 382)
+        XCTAssertEqual(model.splitWidth(for: firstKey), 504)
+        model.resizeSplit(449, from: 382, for: next)
+        model.commitSplit(for: next)
+        let reopened = MainWindowModel(defaults: defaults)
+        XCTAssertEqual(reopened.splitWidth(for: next), 449)
+        XCTAssertEqual(reopened.splitWidth(for: firstKey), 504)
+        reopened.select(first.hostIdentity, store: s)
+        reopened.resizeSplit(nil, from: 504, for: firstKey)
+        reopened.commitSplit(for: firstKey)
+        let last = MainWindowModel(defaults: defaults)
+        XCTAssertNil(last.splitWidth(for: firstKey))
+        XCTAssertEqual(last.splitWidth(for: next), 449)
+        XCTAssertEqual(last.chosenGridWidth, 382)
+    }
+
     func testTheDividerWidthIsStoredWhenTheDragEnds() throws {
         let suite = "vapor-divider-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

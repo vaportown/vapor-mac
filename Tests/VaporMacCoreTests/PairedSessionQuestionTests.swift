@@ -22,7 +22,8 @@ private final class PhoneFixture {
     var onSend: (() -> Void)?
     var pending: PairedReceipt.Index?
 
-    init() throws { locator = try PairedQuestionLocator(Data(questionJSON.utf8)) }
+    private static let approved = Result { try PairedQuestionLocator(Data(questionJSON.utf8)) }
+    init() throws { locator = try Self.approved.get() }
 
     func receipt() throws -> Data {
         let id = wrongReceipt ? String(repeating: "f", count: 32) : try XCTUnwrap(remembered)
@@ -110,6 +111,20 @@ final class PairedSessionQuestionTests: XCTestCase, @unchecked Sendable {
             ("phone", String(repeating: "x", count: 4097)),
         ] {
             XCTAssertThrowsError(try PairedQuestionLocator(code: code.replacingOccurrences(of: old, with: replacement), host: "studio"))
+        }
+    }
+
+    func testConcurrentLocatorChecksStillRequireCanonicalTimestamps() async {
+        await withTaskGroup(of: (String, Bool, String?).self) { group in
+            for (day, valid) in [("2024-02-29", true), ("2026-02-29", false), ("2026-04-31", false), ("2026-04-30", true)] {
+                group.addTask {
+                    let stamp = day + "T10:00:00.500Z"
+                    let bytes = Data(questionJSON.replacingOccurrences(of: "2026-12-17T10:00:00.000Z", with: stamp).utf8)
+                    let result = try? PairedQuestionLocator(bytes)
+                    return (stamp, valid, result?.seen_updated)
+                }
+            }
+            for await (stamp, valid, seen) in group { XCTAssertEqual(seen, valid ? stamp : nil, stamp) }
         }
     }
 
@@ -219,7 +234,9 @@ final class PairedSessionQuestionTests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(f.requests.isEmpty)
         f.onShow = nil
     }
+}
 
+final class PairedSessionReceiptTests: XCTestCase, @unchecked Sendable {
     @MainActor func testLostReceiptChecksStatusBeforeAllowingSameAnswerOnly() async throws {
         let f = try PhoneFixture()
         let first = f.open()

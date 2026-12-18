@@ -6,7 +6,12 @@ import XCTest
 @MainActor
 final class ForumInlinePanelTests: XCTestCase {
     private func capture(_ name: String, in app: XCUIApplication) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        guard app.state == .runningForeground || app.wait(for: .runningForeground, timeout: 5) else {
+            return XCTFail("Vapor left the foreground before \(name).")
+        }
+        let attachment = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation,
+                                       uniformTypeIdentifier: "public.png")
+        XCTAssertEqual(app.state, .runningForeground, "Vapor left the foreground during \(name).")
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
@@ -69,19 +74,32 @@ final class ForumInlinePanelTests: XCTestCase {
         XCTAssertTrue(reading.wait(for: \.isHittable, toEqual: true, timeout: 5))
         reading.tap()
         XCTAssertTrue(top.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        assertTapTarget(top)
+        tapSheetTarget(app.buttons["vapor.apps.edit"], in: app, "Edit app")
+        let list = app.buttons["vapor.apps.layout.list"]
+        let cards = app.buttons["vapor.apps.layout.cards"]
+        XCTAssertTrue(list.wait(for: \.isSelected, toEqual: true, timeout: 6))
+        assertTapTarget(list)
+        tapSheetTarget(cards, in: app, "Cards")
+        XCTAssertTrue(cards.wait(for: \.isSelected, toEqual: true, timeout: 6))
+        XCTAssertFalse(list.isSelected)
+        capture("ios-apps-layout", in: app)
+        back.tap()
+        XCTAssertTrue(top.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertFalse(book.exists && book.isHittable)
         for _ in 0..<18 {
             if book.exists && book.isHittable && book.frame.maxY <= settings.frame.minY { break }
             app.swipeUp()
         }
         XCTAssertTrue(book.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        assertTapTarget(book)
         XCTAssertFalse(top.exists && top.isHittable)
         let bookY = book.frame.midY
         capture("ios-apps-later", in: app)
         book.tap()
         let title = app.textFields["vapor.apps.item.title"]
         XCTAssertTrue(title.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        XCTAssertEqual(title.value as? String, "Inside a tide pool")
+        checkFormFocus(title, text: "Inside a tide pool", in: app)
         XCTAssertTrue(book.waitForNonExistence(timeout: 3))
         capture("ios-apps-editor", in: app)
         start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.45)))
@@ -95,6 +113,94 @@ final class ForumInlinePanelTests: XCTestCase {
         XCTAssertTrue(apps.waitForExistence(timeout: 4))
         app.buttons["vapor.compact.tab.sessions"].tap()
         XCTAssertTrue(app.buttons["vapor.compact.tab.sessions"].isSelected)
+    }
+
+    // spec[verify forum.page.search] spec[verify forum.page.diagrams] spec[verify ui.focus.touch]
+    func testFindAnIllustratedReplyBeyondTheFirstPageAndReturnToSearch() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "forum-inline-panel"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "forum-sketch"
+        app.launch()
+        let field = app.textFields["vapor.forum.search"]
+        let first = app.buttons["vapor.forum.thread.t"]
+        let result = app.buttons["vapor.forum.thread.beta-04"]
+        let keyboard = app.keyboards.firstMatch
+        let toggle = app.buttons["vapor.forum.toggleMatches"]
+        let zoom = app.buttons["vapor.sketch.zoom"]
+        let source = app.buttons["vapor.sketch.source"]
+        let description = app.staticTexts["vapor.sketch.description"]
+        let json = app.staticTexts["vapor.sketch.json"]
+        XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 6))
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: 17)).tap()
+        let introduction = app.otherElements["UIContinuousPathIntroductionView"]
+        if introduction.waitForExistence(timeout: 2) { introduction.buttons["Continue"].tap() }
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
+        field.typeText("delivery")
+        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'delivery'"), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [typed], timeout: 6), .completed)
+        tapSheetTarget(app.buttons["vapor.form.hide-keyboard"], in: app, "Hide keyboard")
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(first.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(result.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        let position = result.frame.midY
+        capture("ios-sketch-result", in: app)
+        tapSheetTarget(result, in: app, "Check notifications")
+        XCTAssertTrue(zoom.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertEqual(toggle.label, "All saved posts")
+        XCTAssertEqual(description.label, "The relay forwards alerts to your iPhone.")
+        XCTAssertEqual(zoom.label, "Enlarge")
+        XCTAssertFalse(app.staticTexts["Notification check 1"].exists)
+        XCTAssertFalse(json.exists)
+        capture("ios-sketch-drawing", in: app)
+
+        tapSheetTarget(zoom, in: app, "Enlarge")
+        XCTAssertTrue(zoom.wait(for: \.label, toEqual: "Fit drawing", timeout: 5))
+        capture("ios-sketch-enlarged", in: app)
+        tapSheetTarget(source, in: app, "Source")
+        XCTAssertTrue(json.waitForExistence(timeout: 5))
+        let authored = """
+        {"layout":"sketch","id":"alerts","width":580,"height":152,"ariaLabel":"The relay forwards alerts to your iPhone.",
+        "items":[{"kind":"box","x":18,"y":32,"width":182,"height":88,"text":"Relay"},
+        {"kind":"arrow","points":[[214,76],[340,76]]},
+        {"kind":"pill","x":354,"y":32,"width":208,"height":88,"color":"purple","text":"iPhone"}]}
+        """
+        XCTAssertTrue(json.label.utf8.elementsEqual(authored.utf8))
+        XCTAssertEqual(description.label, "The relay forwards alerts to your iPhone.")
+        XCTAssertFalse(zoom.exists)
+        XCTAssertEqual(source.label, "Drawing")
+        capture("ios-sketch-source", in: app)
+        tapSheetTarget(source, in: app, "Drawing")
+        XCTAssertTrue(json.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(zoom.label, "Fit drawing")
+        tapSheetTarget(zoom, in: app, "Fit drawing")
+        XCTAssertTrue(zoom.wait(for: \.label, toEqual: "Enlarge", timeout: 5))
+        tapSheetTarget(toggle, in: app, "All saved posts")
+        let firstPost = app.staticTexts["Notification check 1"]
+        XCTAssertTrue(firstPost.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertTrue(app.frame.contains(firstPost.frame))
+        XCTAssertEqual(toggle.label, "Show matches")
+        // The page footer can preload reply 13 into the accessibility
+        // tree. The drawing must be out of view when the thread opens.
+        if zoom.exists {
+            XCTAssertFalse(zoom.isHittable)
+            XCTAssertFalse(app.frame.intersects(zoom.frame))
+        }
+        capture("ios-sketch-thread", in: app)
+        tapSheetTarget(toggle, in: app, "Show matches")
+        XCTAssertTrue(zoom.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        tapSheetTarget(app.buttons["vapor.forum.back"], in: app, "Threads")
+        XCTAssertTrue(result.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertEqual(field.value as? String, "delivery")
+        XCTAssertEqual(result.frame.midY, position, accuracy: 2)
+        XCTAssertFalse(first.exists)
+        XCTAssertFalse(keyboard.exists)
+        capture("ios-sketch-return", in: app)
+        tapSheetTarget(app.buttons["vapor.forum.clear"], in: app, "Clear Forum search")
+        XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertFalse(app.buttons["vapor.forum.clear"].exists)
     }
 
     func testReadAnAgentCardAndItsOriginalSourceInTheThread() {

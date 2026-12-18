@@ -1,0 +1,1 @@
+- Resize the panel above a conversation and Vapor remembers its height when you return. On Mac, each session and Mission can also have its own grid width. Focus the divider and use the arrow keys to adjust it.
