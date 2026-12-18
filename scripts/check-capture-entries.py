@@ -394,9 +394,12 @@ DEFAULTS_KEYS = {
 
 # Every environment name the readers above name.
 ENVIRONMENT_NAMES = {
-    # CloudHostLinker checks presence only when the person submits a prompt.
-    # Any inherited session marker refuses the launch. None can enable recording.
+    # CloudHostLinker refuses inherited session markers for personal prompts and
+    # for keeping, prompting or checking a session. It never reads their values.
     "VAPOR_ACCOUNT_ID", "VAPOR_SESSION_ID", "VAPOR_SESSION_TOKEN", "VAPOR_TASK_ID",
+    "VAPOR_SESSION_CREDENTIAL", "VAPOR_SESSION_LINK_CREDENTIAL",
+    # After the person chooses Keep or Prompt, bind the CLI and receipt to this Mac.
+    "VAPOR_HOST_ID",
     "VAPOR_BLOBS_DIR", "VAPOR_BROWSER_URL", "VAPOR_DAEMON_URL", "VAPOR_DRIVE_DIR", "VAPOR_REVIEWED_FILES", "VAPOR_IOS_DRAFT_TEST_ID", "VAPOR_IOS_PREVIEW_SCENARIO",
     # The disposable iPhone journey enables a synthetic link in its own composer.
     "VAPOR_IOS_SAMPLE_SHARE",

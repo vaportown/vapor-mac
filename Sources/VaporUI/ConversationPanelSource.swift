@@ -19,6 +19,9 @@ package struct ConversationPanelSource: Sendable {
 
 package extension EnvironmentValues {
     @Entry var conversationPanelSource: ConversationPanelSource?
+}
+
+public extension EnvironmentValues {
     @Entry var conversationShowsBrowser = false
 }
 
@@ -114,8 +117,8 @@ struct PanelAppChoices: View {
     private var links: Bool { library?.links == true }
     private var files: Bool { library != nil }
     #else
-    private var links: Bool { false }
-    private var files: Bool { false }
+    var offered: ConversationPanel.App?
+    var installed: ((NativeApp) -> Void)?
     #endif
     let add: (ConversationPanel.App) -> Void
 
@@ -124,11 +127,17 @@ struct PanelAppChoices: View {
     @State private var space = UUID()
 
     var body: some View {
+        #if os(macOS)
         let apps = [ConversationPanel.App.forum, .browser, .music, .links, .files] + (notes ? [.notes] : [])
         let available = apps.filter { app in
             app == .forum || (app == .notes && notes) || (browser && app == .browser)
                 || (links && app == .links) || (files && (app == .music || app == .files))
         }.map(\.rawValue)
+        #else
+        // spec[impl app.panel.built-ins+2] spec[impl app.panel.vocabulary]
+        let apps: [ConversationPanel.App] = [.forum, .browser, .music, .links, .notes, .files]
+        let available = apps.map(\.rawValue)
+        #endif
         let scrollSpace = space
         let currentFocus = focused
         VaporSmoothScrollView(controller: scroll) {
@@ -141,7 +150,11 @@ struct PanelAppChoices: View {
                             VaporGlyphIcon(glyph: app.icon, size: 15)
                             Text(verbatim: app.rawValue.capitalized).font(VaporFont.bold(13))
                             Spacer()
+                            #if os(iOS)
+                            if offered == app { Text("Shared by Mac").foregroundStyle(VaporTheme.accent) }
+                            #else
                             if !enabled { Text("Unavailable here").foregroundStyle(VaporTheme.inkMuted) }
+                            #endif
                         }
                         .frame(minHeight: PanelChoice.rowHeight(32))
                         .contentShape(Rectangle())
@@ -155,10 +168,15 @@ struct PanelAppChoices: View {
                         if !frame.isEmpty { scroll.reveal(top: frame.minY, bottom: frame.maxY) }
                     }
                 }
+                #if os(iOS)
+                if let installed { PhoneInstalledApps(choose: installed) }
+                #endif
                 if let docs = URL(string: "https://github.com/vaportown/vapor-spec/blob/main/FIELD.md#ask-an-agent-for-a-reusable-app") {
                     Link("Ask an agent to create a custom app. Read the guide.", destination: docs)
                         .foregroundStyle(VaporTheme.accent)
                         .fixedSize(horizontal: false, vertical: true)
+                        .frame(minHeight: PanelChoice.rowHeight(22))
+                        .accessibilityIdentifier("vapor.panel.docs")
                 }
             }
             .font(VaporFont.regular(12))
@@ -244,7 +262,14 @@ struct PinnedNativeApp: View {
         .task(id: refresh) {
             let snapshot = try? await client.perform(.list, revision: nil)
             guard !Task.isCancelled else { return }
+            #if os(iOS)
+            // Local pins refer only to the exact installation. A different
+            // app that reuses a design identifier cannot replace a lost one.
+            let matches = snapshot?.apps.filter { SessionIdentity.same($0.id, target) } ?? []
+            app = matches.count == 1 ? matches[0] : nil
+            #else
             app = snapshot.flatMap { Self.resolve(target, in: $0) }
+            #endif
             failed = app == nil
         }
     }

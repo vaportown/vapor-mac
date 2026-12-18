@@ -5,6 +5,18 @@ import SwiftUI
 import VaporMacCore
 import VaporUI
 
+extension IOSPoolStore {
+    func browserPin(for task: TaskRecord) -> PhoneBrowserPin? {
+        guard task.browserNeed?.shared == true, selectedTab == .tasks, sessionActivity.isCurrent(task),
+              let current = sessionSelection.inspected(in: state.filteredTasks) else { return nil }
+        if !isPreview {
+            guard #available(iOS 26, *), isSignedIn, !state.subscriptionRequired, !updateRequired,
+                  macChoices.permits(task.hostId) else { return nil }
+        }
+        return PhoneBrowserPin(task, current: current, visit: accountVisit)
+    }
+}
+
 /// Sessions offer a shortcut only to their own shared request. Pairing
 /// and the Mac's offer control access even when a request is current.
 @available(iOS 26, *)
@@ -17,7 +29,8 @@ struct IOSTabLauncher: View {
     @State private var failed = false
 
     private struct Presentation: Identifiable {
-        let id: UUID
+        var id: UUID { source.visit }
+        let source: Source
         let session: IOSTabSession
     }
 
@@ -38,13 +51,7 @@ struct IOSTabLauncher: View {
                   let mac = store.macChoices.host(host.hostId), SessionIdentity.same(mac.name, host.name)
             else { return false }
             guard let task else { return store.selectedTab == .hosts }
-            guard store.selectedTab == .tasks, store.sessionActivity.isCurrent(task),
-                  let row = store.sessionSelection.inspected(in: store.state.filteredTasks),
-                  row.hasSameArchiveBinding(as: task),
-                  let expected = task.browserNeed, expected.shared,
-                  let live = row.browserNeed, live.shared, live.requestId == expected.requestId
-            else { return false }
-            return SessionIdentity.same(host.hostId, row.hostId)
+            return SessionIdentity.same(host.hostId, task.hostId) && store.browserPin(for: task) != nil
         }
 
         var online: Bool { current && store.macChoices.permits(host.hostId) }
@@ -67,8 +74,8 @@ struct IOSTabLauncher: View {
         }
         .task(id: store.accountVisit) { refresh() }
         .fullScreenCover(item: $presentation, onDismiss: refresh) { item in
-            if source.current, store.accountVisit == item.id {
-                IOSTabSheet(session: item.session, hostName: host.name, online: source.online)
+            if source.current, item.source.current {
+                IOSTabSheet(session: item.session, hostName: host.name, online: item.source.online)
             } else {
                 Color.clear.onAppear {
                     item.session.cancel()
@@ -102,7 +109,7 @@ struct IOSTabLauncher: View {
                 exchange: { try await relay.exchange($0) },
                 expectedRequest: source.task?.browserNeed?.requestId
             )
-            presentation = Presentation(id: source.visit, session: IOSTabSession(actions))
+            presentation = Presentation(source: source, session: IOSTabSession(actions))
             failed = false
         } catch {
             failed = true

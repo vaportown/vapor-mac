@@ -51,6 +51,10 @@ final class SessionSummaryCacheTests: XCTestCase {
         for state in ["pending", "complete", "withdrawn", "rebound", "waiting", "delayed"] {
             expected.append(("session-chapters-\(state)", 640, 1280))
         }
+        for width in [320, 410] {
+            expected.append(("session-menu-tools-\(width)", width * 2, 208))
+            expected.append(("session-menu-paused-\(width)", width * 2, 208))
+        }
         for state in ["expanded", "folded"] {
             expected.append(("session-original-\(state)", 640, 800))
         }
@@ -1117,6 +1121,80 @@ final class SessionSummaryCacheTests: XCTestCase {
         XCTAssertNotEqual(cache.digestRevision, beforePublication)
         XCTAssertEqual(display.latestTurn, "The packages passed.")
         XCTAssertNil(cache.summary(rows[2]))
+    }
+
+    // spec[verify session.summary.generated+2] spec[verify session.grid.activity]
+    func testAVisibleChapterMissingFromOneSuccessfulReadGetsOneEarlyForegroundCheck() async {
+        for published in [false, true] {
+            var clock = ContinuousClock.now
+            let row = task("build")
+            var reads = 0
+            let cache = SessionSummaryCache(read: { request in
+                reads += 1
+                if reads == 1 { return try self.data(request) }
+                if reads >= 3, published { return try self.data(request, latest: 4) }
+                return Data(#"{"host_id":"studio","sessions":[]}"#.utf8)
+            }, wait: { _ in }, now: { clock })
+            cache.setVisible([row.id], in: UUID())
+            cache.update(local: true, features: features, tasks: [row])
+            await cache.refresh?.value
+            XCTAssertEqual(cache.summary(row)?.latest.turn, 3)
+
+            clock = clock.advanced(by: .seconds(20))
+            cache.recheckIfDue { true }
+            await cache.refresh?.value
+            XCTAssertNil(cache.summary(row))
+            XCTAssertNil(cache.chapterTitle(row))
+            clock = clock.advanced(by: .seconds(1))
+            cache.recheckIfDue { true }
+            await cache.refresh?.value
+            clock = clock.advanced(by: .seconds(1))
+            cache.recheckIfDue { false }
+            await cache.refresh?.value
+            XCTAssertEqual(reads, 2)
+            cache.recheckIfDue { true }
+            await cache.refresh?.value
+            XCTAssertEqual(reads, 3)
+            XCTAssertEqual(cache.summary(row)?.latest.turn, published ? 4 : nil)
+            clock = clock.advanced(by: .seconds(19))
+            cache.recheckIfDue { true }
+            await cache.refresh?.value
+            XCTAssertEqual(reads, 3)
+            clock = clock.advanced(by: .seconds(1))
+            cache.recheckIfDue { true }
+            await cache.refresh?.value
+            XCTAssertEqual(reads, 4)
+        }
+    }
+
+    func testAnEarlyCheckCannotChainAcrossRowsOrRetryAnInvalidBatch() async {
+        for invalid in [false, true] {
+            var clock = ContinuousClock.now
+            let rows = [task("build"), task("docs")]
+            var reads = 0
+            let cache = SessionSummaryCache(read: { request in
+                reads += 1
+                let data = try self.data(request)
+                if reads == 1 { return data }
+                if invalid { return Data(#"{"host_id":"other","sessions":[]}"#.utf8) }
+                var reply = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+                let sessions = try XCTUnwrap(reply["sessions"] as? [[String: Any]])
+                let visible = reads.isMultiple(of: 2) ? "build" : "docs"
+                reply["sessions"] = sessions.filter { $0["task_id"] as? String == visible }
+                return try JSONSerialization.data(withJSONObject: reply)
+            }, wait: { _ in }, now: { clock })
+            cache.setVisible(["build", "docs"], in: UUID())
+            cache.update(local: true, features: features, tasks: rows)
+            await cache.refresh?.value
+            for seconds in [20, 2, 2] {
+                clock = clock.advanced(by: .seconds(seconds))
+                cache.recheckIfDue { true }
+                await cache.refresh?.value
+            }
+            XCTAssertEqual(reads, invalid ? 2 : 3)
+            XCTAssertNil(cache.summary(rows[0]))
+            XCTAssertEqual(cache.summary(rows[1])?.latest.turn, invalid ? nil : 3)
+        }
     }
 
     // spec[verify summary.pending.original] spec[verify session.summary.one]

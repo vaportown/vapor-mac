@@ -50,10 +50,12 @@ final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
         func seenLimits() -> [Int] { lock.withLock { requests.map(\.0) } }
         func seenCursors() -> [String?] { lock.withLock { requests.map(\.1) } }
 
-        func reset() { lock.withLock { chats = []; writes = []; revision = 2; eventKey = nil; grants = 0; pageLimit = nil; listPages = []; requests = []; reportedHost = "studio"; poolNeedsUpdate = false; questionRead = nil; questionReads = 0; passReads = 0; historyPage = nil; answers = 0; outage = nil } }
+        func reset() { lock.withLock { chats = []; reportedChat = nil; writes = []; revision = 2; eventKey = nil; grants = 0; pageLimit = nil; listPages = []; requests = []; reportedHost = "studio"; poolNeedsUpdate = false; questionRead = nil; questionReads = 0; passReads = 0; historyPage = nil; answers = 0; outage = nil } }
         func evidence() -> ([Data], Int) { lock.withLock { (writes, grants) } }
 
         private var chats: [DispatchRequest] = []
+        private var reportedChat: (task: String, session: String?)?
+        func reportNextChat(task: String, session: String?) { lock.withLock { reportedChat = (task, session) } }
         func dispatched() -> [DispatchRequest] { lock.withLock { chats } }
         func revise() { lock.withLock { revision += 1 } }
         private var reportedHost = "studio"
@@ -89,8 +91,11 @@ final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
                     let input = try JSONDecoder().decode(DispatchRequest.self, from: payload(request))
                     guard input.hostId == "studio", let project = input.project, let cwd = input.cwd else { throw VaporClientError.invalidURL }
                     chats.append(input)
-                    let task = TaskRecord(id: "talk", prompt: input.prompt, title: "Shared fuel", provider: .codex, cwd: cwd,
-                                          project: project, rexSession: "app", state: .working, headline: "", createdAtSecs: 1, updatedAtSecs: 2, hostId: reportedHost)
+                    let id = reportedChat?.task ?? (chats.count == 1 ? "talk" : "talk-\(chats.count)")
+                    let task = TaskRecord(id: id, prompt: input.prompt, title: "Shared fuel", provider: .codex, cwd: cwd,
+                                          project: project, rexSession: "app", sessionId: reportedChat?.session,
+                                          state: .working, headline: "", createdAtSecs: 1, updatedAtSecs: 2, hostId: reportedHost)
+                    reportedChat = nil
                     return (200, try JSONEncoder().encode(DispatchResponse(task: task)))
                 }
                 guard URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains(
@@ -433,6 +438,7 @@ final class MissionRecoveryTests: XCTestCase {
             try SnapshotRenderer.renderPNG(view: view, to: file, size: size) { host in
                 _ = try SnapshotRenderer.element(in: host, text: "New Mission", inScroll: true)
             }
+            try await SessionMissionWalk.exercise(width: size.width, images: walk)
         }
     }
     #endif
@@ -883,6 +889,8 @@ final class MissionRecoveryTests: XCTestCase {
         // still addresses the selected Mission and rechecks its revision.
         model.chatDraft = "Could we move the review to Tuesday?"
         XCTAssertTrue(model.canAskFromPhone(reviewed))
+        XCTAssertTrue(model.canReviewPhoneChat(reviewed))
+        XCTAssertFalse(model.canReviewPhoneChat(mission))
         XCTAssertFalse(model.canAskFromPhone(mission))
         model.askFromPhone(reviewed) { _ in false }
         XCTAssertEqual(host.dispatched().count, 1)
@@ -891,7 +899,48 @@ final class MissionRecoveryTests: XCTestCase {
         try await finish(model)
         XCTAssertEqual(host.dispatched().count, 2)
         XCTAssertTrue(host.dispatched().last?.prompt.hasSuffix("Could we move the review to Tuesday?") == true)
+        XCTAssertEqual(model.chatSession?.id, "talk-2")
         XCTAssertTrue(model.chatDraft.isEmpty)
+        XCTAssertTrue(host.evidence().0.isEmpty)
+    }
+
+    // spec[verify mission.reader.composer] spec[verify mission.reader.target]
+    func testPhoneMissionNewChatRejectsThePreviousTaskOrWrapper() async throws {
+        let host = MissionTestProtocol.host
+        host.reset()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MissionTestProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let model = MissionWorkspaceModel(client: VaporClient(mode: .local(.defaultLocal), session: session), host: "studio")
+        try await model.openFromGrid("welcome")
+        let mission = try XCTUnwrap(model.current)
+        host.reportNextChat(task: "first", session: "wrapper")
+        model.chatDraft = "When is the next review?"
+        model.askFromPhone(mission) { $0 == "studio" }
+        try await finish(model)
+        let previous = try XCTUnwrap(model.chatSession)
+        let draft = "How much fuel remains?"
+        model.chatDraft = draft
+        for (task, wrapper) in [("first", "other"), ("second", "wrapper")] {
+            host.reportNextChat(task: task, session: wrapper)
+            model.askFromPhone(mission) { $0 == "studio" }
+            try await finish(model)
+            XCTAssertTrue(model.chatUnconfirmed)
+            XCTAssertEqual(model.chatDraft, draft)
+            XCTAssertEqual(model.chatSession, previous)
+            XCTAssertTrue(model.canReviewPhoneChat(mission))
+            XCTAssertFalse(model.canAskFromPhone(mission))
+            model.askFromPhone(mission) { _ in true }
+            XCTAssertFalse(model.busy)
+            model.chatUnconfirmed = false
+        }
+        XCTAssertEqual(host.dispatched().count, 3)
+        model.askFromPhone(mission) { $0 == "studio" }
+        try await finish(model)
+        XCTAssertEqual(model.chatSession?.id, "talk-4")
+        XCTAssertTrue(model.chatDraft.isEmpty)
+        XCTAssertFalse(model.chatUnconfirmed)
         XCTAssertTrue(host.evidence().0.isEmpty)
     }
 
@@ -1284,6 +1333,67 @@ final class MissionRecoveryTests: XCTestCase {
         try await model.refreshLive("welcome")
         XCTAssertEqual(model.eventId, "")
         XCTAssertTrue(host.evidence().0.isEmpty)
+    }
+
+    private func scheduled(_ wake: MissionWake, status: MissionStatus = .active, pending: Bool = false,
+                           running: Bool = false, balance: Int64 = 30_000_000, capacity: Int64 = 80_000_000,
+                           localSummaries: Bool = true) throws -> VaporMission {
+        let brief = MissionBrief(title: "Builds", project: "release", cwd: "/work", instructions: "Report changes.",
+                                 workClass: .taste, dailyMicrofuel: 40_000_000, capacityMicrofuel: capacity,
+                                 estimateMicrofuel: 10_000_000, wake: wake)
+        var record: [String: Any] = [
+            "id": "build", "host": "studio", "revision": 5, "pending_wake": pending,
+            "status": status.rawValue, "balance_microfuel": balance, "goals": [],
+            "brief": try JSONSerialization.jsonObject(with: MissionWire.encode(brief)),
+            "last_result": "Both Mac builds passed. The iPhone build is still running.\n\n## Checks\n\nWait for iPhone.",
+            "last_summary": "Both Macs passed. The iPhone build is still running.",
+        ]
+        if running { record["active_run_id"] = "pass" }
+        return try MissionWire.decode(VaporMission.self, from: JSONSerialization.data(withJSONObject: record), localSummaries: localSummaries)
+    }
+
+    // spec[verify mission.reader.latest]
+    func testOverviewShowsTheLastOutcomeAndOnlyAnActiveSchedulePromisesANextRun() throws {
+        let wake = MissionWake(.interval, everySecs: 7200, nextAtSecs: 1_830_340_800)
+        let active = try scheduled(wake)
+        XCTAssertTrue(MissionOverview(active).state.hasPrefix("Every 2 hours · next "))
+        XCTAssertNil(MissionOverview(active).schedule)
+        XCTAssertEqual(active.lastSummary, "Both Macs passed. The iPhone build is still running.")
+        XCTAssertTrue(MissionResult.folds(try XCTUnwrap(active.lastResult)))
+        XCTAssertEqual(MissionFuelMeter.fraction(for: active), 0.375)
+        let remote = try scheduled(wake, localSummaries: false)
+        XCTAssertNil(remote.lastSummary)
+        XCTAssertEqual(remote.lastResult, active.lastResult)
+        XCTAssertTrue(MissionResult.folds(try XCTUnwrap(remote.lastResult)))
+        let paused = MissionOverview(try scheduled(wake, status: .paused))
+        XCTAssertEqual(paused.state, "Paused")
+        XCTAssertEqual(paused.schedule, "Every 2 hours")
+        let busy = MissionOverview(try scheduled(wake, running: true))
+        XCTAssertEqual(busy.state, "Pass admitted")
+        XCTAssertEqual(busy.schedule, "Every 2 hours")
+        let pending = MissionOverview(try scheduled(wake, pending: true, balance: 0))
+        XCTAssertEqual(pending.state, "Waiting for fuel")
+        XCTAssertEqual(pending.schedule, "Every 2 hours")
+        let ended = MissionOverview(try scheduled(wake, status: .ended))
+        XCTAssertEqual(ended.state, "Ended")
+        XCTAssertNil(ended.schedule)
+    }
+
+    // spec[verify mission.reader.latest]
+    func testOverviewSeparatesRealEventsFromPrivateRepliesAndBoundsTheGauge() throws {
+        let event = MissionOverview(try scheduled(.init(.event, key: "release.ready")))
+        XCTAssertEqual(event.state, "Waiting for event release.ready")
+        XCTAssertNil(event.schedule)
+        let reply = MissionWake(.event, key: "vapor.request.v1/secret")
+        XCTAssertEqual(MissionOverview(try scheduled(reply)).state, "Waiting for a reply")
+        XCTAssertEqual(MissionOverview(try scheduled(reply, status: .paused)).schedule, "Reply to a request")
+        XCTAssertEqual(MissionOverview(try scheduled(.init(.manual))).state, "Waiting for you")
+        XCTAssertEqual(MissionOverview(try scheduled(.init(.interval, everySecs: 0))).state, "Interval unavailable")
+        XCTAssertTrue(MissionOverview(try scheduled(.init(.at, atSecs: 1_830_340_800))).state.hasPrefix("Scheduled for "))
+        XCTAssertEqual(MissionFuelMeter.fraction(for: try scheduled(reply, balance: -1)), 0)
+        XCTAssertEqual(MissionFuelMeter.fraction(for: try scheduled(reply, balance: 0)), 0)
+        XCTAssertEqual(MissionFuelMeter.fraction(for: try scheduled(reply, balance: .max)), 1)
+        XCTAssertNil(MissionFuelMeter.fraction(for: try scheduled(reply, capacity: 0)))
     }
 
     func testFuelBalancesDistinguishAnOverrunFromAnAvailableAmount() {

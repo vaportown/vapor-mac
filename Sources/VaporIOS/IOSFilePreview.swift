@@ -1,36 +1,18 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
-import ImageIO
 import SwiftUI
-import UniformTypeIdentifiers
 import VaporMacCore
 import VaporUI
-
-extension NearbyFilePreview.Offer {
-    var label: String {
-        switch format {
-        case .png: "Shared PNG"
-        case .markdown: "Shared Markdown"
-        case .json: "Shared JSON"
-        case .text: "Shared text"
-        }
-    }
-}
 
 struct IOSFilePreview: View {
     let reader: NearbyFilePreview.Reader
     let offer: NearbyFilePreview.Offer
+    let selection: PhonePanelOffer
     @Binding var full: Bool
     let compact: Bool
-    @State private var display: Display?
+    @State private var display: NearbyFileDisplay?
     @State private var limit = 8_192
-
-    private enum Display: Sendable {
-        case text(String)
-        case image(CGImage)
-        case unavailable
-    }
 
     var body: some View {
         VStack(spacing: 8) {
@@ -67,7 +49,11 @@ struct IOSFilePreview: View {
                     Image(image, scale: 1, label: Text("Shared PNG preview")).resizable().scaledToFit()
                         .accessibilityIdentifier("ios.files.image")
                 case .unavailable:
-                    Text("This file can’t be previewed.").font(IOSType.reading)
+                    Text(offer.format == .png ? "This PNG couldn’t be opened." : "This file can’t be shown as text.")
+                        .font(IOSType.reading)
+                        .accessibilityIdentifier("ios.files.unavailable")
+                    Text("Tap Done, then share another copy from your Mac.")
+                        .font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
                 }
             } else {
                 Text("Checking the preview with your Mac…").font(IOSType.reading)
@@ -77,33 +63,9 @@ struct IOSFilePreview: View {
         .padding(IOSMetric.gutter)
         .foregroundStyle(VaporTheme.ink)
         .background(VaporTheme.panelBg)
-        .task(id: reader.content != nil) {
+        .task(id: reader.content == nil ? nil : selection.id) {
             display = nil
-            guard let data = reader.content, reader.offer == offer else { return }
-            let next = await Self.decode(data, format: offer.format)
-            guard !Task.isCancelled, reader.offer == offer, reader.content != nil else { return }
-            display = next
+            if let next = await NearbyFileDisplay.load(reader, for: selection) { display = next }
         }
-    }
-
-    /// The Mac and phone verify the same bytes. Never execute markup or
-    /// follow a reference in a file. Decode a single bounded PNG thumbnail.
-    @concurrent private static func decode(_ data: Data, format: NearbyFilePreview.Format) async -> Display {
-        guard format == .png else {
-            guard !data.contains(0), let text = String(data: data, encoding: .utf8) else { return .unavailable }
-            return .text(text)
-        }
-        let options = [kCGImageSourceShouldCache: false] as CFDictionary
-        guard let source = CGImageSourceCreateWithData(data as CFData, options),
-              CGImageSourceGetType(source) as String? == UTType.png.identifier,
-              CGImageSourceGetCount(source) == 1,
-              let info = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [CFString: Any],
-              let w = info[kCGImagePropertyPixelWidth] as? Int, let h = info[kCGImagePropertyPixelHeight] as? Int,
-              w > 0, h > 0, w <= 16_777_216 / h,
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                  kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-                  kCGImageSourceThumbnailMaxPixelSize: 1600
-              ] as CFDictionary) else { return .unavailable }
-        return .image(image)
     }
 }

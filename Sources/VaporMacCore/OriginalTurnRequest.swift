@@ -33,6 +33,16 @@ package struct OriginalTurnRequest: Codable, Sendable {
         package let source_revision: String
         package let response: String
         package let attachments: [Attachment]
+        private enum CodingKeys: String, CodingKey { case state, source_revision, response, attachments }
+        fileprivate var checkedIdentity: [Data]?
+
+        /// Only read(_:) can certify a reply. A second, independently valid
+        /// request must not borrow another turn's reviewed attachment.
+        package func contains(_ attachment: Attachment, for request: OriginalTurnRequest) -> Bool {
+            checkedIdentity == request.identity && attachments.contains {
+                SessionIdentity.same($0.id, attachment.id) && $0.kind == attachment.kind
+            }
+        }
     }
 
     // spec[impl summary.reader.recovery]
@@ -50,7 +60,7 @@ package struct OriginalTurnRequest: Codable, Sendable {
 
     package func read(_ bytes: Data) throws -> Reply {
         try verify(bytes)
-        let reply = try JSONDecoder().decode(Reply.self, from: bytes)
+        var reply = try JSONDecoder().decode(Reply.self, from: bytes)
         guard reply.state == "ready", Self.digest(reply.source_revision),
               reply.response.utf8.count <= 65536,
               !reply.attachments.isEmpty || !reply.response.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -62,6 +72,7 @@ package struct OriginalTurnRequest: Codable, Sendable {
                       !attachment.label.unicodeScalars.contains { $0.properties.generalCategory == .control }
               })
         else { throw CocoaError(.fileReadCorruptFile) }
+        reply.checkedIdentity = identity
         return reply
     }
 

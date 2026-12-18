@@ -19,6 +19,7 @@ struct SessionInputControl: View {
     let state: TaskState
     let current: @MainActor () -> Bool
     var openInRex: (() -> Void)?
+    var phoneAccess: SessionPhoneAccess?
     @FocusState private var writing: Bool
     @State private var checked = false
     @State private var refresh = 0
@@ -49,6 +50,9 @@ struct SessionInputControl: View {
                 .frame(maxHeight: 126)
             } else {
                 feedback
+            }
+            if visible, let phoneAccess {
+                SessionPhonePanel(service: phoneAccess)
             }
             if active {
                 composer

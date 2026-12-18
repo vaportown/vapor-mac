@@ -175,6 +175,10 @@ public struct SessionChapters: Decodable, Sendable {
     /// Expanding the current chapter moves its latest turn into the turn list
     /// on the wire. Keep the same reading order and show that turn only once.
     public var current: Chapter? { chapters.last }
+    package func belongs(to request: SessionChapterRequest) -> Bool {
+        valid && SessionIdentity.same(hostID, request.hostID)
+            && SessionIdentity.same(taskID, request.taskID) && SessionIdentity.same(sessionID, request.sessionID)
+    }
     public var latestTurn: Turn? { latest ?? current?.turns?.last }
 
     public func expandedTurns(for chapter: Chapter) -> [Turn] {

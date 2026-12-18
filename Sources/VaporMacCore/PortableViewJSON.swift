@@ -7,7 +7,19 @@ import Foundation
 /// trailing commas and may select a different duplicate member than a browser does.
 public enum PortableViewJSON {
     public static func accepts(_ data: Data, unsignedIntegersOnly: Bool = false) -> Bool {
-        guard !data.isEmpty, data.count <= 8192 else { return false }
+        guard data.count <= 8192 else { return false }
+        return valid(data, unsignedIntegersOnly: unsignedIntegersOnly)
+    }
+
+    /// A local selection can describe up to 1,024 rows to support offline withdrawal.
+    /// Codes and imported files still use the smaller portable limit.
+    public static func acceptsLocalSessionSelection(_ data: Data) -> Bool {
+        guard data.count <= 512 * 1024 else { return false }
+        return valid(data, unsignedIntegersOnly: true)
+    }
+
+    private static func valid(_ data: Data, unsignedIntegersOnly: Bool) -> Bool {
+        guard !data.isEmpty else { return false }
         var parser = Parser(bytes: Array(data), unsignedIntegersOnly: unsignedIntegersOnly)
         guard parser.value(depth: 0) else { return false }
         parser.whitespace()

@@ -20,33 +20,30 @@ struct IOSReadingTab<Content: View>: View {
         GeometryReader { geometry in
             let height = geometry.size.height
             let compact = height < 540
-            let offered = current && scene == .active ? reader.offer : nil
-            let file = current && scene == .active && offered == nil ? files.offer : nil
-            let expanded = (offered != nil && reader.expanded) || (file != nil && files.expanded)
+            let selection = current && scene == .active ? PhonePanelOffer(links: reader, files: files) : nil
+            let expanded = selection != nil && (reader.expanded || files.expanded)
             let exclusive = expanded && (compact || full)
             let panelHeight = exclusive ? height : FieldPanelLayout.height(available: height, preferred: height * 0.55)
             VStack(spacing: 0) {
-                if let offered {
+                if let selection, let offered = reader.offer {
                     if expanded {
                         IOSReadingPanel(reader: reader, offer: offered, full: $full, compact: compact)
+                            .id(selection.id)
                             .frame(height: panelHeight)
                             .clipped()
                             .privacySensitive()
                     } else {
-                        tab(offered)
+                        tab(offered, selection: selection)
                     }
-                } else if let file {
+                } else if let selection, let file = files.offer {
                     if expanded {
-                        IOSFilePreview(reader: files, offer: file, full: $full, compact: compact)
+                        IOSFilePreview(reader: files, offer: file, selection: selection, full: $full, compact: compact)
+                            .id(selection.id)
                             .frame(height: panelHeight)
                             .clipped()
                             .privacySensitive()
                     } else {
-                        Button {
-                            guard files.offer == file else { return }
-                            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                            files.open()
-                        } label: {
+                        Button { open(selection) } label: {
                             Text(verbatim: "Files · " + file.label + " · " + ByteCountFormatter.string(
                                 fromByteCount: Int64(file.bytes), countStyle: .file))
                                 .font(IOSType.headline).lineLimit(2)
@@ -65,16 +62,19 @@ struct IOSReadingTab<Content: View>: View {
                     .allowsHitTesting(!exclusive)
                     .accessibilityHidden(exclusive)
             }
+            .preference(key: PhonePanelSelection.self, value: selection)
+            .onChange(of: selection?.id) { _, _ in full = false }
             .onChange(of: expanded) { _, open in if !open { full = false } }
         }
     }
 
-    private func tab(_ offer: NearbyReading.Offer) -> some View {
-        Button {
-            guard reader.offer == offer else { return }
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-            reader.open()
-        } label: {
+    private func open(_ selection: PhonePanelOffer) {
+        guard current, scene == .active, selection.open() else { return }
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
+    private func tab(_ offer: NearbyReading.Offer, selection: PhonePanelOffer) -> some View {
+        Button { open(selection) } label: {
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: (offer.pdf ? "Links · PDF · " : "Links · ") + offer.site)
                     .font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted).lineLimit(2)

@@ -691,8 +691,16 @@ private final class IOSTabStub: URLProtocol {
         XCTAssertTrue(open.waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["The agent has the tab."].exists)
         capture("Shared tab returned")
-        tapSheetTarget(open, in: app, "Reopen shared tab")
-        XCTAssertTrue(stop.waitForExistence(timeout: 8))
+        // Rotation and returning the tab replaced both the canvas and the
+        // setup view. Resolve the new button at tap time, once, in portrait.
+        let reopen = app.buttons["ios.browser.open"]
+        guard assertSheetTarget(reopen, "Reopen shared tab") != nil else { return }
+        reopen.tap()
+        guard stop.waitForExistence(timeout: 8) else {
+            capture("Shared tab failed to reopen")
+            return XCTFail("Opening the returned tab did not restore Stop sharing.")
+        }
+        XCTAssertTrue(app.staticTexts["ios.browser.delivery"].wait(for: \.label, toEqual: "Local screen updates", timeout: 5))
         stop.tap()
         XCTAssertTrue(open.waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Sharing stopped."].exists)

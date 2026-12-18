@@ -81,11 +81,12 @@ extension SnapshotRenderer {
                 }
             }
             // spec[verify session.live.freshness] spec[verify session.timeline.live-history]
+            // spec[verify session.activity.thinking-first] spec[verify session.activity.tools-summarized]
             // Three events within the same second, without another digest read.
             try checkOrder(["Reading files", "Chapter summaries"])
             store.state.tasks = [conversation(native, headline: "Thinking")]
-            try checkOrder(["Thinking", "Chapter summaries"])
-            try rejectChapterText(["Reading files"], in: host)
+            try checkOrder(["Thinking", "Recent · Reading files", "Chapter summaries"])
+            guard !chapterText(in: host).contains("Reading files") else { throw CocoaError(.fileReadCorruptFile) }
             try checkPending()
             try writePNG(host, to: paths[0], size: size)
             let earlier = try element(in: host, id: "vapor.chapter.1", enabled: true)
@@ -95,7 +96,7 @@ extension SnapshotRenderer {
 
             store.state.tasks = [conversation(native, state: .waiting, headline: "Thinking")]
             try checkOrder(["Waiting for client status", "Chapter summaries"])
-            try rejectChapterText(["Thinking", "Reading files"], in: host)
+            try rejectChapterText(["Thinking", "Reading files", "Recent ·"], in: host)
             try checkPending()
             _ = try element(in: host, text: first)
             try writePNG(host, to: waiting, size: size)
@@ -134,7 +135,46 @@ extension SnapshotRenderer {
             try checkOrder(["Recorded activity", "Latest activity 1", outcome])
             try rejectChapterText(prior + [activity, "Current chapter"], in: host)
         }
-        return paths.map(\.path) + [waiting.path, delayed.path] + (try renderOriginal(in: folder, row: task, sample: complete))
+        // spec[verify session.menu-bar.summaries] spec[verify session.activity.no-arguments]
+        let menuPaths = try [320, 410].map { width in
+            let menu = makeStore(nowSecs: now, tasks: [task])
+            menu.summaries.installFixture(complete.rows, store: menu)
+            let size = CGSize(width: width, height: 104)
+            let path = folder.appendingPathComponent("session-menu-tools-\(width).png")
+            let paused = folder.appendingPathComponent("session-menu-paused-\(width).png")
+            let menuView = ChapterMenuRow(store: menu)
+                .padding(8).frame(width: size.width, height: size.height)
+                .background(VaporTheme.panelBg).preferredColorScheme(.dark)
+                .environment(\.accessibilityEnabled, true)
+            try renderPNG(view: menuView, to: paused, size: size) { host in
+                @MainActor func checkMenu(_ expected: [String]) throws {
+                    let deadline = ContinuousClock.now + .seconds(2)
+                    repeat {
+                        let row = try element(in: host, id: "vapor.task.release")
+                        let label = row.accessibilityLabel?() ?? ""
+                        if expected.allSatisfy(label.contains), label.contains("Confirmed the release signature.") { return }
+                        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+                    } while ContinuousClock.now < deadline
+                    throw NSError(domain: "VaporSnapshotRenderer", code: 10,
+                        userInfo: [NSLocalizedDescriptionKey: "The menu lost the current activity or the last summary."])
+                }
+                try checkMenu(["Reading files"])
+                menu.state.tasks = [conversation(native, headline: "Running commands")]
+                try checkMenu(["Running commands", "Recent tools, Reading files"])
+                menu.state.tasks = [conversation(native, headline: "Thinking")]
+                try checkMenu(["Thinking", "Recent tools, Reading files, Running commands"])
+                try writePNG(host, to: path, size: size)
+                menu.state.tasks = [conversation(native, headline: "Running commands /private/example")]
+                try checkMenu(["Working"])
+                try rejectChapterText(["Thinking", "Recent tools", "Running commands", "/private/example"], in: host)
+                menu.state.tasks = [conversation(native, state: .waiting, headline: "Thinking")]
+                try checkMenu(["Waiting for client status"])
+                try rejectChapterText(["Thinking", "Recent tools", "Reading files", "Running commands"], in: host)
+            }
+            return [path.path, paused.path]
+        }
+        return paths.map(\.path) + [waiting.path, delayed.path] + menuPaths.flatMap { $0 }
+            + (try renderOriginal(in: folder, row: task, sample: complete))
     }
 
     // spec[verify session.timeline.composer] spec[verify summary.reader.disclosure]
@@ -344,6 +384,17 @@ extension SnapshotRenderer {
             pending.append(contentsOf: accessibilityChildren(of: item).reversed())
         }
         return words
+    }
+}
+
+private struct ChapterMenuRow: View {
+    let store: PoolStore
+    private let coordinator = VaporOverlayCoordinator()
+
+    var body: some View {
+        if let task = store.state.tasks.first {
+            TaskRowView(task: task, store: store, showHostBadge: false, overlayCoordinator: coordinator)
+        }
     }
 }
 

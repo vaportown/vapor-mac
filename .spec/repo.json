@@ -4,6 +4,21 @@
     "exclude": ["STYLE.md", "WRITING.md", "Vendor/**"]
   },
   "evidence": {
+    "mission.reader.latest": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "missions"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-cloud-state-recovery"}
+    ],
+    "mission.reader.composer": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "missions"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-cloud-state-recovery"}
+    ],
+    "view.browser.pin": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-session-browser"}
+    ],
+    "summary.media.context": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "mac-turn-image"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-turn-image"}
+    ],
     "session.grid.avatar": [
       {"kind": "journey", "file": "vlint.journeys.json", "key": "session-window-model"}
     ],
@@ -38,6 +53,15 @@
     "library.reader.chip": [
       {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-nearby-reading"}
     ],
+    "files.preview.from-paired-host": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-nearby-file"}
+    ],
+    "app.panel.built-ins": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-session-panel"}
+    ],
+    "app.panel.discovery": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-session-panel"}
+    ],
     "app.notes.open": [
       {"kind": "journey", "file": "vlint.journeys.json", "key": "meeting-notes"},
       {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-meeting-notes"}
@@ -56,8 +80,25 @@
       {"kind": "journey", "file": "vlint.journeys.json", "key": "read-session-chapters"},
       {"kind": "journey", "file": "vlint.journeys.json", "key": "share-session-question"}
     ],
+    "session.live.phone": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-session-activity"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-live-summaries"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-session-input"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-session-question"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-session-permission"}
+    ],
     "session.live.freshness": [
       {"kind": "journey", "file": "vlint.journeys.json", "key": "read-session-chapters"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-session-activity"}
+    ],
+    "session.menu-bar.summaries": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "read-session-chapters"}
+    ],
+    "session.timeline.composer": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "read-session-chapters"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-session-activity"}
+    ],
+    "session.timeline.one-across-harnesses": [
       {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-session-activity"}
     ],
     "session.summary.generated": [
@@ -109,8 +150,8 @@
     {"name": "task", "path": "Resources/Builtins/VaporAppCore-NOTICES.txt", "reason": "license notices name the third-party Rust crate futures-task"},
     {"name": "account", "path": "cumulus.json", "reason": "The source paths must match AccountHelpers.swift in Git. Remove this exception when the Swift identifiers change."},
     {"name": "account", "path": "cumulus.tests.json", "reason": "Source cases use the same AccountHelpers.swift paths as the selectors. Remove this exception when those files move."},
-    {"name": "task", "path": "cumulus.json", "reason": "The grid and menu selectors quote sessionActions(task:), TaskRecord and the path Sources/VaporApp/TasksView.swift. Remove when those source identifiers move."},
-    {"name": "task", "path": "cumulus.tests.json", "reason": "The archive and menu cases quote model.archive(task, store: store) and the path Sources/VaporApp/TasksView.swift. Remove when those source identifiers move."},
+    {"name": "task", "path": "cumulus.json", "reason": "The grid and menu selectors quote sessionActions(task:) and TaskRecord. Remove when those source identifiers move."},
+    {"name": "task", "path": "cumulus.tests.json", "reason": "The archive cases quote model.archive(task, store: store). Remove when those source identifiers move."},
     {"name": "account", "path": "CHANGELOG.md", "reason": "release history records the names each release shipped with"},
     {"name": "task", "path": "CHANGELOG.md", "reason": "release history records the names each release shipped with"}
   ]

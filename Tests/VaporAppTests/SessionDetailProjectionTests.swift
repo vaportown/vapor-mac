@@ -20,6 +20,47 @@ final class SessionDetailProjectionTests: XCTestCase {
                    attention: question ? TaskAttention(kind: .question, message: "Which target?", sinceSecs: 201) : nil)
     }
 
+    // spec[verify session.activity.tools-summarized] spec[verify session.live.freshness]
+    func testRecentToolsRequireAVisibleRowOnTheSameOnlineMac() {
+        let task = row("build", host: "a")
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [task],
+            mode: .cloudRelay(baseURL: URL(string: "https://example.invalid")!, token: "fixture"))
+        let host = HostSummary(hostId: "a", name: "Studio", online: true, lastSeenSecs: now, projectCount: 1, activeTasks: 1)
+        func sample(_ visible: Bool) -> PublicSessionActivity.Sample? {
+            store.liveToolSample(task, display: store.display(task), visible: visible)
+        }
+        store.state.hosts = [host]
+        XCTAssertNotNil(sample(true))
+        XCTAssertNil(sample(false))
+        store.state.hosts = [host, host]
+        XCTAssertNil(sample(true))
+        store.state.hosts = [HostSummary(hostId: "a", name: "Studio", online: false, lastSeenSecs: now, projectCount: 1, activeTasks: 1)]
+        XCTAssertNil(sample(true))
+        store.state.hosts = [host]
+        store.state.connection = .disconnected
+        XCTAssertNil(sample(true))
+    }
+
+    func testClosingAndReopeningOneSurfaceRetiresOnlyItsOwnToolHistory() {
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [])
+        store.state.connection = .disconnected
+        let original = store.connectionGeneration
+        store.isMainWindowOpen = true
+        store.isPopoverOpen = true
+        let menu = store.menuToolVisit
+        let window = store.windowToolVisit
+        store.isPopoverOpen = false
+        store.isPopoverOpen = true
+        XCTAssertNotEqual(store.menuToolVisit, menu)
+        XCTAssertEqual(store.windowToolVisit, window)
+        let reopened = store.menuToolVisit
+        store.isMainWindowOpen = false
+        XCTAssertNotEqual(store.windowToolVisit, window)
+        XCTAssertEqual(store.menuToolVisit, reopened)
+        XCTAssertEqual(store.connectionGeneration, original)
+        store.isPopoverOpen = false
+    }
+
     // spec[verify session.grid.scale]
     func testDetailDocumentIgnoresActivityOnAnotherMacAndTracksAccess() {
         let first = row("build", host: "a")

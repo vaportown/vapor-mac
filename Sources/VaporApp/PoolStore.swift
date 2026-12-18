@@ -90,7 +90,7 @@ final class PoolStore {
 
     // Keep the last layout with its sessions, including while the window is hidden.
     @ObservationIgnored var sessionArrangement: MainWindowModel.GridArrangement?
-    @ObservationIgnored var menuSections: TasksView.CachedSections?
+    @ObservationIgnored var menuSections: MenuSessionsView.CachedSections?
 
     private func refreshSessionArrangement() {
         guard let arrangement = sessionArrangement else { return }
@@ -272,6 +272,8 @@ final class PoolStore {
     // spec[impl approval-request.policy.scoped]
     @ObservationIgnored private var sessionApprovalHost: String?
     private(set) var sessionApprovalRevision: UInt64 = 0
+    private(set) var sessionMissionHost: String?
+    private(set) var sessionMissionRevision: UInt64 = 0
     private(set) var supportsSessionInput = false
     // Observed by the composer. Session headlines must not invalidate it.
     private(set) var confirmedNotesHost: String?
@@ -304,6 +306,14 @@ final class PoolStore {
                 ? MeetingNoteLibrary.Connection(host: host, generation: connectionGeneration) : nil
         }
         if confirmedNoteLibrary != library { confirmedNoteLibrary = library }
+        // A withdrawn and restored feature can coalesce into one window update.
+        // Its invalidation must not disrupt ordinary replies or approval controls.
+        let keepHost = !state.subscriptionRequired && daemonFeatures?.features.contains(SessionMissionTarget.feature) == true
+            ? confirmedApprovalHost : nil
+        if !SessionIdentity.same(sessionMissionHost, keepHost) {
+            sessionMissionHost = keepHost
+            sessionMissionRevision &+= 1
+        }
         let supported = daemonFeatures?.features.contains(SessionApprovalMount.feature) == true
         let host = supported ? confirmedApprovalHost : nil
         let input = host != nil && !state.subscriptionRequired
@@ -616,9 +626,15 @@ final class PoolStore {
         browsingPromptHistory = true
     }
 
+    // AppKit can keep the hidden view tree mounted. A close and reopen may
+    // coalesce into one SwiftUI update, so remember the end of each visit.
+    private(set) var menuToolVisit: UInt64 = 0
+    private(set) var windowToolVisit: UInt64 = 0
+
     var isPopoverOpen = false {
         didSet {
             if !isPopoverOpen {
+                if oldValue { menuToolVisit &+= 1 }
                 browsingPromptHistory = false
                 sessionInputs.expanded = nil
             }
@@ -632,7 +648,10 @@ final class PoolStore {
     var isMainWindowOpen = false {
         didSet {
             guard isMainWindowOpen != oldValue else { return }
-            if !isMainWindowOpen { chapterAccess?.revoke() }
+            if !isMainWindowOpen {
+                windowToolVisit &+= 1
+                chapterAccess?.revoke()
+            }
             surfaceVisibilityChanged(opened: isMainWindowOpen)
         }
     }
@@ -3075,6 +3094,8 @@ final class PoolStore {
     /// An automatic socket retry during a local reset repair keeps the same connection.
     @ObservationIgnored private(set) var connectionGeneration: UInt64 = 0 {
         didSet {
+            menuToolVisit &+= 1
+            windowToolVisit &+= 1
             chapterAccess?.revoke()
             if confirmedNoteLibrary != nil { confirmedNoteLibrary = nil }
         }

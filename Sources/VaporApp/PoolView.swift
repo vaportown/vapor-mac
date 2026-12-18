@@ -262,7 +262,7 @@ struct PoolView: View {
     // MARK: - Unified Home View (Work Summary -> Accounts & Usage -> Task Details -> Browser)
 
     private var homeContent: some View {
-        let sessions = TasksView.sections(in: store)
+        let sessions = MenuSessionsView.sections(in: store)
 
         return VaporSmoothScrollView(controller: homeScroll.controller) {
             VStack(alignment: .leading, spacing: 0) {
@@ -271,7 +271,7 @@ struct PoolView: View {
                 // A new Mac's first steps: the service, Rex, then a harness.
                 SetupSection(store: store)
                 // Sessions come first: what needs the person, then what is running.
-                TasksView(store: store, overlayCoordinator: overlayCoordinator, rows: sessions.active)
+                MenuSessionsView(store: store, overlayCoordinator: overlayCoordinator, rows: sessions.active)
 
                 if !sessions.active.isEmpty {
                     VaporHairline()
@@ -299,7 +299,7 @@ struct PoolView: View {
                     VaporHairline()
                         .padding(.horizontal, VaporTheme.horizontalMargin)
                         .padding(.top, 8)
-                    TasksView(store: store, overlayCoordinator: overlayCoordinator, rows: sessions.closed)
+                    MenuSessionsView(store: store, overlayCoordinator: overlayCoordinator, rows: sessions.closed)
                 }
             }
             .padding(.top, 2)

@@ -404,6 +404,7 @@ enum SnapshotRenderer {
         }
         writtenPaths.append(contentsOf: try renderCompact(to: dirURL, baseNow: baseNow))
         writtenPaths.append(contentsOf: try renderQuestionSharing(in: dirURL))
+        writtenPaths.append(contentsOf: try renderSessionPhone(in: dirURL))
         writtenPaths.append(contentsOf: try renderKeyboard(in: dirURL, baseNow: baseNow))
         writtenPaths.append(contentsOf: try renderSystemSettings(in: dirURL))
         writtenPaths.append(contentsOf: try renderChapterChanges(to: dirURL))
@@ -417,13 +418,14 @@ enum SnapshotRenderer {
             ("50-mission-detail.png", .detail), ("51-mission-retry.png", .recovery), ("53-mission-pool-update.png", .poolUpdate),
             ("55-mission-answer-received.png", .answerReceived), ("56-mission-pass-fuel.png", .passFuel),
             ("57-mission-brief.png", .longBrief),
+            ("mission-schedule.png", .schedule),
             ("mission-phone-question.png", .phoneQuestion), ("mission-phone-unconfirmed.png", .phoneUnconfirmed),
             ("mission-phone-next.png", .phoneNextQuestion),
         ]
         for (file, scene) in missionScenes {
             let url = dirURL.appendingPathComponent(file)
-            try renderPNG(view: MissionJourneyView(scene).preferredColorScheme(.dark), to: url,
-                          size: scene == .phoneQuestion || scene == .phoneUnconfirmed || scene == .phoneNextQuestion ? NSSize(width: 320, height: 536)
+            try renderPNG(view: MissionJourneyView(scene, localSummaries: scene == .schedule).preferredColorScheme(.dark), to: url,
+                          size: scene == .phoneQuestion || scene == .phoneUnconfirmed || scene == .phoneNextQuestion || scene == .schedule ? NSSize(width: 320, height: 536)
                             : scene == .longBrief ? NSSize(width: 486, height: 920) : NSSize(width: 420, height: 680))
             writtenPaths.append(url.path)
         }

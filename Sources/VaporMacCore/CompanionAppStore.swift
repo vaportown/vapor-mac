@@ -95,6 +95,54 @@ public struct CompanionSessionActivity {
         state?.uniqueHost(task.hostId)?.online == true
     }
 
+    public struct Switch: Identifiable, Equatable, Sendable {
+        public let id: UInt64
+        public let label: String
+    }
+
+    /// Relay receipts omit the reason. Show only known provider names, never
+    /// routing identifiers, login labels, or text copied from a terminal.
+    // spec[impl session.timeline.one-across-harnesses]
+    public func switches(for task: TaskRecord) -> [Switch] {
+        guard let state, isCurrent(task), let host = task.hostId,
+              state.selectedHostId == nil || SessionIdentity.same(state.selectedHostId, host),
+              let key = SessionKey(task: task), let receipts = state.activity.switches[key],
+              var destination = task.accountId, !destination.isEmpty else { return [] }
+        // A hostless event is safe to match on a local Mac only. A second row
+        // with the same wrapper also makes the receipt ambiguous on a phone.
+        var rows = state.tasks.lazy.filter {
+            SessionIdentity.same($0.hostId, host) && SessionIdentity.same($0.sessionId, key.sessionId)
+        }.makeIterator()
+        guard let row = rows.next(), rows.next() == nil, row.hasSameArchiveBinding(as: task),
+              row.provider == task.provider, SessionIdentity.same(row.accountId, destination) else { return [] }
+        var result: [Switch] = []
+        var provider = task.provider
+        var through = UInt64.max
+        for receipt in receipts.sorted(by: { $0.swapEpoch > $1.swapEpoch }) {
+            guard receipt.committedAtSecs >= task.createdAtSecs, receipt.committedAtSecs <= through,
+                  SessionIdentity.same(receipt.toAccount, destination), receipt.toProvider == provider,
+                  !receipt.fromAccount.isEmpty, !SessionIdentity.same(receipt.fromAccount, destination) else { break }
+            if case .unknown = provider { break }
+            var sources = state.accounts.lazy.filter {
+                SessionIdentity.same($0.hostId ?? $0.pinnedHost, host) &&
+                    SessionIdentity.same($0.id, receipt.fromAccount)
+            }.makeIterator()
+            guard let source = sources.next(), sources.next() == nil else {
+                result.append(Switch(id: receipt.swapEpoch, label: "Continued on " + provider.displayName))
+                break
+            }
+            if case .unknown = source.provider { break }
+            let label = source.provider == provider ? "Switched \(provider.displayName) logins"
+                : "Switched from \(source.provider.displayName) to \(provider.displayName)"
+            result.append(Switch(id: receipt.swapEpoch, label: label))
+            if result.count == 3 { break }
+            destination = receipt.fromAccount
+            provider = source.provider
+            through = receipt.committedAtSecs
+        }
+        return result
+    }
+
     public var counts: (sessions: Int, needsYou: Int) {
         guard let state else { return (0, 0) }
         var sessions = 0, needsYou = 0

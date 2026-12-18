@@ -86,11 +86,78 @@ package struct ConversationPanel: Codable, Equatable, Sendable {
         return result
     }
 
+    /// A phone visit has its own tab order. These tabs must never be sent
+    /// as a host mutation or grant access to the app they describe.
+    package static func phone(_ subject: FieldSubject) -> Self {
+        Self(host_id: subject.host ?? "", kind: subject.kind == .session ? "session" : "mission",
+             id: subject.id, revision: 1, tabs: [
+                 Tab(id: "forum", title: "Forum", app: .forum, target: nil, pinned: true)
+             ], focus: "forum")
+    }
+
+    package func selectingOnPhone(_ app: App, installed: NativeApp? = nil) -> Self? {
+        guard (app == .custom) == (installed != nil) else { return nil }
+        if let installed {
+            guard Self.validID(installed.id, target: true),
+                  !installed.view.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !installed.view.name.unicodeScalars.contains(where: {
+                      $0.properties.generalCategory == .control || (0x2028...0x202e).contains($0.value)
+                          || (0x2066...0x2069).contains($0.value)
+                  }) else { return nil }
+        }
+        var result = self
+        if let existing = tabs.first(where: {
+            $0.app == app && (app != .custom || SessionIdentity.same($0.target, installed?.id))
+        }) {
+            result.focus = existing.id
+        } else {
+            guard tabs.count < 32 else { return nil }
+            let key = installed == nil ? app.rawValue : UUID().uuidString.lowercased()
+            let title = installed.map { String($0.view.name.prefix(48)) } ?? app.rawValue.capitalized
+            result.tabs.append(Tab(id: key, title: title, app: app, target: installed?.id, pinned: true))
+            result.focus = key
+        }
+        return result
+    }
+
+    package func closingOnPhone(_ tab: Tab) -> Self? {
+        guard let index = tabs.firstIndex(of: tab) else { return nil }
+        var result = removing(tab)
+        result.focus = result.tabs.isEmpty ? nil : result.tabs[min(index, result.tabs.count - 1)].id
+        return result
+    }
+
+    // A handoff contributes just a local tab. Keep the request digest out
+    // of the tab and preserve any Browser tab the person added themselves.
+    package static let sharedBrowser = Tab(id: "shared-browser", title: "Browser", app: .browser, target: nil, pinned: true)
+
+    package func sharingOnPhone(_ pin: PhoneBrowserPin?, for subject: FieldSubject) -> Self {
+        guard let pin, pin.subject == subject, kind == "session",
+              SessionIdentity.same(host_id, subject.host), SessionIdentity.same(id, subject.id)
+        else { return removing(Self.sharedBrowser) }
+        guard tabs.count < 32, !tabs.contains(where: { $0.app == .browser }) else { return self }
+        var next = self
+        next.tabs.append(Self.sharedBrowser)
+        return next
+    }
+
     package static func phoneNotes(for subject: MeetingNote.Subject, latest: String) -> Self {
         Self(host_id: subject.host_id, kind: subject.kind, id: subject.id, revision: 1, tabs: [
             Tab(id: "forum", title: "Forum", app: .forum, target: nil, pinned: true),
             Tab(id: "notes", title: "Notes", app: .notes, target: latest, pinned: true)
         ], focus: "notes")
+    }
+
+    /// A save can arrive while another app is open. Keep this visit's other
+    /// tabs, including the person's choice to close Forum.
+    package func openingOnPhone(_ subject: MeetingNote.Subject, latest: String) -> Self? {
+        guard kind == subject.kind, SessionIdentity.same(host_id, subject.host_id),
+              SessionIdentity.same(id, subject.id), MeetingNote.validID(latest),
+              var next = selectingOnPhone(.notes),
+              let index = next.tabs.firstIndex(where: { $0.app == .notes }) else { return nil }
+        let note = next.tabs[index]
+        next.tabs[index] = Tab(id: note.id, title: note.title, app: .notes, target: latest, pinned: true)
+        return next
     }
 
     package func removing(_ tab: Tab) -> Self {

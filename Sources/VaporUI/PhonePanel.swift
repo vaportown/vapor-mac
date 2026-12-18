@@ -1,0 +1,116 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+#if os(iOS)
+import SwiftUI
+import VaporMacCore
+
+public struct PhonePanelSelection: PreferenceKey {
+    public static let defaultValue: PhonePanelOffer? = nil
+    public static func reduce(value: inout PhonePanelOffer?, nextValue: () -> PhonePanelOffer?) {
+        value = value ?? nextValue()
+    }
+}
+
+/// The phone can receive one explicitly shared item. There is no remote
+/// listing, fallback path lookup or automatic browser connection here.
+struct PhonePanelGuide: View {
+    let app: ConversationPanel.App
+    let session: Bool
+    let offer: PhonePanelOffer?
+    let open: () -> Void
+    let browser: AnyView?
+
+    var body: some View {
+        VaporSmoothScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                switch app {
+                case .links, .files:
+                    if let offer, offer.app == app {
+                        Text(verbatim: offer.title)
+                            .font(VaporFont.bold(15)).privacySensitive()
+                            .accessibilityIdentifier("vapor.panel.offer")
+                        Text(verbatim: offer.detail).font(VaporFont.regular(13)).privacySensitive()
+                        FieldPageButton(app == .links ? "Read shared link" : "Preview shared file", action: open)
+                            .buttonStyle(VaporActionButtonStyle())
+                            .accessibilityIdentifier("vapor.panel.open." + app.rawValue)
+                    } else if session {
+                        Text("Choose Read summaries in this session and connect to your nearby Mac.")
+                        Text(app == .links
+                             ? "On the Mac, open a saved article or PDF and share it with this iPhone."
+                             : "On the Mac, open a text file or PNG and share it with this iPhone.")
+                    } else {
+                        Text("Open a session in this Mission to view an item shared by your Mac.")
+                    }
+                case .browser:
+                    if let browser { browser }
+                    Text(session
+                         ? "Open a tab shared for this session. Pair Vapor Browser in Connected Macs first."
+                         : "Open a session in this Mission to view its shared browser tab.")
+                case .music:
+                    Text("Play a score in Vapor Music. Your Mac’s library stays on the Mac.")
+                    if let page = URL(string: "https://vapor.town/music") {
+                        Link("Open Vapor Music on the web", destination: page)
+                            .buttonStyle(VaporActionButtonStyle())
+                            .accessibilityIdentifier("vapor.panel.music.web")
+                    }
+                case .notes:
+                    Text("Start a meeting from the prompt and save its transcript in a session on this iPhone.")
+                case .forum:
+                    Text("Connect to the Mac with this project to read its Forum.")
+                case .custom:
+                    Text("Reconnect to this conversation to open the installed app.")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+        }
+        .font(VaporFont.reading(15))
+        .foregroundStyle(VaporTheme.ink)
+    }
+}
+
+/// The local library is read only after the person asks to see installed
+/// apps. Opening an item pins a reference for this visit without copying it.
+struct PhoneInstalledApps: View {
+    let choose: (NativeApp) -> Void
+    @State private var requested = false
+    @State private var apps: [NativeApp]?
+    @State private var failed = false
+    @State private var limit = 16
+
+    var body: some View {
+        Group {
+            if !requested {
+                Button(failed ? "Try installed apps again" : "Show installed apps") {
+                    requested = true
+                }
+                .buttonStyle(VaporActionButtonStyle())
+                .accessibilityIdentifier("vapor.panel.installed")
+            } else if let apps {
+                if apps.isEmpty { Text("No apps installed on this iPhone.") }
+                ForEach(apps.prefix(limit)) { app in
+                    FieldPageButton { choose(app) } label: {
+                        HStack(spacing: 8) {
+                            VaporGlyphIcon(glyph: .apps, size: 15)
+                            Text(verbatim: app.view.name).lineLimit(2)
+                            Spacer()
+                        }.frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+                if apps.count > limit { VaporPageFooter("More apps", limit: $limit, step: 16) }
+            } else {
+                Text("Reading installed apps…")
+            }
+        }
+        .privacySensitive()
+        .task(id: requested) {
+            guard requested, apps == nil else { return }
+            let result = try? await NativeAppsClient().perform(.list, revision: nil)
+            guard !Task.isCancelled else { return }
+            if let result { apps = result.apps }
+            else { failed = true; requested = false }
+        }
+    }
+}
+#endif

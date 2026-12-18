@@ -15,8 +15,8 @@ var nativeFrameworks: [Target] = []
 // SwiftPM caches manifest evaluation without tracking files read by the manifest.
 nativeFrameworks = [
     .binaryTarget(name: "CVaporAppCore",
-                  url: "https://github.com/vaportown/vapor/releases/download/v0.7.50/VaporAppCore.xcframework.zip",
-                  checksum: "fd9a5be2a2d6dbc9496b2d743aa371a0f4ae1b287fe1cf877c5fc48fefaf8e31"),
+                  url: "https://github.com/vaportown/vapor/releases/download/v0.7.54/VaporAppCore.xcframework.zip",
+                  checksum: "721bff6f8b4ebd52e360ee7d13481b4a446f418c834f471a425474dc9847c40b"),
     // The SDK includes its qualified SQLite engine. A separate system link can claim its symbols first.
     .target(name: "VaporCoreBindings", dependencies: ["CVaporAppCore"])
 ]
@@ -145,7 +145,7 @@ targets.append(
 targets.append(.testTarget(name: "VaporMLTests", dependencies: ["VaporML", "VaporMacCore", "ClefHalfPrecision"]))
 // The XPC adapter over an anonymous listener in this process: no launchd, no service launch.
 targets.append(.testTarget(name: "VaporSpeechXPCTests", dependencies: ["VaporSpeechXPC", "VaporSpeech"]))
-targets.append(.testTarget(name: "VaporAppTests", dependencies: ["VaporApp", "VaporUI", "VaporML", "VaporSpeechXPC"],
+targets.append(.testTarget(name: "VaporAppTests", dependencies: ["VaporApp", "VaporUI", "VaporML", "VaporSpeechXPC", "VaporTabLink"],
                            resources: [.copy("MediaFixtures")]))
 #endif
 

@@ -32,7 +32,7 @@ struct IOSSessionActivity {
         needsYou = task.needsYou
         // A Browser request can share a row with a terminal permission. Keep
         // the permission and its own response instructions first in that case.
-        if let need = task.browserNeed, need.primary {
+        if let need = task.browserNeed, need.primary, task.attention?.kind == .question {
             heading = "Vapor Browser"
             if need.kind == "pick" {
                 message = "Point to an element in Vapor Browser on \(mac)."
