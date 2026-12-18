@@ -312,6 +312,31 @@ class CIScopeTests(unittest.TestCase):
             self.assertIn(shard, matrix)
             self.assertIn('== "' + shard + '"', (ROOT / "scripts/replay-ios.sh").read_text())
 
+    def test_prebuilt_journeys_require_the_archived_frame_checker_without_compiling(self):
+        build = step_run_script(self.jobs["ios-compile"], "Build iOS companion and UI test runner once")
+        self.assertIn("ios/Journeys/CheckFrame.swift -o dist/ios-Debug/Build/check-frame", build)
+        self.assertIn('ios-simulator-products.tar" Products check-frame', build)
+        replay = (ROOT / "scripts/replay-ios.sh").read_text(encoding="utf-8")
+        start = replay.index('if [[ "${VAPOR_IOS_PREBUILT:-0}" == "1" ]]')
+        setup = replay[start:replay.index('python3 - "$OUT_DIR/runner.json" <<', start)]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            checker = root / "dist/ios-Debug/Build/check-frame"
+            checker.parent.mkdir(parents=True)
+            (root / "scripts").mkdir()
+            (root / "scripts/apple-toolchain.sh").write_text("exit 7")
+            (root / "scripts/replay-ios-share.py").write_text(
+                "import os, subprocess\nsubprocess.run([os.environ['VAPOR_IOS_FRAME_CHECK']], check=True)\n")
+            command = ["bash", "-euc", "xcrun() { exit 8; }\n" + setup + "run_ios_tests draft-recovery"]
+            env = dict(os.environ, ROOT_DIR=folder, VAPOR_IOS_PREBUILT="1", TASK_DEVICE="phone", OUT_DIR=folder)
+            rejected = subprocess.run(command, env=env, capture_output=True, text=True, timeout=10)
+            self.assertIn("Missing prebuilt iOS frame checker", rejected.stderr)
+            self.assertNotEqual(rejected.returncode, 0)
+            checker.write_text("#!/bin/sh\necho checked\n")
+            checker.chmod(0o700)
+            result = subprocess.run(command, env=env, capture_output=True, text=True, check=True, timeout=10)
+            self.assertEqual(result.stdout, "checked\n")
+
     def test_xctest_validation_only_retries_a_decoder_timeout_on_the_same_attachment(self):
         from unittest.mock import patch
         script = ROOT / "scripts/replay-ios-share.py"
