@@ -205,6 +205,9 @@ final class InterfaceWordsTests: XCTestCase {
         let found = Self.retiredUses(in: file)
         XCTAssertEqual(found.map(\.0), [3, 5])
         XCTAssertEqual(found.map(\.1), ["Reopen 👩‍💻 Task", "Pick a Seat"])
+        let windows = plain.replacingOccurrences(of: "\n", with: "\r\n") + copy + "\r\nlet account = 2\r\n" + tail
+        XCTAssertEqual(Self.retiredUses(in: windows).map(\.0), [3, 5])
+        XCTAssertEqual(Self.readableText(in: windows).map(\.0), [3, 5])
 
         // Both delimiters survive the filter. Keep the unquoted line between them.
         let block = plain + "let title = \"\"\"\nRead the account\n\"\"\""
@@ -266,7 +269,8 @@ final class InterfaceWordsTests: XCTestCase {
             if hasBlock && !inBlock && whole.range(of: "\"", options: .literal, range: range).location == NSNotFound { continue }
             let line = whole.substring(with: range).trimmingCharacters(in: .newlines)
             for text in read(line: line, inBlock: &inBlock) where usesRetiredWord(text) {
-                let number = whole.substring(to: range.location).components(separatedBy: "\n").count
+                // Count LF bytes even when Foundation treats CRLF as one character.
+                let number = 1 + whole.substring(to: range.location).utf8.count { $0 == UInt8(ascii: "\n") }
                 results.append((number, text))
             }
         }
@@ -280,7 +284,8 @@ final class InterfaceWordsTests: XCTestCase {
     static func readableText(in source: String) -> [(Int, String)] {
         var results: [(Int, String)] = []
         var inBlock = false
-        for (index, line) in source.components(separatedBy: "\n").enumerated() {
+        let normalized = source.replacingOccurrences(of: "\r\n", with: "\n")
+        for (index, line) in normalized.components(separatedBy: "\n").enumerated() {
             for text in read(line: line, inBlock: &inBlock) { results.append((index + 1, text)) }
         }
         return results
