@@ -883,6 +883,27 @@ final class SessionSummaryCacheTests: XCTestCase {
         XCTAssertNil(cache.refresh)
     }
 
+    // spec[verify session.grid.activity] spec[verify session.grid.private]
+    func testSearchBeforeTheFirstTitleArrivesOnlyRequestsTheRemainingMatch() async {
+        let grid = UUID()
+        let tasks = (0...SessionSummaryRequest.limit).map { task("row-\($0)") }
+        let state = PoolState(tasks: tasks)
+        var reads: [[String]] = []
+        let cache = SessionSummaryCache(read: { request in
+            reads.append(request.tasks.map(\.taskID))
+            return try self.data(request)
+        }, wait: { _ in })
+        cache.setVisible(Set(tasks.dropFirst().map(\.hostIdentity)), in: grid, grid: .init(archived: false, filtering: false))
+        cache.update(local: true, features: features, state: state)
+        // The filter changes before the previous read can start.
+        cache.setVisible([tasks[0].hostIdentity], in: grid, grid: .init(archived: false, filtering: true))
+        cache.update(local: true, features: features, state: state)
+        await cache.refresh?.value
+        XCTAssertEqual(reads, [[tasks[0].id]])
+        XCTAssertNotNil(cache.summary(tasks[0]))
+        XCTAssertTrue(tasks.dropFirst().allSatisfy { cache.chapterTitle($0) == nil })
+    }
+
     // spec[verify session.grid.activity]
     func testCorrectingATypoFindsOnlyTitlesAdmittedInThisGrid() async throws {
         let row = task("build", session: "native")
