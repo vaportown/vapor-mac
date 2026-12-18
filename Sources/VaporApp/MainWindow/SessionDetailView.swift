@@ -26,6 +26,8 @@ struct SessionDetailView: View {
         return VaporSmoothScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 let selected = model.selection == task.hostIdentity && model.panelSelection == task.hostIdentity
+                let local = store.canReadLocalChapters && store.isMainWindowOpen
+                let summary = local || !store.allowConnections ? store.summaries.summary(task) : nil
                 let active = selected && store.allowConnections && store.isMainWindowOpen && store.sessionsCurrent
                     && !store.selectionNeedsSessionList && CompanionMacChoices(store.gridPresentation).permitsMissionSession(task.hostId)
                 VStack(alignment: .leading, spacing: 18) {
@@ -36,7 +38,7 @@ struct SessionDetailView: View {
                     }
                     SessionDetailSection {
                         if !task.needsYou && !store.sessionBrowser.tabs(for: task).contains(where: { $0.requestId != nil }) {
-                            statusBlock
+                            statusBlock(alongside: summary)
                         }
                     }
                 }
@@ -65,11 +67,9 @@ struct SessionDetailView: View {
                         SessionBrowserWait(task: task)
                     }
                 }
-                let local = store.canReadLocalChapters && store.isMainWindowOpen
-                let summary = local || !store.allowConnections ? store.summaries.summary(task) : nil
                 if let scope = SessionChapterRequest(task: task, features: store.daemonFeatures, local: local) {
-                    let check = selected
-                        ? store.summaries.readerCheck(for: task.hostIdentity, active: NSApp?.isActive == true) : nil
+                    let check = store.summaries.readerCheck(for: task.hostIdentity,
+                        active: showingSession && NSApp?.isActive == true)
                     // The batch follows this conversation. An activity change
                     // does not change the chapter the person is reading.
                     let revision = scope.tracksSummary && task.state == .working ? 0 : task.updatedAtSecs
@@ -180,6 +180,9 @@ struct SessionDetailView: View {
             }
         }
         .modifier(SessionDetailRequests(store: store))
+        // Keep the panel's identifier on its container. Passing the
+        // identifier down to the children masks controls such as Reply.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("vapor.panel.body")
         // A different session starts folded and uncopied.
         .id(task.hostIdentity)
@@ -354,10 +357,20 @@ struct SessionDetailView: View {
     }
 
     private var stateLine: some View {
-        HStack(spacing: 7) {
-            SessionMarkView(mark: mark)
-                .frame(width: 14, height: 15)
-            Text(stateWord)
+        // The detail can stay mounted while recording. Keep its last
+        // change time without suggesting a disconnected session is ready.
+        let disconnected = store.allowConnections && !store.isConnected
+        return HStack(spacing: 7) {
+            if disconnected {
+                VaporGlyphIcon(glyph: .warning, size: 12)
+                    .foregroundStyle(VaporTheme.warn)
+                    .frame(width: 14, height: 15)
+                    .accessibilityHidden(true)
+            } else {
+                SessionMarkView(mark: mark)
+                    .frame(width: 14, height: 15)
+            }
+            Text(disconnected ? "Disconnected" : stateWord)
                 .font(VaporFont.regular(12.5))
                 .foregroundStyle(VaporTheme.ink)
                 .layoutPriority(1)
@@ -376,7 +389,19 @@ struct SessionDetailView: View {
         }
     }
 
-    var statusBlock: some View {
+    // Status text flattens line breaks. Compare the original wording too,
+    // and keep activity, approvals, landing messages and errors independent.
+    static func repeatsResult(_ report: String, for task: TaskRecord, alongside summary: SessionSummary?) -> Bool {
+        guard let summary, task.state == .idle || task.state == .exited,
+              SessionIdentity.same(task.headline, report),
+              SessionDisplay.authoredHeadline(task, status: report) != nil else { return false }
+        if SessionIdentity.same(report, summary.replyExcerpt) { return true }
+        guard summary.hasDigest else { return false }
+        return SessionIdentity.same(report, summary.chapter.summary)
+            || (summary.replyExcerpt == nil && SessionIdentity.same(report, summary.latest.summary))
+    }
+
+    func statusBlock(alongside summary: SessionSummary? = nil) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             let visible = !store.allowConnections || (store.isMainWindowOpen && showingSession)
             RecentSessionTools(sample: store.liveToolSample(task, display: store.display(task), visible: visible)) { recent in
@@ -395,6 +420,7 @@ struct SessionDetailView: View {
             }
             .id(store.windowToolVisit)
             if let report = TaskPresentation.statusText(task), report != stateWord, report != store.display(task).title,
+               !Self.repeatsResult(report, for: task, alongside: summary),
                store.sessionsCurrent || !store.allowConnections || mark != .working,
                mark != .ready || report != TaskPresentation.idleStatus {
                 let ink = mark == .failed ? VaporTheme.err.opacity(0.9) : VaporTheme.inkMuted

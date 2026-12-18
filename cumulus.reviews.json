@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "vlint 0.9.3 resolved 89 journeys, 39 commands, 391 sources and 612 image steps out of 616. All 54 directly named walks resolve. A bad version and missing action failed. The extra step gave 613 images. At 320 and 720 points the Mac review distinguished both Files pins, unpinned Notes, selection and cancellation. A signed 0.7.70 host rejected a stale list and preserved personal edits. The meeting replay checks duration and transcript after the last session closes, then withdrawal on Auto. All 50 scope tests passed, including the isolated simulator PID, both Share groups and the controlled sheet. The dedicated simulator still needs to run the new screens.",
-    "fingerprint": "9143f9e6f8dc037eb0039f6b1015a25234bcbb228f2e99998bac1d7e2f639be3"
+    "evidence": "On the combined reader and recording change, vlint 0.9.3 resolved 90 journeys, 40 commands, 396 sources and 622 image steps out of 628. The Tests map resolved reply-and-reconnect with 4 image steps. Offscreen Mac walks of panel-library, mission-notes, forum-return-to-list, spaces-return-to-list, apps-return-to-list, send-from-menu, read-session-chapters, session-work-windows and reply-and-reconnect each exited 0 and wrote their checkpoints to the directory vlint supplied. On the reader change, connected-withdrawn.png showed Disconnected with no chapter or draft, connected-restored.png showed the latest result above the unsent draft with Reply available, and session-original-withdrawn.png kept both labels hidden beside Try again with the draft intact. Nine focused Mac suites passed 136 tests, including 15 meeting tests. All 51 scope tests and 654 Cumulus cases passed. The iPhone simulator groups, including ios-meeting-notes, ios-history-restored and the boot recheck in replay-ios.sh, have not run on this change and wait for CI.",
+    "fingerprint": "8df56e6146f70ca114331789118a315b8376c77aa10844c75e26fd199d04ede0"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -92,8 +92,8 @@
   "reset.recovery": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "On Mac ac931e9c, PoolStore and SnapshotRenderer use the same resetSignInMessage. The recovery-actionable-errors replay showed the warning, Open Sign-In and Retry in 12-recovery-claim-reset-signin.png. Traced the local sign-in handler to the provider usage page. Both reset menu commands request redemption. HarnessReply menu fixtures and ClaimResetRequestTests passed without a real sign-in or reset.",
-    "fingerprint": "99eb9e40b24d2fe6fc821cce73a42dca7a407e5c85b5d7411a74ed05ac5c9c4f"
+    "evidence": "On the staged reader change, PoolStore and SnapshotRenderer use the same resetSignInMessage. The PoolStore change only passes a summary reader into SessionSummaryCache. The offscreen Home replay drew the warning with Open Sign-In and Retry in 12-recovery-claim-reset-signin.png without a host, a sign-in or a reset.",
+    "fingerprint": "bd51d5bcfe81f974aeb1ae7cbbd11d9981896ed270ee32e0e01acd76b3315e10"
   },
   "reset.request": {
     "assessment": "supported",
@@ -140,8 +140,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "Run 50308950771 recorded all three link views on both attempts. Run 50329178765 passed text sharing and the other groups. One link run exhausted the keyboard budget. On retry the system sheet offered Vapor but no Save button appeared and its failure screenshot timed out. The simulator now supplies a local preview for the synthetic URL. It still shares the URL itself and checks the full address, review before append and one copy after relaunch. The failure log keeps both ends of one accessibility snapshot. The two new checks failed on the old code. All 43 scope tests and Swift 6 checks of the iOS 17 fixture and share tests passed. Rerun both native share scenarios on fresh simulators.",
-    "fingerprint": "16c4960f1c97ba1c9cabd4d8d17e79f99a35bfcc5f516994093e25e7c599ce7d"
+    "evidence": "Only the wait for the sample button changed, from 5 to 15 seconds. Share staging, review before append and the three captures are unchanged. In run 50364104378 the Save note phase failed because one reading of the sample button took five seconds on the hosted simulator, from 90.04 to 95.35 seconds, and the helper needs two stable readings. Main run 50360287116 failed the same way. The scope test pins the same structure with the new bound: one source lookup, one tap and no loop. All 51 scope tests passed. Both native share groups wait for this pull request CI on fresh simulators.",
+    "fingerprint": "447102aba1624f138f98fc6a2a49e07b3adf7123c29083afbd33725daa9348b1"
   },
   "shortcut.notation": {
     "assessment": "supported",

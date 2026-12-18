@@ -69,7 +69,7 @@ import VaporTabLink
             step = .scan
             server.onClose = { [weak self] in self?.close() }
         } catch {
-            close("Couldn’t make a code. Check your sign-in, local host and Mission, then try again.")
+            close("Couldn’t make a code. Check your sign-in, local host, and Mission, then try again.")
         }
     }
 

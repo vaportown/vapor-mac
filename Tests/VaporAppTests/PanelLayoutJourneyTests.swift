@@ -51,6 +51,7 @@ final class PanelLayoutJourneyTests: XCTestCase {
     // spec[verify ui.panel.resizable] spec[verify field.panel.above-title]
     // spec[verify field.tab.forum-pinned+2] spec[verify field.agent.visibility+2]
     // spec[verify field.panel.height] spec[verify ui.navigation.field-shortcut+2]
+    // spec[verify app.panel.vocabulary]
     func testResizeCollapseRestoreAndRemoveTheLastPin() throws {
         _ = NSApplication.shared.setActivationPolicy(.prohibited)
         XCTAssertEqual(NSApplication.shared.activationPolicy(), .prohibited)
@@ -193,7 +194,13 @@ final class PanelLayoutJourneyTests: XCTestCase {
                     _ = try SnapshotRenderer.element(in: host, text: "Couldn’t confirm the change. Check the tabs and try again.")
                     try capture("retry")
                     XCTAssertEqual(try button("Close Forum").accessibilityPerformPress?(), true)
+                    let apps = try button("Collapse Apps")
+                    try SnapshotRenderer.rejectChapterText(["Collapse Field", "Expand Field", "New field", "Field tabs"], in: host)
+                    XCTAssertEqual(apps.accessibilityPerformPress?(), true)
+                    let reopen = try button("Expand Apps")
+                    XCTAssertEqual(reopen.accessibilityPerformPress?(), true)
                     _ = try button("Collapse Apps")
+                    try SnapshotRenderer.rejectChapterText(["Collapse Field", "Expand Field", "New field", "Field tabs"], in: host)
                     XCTAssertEqual(edits, 2)
                 }
             }

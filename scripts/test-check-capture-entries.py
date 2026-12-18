@@ -386,7 +386,7 @@ class CaptureEntryTests(unittest.TestCase):
             for services in [expected[:-1], [*expected, "_extra._tcp"], [*expected, "_vapor-edit._tcp"]]:
                 info["NSBonjourServices"] = services
                 phone.write_bytes(entries.plistlib.dumps(info))
-                self.assertIn("phone discovery: expected only the tab, sharing and Mission schedule services",
+                self.assertIn("phone discovery: expected only the tab, sharing, and Mission schedule services",
                               entries.scan_plists(root))
             phone.write_bytes((ROOT / "ios/Info.plist").read_bytes())
             bundle = root / "scripts/bundle-app.sh"
@@ -409,7 +409,7 @@ class CaptureEntryTests(unittest.TestCase):
             info = entries.plistlib.loads(phone.read_bytes())
             info["NSBonjourServices"].append("_other._tcp")
             phone.write_bytes(entries.plistlib.dumps(info))
-            self.assertIn("phone discovery: expected only the tab, sharing and Mission schedule services", entries.scan_plists(root))
+            self.assertIn("phone discovery: expected only the tab, sharing, and Mission schedule services", entries.scan_plists(root))
             phone.write_bytes((ROOT / "ios/Info.plist").read_bytes())
             share = root / "ios/Share/Info.plist"
             info = entries.plistlib.loads(share.read_bytes())

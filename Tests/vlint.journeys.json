@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "journeys": {
+    "reply-and-reconnect": {
+      "title": "Keep a draft with the selected turn when the host disconnects",
+      "start": "A synthetic host has one idle release session. Its latest turn and an unsent reply are visible in an offscreen Mac detail view.",
+      "steps": [
+        {"action": "Open the release session at 560 points and type Check the signatures too.", "expect": "The latest turn says The packages passed. Reply is enabled beside the draft beneath the conversation.", "image": "connected-wide.png"},
+        {"action": "Open the same detail at 320 points.", "expect": "The draft stays with the same session. Its text field and the Reply button fit inside the panel.", "image": "connected-compact.png"},
+        {"action": "Disconnect the host and press the previously available Reply control.", "expect": "The status changes from Ready to Disconnected. The chapter and draft disappear. The old control sends nothing.", "image": "connected-withdrawn.png"},
+        {"action": "Reconnect the same host and wait for its session snapshot.", "expect": "The latest result returns once above the unsent draft. Reply becomes available again.", "image": "connected-restored.png"}
+      ],
+      "run": ["../scripts/check-apple.sh", "debug", "VaporAppTests.SessionSummaryCacheTests/testSelectedDetailKeepsReplyWithItsTurnUntilTheHostDisconnects"],
+      "sources": ["VaporAppTests/SessionSummaryCacheTests.swift"]
+    }
+  }
+}

@@ -189,6 +189,42 @@ final class SessionChapterTests: XCTestCase {
     }
 
     // spec[verify summary.reader.recovery] spec[verify summary.reader.disclosure]
+    func testAnOpenOriginalRequiresTheSameCertifiedBytesAndMediaInOrder() throws {
+        let revision = String(repeating: "1", count: 64)
+        let first = ["id": String(repeating: "2", count: 64), "kind": "diagram", "label": "Café"]
+        let second = ["id": String(repeating: "3", count: 64), "kind": "image", "label": "Plan"]
+        func payload(_ response: String = "Café", exchange: String = "x",
+                     version: String? = nil, media: [[String: String]]? = nil) throws -> Data {
+            try JSONSerialization.data(withJSONObject: [
+                "host_id": "demo", "task_id": "a", "session_id": "s", "trail_session_id": "t",
+                "turn": 1, "exchange_id": exchange, "state": "ready", "response": response,
+                "source_revision": version ?? revision, "attachments": media ?? [first, second]
+            ] as [String: Any])
+        }
+        let bytes = try payload()
+        let request = try JSONDecoder().decode(OriginalTurnRequest.self, from: bytes)
+        let opened = try request.read(bytes)
+        XCTAssertTrue(try request.read(payload()).confirms(opened))
+        let uncertified = try JSONDecoder().decode(OriginalTurnRequest.Reply.self, from: bytes)
+        XCTAssertFalse(uncertified.confirms(opened))
+        XCTAssertFalse(opened.confirms(uncertified))
+        XCTAssertFalse(uncertified.confirms(uncertified))
+        let other = try payload(exchange: "other")
+        let otherRequest = try JSONDecoder().decode(OriginalTurnRequest.self, from: other)
+        XCTAssertFalse(try otherRequest.read(other).confirms(opened))
+        XCTAssertFalse(try request.read(payload("Cafe\u{301}")).confirms(opened))
+        XCTAssertFalse(try request.read(payload(version: String(repeating: "4", count: 64))).confirms(opened))
+        XCTAssertFalse(try request.read(payload(media: [second, first])).confirms(opened))
+        XCTAssertFalse(try request.read(payload(media: [first])).confirms(opened))
+        for (field, replacement) in [("label", "Cafe\u{301}"), ("kind", "document"), ("id", revision)] {
+            var changed = first
+            changed[field] = replacement
+            let edited = try request.read(payload(media: [changed, second]))
+            XCTAssertFalse(edited.confirms(opened), field)
+            XCTAssertFalse(opened.confirms(edited), field)
+        }
+    }
+
     func testOriginalAndImageRequirePermissionAndTheExactTurnAndRevision() throws {
         let legacy = try XCTUnwrap(SessionChapterRequest(task: task(), features: features, local: true))
         let enabled = DaemonFeatures(version: nil, features: ["history-chapters-v1", "history-turn-original-v1"], host: "fixture-host")

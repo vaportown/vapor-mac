@@ -174,7 +174,8 @@ final class PromptShareTests: XCTestCase {
         let save = app.buttons["vapor.share.save"]
         let source = app.buttons.matching(identifier: sample.rawValue)
         guard app.state == .runningForeground,
-              let sourcePoint = activityPoint(source, in: window, window: window, timeout: 5, minimumSide: 44),
+              // Two stable readings are required. One reading took five seconds on a hosted simulator.
+              let sourcePoint = activityPoint(source, in: window, window: window, timeout: 15, minimumSide: 44),
               app.state == .runningForeground, !choices.exists else {
             let failure = "\(phase) sample was unavailable or covered."
             diagnoseShare(failure, in: app)

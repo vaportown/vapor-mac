@@ -114,6 +114,69 @@ final class MeetingNoteTests: XCTestCase, @unchecked Sendable {
         XCTAssertFalse(phone.mayContinueInBackground)
     }
 
+    // spec[verify compose.meeting.separate] spec[verify writing.meeting.recovery]
+    @MainActor func testRelaunchBeforeFinishKeepsOnlyConfirmedRecordingTime() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("prompt")
+        let began = Date(timeIntervalSince1970: 1_700_000_000)
+        let id: UUID
+        do {
+            let owner = CurrentPromptDraft(file: file)
+            owner.edit(text: "Ordinary draft")
+            XCTAssertTrue(owner.flush())
+            let meeting = owner.meeting
+            meeting.begin(began)
+            meeting.receive("First", at: began.addingTimeInterval(12))
+            meeting.receive("First plan", at: began.addingTimeInterval(33))
+            meeting.receive("First plan", at: began.addingTimeInterval(120))
+            id = try XCTUnwrap(meeting.draft.transcripts.first?.id)
+            XCTAssertTrue(meeting.draft.flush())
+            // No finish callback arrives before the process exits.
+        }
+
+        let owner = CurrentPromptDraft(file: file)
+        let resumed = owner.meeting
+        XCTAssertEqual(owner.body.text, "Ordinary draft")
+        XCTAssertFalse(resumed.active)
+        XCTAssertTrue(resumed.interrupted)
+        XCTAssertEqual(resumed.draft.body.text, "First plan")
+        XCTAssertEqual(resumed.draft.timing(for: id)?.seconds, 33)
+        resumed.begin(began.addingTimeInterval(333))
+        resumed.receive("Next plan", at: began.addingTimeInterval(351))
+        XCTAssertTrue(resumed.finish(began.addingTimeInterval(361)))
+        let final = CurrentPromptDraft(file: file).meeting
+        XCTAssertEqual(final.draft.body.text, "First plan Next plan")
+        XCTAssertEqual(final.draft.transcripts.map(\.id), [id])
+        XCTAssertEqual(final.draft.timing(for: id)?.started, 1_700_000_000)
+        XCTAssertEqual(final.draft.timing(for: id)?.seconds, 61)
+        XCTAssertTrue(final.interrupted, "Resuming cannot recover audio from the gap.")
+        final.discard()
+        XCTAssertFalse(CurrentPromptDraft(file: file).meeting.interrupted)
+    }
+
+    // spec[verify compose.meeting.separate]
+    @MainActor func testCaptureLossPersistsUntilDiscardButCleanFinishClearsTheCheckpoint() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("prompt")
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        for lost in [true, false] {
+            let active = CurrentPromptDraft(file: file).meeting
+            XCTAssertFalse(active.interrupted)
+            active.begin(start)
+            active.receive("Confirmed.", at: start.addingTimeInterval(9))
+            XCTAssertTrue(active.finish(start.addingTimeInterval(15), interrupted: lost))
+            active.receive("Late words", at: start.addingTimeInterval(45))
+            let saved = CurrentPromptDraft(file: file).meeting
+            XCTAssertEqual(saved.interrupted, lost)
+            XCTAssertEqual(saved.draft.body.text, "Confirmed.")
+            let id = try XCTUnwrap(saved.draft.transcripts.first?.id)
+            XCTAssertEqual(saved.draft.timing(for: id)?.seconds, 15)
+            saved.discard()
+        }
+    }
+
     // spec[verify app.notes.transcribe] spec[verify app.notes.save]
     @MainActor func testSeparateMeetingResumesAcrossInterruptionAndReopen() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -148,6 +211,34 @@ final class MeetingNoteTests: XCTestCase, @unchecked Sendable {
         let final = CurrentPromptDraft(file: file)
         XCTAssertEqual(final.body.text, owner.body.text)
         XCTAssertFalse(final.meeting.hasWords)
+    }
+
+    @MainActor func testResumedTakeThatEndsBeforeItsFirstWordsIsMarkedInterrupted() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("prompt")
+        let owner = CurrentPromptDraft(file: file)
+        let meeting = owner.meeting
+        meeting.begin(Date(timeIntervalSince1970: 500))
+        meeting.receive("First plan", at: Date(timeIntervalSince1970: 800))
+        XCTAssertTrue(meeting.finish(Date(timeIntervalSince1970: 800)))
+        meeting.begin(Date(timeIntervalSince1970: 900))
+        meeting.receive("Second plan", at: Date(timeIntervalSince1970: 1000))
+        XCTAssertTrue(meeting.finish(Date(timeIntervalSince1970: 1000)))
+        XCTAssertFalse(meeting.interrupted, "A clean resumed take leaves no warning.")
+        meeting.begin(Date(timeIntervalSince1970: 1010))
+        XCTAssertTrue(meeting.finish(Date(timeIntervalSince1970: 1020)))
+        XCTAssertFalse(meeting.interrupted, "A clean resumed take without words leaves no warning.")
+        // The app ends during the next take, before any words are confirmed.
+        meeting.begin(Date(timeIntervalSince1970: 1100))
+        XCTAssertTrue(meeting.draft.flush())
+        let reopened = CurrentPromptDraft(file: file).meeting
+        XCTAssertTrue(reopened.interrupted)
+        XCTAssertEqual(reopened.draft.body.text, meeting.draft.body.text)
+        reopened.begin(Date(timeIntervalSince1970: 1200))
+        reopened.receive("Third plan", at: Date(timeIntervalSince1970: 1300))
+        XCTAssertTrue(reopened.finish(Date(timeIntervalSince1970: 1300)))
+        XCTAssertTrue(reopened.interrupted, "A later clean take keeps the earlier warning.")
     }
 
     func testInvalidInputsNeverSave() throws {

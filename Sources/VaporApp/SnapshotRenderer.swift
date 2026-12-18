@@ -1146,7 +1146,8 @@ enum SnapshotRenderer {
         browserTabs: [BrowserTab]? = nil,
         mode: RelayConnectionMode? = nil,
         session: URLSession? = nil,
-        daemonVersion: String = String(LocalDaemonDiscovery.pinnedRelease.dropFirst())
+        daemonVersion: String = String(LocalDaemonDiscovery.pinnedRelease.dropFirst()),
+        sessionInputs: SessionInputs? = nil
     ) -> PoolStore {
         // A replay must not load a real account or start lifecycle networking.
         var environment = ProcessInfo.processInfo.environment
@@ -1154,7 +1155,7 @@ enum SnapshotRenderer {
         let store = PoolStore(session: session, environment: environment, allowConnections: false,
             storeCloudToken: { _ in }, linkCloudHost: { _, _ in }, clearCloudToken: {}, unlinkCloudHost: { _, _ in },
             findBrowserExecutable: { nil }, startBrowserService: { _ in }, installBrowser: {}, connectionModeOverride: mode,
-            locateRex: { SnapshotRenderer.rexCommand }, marksURL: nil)
+            locateRex: { SnapshotRenderer.rexCommand }, marksURL: nil, sessionInputs: sessionInputs)
         store.marks.replaceForJourney(SessionMarks(), now: Date(timeIntervalSince1970: TimeInterval(nowSecs)))
         store.nowSecs = nowSecs
         store.dispatchPrompt = dispatchPrompt

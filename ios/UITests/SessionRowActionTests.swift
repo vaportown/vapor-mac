@@ -1514,6 +1514,19 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertFalse(first.exists)
         XCTAssertFalse(tab.exists)
         XCTAssertFalse(image.exists)
+        XCTAssertTrue(app.staticTexts["Published the build."].exists)
+        // A finished turn can supply the identical result for the status,
+        // chapter and latest turn. Keep the roles, but read its prose once.
+        next.tap()
+        XCTAssertTrue(status.wait(for: \.label, toEqual: "Idle", timeout: 6))
+        XCTAssertTrue(latest.wait(for: \.label, toEqual: "Current chapter and latest turn 5 summary", timeout: 6))
+        let result = app.staticTexts.matching(NSPredicate(format: "label == %@", "Uploaded the release."))
+        XCTAssertEqual(result.count, 1)
+        XCTAssertFalse(app.staticTexts["Published the build."].exists)
+        XCTAssertTrue(app.buttons["ios.history.earlier"].exists)
+        XCTAssertTrue(prompt.exists)
+        XCTAssertTrue(copy.exists)
+        reveal(result.firstMatch, above: tabs.frame.minY)
         capture("ios-history-restored")
     }
 

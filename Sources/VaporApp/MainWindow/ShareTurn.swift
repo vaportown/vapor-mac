@@ -166,7 +166,7 @@ struct TurnOffer: Sendable {
             return try await preview.checkedPNG(fresh)
         case .reply:
             let fresh = try await OriginalReplyView.fetch(original)
-            guard SessionIdentity.same(fresh.source_revision, reply.source_revision) else {
+            guard fresh.confirms(reply) else {
                 throw CocoaError(.fileReadNoPermission)
             }
             return try fresh.originalText(for: original)
@@ -275,6 +275,7 @@ struct TurnOffer: Sendable {
                 guard let page = try await SessionChapterPanel.read(selection.request) else { throw CancellationError() }
                 _ = try check()
                 let reply = try await OriginalReplyView.fetch(offer.original)
+                guard reply.confirms(offer.reply) else { throw CancellationError() }
                 return try NearbyTurn.Source(visit: visit, owner: owner, row: check(), features: features,
                     history: page, original: offer.original, reply: reply, selection: offer.selection)
             } read: {

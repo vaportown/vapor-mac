@@ -151,9 +151,16 @@ final class PromptDraftRecoveryTests: XCTestCase {
         tap("vapor.meeting.start")
         let status = app.staticTexts["vapor.meeting.status"]
         XCTAssertTrue(status.wait(for: \.label, toEqual: "Meeting · microphone", timeout: 5))
-        XCTAssertTrue(app.staticTexts[first].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Pat opened the call."].waitForExistence(timeout: 5))
         tap("vapor.meeting.stop")
         XCTAssertTrue(app.buttons["vapor.meeting.resume"].waitForExistence(timeout: 6))
+        let interrupted = app.staticTexts["vapor.meeting.interrupted"]
+        XCTAssertFalse(interrupted.exists)
+        tap("vapor.meeting.resume")
+        tap("vapor.meeting.start")
+        XCTAssertTrue(status.wait(for: \.label, toEqual: "Meeting · microphone", timeout: 5))
+        XCTAssertTrue(app.staticTexts[first].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["vapor.meeting.stop"].isEnabled)
         app.terminate()
         app.launch()
         openDraftAfterLaunch(in: app)
@@ -161,6 +168,8 @@ final class PromptDraftRecoveryTests: XCTestCase {
         let hide = app.buttons["Hide keyboard"]
         if hide.waitForExistence(timeout: 2) { hide.tap() }
         XCTAssertFalse(status.exists)
+        XCTAssertTrue(interrupted.waitForExistence(timeout: 6))
+        XCTAssertEqual(interrupted.label, "Recording was interrupted. Review the transcript for gaps before saving.")
         tap("Review unsaved meeting")
         XCTAssertTrue(app.staticTexts[first].waitForExistence(timeout: 5))
         capture("ios-notes-recovered", in: app)
@@ -170,6 +179,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
         XCTAssertTrue(status.wait(for: \.label, toEqual: "Meeting · microphone", timeout: 5))
         XCTAssertTrue(app.staticTexts[full].waitForExistence(timeout: 5))
         tap("vapor.meeting.stop")
+        XCTAssertTrue(interrupted.waitForExistence(timeout: 6))
         tap("vapor.meeting.save")
         tap("vapor.notes.session.studio-build")
         tap("vapor.notes.save")
@@ -184,6 +194,8 @@ final class PromptDraftRecoveryTests: XCTestCase {
         }
         let duration = shown("Duration")
         XCTAssertTrue(duration.waitForExistence(timeout: 8))
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Duration")).count, 1,
+                       "Rows behind an opened meeting stay out of accessibility.")
         XCTAssertEqual(duration.value as? String, "1:02:30")
         XCTAssertEqual(shown("Recorded in").value as? String, "iPhone")
         XCTAssertTrue(app.buttons["vapor.notes.back"].exists)

@@ -37,6 +37,19 @@ package struct OriginalTurnRequest: Codable, Sendable {
         private enum CodingKeys: String, CodingKey { case state, source_revision, response, attachments }
         fileprivate var checkedIdentity: [Data]?
 
+        /// A refresh can keep an already disclosed reply open. It cannot
+        /// replace it, even if the history service reuses a revision.
+        package func confirms(_ opened: Self) -> Bool {
+            guard let checkedIdentity, checkedIdentity == opened.checkedIdentity,
+                  SessionIdentity.same(source_revision, opened.source_revision),
+                  SessionIdentity.same(response, opened.response),
+                  attachments.count == opened.attachments.count else { return false }
+            return zip(attachments, opened.attachments).allSatisfy { fresh, previous in
+                SessionIdentity.same(fresh.id, previous.id) && fresh.kind == previous.kind &&
+                    SessionIdentity.same(fresh.label, previous.label)
+            }
+        }
+
         /// Grant text only from a response certified for this exact turn.
         /// A reply consisting solely of attachments has no text to share.
         package func originalText(for request: OriginalTurnRequest) throws -> Data {

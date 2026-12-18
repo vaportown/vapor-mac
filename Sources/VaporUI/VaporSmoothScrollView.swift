@@ -10,6 +10,19 @@ import QuartzCore
 import SwiftUI
 import VaporViewport
 
+private struct VaporViewportConcealedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// A list that stays mounted behind the item a person opened from it.
+    /// `accessibilityHidden` does not reach rows that the iPhone scroll view hosts in UIKit.
+    var vaporViewportConcealed: Bool {
+        get { self[VaporViewportConcealedKey.self] }
+        set { self[VaporViewportConcealedKey.self] = newValue }
+    }
+}
+
 public typealias VaporPageMargin = VaporViewport.VaporPageMargin
 typealias VaporScrollThumb = VaporViewport.VaporScrollThumb
 
@@ -423,6 +436,7 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
 
     func update(rootView: Content, scrollToTopTrigger: Int, environment: EnvironmentValues) {
         hostingController.rootView = VaporScrollDocument(content: rootView, relay: heightRelay, environment: environment)
+        accessibilityElementsHidden = environment.vaporViewportConcealed
         let contrast = environment.colorSchemeContrast == .increased
         let ink = UIColor(VaporTheme.ink).withAlphaComponent(contrast ? 0.8 : 0.42)
         indicatorThumbLayer.backgroundColor = ink.resolvedColor(with: traitCollection).cgColor
@@ -749,6 +763,7 @@ public struct VaporSmoothScrollView<Content: View>: UIViewRepresentable {
         let root = content()
         let scrollView = VaporIOSHostingScrollView(rootView: root, environment: context.environment)
         scrollView.initialOffsetY = initialOffsetY
+        scrollView.accessibilityElementsHidden = context.environment.vaporViewportConcealed
         scrollView.motion = controller
         controller?.scrollView = scrollView
         return scrollView

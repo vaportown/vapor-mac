@@ -46,7 +46,7 @@
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Vapor checks calendar blocks on this device so you can preview your busy time before adding it to a prompt.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Scan a Mac code to open a shared item, continue a session or review a Mission. You can also attach a photo to a prompt.</string>
+	<string>Scan a Mac code to open a shared item, continue a session, or review a Mission. You can also attach a photo to a prompt.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Confirm it’s you when pairing with Vapor Browser or opening a shared tab.</string>
 	<key>NSHumanReadableCopyright</key>

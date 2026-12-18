@@ -47,7 +47,7 @@ struct IOSChapterHistory: View {
         VStack(alignment: .leading, spacing: 8) {
             if current {
                 if let page, scene == .active {
-                    IOSChapterHistoryCard(page: page, expand: $expand)
+                    IOSChapterHistoryCard(page: page, expand: $expand, headline: task.headline)
                     if page.input == nil, task.state.isActive {
                         Text("To reply, choose Continue on iPhone for this session on your Mac, then show its session code.")
                             .font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
@@ -195,18 +195,34 @@ struct IOSChapterHistory: View {
     }
 }
 
+// Keep the shared text inside its read grant. Only report whether the
+// visible card already contains the session’s public headline.
+struct IOSHistoryShowsHeadline: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
 /// spec[impl session.summary.generated+2] spec[impl session.timeline.chapter-reader]
 struct IOSChapterHistoryCard: View {
     let page: SharedChapterHistory
     @Binding var expand: Int?
+    var headline: String?
     @State private var earlier = false
+
+    private var showsHeadline: Bool {
+        guard let headline else { return false }
+        return SessionIdentity.same(headline, page.chapters.last?.summary) || SessionIdentity.same(headline, page.latest)
+    }
 
     var body: some View {
         IOSGroup {
             VStack(alignment: .leading, spacing: 10) {
                 if let current = page.chapters.last {
-                    chapter(current, title: "Current chapter")
-                    summary(page.latest, title: "Latest turn \(current.last)", id: "latest")
+                    let same = page.latest != nil && SessionIdentity.same(current.summary, page.latest)
+                    chapter(current, title: "Current chapter", sharesLatest: same)
+                    if !same {
+                        summary(page.latest, title: "Latest turn \(current.last)", id: "latest")
+                    }
                 }
                 if page.pending {
                     // The phone only receives progress and finished summaries.
@@ -237,6 +253,7 @@ struct IOSChapterHistoryCard: View {
             }
         }
         .privacySensitive()
+        .preference(key: IOSHistoryShowsHeadline.self, value: showsHeadline)
         .onChange(of: page.chapters.last?.first) { _, current in
             // A new current chapter moves the open turns into the earlier
             // section. Keep that section visible until the person hides it.
@@ -244,9 +261,15 @@ struct IOSChapterHistoryCard: View {
         }
     }
 
-    private func chapter(_ item: SharedChapterHistory.Chapter, title: String) -> some View {
+    private func chapter(_ item: SharedChapterHistory.Chapter, title: String, sharesLatest: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            summary(item.summary, title: title, id: "chapter.\(item.first)")
+            if sharesLatest {
+                summary(item.summary, title: "\(title) and latest turn \(item.last)", id: "latest")
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("ios.history.chapter.\(item.first)")
+            } else {
+                summary(item.summary, title: title, id: "chapter.\(item.first)")
+            }
             if page.permits(item.first) {
                 let expanded = item.first == expand
                 Button(expanded ? "Hide turn summaries" : "Show turn summaries") {

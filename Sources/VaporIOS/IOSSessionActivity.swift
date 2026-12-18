@@ -17,7 +17,7 @@ struct IOSSessionActivity {
     let stateLabel: String?
     let updatedAtSecs: UInt64?
 
-    init(_ task: TaskRecord, display: SessionDisplay, current: Bool, mac: String) {
+    init(_ task: TaskRecord, display: SessionDisplay, current: Bool, mac: String, historyShowsHeadline: Bool) {
         guard current else {
             heading = "Updates paused"
             message = "Waiting for an update from \(mac)."
@@ -62,7 +62,11 @@ struct IOSSessionActivity {
         } else {
             heading = "Status"
             let state = task.state.displayLabel
-            let status = display.status ?? state
+            // Only a finished result can move into the summary reader. Keep
+            // requests, tool activity, landing progress and failures intact.
+            let shared = historyShowsHeadline && (task.state == .idle || task.state == .exited)
+                && display.statusIsProse && SessionIdentity.same(task.headline, display.status)
+            let status = shared ? state : display.status ?? state
             message = status
             stateLabel = status == state ? nil : state
         }

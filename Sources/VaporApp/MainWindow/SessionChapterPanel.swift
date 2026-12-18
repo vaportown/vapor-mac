@@ -83,7 +83,7 @@ struct SessionChapterPanel: View {
         }
         .foregroundStyle(VaporTheme.ink)
         .privacySensitive()
-        .environment(\.originalReadRevision, check?.eligible == true ? check?.revision : nil)
+        .environment(\.originalReadRevision, check?.eligible == false ? nil : (check?.revision ?? 0))
         // Returning to a row must not replay a tick that happened elsewhere.
         .onChange(of: check?.revision) { previous, _ in
             guard previous != nil, check?.eligible == true, !reading else { return }
@@ -194,7 +194,13 @@ struct SessionChapterList: View {
                 let latest = result.latestTurn
                 // For one recorded turn the outcome includes every chapter count.
                 let repeatsCounts = result.source == .activity && current.last == 1 && latest != nil
-                if !repeatsCounts { chapterRow(current, current: true) }
+                if !repeatsCounts {
+                    // Retain the range and expansion button. The turn below
+                    // owns its Original and Media actions, even for one digest.
+                    let repeatsTurn = result.source == .summaries &&
+                        SessionIdentity.same(current.summary, reply ?? latest?.summary)
+                    chapterRow(current, current: true, showsSummary: !repeatsTurn)
+                }
                 if let reply {
                     LastReply(text: reply)
                 } else if let latest {
@@ -239,7 +245,7 @@ struct SessionChapterList: View {
 
     @ViewBuilder
     private func chapterRow(_ chapter: SessionChapters.Chapter, current: Bool,
-                            earlier: SessionChapters.Earlier? = nil) -> some View {
+                            earlier: SessionChapters.Earlier? = nil, showsSummary: Bool = true) -> some View {
         let position = SessionChapterPosition(chapter.first, earlier: earlier?.trail)
         let open = expanded == position
         let id = earlier.map { "vapor.chapter.earlier.\($0.trail).\(chapter.first)" } ?? "vapor.chapter.\(chapter.first)"
@@ -273,7 +279,7 @@ struct SessionChapterList: View {
             }
             if let earlier {
                 earlierText(chapter.summary, source: earlier)
-            } else {
+            } else if showsSummary {
                 SessionSummaryBody(text: chapter.summary)
             }
             if canExpand && open {
@@ -327,15 +333,21 @@ struct CurrentChapterText: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let chapter = display.chapter, let latest = display.latest {
-                HStack(spacing: 5) {
-                    if SessionChapters.isGenerated(chapter.summary) && SessionChapters.isGenerated(latest.summary) {
-                        SummaryMark()
+                let repeated = SessionIdentity.same(chapter.summary, reply ?? latest.summary)
+                if !repeated {
+                    HStack(spacing: 5) {
+                        if SessionChapters.isGenerated(chapter.summary) && SessionChapters.isGenerated(latest.summary) {
+                            SummaryMark()
+                        }
+                        Text("Current chapter")
                     }
-                    Text("Current chapter")
+                    .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                    SessionSummaryBody(text: chapter.summary)
                 }
-                .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
-                SessionSummaryBody(text: chapter.summary)
-                if reply == nil { TurnText(turn: latest, label: "Latest turn", original: request?.original(latest)) }
+                if reply == nil {
+                    TurnText(turn: latest, label: "Latest turn", original: request?.original(latest),
+                             marked: repeated && SessionChapters.isGenerated(latest.summary))
+                }
             }
             if let reply { LastReply(text: reply) }
             if let pending = display.preview { OriginalTurn(turn: pending) }
@@ -404,6 +416,7 @@ private struct TurnText: View {
     let turn: SessionChapters.Turn
     var label: String = "Turn"
     var original: OriginalTurnRequest?
+    var marked = false
 
     var body: some View {
         let title = "\(label) \(turn.turn)"
@@ -415,7 +428,10 @@ private struct TurnText: View {
                 .id(original.identity + [Data(turn.summary.utf8)])
         } else {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                HStack(spacing: 5) {
+                    if marked { SummaryMark() }
+                    Text(title).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                }
                 SessionSummaryBody(text: turn.summary)
                 PanelFileChips(turn.summary)
             }

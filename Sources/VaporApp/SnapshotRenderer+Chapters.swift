@@ -177,6 +177,38 @@ extension SnapshotRenderer {
             + (try renderOriginal(in: folder, row: task, sample: complete))
     }
 
+    @MainActor private final class OriginalSample: ObservableObject {
+        @Published var revision: UInt64? = 0
+        var timeouts: [Duration] = []
+    }
+
+    private struct SampleOriginal: View {
+        @ObservedObject var source: OriginalSample
+        let request: OriginalTurnRequest
+        let summary: String
+
+        var body: some View {
+            OriginalReplyView(request: request, label: "Latest turn 4",
+                              summary: summary + " [Release](https://example.invalid/release)") { query, timeout in
+                source.timeouts.append(timeout)
+                let data = try JSONEncoder().encode(query)
+                guard var value = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                // Deliberately reuse the old revision and attachment ID.
+                guard let revision = source.revision else { throw CocoaError(.fileReadNoPermission) }
+                let edited = revision > 0
+                value["state"] = "ready"
+                value["source_revision"] = String(repeating: "a", count: 64)
+                value["response"] = "The [checksum](https://example.invalid/checksum) matches. The release signature matches the published key.\n\nI also verified the download from another mirror. Both copies contain the same files. The installation guide links to the signed copy."
+                value["attachments"] = [["id": String(repeating: "b", count: 64), "kind": "image",
+                                          "label": edited ? "Corrected signature log" : "Signature verification log"]]
+                return try query.read(JSONSerialization.data(withJSONObject: value))
+            }
+            .environment(\.originalReadRevision, source.revision)
+        }
+    }
+
     // spec[verify session.timeline.composer] spec[verify summary.reader.disclosure]
     private static func renderOriginal(in folder: URL, row: TaskRecord, sample: ChapterSample) throws -> [String] {
         let features = DaemonFeatures(version: nil, features: ["history-chapters-v1", "history-turn-original-v1"], host: "demo")
@@ -192,22 +224,12 @@ extension SnapshotRenderer {
                                          "generation": String(repeating: "b", count: 32)]
             return try JSONSerialization.data(withJSONObject: ["target": target, "idle": true, "prompt_revision": 7])
         }
+        let source = OriginalSample()
         let reader = SessionConversation {
             VaporSmoothScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Verified the download and its signing key.").font(VaporFont.bold(13))
-                    OriginalReplyView(request: request, label: "Latest turn 4",
-                                      summary: turn.summary + " [Release](https://example.invalid/release)") { query in
-                        let data = try JSONEncoder().encode(query)
-                        guard var value = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                            throw CocoaError(.fileReadCorruptFile)
-                        }
-                        value["state"] = "ready"
-                        value["source_revision"] = String(repeating: "a", count: 64)
-                        value["response"] = "The [checksum](https://example.invalid/checksum) matches. The release signature matches the published key.\n\nI also verified the download from another mirror. Both copies contain the same files. The installation guide links to the signed copy."
-                        value["attachments"] = [["id": String(repeating: "b", count: 64), "kind": "image", "label": "Signature verification log"]]
-                        return try query.read(JSONSerialization.data(withJSONObject: value))
-                    }
+                    SampleOriginal(source: source, request: request, summary: turn.summary)
                 }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
             }
         } footer: {
@@ -220,7 +242,9 @@ extension SnapshotRenderer {
         let size = NSSize(width: 320, height: 400)
         let opened = folder.appendingPathComponent("session-original-expanded.png")
         let closed = folder.appendingPathComponent("session-original-folded.png")
-        try renderPNG(view: reader, to: closed, size: size) { host in
+        let withdrawn = folder.appendingPathComponent("session-original-withdrawn.png")
+        let recovered = folder.appendingPathComponent("session-original-recovered.png")
+        try renderPNG(view: reader, to: recovered, size: size) { host in
             _ = try element(in: host, id: "vapor.session.input.send")
             guard let edit = visibleTextField(in: host, placeholder: "Reply to this session") else {
                 throw CocoaError(.fileReadCorruptFile)
@@ -248,8 +272,33 @@ extension SnapshotRenderer {
             guard media.accessibilityPerformPress?() == true else { throw CocoaError(.fileReadCorruptFile) }
             _ = try element(in: host, text: "Signature verification log")
             try rejectChapterText(["Original reply", "Both copies"], in: host)
+            try writePNG(host, to: closed, size: size)
+            let draft = "Check the second mirror"
+            editor.draft = draft
+            source.revision = nil
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            _ = try element(in: host, text: "Signature verification log")
+            guard source.timeouts.count == 2 else { throw CocoaError(.fileReadCorruptFile) }
+            source.revision = 1
+            _ = try element(in: host, id: "vapor.session.original.retry", enabled: true)
+            try rejectChapterText(["Signature verification log", "Corrected signature log", "checksum"], in: host)
+            _ = try element(in: host, id: "vapor.markdown.link", text: "Release")
+            guard edit.stringValue == draft, source.timeouts == [.seconds(20), .seconds(20), .seconds(4)]
+            else { throw CocoaError(.fileReadCorruptFile) }
+            try writePNG(host, to: withdrawn, size: size)
+            // A later poll alone must not re-open the replacement.
+            source.revision = 2
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            let retry = try element(in: host, id: "vapor.session.original.retry", enabled: true)
+            guard source.timeouts.count == 3, retry.accessibilityPerformPress?() == true
+            else { throw CocoaError(.fileReadCorruptFile) }
+            _ = try element(in: host, text: "Corrected signature log")
+            try rejectChapterText(["Original reply", "Signature verification log", "checksum"], in: host)
+            guard edit.stringValue == draft, visibleTextField(in: host, placeholder: "Reply to this session") === edit,
+                  source.timeouts.count == 4, source.timeouts.last == .seconds(20)
+            else { throw CocoaError(.fileReadCorruptFile) }
         }
-        return [opened.path, closed.path] + (try renderSteering(in: folder, subject: subject))
+        return [opened.path, closed.path, withdrawn.path, recovered.path] + (try renderSteering(in: folder, subject: subject))
             + (try renderSessionDecisions(in: folder))
     }
 
@@ -371,7 +420,7 @@ extension SnapshotRenderer {
         }
     }
 
-    private static func chapterText(in node: AnyObject) -> [String] {
+    static func chapterText(in node: AnyObject) -> [String] {
         guard let root = node as? NSObject else { return [] }
         var words: [String] = []
         var pending = [root]
@@ -409,7 +458,7 @@ private struct ChapterReader: View {
            let scope = SessionChapterRequest(task: task, features: features, local: true) {
             let summary = store.summaries.summary(task)
             VStack(alignment: .leading, spacing: 12) {
-                SessionDetailView(task: task, store: store, model: model).statusBlock
+                SessionDetailView(task: task, store: store, model: model).statusBlock()
                 SessionChapterPanel(request: scope, updatedAt: task.updatedAtSecs, summary: summary) { request in
                     try request.read(page(request, summary))
                 }.id(scope)

@@ -7,7 +7,9 @@ import VaporMacCore
 import VaporUI
 
 extension EnvironmentValues {
-    @Entry var originalReadRevision: UInt64?
+    // Standalone readers can open a reply on demand. A managed, hidden
+    // reader passes nil to suspend reads until it is visible again.
+    @Entry var originalReadRevision: UInt64? = 0
 }
 
 // spec[impl summary.reader.disclosure]
@@ -15,7 +17,7 @@ struct OriginalReplyView: View {
     let request: OriginalTurnRequest
     let label: String
     let summary: String
-    var read: (OriginalTurnRequest) async throws -> OriginalTurnRequest.Reply = Self.fetch
+    var read: (OriginalTurnRequest, Duration) async throws -> OriginalTurnRequest.Reply = Self.fetch
     @Environment(\.originalReadRevision) private var revision
     @Environment(\.nearbyChapterSelection) private var nearby
     @Environment(\.latestSharedTurn) private var latest
@@ -25,9 +27,9 @@ struct OriginalReplyView: View {
     @State private var failed = false
     @State private var retry = 0
 
-    @concurrent static func fetch(_ request: OriginalTurnRequest) async throws -> OriginalTurnRequest.Reply {
+    @concurrent static func fetch(_ request: OriginalTurnRequest, timeout: Duration = .seconds(20)) async throws -> OriginalTurnRequest.Reply {
         let data = try await CloudHostLinker.runInstalledCLI(arguments: ["history", "turn", "--query-stdin"],
-            input: try JSONEncoder().encode(request), endpoint: .defaultLocal)
+            input: try JSONEncoder().encode(request), endpoint: .defaultLocal, timeout: timeout)
         try Task.checkCancellation()
         return try request.read(data)
     }
@@ -102,6 +104,7 @@ struct OriginalReplyView: View {
                     } else if failed {
                         Text("This reply is unavailable. Check the session or try again.").font(VaporFont.reading(12))
                         Button("Try again") { failed = false; retry += 1 }
+                            .accessibilityIdentifier("vapor.session.original.retry")
                     } else {
                         Text("Loading reply…")
                     }
@@ -111,11 +114,17 @@ struct OriginalReplyView: View {
                 .padding(.leading, 12)
                 .overlay(alignment: .leading) { Rectangle().fill(VaporTheme.rule).frame(width: 2) }
                 .task(id: [revision, UInt64(retry)]) {
+                    guard revision != nil, !failed else { return }
                     do {
-                        let value = try await read(request)
+                        let value = try await read(request, reply == nil ? .seconds(20) : .seconds(4))
                         try Task.checkCancellation()
-                        reply = value
-                        failed = false
+                        if let reply {
+                            // A different original needs a fresh disclosure.
+                            // Removing this subtree also ends attachment previews.
+                            guard value.confirms(reply) else { throw CocoaError(.fileReadNoPermission) }
+                        } else {
+                            reply = value
+                        }
                     } catch {
                         if !Task.isCancelled { failed = true; reply = nil }
                     }
@@ -131,6 +140,7 @@ private struct ReplyAttachment: View {
     let request: OriginalTurnRequest
     let reply: OriginalTurnRequest.Reply
     let attachment: OriginalTurnRequest.Attachment
+    @Environment(\.originalReadRevision) private var revision
     private enum Preview: Sendable { case raster(CGImage), png(TurnImage), source(String), media(SelectedMediaSource) }
     @Environment(\.nearbyChapterSelection) private var nearby
     @Environment(\.latestSharedTurn) private var latest
@@ -180,8 +190,10 @@ private struct ReplyAttachment: View {
                             Text(failed ? "Preview unavailable. Open the session in Rex to check this attachment." : "Loading preview…")
                         }
                     }
-                    .task {
-                        guard preview == nil else { return }
+                    .task(id: revision != nil) {
+                        // Leaving the managed session cancels the read. A
+                        // successful parent refresh never downloads it again.
+                        guard revision != nil, !failed, preview == nil else { return }
                         do {
                             let value = try await Self.fetch(request, reply: reply, attachment: attachment)
                             try Task.checkCancellation()

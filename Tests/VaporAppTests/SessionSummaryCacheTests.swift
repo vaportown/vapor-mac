@@ -9,6 +9,13 @@ import VaporMacCore
 import VaporUI
 @testable import VaporApp
 
+private final class NoSessionNetwork: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)) }
+    override func stopLoading() {}
+}
+
 @MainActor
 final class SessionSummaryCacheTests: XCTestCase {
     private let features = DaemonFeatures(version: "fixture", features: ["history-session-summaries-v2"], host: "studio")
@@ -55,7 +62,7 @@ final class SessionSummaryCacheTests: XCTestCase {
             expected.append(("session-menu-tools-\(width)", width * 2, 208))
             expected.append(("session-menu-paused-\(width)", width * 2, 208))
         }
-        for state in ["expanded", "folded"] {
+        for state in ["expanded", "folded", "withdrawn", "recovered"] {
             expected.append(("session-original-\(state)", 640, 800))
         }
         for width in [320, 560] {
@@ -368,6 +375,124 @@ final class SessionSummaryCacheTests: XCTestCase {
     }
     #endif
 
+    #if DEBUG
+    // spec[verify session.timeline.composer]
+    func testSelectedDetailKeepsReplyWithItsTurnUntilTheHostDisconnects() async throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [NoSessionNetwork.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let inputs = SessionInputs { arguments, body, _ in
+            guard arguments == ["sessions", "input", "read", "--stdin"] else {
+                XCTFail("A stale or unsent draft must never reach the host.")
+                throw CancellationError()
+            }
+            let target: [String: Any] = [
+                "subject": try JSONSerialization.jsonObject(with: body),
+                "instance": String(repeating: "a", count: 32),
+                "generation": String(repeating: "b", count: 32)
+            ]
+            return try JSONSerialization.data(withJSONObject: ["target": target, "idle": true, "prompt_revision": 1])
+        }
+        let store = PoolStore(session: session,
+            environment: ["VAPOR_DAEMON_URL": "http://127.0.0.1:1",
+                          "VAPOR_MAC_LOG_PATH": dir.appendingPathComponent("log").path,
+                          "VAPOR_MAC_STATE_PATH": dir.appendingPathComponent("state").path],
+            loadCloudToken: { nil }, connectionModeOverride: .local(.defaultLocal), locateRex: { nil },
+            sessionInputs: inputs, summaryRead: { try self.data($0) })
+        let row = TaskRecord(id: "book", prompt: "Check both packages", title: "Test the release", provider: .codex,
+            cwd: "/example", project: "demo", rexSession: "shell", sessionId: "wrap", pid: 41,
+            state: .idle, headline: "Finished the run.", createdAtSecs: store.nowSecs - 120,
+            updatedAtSecs: store.nowSecs - 60, hostId: "studio",
+            facets: self.task("book").facets)
+        store.isMainWindowOpen = true
+        defer { store.isMainWindowOpen = false }
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.state.hosts = [HostSummary(hostId: "studio", name: "Studio", online: true,
+                                        lastSeenSecs: 2, projectCount: 1, activeTasks: 1)]
+        store.state.tasks = [row]
+        store.sessionsLoaded = true
+        store.daemonFeatures = .init(version: "fixture", features: [
+            SessionApprovalMount.feature, SessionInput.feature, "history-session-summaries-v2"
+        ], host: "studio")
+        let model = MainWindowModel(defaults: nil)
+        model.select(row.hostIdentity, store: store)
+        let detail = SessionDetailView(task: row, store: store, model: model)
+        let editor = inputs.editor(try XCTUnwrap(detail.inputMount))
+        let draft = "Check the signatures too"
+        editor.draft = draft
+        let surface = UUID()
+        store.summaries.setVisible([row.hostIdentity], in: surface)
+        defer { store.summaries.setVisible([], in: surface) }
+        store.summaries.update(store: store, force: true)
+        await store.summaries.refresh?.value
+        XCTAssertTrue(store.canReadLocalChapters)
+        XCTAssertNotNil(store.summaries.summary(row))
+        let view = detail.background(VaporTheme.panelBg).preferredColorScheme(.dark)
+            .environment(\.scenePhase, .inactive)
+            .environment(\.accessibilityEnabled, true)
+            .transaction { $0.disablesAnimations = true }
+        let out = ProcessInfo.processInfo.environment["VLINT_WALK_DIR"].map { URL(fileURLWithPath: $0) } ?? dir
+        func field(in host: NSView) -> NSTextField? {
+            SnapshotRenderer.visibleTextField(in: host, placeholder: "Reply to this session")
+        }
+        @discardableResult
+        func checkConnected(_ host: NSView) throws -> AnyObject {
+            XCTAssertFalse(host.window?.isVisible ?? true)
+            let send = try SnapshotRenderer.element(in: host, id: "vapor.session.input.send", text: "Reply", enabled: true)
+            XCTAssertTrue(editor.canSubmit)
+            _ = try SnapshotRenderer.element(in: host, text: "Latest turn 3")
+            try SnapshotRenderer.rejectChapterText(["Disconnected"], in: host)
+            let matches = SnapshotRenderer.chapterText(in: host).filter { $0.contains("The packages passed.") }
+            XCTAssertEqual(matches.count, 1)
+            let input = try XCTUnwrap(field(in: host))
+            XCTAssertEqual(input.stringValue, draft)
+            let box = input.convert(input.bounds, to: host)
+            XCTAssertTrue(host.bounds.contains(box))
+            XCTAssertTrue(host.isFlipped ? box.midY > host.bounds.midY : box.midY < host.bounds.midY)
+            return send
+        }
+        // Keep the same compact window alive while the batch read resumes on
+        // the main actor. A synchronous render callback cannot await that task.
+        var compact: NSWindow?
+        try SnapshotRenderer.renderPNG(view: view, to: out.appendingPathComponent("connected-wide.png"),
+                                       size: CGSize(width: 560, height: 480)) { host in
+            try checkConnected(host)
+        }
+        try SnapshotRenderer.renderPNG(view: view, to: out.appendingPathComponent("connected-withdrawn.png"),
+                                       size: CGSize(width: 320, height: 480)) { host in
+            let send = try checkConnected(host)
+            compact = host.window
+            try SnapshotRenderer.writePNG(host, to: out.appendingPathComponent("connected-compact.png"),
+                                          size: host.bounds.size)
+            store.state.connection = .disconnected
+            XCTAssertNil(detail.inputMount)
+            _ = send.accessibilityPerformPress?()
+            _ = try SnapshotRenderer.element(in: host, text: "Disconnected")
+            XCTAssertNil(field(in: host))
+            try SnapshotRenderer.rejectChapterText(["Ready", "The packages passed.", "Tested the packages.", draft], in: host)
+            XCTAssertNil(store.summaries.summary(row))
+            XCTAssertEqual(editor.draft, draft)
+        }
+        let window = try XCTUnwrap(compact)
+        defer { window.contentView = nil }
+        let host = try XCTUnwrap(window.contentView)
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        XCTAssertTrue(inputs.editor(try XCTUnwrap(detail.inputMount)) === editor)
+        let read = try XCTUnwrap(store.summaries.refresh)
+        await read.value
+        XCTAssertNotNil(store.summaries.summary(row))
+        try checkConnected(host)
+        try SnapshotRenderer.writePNG(host, to: out.appendingPathComponent("connected-restored.png"),
+                                      size: host.bounds.size)
+    }
+    #endif
+
     private func task(_ id: String, session: String? = nil, updated: UInt64 = 2,
                       headline: String = "Reading files", state: TaskState = .working) -> TaskRecord {
         TaskRecord(id: id, prompt: "Check the build", title: "", provider: .codex, cwd: "/example",
@@ -399,6 +524,27 @@ final class SessionSummaryCacheTests: XCTestCase {
             return row
         }
         return try JSONSerialization.data(withJSONObject: ["host_id": request.hostID, "sessions": rows])
+    }
+
+    func testOnlyACompletedVerbatimHeadlineCanMoveIntoTheSummary() throws {
+        let result = "The packages passed."
+        let ready = task("book", headline: result, state: .idle)
+        let request = try XCTUnwrap(SessionSummaryRequest(tasks: [ready], features: features, local: true))
+        let summary = try XCTUnwrap(request.read(data(request)).first)
+        func repeated(_ row: TaskRecord) throws -> Bool {
+            let report = try XCTUnwrap(TaskPresentation.statusText(row))
+            return SessionDetailView.repeatsResult(report, for: row, alongside: summary)
+        }
+        XCTAssertTrue(try repeated(ready))
+        XCTAssertTrue(try repeated(task("book", headline: "Tested the packages.", state: .exited)))
+        XCTAssertFalse(try repeated(task("book", headline: result, state: .failed)))
+        XCTAssertFalse(try repeated(task("book", headline: result, state: .waiting)))
+        XCTAssertFalse(try repeated(task("book", headline: "The packages\npassed.", state: .idle)))
+        XCTAssertFalse(try repeated(task("book", headline: "Another build passed.", state: .idle)))
+        var landing = ready
+        landing.facets[TaskLanding.facetKey] = .object(["pr": .int(42), "phase": .string("merged")])
+        XCTAssertNotNil(TaskPresentation.landingStatus(landing))
+        XCTAssertFalse(SessionDetailView.repeatsResult(result, for: landing, alongside: summary))
     }
 
     // spec[verify summary.final.fallback]
