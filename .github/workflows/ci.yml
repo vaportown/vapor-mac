@@ -107,15 +107,21 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          if [[ "$EVENT_NAME" != "pull_request" ]]; then
+          # Another PR can merge after the event. Compare this test merge with
+          # its actual first parent only when the second parent is the PR head.
+          read -r _ target tested extra <<< "$(git rev-list --parents -1 HEAD)"
+          if [[ "$EVENT_NAME" != "pull_request" || -z "$tested" || -n "$extra" || "$tested" != "$PR_HEAD_SHA" ]] ||
+             ! git merge-base --is-ancestor "$BASE_SHA" "$target"; then
             {
               echo "run_mac=true"
               echo "run_ios=true"
             } >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          BASE_SHA="$target"
           # The tag build compiles a version-only release commit in full.
           if python3 scripts/cut-release.py --version-only "$BASE_SHA"; then
             {
