@@ -193,6 +193,7 @@ struct MainWindowView: View {
         .environment(overlayCoordinator)
         .environment(\.markdownLinkPreviews, store.allowConnections ? MarkdownPreviewLoader.shared : nil)
         .environment(\.conversationPanelSource, panelSource)
+        .environment(\.panelSizes, model.panelSizes)
         .environment(\.panelLibrary, panelLibrary)
         .environment(\.meetingNotes, store.meetingNotes(.mac))
         .environment(\.missionConversation, missionConversation)
@@ -221,6 +222,10 @@ struct MainWindowView: View {
         .onChange(of: model.selectionMembership(store)) { _, _ in
             model.syncSelection(store)
         }
+        .onChange(of: model.focusedMission(store)) { previous, _ in
+            if let previous { overlayCoordinator.dismissGridActions(previous.subject) }
+            model.syncSelection(store)
+        }
         .onChange(of: model.filter) { _, _ in
             model.syncSelection(store)
         }
@@ -239,19 +244,22 @@ struct MainWindowView: View {
     /// A session opens beside the grid in equal halves; other panes keep the grid to the
     /// width of one column of cells. A width the person dragged the divider to replaces
     /// both, fitted to the window so neither side drops below its minimum.
-    private func gridWidth(_ width: CGFloat) -> CGFloat {
+    private func gridWidth(_ width: CGFloat, chosen: Double?) -> CGFloat {
         let opensSession: Bool
         if case .mission = model.pane { opensSession = true } else {
             opensSession = model.pane == .sessions && (model.panelSelection != nil || model.panelPending(store) != nil)
         }
         let automatic = opensSession ? (width / 2).rounded(.down) : MainWindowMetrics.sidebarWidth
-        return CGFloat(PaneSplit.gridWidth(chosen: model.chosenGridWidth, automatic: Double(automatic), window: Double(width),
+        return CGFloat(PaneSplit.gridWidth(chosen: chosen, automatic: Double(automatic), window: Double(width),
                                            minimumGrid: Double(MainWindowMetrics.sidebarWidth)))
     }
 
+    // spec[impl session.panel.open]
     private func workspace(width: CGFloat, compact: Bool) -> some View {
         let panel = model.showsPanel(compact: compact, store: store)
-        let grid = panel ? (compact ? 0 : gridWidth(width)) : width
+        let key = model.splitKey
+        let chosen = model.splitWidth(for: key)
+        let grid = panel ? (compact ? 0 : gridWidth(width, chosen: chosen)) : width
         return HStack(spacing: 0) {
             if !compact || !panel {
                 VStack(spacing: 0) {
@@ -267,14 +275,15 @@ struct MainWindowView: View {
 
             if panel {
                 if !compact {
-                    PaneDivider(width: grid, isChosen: model.chosenGridWidth != nil, topInset: model.titlebarHeight,
+                    PaneDivider(width: grid, isChosen: chosen != nil, topInset: model.titlebarHeight,
                             onChange: { dragged in
-                                model.chosenGridWidth = dragged.map {
+                                model.resizeSplit(dragged.map {
                                     PaneSplit.gridWidth(chosen: Double($0), automatic: Double($0), window: Double(width),
                                                         minimumGrid: Double(MainWindowMetrics.sidebarWidth))
-                                }
+                                }, from: grid, for: key)
                             },
-                            onCommit: { model.keepGridWidth() })
+                            onCommit: { model.commitSplit(for: key) })
+                    .id(key)
                     // Above the panel: the handle lies over the panel's leading edge and takes the drag.
                     .zIndex(1)
                 }
@@ -611,9 +620,14 @@ struct MainWindowView: View {
             store.isMainWindowOpen && !store.state.subscriptionRequired && store.connectionGeneration == generation &&
                 SessionIdentity.same(store.confirmedApprovalHost, host)
         }
-        return MissionConversation(host: host) { args, payload in
+        return MissionConversation(host: host, generation: generation, available: available) { args, payload in
             guard available() else { throw CancellationError() }
-            let result = try await CloudHostLinker.runInstalledCLI(arguments: args, input: payload, endpoint: .defaultLocal)
+            if args.starts(with: ["mission", "edit"]) { try CloudHostLinker.requirePerson() }
+            // The editing helper has a 60-second budget. Give the local CLI
+            // time to return its receipt before treating the result as unknown.
+            let editing = args == ["mission", "edit", "--json-stdin"]
+            let result = try await CloudHostLinker.runInstalledCLI(arguments: args, input: payload,
+                                                                   endpoint: .defaultLocal, timeout: .seconds(editing ? 70 : 20))
             guard available() else { throw CancellationError() }
             return result
         } open: { receipt in

@@ -13,6 +13,17 @@ final class PromptShareTests: XCTestCase {
         add(image)
     }
 
+    // An idle application can still have no controls in its accessibility
+    // tree after relaunch. Resolve the new window before the single tap.
+    private func newSession(in app: XCUIApplication, after phase: String) -> XCUIElement {
+        let button = app.buttons["New session"]
+        if !button.wait(for: \.isHittable, toEqual: true, timeout: 12) || !button.isEnabled {
+            if app.state == .runningForeground { capture("failed-share-" + phase) }
+            XCTFail("New session was unavailable after \(phase).")
+        }
+        return button
+    }
+
     private func compose() -> (XCUIApplication, String) {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -21,8 +32,7 @@ final class PromptShareTests: XCTestCase {
         app.launchEnvironment["VAPOR_IOS_DRAFT_TEST_ID"] = id
         app.launchEnvironment["VAPOR_IOS_SAMPLE_SHARE"] = "1"
         app.launch()
-        let compose = app.buttons["New session"]
-        XCTAssertTrue(compose.waitForExistence(timeout: 12), "New session was missing on first launch.")
+        let compose = newSession(in: app, after: "first-launch")
         XCTAssertFalse(app.buttons["Review shared item"].exists,
                        "The simulator had a pending share before this test started.")
         compose.tap()
@@ -68,14 +78,19 @@ final class PromptShareTests: XCTestCase {
     private func waitForExtension<Point>(
         directRow: Bool, timeout: TimeInterval, now: () -> TimeInterval,
         waitForSave: (TimeInterval) -> Bool, stillChoosing: () -> Bool,
-        resolveRow: () -> Point?, select: (Point) -> Void
+        resolveRow: (TimeInterval) -> Point?, select: (Point) -> Void
     ) -> Bool {
         guard directRow else { return waitForSave(timeout) }
         let deadline = now() + timeout
         if waitForSave(min(10, timeout)) { return true }
-        if deadline - now() > 2, stillChoosing(), let point = resolveRow(),
-           stillChoosing(), now() < deadline {
-            select(point)
+        if deadline - now() > 2, stillChoosing() {
+            // Reading the remote sheet twice can cost more than two seconds.
+            // Keep at least half of the remaining time for the extension.
+            let remaining = deadline - now()
+            if remaining > 2, let point = resolveRow(min(6, remaining / 2)),
+               stillChoosing(), now() < deadline {
+                select(point)
+            }
         }
         return waitForSave(max(0, deadline - now()))
     }
@@ -83,7 +98,8 @@ final class PromptShareTests: XCTestCase {
     // spec[verify files.compose.system-share]
     func testOnlyAnUnchangedActivityRowGetsOneMoreSelection() {
         func check(direct: Bool = true, opensOnWait: Int? = nil, visible: [Bool] = [true, true],
-                   stable: Bool = true, delay: TimeInterval = 1, expected: Int = 0, line: UInt = #line) {
+                   stable: Bool = true, delay: TimeInterval = 1, stalled: Bool = false,
+                   expected: Int = 0, line: UInt = #line) {
             var time: TimeInterval = 0
             var selections = 0
             var waits = 0
@@ -96,7 +112,13 @@ final class PromptShareTests: XCTestCase {
                     return opensOnWait == waits
                 },
                 stillChoosing: { states.next() ?? false },
-                resolveRow: { time += delay; return stable ? 1 : nil },
+                resolveRow: { budget in
+                    XCTAssertGreaterThan(budget, 0, line: line)
+                    XCTAssertLessThanOrEqual(budget, 6, line: line)
+                    if stalled { time = 40; return 1 }
+                    time += min(delay, budget)
+                    return stable && delay <= budget ? 1 : nil
+                },
                 select: { _ in selections += 1 }
             )
             XCTAssertEqual(found, opensOnWait != nil, line: line)
@@ -110,7 +132,12 @@ final class PromptShareTests: XCTestCase {
         check(visible: [false])
         check(visible: [true, false])
         check(stable: false)
-        check(delay: 30)
+        // The system can take three seconds to report consecutive frames
+        // of a stationary shareCell during a cold launch.
+        check(opensOnWait: 2, delay: 3, expected: 1)
+        check(visible: [true, false], delay: 3)
+        check(delay: 7)
+        check(stalled: true)
     }
 
     @discardableResult
@@ -156,9 +183,9 @@ final class PromptShareTests: XCTestCase {
             directRow: original != nil, timeout: launchTimeout, now: { ProcessInfo.processInfo.systemUptime },
             waitForSave: { save.waitForExistence(timeout: $0) },
             stillChoosing: { choices.exists && !cancel.exists && !save.exists },
-            resolveRow: { () -> XCUICoordinate? in
+            resolveRow: { budget -> XCUICoordinate? in
                 guard let original,
-                      let point = activityPoint(vapor, in: choices, window: window, timeout: 2),
+                      let point = activityPoint(vapor, in: choices, window: window, timeout: budget),
                       abs(point.screenPoint.x - original.x) < 1,
                       abs(point.screenPoint.y - original.y) < 1 else { return nil }
                 return point
@@ -168,6 +195,7 @@ final class PromptShareTests: XCTestCase {
                 point.tap()
             }
         )
+        if !found, app.state == .runningForeground { capture("failed-share-extension") }
         XCTAssertTrue(found, "\(phase) extension did not open from \(route). \(app.debugDescription)")
         XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10),
                       "\(phase) extension did not load its selection. \(app.debugDescription)")
@@ -201,7 +229,6 @@ final class PromptShareTests: XCTestCase {
 
     func testSystemShareAppendsOnlyAfterReviewAndSurvivesRelaunchOnce() {
         let (app, id) = compose()
-        let compose = app.buttons["New session"]
         let prompt = app.textViews["vapor.compose.prompt"]
         XCTAssertTrue(prompt.waitForExistence(timeout: 10))
         prompt.tap()
@@ -222,7 +249,7 @@ final class PromptShareTests: XCTestCase {
         app.terminate()
         app.launchEnvironment["VAPOR_IOS_SAMPLE_SHARE"] = "review"
         app.launch()
-        compose.tap()
+        newSession(in: app, after: "save-link").tap()
         let add = app.buttons["vapor.share.add"]
         XCTAssertTrue(add.waitForExistence(timeout: 10), app.debugDescription)
         let disclosure = app.staticTexts["Record keeps the mic on when you switch apps or lock the screen."]
@@ -248,7 +275,7 @@ final class PromptShareTests: XCTestCase {
         XCTAssertEqual(prompt.value as? String, combined)
         app.terminate()
         app.launch()
-        compose.tap()
+        newSession(in: app, after: "add-link").tap()
         XCTAssertTrue(prompt.waitForExistence(timeout: 8))
         XCTAssertEqual(prompt.value as? String, combined)
         XCTAssertFalse(add.exists)
@@ -272,8 +299,7 @@ final class PromptShareTests: XCTestCase {
         finishShare(.cancel, in: app, phase: "Cancel note")
         app.terminate()
         app.launch()
-        let compose = app.buttons["New session"]
-        XCTAssertTrue(compose.waitForExistence(timeout: 12), "New session was missing after cancelling the share and reopening Vapor.")
+        let compose = newSession(in: app, after: "cancel-note")
         XCTAssertFalse(review.exists, "A cancelled share offered a review after relaunch.")
         compose.tap()
         XCTAssertTrue(prompt.waitForExistence(timeout: 8), "The composer did not reopen after cancellation.")
@@ -304,7 +330,7 @@ final class PromptShareTests: XCTestCase {
         XCTAssertEqual(prompt.value as? String, text)
         app.terminate()
         app.launch()
-        XCTAssertTrue(compose.waitForExistence(timeout: 12))
+        _ = newSession(in: app, after: "add-note")
         XCTAssertFalse(review.exists, "The cancelled link appeared after accepting the note.")
     }
 }

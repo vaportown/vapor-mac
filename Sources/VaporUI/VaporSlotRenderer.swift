@@ -531,6 +531,9 @@ private struct VaporForumThreadNodeView: View {
     let questions: [ForumQuestion]
     let decisions: [ForumDecision]
     let onAction: (@MainActor (String) -> Void)?
+    #if os(iOS)
+    @Environment(\.savedForumFilter) private var filter
+    #endif
 
     var body: some View {
         if let onAction {
@@ -547,6 +550,11 @@ private struct VaporForumThreadNodeView: View {
     private var preview: some View {
         let unansweredCount = questions.filter(\.isUnansweredOwnerQuestion).count
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        #if os(iOS)
+        let latest = SavedForumMatches(posts: posts, filter: filter)?.preview ?? posts.last
+        #else
+        let latest = posts.last
+        #endif
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
@@ -560,7 +568,7 @@ private struct VaporForumThreadNodeView: View {
                         .foregroundStyle(VaporTheme.inkMuted).accessibilityHidden(true)
                 }
             }
-            if let latest = posts.last {
+            if let latest {
                 ForumPostBody(source: latest.bodyMd, preview: true)
                     .font(VaporFont.reading(13))
                     .foregroundStyle(VaporTheme.ink)
@@ -569,7 +577,7 @@ private struct VaporForumThreadNodeView: View {
             }
             HStack(spacing: 6) {
                 Text(verbatim: thread.project).foregroundStyle(VaporTheme.accent)
-                Text("· \(posts.last?.authorLabel ?? thread.authorLabel)")
+                Text("· \(latest?.authorLabel ?? thread.authorLabel)")
                     .foregroundStyle(VaporTheme.inkMuted)
                 if unansweredCount > 0 {
                     VaporMonoChip(text: "\(unansweredCount) needs you", tint: VaporTheme.warn)

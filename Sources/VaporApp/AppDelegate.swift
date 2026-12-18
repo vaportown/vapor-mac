@@ -182,6 +182,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             dispatchMain()
         }
+        if CommandLine.arguments.dropFirst().first == "--transcribe-meeting" {
+            guard CommandLine.arguments.count == 2, getenv("SSH_CONNECTION") == nil,
+                  getenv("SSH_TTY") == nil else { Foundation.exit(64) }
+            do { try CloudHostLinker.requirePerson() } catch { Foundation.exit(1) }
+            Task { @MainActor in Foundation.exit(await TerminalDictation.runMeeting()) }
+            dispatchMain()
+        }
         if CommandLine.arguments.dropFirst().elementsEqual(["--dictate-prompt"]) {
             Task { @MainActor in Foundation.exit(await TerminalDictation.run()) }
             dispatchMain()

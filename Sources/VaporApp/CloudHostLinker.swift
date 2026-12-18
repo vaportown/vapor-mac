@@ -186,6 +186,7 @@ private final class CloudHostCommand {
                 let note = args == ["notes", "save", "--json-stdin"] || args == ["notes", "read", "--json-stdin"]
                 let limit = if file { MusicTake.audioLimit }
                     else if note { MeetingNote.envelopeLimit }
+                    else if args == ["mission", "edit", "--json-stdin"] { MissionEdit.responseLimit + 1 }
                     else { (attachment ? 17 : 4) * 1024 * 1024 }
                 let drain = CLIOutputDrain(handle: stdout.fileHandleForReading, limit: limit)
                 self.drain = drain

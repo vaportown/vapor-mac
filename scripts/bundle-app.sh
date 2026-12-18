@@ -293,6 +293,8 @@ cat > "$OUT_PATH/Contents/Info.plist" <<EOF
   </dict></array>
   <key>VaporTerminalDictationProtocol</key>
   <integer>1</integer>
+  <key>VaporTerminalMeetingProtocol</key>
+  <integer>1</integer>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>

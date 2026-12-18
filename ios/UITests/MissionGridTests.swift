@@ -1,0 +1,94 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import XCTest
+
+@MainActor
+final class MissionGridTests: XCTestCase {
+    // spec[verify mission.grid.section] spec[verify ui.navigation.compact-detail]
+    // spec[verify list.one] spec[verify ui.stats.compact]
+    func testChooseAPausedMissionThenOpenTheSessionOfAWithdrawnMission() async throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "mixed-grid"
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        app.launch()
+        let notes = app.buttons["vapor.grid.mission.studio.notes"]
+        let publish = app.buttons["vapor.grid.mission.studio.publish"]
+        let build = app.buttons["vapor.sessions.row.studio:studio-build"]
+        let other = app.buttons["vapor.sessions.row.studio:studio-review"]
+        let paused = app.staticTexts["vapor · Paused"]
+        let back = app.buttons["Back"]
+        func capture(_ name: String) {
+            XCTAssertEqual(app.state, .runningForeground)
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = name
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        func rotate(wide: Bool) async throws {
+            XCUIDevice.shared.orientation = wide ? .landscapeLeft : .portrait
+            let until = ContinuousClock.now + .seconds(20)
+            var previous = CGRect.zero
+            repeat {
+                let frame = app.windows.firstMatch.frame
+                if !frame.isEmpty, frame == previous, wide ? frame.width > frame.height : frame.width < frame.height {
+                    if wide ? (notes.exists && paused.exists && notes.frame.maxX < paused.frame.minX) : !notes.exists { return }
+                }
+                previous = frame
+                try await ContinuousClock().sleep(for: .milliseconds(100))
+            } while ContinuousClock.now < until
+            XCTFail("Mission detail did not settle in the expected layout.")
+        }
+
+        for row in [notes, publish, build, other] {
+            XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 8))
+            assertTapTarget(row)
+        }
+        XCTAssertLessThan(notes.frame.maxY, publish.frame.minY)
+        XCTAssertLessThan(publish.frame.maxY, build.frame.minY)
+        XCTAssertLessThan(build.frame.maxY, other.frame.minY)
+        XCTAssertGreaterThan(build.frame.minX, other.frame.minX)
+        XCTAssertEqual(app.buttons.matching(identifier: build.identifier).count, 1)
+        let fuel = notes.label + " " + (notes.value as? String ?? "")
+        XCTAssertTrue(fuel.contains("12 fuel available"), fuel)
+        XCTAssertTrue(fuel.contains("Daily 20"), fuel)
+        XCTAssertLessThanOrEqual(notes.frame.height, 80)
+        capture("ios-mixed-sessions")
+
+        tapSheetTarget(notes, in: app, "Review release notes")
+        XCTAssertTrue(paused.waitForExistence(timeout: 8))
+        XCTAssertTrue(notes.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        capture("ios-mixed-paused")
+        try await rotate(wide: true)
+        XCTAssertTrue(notes.isHittable)
+        XCTAssertTrue(paused.isHittable)
+        capture("ios-mixed-wide")
+        try await rotate(wide: false)
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.025, dy: 0.45))
+        edge.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)))
+        XCTAssertTrue(publish.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertFalse(paused.exists)
+
+        tapSheetTarget(publish, in: app, "Ship the build")
+        XCTAssertTrue(app.staticTexts["This Mission is unavailable on the selected host."].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Reload Mission"].waitForExistence(timeout: 5))
+        XCTAssertFalse(build.exists)
+        capture("ios-mixed-withdrawal")
+        tapSheetTarget(back, in: app, "Back to Sessions")
+        XCTAssertTrue(notes.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(publish.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(build.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertEqual(build.frame.minX, other.frame.minX, accuracy: 1)
+        capture("ios-mixed-recovered")
+        tapSheetTarget(build, in: app, "Build iOS companion", titleBand: true)
+        // spec[verify session.panel.open]
+        let current = app.staticTexts["ios.activity.heading"]
+        XCTAssertTrue(current.waitForExistence(timeout: 8))
+        XCTAssertEqual(current.label, "Current turn")
+        XCTAssertFalse(paused.exists)
+        capture("ios-mixed-session-detail")
+    }
+}

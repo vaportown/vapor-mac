@@ -381,9 +381,9 @@ public enum NearbyFilePreview {
             buffer.append(block)
             guard buffer.count == offer.bytes else { return }
             #if canImport(CryptoKit)
-            let digest = SHA256.hash(data: buffer).map { String(format: "%02x", $0) }.joined()
+            let digest = TelemetryHash.hex(Array(SHA256.hash(data: buffer)))
             #else
-            let digest = TelemetryHash.sha256(Array(buffer)).map { String(format: "%02x", $0) }.joined()
+            let digest = TelemetryHash.hex(TelemetryHash.sha256(Array(buffer)))
             #endif
             guard digest == offer.sha256 else {
                 update(nil)

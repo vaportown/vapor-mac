@@ -70,7 +70,7 @@ SERVICE_PLIST = "Resources/SpeechService/Info.plist"
 FAMILIES = {
     # Opening an audio input, in any framework. Today's engine and the three places that
     # start it (the dictation key or button in the Mac app, the hold in the phone app, and
-    # `--dictate-prompt`), chunked capture's Mac source (switched off), and the permission
+    # the terminal after F2 or a confirmed meeting), chunked capture's Mac source (switched off), and permission
     # prompts asked at the person's first press.
     "audio capture": (
         ["AVCapture", "AVAudioEngine", "AVAudioInputNode", "inputNode", "AVAudioSinkNode", "installTap", "AVAudioRecorder",
@@ -154,6 +154,7 @@ FAMILIES = {
          "Sources/VaporApp/NotificationLaunch.swift", "Sources/VaporApp/OnboardingWindow.swift",
          "Sources/VaporApp/PanelShortcutController.swift", PERMISSIONS, "Sources/VaporApp/PoolStore+Identity.swift",
          "Sources/VaporApp/PoolStore.swift", "Sources/VaporMacCore/KeychainTokenStore.swift", "Sources/VaporUI/LocalModelSettings.swift",
+         "Sources/VaporUI/PanelSizes.swift",
          "Sources/VaporIOS/IOSAvailability.swift", "Sources/VaporIOS/IOSPlaceSettings.swift", "Sources/VaporIOS/IOSMissionAutomations.swift",
          "Sources/VaporIOS/IOSPoolStore.swift", "Sources/VaporIOS/IOSReviewedSessions.swift",
          # The iOS touch feedback preference controls UIKit haptic output only.
@@ -192,8 +193,9 @@ URL_OPEN_FILES = {DELEGATE}
 # The app's launch flags: every string literal starting with `-` in a file that reads the
 # launch arguments. Such a file may not join a string literal with `+`, so a flag cannot be
 # built from pieces there.
+# --transcribe-meeting requires a foreground person terminal and a separate start line.
 # --workflow enters the offline public-reference window before the owner workspace starts.
-LAUNCH_FLAGS = {"--install-search-model", "--launch-check", "--dictate-prompt", "--render-marketing", "--render-snapshots", "--workflow"}
+LAUNCH_FLAGS = {"--install-search-model", "--launch-check", "--dictate-prompt", "--transcribe-meeting", "--render-marketing", "--render-snapshots", "--workflow"}
 JOINED_LITERAL = re.compile(rb'"(?:[^"\\\n]|\\.)*"\s*\+|\+\s*"(?:[^"\\\n]|\\.)*"')
 # Nor may it spell a character of a literal as a Unicode escape, or start a literal with an
 # interpolated literal, so a flag cannot be hidden from LAUNCH_FLAGS that way.
@@ -371,6 +373,7 @@ DEFAULTS_KEYS = {
     "Sources/VaporApp/PoolStore.swift": {"Self.cloudRelayURLKey", "Self.daemonURLKey", "Self.setupHiddenKey",
                                          "Self.useCloudRelayKey", "discoveryDefaultsKey"},
     "Sources/VaporUI/LocalModelSettings.swift": {"internalFlag"},
+    "Sources/VaporUI/PanelSizes.swift": {"Self.preference"},
     # Personal ranking preference. Preparing the local index requires a separate button press.
     "Sources/VaporUI/SpacesModel.swift": {"preferencesKey"},
     "Sources/VaporUI/VaporComposerHistory.swift": {'"vapor.composer.search.similar-meaning"'},
@@ -396,6 +399,8 @@ DEFAULTS_KEYS = {
 
 # Every environment name the readers above name.
 ENVIRONMENT_NAMES = {
+    # Remote terminals cannot request a long recording on this Mac.
+    "SSH_CONNECTION", "SSH_TTY",
     # Folder visits pin the chosen host and directory for the life of the reader.
     "VAPOR_DIRECTORY_HOST_ID", "VAPOR_DIRECTORY_ROOT_ID",
     # CloudHostLinker refuses inherited session markers for personal prompts and
@@ -427,7 +432,7 @@ MAC_PLIST_KEYS = {
     "CFBundleTypeRole", "CFBundleURLName", "CFBundleURLSchemes", "CFBundleURLTypes", "CFBundleVersion", "LSMinimumSystemVersion",
     "LSUIElement", "NSAppleEventsUsageDescription", "NSHighResolutionCapable", "NSHumanReadableCopyright", "NSMicrophoneUsageDescription",
     "SUEnableAutomaticChecks", "SUFeedURL", "SUPublicEDKey", "VaporOfficialBuild", "VaporTerminalDictationProtocol",
-    "VaporPDFRendererHashes", "NSBonjourServices", "NSLocalNetworkUsageDescription",
+    "VaporTerminalMeetingProtocol", "VaporPDFRendererHashes", "NSBonjourServices", "NSLocalNetworkUsageDescription",
 }
 PHONE_PLIST_KEYS = {
     "BGTaskSchedulerPermittedIdentifiers", "CFBundleDevelopmentRegion", "CFBundleExecutable", "CFBundleIdentifier",

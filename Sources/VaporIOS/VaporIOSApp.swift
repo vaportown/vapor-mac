@@ -83,10 +83,10 @@ private struct IOSOwnerWindow: View {
 
     private var acceptsInput: Bool {
         #if DEBUG && targetEnvironment(simulator)
-        if store.isPreview, let scenario = IOSPreviewScenario.current,
-           [.sessionRowActions, .sessionArchive, .missionPassFuel, .forumInlinePanel, .forumWorkflow,
-            .transcriptDocument, .accessRetry, .savedMacs].contains(scenario) {
-            return true
+        if store.isPreview, let scenario = IOSPreviewScenario.current {
+            if let mission = scenario.missionScene { return mission.acceptsInput }
+            return [.sessionRowActions, .sessionArchive, .forumInlinePanel, .forumWorkflow,
+                    .transcriptDocument, .accessRetry, .savedMacs].contains(scenario)
         }
         #endif
         return !store.isPreview
@@ -103,6 +103,7 @@ private struct IOSOwnerWindow: View {
             }
         }
         .modifier(IOSWindowTooltips())
+        .environment(\.panelSizes, store.panelSizes)
         .onChange(of: store.updateRequired || !store.isSignedIn) { _, restricted in
             if restricted { store.navigation.endMission() }
         }

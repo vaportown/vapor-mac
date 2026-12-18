@@ -25,14 +25,13 @@ extension NativeAppsPage {
     }
 
     @ViewBuilder func itemEditor(_ app: NativeApp) -> some View {
-        labeled(app.view.itemLabel) {
+        labeled(app.view.itemLabel, .title) {
             TextField("Title", text: $model.values.title).font(VaporFont.code(14))
-                .focused($focus, equals: .title)
                 .onSubmit { saveItem(app) }
                 .accessibilityIdentifier("vapor.apps.item.title")
         }
         ForEach(app.view.inputs, id: \.self) { field in
-            labeled(field.label) {
+            labeled(field.label, .field(field)) {
                 let binding = Binding(get: { model.values[field] }, set: { model.values[field] = $0 })
                 if field == .note {
                     TextField("Optional", text: binding, axis: .vertical).lineLimit(2...14).font(VaporFont.code(14))
@@ -62,8 +61,8 @@ extension NativeAppsPage {
 
     @ViewBuilder func designEditor(_ app: NativeApp) -> some View {
         if let draft = Binding($model.draft) {
-            labeled("App name") { TextField("Name", text: draft.name) }
-            labeled("Item name") { TextField("Item", text: draft.itemLabel) }
+            labeled("App name", .name) { TextField("Name", text: draft.name) }
+            labeled("Item name", .itemLabel) { TextField("Item", text: draft.itemLabel) }
             caption("Layout")
             VStack(spacing: 0) {
                 ForEach(NativeAppDesign.Layout.allCases, id: \.self) { layout in
@@ -75,7 +74,7 @@ extension NativeAppsPage {
                                 VaporGlyphIcon(glyph: .check, size: 14).foregroundStyle(VaporTheme.accent)
                             }
                         }
-                        .frame(minHeight: 38).contentShape(Rectangle())
+                        .frame(minHeight: PanelChoice.rowHeight(38)).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(draft.wrappedValue.layout == layout ? .isSelected : [])
@@ -107,7 +106,7 @@ extension NativeAppsPage {
 
     @ViewBuilder var sourceEditor: some View {
         explanation("Edit the name, item name, layout, or fields. Keep the ID and version.")
-        labeled("Design") {
+        labeled("Design", .source) {
             TextField("Design", text: $model.source, axis: .vertical)
                 .lineLimit(12...48).autocorrectionDisabled()
                 #if os(iOS)

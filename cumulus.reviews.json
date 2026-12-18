@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "Pinned vlint 0.9.3 mapped 64 journeys, 20 commands, 419 steps and 411 distinct images. All 53 documented names and 296 runner and source paths resolve. Traced VLINT_WALK_DIR through the Mac and iPhone runners. The checked frame lists cover the exact reply, recovered transcript, read-only receipt after relaunch and five microphone permission states. All 19 CI scope tests passed across the two runtime inventories. Version 2 and a missing action failed. An added step and a note parsed. These checks cover routing and inventory. Device pairing and physical audio need separate tests.",
-    "fingerprint": "bba4641f532d06e498789a520774abae4a4ce1da0eefab1fbb0cceabaccf796a"
+    "evidence": "Pinned vlint 0.9.3 mapped 71 journeys across 26 replay commands with 472 steps and 464 distinct checkpoint images. Verified the source paths, version, missing-action and missing-recovery probes. On the integrated 0.7.62 SDK, 483 Mac tests passed. Eighteen fresh offscreen processes each resized the mounted Forum panel, folded it with Command-J, reopened the same pin and folded it again. The failed removal retained the tab and an explicit retry cleared it. The iOS simulator app and tests compiled with the title-band gesture. The dedicated simulator replay is part of CI.",
+    "fingerprint": "cb4c70c987eb6743a27300f41ec712abaf8cb38c1bfca62749fef4155b74c0b0"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -85,9 +85,9 @@
   },
   "reset.recovery": {
     "assessment": "supported",
-    "date": "2026-12-17",
-    "evidence": "Inspected 12-recovery-claim-reset-signin.png on 5fd66c42. The simulated warning and both Open Sign-In and Retry buttons are visible. PoolStore checks the current local harness and Claude sign-in reason. SnapshotRenderer uses the shared warning text with empty actions. The journey step values remain unchanged.",
-    "fingerprint": "000933e5184e12597f8d19af43ebd5951d7dc042f7dc26aaf59cde0efc733b06"
+    "date": "2026-12-18",
+    "evidence": "The snapshot store still prohibits connections. The keyboard test injects an ephemeral URL session limited to a synthetic read. Inspected 12-recovery-claim-reset-signin.png and compared the shared sign-in message, Open Sign-In and Retry to PoolStore and the simulated empty actions. No login or reset was performed.",
+    "fingerprint": "6b92971a0e66ef4205f235482b2b8b36e3988a5ff0733727fd7d172e88f54b4e"
   },
   "reset.request": {
     "assessment": "supported",
@@ -122,8 +122,8 @@
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "At 156fc434 I checked all seven passages and the unchanged archive code against the prior offscreen run with 40 SessionGridAppTests, 15 OlderSessionTests and 11 ContinuousListTests passing. MainWindowKeys requires a selection outside an editor for Command-Delete. SessionArchive and state/archive.rs at v0.7.62 (7a51d697) keep a working pane visible until the selected host confirms closure. Unarchive removes the mark on this Mac. In SessionGrid and SessionGridView I verified newest first, 24 at a time, automatic loading and More archived sessions. I inspected the archive, menu and older preview captures. Retry keeps 25, then 26 and 27 finish the line. Preview 26 stays open on return. OlderSessions checks host, cursor, filter and exclusions. Empty groups retain Show older. Marked previews lack session commands. The position tests cover a held press through resize, open previews and keyboard order. I checked 248 viewport states and 3,824 action targets.",
-    "fingerprint": "5936c30dd4dba15100d61fed94b355fb0c6032a34a57afb21af04d9f71ad0bad"
+    "evidence": "Replayed 41 SessionGridAppTests, 15 OlderSessionTests, 11 ContinuousListTests and MainWindowKeysTests with the integrated archive jump and keyboard changes. Checked overlapping pages, long jumps in both directions, menu reuse, newest first paging in groups of 24, empty-page cursors, retry, and shortcuts while a Mission or editor has focus. The local reader handles previews without a live session.",
+    "fingerprint": "757446236471ff1146d5be70d11ef8279551005852d257bd9e62e8e8c6a1f4e1"
   },
   "session.prompts": {
     "assessment": "supported",
@@ -133,9 +133,9 @@
   },
   "share.draft": {
     "assessment": "supported",
-    "date": "2026-12-17",
-    "evidence": "Inspected the three ordered PromptShareTests images from hosted iOS run 50172648154. The extension stages the link, the inbox shows a review above the original writing and the restored draft contains that writing and one link. IOSSessionsView puts IOSSharedPromptReview before the editor. Both PromptShareInboxTests and 17 CurrentPromptDraftTests passed on the offscreen build after beeef760, including every interrupted transfer step, a failed write and retry, edits during recovery and isolation across pairings.",
-    "fingerprint": "5d3445f79191ccf2f3c6a5e24cf4554ee16dfd513fb7e407a9ba51ec929d8f8d"
+    "date": "2026-12-18",
+    "evidence": "Prior iPhone 16 captures and the restored image from 50232908367 show Save, a review above the writing, then the original text and one URL. IOSSessionsView reads the inbox before the editor. All 35 Mac inbox and draft tests passed offscreen, including interruption, retry after failed writes, newer edits and pairing isolation. Run 50233083066 found no New session buttons on relaunch. Run 50232908367 could not reopen the note share. The replay now waits for the button and gives the same unique activity row up to six seconds to settle inside the original deadline. The three-second delay case failed with the previous limit and passed with the new one. Full replays run in CI.",
+    "fingerprint": "2b411f1f5fce3343ca315ae78388d6da759604cd2d8c25574e9cc85d6de4fa97"
   },
   "shortcut.notation": {
     "assessment": "supported",

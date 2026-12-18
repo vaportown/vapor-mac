@@ -300,6 +300,11 @@ enum IOSPreview {
     }
 
     #if targetEnvironment(simulator)
+    nonisolated static var mixedGrid: Bool {
+        IOSPreviewScenario.current == .sessionRowActions &&
+            ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "mixed-grid"
+    }
+
     // The disposable simulator delivers this locally without a prompt or APNs registration.
     private static func postSessionNotification() async throws {
         let center = UNUserNotificationCenter.current()
@@ -320,6 +325,11 @@ enum IOSPreview {
             try await Task.sleep(for: .milliseconds(100))
         } while ContinuousClock.now < deadline
         assertionFailure("The simulator did not deliver the session notification.")
+    }
+
+    static var illustratedForum: Bool {
+        IOSPreviewScenario.current == .forumInlinePanel
+            && ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "forum-sketch"
     }
 
     static var microphoneRecovery: Bool {
@@ -488,20 +498,24 @@ enum IOSPreview {
     /// The simulator supplies only a generated page and one reviewed block.
     /// Exercise the typed reader and decoder without opening a live connection.
     static func connectTurn(_ reader: NearbyTurn.Reader, code: String) async throws {
-        guard isTurnFixture(reader.kind), code == "sample" || code == "damaged" else { throw CancellationError() }
         let image = reader.kind == .png
+        guard isTurnFixture(reader.kind), code == "sample" || code == "damaged" || (image && code == "page") else {
+            throw CancellationError()
+        }
         let bytes = image ? chartPNG() : Data(originalReply.utf8)
         let first = 3 << 30
         let hash = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
-        let page = try JSONSerialization.data(withJSONObject: [
+        var fields: [String: Any] = [
             "turn": 5, "kind": reader.kind.rawValue,
             "summary": image ? "The chart shows all six build checks." : "The launch fix passed all six checks.",
             "offer": ["first": first, "sha256": hash, "bytes": bytes.count, "format": image ? "image/png" : "text/markdown"]
-        ], options: [.sortedKeys])
+        ]
+        if code == "page" { fields["part"] = NearbyTurn.ImagePart.firstPage.rawValue }
+        let page = try JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys])
         try await reader.connect(using: { request in
             guard let request else { return page }
             guard request == first else { throw CancellationError() }
-            return code == "sample" ? bytes : Data(bytes.dropLast())
+            return code == "damaged" ? Data(bytes.dropLast()) : bytes
         }, onClose: {})
     }
 
@@ -941,12 +955,52 @@ final class IOSPreviewNetworkBlocker: URLProtocol, @unchecked Sendable {
         let lock = NSLock()
         var value = 0
         var checks = 0
+        var buildWithdrawn = false
     }
     private static let counter = Counter()
     static var requestCount: Int { counter.lock.withLock { counter.value } }
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     #if targetEnvironment(simulator)
+    /// Read through the real relay client. The active Mission disappears when
+    /// opened, leaving its running session reachable from the next list.
+    private func mixedReply(_ url: URL) -> (Int, Data)? {
+        guard request.httpMethod == "GET", let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return nil }
+        let host = [URLQueryItem(name: "host_id", value: "studio")]
+        let page = host + [URLQueryItem(name: "limit", value: String(MissionWire.pageSize))]
+        func row(_ id: String, _ title: String, running: Bool) -> [String: Any] {
+            [
+                "host": "studio", "id": id, "revision": 4, "balance_microfuel": 12_000_000,
+                "status": running ? "active" : "paused", "pending_wake": false, "goals": [],
+                "active_run_id": (running ? "studio-build" : nil) as Any,
+                "brief": [
+                    "title": title, "project": "vapor", "cwd": "/home/dev/src/vapor",
+                    "instructions": "Check the release notes before publishing.", "work_class": "routine",
+                    "daily_microfuel": 20_000_000, "capacity_microfuel": 30_000_000,
+                    "estimate_microfuel": 1_000_000, "wake": ["kind": "manual"]
+                ]
+            ]
+        }
+        let notes = row("notes", "Review release notes", running: false)
+        let body: [String: Any]
+        switch url.path {
+        case "/api/relay/v1/missions" where query == page:
+            let withdrawn = Self.counter.lock.withLock { Self.counter.buildWithdrawn }
+            let rows = withdrawn ? [notes] : [notes, row("publish", "Ship the build", running: true)]
+            body = ["host": "studio", "missions": rows, "next_cursor": NSNull()]
+        case "/api/relay/v1/missions/notes" where query == host:
+            body = notes
+        case "/api/relay/v1/missions/notes/passes" where query == page:
+            body = ["host": "studio", "passes": [], "next_cursor": NSNull()]
+        case "/api/relay/v1/missions/publish" where query == host:
+            Self.counter.lock.withLock { Self.counter.buildWithdrawn = true }
+            return (404, Data("{}".utf8))
+        default: return nil
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: body) else { return nil }
+        return (200, data)
+    }
+
     // Validate only the synthetic draft in memory. URLSession may move it into a stream.
     private func matchesLinkDraft(on url: URL) -> Bool {
         guard request.value(forHTTPHeaderField: "X-Vapor-Prompt-Author") == "person",
@@ -972,6 +1026,13 @@ final class IOSPreviewNetworkBlocker: URLProtocol, @unchecked Sendable {
 
     override func startLoading() {
         #if targetEnvironment(simulator)
+        if IOSPreview.mixedGrid, let url = request.url, let (status, data) = mixedReply(url),
+           let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil) {
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         let draft = IOSPreviewScenario.current == .sessionRowActions && IOSPreviewScenario.draftTestID != nil
         if draft, request.httpMethod == "GET", let url = request.url, url.path == "/api/relay/v1/missions",
            URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.filter({ $0.name == "host_id" }).map(\.value) == ["studio"],

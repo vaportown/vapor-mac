@@ -119,7 +119,7 @@ final class SpeechEntryTests: XCTestCase {
         ("App Intents, Shortcuts, scripting, Services, user activities", "none exist", .family("intents, scripting, and services")),
         ("Class or symbol names built at run time", "pinned to test detection and the core's loader", .family("names built at run time")),
         ("Launch arguments, read anywhere in the app", "pinned readers; the flags are pinned", .family("launch arguments")),
-        ("The app's launch flags", "`--launch-check`, `--dictate-prompt`, and the two renders", .pinned("launch flags")),
+        ("The app's launch flags", "`--launch-check`, `--dictate-prompt`, and the two renders. A foreground person terminal must also send the start line for `--transcribe-meeting`.", .pinned("launch flags")),
         ("Environment variables (`VAPOR_MAC_*`, `VAPOR_DAEMON_URL`, `VAPOR_LOCAL_MLX_URL`, others)",
          "pinned readers and names: file locations, test windows, server addresses; none starts a recording", .family("environment")),
         ("Environment variable names", "pinned", .pinned("environment names")),

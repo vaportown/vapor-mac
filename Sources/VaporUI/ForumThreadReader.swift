@@ -15,10 +15,12 @@ struct ForumThreadReader: View {
     let scroll: VaporScrollController
     let postActions: (@MainActor (ForumPost) -> AnyView)?
     let lastReply: ForumReplyReceipt?
+    var matches: SavedForumMatches? = nil
     var anchor: ForumThreadPreview.Cursor? = nil
     var onInvalidRead: (() -> Void)? = nil
 
     @State private var visiblePages = 1
+    @State private var showAll = false
     @State private var readingHost = false
     @State private var previews: [ForumThreadPreview] = []
     @State private var formattedDocuments = 0
@@ -28,11 +30,28 @@ struct ForumThreadReader: View {
 
     var body: some View {
         if !readingHost && anchor == nil {
-            let pages = snapshot.postPages(for: thread)
+            let filtering = matches != nil && !showAll
+            let pages = snapshot.postPages(for: thread, matches: filtering ? matches : nil)
             let visible = pages.prefix(visiblePages)
+            if matches != nil {
+                HStack(spacing: 8) {
+                    Text(filtering ? (pages.isEmpty ? "Matching posts unavailable" : "Matching posts") : "Saved posts")
+                        .font(VaporFont.bold(13))
+                        .foregroundStyle(VaporTheme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    FieldPageButton(filtering ? "All saved posts" : "Show matches") {
+                        visiblePages = 1
+                        showAll.toggle()
+                        scroll.scrollToTop(animated: false)
+                    }
+                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                    .accessibilityIdentifier("vapor.forum.toggleMatches")
+                }
+            }
             // The snapshot covers at most 100 threads and 200 posts. A project panel
             // can also discard rows for threads outside its window.
-            if let client, client.canReadForumThread(thread, hostId: hostId),
+            if !filtering, let client, client.canReadForumThread(thread, hostId: hostId),
                pages.isEmpty || snapshot.posts.count >= 200 || snapshot.threads.count >= 100
                 || thread.updatedAt > (pages.last?.last?.createdAt ?? 0) {
                 FieldPageButton("Read host pages") { useHost(true) }

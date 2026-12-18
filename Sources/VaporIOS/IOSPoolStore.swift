@@ -26,8 +26,9 @@ final class IOSPoolStore {
         }
     }
     @ObservationIgnored weak var chapterAccess: SharedChapterAccess?
+    let missionGrid = CompanionMissionGrid()
     private(set) var accountVisit = UUID() {
-        didSet { chapterAccess?.revoke() }
+        didSet { chapterAccess?.revoke(); updateMissionAccess() }
     }
     var state = PoolState() {
         didSet {
@@ -35,6 +36,10 @@ final class IOSPoolStore {
             if (oldValue.hasCurrentHosts && !state.hasCurrentHosts)
                 || !SessionIdentity.same(oldValue.selectedHostId, state.selectedHostId) {
                 accountVisit = UUID()
+            } else if oldValue.hasCurrentHosts != state.hasCurrentHosts || !oldValue.hosts.elementsEqual(state.hosts, by: {
+                $0.online == $1.online && SessionIdentity.same($0.hostId, $1.hostId)
+            }) {
+                updateMissionAccess()
             }
             if state.tasks.isEmpty || state.subscriptionRequired { VaporAppCoreBridge.shared.discardSessionProjections() }
             if navigation.shouldEndMission(from: oldValue, to: state) { navigation.endMission() }
@@ -46,7 +51,36 @@ final class IOSPoolStore {
     var cachedSessionsAt: UInt64?
     // A socket or one changed row cannot confirm the other rows left from an earlier connection.
     private(set) var hasSessionList = false {
-        didSet { if !hasSessionList { chapterAccess?.revoke() } }
+        didSet {
+            if !hasSessionList { chapterAccess?.revoke() }
+            if oldValue != hasSessionList { updateMissionAccess() }
+        }
+    }
+
+    private func updateMissionAccess() {
+        var live = !isPreview
+        #if DEBUG && targetEnvironment(simulator)
+        if isPreview { live = IOSPreview.mixedGrid }
+        #endif
+        missionGrid.observe(state, visit: accountVisit, allowed: live && isSignedIn && hasSessionList)
+    }
+
+    // spec[impl mission.grid.section]
+    func readMissionGrid(_ ticket: UUID) async {
+        guard !Task.isCancelled, ticket == missionGrid.request else { return }
+        let source = client
+        await missionGrid.load(ticket) { [weak self] host, after in
+            guard let self, !Task.isCancelled, self.missionGrid.request == ticket,
+                  self.macChoices.permitsMissionSession(host) else { throw CancellationError() }
+            do {
+                return try await source.missions(host: host, after: after)
+            } catch {
+                if !Task.isCancelled, self.missionGrid.request == ticket, !self.isPreview {
+                    self.handleReadAccessError(error)
+                }
+                throw error
+            }
+        }
     }
     var sessionActivity: CompanionSessionActivity {
         CompanionSessionActivity(state, hasSessionList: hasSessionList)
@@ -170,6 +204,7 @@ final class IOSPoolStore {
 
     let recorder: FlightRecorder
     let isPreview: Bool
+    let panelSizes: PanelSizes
     private let keychain = KeychainTokenStore()
     private let session: URLSession
     private var wsLoopTask: Task<Void, Never>?
@@ -210,6 +245,7 @@ final class IOSPoolStore {
     init() {
         self.modelPreference = SessionModelPreference(defaults: .standard)
         self.isPreview = false
+        self.panelSizes = PanelSizes(defaults: .standard)
         self.microphone = MobileRecording.Permission(inspect: MobileRecording.Access.current)
         // Fail fast offline and require TLS 1.3 minimum for system post-quantum key exchange.
         self.session = URLSession(configuration: VaporClient.makeRelaySessionConfiguration())
@@ -238,6 +274,7 @@ final class IOSPoolStore {
     init(preview scenario: IOSPreviewScenario) {
         self.modelPreference = .init()
         self.isPreview = true
+        self.panelSizes = PanelSizes()
         self.microphone = MobileRecording.Permission {
             #if targetEnvironment(simulator)
             if IOSPreview.microphoneRecovery { return IOSPreview.microphoneAccess }

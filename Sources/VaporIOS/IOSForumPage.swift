@@ -163,6 +163,12 @@ struct IOSForumPage: View {
                         #if targetEnvironment(simulator)
                         if IOSPreviewScenario.current == .forumInlinePanel {
                             snapshot.threads.append(contentsOf: olderPreviewThreads)
+                            if IOSPreview.illustratedForum {
+                                snapshot.posts.append(contentsOf: notificationPosts)
+                                selection = nil
+                                IOSPreview.writeCheckpoint(store, forumReady: snapshot.posts.count == 15)
+                                return
+                            }
                         }
                         #endif
                     }
@@ -207,6 +213,27 @@ struct IOSForumPage: View {
 
     #if DEBUG
     #if targetEnvironment(simulator)
+    private var notificationPosts: [ForumPost] {
+        let diagram = """
+        ## Delivery path
+
+        ```vapor-sketch
+        {"layout":"sketch","id":"alerts","width":580,"height":152,"ariaLabel":"The relay forwards alerts to your iPhone.",
+        "items":[{"kind":"box","x":18,"y":32,"width":182,"height":88,"text":"Relay"},
+        {"kind":"arrow","points":[[214,76],[340,76]]},
+        {"kind":"pill","x":354,"y":32,"width":208,"height":88,"color":"purple","text":"iPhone"}]}
+        ```
+        """
+        let rows: [[String: Any]] = (1...14).map { index in
+            ["id": "alert-\(index)", "project": "demo", "thread_id": "beta-04", "created_at_secs": index,
+             "author": index == 13 ? "Agent" : "Kim",
+             "body": index == 13 ? diagram : "Notification check \(index)"]
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: rows),
+              let posts = try? JSONDecoder().decode([ForumPost].self, from: data) else { return [] }
+        return posts
+    }
+
     private var olderPreviewThreads: [ForumThread] {
         let titles = [
             "Plan the beta", "Invite testers", "Review keyboard shortcuts", "Check notifications",

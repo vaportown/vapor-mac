@@ -27,6 +27,12 @@ private extension EnvironmentValues {
     @Entry var measuringForumIndex = false
 }
 
+#if os(iOS)
+extension EnvironmentValues {
+    @Entry var savedForumFilter = ""
+}
+#endif
+
 struct ForumIndexRow: ViewModifier {
     @Environment(\.measuringForumIndex) private var measuring
     let row: VaporViewNode
@@ -116,6 +122,10 @@ public struct VaporForumWorkspaceView: View {
         }
     }
     @State private var scrollController = VaporScrollController()
+    #if os(iOS)
+    private enum Field { case search }
+    @FocusState private var focus: Field?
+    #endif
 
     public init(
         snapshot: ForumSnapshot,
@@ -239,14 +249,17 @@ public struct VaporForumWorkspaceView: View {
                 VaporHairline(subtle: true)
             }
 
-            ForumViewport(input: input, client: client, onAction: handleNodeAction) {
+            ForumViewport(input: input, client: client, onAction: handleNodeAction) { matches in
                 Self.document(controller: scrollController) {
                     if let question { questionCard(question) }
-                    else if let thread { threadDetail(thread) }
+                    else if let thread { threadDetail(thread, matches: matches) }
                 }
             }
             .id(scope)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            #if os(iOS)
+            if !reading, focus == .search { VaporFormKeyboard { focus = nil } }
+            #endif
         }
         .preference(key: VaporForumBack.self, value: usesWindowBack && reading && handoff == nil ? back : nil)
         .background(VaporTheme.panelBg)
@@ -281,37 +294,50 @@ public struct VaporForumWorkspaceView: View {
         let input: ProjectionInput?
         let client: VaporClient?
         let onAction: @MainActor (String) -> Void
-        @ViewBuilder let detail: () -> Detail
+        @ViewBuilder let detail: (SavedForumMatches?) -> Detail
         @State private var position = VaporListPosition()
         @State private var projection: (ProjectionInput, VaporViewNode)?
+        @State private var matches: SavedForumMatches?
 
         var body: some View {
             VStack(spacing: 0) {
                 if let input {
                     if let projection, projection.0 == input {
-                        list(projection.1)
+                        list(projection.1, input: input)
                     } else if input.mode == nil {
                         list(VaporAppCoreBridge.shared.projectForumPage(
-                            snapshot: input.snapshot, filter: input.filter, canAnswer: input.canAnswer))
+                            snapshot: input.snapshot, filter: input.filter, canAnswer: input.canAnswer), input: input)
                     } else {
                         ProgressView().controlSize(.small)
                     }
                 } else {
-                    detail()
+                    detail(matches)
                 }
+            }
+            .onChange(of: input != nil) { _, listing in
+                if listing { matches = nil }
             }
             .task(id: input) {
                 if let input, let client { await project(input, client: client) }
             }
         }
 
-        private func list(_ node: VaporViewNode) -> some View {
+        private func list(_ node: VaporViewNode, input: ProjectionInput) -> some View {
             VaporForumWorkspaceView.document(controller: position.controller, position: position) {
                 VaporSlotRenderer(node: node, onAction: { id in
                     position.remember(id)
+                    #if os(iOS)
+                    if !input.page.isPersonalForum, id.hasPrefix("forum.thread.") {
+                        let thread = String(id.dropFirst("forum.thread.".count))
+                        matches = input.snapshot.savedMatches(threadID: thread, filter: input.filter)
+                    }
+                    #endif
                     onAction(id)
                 })
                 .environment(\.measuringForumIndex, true)
+                #if os(iOS)
+                .environment(\.savedForumFilter, input.page.isPersonalForum ? "" : input.filter)
+                #endif
             }
         }
 
@@ -371,8 +397,17 @@ public struct VaporForumWorkspaceView: View {
             VaporGlyphIcon(glyph: .search, size: 12)
                 .foregroundStyle(VaporTheme.inkSubtle)
             TextField("Search Forum", text: $filter)
+                #if os(iOS)
+                .font(VaporFont.regular(16))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .onSubmit { focus = nil }
+                .vaporFormField(Field.search, focus: $focus, inset: 0, radius: 6.5)
+                #else
                 .textFieldStyle(.plain)
                 .font(VaporFont.regular(12))
+                #endif
                 .foregroundStyle(VaporTheme.ink)
                 .accessibilityIdentifier("vapor.forum.search")
             if !filter.isEmpty {
@@ -381,11 +416,16 @@ public struct VaporForumWorkspaceView: View {
                 } label: {
                     VaporGlyphIcon(glyph: .close, size: 11)
                         .foregroundStyle(VaporTheme.inkMuted)
+                        #if os(iOS)
+                        .frame(width: 44, height: 44)
+                        #else
                         .frame(width: 28, height: 28)
+                        #endif
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear Forum search")
+                .accessibilityIdentifier("vapor.forum.clear")
             }
         }
         .padding(.horizontal, 9)
@@ -405,7 +445,7 @@ public struct VaporForumWorkspaceView: View {
     }
 
     @ViewBuilder
-    private func threadDetail(_ thread: ForumThread) -> some View {
+    private func threadDetail(_ thread: ForumThread, matches: SavedForumMatches?) -> some View {
         let questions = snapshot.questions
             .filter { $0.project.utf8.elementsEqual(thread.project.utf8) }
             .sorted { $0.createdAt < $1.createdAt }
@@ -427,7 +467,7 @@ public struct VaporForumWorkspaceView: View {
             let target = ForumDrafts.Destination(.reply, project: thread.project, id: thread.id)
             ForumThreadReader(thread: thread, snapshot: snapshot, client: threadClient, hostId: hostId,
                               scroll: scrollController, postActions: postActions,
-                              lastReply: drafts.confirmedReply == target ? lastReply : nil)
+                              lastReply: drafts.confirmedReply == target ? lastReply : nil, matches: matches)
                 .id(ReaderID(mode: threadClient?.mode, host: hostId, project: Data(thread.project.utf8), thread: thread.id))
 
             if let onPostReply {

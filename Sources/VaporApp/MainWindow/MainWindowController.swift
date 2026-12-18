@@ -380,7 +380,8 @@ final class MainWindowController: NSObject, NSWindowDelegate {
                 hasSelection: model.selectedTask(store) != nil,
                 hasPendingSelection: model.pendingSelection.map { id in
                     model.drawnPending(store).contains { $0.id == id }
-                } ?? false
+                } ?? false,
+                hasMissionSelection: model.focusedMission(store) != nil
             )
         )
         guard let intent else { return event }
@@ -417,6 +418,18 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             store.cancelPromptFocus()
             model.moveSelection(by: delta, store: store, across: true)
         case .moveCell(let direction):
+            if let key = model.focusedMission(store) {
+                let columns = max(1, model.missionColumns)
+                let delta = switch direction {
+                case .left: -1
+                case .right: 1
+                case .up: -columns
+                case .down: columns
+                }
+                model.missionGrid.step(key, by: delta, scope: model.missionGrid.dragScope)
+                model.revealsSelection = true
+                return
+            }
             guard let task = model.selectedTask(store) else { return }
             let sections = model.gridSections(store, rows: model.arrangement(store))
             let row = max(1, sections.owner(of: task) == nil ? model.gridColumns : model.missionColumns)
@@ -428,7 +441,10 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             }
             model.revealsSelection = true
         case .togglePin:
-            if let task = model.selectedTask(store), !model.showsArchive {
+            if let key = model.focusedMission(store) {
+                model.missionGrid.togglePin(key, scope: model.missionGrid.dragScope)
+                model.revealsSelection = true
+            } else if let task = model.selectedTask(store), !model.showsArchive {
                 model.togglePin(task, store: store)
             }
         case .toggleArchive:
@@ -444,7 +460,9 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         case .showExtensions:
             model.request(.settings(.tools), store: store)
         case .openSessionMenu:
-            if let task = model.selectedTask(store) {
+            if let key = model.focusedMission(store) {
+                overlayCoordinator.keyboardContextMenuID = key.subject
+            } else if let task = model.selectedTask(store) {
                 if model.compactShowsDetail, !model.fieldDrafts.isEmpty {
                     model.request(.list(clearSelection: false), store: store)
                     return
@@ -459,7 +477,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             model.moveSelection(by: delta, store: store)
         case .focusPanel:
             window.makeFirstResponder(nil)
-            model.openPanelNow(focus: true)
+            model.focusGridPanel(store)
         case .openSelected:
             guard let task = model.selectedTask(store), SessionActions.canOpenInRex(task) else {
                 NSSound.beep()

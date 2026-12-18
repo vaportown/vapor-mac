@@ -263,7 +263,7 @@ extension SnapshotRenderer {
         while true {
             host.layoutSubtreeIfNeeded()
             var seen = Set<ObjectIdentifier>()
-            @MainActor func find(_ item: NSObject, id: String?) -> AnyObject? {
+            @MainActor func find(_ item: NSObject, id: String?, text: String?, enabled: Bool, inScroll: Bool) -> AnyObject? {
                 guard seen.count < 512, seen.insert(ObjectIdentifier(item)).inserted else { return nil }
                 let node = item as AnyObject
                 @MainActor func value(_ key: Selector) -> String? {
@@ -277,14 +277,16 @@ extension SnapshotRenderer {
                    window.frame.insetBy(dx: -1, dy: -1).contains(frame),
                    !inScroll || insideScroll(frame, in: host) { return node }
                 for child in accessibilityChildren(of: item) {
-                    if let hit = find(child, id: id) { return hit }
+                    if let hit = find(child, id: id, text: text, enabled: enabled, inScroll: inScroll) { return hit }
                 }
                 return nil
             }
-            if let hit = find(host, id: id) {
+            if let hit = find(host, id: id, text: text, enabled: enabled, inScroll: inScroll) {
                 guard let excluding else { return hit }
                 seen.removeAll(keepingCapacity: true)
-                if find(host, id: excluding) == nil { return hit }
+                // The outgoing control may be disabled or carry a different
+                // label. Only its own identifier and visibility matter.
+                if find(host, id: excluding, text: nil, enabled: false, inScroll: false) == nil { return hit }
             }
             // Cold layout and accessibility discovery can consume the whole
             // deadline with the first frame still disabled. Always give the

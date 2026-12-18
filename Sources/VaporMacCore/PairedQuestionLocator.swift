@@ -20,6 +20,23 @@ public struct PairedQuestionLocator: Encodable, Sendable {
         case version, issuer, audience, host_id, device_id, grant_id, notification_id, seen_updated
     }
 
+    // A receipt check revalidates each stored locator. Reuse the formatter,
+    // never a validation result. Its mutable state stays behind the lock.
+    private final class Timestamp: @unchecked Sendable {
+        private let lock = NSLock()
+        private let parser = ISO8601DateFormatter()
+
+        init() { parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds] }
+
+        func accepts(_ stamp: String) -> Bool {
+            lock.withLock {
+                guard let date = parser.date(from: stamp) else { return false }
+                return parser.string(from: date) == stamp
+            }
+        }
+    }
+    private static let timestamp = Timestamp()
+
     public static func code(for data: Data) throws -> String {
         let locator = try Self(data)
         return prefix + String(decoding: try locator.json, as: UTF8.self)
@@ -44,10 +61,8 @@ public struct PairedQuestionLocator: Encodable, Sendable {
               let phone = object["device_id"] as? String, Self.identifier(phone),
               let grant = object["grant_id"] as? String, grant.hasPrefix("n-"), Self.receiptID(String(grant.dropFirst(2))),
               let notification = object["notification_id"] as? String, NotificationFormRecord.validID(notification),
-              let stamp = object["seen_updated"] as? String, stamp.utf8.count == 24 else { throw PairedQuestionError.unavailable }
-        let parser = ISO8601DateFormatter()
-        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        guard let date = parser.date(from: stamp), parser.string(from: date) == stamp else { throw PairedQuestionError.unavailable }
+              let stamp = object["seen_updated"] as? String, stamp.utf8.count == 24,
+              Self.timestamp.accepts(stamp) else { throw PairedQuestionError.unavailable }
         version = 1
         self.issuer = issuer
         self.audience = audience

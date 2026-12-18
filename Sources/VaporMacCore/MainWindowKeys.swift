@@ -27,6 +27,7 @@ public enum MainWindowKeys {
         public var isComposerFocused: Bool
         public var hasSelection: Bool
         public var hasPendingSelection: Bool
+        public var hasMissionSelection: Bool
 
         public init(
             pane: Pane,
@@ -34,7 +35,8 @@ public enum MainWindowKeys {
             isFilterFocused: Bool = false,
             isComposerFocused: Bool = false,
             hasSelection: Bool = true,
-            hasPendingSelection: Bool = false
+            hasPendingSelection: Bool = false,
+            hasMissionSelection: Bool = false
         ) {
             self.pane = pane
             self.isTyping = isTyping
@@ -42,6 +44,7 @@ public enum MainWindowKeys {
             self.isComposerFocused = isComposerFocused
             self.hasSelection = hasSelection
             self.hasPendingSelection = hasPendingSelection
+            self.hasMissionSelection = hasMissionSelection
         }
     }
 
@@ -127,9 +130,10 @@ public enum MainWindowKeys {
 
         // These AppKit actions belong to the editor/window and have no TUI equivalent.
         if command, shift, !option, !control, key == "b" { return .openBrowser }
-        let gridKeys = context.pane == .sessions && context.hasSelection && !context.isTyping
+        let sessionKeys = context.pane == .sessions && context.hasSelection && !context.isTyping
+        let gridKeys = sessionKeys || (context.pane == .sessions && context.hasMissionSelection && !context.isTyping)
         if command, shift, !option, !control {
-            if key == "r", gridKeys { return .openSelected }
+            if key == "r", sessionKeys { return .openSelected }
             if key == "a" { return .toggleArchive }
         }
         if command, option, !control, !shift, gridKeys, let direction = direction(keyCode) {
@@ -188,10 +192,10 @@ public enum MainWindowKeys {
             case "plugins": return .showExtensions
             default: return nil
             }
-        case "open_context_menu" where context.hasSelection: return .openSessionMenu
+        case "open_context_menu" where context.hasSelection || context.hasMissionSelection: return .openSessionMenu
         case "select_next": return .moveSelection(1)
         case "select_prev": return .moveSelection(-1)
-        case "confirm" where plain && (context.hasSelection || context.hasPendingSelection)
+        case "confirm" where plain && (context.hasSelection || context.hasPendingSelection || context.hasMissionSelection)
             && (mode == "search" || mode == "normal"): return .focusPanel
         default: return nil
         }

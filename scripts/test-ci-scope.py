@@ -330,6 +330,24 @@ class CIScopeTests(unittest.TestCase):
                     self.assertFalse(dest.with_suffix(".png").exists())
                     self.assertEqual(Path(folder, "failed-capture.png").read_bytes(), b"same capture")
 
+    def test_checkpoint_requires_its_own_attachment_even_with_a_longer_name(self):
+        script = ROOT / "scripts/replay-ios-share.py"
+        source = script.read_text(encoding="utf-8")
+        segment = source[source.index("def checkpoint_attachment("):source.index("def validate_attachment(")]
+        import sys
+        context = {"sys": sys}
+        exec(compile(segment, str(script), "exec"), context)
+        match = context["checkpoint_attachment"]
+        page = "ios-turn-image-page"
+        review = page + "-review"
+        rows = [{"suggestedHumanReadableName": name + "_0_7B58.png", "exportedFileName": name + ".png"}
+                for name in (review, page)]
+        self.assertEqual(match(rows, page), page + ".png")
+        self.assertEqual(match(rows, review), review + ".png")
+        for invalid in (rows[:1], rows + rows[1:]):
+            with self.assertRaises(SystemExit):
+                match(invalid, page)
+
     def test_access_shards_cover_the_full_journey_once_on_each_runtime(self):
         import json
         from unittest.mock import patch
@@ -346,6 +364,16 @@ class CIScopeTests(unittest.TestCase):
 
             for runtime in (17, 26):
                 Path(folder, "runner.json").write_text('{"runtimeVersion":"%d.0"}' % runtime)
+                for group in ("ci", "writing", "composer-history"):
+                    grid = dict(selected(group))["MissionGridTests"]
+                    self.assertEqual(grid, ("ios-mixed-sessions", "ios-mixed-paused", "ios-mixed-wide",
+                                            "ios-mixed-withdrawal", "ios-mixed-recovered", "ios-mixed-session-detail"))
+                    self.assertEqual([name + ".png" for name in grid],
+                                     [step["image"] for step in journeys["ios-mission-grid"]["steps"]])
+                    chats = [frames for suite, frames in selected(group) if suite == "MissionQuestionTests"]
+                    self.assertEqual(chats, [("ios-mission-check", "ios-mission-found", "ios-mission-choices")])
+                    self.assertEqual([name + ".png" for name in chats[0]],
+                                     [step["image"] for step in journeys["ios-mission-question"]["steps"]])
                 access = selected("host-access")
                 microphone = [frame for frame in dict(access)["CompanionRecoveryTests"]
                               if frame.startswith("ios-microphone-")]
@@ -355,6 +383,16 @@ class CIScopeTests(unittest.TestCase):
                 self.assertEqual([name + ".png" for name in microphone],
                                  [step["image"] for step in journeys["ios-access-and-hosts"]["steps"]
                                   if step["image"].startswith("ios-microphone-")])
+                books = dict(access)["ForumInlinePanelTests/testSwipeFromThreadReturnsToForumThenOpenAppsFromSettings"]
+                self.assertIn("ios-apps-layout", books)
+                self.assertEqual([name + ".png" for name in books if name.startswith("ios-apps-")],
+                                 [step["image"] for step in journeys["ios-access-and-hosts"]["steps"]
+                                  if step["image"].startswith("ios-apps-")])
+                sketch = dict(access)["ForumInlinePanelTests/testFindAnIllustratedReplyBeyondTheFirstPageAndReturnToSearch"]
+                self.assertEqual(sketch, ("ios-sketch-result", "ios-sketch-drawing", "ios-sketch-enlarged",
+                                          "ios-sketch-source", "ios-sketch-thread", "ios-sketch-return"))
+                self.assertEqual([name + ".png" for name in sketch],
+                                 [step["image"] for step in journeys["ios-forum-sketch"]["steps"]])
                 media = selected("session-media")
                 details = selected("session-details")
                 actions = selected("session-actions")
@@ -372,12 +410,12 @@ class CIScopeTests(unittest.TestCase):
                 for journey, test in [
                     ("ios-nearby-folder", "testNearbyFolderReturnsToTheSameListAndClosesOnDisconnect"),
                     ("ios-nearby-reading", "testReadOneSharedPDFAndClearItOnDisconnect"),
+                    ("ios-turn-image", "testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage"),
                     ("ios-turn-reply", "testReadOneOriginalReplyFoldAndRecoverAfterWithdrawal"),
                 ]:
                     checkpoints = dict(media)["SessionRowActionTests/" + test]
                     self.assertEqual([name + ".png" for name in checkpoints],
                                      [step["image"] for step in journeys[journey]["steps"]])
-                self.assertIn("SessionRowActionTests/testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage", dict(media))
                 self.assertIn("SessionRowActionTests/testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect", dict(media))
                 self.assertIn("SessionRowActionTests/testSummaryHistoryClosesWhenUpdatesPause", dict(details))
                 frames = dict(details)["SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse"]
@@ -388,6 +426,28 @@ class CIScopeTests(unittest.TestCase):
         for shard in ("host-access", "session-media", "session-details", "session-actions"):
             self.assertIn(shard, matrix)
             self.assertIn('== "' + shard + '"', (ROOT / "scripts/replay-ios.sh").read_text())
+
+    def test_link_share_waits_for_a_live_composer_button_after_each_relaunch(self):
+        source = (ROOT / "ios/UITests/PromptShareTests.swift").read_text()
+        replay = source.split("func testSystemShareAppendsOnlyAfterReviewAndSurvivesRelaunchOnce()", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(replay.count("app.launch()"), 2)
+        self.assertEqual(replay.count("app.launch()\n        newSession(in: app, after:"), 2)
+        self.assertNotIn("compose.tap()", replay)
+        helper = source.split("private func newSession(in app:", 1)[1].split("\n    }", 1)[0]
+        self.assertIn('app.buttons["New session"]', helper)
+        self.assertIn(r'button.wait(for: \.isHittable, toEqual: true, timeout: 12)', helper)
+        self.assertNotIn(".tap()", helper)
+
+    def test_mission_replays_share_one_input_policy_with_the_simulator_window(self):
+        app = (ROOT / "Sources/VaporIOS/VaporIOSApp.swift").read_text()
+        gate = app.split("private var acceptsInput: Bool {", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("#if DEBUG && targetEnvironment(simulator)", gate)
+        self.assertIn("if let mission = scenario.missionScene { return mission.acceptsInput }", gate)
+        self.assertNotIn(".missionPassFuel", gate)
+        self.assertNotIn(".missionChatUnconfirmed", gate)
+        journey = (ROOT / "Sources/VaporUI/MissionJourneyView.swift").read_text()
+        self.assertIn("self == .passFuel || self == .phoneUnconfirmed", journey)
+        self.assertIn(".allowsHitTesting(scene.acceptsInput)", journey)
 
     def test_build_row_opens_once_through_the_settled_window_and_checks_the_destination(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
@@ -751,6 +811,144 @@ class CIScopeTests(unittest.TestCase):
                 self.assertTrue(result.is_dir())
                 if booted in ("timeout", "unavailable", "invalid-availability", "shutdown", "malformed", "different-device"):
                     self.assertIn("Skipping destination recovery", str(output.write.call_args_list))
+
+    def test_only_initial_xcode_launch_timeouts_can_reach_missing_cases(self):
+        from unittest.mock import patch
+        script = ROOT / "scripts/replay-ios-share.py"
+        text = script.read_text()
+        plan = compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
+        cold = ("Failed to get background assertion for target app with pid 5905: "
+                "Timed out while acquiring background assertion.")
+        launch = ("Failed to launch <XCUIApplicationImpl: 0x10745e640 town.vapor.ios at "
+                  "/tmp/Debug-iphonesimulator/Vapor.app> via Xcode: Timed out while launching application via Xcode.")
+        no_details = "Failed to get background assertion for target app with pid 7085: No failure details provided"
+
+        def case(name, error=None):
+            title = f"-[VaporIOSUITests.ComposerHistoryTests {name}]"
+            details = f"<unknown>:0: error: {title} : {error}\n" if error else " t = 4.25s Wait for app to idle\n"
+            return (f"Test Case '{title}' started.\n"
+                    "    t =     8.49s Start Test at 2026-12-18 06:20:40.938\n    t =    10.51s Set Up\n"
+                    "    t =    10.69s Open town.vapor.ios\n    t =    10.69s     Launch town.vapor.ios\n"
+                    f"{details}    t =    50.92s Tear Down\n"
+                    f"Test Case '{title}' {'failed' if error else 'passed'} (61.059 seconds).\n")
+
+        def report(log, failures, count=3):
+            return (log + f"Test Suite 'Selected tests' {'failed' if failures else 'passed'} at 2026-12-18 06:27:48.\n"
+                    f"\t Executed {count} tests, with {failures} failures (0 unexpected) in 123.456 (123.555) seconds\n")
+
+        early = case("testHelp", cold) + case("testEscape", cold).replace(
+            "<unknown>", "    t =     1.07s    Terminate town.vapor.ios:5905\n<unknown>")
+        ready = case("testDraft")
+        first = report(early + ready, 2)
+        pair = report(case("testHelp", launch) + case("testEscape", no_details) + ready, 2)
+        second = report(case("testHelp") + case("testEscape"), 0, 2)
+        for label, log, again, expected in [
+            ("cold", first, second, 0), ("incomplete retry", first, report(case("testHelp"), 0, 1), 65),
+            ("cold install", pair, second, 0), ("unknown", pair.replace(launch, no_details), None, 65),
+            ("mixed", pair.replace(launch, cold), None, 65),
+            ("crash", pair + "\nUnexpected crash of Vapor\n", None, 65),
+            ("another binary", pair.replace("Vapor.app>", "Demo.app>"), None, 65),
+            ("second failure", first, first, 65),
+            ("interaction", first.replace("Set Up", "Set Up\n t = 1.0s Tap button", 1), None, 65),
+            ("late", report(ready + early, 2), None, 65),
+            ("assertion", first.replace(cold, "XCTAssertTrue failed", 1), None, 65),
+            ("other app", first.replace("Launch town.vapor.ios", "Launch other", 1), None, 65),
+            ("duplicate", first.replace("testHelp", "testEscape"), None, 65),
+            ("missing", first.replace("3 tests", "4 tests"), None, 65),
+            ("wrong class", first.replace("ComposerHistoryTests", "Unrequested"), None, 65),
+            ("unexpected", first.replace("0 unexpected", "1 unexpected"), None, 65),
+            ("never launched", report(early, 2, 2), None, 65),
+        ]:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as folder:
+                scope = {"__file__": str(script)}
+                with patch("sys.argv", [str(script), "phone", folder, "composer-history"]):
+                    exec(plan, scope)
+                result = Path(folder) / "job.xcresult"
+                selector = "-only-testing:VaporIOSUITests/ComposerHistoryTests"
+                cmd = ["xcodebuild", "-destination", "id=phone", "-resultBundlePath", str(result),
+                       selector, "test-without-building"]
+                calls = []
+                def run(args, **options):
+                    calls.append(args)
+                    self.assertLessEqual(options["timeout"], 1200)
+                    result.mkdir()
+                    if len(calls) == 1:
+                        return subprocess.CompletedProcess(args, 65, stdout=log, stderr="")
+                    self.assertEqual(args, cmd[:-2] + [selector + "/testHelp", selector + "/testEscape", cmd[-1]])
+                    return subprocess.CompletedProcess(args, 65 if again == first else 0, stdout=again, stderr="")
+                with patch("subprocess.run", side_effect=run), patch("sys.stderr"), patch("sys.stdout"):
+                    status = scope["run_prebuilt"](cmd, result, "phone")
+                self.assertEqual(status.returncode, expected)
+                self.assertEqual(len(calls), 1 if again is None else 2)
+                self.assertTrue(result.is_dir())
+                self.assertEqual(result.with_suffix(".before-launch.xcresult").exists(), again is not None)
+
+    def test_launch_recovery_keeps_the_original_checkpoints_and_rejects_duplicate_names(self):
+        import json
+        from unittest.mock import patch
+        script = ROOT / "scripts/replay-ios-share.py"
+        text = script.read_text()
+        scope = {"__file__": str(script)}
+        with tempfile.TemporaryDirectory() as folder, patch("sys.argv", [str(script), "phone", folder, "share"]):
+            exec(compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec"), scope)
+            result = Path(folder) / "replay.xcresult"
+            original = result.with_suffix(".before-launch.xcresult")
+            result.mkdir()
+            original.mkdir()
+            images = Path(folder) / "screens"
+
+            def export(args, **options):
+                name = {result: "new", original: "old"}[args[args.index("--path") + 1]]
+                target = args[args.index("--output-path") + 1]
+                target.mkdir()
+                (target / "screen.png").write_bytes(name.encode())
+                items = [{"suggestedHumanReadableName": label + "_0.png", "exportedFileName": "screen.png"}
+                         for label in [name, "duplicate"]]
+                (target / "manifest.json").write_text(json.dumps([{"attachments": items}]))
+
+            with patch("subprocess.run", side_effect=export):
+                records = scope["export_checkpoints"](result, images)
+            for label in ("new", "old"):
+                self.assertEqual((images / scope["checkpoint_attachment"](records, label)).read_bytes(), label.encode())
+            for label in ("duplicate", "absent"):
+                with self.assertRaises(SystemExit):
+                    scope["checkpoint_attachment"](records, label)
+
+    def test_cold_boot_has_room_without_resetting_the_xctest_deadline(self):
+        from unittest.mock import patch
+        import json
+        script = ROOT / "scripts/replay-ios-share.py"
+        text = script.read_text()
+        plan = compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
+        phone = "B9F9D65E-B852-47C9-9C0D-14DCFA35C848"
+        error = f"xcodebuild: error: Unable to find a device matching the provided destination specifier:\n\t{{ id:{phone} }}\n"
+        with tempfile.TemporaryDirectory() as folder:
+            scope = {"__file__": str(script)}
+            with patch("sys.argv", [str(script), phone, folder, "session-details"]):
+                exec(plan, scope)
+            result = Path(folder) / "session-details.xcresult"
+            command = ["xcodebuild", "test-without-building"]
+            elapsed = 575  # Cold migration, install and sign-in preview before XCTest.
+            calls = []
+
+            def run(args, **options):
+                nonlocal elapsed
+                calls.append((args[0], options.get("timeout")))
+                if len(calls) == 1:
+                    elapsed += 100
+                    return subprocess.CompletedProcess(args, 70, stderr=error)
+                if args[0] == "xcrun":
+                    elapsed += 35
+                    data = {"devices": {"ios": [{"udid": phone, "state": "Booted", "isAvailable": True}]}}
+                    return subprocess.CompletedProcess(args, 0, stdout=json.dumps(data))
+                raise subprocess.TimeoutExpired(args, options.get("timeout"))
+
+            with patch("time.monotonic", side_effect=lambda: elapsed), patch("subprocess.run", side_effect=run), \
+                    patch("sys.stderr"), patch("sys.stdout"):
+                status = scope["run_prebuilt"](command, result, phone)
+            self.assertEqual(status.returncode, 124)
+            self.assertEqual(calls, [("xcodebuild", 1200), ("xcrun", 45), ("xcodebuild", 1065)])
+            self.assertIn("timeout-minutes: 30", self.jobs["ios-journey"])
 
     def test_workflow_jobs_wire_run_mac_and_run_ios_independently(self):
         detect_lines = {line.strip() for line in self.jobs["detect-mac-changes"].splitlines()}

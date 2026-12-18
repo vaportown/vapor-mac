@@ -4,16 +4,7 @@
 import XCTest
 @testable import VaporMacCore
 
-final class SessionSummaryTests: XCTestCase {
-    private let features = DaemonFeatures(version: nil, features: ["history-session-summaries-v2", "history-chapters-v1"], host: "studio")
-    private func task(_ id: String = "build", host: String? = nil, session: String? = "wrapper",
-                      headline: String = "Reading files", provider: ProviderKind = .codex,
-                      account: String? = nil, created: UInt64 = 1, attention: TaskAttention? = nil) -> TaskRecord {
-        bound(TaskRecord(id: id, prompt: "Build the editor", title: "", provider: provider, cwd: "/example",
-                         project: "sample", rexSession: "example", accountId: account, sessionId: session,
-                         state: .working, headline: headline, createdAtSecs: created, updatedAtSecs: 2, hostId: host, attention: attention))
-    }
-
+final class SessionHeadlineTests: XCTestCase {
     // spec[verify session.live.freshness]
     func testAStateTransitionRetiresAToolLabelEvenBeforeTheNextSummary() {
         func display(_ state: TaskState, _ headline: String) -> SessionDisplay {
@@ -71,17 +62,29 @@ final class SessionSummaryTests: XCTestCase {
     func testPromptTitlesStopAtEveryNewlineAndKeepTheIntactSource() {
         let prefix = String(repeating: "e\u{301}", count: 79) + "👩🏽‍💻"
         let line = prefix + " [Guide](https://example.invalid/private)"
+        let unrelated = String(repeating: "Unrelated text", count: 1_200)
         for newline in ["\n", "\r\n", "\r", "\u{B}", "\u{C}", "\u{85}", "\u{2028}", "\u{2029}"] {
             let blank = "\t\u{A0}" + newline
-            let prompt = blank + " " + line + "\t" + newline + String(repeating: "Unrelated text", count: 1_200)
+            let prompt = blank + " " + line + "\t" + newline + unrelated
             let result = TaskPresentation.sessionTitle(" ", prompt: prompt, project: "example")
             XCTAssertEqual(result.display, prefix)
             XCTAssertEqual(Array(result.source.utf8), Array(line.utf8))
             XCTAssertEqual(TaskPresentation.sessionTitle("", prompt: blank, project: "example").display, "example")
         }
     }
+}
 
-    private let row: [String: Any] = [
+class SessionSummaryFixture: XCTestCase {
+    fileprivate let features = DaemonFeatures(version: nil, features: ["history-session-summaries-v2", "history-chapters-v1"], host: "studio")
+    fileprivate func task(_ id: String = "build", host: String? = nil, session: String? = "wrapper",
+                          headline: String = "Reading files", provider: ProviderKind = .codex,
+                          account: String? = nil, created: UInt64 = 1, attention: TaskAttention? = nil) -> TaskRecord {
+        bound(TaskRecord(id: id, prompt: "Build the editor", title: "", provider: provider, cwd: "/example",
+                         project: "sample", rexSession: "example", accountId: account, sessionId: session,
+                         state: .working, headline: headline, createdAtSecs: created, updatedAtSecs: 2, hostId: host, attention: attention))
+    }
+
+    fileprivate let row: [String: Any] = [
         "task_id": "build", "session_id": "wrapper", "source": "supplied_digests",
         "trail_session_id": "codex:22635b11502532f4bbc60355",
         "chapter": ["first_turn": 2, "last_turn": 3, "title": "Editor layout", "summary": "The editor keeps the cursor in view."],
@@ -89,19 +92,21 @@ final class SessionSummaryTests: XCTestCase {
         "pending_from": 4, "pending_turn": ["turn": 4, "exchange_id": "e4", "request": "Try again", "response": "Test run"]
     ]
 
-    private func response(_ rows: [[String: Any]], host: String = "studio") throws -> Data {
+    fileprivate func response(_ rows: [[String: Any]], host: String = "studio") throws -> Data {
         try JSONSerialization.data(withJSONObject: ["host_id": host, "sessions": rows])
     }
 
-    private func bound(_ task: TaskRecord, id: String = "11111111-1111-1111-1111-111111111111",
-                       account: String = "work", provider: String = "codex") -> TaskRecord {
+    fileprivate func bound(_ task: TaskRecord, id: String = "11111111-1111-1111-1111-111111111111",
+                           account: String = "work", provider: String = "codex") -> TaskRecord {
         var value = task
         value.facets["vapor.native_session"] = .object([
             "provider": .string(provider), "id": .string(id), "account_id": .string(account)
         ])
         return value
     }
+}
 
+final class SessionSummaryTests: SessionSummaryFixture {
     // spec[verify session.grid.activity] spec[verify session.summary.one]
     func testPullRequestsLeaveRoomForTheTurnAndLiveActivity() throws {
         let request = try XCTUnwrap(SessionSummaryRequest(tasks: [task()], features: features, local: true))
@@ -238,7 +243,9 @@ final class SessionSummaryTests: XCTestCase {
             XCTAssertEqual(display.status, "\(kind.label): Run **tests**")
         }
     }
+}
 
+final class SessionSummaryChapterTests: SessionSummaryFixture {
     // spec[verify session.timeline.from-trail] spec[verify naming.compat.features]
     func testCompactReadRequiresTheObservedConversationOnTheFirstReply() throws {
         let modern = DaemonFeatures(version: nil, features: ["history-chapters-v1", "history-session-summaries-v1",
@@ -488,7 +495,9 @@ final class SessionSummaryTests: XCTestCase {
         let activity = try XCTUnwrap(request.read(JSONSerialization.data(withJSONObject: response)))
         XCTAssertNotNil(SessionChapterDisplay(summary: nil, history: activity, request: request).history)
     }
+}
 
+final class SessionSummaryWireTests: SessionSummaryFixture {
     // spec[verify session.summary.older-daemon]
     func testNegotiatesOnlyTheSelectedLocalHostAndOnlySendsIdentifiers() throws {
         XCTAssertNil(SessionSummaryRequest(tasks: [task()], features: features, local: false))

@@ -6,6 +6,44 @@ import Foundation
 import FoundationNetworking
 #endif
 
+/// Select from the same saved posts as the stock index. The newest match
+/// supplies the row preview. On refresh only unchanged originals can reopen.
+// spec[impl forum.page.search]
+package struct SavedForumMatches: Sendable {
+    package let preview: ForumPost
+    private let originals: [Data: ForumPost]
+
+    static func words(_ filter: String) -> [String] {
+        filter.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+    }
+
+    package init?(posts: [ForumPost], filter: String) {
+        let words = Self.words(filter)
+        guard !words.isEmpty else { return nil }
+        let counts = Dictionary(grouping: posts, by: { Data($0.id.utf8) })
+        let matches = posts.filter { post in
+            guard counts[Data(post.id.utf8)]?.count == 1 else { return false }
+            let body = post.bodyMd.lowercased()
+            return words.allSatisfy { body.contains($0) }
+        }
+        guard let newest = matches.last else { return nil }
+        preview = newest
+        originals = Dictionary(uniqueKeysWithValues: matches.map { (Data($0.id.utf8), $0) })
+    }
+
+    fileprivate func current(in posts: [ForumPost]) -> [ForumPost] {
+        let byID = Dictionary(grouping: posts, by: { Data($0.id.utf8) })
+        return posts.reversed().filter { post in
+            let key = Data(post.id.utf8)
+            guard byID[key]?.count == 1, let saved = originals[key] else { return false }
+            return post.createdAt == saved.createdAt && post.threadId.utf8.elementsEqual(saved.threadId.utf8)
+                && post.project.utf8.elementsEqual(saved.project.utf8)
+                && post.authorLabel.utf8.elementsEqual(saved.authorLabel.utf8)
+                && post.bodyMd.utf8.elementsEqual(saved.bodyMd.utf8)
+        }
+    }
+}
+
 extension ForumSnapshot {
     func posts(in thread: ForumThread, from candidates: [ForumPost]? = nil) -> [ForumPost] {
         (candidates ?? posts).filter {
@@ -15,7 +53,19 @@ extension ForumSnapshot {
 
     /// Keep a saved post whole so selections and embedded panels refer to its original bytes.
     public func postPages(for thread: ForumThread) -> [[ForumPost]] {
-        let posts = posts(in: thread)
+        postPages(for: thread, matches: nil)
+    }
+
+    package func savedMatches(threadID: String, filter: String) -> SavedForumMatches? {
+        guard !filter.isEmpty else { return nil }
+        let candidates = threads.filter { $0.id.utf8.elementsEqual(threadID.utf8) }
+        guard candidates.count == 1, let thread = candidates.first else { return nil }
+        return SavedForumMatches(posts: posts(in: thread), filter: filter)
+    }
+
+    package func postPages(for thread: ForumThread, matches: SavedForumMatches?) -> [[ForumPost]] {
+        let all = posts(in: thread)
+        let posts = matches?.current(in: all) ?? all
         var pages: [[ForumPost]] = []
         var size = 0
         for post in posts {

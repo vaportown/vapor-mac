@@ -630,10 +630,7 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
         // The Field opens the same question without a reply editor.
         // spec[impl field.forum.discussions]
         let questionAction = canAnswer ? "Answer" : "View question"
-        let words = filter
-            .lowercased()
-            .split(whereSeparator: \.isWhitespace)
-            .map(String.init)
+        let words = SavedForumMatches.words(filter)
 
         // Questions and decisions belong to the project. Only posts identify a thread.
         if let selectedThreadId,

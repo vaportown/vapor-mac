@@ -17,14 +17,16 @@ struct SessionChapterPanel: View {
     @State private var confirmedTrail: String?
     @State private var conversationChanged = false
     @State private var displayedHead: SessionSummary.Head?
-    @State private var expanded: Int?
+    @State private var expanded: SessionChapterPosition?
     @State private var failed = false
     @State private var unavailable = false
     @State private var retry = 0
     @State private var reading = false
+    @State private var rejectedOverview: ReadKey?
 
     private struct ReadKey: Equatable {
         let request: SessionChapterRequest
+        let position: SessionChapterPosition?
         let updatedAt: UInt64
         let retry: Int
         let head: SessionSummary.Head?
@@ -39,9 +41,7 @@ struct SessionChapterPanel: View {
     }
 
     private var key: ReadKey {
-        var copy = request
-        copy.expand = expanded
-        return ReadKey(request: copy, updatedAt: updatedAt, retry: retry, head: summary?.head)
+        ReadKey(request: request, position: expanded, updatedAt: updatedAt, retry: retry, head: summary?.head)
     }
 
     private func project(_ page: SessionChapters?, head: SessionSummary.Head?) -> SessionChapterDisplay {
@@ -90,12 +90,14 @@ struct SessionChapterPanel: View {
             // The batch covers one collapsed chapter. Corrections to earlier
             // summaries and expanded turns can leave the latest chapter intact.
             if !request.tracksSummary || summary == nil || failed || unavailable ||
-                expanded != nil || (result?.chapters.count ?? 0) > 1 {
+                expanded != nil || (result?.chapters.count ?? 0) > 1 || result?.earlier?.isEmpty == false {
                 retry &+= 1
             }
         }
         .task(id: key) {
             let read = key
+            guard rejectedOverview != read else { return }
+            rejectedOverview = nil
             reading = true
             defer { if key == read { reading = false } }
             let priorTurn = result?.pendingTurn?.turn
@@ -106,7 +108,8 @@ struct SessionChapterPanel: View {
             failed = false
             unavailable = false
             do {
-                let reply = try await load(read.request)
+                let query = try read.request.localHistory(expanding: read.position)
+                let reply = try await load(query)
                 try Task.checkCancellation()
                 guard read == key else { return }
                 // A Mission without a native facet depends on the first receipt
@@ -133,8 +136,16 @@ struct SessionChapterPanel: View {
                 if page == nil {
                     // The compact batch can arrive before the corresponding history.
                     // Retain the requested number only. Retry still reads all text anew.
-                    expanded = summary?.earlierChapterToRetry(read.request.expand, from: reply)
+                    let first = query.earlier == nil ? query.expand : nil
+                    expanded = summary?.earlierChapterToRetry(first, from: reply).map { SessionChapterPosition($0) }
                 }
+            } catch SessionChapterRequest.ReadFailure.earlierBusy {
+                // Preserve only the verified source and first turn. Retry must
+                // not fall back to the same number in the current conversation.
+                guard !Task.isCancelled, key == read else { return }
+                result = nil
+                displayedHead = nil
+                unavailable = true
             } catch {
                 if !Task.isCancelled, key == read {
                     // Wait for a confirmed page or a new selection before
@@ -145,6 +156,14 @@ struct SessionChapterPanel: View {
                     failed = true
                     result = nil
                     displayedHead = nil
+                    if read.position?.earlier != nil {
+                        // Retire the old source immediately. Clearing the
+                        // selection must not itself send an automatic read.
+                        reading = false
+                        rejectedOverview = ReadKey(request: read.request, position: nil,
+                            updatedAt: read.updatedAt, retry: read.retry, head: read.head)
+                        expanded = nil
+                    }
                 }
             }
         }
@@ -154,7 +173,7 @@ struct SessionChapterPanel: View {
 struct SessionChapterList: View {
     let result: SessionChapters
     var request: SessionChapterRequest?
-    @Binding var expanded: Int?
+    @Binding var expanded: SessionChapterPosition?
     let preview: SessionChapters.PendingTurn?
     var currentTitle: String?
     var reply: String?
@@ -166,6 +185,9 @@ struct SessionChapterList: View {
                     && result.current.map { SessionChapters.isGenerated($0.summary) } != false
                 if result.source == .summaries && generated { SummaryMark() }
                 Text(result.source == .activity ? "Recorded activity" : (generated ? "Chapter summaries" : "Chapter history"))
+                if result.earlier?.isEmpty == false, let provider = result.currentProvider {
+                    Text(verbatim: "· " + provider.displayName)
+                }
             }
             .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
             if let current = result.current {
@@ -188,12 +210,27 @@ struct SessionChapterList: View {
                 Text("No summary yet for turn \(pending).")
                     .font(VaporFont.reading(11)).foregroundStyle(VaporTheme.inkMuted)
             }
-            if result.chapters.count > 1 {
+            if result.chapters.count > 1 || result.earlier?.isEmpty == false {
                 Text("Previous chapters")
                     .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
                     .accessibilityAddTraits(.isHeader)
                 ForEach(result.chapters.dropLast().reversed(), id: \.first) { chapter in
                     chapterRow(chapter, current: false)
+                }
+                // spec[impl session.timeline.one-across-harnesses]
+                // Previous chapters already read newest first. Continue in
+                // that order across each verified change of conversation.
+                ForEach((result.earlier ?? []).reversed(), id: \.trail) { source in
+                    HStack(spacing: 5) {
+                        Text(verbatim: source.name)
+                        if source.source == .activity { Text("· Recorded activity") }
+                        VaporHairline(subtle: true)
+                    }
+                    .font(VaporFont.bold(12)).foregroundStyle(VaporTheme.inkMuted)
+                    .accessibilityAddTraits(.isHeader)
+                    ForEach(source.chapters.reversed(), id: \.first) { chapter in
+                        chapterRow(chapter, current: false, earlier: source)
+                    }
                 }
             }
         }
@@ -201,17 +238,25 @@ struct SessionChapterList: View {
     }
 
     @ViewBuilder
-    private func chapterRow(_ chapter: SessionChapters.Chapter, current: Bool) -> some View {
-        let open = expanded == chapter.first
+    private func chapterRow(_ chapter: SessionChapters.Chapter, current: Bool,
+                            earlier: SessionChapters.Earlier? = nil) -> some View {
+        let position = SessionChapterPosition(chapter.first, earlier: earlier?.trail)
+        let open = expanded == position
+        let id = earlier.map { "vapor.chapter.earlier.\($0.trail).\(chapter.first)" } ?? "vapor.chapter.\(chapter.first)"
         let canExpand = !current || chapter.last > chapter.first
         VStack(alignment: .leading, spacing: 4) {
             if canExpand {
                 Button {
-                    expanded = open ? nil : chapter.first
+                    expanded = open ? nil : position
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         VaporGlyphIcon(glyph: open ? .chevronDown : .chevronRight, size: 11)
-                        VaporMarkdownPreview(chapterLabel(chapter, current: current), size: 11, role: .title, ink: VaporTheme.inkMuted)
+                        if earlier == nil {
+                            VaporMarkdownPreview(chapterLabel(chapter, current: current), size: 11, role: .title, ink: VaporTheme.inkMuted)
+                        } else {
+                            Text(verbatim: chapterLabel(chapter, current: current))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
                     .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
@@ -220,23 +265,44 @@ struct SessionChapterList: View {
                 .buttonStyle(.plain)
                 .markdownRowActions()
                 .help(open ? "Hide turn summaries" : "Show turn summaries")
-                .accessibilityIdentifier("vapor.chapter.\(chapter.first)")
+                .accessibilityIdentifier(id)
                 .accessibilityValue(open ? "Expanded" : "Collapsed")
             } else {
                 VaporMarkdownPreview(chapterLabel(chapter, current: current), size: 11, role: .title, ink: VaporTheme.inkMuted)
                     .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
             }
-            SessionSummaryBody(text: chapter.summary)
+            if let earlier {
+                earlierText(chapter.summary, source: earlier)
+            } else {
+                SessionSummaryBody(text: chapter.summary)
+            }
             if canExpand && open {
                 if chapter.turns != nil {
-                    ForEach(result.expandedTurns(for: chapter), id: \.turn) { turn in
-                        turnRow(turn)
+                    ForEach(earlier == nil ? result.expandedTurns(for: chapter) : (chapter.turns ?? []), id: \.turn) { turn in
+                        if let earlier {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Turn \(turn.turn)").font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                                earlierText(turn.summary, source: earlier)
+                            }
+                        } else {
+                            turnRow(turn)
+                        }
                     }
                     .padding(.leading, 17)
                 } else {
                     ProgressView().controlSize(.small).padding(.leading, 17)
                 }
             }
+        }
+    }
+
+    /// A summary from an earlier source has no actions on the current
+    /// conversation. Even a path or a link in the text stays literal.
+    private func earlierText(_ text: String, source: SessionChapters.Earlier) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            if source.source == .summaries && SessionChapters.isGenerated(text) { SummaryMark() }
+            Text(verbatim: text).font(VaporFont.reading(13))
+                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
         }
     }
 

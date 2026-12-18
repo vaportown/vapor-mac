@@ -1,0 +1,1 @@
+- On iPhone, tap anywhere inside an Apps or Mission field, then choose Hide keyboard to browse choices without saving. Short book titles and layout choices have larger tap targets.

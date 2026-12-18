@@ -1,6 +1,7 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import CryptoKit
 import SwiftUI
 import VaporMacCore
 
@@ -12,17 +13,22 @@ enum MissionQuestion {
 
     // This is the existing Mission interview path. Send no stored instructions,
     // results, fuel records or child session text with the person's question.
-    static func request(_ mission: VaporMission, question: String) throws -> DispatchRequest {
+    static func request(_ mission: VaporMission, question: String, chat: UUID = UUID()) throws -> DispatchRequest {
         struct Target: Encodable {
             let host, id: String
             let revision: UInt64
             let status: MissionStatus
+            let chat: UUID
         }
         guard valid(question), MissionWire.accepts(id: mission.id), !mission.host.isEmpty else {
             throw VaporClientError.invalidResponse
         }
-        let target = Target(host: mission.host, id: mission.id, revision: mission.revision, status: mission.status)
-        let record = String(decoding: try JSONEncoder().encode(target), as: UTF8.self)
+        // Two deliberate chats can ask the exact same question about the same
+        // revision. A fresh reference makes their session records distinguishable.
+        let target = Target(host: mission.host, id: mission.id, revision: mission.revision, status: mission.status, chat: chat)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let record = String(decoding: try encoder.encode(target), as: UTF8.self)
         let scope = mission.status == .ended
             ? "This Mission has ended. Answer from the existing record and history. It is read only."
             : "Propose schedule or fuel changes with the old and new values and next wake. Wait for my explicit confirmation. Use the reviewed revision and ask again if it changed."
@@ -35,6 +41,52 @@ enum MissionQuestion {
         \(question)
         """
         return DispatchRequest(prompt: prompt, project: mission.brief.project, cwd: mission.brief.cwd, hostId: mission.host)
+    }
+
+    /// Keep only enough evidence to recognize a reply in the same host visit.
+    /// A reconnect must not reconstruct or submit the original command.
+    struct Attempt: Equatable {
+        private let prompt: SHA256Digest
+        private let draft: SHA256Digest
+        private let previousTask, previousWrapper: String?
+
+        init(_ request: DispatchRequest, draft: String, previous: TaskRecord?) {
+            self.prompt = SHA256.hash(data: Data(request.prompt.utf8))
+            self.draft = SHA256.hash(data: Data(draft.utf8))
+            self.previousTask = previous?.id
+            self.previousWrapper = previous?.sessionId
+        }
+
+        func stillOriginal(_ text: String) -> Bool {
+            SHA256.hash(data: Data(text.utf8)) == draft
+        }
+
+        func matches(_ task: TaskRecord, for mission: VaporMission) -> Bool {
+            guard DispatchResponse(task: task).confirmsLaunch(on: mission.host),
+                  task.origin == nil || task.origin == .dispatch, task.facets["vapor.mission"] == nil,
+                  SessionIdentity.same(task.project, mission.brief.project),
+                  SessionIdentity.same(task.cwd, mission.brief.cwd),
+                  !SessionIdentity.same(task.id, previousTask),
+                  SHA256.hash(data: Data(task.prompt.utf8)) == prompt else { return false }
+            if let previousWrapper, !previousWrapper.isEmpty,
+               SessionIdentity.same(task.sessionId, previousWrapper) { return false }
+            return true
+        }
+
+        enum Result { case missing, ambiguous, found(TaskRecord) }
+
+        func find(in tasks: [TaskRecord], for mission: VaporMission) -> Result {
+            var candidate: TaskRecord?
+            for task in tasks where matches(task, for: mission) {
+                guard candidate == nil else { return .ambiguous }
+                candidate = task
+            }
+            guard let found = candidate else { return .missing }
+            let sameID = tasks.lazy.filter {
+                SessionIdentity.same($0.hostId, mission.host) && SessionIdentity.same($0.id, found.id)
+            }.prefix(2)
+            return sameID.count == 1 ? .found(found) : .ambiguous
+        }
     }
 }
 
@@ -106,15 +158,15 @@ struct PhoneMissionQuestion: View {
                 .disabled(!model.canAskFromPhone(mission) || !authorized(mission.host))
                 .accessibilityIdentifier("vapor.mission.chat.send")
             }
-            if model.chatUnconfirmed && !model.busy {
-                Text("Couldn’t confirm the new chat. Check Sessions before sending again.")
-                Button("I checked Sessions") {
-                    guard canReview else { return }
-                    model.chatUnconfirmed = false
+            if model.chatUnconfirmed && model.busy {
+                Text("Waiting for confirmation…")
+            } else if model.chatUnconfirmed {
+                Text(model.chatNotice ?? "Couldn’t confirm the new chat. Check Sessions before sending again.")
+                ViewThatFits(in: .horizontal) {
+                    HStack { recovery }
+                    VStack(alignment: .leading) { recovery }
                 }
-                .frame(minHeight: 44)
-                .disabled(!canReview)
-                .accessibilityIdentifier("vapor.mission.chat.checked")
+                .disabled(!canReview || model.pending != nil)
             } else if let warning = model.chatNotice {
                 Text(verbatim: warning).foregroundStyle(VaporTheme.warn)
             } else if !model.chatDraft.isEmpty && !MissionQuestion.valid(model.chatDraft) {
@@ -128,5 +180,24 @@ struct PhoneMissionQuestion: View {
         .buttonStyle(VaporActionButtonStyle(variant: .secondary))
         .privacySensitive()
         .padding(.horizontal, 12).padding(.bottom, 6)
+    }
+
+    @ViewBuilder private var recovery: some View {
+        Button("Check Sessions") {
+            editing = false
+            model.checkPhoneChat(mission, authorized: authorized)
+        }
+        .frame(minHeight: 44)
+        .accessibilityHint("Looks for this chat without sending the question again.")
+        .accessibilityIdentifier("vapor.mission.chat.check")
+        if model.chatCheckedWithoutMatch {
+            Button("Allow another chat") {
+                guard canReview, model.pending == nil, model.chatCheckedWithoutMatch else { return }
+                model.chatUnconfirmed = false
+                model.chatNotice = "Review your question. Sending again may start another chat."
+            }
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("vapor.mission.chat.checked")
+        }
     }
 }
