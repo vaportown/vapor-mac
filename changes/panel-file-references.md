@@ -1,0 +1,1 @@
+- Open long Mission results and session replies faster when they mention a File or contain code.

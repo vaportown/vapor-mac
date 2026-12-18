@@ -14,16 +14,57 @@ package struct PanelFileChips: View {
 
     package init(_ text: String) { self.text = text }
 
+    private static let separators = Set(",;()[]{}<>\"'“”‘’\u{60}")
+
     static func ids(in text: String) -> [String] {
-        guard text.utf8.count <= 1_048_576, text.contains("f_") else { return [] }
-        var result = [String]()
-        for part in text.split(whereSeparator: { $0.isWhitespace || ",;()[]{}<>\"'“”‘’\u{60}".contains($0) }) {
-            let id = String(part.last == "." ? part.dropLast() : part)
-            guard PanelFile.validID(id), !result.contains(id) else { continue }
-            result.append(id)
-            if result.count == 8 { break }
+        guard text.utf8.count <= 1_048_576 else { return [] }
+        func separator(_ c: Character) -> Bool {
+            c.isWhitespace || separators.contains(c)
         }
-        return result
+
+        // Search the bytes once. Keep a string with the same contiguous storage
+        // for checking character boundaries, even for a bridged NSString.
+        var copy = text
+        copy.makeContiguousUTF8()
+        let source = copy
+        let bytes = source.utf8
+        let width = ConversationPanel.fileIDByteCount
+        let underscore = UInt8(ascii: "_")
+        return copy.withUTF8 { buffer in
+            var result = [String]()
+            var cursor = 1
+            while cursor < buffer.count, let marker = buffer[cursor...].firstIndex(of: underscore) {
+                cursor = marker + 1
+                let offset = marker - 1
+                let limit = offset + width
+                guard limit <= buffer.count else { break }
+                guard buffer[offset] == UInt8(ascii: "f") else { continue }
+
+                // The payload cannot contain another underscore. Resume at that
+                // marker so a short token before a real ID cannot hide it.
+                if let next = buffer[cursor..<limit].firstIndex(of: underscore) {
+                    cursor = next
+                    continue
+                }
+
+                // As in the reader, allow punctuation and one trailing period.
+                // A path, longer word or combining mark stays part of its token.
+                let first = bytes.index(bytes.startIndex, offsetBy: offset)
+                let last = bytes.index(first, offsetBy: width)
+                guard let start = first.samePosition(in: source),
+                      start == source.startIndex || separator(source[source.index(before: start)]),
+                      let end = last.samePosition(in: source) else { continue }
+                var after = end
+                if after < source.endIndex, source[after] == "." { source.formIndex(after: &after) }
+                guard after == source.endIndex || separator(source[after]) else { continue }
+
+                let id = String(source[start..<end])
+                guard PanelFile.validID(id), !result.contains(id) else { continue }
+                result.append(id)
+                if result.count == 8 { break }
+            }
+            return result
+        }
     }
 
     package var body: some View {
