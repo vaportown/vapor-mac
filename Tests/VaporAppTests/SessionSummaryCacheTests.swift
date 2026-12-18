@@ -824,6 +824,35 @@ final class SessionSummaryCacheTests: XCTestCase {
     }
 
     // spec[verify session.grid.activity] spec[verify session.summary.one]
+    func testDuplicateAcrossBatchesWithdrawsTheWholeReadUntilResolved() async {
+        let tasks = (0...SessionSummaryRequest.limit).map { task("row-\($0)") }
+        var state = PoolState(tasks: tasks)
+        var counts: [Int] = []
+        let cache = SessionSummaryCache(read: { request in
+            counts.append(request.tasks.count)
+            return try self.data(request)
+        }, wait: { _ in })
+        cache.setVisible(Set(tasks.map(\.hostIdentity)), in: UUID())
+        cache.update(local: true, features: features, state: state)
+        await cache.refresh?.value
+        XCTAssertEqual(counts, [32, 1])
+        XCTAssertNotNil(cache.summary(tasks[0]))
+
+        state.tasks.append(task(tasks[0].id, session: "other"))
+        cache.update(local: true, features: features, state: state)
+        XCTAssertNil(cache.refresh)
+        XCTAssertNil(cache.summary(tasks[0]))
+        XCTAssertNil(cache.summary(tasks[32]))
+
+        state.tasks[state.tasks.count - 1].hostId = "away"
+        cache.update(local: true, features: features, state: state)
+        await cache.refresh?.value
+        XCTAssertEqual(counts, [32, 1, 32, 1])
+        XCTAssertNotNil(cache.summary(tasks[0]))
+        XCTAssertNotNil(cache.summary(tasks[32]))
+    }
+
+    // spec[verify session.grid.activity] spec[verify session.summary.one]
     func testVisibleSurfacesShareBatchesWithoutPollingEachSession() async throws {
         var reads: [SessionSummaryRequest] = []
         let cache = SessionSummaryCache(read: { request in

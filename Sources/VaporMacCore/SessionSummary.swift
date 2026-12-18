@@ -88,19 +88,43 @@ public struct SessionSummaryRequest: Encodable, Hashable, Sendable {
         }
     }
 
+    /// Bind a row once while deciding whether it can join a batch. Keep the
+    /// validating host with it until we check the whole request.
+    package struct Row {
+        package let selection: Selection
+        fileprivate let host: String
+        fileprivate let visible: Bool
+
+        package init?(_ task: TaskRecord, host: String, visible: Bool) {
+            guard let selection = Selection(task, host: host) else { return nil }
+            self.selection = selection
+            self.host = host
+            self.visible = visible
+        }
+    }
+
     public init?(tasks: [TaskRecord], features: DaemonFeatures?, local: Bool, visible: Set<String>? = nil) {
-        guard local, let features,
-              let host = features.host, Self.validID(host), (1...Self.limit).contains(tasks.count),
-              Set(tasks.map(\.id)).count == tasks.count else { return nil }
+        guard local, let features, let host = features.host, Self.validID(host),
+              (1...Self.limit).contains(tasks.count) else { return nil }
+        let rows = tasks.compactMap { task in
+            Row(task, host: host, visible: visible?.contains(task.hostIdentity) ?? true)
+        }
+        guard rows.count == tasks.count else { return nil }
+        self.init(rows: rows[...], features: features, local: local)
+    }
+
+    package init?(rows: ArraySlice<Row>, features: DaemonFeatures, local: Bool) {
+        guard local, let host = features.host, Self.validID(host), (1...Self.limit).contains(rows.count),
+              rows.allSatisfy({ SessionIdentity.same($0.host, host) && $0.selection.canReadBatch(on: features) }),
+              Set(rows.map(\.selection.taskID)).count == rows.count else { return nil }
         hostID = host
-        self.tasks = tasks.compactMap { Selection($0, host: host) }
-        guard self.tasks.count == tasks.count, self.tasks.allSatisfy({ $0.canReadBatch(on: features) }) else { return nil }
+        tasks = rows.map(\.selection)
         // spec[impl naming.compat.features] spec[impl summary.final.fallback]
         if features.features.contains(Self.replyFeature) && features.features.contains(Self.boundFeature) {
-            replyIDs = Set(zip(tasks, self.tasks).compactMap { task, selection in
-                guard visible?.contains(task.hostIdentity) ?? true, selection.sessionID != nil,
-                      case .conversation = selection.source else { return nil }
-                return task.id
+            replyIDs = Set(rows.compactMap { row in
+                guard row.visible, row.selection.sessionID != nil,
+                      case .conversation = row.selection.source else { return nil }
+                return row.selection.taskID
             })
         } else {
             replyIDs = []
