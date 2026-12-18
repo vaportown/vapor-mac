@@ -102,8 +102,8 @@ public enum NearbyFilePreview {
         // spec[impl files.preview.from-paired-host] spec[impl forum.page.rich]
         fileprivate func offer(_ first: Int, for subject: FieldSubject? = nil) -> Offer {
             var result = Offer(format: format, bytes: bytes, sha256: sha256, first: first)
-            guard format == .png, let subject, subject.kind == .session, !subject.id.isEmpty,
-                  let host = subject.host, !host.isEmpty else { return result }
+            // A session without a named project has only the ordinary Files preview.
+            guard format == .png, let subject, subject.kind == .session, let host = subject.forumHost else { return result }
             // Equal PNGs can be separate files. Compare the exact record and
             // session without sending its identifier or trusting the post's text.
             let fields = ["vapor.forum.image.v1", host, subject.id, subject.project,

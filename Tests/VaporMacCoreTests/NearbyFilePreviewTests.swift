@@ -79,6 +79,32 @@ final class NearbyFilePreviewTests: XCTestCase, @unchecked Sendable {
     }
 
     // spec[verify session.live.revocation]
+    @MainActor func testPNGOutsideAProjectStaysInFilesWithoutAForumBinding() async throws {
+        let reference = try image()
+        let selection = try XCTUnwrap(NearbyFilePreview.Selection(file: file, mime: "image/png",
+                                                                  bytes: reference.bytes, sha256: reference.sha256))
+        for project in ["", "  \n", "*"] {
+            let scope = FieldSubject(kind: .session, id: "row", host: "mac", project: project)
+            let host = NearbyFilePreview.Publisher()
+            host.attach(visit, subject: scope) { _, index in
+                XCTAssertNil(index)
+                return Data()
+            }
+            let offer = try await host.approve(selection, subject: scope, visit: visit)
+            XCTAssertNil(offer.imageBinding)
+            XCTAssertFalse(offer.matches(reference, in: scope))
+            let phone = NearbyFilePreview.Reader()
+            let links = NearbyReading.Reader()
+            phone.update(offer)
+            let tab = try XCTUnwrap(PhonePanelOffer(links: links, files: phone, subject: scope, current: { true }))
+            XCTAssertFalse(tab.open(reference, in: scope))
+            XCTAssertNil(phone.pending)
+            XCTAssertTrue(tab.open(in: scope))
+            XCTAssertEqual(phone.pending?.index, offer.first)
+        }
+    }
+
+    // spec[verify session.live.revocation]
     @MainActor func testMissingOrUnrelatedImageProofKeepsOnlyTheOrdinaryFilesAction() async throws {
         let phone = NearbyFilePreview.Reader()
         let links = NearbyReading.Reader()
