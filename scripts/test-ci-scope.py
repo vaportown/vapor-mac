@@ -754,7 +754,7 @@ class CIScopeTests(unittest.TestCase):
                 self.assertEqual(result.stdout, "cleanup\n")
                 self.assertEqual(result.returncode, expected)
 
-    def test_boot_and_keyboard_setup_share_one_deadline_on_the_created_device(self):
+    def test_slow_boot_leaves_one_bounded_window_for_status_and_keyboard_on_the_owned_device(self):
         import io
         import json
         from unittest.mock import patch
@@ -765,18 +765,35 @@ class CIScopeTests(unittest.TestCase):
         device = "12345678-90AB-4CDE-8123-0123456789AB"
         inventory = {"runtimes": [{"identifier": "runtime.iOS-26", "isAvailable": True, "version": "26.2"}],
                      "devicetypes": [{"identifier": "phone", "name": "iPhone 16"}]}
-        for case in ("cold", "missing", "stall", "overrun", "error"):
+        # Remaining time logged before each action in #563 host-access. After
+        # cold migration, status_bar had just 28.7s. Other runs used up to 90.3s.
+        recorded = [360, 300.4, 299.7, 298.9, 295.1, 28.7]
+        for case in ("warm", "cold", "host-access", "missing", "stall", "overrun", "error",
+                     "status-timeout", "post-overrun", "keyboard-timeout"):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
                 path = Path(folder, "runner.json")
                 clock = [100.0]
                 actions = []
 
                 def control(args, *, timeout, **kwargs):
-                    self.assertAlmostEqual(timeout, 460 - clock[0])
                     self.assertEqual(args[:2], ["xcrun", "simctl"])
                     action = args[2]
                     actions.append(action)
-                    clock[0] += {"boot": 111, "bootstatus": 128}.get(action, 12)
+                    if case == "host-access":
+                        if len(actions) < len(recorded):
+                            self.assertAlmostEqual(timeout, recorded[len(actions) - 1])
+                            clock[0] = 460 - recorded[len(actions)]
+                        else:
+                            duration = 90.3 if action == "status_bar" else 9.2
+                            if timeout < duration:
+                                raise subprocess.TimeoutExpired(args, timeout)
+                            self.assertAlmostEqual(timeout, 120 if action == "status_bar" else 29.7)
+                            clock[0] += duration
+                    else:
+                        # Default boot completes at 375. A faster one keeps the original deadline.
+                        end = 495 if action in ("status_bar", "spawn") and case != "warm" else 460
+                        self.assertAlmostEqual(timeout, end - clock[0])
+                        clock[0] += {"boot": 111, "bootstatus": 50 if case == "warm" else 128}.get(action, 12)
                     if action == "list":
                         return json.dumps(inventory).encode()
                     if action == "create":
@@ -790,8 +807,20 @@ class CIScopeTests(unittest.TestCase):
                             raise subprocess.TimeoutExpired(args, timeout)
                         if case == "overrun":
                             clock[0] += 100
-                    if action == "status_bar" and case == "error":
-                        raise subprocess.CalledProcessError(1, args)
+                    if action == "status_bar":
+                        self.assertEqual(args[4:], ["override", "--time", "9:41", "--batteryState", "charged",
+                                                    "--batteryLevel", "100"])
+                        if case == "error":
+                            raise subprocess.CalledProcessError(1, args)
+                        if case == "status-timeout":
+                            raise subprocess.TimeoutExpired(args, timeout)
+                        if case == "post-overrun":
+                            clock[0] += 110
+                    if action == "spawn":
+                        self.assertEqual(args[4:], ["defaults", "write", "com.apple.keyboard.preferences",
+                                                    "DidShowContinuousPathIntroduction", "-bool", "true"])
+                        if case == "keyboard-timeout":
+                            raise subprocess.TimeoutExpired(args, timeout)
 
                 with patch("sys.argv", ["-", str(path)]), patch("sys.stdout", new=io.StringIO()) as received, \
                         patch("subprocess.check_output", control), patch("subprocess.run", control), \
@@ -805,17 +834,18 @@ class CIScopeTests(unittest.TestCase):
                     self.assertEqual(received.getvalue().strip(), device)
                     self.assertEqual(json.loads(path.read_text())["ownedSimulator"], device)
                     with patch("sys.argv", ["-", str(path), device]):
-                        if case == "cold":
+                        if case in ("warm", "cold", "host-access"):
                             exec(boot, {})
                         else:
                             expected = {"overrun": SystemExit, "stall": subprocess.TimeoutExpired,
-                                        "error": subprocess.CalledProcessError}
+                                        "status-timeout": subprocess.TimeoutExpired, "post-overrun": SystemExit,
+                                        "keyboard-timeout": subprocess.TimeoutExpired, "error": subprocess.CalledProcessError}
                             with self.assertRaises(expected[case]):
                                 exec(boot, {})
                 expected = ["list", "list", "create", "boot", "bootstatus"]
-                if case in ("cold", "error"):
+                if case not in ("stall", "overrun"):
                     expected.append("status_bar")
-                if case == "cold":
+                if case in ("warm", "cold", "host-access", "keyboard-timeout"):
                     expected.append("spawn")
                 self.assertEqual(actions, expected)
 

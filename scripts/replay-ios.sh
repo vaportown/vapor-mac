@@ -97,8 +97,8 @@ run_ios_tests() {
     python3 "$ROOT_DIR/scripts/replay-ios-share.py" "$TASK_DEVICE" "$OUT_DIR" "$1"
 }
 
-# The cold setup allowance is ten minutes, including the four minutes
-# reserved for the app's own first launch. Never renew it between actions.
+# Inventory, creation and boot share one six-minute deadline. The app's
+# first launch and the overall CI job have their own fixed limits.
 TASK_DEVICE="$(python3 - "$OUT_DIR/runner.json" <<'PY'
 import json, os, pathlib, re, subprocess, sys, time
 deadline = time.monotonic() + 360
@@ -161,6 +161,14 @@ def control(action, *args):
 
 control('boot')
 control('bootstatus', '-b')
+# After a cold migration the first status override can take over 90s.
+# Only an on-time boot gets the reserve, shared by both commands once.
+ready = time.monotonic()
+if ready >= deadline:
+    sys.exit('No simulator setup time left for status_bar.')
+if deadline - ready < 120:
+    print(f'Boot completed with {deadline - ready:.1f}s left. Sharing 120s for status and keyboard setup.', flush=True)
+    deadline = ready + 120
 control('status_bar', 'override', '--time', '9:41', '--batteryState', 'charged', '--batteryLevel', '100')
 # Mark the slide-to-type introduction seen before the first editor appears.
 control('spawn', 'defaults', 'write', 'com.apple.keyboard.preferences', 'DidShowContinuousPathIntroduction', '-bool', 'true')
