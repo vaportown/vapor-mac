@@ -812,6 +812,108 @@ class CIScopeTests(unittest.TestCase):
                 if booted in ("timeout", "unavailable", "invalid-availability", "shutdown", "malformed", "different-device"):
                     self.assertIn("Skipping destination recovery", str(output.write.call_args_list))
 
+    def test_only_initial_xcode_launch_timeouts_can_reach_missing_cases(self):
+        from unittest.mock import patch
+        script = ROOT / "scripts/replay-ios-share.py"
+        text = script.read_text()
+        plan = compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
+        cold = ("Failed to get background assertion for target app with pid 5905: "
+                "Timed out while acquiring background assertion.")
+        launch = ("Failed to launch <XCUIApplicationImpl: 0x10745e640 town.vapor.ios at "
+                  "/tmp/Debug-iphonesimulator/Vapor.app> via Xcode: Timed out while launching application via Xcode.")
+        no_details = "Failed to get background assertion for target app with pid 7085: No failure details provided"
+
+        def case(name, error=None):
+            title = f"-[VaporIOSUITests.ComposerHistoryTests {name}]"
+            details = f"<unknown>:0: error: {title} : {error}\n" if error else " t = 4.25s Wait for app to idle\n"
+            return (f"Test Case '{title}' started.\n"
+                    "    t =     8.49s Start Test at 2026-12-18 06:20:40.938\n    t =    10.51s Set Up\n"
+                    "    t =    10.69s Open town.vapor.ios\n    t =    10.69s     Launch town.vapor.ios\n"
+                    f"{details}    t =    50.92s Tear Down\n"
+                    f"Test Case '{title}' {'failed' if error else 'passed'} (61.059 seconds).\n")
+
+        def report(log, failures, count=3):
+            return (log + f"Test Suite 'Selected tests' {'failed' if failures else 'passed'} at 2026-12-18 06:27:48.\n"
+                    f"\t Executed {count} tests, with {failures} failures (0 unexpected) in 123.456 (123.555) seconds\n")
+
+        early = case("testHelp", cold) + case("testEscape", cold).replace(
+            "<unknown>", "    t =     1.07s    Terminate town.vapor.ios:5905\n<unknown>")
+        ready = case("testDraft")
+        first = report(early + ready, 2)
+        pair = report(case("testHelp", launch) + case("testEscape", no_details) + ready, 2)
+        second = report(case("testHelp") + case("testEscape"), 0, 2)
+        for label, log, again, expected in [
+            ("cold", first, second, 0), ("incomplete retry", first, report(case("testHelp"), 0, 1), 65),
+            ("cold install", pair, second, 0), ("unknown", pair.replace(launch, no_details), None, 65),
+            ("mixed", pair.replace(launch, cold), None, 65),
+            ("crash", pair + "\nUnexpected crash of Vapor\n", None, 65),
+            ("another binary", pair.replace("Vapor.app>", "Demo.app>"), None, 65),
+            ("second failure", first, first, 65),
+            ("interaction", first.replace("Set Up", "Set Up\n t = 1.0s Tap button", 1), None, 65),
+            ("late", report(ready + early, 2), None, 65),
+            ("assertion", first.replace(cold, "XCTAssertTrue failed", 1), None, 65),
+            ("other app", first.replace("Launch town.vapor.ios", "Launch other", 1), None, 65),
+            ("duplicate", first.replace("testHelp", "testEscape"), None, 65),
+            ("missing", first.replace("3 tests", "4 tests"), None, 65),
+            ("wrong class", first.replace("ComposerHistoryTests", "Unrequested"), None, 65),
+            ("unexpected", first.replace("0 unexpected", "1 unexpected"), None, 65),
+            ("never launched", report(early, 2, 2), None, 65),
+        ]:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as folder:
+                scope = {"__file__": str(script)}
+                with patch("sys.argv", [str(script), "phone", folder, "composer-history"]):
+                    exec(plan, scope)
+                result = Path(folder) / "job.xcresult"
+                selector = "-only-testing:VaporIOSUITests/ComposerHistoryTests"
+                cmd = ["xcodebuild", "-destination", "id=phone", "-resultBundlePath", str(result),
+                       selector, "test-without-building"]
+                calls = []
+                def run(args, **options):
+                    calls.append(args)
+                    self.assertLessEqual(options["timeout"], 1200)
+                    result.mkdir()
+                    if len(calls) == 1:
+                        return subprocess.CompletedProcess(args, 65, stdout=log, stderr="")
+                    self.assertEqual(args, cmd[:-2] + [selector + "/testHelp", selector + "/testEscape", cmd[-1]])
+                    return subprocess.CompletedProcess(args, 65 if again == first else 0, stdout=again, stderr="")
+                with patch("subprocess.run", side_effect=run), patch("sys.stderr"), patch("sys.stdout"):
+                    status = scope["run_prebuilt"](cmd, result, "phone")
+                self.assertEqual(status.returncode, expected)
+                self.assertEqual(len(calls), 1 if again is None else 2)
+                self.assertTrue(result.is_dir())
+                self.assertEqual(result.with_suffix(".before-launch.xcresult").exists(), again is not None)
+
+    def test_launch_recovery_keeps_the_original_checkpoints_and_rejects_duplicate_names(self):
+        import json
+        from unittest.mock import patch
+        script = ROOT / "scripts/replay-ios-share.py"
+        text = script.read_text()
+        scope = {"__file__": str(script)}
+        with tempfile.TemporaryDirectory() as folder, patch("sys.argv", [str(script), "phone", folder, "share"]):
+            exec(compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec"), scope)
+            result = Path(folder) / "replay.xcresult"
+            original = result.with_suffix(".before-launch.xcresult")
+            result.mkdir()
+            original.mkdir()
+            images = Path(folder) / "screens"
+
+            def export(args, **options):
+                name = {result: "new", original: "old"}[args[args.index("--path") + 1]]
+                target = args[args.index("--output-path") + 1]
+                target.mkdir()
+                (target / "screen.png").write_bytes(name.encode())
+                items = [{"suggestedHumanReadableName": label + "_0.png", "exportedFileName": "screen.png"}
+                         for label in [name, "duplicate"]]
+                (target / "manifest.json").write_text(json.dumps([{"attachments": items}]))
+
+            with patch("subprocess.run", side_effect=export):
+                records = scope["export_checkpoints"](result, images)
+            for label in ("new", "old"):
+                self.assertEqual((images / scope["checkpoint_attachment"](records, label)).read_bytes(), label.encode())
+            for label in ("duplicate", "absent"):
+                with self.assertRaises(SystemExit):
+                    scope["checkpoint_attachment"](records, label)
+
     def test_cold_boot_has_room_without_resetting_the_xctest_deadline(self):
         from unittest.mock import patch
         import json

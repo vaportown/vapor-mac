@@ -117,26 +117,119 @@ def confirm_first_launch(device, output, app, journey):
     print("Starting XCTest with a clean install.", flush=True)
 
 
+def prelaunch_cases(log, cmd, *, recovery=False):
+    """Accept only a complete XCTest report with an exact, cold launch failure prefix."""
+    if re.search(r"unexpected crash|terminating app|test runner exited|XCTAssert\w* failed|signal SIG", log, re.I):
+        return []
+    prefix = "-only-testing:VaporIOSUITests/"
+    requested = {arg[len(prefix):] for arg in cmd if arg.startswith(prefix)}
+    case = re.compile(r"Test Case '-\[VaporIOSUITests\.(\w+) (test\w+)\]' "
+                      r"(started|passed|failed)(?: \([\d.]+ seconds\))?\.")
+    launch = (r"Failed to launch <XCUIApplicationImpl: 0x[0-9a-f]+ town\.vapor\.ios at "
+              r"/[^<>\n]+/Debug-iphonesimulator/Vapor\.app> via Xcode: Timed out while launching application via Xcode\.")
+    background = r"Failed to get background assertion for target app with pid \d+: "
+    timeout = background + r"Timed out while acquiring background assertion\."
+    first_launch_timeout = False
+    finished = set()
+    missing = []
+    current = None
+    steps = []
+    for line in log.splitlines():
+        match = case.fullmatch(line)
+        if not match:
+            if current:
+                steps.append(re.sub(r"^\s*t =\s*[\d.]+s\s+", "", line))
+            elif ": error:" in line or line.startswith("Test Case "):
+                return []
+            continue
+        suite, method, state = match.groups()
+        name = suite + "/" + method
+        if name in finished or (suite not in requested and name not in requested):
+            return []
+        if state == "started":
+            if current:
+                return []
+            current, steps = name, []
+            continue
+        if current != name:
+            return []
+        if state == "failed":
+            # Every failed case stopped during its first launch. A setup
+            # action, assertion, second launch or other fault disqualifies it.
+            error = re.escape(f"<unknown>:0: error: -[VaporIOSUITests.{suite} {method}] : ")
+            problem = re.fullmatch(r"Start Test at [^\n]+\nSet Up\nOpen town\.vapor\.ios\nLaunch town\.vapor\.ios\n"
+                                   r"(?:Terminate town\.vapor\.ios:\d+\n)?" + error + r"([^\n]+)\nTear Down",
+                                   "\n".join(steps))
+            if recovery or len(missing) != len(finished) or not problem:
+                return []
+            reason = problem[1]
+            if not missing and re.fullmatch(launch, reason):
+                first_launch_timeout = True
+            elif first_launch_timeout and len(missing) == 1 and re.fullmatch(
+                    background + "No failure details provided", reason):
+                # The second app may still be waiting on the first launch.
+                # This diagnostic cannot qualify on its own.
+                pass
+            elif not re.fullmatch(timeout, reason):
+                return []
+            missing.append(name)
+        elif any(": error:" in step for step in steps):
+            return []
+        finished.add(name)
+        current = None
+    # Require the same runner to have gone on to launch and pass a test.
+    # On recovery require a pass for every missing method, and only those.
+    outcome = "passed" if recovery else "failed"
+    reports = re.findall(r"^Test Suite 'Selected tests' (\w+) at .+\n\s*Executed (\d+) tests?, "
+                         r"with (\d+) failures? \(0 unexpected\) in ", log, re.MULTILINE)
+    if (current or len(finished) <= len(missing)
+            or reports != [(outcome, str(len(finished)), str(len(missing)))]
+            or not requested.issubset(set(finished) | {key.split("/")[0] for key in finished})):
+        return []
+    return sorted(finished) if recovery else missing
+
+
 def run_prebuilt(cmd, result, device):
     # The outer job also pays for first boot and migration. Give the
     # selected tests one deadline, including destination discovery.
     deadline = time.monotonic() + 20 * 60
 
-    def run(**options):
+    def run(arguments):
         remaining = deadline - time.monotonic()
         if remaining > 0:
             try:
-                return subprocess.run(cmd, cwd=root, timeout=remaining, **options)
-            except subprocess.TimeoutExpired:
-                pass
+                completed = subprocess.run(arguments, cwd=root, timeout=remaining,
+                                           capture_output=True, text=True, errors="replace")
+                if completed.stdout:
+                    sys.stdout.write(completed.stdout)
+                if completed.stderr:
+                    sys.stderr.write(completed.stderr)
+                return completed
+            except subprocess.TimeoutExpired as error:
+                for data in (error.stdout, error.stderr):
+                    if data:
+                        sys.stderr.write(data.decode(errors="replace"))
         print("XCTest exceeded the 20-minute replay deadline.", file=sys.stderr)
-        return subprocess.CompletedProcess(cmd, 124, stderr="")
+        return subprocess.CompletedProcess(arguments, 124, stderr="")
 
     # A fresh simulator can finish booting before Xcode lists any phones.
-    # Never repeat an assertion, switch devices or change the chosen tests.
-    first = run(stderr=subprocess.PIPE, text=True, errors="replace")
-    if first.stderr:
-        sys.stderr.write(first.stderr)
+    # Never repeat an assertion or switch devices. Retain the successful
+    # checkpoints and recover only tests that never got past app launch.
+    first = run(cmd)
+    if first.returncode == 65 and result.is_dir():
+        absent = prelaunch_cases((first.stdout or "") + "\n" + (first.stderr or ""), cmd)
+        if absent:
+            prefix = "-only-testing:VaporIOSUITests/"
+            resume = [arg for arg in cmd if not arg.startswith(prefix)]
+            resume[-1:-1] = [prefix + name for name in absent]
+            result.rename(result.with_suffix(".before-launch.xcresult"))
+            print("::warning::XCTest could not launch Vapor. Running only " + ", ".join(absent), flush=True)
+            second = run(resume)
+            report = (second.stdout or "") + "\n" + (second.stderr or "")
+            if not second.returncode and set(prelaunch_cases(report, resume, recovery=True)) != set(absent):
+                print("The launch recovery did not pass exactly the missing tests.", file=sys.stderr)
+                return first
+            return second
     missing = (r"^xcodebuild: error: Unable to find a device matching the provided destination specifier:\s*"
                r"\{\s*(?:platform:iOS Simulator,\s*)?id:" + re.escape(device) + r"\s*\}")
     if first.returncode != 70 or not re.search(missing, first.stderr, re.MULTILINE):
@@ -158,7 +251,7 @@ def run_prebuilt(cmd, result, device):
     if result.exists():
         result.rename(result.with_suffix(".undiscovered.xcresult"))
     print("::warning::Xcode did not see the booted simulator. Checking the same destination once more.", flush=True)
-    return run()
+    return run(cmd)
 
 
 root = Path(__file__).resolve().parent.parent
@@ -276,6 +369,22 @@ suites = ["-only-testing:VaporIOSUITests/" + suite for suite, _ in selected]
 checkpoints = [name for _, names in selected for name in names]
 
 
+def export_checkpoints(result, images):
+    # The original and recovered bundles can both contain "Screenshot_0".
+    # Keep their files separate and check each checkpoint across both manifests.
+    records = []
+    for bundle, target in [(result, images), (result.with_suffix(".before-launch.xcresult"), images / "original")]:
+        if bundle != result and not bundle.exists():
+            continue
+        subprocess.run(["xcrun", "xcresulttool", "export", "attachments", "--path", bundle,
+                        "--output-path", target], check=True, timeout=90)
+        for test in json.loads((target / "manifest.json").read_text()):
+            for item in test["attachments"]:
+                item["exportedFileName"] = str(target.relative_to(images) / item["exportedFileName"])
+                records.append(item)
+    return records
+
+
 def checkpoint_attachment(records, name):
     # xcresulttool appends an underscore and the attachment index. A
     # checkpoint may also be the prefix of a different user action.
@@ -359,9 +468,7 @@ with tempfile.TemporaryDirectory() as temp:
                 print("Could not read XCTest failures", error, file=sys.stderr)
             shutil.move(result, output / f"failed-{journey}.xcresult")
         sys.exit(attempt.returncode)
-    subprocess.run(["xcrun", "xcresulttool", "export", "attachments", "--path", result,
-                    "--output-path", images], check=True)
-    records = [a for test in json.loads((images / "manifest.json").read_text()) for a in test["attachments"]]
+    records = export_checkpoints(result, images)
     if journey in ("ci", "writing", "draft-recovery"):
         for field in ("prompt", "title"):
             label = f"ios-{field}-first-read"
