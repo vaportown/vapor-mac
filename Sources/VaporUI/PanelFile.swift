@@ -158,13 +158,13 @@ package struct PanelFile: Codable, Identifiable, Sendable, Equatable {
         return .text(text)
     }
 
-    package static func thumbnail(_ bytes: Data, types: [String]) -> CGImage? {
+    package static func thumbnail(_ bytes: Data, types: [String], pixelLimit: Int = 150_000_000) -> CGImage? {
         let options = [kCGImageSourceShouldCache: false] as CFDictionary
         guard bytes.count <= 12 * 1024 * 1024, let source = CGImageSourceCreateWithData(bytes as CFData, options),
               let type = CGImageSourceGetType(source) as String?, types.contains(type),
               let metadata = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [CFString: Any],
               let width = metadata[kCGImagePropertyPixelWidth] as? Int, let height = metadata[kCGImagePropertyPixelHeight] as? Int,
-              width > 0, height > 0, width <= 150_000_000 / height else { return nil }
+              width > 0, height > 0, width <= pixelLimit / height else { return nil }
         return CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,

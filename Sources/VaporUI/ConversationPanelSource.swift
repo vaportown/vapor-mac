@@ -127,15 +127,14 @@ struct PanelAppChoices: View {
     @State private var space = UUID()
 
     var body: some View {
+        let apps = ConversationPanel.App.builtIns
         #if os(macOS)
-        let apps = [ConversationPanel.App.forum, .browser, .music, .links, .files] + (notes ? [.notes] : [])
         let available = apps.filter { app in
             app == .forum || (app == .notes && notes) || (browser && app == .browser)
                 || (links && app == .links) || (files && (app == .music || app == .files))
         }.map(\.rawValue)
         #else
-        // spec[impl app.panel.built-ins+2] spec[impl app.panel.vocabulary]
-        let apps: [ConversationPanel.App] = [.forum, .browser, .music, .links, .notes, .files]
+        // spec[impl app.panel.vocabulary]
         let available = apps.map(\.rawValue)
         #endif
         let scrollSpace = space
@@ -147,7 +146,7 @@ struct PanelAppChoices: View {
                     let choice = PanelChoice(id: app.rawValue, enabledIDs: available, axis: .vertical, focus: $focused)
                     FieldPageButton(panelChoice: choice) { add(app) } label: {
                         HStack(spacing: 8) {
-                            VaporGlyphIcon(glyph: app.icon, size: 15)
+                            VaporGlyphIcon(glyph: app.icon, size: 15).accessibilityHidden(true)
                             Text(verbatim: app.rawValue.capitalized).font(VaporFont.bold(13))
                             Spacer()
                             #if os(iOS)

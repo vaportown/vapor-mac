@@ -8,6 +8,9 @@ import Foundation
 package struct ConversationPanel: Codable, Equatable, Sendable {
     package enum App: String, Codable, Sendable {
         case forum, browser, music, links, files, notes, custom
+
+        // spec[impl app.panel.built-ins+2]
+        package static let builtIns: [App] = [.forum, .browser, .music, .links, .notes, .files]
     }
 
     package struct Tab: Codable, Equatable, Sendable, Identifiable {
@@ -27,8 +30,7 @@ package struct ConversationPanel: Codable, Equatable, Sendable {
     package private(set) var focus: String?
 
     package func adding(_ app: App) -> Self? {
-        guard tabs.count < 32, app == .forum || app == .browser || app == .links || app == .music
-            || app == .files || (app == .notes && kind == "session") else { return nil }
+        guard tabs.count < 32, App.builtIns.contains(app) else { return nil }
         var result = self
         let id = UUID().uuidString.lowercased()
         result.tabs.append(Tab(id: id, title: app.rawValue.capitalized, app: app, target: nil, pinned: true))

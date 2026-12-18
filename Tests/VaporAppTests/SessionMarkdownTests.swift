@@ -238,7 +238,12 @@ final class SessionMarkdownTests: XCTestCase {
         MarkdownLinkTests.registerCaptureFonts()
         VaporFonts.register()
         let environment = ProcessInfo.processInfo.environment
-        let visible = environment["GITHUB_ACTIONS"] == "true" && environment["VAPOR_SCROLL_RECEIPT"] != nil
+        let folder = environment["VLINT_WALK_DIR"].map { URL(fileURLWithPath: $0) }
+        if folder != nil {
+            _ = NSApplication.shared.setActivationPolicy(.prohibited)
+            XCTAssertEqual(NSApp.activationPolicy(), .prohibited)
+        }
+        let visible = folder == nil && environment["GITHUB_ACTIONS"] == "true" && environment["VAPOR_SCROLL_RECEIPT"] != nil
         let url = "https://github.com/team/demo/pull/453"
         let hidden = "https://vapor.town/docs/guide?q=2#link"
         let summary = "Read \(url) for **details**. " + String(repeating: "More text. ", count: 24) + hidden
@@ -306,8 +311,8 @@ final class SessionMarkdownTests: XCTestCase {
                 window.center()
                 window.orderFrontRegardless()
             }
-            window.makeKey()
-            settle { window.isVisible && window.isKeyWindow }
+            if visible { window.makeKey() }
+            settle { window.isVisible && (!visible || window.isKeyWindow) }
             XCTAssertTrue(window.isVisible)
             let links = linkedRows(host)
             XCTAssertEqual(links.count, 2, "Both the grid and menu must preserve the link at \(width) points.")
@@ -323,7 +328,33 @@ final class SessionMarkdownTests: XCTestCase {
                                                  windowNumber: window.windowNumber, context: nil,
                                                  eventNumber: 1, clickCount: 1, pressure: 1))
             }
+            @MainActor func capture(_ state: String) throws {
+                guard let folder else { return }
+                // Let both sides of the 80 ms hover card transition finish
+                // before taking the checkpoint. Keep event assertions live.
+                let rendered = ContinuousClock.now + .milliseconds(150)
+                settle { ContinuousClock.now >= rendered }
+                let path = folder.appendingPathComponent("menu-link-\(Int(width))-\(state).png")
+                try SnapshotRenderer.writePNG(host, to: path, size: frame.size)
+            }
+            // The panel is ordered for event dispatch, so look only in this
+            // fixture's accessibility tree, even on the visible CI runner.
+            @MainActor func dismissButton() -> AnyObject? {
+                var seen = Set<ObjectIdentifier>()
+                @MainActor func find(_ item: NSObject) -> AnyObject? {
+                    guard seen.insert(ObjectIdentifier(item)).inserted else { return nil }
+                    let node = item as AnyObject
+                    if node.accessibilityIdentifier?() == "vapor.markdown.dismiss",
+                       node.isAccessibilityEnabled?() == true { return node }
+                    for child in SnapshotRenderer.accessibilityChildren(of: item) {
+                        if let button = find(child) { return button }
+                    }
+                    return nil
+                }
+                return find(host)
+            }
             XCTAssertNil(model.selection, "Before any click")
+            try capture("rows")
             for view in links {
                 XCTAssertEqual(view.chips.map(\.link.url.absoluteString), [url, hidden])
                 XCTAssertTrue(view.rects(for: 1).isEmpty)
@@ -333,11 +364,32 @@ final class SessionMarkdownTests: XCTestCase {
                 guard target === view else { return XCTFail("The row intercepted its chip") }
                 XCTAssertFalse(host.hitTest(view.convert(CGPoint(x: 6, y: point.y), to: host.superview)) === view)
                 let location = view.convert(point, to: nil)
+                let beside = view.convert(CGPoint(x: 6, y: point.y), to: nil)
+                XCTAssertTrue(view.acceptsFirstMouse(for: try event(.leftMouseDown, at: location)))
+                XCTAssertFalse(view.acceptsFirstMouse(for: try event(.leftMouseDown, at: beside)))
+                XCTAssertFalse(view.acceptsFirstMouse(for: nil))
+                // With no hover, the first click must offer the destination for review.
+                window.sendEvent(try event(.leftMouseDown, at: location))
+                window.sendEvent(try event(.leftMouseUp, at: location))
+                settle()
+                XCTAssertEqual(menus.hoverCard?.interactive, true)
+                XCTAssertTrue(opened.isEmpty)
+                XCTAssertNil(model.selection)
+                XCTAssertTrue(menuOpens.isEmpty)
+                settle { dismissButton() != nil }
+                let dismiss = try XCTUnwrap(dismissButton())
+                if view === links.last { try capture("review") }
+                XCTAssertEqual(dismiss.accessibilityPerformPress?(), true)
+                // Wait for the interactive card's click catcher to leave the window.
+                settle { host.hitTest(view.convert(point, to: host.superview)) === view }
+                XCTAssertTrue(host.hitTest(view.convert(point, to: host.superview)) === view)
+                XCTAssertNil(menus.hoverCard)
                 target.mouseMoved(with: try event(.mouseMoved, at: location))
                 settle()
                 XCTAssertEqual(menus.hoverCard?.interactive, false)
                 XCTAssertTrue(opened.isEmpty)
                 XCTAssertNil(model.selection, "After hover")
+                if view === links.last { try capture("hover") }
                 window.sendEvent(try event(.leftMouseDown, at: location))
                 XCTAssertNil(model.selection, "After down")
                 window.sendEvent(try event(.leftMouseUp, at: location))
@@ -348,7 +400,6 @@ final class SessionMarkdownTests: XCTestCase {
                 XCTAssertTrue(menuOpens.isEmpty)
                 XCTAssertNil(menus.hoverCard)
 
-                let beside = view.convert(CGPoint(x: 6, y: point.y), to: nil)
                 window.sendEvent(try event(.leftMouseDown, at: location))
                 window.sendEvent(try event(.leftMouseDragged, at: beside))
                 window.sendEvent(try event(.leftMouseUp, at: beside))
@@ -377,6 +428,7 @@ final class SessionMarkdownTests: XCTestCase {
             XCTAssertNil(menus.hoverCard)
             XCTAssertNil(model.selection)
             XCTAssertTrue(menuOpens.isEmpty)
+            try capture("changed")
             // The word beside the link belongs to the enclosing button.
             for view in linkedRows(host) {
                 let rect = try XCTUnwrap(view.rects(for: 0).first)

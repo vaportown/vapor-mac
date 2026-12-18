@@ -141,6 +141,7 @@ FAMILIES = {
          "Sources/VaporApp/PoolStore.swift", "Sources/VaporApp/SnapshotRenderer.swift",
          "Sources/VaporIOS/IOSMissionAutomations.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/VaporIOSApp.swift", "ios/UITests/VaporDriver.swift", "Sources/VaporML/LocalLLMRouter.swift",
          "ios/UITests/ReviewedSessionsTests.swift",  # Explicitly staged Files journey on the disposable simulator.
+         "ios/UITests/QuestionFrame.swift",  # UI tests only, with the simulator identity checked on both sides.
          "Sources/VaporML/ModelArtifactStore.swift",
          # Telemetry opt-outs (C1) and the consent file's folder: each can only turn sending off.
          "Sources/VaporMacCore/Telemetry/OfficialBuild.swift", "Sources/VaporMacCore/Telemetry/TelemetryConsent.swift",
@@ -399,6 +400,8 @@ DEFAULTS_KEYS = {
 
 # Every environment name the readers above name.
 ENVIRONMENT_NAMES = {
+    # The question replay accepts a temporary folder only for the test runner's own simulator.
+    "VAPOR_QUESTION_FRAMES", "SIMULATOR_UDID",
     # Remote terminals cannot request a long recording on this Mac.
     "SSH_CONNECTION", "SSH_TTY",
     # Folder visits pin the chosen host and directory for the life of the reader.

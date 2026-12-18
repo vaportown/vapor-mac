@@ -609,6 +609,62 @@
         "Tests/VaporAppTests/PanelFileTests.swift"
       ]
     },
+    "mission-notes": {
+      "title": "Read a private session note while reviewing a Mission",
+      "start": "Use the offscreen Mac Mission reader with a synthetic project and a private 70-minute meeting. Repeat the same actions at 320 and 560 points.",
+      "steps": [
+        {"action": "At 320 points, open Review onboarding with a Notes tab pinned by an agent.", "expect": "The Mission offers two sessions from this project without opening a meeting.", "image": "mission-notes-320-choose.png"},
+        {"action": "Close the last tab.", "expect": "The app list offers Notes between Links and Files.", "image": "mission-notes-320-apps.png"},
+        {"action": "Add Notes and choose Review the welcome copy.", "expect": "The list shows Welcome review. The shared tab contains no session or note identifier.", "image": "mission-notes-320-list.png"},
+        {"action": "Open Welcome review.", "expect": "The date, elapsed time and invitation decision appear above the Mission.", "image": "mission-notes-320-read.png"},
+        {"action": "Replace the session with a different one using the same identifier.", "expect": "The note disappears and the reader asks for a session.", "image": "mission-notes-320-withdrawn.png"},
+        {"action": "Restore the session, choose it again and return to Sessions.", "expect": "Both choices return without reopening a meeting.", "image": "mission-notes-320-return.png"},
+        {"action": "At 560 points, open Review onboarding with a Notes tab pinned by an agent.", "expect": "The Mission offers two sessions from this project without opening a meeting.", "image": "mission-notes-560-choose.png"},
+        {"action": "Close the last tab.", "expect": "The app list offers Notes between Links and Files.", "image": "mission-notes-560-apps.png"},
+        {"action": "Add Notes and choose Review the welcome copy.", "expect": "The list shows Welcome review. The shared tab contains no session or note identifier.", "image": "mission-notes-560-list.png"},
+        {"action": "Open Welcome review.", "expect": "The date, elapsed time and invitation decision appear above the Mission.", "image": "mission-notes-560-read.png"},
+        {"action": "Replace the session with a different one using the same identifier.", "expect": "The note disappears and the reader asks for a session.", "image": "mission-notes-560-withdrawn.png"},
+        {"action": "Restore the session, choose it again and return to Sessions.", "expect": "Both choices return without reopening a meeting.", "image": "mission-notes-560-return.png"}
+      ],
+      "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.MissionNotesJourneyTests/testOpenSessionNotesFromAMissionAndWithdrawTheSession"],
+      "sources": ["Sources/VaporUI/MissionNotesPanel.swift", "Sources/VaporUI/ConversationPanelSource.swift", "Sources/VaporUI/MeetingNotes.swift", "Sources/VaporUI/VaporFieldDetail.swift", "Sources/VaporUI/VaporMissionWorkspace.swift", "Sources/VaporMacCore/ConversationPanel.swift", "Tests/VaporAppTests/MissionNotesJourneyTests.swift", "Tests/VaporAppTests/MissionRecoveryTests.swift"]
+    },
+    "forum-images": {
+      "title": "Open a Forum image from a session and recover from denied access",
+      "start": "Use the offscreen Mac window and the synthetic Harbor walk session at 360 and 560 points. Its pinned Forum thread describes a PNG.",
+      "steps": [
+        {"action": "At 360 points, read the pinned Harbor walk post.", "expect": "The caption describes the tide chart. No file request has run.", "image": "forum-image-360-caption.png"},
+        {"action": "Choose Show image while the session lacks access.", "expect": "The caption stays visible with a recovery message and Try again. The host returns no image bytes.", "image": "forum-image-360-denied.png"},
+        {"action": "Restore access in the fixture and choose Try again.", "expect": "A blue tide curve appears with an orange marker at noon. The host confirmed access after the decode.", "image": "forum-image-360-open.png"},
+        {"action": "Choose Hide image.", "expect": "The curve disappears and the caption stays visible.", "image": "forum-image-360-hidden.png"},
+        {"action": "Show the image again and collapse Forum.", "expect": "The panel closes. The second preview required a fresh read. The session remains visible.", "image": "forum-image-360-folded.png"},
+        {"action": "Expand Forum again.", "expect": "The original caption and Show image return. No old picture or automatic read follows.", "image": "forum-image-360-return.png"},
+        {"action": "At 560 points, read the pinned Harbor walk post.", "expect": "The caption describes the tide chart. No file request has run.", "image": "forum-image-560-caption.png"},
+        {"action": "Choose Show image while the session lacks access.", "expect": "The caption stays visible with a recovery message and Try again. The host returns no image bytes.", "image": "forum-image-560-denied.png"},
+        {"action": "Restore access in the fixture and choose Try again.", "expect": "A blue tide curve appears with an orange marker at noon. The host confirmed access after the decode.", "image": "forum-image-560-open.png"},
+        {"action": "Choose Hide image.", "expect": "The curve disappears and the caption stays visible.", "image": "forum-image-560-hidden.png"},
+        {"action": "Show the image again and collapse Forum.", "expect": "The panel closes. The second preview required a fresh read. The session remains visible.", "image": "forum-image-560-folded.png"},
+        {"action": "Expand Forum again.", "expect": "The original caption and Show image return. No old picture or automatic read follows.", "image": "forum-image-560-return.png"}
+      ],
+      "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.MacForumImageJourneyTests/testReviewImageRecoverAndLeaveThePost"],
+      "sources": ["Sources/VaporMacCore/ForumImage.swift", "Sources/VaporMacCore/NearbyFilePreview.swift", "Sources/VaporUI/ForumImagePreview.swift", "Sources/VaporUI/MacForumImage.swift", "Sources/VaporUI/VaporFieldDetail.swift", "Sources/VaporUI/ForumThreadReader.swift", "Sources/VaporUI/PanelFile.swift", "Sources/VaporApp/MainWindow/MainWindowModel.swift", "Sources/VaporApp/MainWindow/MainWindowView.swift", "Sources/VaporApp/MainWindow/ForumImages.swift", "Tests/VaporAppTests/MacForumImageJourneyTests.swift"]
+    },
+    "menu-link-review": {
+      "title": "Review a link in the menu without opening its session",
+      "start": "Compare a synthetic session in the grid and menu in an offscreen Mac panel. A test handler records destinations without contacting a server.",
+      "steps": [
+        {"action": "Read the grid cell and menu row at 296 points.", "expect": "Both show a compact link to pull request 453. The clipped second link has no hit area.", "image": "menu-link-296-rows.png"},
+        {"action": "Click the menu link without hovering first.", "expect": "A card shows the full GitHub destination with Open pull request and Dismiss. The session stays closed.", "image": "menu-link-296-review.png"},
+        {"action": "Choose Dismiss and hover over the same link.", "expect": "The destination returns as a preview without buttons. No link has opened.", "image": "menu-link-296-hover.png"},
+        {"action": "Click the previewed link. Then drag off the chip and let go. During the next press in the grid, replace the summary before releasing.", "expect": "Only the previewed GitHub URL reached the test handler. Both rows now show the guide link. Neither the replacement nor the session opened.", "image": "menu-link-296-changed.png"},
+        {"action": "Read the grid cell and menu row at 492 points.", "expect": "Both show a compact link to pull request 453. The clipped second link has no hit area.", "image": "menu-link-492-rows.png"},
+        {"action": "Click the menu link without hovering first.", "expect": "A card shows the full GitHub destination with Open pull request and Dismiss. The session stays closed.", "image": "menu-link-492-review.png"},
+        {"action": "Choose Dismiss and hover over the same link.", "expect": "The destination returns as a preview without buttons. No link has opened.", "image": "menu-link-492-hover.png"},
+        {"action": "Click the previewed link. Then drag off the chip and let go. During the next press in the grid, replace the summary before releasing.", "expect": "Only the previewed GitHub URL reached the test handler. Both rows now show the guide link. Neither the replacement nor the session opened.", "image": "menu-link-492-changed.png"}
+      ],
+      "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.SessionMarkdownTests/testMenuAndGridUseTheSameChipWithoutOpeningTheSession"],
+      "sources": ["Sources/VaporApp/AppDelegate.swift", "Sources/VaporApp/MenuSessionsView.swift", "Sources/VaporApp/MainWindow/SessionGridView.swift", "Sources/VaporUI/MarkdownLinkView.swift", "Sources/VaporUI/MarkdownWebLink.swift", "Sources/VaporUI/VaporCustomMenu.swift", "Tests/VaporAppTests/SessionMarkdownTests.swift"]
+    },
     "panel-layout": {
       "title": "Keep different panel sizes for two sessions",
       "start": "Open two synthetic sessions on Studio. Each starts with a pinned Forum tab. A private preferences suite starts empty and each step uses the real Mac panel offscreen.",

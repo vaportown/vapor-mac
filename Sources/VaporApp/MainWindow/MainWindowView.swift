@@ -598,6 +598,7 @@ struct MainWindowView: View {
                     }
                 }
                 .environment(\.vaporFieldRecord, store.sessionsCurrent ? .session(task) : nil)
+                .environment(\.macForumImages, forumImages(for: task))
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("No session selected")

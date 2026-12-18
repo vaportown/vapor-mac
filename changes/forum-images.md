@@ -1,0 +1,1 @@
+- Choose **Show image** in a saved Forum post to see a PNG shared with that session on your Mac. The caption stays readable if the host denies access. Closing the panel clears the preview.

@@ -509,13 +509,141 @@ class CIScopeTests(unittest.TestCase):
         self.assertLess(helper.index("keyboard.waitForExistence"), helper.index(".typeText("))
         self.assertLess(helper.index(".typeText("), helper.index("value == %@"))
 
+    def test_cleanup_bounds_every_action_and_verifies_its_own_device_is_gone(self):
+        import io
+        import json
+        from unittest.mock import patch
+        replay = (ROOT / "scripts/replay-ios.sh").read_text()
+        trap = replay.split("cleanup() {", 1)[1].split("trap cleanup EXIT", 1)[0]
+        device = "12345678-90AB-4CDE-8123-0123456789AB"
+        other = device.lower().replace("1", "9")
+        plan = compile(trap.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0], "cleanup", "exec")
+        for case in ("gone", "terminate", "shutdown", "delete", "list", "refused", "remains",
+                     "malformed", "mismatch", "invalid"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                path = Path(folder, "runner.json")
+                target = "booted" if case == "invalid" else device
+                path.write_text(json.dumps({"ownedSimulator": other if case == "mismatch" else target}))
+                calls = []
+
+                def control(args, *, timeout, **kwargs):
+                    action = args[2]
+                    self.assertTrue(0 < timeout <= 60)
+                    expected = {"terminate": [device, "town.vapor.ios"], "shutdown": [device],
+                                "delete": [device], "list": ["devices", "-j"]}
+                    self.assertEqual(args, ["xcrun", "simctl", action, *expected[action]])
+                    calls.append((action, timeout))
+                    if case == action:
+                        raise subprocess.TimeoutExpired(args, timeout)
+                    rows = [{"udid": device.lower() if case == "remains" else other}]
+                    inventory = {"devices": {"iOS": [{}] if case == "malformed" else rows}}
+                    code = 1 if case == "refused" and action == "delete" else 0
+                    return subprocess.CompletedProcess(args, code, json.dumps(inventory).encode(), b"")
+
+                success = case in ("gone", "terminate", "shutdown")
+                with patch("sys.argv", ["-", str(path), target, "town.vapor.ios"]), \
+                        patch("subprocess.run", control), patch("sys.stderr", new=io.StringIO()) as log:
+                    if success:
+                        exec(plan, {})
+                    else:
+                        with self.assertRaises(SystemExit):
+                            exec(plan, {})
+                if case in ("mismatch", "invalid"):
+                    self.assertEqual(calls, [])
+                    continue
+                self.assertEqual([name for name, _ in calls], ["terminate", "shutdown", "delete", "list"])
+                self.assertLessEqual(sum(limit for _, limit in calls), 120)
+                self.assertEqual(json.loads(path.read_text())["cleanup"]["ownedSimulatorRemoved"], success)
+                if case in ("terminate", "shutdown", "delete", "list"):
+                    self.assertIn(case + " timed out", log.getvalue())
+        self.assertNotIn("xcrun simctl", trap)
+
+    def test_cleanup_failure_never_hides_the_prior_replay_result(self):
+        replay = (ROOT / "scripts/replay-ios.sh").read_text()
+        trap = replay[replay.index("cleanup() {"):replay.index("# A cold compiler")]
+        for replay_exit, cleanup_exit, expected in ((0, 0, 0), (0, 1, 1), (65, 0, 65), (65, 1, 65)):
+            with self.subTest(replay_exit=replay_exit, cleanup_exit=cleanup_exit), tempfile.TemporaryDirectory() as folder:
+                tools = Path(folder, "tools")
+                tools.mkdir()
+                env = dict(os.environ, TASK_DEVICE="owned", BUNDLE_ID="bundle", OUT_DIR=folder, FRAME_TOOLS=str(tools))
+                script = ("xcrun() { exit 99; }\n"
+                          f"python3() {{ echo cleanup; return {cleanup_exit}; }}\n" + trap + f"exit {replay_exit}")
+                result = subprocess.run(["bash", "-euc", script], capture_output=True, text=True, env=env, timeout=5)
+                self.assertEqual(result.stdout, "cleanup\n")
+                self.assertEqual(result.returncode, expected)
+
+    def test_boot_and_keyboard_setup_share_one_deadline_on_the_created_device(self):
+        import io
+        import json
+        from unittest.mock import patch
+        replay = (ROOT / "scripts/replay-ios.sh").read_text()
+        setup = replay.split('python3 - "$OUT_DIR/runner.json" <<', 1)[1].split('run_ios_tests "$1"', 1)[0]
+        create, boot = [compile(block.split("\nPY\n", 1)[0], "setup", "exec")
+                        for block in setup.split("'PY'\n")[1:]]
+        device = "12345678-90AB-4CDE-8123-0123456789AB"
+        inventory = {"runtimes": [{"identifier": "runtime.iOS-26", "isAvailable": True, "version": "26.2"}],
+                     "devicetypes": [{"identifier": "phone", "name": "iPhone 16"}]}
+        for case in ("cold", "missing", "stall", "overrun", "error"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                path = Path(folder, "runner.json")
+                clock = [100.0]
+                actions = []
+
+                def control(args, *, timeout, **kwargs):
+                    self.assertAlmostEqual(timeout, 460 - clock[0])
+                    self.assertEqual(args[:2], ["xcrun", "simctl"])
+                    action = args[2]
+                    actions.append(action)
+                    clock[0] += {"boot": 111, "bootstatus": 128}.get(action, 12)
+                    if action == "list":
+                        return json.dumps(inventory).encode()
+                    if action == "create":
+                        self.assertEqual(args[-2:], ["phone", "runtime.iOS-26"])
+                        return ("booted" if case == "missing" else device).encode()
+                    self.assertEqual(args[3], device)
+                    self.assertTrue(kwargs["check"])
+                    if action == "bootstatus":
+                        self.assertEqual(args[-1], "-b")
+                        if case == "stall":
+                            raise subprocess.TimeoutExpired(args, timeout)
+                        if case == "overrun":
+                            clock[0] += 100
+                    if action == "status_bar" and case == "error":
+                        raise subprocess.CalledProcessError(1, args)
+
+                with patch("sys.argv", ["-", str(path)]), patch("sys.stdout", new=io.StringIO()) as received, \
+                        patch("subprocess.check_output", control), patch("subprocess.run", control), \
+                        patch("time.monotonic", lambda: clock[0]):
+                    if case == "missing":
+                        with self.assertRaises(SystemExit):
+                            exec(create, {})
+                        self.assertEqual(received.getvalue(), "")
+                        continue
+                    exec(create, {})
+                    self.assertEqual(received.getvalue().strip(), device)
+                    self.assertEqual(json.loads(path.read_text())["ownedSimulator"], device)
+                    with patch("sys.argv", ["-", str(path), device]):
+                        if case == "cold":
+                            exec(boot, {})
+                        else:
+                            expected = {"overrun": SystemExit, "stall": subprocess.TimeoutExpired,
+                                        "error": subprocess.CalledProcessError}
+                            with self.assertRaises(expected[case]):
+                                exec(boot, {})
+                expected = ["list", "list", "create", "boot", "bootstatus"]
+                if case in ("cold", "error"):
+                    expected.append("status_bar")
+                if case == "cold":
+                    expected.append("spawn")
+                self.assertEqual(actions, expected)
+
     def test_prebuilt_journeys_require_the_archived_frame_checker_without_compiling(self):
         build = step_run_script(self.jobs["ios-compile"], "Build iOS companion and UI test runner once")
         self.assertIn("ios/Journeys/CheckFrame.swift -o dist/ios-Debug/Build/check-frame", build)
         self.assertIn('ios-simulator-products.tar" Products check-frame', build)
         replay = (ROOT / "scripts/replay-ios.sh").read_text(encoding="utf-8")
         start = replay.index('if [[ "${VAPOR_IOS_PREBUILT:-0}" == "1" ]]')
-        setup = replay[start:replay.index('python3 - "$OUT_DIR/runner.json" <<', start)]
+        setup = replay[start:replay.index('TASK_DEVICE="$(python3 - "$OUT_DIR/runner.json" <<', start)]
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             checker = root / "dist/ios-Debug/Build/check-frame"
@@ -601,6 +729,82 @@ class CIScopeTests(unittest.TestCase):
             self.assertEqual(log.getvalue().splitlines()[-1], "testSharedTab Sharing timed out.")
             self.assertEqual({p.name for p in Path(folder).iterdir()},
                              {"failed-failure.jpg", "failed-screen.png", "failed-writing.xcresult"})
+
+    def test_question_keeps_failure_images_and_checks_the_receipt_before_and_after_each_frame(self):
+        source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        body = source.split("func testCheckQuestionReceiptAfterLostDeliveryResponse()", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(body.count("app.launch()"), 2)
+        self.assertEqual(body.count('tap("notification-form-confirm")'), 1)
+        self.assertEqual(body.count('tap("ios.question.resume")'), 1)
+        for step in ("review", "check", "reopened", "received"):
+            self.assertEqual(body.count('capture("ios-question-' + step + '") {'), 1)
+        capture = body.split("func capture(", 1)[1].split('tap("ios.question.scan")', 1)[0]
+        self.assertIn("XCTAttachment(screenshot: XCUIScreen.main.screenshot())", capture)
+        self.assertLess(capture.index("app.state == .runningForeground"), capture.index("QuestionFrame.request(name)"))
+        self.assertLess(capture.index("add(image)"), capture.rindex("app.state == .runningForeground"))
+
+    def test_question_frames_require_a_fresh_owned_capture_for_each_unchanged_checkpoint(self):
+        import json
+        import time
+        from unittest.mock import patch
+        script = ROOT / "scripts/replay-ios-share.py"
+        source = script.read_text()
+        plan = compile(source[:source.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
+        phone = "12345678-90AB-4CDE-8123-0123456789AB"
+        case = "SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse"
+        flag = "-only-testing:VaporIOSUITests/" + case
+        command = ["xcodebuild", "-destination", "platform=iOS Simulator,id=" + phone, flag, "test-without-building"]
+        for failure in ("", "owner", "device", "unexpected", "stale", "timeout", "empty", "missing", "assertion"):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as folder:
+                scope = {"__file__": str(script)}
+                with patch("sys.argv", [str(script), phone, folder, "session-details"]):
+                    exec(plan, scope)
+                path = Path(folder, "runner.json")
+                path.write_text(json.dumps({"ownedSimulator": "other" if failure == "owner" else phone,
+                                            "previewBuild": "Debug"}))
+                names = dict(scope["selected"])[case]
+                actions = []
+
+                def run(args, *, timeout, **options):
+                    actions.append(args[0])
+                    if args[0] == "xcrun":
+                        self.assertEqual(args[:-1], ["xcrun", "simctl", "io", phone, "screenshot"])
+                        self.assertTrue(0 < timeout <= 45)
+                        if failure == "timeout":
+                            raise subprocess.TimeoutExpired(args, timeout)
+                        Path(args[-1]).write_bytes(b"" if failure == "empty" else b"\x89PNG\r\n\x1a\nframe")
+                        return subprocess.CompletedProcess(args, 0)
+                    self.assertEqual(args, command)
+                    self.assertTrue(0 < timeout <= 1200)
+                    frames = Path(options["env"]["TEST_RUNNER_VAPOR_QUESTION_FRAMES"])
+                    self.assertEqual(frames.name, phone)
+                    for i, name in enumerate(names):
+                        if failure == "missing": break
+                        nonce = f'12345678-90AB-4CDE-8123-0123456789A{i}'
+                        response = frames / (nonce + ".png")
+                        if failure == "stale": response.write_bytes(b"\x89PNG\r\n\x1a\nold")
+                        data = {"device": phone if failure != "device" else "booted",
+                                "name": name if failure != "unexpected" else names[-1], "nonce": nonce}
+                        request = frames / "writing"
+                        request.write_text(json.dumps(data))
+                        request.rename(frames / "request")
+                        limit = time.monotonic() + 3
+                        while not (frames / "failed").exists() and not (response.exists() and failure != "stale"):
+                            self.assertLess(time.monotonic(), limit)
+                            time.sleep(0.01)
+                        if failure and failure != "assertion": break
+                        self.assertEqual(response.read_bytes(), b"\x89PNG\r\n\x1a\nframe")
+                    return subprocess.CompletedProcess(args, 65 if failure == "assertion" else 0, "", "")
+
+                with patch("subprocess.run", run):
+                    result = scope["run_prebuilt"](command, Path(folder, "result"), phone)
+                if failure == "assertion":
+                    self.assertEqual(result.returncode, 65)
+                else:
+                    self.assertEqual(result.returncode == 0, not failure)
+                calls = 0 if failure in ("owner", "device", "unexpected", "stale", "missing") else (
+                    1 if failure in ("timeout", "empty") else len(names))
+                self.assertEqual(actions, ([] if failure == "owner" else ["xcodebuild"]) + ["xcrun"] * calls)
 
     def test_first_launch_proves_offline_readiness_before_xctest_without_retrying(self):
         import json
@@ -969,6 +1173,31 @@ class CIScopeTests(unittest.TestCase):
             self.assertEqual(status.returncode, 124)
             self.assertEqual(calls, [("xcodebuild", 1200), ("xcrun", 45), ("xcodebuild", 1065)])
             self.assertIn("timeout-minutes: 30", self.jobs["ios-journey"])
+
+    # spec[verify platform.launch.mvp]
+    def test_launch_journeys_cover_the_packaged_window_status_item_and_iphone(self):
+        import json
+        journeys = json.loads((ROOT / "vlint.journeys.json").read_bytes())["journeys"]
+        evidence = json.loads((ROOT / ".spec/repo.json").read_bytes())["evidence"]["platform.launch.mvp"]
+        keys = {row["key"] for row in evidence if row["kind"] == "journey" and row["file"] == "vlint.journeys.json"}
+        mac = self.jobs["macos-compile"].splitlines()
+        for key, script in (("menu-bar-opens-app", "replay-home.sh"),
+                            ("menu-bar-click-recovery", "replay-menu-bar.sh")):
+            self.assertIn(key, keys)
+            self.assertEqual(journeys[key]["run"], ["bash", "scripts/" + script])
+            self.assertIn('run: bash scripts/' + script + ' "$RUNNER_TEMP/packaging/Vapor.app/Contents/MacOS/Vapor"',
+                          [line.strip() for line in mac])
+
+        iphone = self.jobs["ios-journey"]
+        matrix = next(line for line in iphone.splitlines() if line.strip().startswith("journey: ["))
+        groups = {name.strip() for name in matrix.split("[")[1].split("]")[0].split(",")}
+        for key, group in (("ios-cloud-state-recovery", "preview"), ("ios-mission-grid", "composer-history")):
+            self.assertIn(key, keys)
+            self.assertIn(group, groups)
+            self.assertEqual(journeys[key]["run"], ["bash", "scripts/replay-ios.sh"]
+                             + ([] if group == "preview" else [group]))
+        self.assertIn('run: bash scripts/replay-ios.sh "${{ matrix.journey }}"',
+                      [line.strip() for line in iphone.splitlines()])
 
     def test_workflow_jobs_wire_run_mac_and_run_ios_independently(self):
         detect_lines = {line.strip() for line in self.jobs["detect-mac-changes"].splitlines()}

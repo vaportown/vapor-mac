@@ -347,6 +347,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return event
         }
 
+        // spec[impl platform.launch.mvp]
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = item.button {
             button.target = self
@@ -611,6 +612,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         mainWindowController?.model.request(destination, store: store)
     }
 
+    // spec[impl platform.launch.mvp]
     private func showMainWindow(pane: MainPane? = nil, selecting taskId: String? = nil, on screen: NSScreen? = nil) {
         if !NSApp.isActive,
            let front = NSWorkspace.shared.frontmostApplication,

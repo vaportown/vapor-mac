@@ -162,6 +162,7 @@ final class MenuKeyboardTests: XCTestCase {
                    createdAtSecs: created, updatedAtSecs: 200, hostId: host)
     }
 
+    // spec[verify platform.launch.mvp]
     func testMenuHandoffKeepsDraftAndWillNotOpenAnotherSession() throws {
         let original = row("shared")
         let store = SnapshotRenderer.makeStore(nowSecs: 1_799_222_400, tasks: [original], dispatchPrompt: "Unsent draft")
