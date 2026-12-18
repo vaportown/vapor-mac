@@ -754,6 +754,7 @@ class CIScopeTests(unittest.TestCase):
 
     def test_workflow_jobs_wire_run_mac_and_run_ios_independently(self):
         detect_lines = {line.strip() for line in self.jobs["detect-mac-changes"].splitlines()}
+        self.assertIn("PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}", detect_lines)
         self.assertIn("run_mac: ${{ steps.check.outputs.run_mac }}", detect_lines)
         self.assertIn("run_ios: ${{ steps.check.outputs.run_ios }}", detect_lines)
 
@@ -821,6 +822,11 @@ class CIScopeTests(unittest.TestCase):
             template.mkdir()
             script_file = tmp_path / "check-changed-paths.sh"
             script_file.write_text(self.check_script, encoding="utf-8")
+            failed_diff = tmp_path / "failed-diff.sh"
+            failed_diff.write_text(
+                'git() { if [[ "$1" == diff ]]; then return 129; fi; command git "$@"; }\n',
+                encoding="utf-8",
+            )
 
             def git_in(repo, *args):
                 subprocess.run(
@@ -875,6 +881,18 @@ class CIScopeTests(unittest.TestCase):
                 ),
                 ("pr-version-only", "pull_request", "release", None, {"run_mac": "false", "run_ios": "false"}),
                 ("pr-rename-ios-to-docs", "pull_request", "rename", None, {"run_mac": "true", "run_ios": "true"}),
+                ("pr-mac-over-ios", "pull_request", "files", {"Sources/VaporApp/Grid.swift": "// grid\n"},
+                 {"run_mac": "true", "run_ios": "false"}),
+                ("pr-ios-over-mac", "pull_request", "files", {"Sources/VaporIOS/Other.swift": "// phone\n"},
+                 {"run_mac": "true", "run_ios": "true"}),
+                ("pr-wrong-head", "pull_request", "files", {"README.md": "Docs.\n"},
+                 {"run_mac": "true", "run_ios": "true"}),
+                ("pr-wrong-base", "pull_request", "files", {"README.md": "Docs.\n"},
+                 {"run_mac": "true", "run_ios": "true"}),
+                ("pr-no-merge", "pull_request", "files", {"README.md": "Docs.\n"},
+                 {"run_mac": "true", "run_ios": "true"}),
+                ("pr-failed-diff", "pull_request", "files", {"README.md": "Docs.\n"},
+                 {"run_mac": "true", "run_ios": "true"}),
             ]
             for mac_only in (
                 "Sources/VaporApp/AppDelegate.swift",
@@ -937,11 +955,28 @@ class CIScopeTests(unittest.TestCase):
                     git_in(repo, "mv", "Sources/VaporIOS/Existing.swift", "docs/Existing.swift")
                 git_in(repo, "commit", "-q", "-m", f"Case {label}")
 
+                # Actions checks out a merge. Its first parent can advance between
+                # recording the event and preparing the checkout.
+                head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+                if event_name == "pull_request" and label != "pr-no-merge":
+                    git_in(repo, "checkout", "--detach", "-q", base_sha)
+                    if label in ("pr-mac-over-ios", "pr-ios-over-mac"):
+                        target = "VaporIOS" if label == "pr-mac-over-ios" else "VaporApp"
+                        path = repo / "Sources" / target / "Concurrent.swift"
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.write_text("// merged first\n", encoding="utf-8")
+                        git_in(repo, "add", "-A")
+                        git_in(repo, "commit", "-q", "-m", "Advance main")
+                    git_in(repo, "merge", "-q", "--no-ff", "-m", "Test merge", head)
+
                 output_file.write_text("", encoding="utf-8")
                 env = os.environ.copy()
                 env["EVENT_NAME"] = event_name
-                env["BASE_SHA"] = base_sha
+                env["BASE_SHA"] = head if label == "pr-wrong-base" else base_sha
+                env["PR_HEAD_SHA"] = base_sha if label == "pr-wrong-head" else head
                 env["GITHUB_OUTPUT"] = str(output_file)
+                if label == "pr-failed-diff":
+                    env["BASH_ENV"] = str(failed_diff)
                 completed = subprocess.run(
                     ["bash", str(script_file)],
                     cwd=repo,
