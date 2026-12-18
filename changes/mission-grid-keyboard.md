@@ -1,0 +1,1 @@
+- Use the arrow keys to reach paused Missions and Missions without a running session in the Mac grid. Return opens the Mission and Escape clears the highlight without sending the draft.

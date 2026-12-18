@@ -1,0 +1,1 @@
+- Read earlier chapter summaries in the same Mac session after switching harnesses. Expand a chapter to see the earlier turns alongside the current conversation.

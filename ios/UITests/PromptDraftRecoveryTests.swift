@@ -99,10 +99,21 @@ final class PromptDraftRecoveryTests: XCTestCase {
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "Keyboard missing after the failed send.")
         XCTAssertFalse(failure.frame.isEmpty)
         XCTAssertGreaterThanOrEqual(failure.frame.minY, send.frame.maxY)
-        XCTAssertLessThanOrEqual(failure.frame.maxY, app.buttons["vapor.compact.tab.sessions"].frame.minY)
-        XCTAssertLessThanOrEqual(failure.frame.maxY, keyboard.frame.minY)
+        let tabs = app.buttons["vapor.compact.tab.sessions"]
+        let visibleBottom = min(tabs.frame.minY, keyboard.frame.minY)
+        XCTAssertLessThanOrEqual(failure.frame.maxY, visibleBottom)
         XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 8), "Send stayed disabled after the failure.")
         XCTAssertEqual(app.textViews["vapor.compose.prompt"].value as? String, draft)
+
+        let record = app.buttons["vapor.prompt.record"]
+        let disclosure = app.staticTexts["Record keeps the mic on when you switch apps or lock the screen."]
+        XCTAssertTrue(record.isHittable)
+        assertTapTarget(record)
+        XCTAssertTrue(disclosure.exists)
+        XCTAssertFalse(disclosure.frame.isEmpty)
+        XCTAssertGreaterThanOrEqual(disclosure.frame.minY, record.frame.maxY)
+        XCTAssertLessThanOrEqual(disclosure.frame.maxY, visibleBottom,
+                                 "Keep the full microphone disclosure above the tab bar and keyboard.")
         return failure
     }
 

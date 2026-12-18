@@ -56,6 +56,29 @@ func tapSheetTarget(_ button: XCUIElement, in app: XCUIApplication, _ name: Stri
     window.coordinate(withNormalizedOffset: offset).tap()
 }
 
+// spec[verify ui.focus.touch]
+/// A single-line field can expose only its text as the accessibility frame.
+/// Tap within the painted field, below the text, then leave it without saving.
+@MainActor
+func checkFormFocus(_ field: XCUIElement, text: String, in app: XCUIApplication,
+                    file: StaticString = #filePath, line: UInt = #line) {
+    let hide = app.buttons["vapor.form.hide-keyboard"]
+    let keyboard = app.keyboards.firstMatch
+    XCTAssertTrue(keyboard.waitForNonExistence(timeout: 6), file: file, line: line)
+    XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 8), file: file, line: line)
+    XCTAssertEqual(field.value as? String, text, file: file, line: line)
+    field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: 17)).tap()
+    let intro = app.otherElements["UIContinuousPathIntroductionView"]
+    if intro.waitForExistence(timeout: 2) { intro.buttons["Continue"].tap() }
+    XCTAssertTrue(keyboard.waitForExistence(timeout: 8), file: file, line: line)
+    XCTAssertTrue(hide.wait(for: \.isHittable, toEqual: true, timeout: 8), file: file, line: line)
+    XCTAssertLessThanOrEqual(hide.frame.maxY, keyboard.frame.minY + 1, file: file, line: line)
+    tapSheetTarget(hide, in: app, "Hide keyboard", file: file, line: line)
+    XCTAssertTrue(keyboard.waitForNonExistence(timeout: 8), file: file, line: line)
+    XCTAssertFalse(hide.exists, file: file, line: line)
+    XCTAssertEqual(field.value as? String, text, file: file, line: line)
+}
+
 // VaporToggleStyle exposes a switch for VoiceOver but draws a single full-row button.
 // XCTest can fail inside a hittability query on the separate switch representation.
 // Measure the enabled row, then deliver one touch. The caller verifies the new value.

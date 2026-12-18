@@ -479,3 +479,40 @@ public struct VaporFormGroup<Content: View>: View {
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(VaporTheme.fieldBg))
     }
 }
+
+extension View {
+    /// Tapping the padding should focus the same editor as tapping the
+    /// letters. Keep the gesture behind the field so selection still works.
+    // spec[impl ui.focus.touch]
+    func vaporFormField<Field: Hashable>(_ key: Field, focus: FocusState<Field?>.Binding,
+                                         inset: CGFloat, radius: CGFloat) -> some View {
+        textFieldStyle(.plain)
+            .focused(focus, equals: key)
+            .padding(inset)
+            #if os(iOS)
+            .frame(minHeight: 44)
+            .background {
+                RoundedRectangle(cornerRadius: radius).fill(VaporTheme.fieldBg)
+                    .contentShape(Rectangle())
+                    .onTapGesture { focus.wrappedValue = key }
+                    .accessibilityHidden(true)
+            }
+            #else
+            .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: radius))
+            #endif
+    }
+}
+
+#if os(iOS)
+struct VaporFormKeyboard: View {
+    let hide: () -> Void
+
+    var body: some View {
+        Button("Hide keyboard", action: hide)
+            .buttonStyle(VaporActionButtonStyle(compact: true))
+            .accessibilityIdentifier("vapor.form.hide-keyboard")
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.horizontal, 12)
+    }
+}
+#endif

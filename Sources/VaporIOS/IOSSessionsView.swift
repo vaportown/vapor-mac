@@ -26,18 +26,24 @@ struct IOSSessionsView: View {
         return colours?.slots[project]
     }
 
-    @State private var rowMenu: SessionRowMenuTarget?
+    private typealias SessionTarget = CompanionMissionGrid.SessionTarget
+    @State private var rowMenu: SessionTarget?
     @State private var restoreMenu: CompanionArchivedSession?
-    @State private var archiveAfterMenu: (TaskRecord, RelayConnectionMode)?
+    @State private var archiveAfterMenu: (TaskRecord, SessionTarget)?
     @State private var archive: CompanionArchiveController
     private var mission: UUID? { store.navigation.mission }
+    @State private var gridMission: CompanionMissionGrid.Key?
     @State private var missionSeed: TaskRecord?
     @State private var missionPrompt: MissionPromptReview?
     @State private var missionAnswer: MissionAnswerReview?
     @State private var missionHasInput = false
     @State private var departure: MissionDeparture?
     @State private var openingInterview: UUID?
-    private enum Destination { case back, open(CompanionNavigation.Destination), interview(TaskRecord) }
+    private enum ListChoice {
+        case mission(CompanionMissionGrid.Key), allMissions, session(TaskRecord, SessionTarget, archive: Bool = false)
+        case reader(CompanionSessionSelection.Reader), host(String?), newSession(focus: Bool)
+    }
+    private enum Destination { case back, open(CompanionNavigation.Destination), interview(TaskRecord), list(ListChoice) }
     private struct MissionDeparture {
         let visit: UUID
         let accountVisit: UUID
@@ -45,10 +51,13 @@ struct IOSSessionsView: View {
         let destination: Destination
     }
     private var missionScope: ForumConnection {
-        ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId,
+        ForumConnection(mode: store.client.mode, hostId: gridMission?.host ?? store.state.selectedHostId,
                         online: missionsOnline)
     }
-    private var missionsOnline: Bool { store.macChoices.permitsMissions }
+    private var missionsOnline: Bool {
+        guard let gridMission else { return store.macChoices.permitsMissions }
+        return store.hasSessionList && store.isSignedIn && store.macChoices.permitsMissionSession(gridMission.host)
+    }
     @State private var showNewTaskSheet = false
     @State private var openedMeeting: (visit: UUID, target: MeetingNote.Opening)?
     @State private var pendingShareScope: String?
@@ -63,7 +72,8 @@ struct IOSSessionsView: View {
     @State private var visibleArchives = SessionGrid.recentPage
     @State private var listRevision = 0
     @FocusState private var searching: Bool
-    @State private var keyboardSelection: String?
+    private typealias Cursor = CompanionMissionGrid.Cursor
+    @State private var keyboardSelection: Cursor?
     @State private var preferredColumn: Int?
     @State private var requestPromptFocus = false
     @Environment(\.layoutDirection) private var layoutDirection
@@ -164,7 +174,7 @@ struct IOSSessionsView: View {
             Group {
                 if store.sessionSelection.reader == .archive {
                     archivedSessions(width: width)
-                } else if mission != nil {
+                } else if mission != nil && gridMission == nil {
                     missionsPane
                 } else if store.sessionSelection.reader == .history {
                     VaporSessionHistoryView(client: store.client, hosts: store.state.hosts, hostID: store.state.selectedHostId) { store.sessionSelection.reader = nil }
@@ -279,10 +289,12 @@ struct IOSSessionsView: View {
         case pane(CompanionTab)
         case newSession
         case session(String)
+        case mission(CompanionMissionGrid.Key)
         case none
     }
 
     private var regularPanel: RegularPanel {
+        if mission != nil, let gridMission { return .mission(gridMission) }
         if store.selectedTab != .tasks { return .pane(store.selectedTab) }
         if showNewTaskSheet { return .newSession }
         if let task = inspectedTask { return .session(task.hostIdentity) }
@@ -295,7 +307,7 @@ struct IOSSessionsView: View {
         let sidebar = CGFloat(VaporSurfaceTokens.sidebarPoints)
         switch panel {
         case .none: return width
-        case .session:
+        case .session, .mission:
             return max(sidebar, (width / 2).rounded(.down))
         case .newSession, .pane: return sidebar
         }
@@ -318,6 +330,11 @@ struct IOSSessionsView: View {
                     switch panel {
                     case .none: EmptyView()
                     case .newSession: newSessionSheet(wide: wide)
+                    case .mission(let key):
+                        missionsPane.id(key)
+                            .vaporBackSwipe(width: width) {
+                                if !wide, gridMission == key { requestDeparture(.back) }
+                            }
                     case .session:
                         if let task = inspectedTask {
                             detailPane(task, wide: wide)
@@ -343,27 +360,28 @@ struct IOSSessionsView: View {
                 IOSBackButton { requestDeparture(.back) }
                     .padding(.leading, -10)
             }, trailing: {
-                if let name = store.state.hostName(for: missionAnswer?.host ?? store.state.selectedHostId) {
+                if let name = store.state.hostName(for: missionAnswer?.host ?? gridMission?.host ?? store.state.selectedHostId) {
                     Text(name).font(IOSType.meta).foregroundStyle(VaporTheme.inkMuted).lineLimit(1)
                         .padding(.trailing, 10)
                 }
             })
-            VaporMissionWorkspace(client: store.client, hosts: store.macChoices.hosts, host: store.state.selectedHostId,
+            VaporMissionWorkspace(client: store.client, hosts: store.macChoices.hosts, host: gridMission?.host ?? store.state.selectedHostId,
                                   projects: store.state.projects, online: missionsOnline, allowFieldReads: !store.isPreview,
                                   seed: missionSeed, prompt: store.currentDraft, promptReview: $missionPrompt,
-                                  answerReview: missionAnswer,
+                                  initialMission: gridMission?.mission, answerReview: missionAnswer,
                                   answerAuthorized: { [visit = store.accountVisit, editor = mission] in
                 guard let host = missionAnswer?.host else { return false }
                 return store.isSignedIn && !store.isPreview && store.hasSessionList
                     && visit == store.accountVisit && editor == mission
                     && store.macChoices.permitsMissionSession(host)
-            }, close: { requestDeparture(.back) }) { task in
+            }, changed: { store.missionGrid.refresh() }, close: { requestDeparture(.back) }) { task in
                 requestDeparture(.interview(task))
             }
                 .environment(\.phoneMissionAccess, PhoneMissionAccess { [visit = store.accountVisit, editor = mission, scope = missionScope] host in
                     editor != nil && editor == mission && visit == store.accountVisit && missionScope == scope &&
                         store.isSignedIn && !store.isPreview && store.hasSessionList && missionAnswer == nil &&
-                        store.macChoices.permitsMissionSession(host)
+                        store.macChoices.permitsMissionSession(host) &&
+                        (gridMission == nil || SessionIdentity.same(gridMission?.host, host))
                 })
                 .disabled(openingInterview != nil)
         }
@@ -398,11 +416,13 @@ struct IOSSessionsView: View {
     }
 
     private func closeMission() {
+        if gridMission != nil { store.missionGrid.refresh() }
         store.navigation.endMission()
         clearMissionEditor()
     }
 
     private func clearMissionEditor() {
+        gridMission = nil
         missionSeed = nil
         missionAnswer = nil
         missionPrompt = nil
@@ -415,6 +435,9 @@ struct IOSSessionsView: View {
         guard mission == request.visit, missionScope == request.scope else { return }
         switch request.destination {
         case .back: closeMission()
+        case .list(let target):
+            guard store.accountVisit == request.accountVisit else { return }
+            choose(target, approved: true)
         case .open(let destination):
             guard store.accountVisit == request.accountVisit else { return }
             closeMission()
@@ -446,6 +469,56 @@ struct IOSSessionsView: View {
         }
     }
 
+    /// A wide list stays interactive next to the Mission. Resolve a destination
+    /// again after a discard confirmation before leaving the current editor.
+    private func choose(_ target: ListChoice, approved: Bool = false) {
+        if case .mission(let key) = target, key == gridMission || !store.missionGrid.contains(key) { return }
+        if case .host(let id) = target, SessionIdentity.same(id, store.state.selectedHostId) { return }
+        if mission != nil && !approved {
+            if case .session(let task, let session, _) = target, resolve(session)?.hasSameArchiveBinding(as: task) != true { return }
+            requestDeparture(.list(target))
+            return
+        }
+        func leave() { if mission != nil { closeMission() } }
+        switch target {
+        case .mission(let key):
+            guard store.missionGrid.contains(key), store.macChoices.permitsMissionSession(key.host) else { return }
+            leave()
+            searching = false
+            showNewTaskSheet = false
+            store.focusSessions()
+            store.inspectedTaskIdentity = nil
+            gridMission = key
+            select(.mission(key))
+            store.beginMission()
+        case .allMissions:
+            leave()
+            missionSeed = nil
+            store.beginMission()
+        case .session(let task, let target, let shouldArchive):
+            let mode = store.client.mode
+            guard let current = resolve(target),
+                  current.hasSameArchiveBinding(as: task), !shouldArchive || store.canControlArchive else { return }
+            leave()
+            open(current)
+            if shouldArchive { Task { await archive.perform(current, action: .archive, in: store, mode: mode) } }
+        case .reader(let reader):
+            leave()
+            store.showReader(reader)
+        case .host(let id):
+            guard id == nil || store.macChoices.host(id) != nil else { return }
+            leave()
+            store.selectHost(id)
+        case .newSession(let focus):
+            leave()
+            searching = false
+            store.focusSessions()
+            requestPromptFocus = focus
+            showNewTaskSheet = true
+        }
+    }
+
+    // spec[impl session.panel.open]
     private func detailPane(_ task: TaskRecord, wide: Bool) -> some View {
         let mode = store.client.mode
         let canRead = !store.isPreview && store.isSignedIn && store.macChoices.permitsMissionSession(task.hostId)
@@ -516,7 +589,7 @@ struct IOSSessionsView: View {
     private func open(_ task: TaskRecord) {
         openedMeeting = nil
         searching = false
-        selectSession(task.hostIdentity)
+        select(.session(task.hostIdentity))
         store.focusSessions()
         showNewTaskSheet = false
         store.sessionSelection.open(task)
@@ -613,9 +686,7 @@ struct IOSSessionsView: View {
     }
 
     private func startNewSession() {
-        searching = false
-        store.focusSessions()
-        showNewTaskSheet = true
+        choose(.newSession(focus: false))
     }
 
     private func refreshSharedItems() {
@@ -629,7 +700,7 @@ struct IOSSessionsView: View {
         resetCursor()
         // A push can switch hosts and clear a filter in the same update as
         // opening detail. Restore only a target resolved in the new scope.
-        if query.isEmpty, !searching, let task = inspectedTask { selectSession(task.hostIdentity) }
+        if query.isEmpty, !searching, let task = inspectedTask { select(.session(task.hostIdentity)) }
         scrollController = VaporScrollController()
         listRevision &+= 1
     }
@@ -650,26 +721,73 @@ struct IOSSessionsView: View {
         }
     }
 
+    private var mixedList: CompanionMissionGrid.Projection {
+        store.missionGrid.list(tasks: visibleTasks, allTasks: store.state.tasks, query: query)
+    }
+
+    // spec[impl list.one] spec[impl mission.grid.section] spec[impl ui.stats.compact]
+    @ViewBuilder private func missionSection(_ rows: [CompanionMissionGrid.Row]) -> some View {
+        let grid = store.missionGrid
+        if !rows.isEmpty || grid.failed || grid.hasMore {
+            VaporSectionHeader("Missions")
+            ForEach(rows) { row in
+                let cursor = keyboardSelection == .mission(row.id)
+                VStack(alignment: .leading, spacing: 4) {
+                    let hasResult = row.mission.lastResult?.isEmpty == false || row.mission.lastSummary?.isEmpty == false
+                    VaporMissionCell(row.mission, host: store.state.hostName(for: row.id.host), density: hasResult ? .standard : .compact,
+                                     selected: cursor || gridMission == row.id, needsYou: row.manager?.needsYou == true) {
+                        choose(.mission(row.id))
+                    }
+                    .background {
+                        if cursor {
+                            GeometryReader { bounds in
+                                Color.clear.preference(key: SelectedSessionFrameKey.self, value: bounds.frame(in: .named("iosSessionsDocument")))
+                            }
+                        }
+                    }
+                    if let manager = row.manager {
+                        taskRow(manager, owner: row.id).padding(.leading, 16)
+                    }
+                }
+            }
+            if grid.failed {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Some Missions are unavailable. Check the connection to your Mac.")
+                        .font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
+                    Button("Retry Missions") { grid.refresh() }.buttonStyle(.ios(.secondary)).disabled(grid.busy)
+                }
+            }
+            if grid.hasMore {
+                Button("More Missions") { grid.refresh(more: true) }.buttonStyle(.ios(.secondary)).disabled(grid.busy)
+            }
+        }
+    }
+
     private func sessionList(width: CGFloat) -> some View {
-        let tasks = visibleTasks
+        let list = mixedList
+        let tasks = list.sessions
+        let grid = store.missionGrid
+        let ticket = scenePhase == .active ? grid.request : nil
+        let showsMissions = !list.rows.isEmpty || grid.failed || grid.hasMore
         let hasArchive = !filteredArchive.isEmpty
-        let placeholder = tasks.isEmpty ? CompanionListPlaceholder(state: store.state, list: .sessions, hasArchive: hasArchive) : nil
+        let placeholder = tasks.isEmpty && !showsMissions && query.isEmpty
+            ? CompanionListPlaceholder(state: store.state, list: .sessions, hasArchive: hasArchive) : nil
         return VStack(spacing: 0) {
             IOSHeader("Sessions") {
                 if hasArchive && placeholder != .archived {
-                    IOSIconButton(glyph: .archive, label: "Archived sessions") { store.showReader(.archive) }
+                    IOSIconButton(glyph: .archive, label: "Archived sessions") { choose(.reader(.archive)) }
                 }
                 if placeholder != .unpaired && placeholder != .accessRequired {
                     connectionPill.padding(.trailing, 2)
                 }
-                IOSIconButton(glyph: .sparkle, label: "Missions") { missionSeed = nil; store.beginMission() }
-                IOSIconButton(glyph: .history, label: "Session history") { store.showReader(.history) }
+                IOSIconButton(glyph: .sparkle, label: "Missions") { choose(.allMissions) }
+                IOSIconButton(glyph: .history, label: "Session history") { choose(.reader(.history)) }
                 if placeholder != .emptySessions {
                     IOSIconButton(glyph: .add, label: "New session", tint: VaporTheme.accent) { startNewSession() }
                 }
             }
-            if !tasks.isEmpty || !query.isEmpty {
-                IOSSearchField(prompt: "Find sessions", text: $query, focus: $searching) {
+            if !tasks.isEmpty || showsMissions || !query.isEmpty {
+                IOSSearchField(prompt: showsMissions ? "Find sessions or Missions" : "Find sessions", text: $query, focus: $searching) {
                     focusResults(width: width)
                 }
             }
@@ -696,29 +814,28 @@ struct IOSSessionsView: View {
                         selectedHostId: store.state.selectedHostId,
                         showsAvailability: choices.isCurrent
                     ) { hostId in
-                        store.selectHost(hostId)
+                        choose(.host(hostId))
                     }
                     VaporHairline(subtle: true)
                 }
 
                 if let placeholder {
                     IOSListPlaceholder(store: store, state: placeholder, startSession: startNewSession,
-                                       openArchive: { store.showReader(.archive) })
+                                       openArchive: { choose(.reader(.archive)) })
                 } else {
                     let groups = VaporAppCoreBridge.shared.sessionGroups(tasks, query: query, width: Float(width))
                     let sections = store.sessionActivity.sections(groups)
                     let columns = Self.gridColumns(width: width)
                     // A notification can open detail before this viewport exists.
                     // A working session can also move below the fold while read.
-                    let required = keyboardSelection.map {
-                        SessionGrid.pageLimit(for: $0, in: sections.flatMap(\.rows), shown: visibleSessions)
-                    } ?? visibleSessions
+                    let required = pageLimit(for: keyboardSelection, sections: sections)
                     VaporSmoothScrollView(scrollToTopTrigger: listRevision, controller: scrollController,
                                           initialOffsetY: scrollController.verticalOffset) {
                         VStack(alignment: .leading, spacing: 8) {
+                            missionSection(list.rows)
                             sessionSections(sections, columns: columns)
-                            if sections.isEmpty {
-                                Text("No matching sessions. Try a project name or a few words from a prompt.")
+                            if sections.isEmpty && !showsMissions {
+                                Text("No matches. Try a project name or a few words from a prompt.")
                                     .font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
                             }
                         }.padding(.horizontal, IOSMetric.gutter).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
@@ -751,6 +868,16 @@ struct IOSSessionsView: View {
             .onKeyPress { key in handleListKey(key, width: width) }
         }
         .background(VaporTheme.panelBg)
+        .task(id: ticket) {
+            guard let ticket else { return }
+            await store.readMissionGrid(ticket)
+            guard !store.isPreview else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                guard grid.request == ticket, scenePhase == .active else { return }
+                if mission == nil { await store.readMissionGrid(ticket) }
+            }
+        }
     }
 
     /// Cards across the width once the list is wider than a phone, sized like the Mac grid's.
@@ -765,16 +892,22 @@ struct IOSSessionsView: View {
         revealKeyboardSelection = false
     }
 
-    private func selectSession(_ id: String?, column: Int? = nil) {
+    private func select(_ id: Cursor?, column: Int? = nil) {
         preferredColumn = column
         if keyboardSelection != id { revealKeyboardSelection = id != nil }
         keyboardSelection = id
     }
 
+    private func pageLimit(for cursor: Cursor?, sections: [CompanionSessionActivity.Section]) -> Int {
+        guard case .session(let id) = cursor else { return visibleSessions }
+        return SessionGrid.pageLimit(for: id, in: sections.flatMap(\.rows), shown: visibleSessions)
+    }
+
     private func focusResults(width: CGFloat) {
-        let groups = VaporAppCoreBridge.shared.sessionGroups(visibleTasks, query: query, width: Float(width))
+        let list = mixedList
+        let groups = VaporAppCoreBridge.shared.sessionGroups(list.sessions, query: query, width: Float(width))
         let first = store.sessionActivity.sections(groups).lazy.compactMap { $0.rows.first }.first
-        selectSession(first?.hostIdentity)
+        select(list.cursors.first ?? first.map { .session($0.hostIdentity) })
         searching = false
         listFocused = true
     }
@@ -795,28 +928,29 @@ struct IOSSessionsView: View {
         case .escape: code = MainWindowKeys.escapeKey
         default: code = 0
         }
-        let groups = VaporAppCoreBridge.shared.sessionGroups(visibleTasks, query: query, width: Float(width))
+        let list = mixedList
+        let groups = VaporAppCoreBridge.shared.sessionGroups(list.sessions, query: query, width: Float(width))
         let sections = store.sessionActivity.sections(groups)
-        let rows = sections.flatMap(\.rows)
-        let selected = keyboardSelection == nil ? rows.first : rows.first { $0.hostIdentity == keyboardSelection }
+        let rows = list.rows.compactMap(\.manager) + sections.flatMap(\.rows)
+        let first = list.cursors.first ?? rows.first.map { Cursor.session($0.hostIdentity) }
+        let (selected, selectedMission, context) = list.keyboardSelection(keyboardSelection ?? first, in: rows)
+        let target = selected.map { SessionTarget($0, mode: store.client.mode, owner: list.owner(of: $0)) }
         let columns = Self.gridColumns(width: width)
         func move(_ direction: SpatialNavigation.Direction) {
             // Each section begins on a new line, even after an incomplete row.
-            let lines = sections.flatMap { section in
-                SpatialNavigation.rows(section.rows.map(\.hostIdentity), columns: columns)
+            let lines = list.cursors.map { [$0] } + sections.flatMap { section in
+                SpatialNavigation.rows(section.rows.map { Cursor.session($0.hostIdentity) }, columns: columns)
             }
             let next = SpatialNavigation.move(rows: lines, current: keyboardSelection,
                                               direction: direction, preferredColumn: preferredColumn)
-            if let next {
-                let limit = SessionGrid.pageLimit(for: next.id, in: rows, shown: visibleSessions)
-                if limit != visibleSessions { visibleSessions = limit }
-            }
-            selectSession(next?.id, column: next?.preferredColumn)
+            let limit = pageLimit(for: next?.id, sections: sections)
+            if limit != visibleSessions { visibleSessions = limit }
+            select(next?.id, column: next?.preferredColumn)
         }
         let intent = MainWindowKeys.intent(keyCode: code, characters: key.characters,
             command: key.modifiers.contains(.command), shift: key.modifiers.contains(.shift),
             option: key.modifiers.contains(.option), control: key.modifiers.contains(.control),
-            context: .init(pane: .sessions, isTyping: searching, isFilterFocused: searching, hasSelection: selected != nil))
+            context: context)
         switch intent {
         case .moveSelection(let delta):
             move(delta < 0 ? .up : .down)
@@ -824,19 +958,21 @@ struct IOSSessionsView: View {
             guard columns > 1 else { return .ignored }
             move((delta < 0) != (layoutDirection == .rightToLeft) ? .left : .right)
         case .focusPanel, .openSelected:
-            if let selected { open(selected) }
+            if intent == .focusPanel, let selectedMission { choose(.mission(selectedMission)) }
+            else if let selected, let target { choose(.session(selected, target)) }
+            else { return .ignored }
         case .openSessionMenu:
-            guard let selected, showRowMenu(SessionRowMenuTarget(selected, mode: store.client.mode)) else { return .ignored }
+            guard let target, showRowMenu(target) else { return .ignored }
         case .focusFilter:
-            guard !visibleTasks.isEmpty || !query.isEmpty else { return .ignored }
+            guard !rows.isEmpty || !list.rows.isEmpty || !query.isEmpty else { return .ignored }
             searching = true
         case .newSession:
-            startNewSession()
-            requestPromptFocus = true
+            choose(.newSession(focus: true))
         case .showSessions: store.navigate(.tab(.tasks))
         case .showPool: store.navigate(.tab(.pool))
         case .showForum: store.navigate(.tab(.forum))
         case .showSettings, .showExtensions: store.navigate(.tab(.settings))
+        case .escape where mission != nil: requestDeparture(.back)
         case .escape where !showNewTaskSheet && inspectedTask != nil: closeDetail()
         case .escape where !query.isEmpty: query = ""
         case .escape where keyboardSelection != nil: resetCursor()
@@ -853,29 +989,32 @@ struct IOSSessionsView: View {
         open(task)
     }
 
-    private func perform(_ id: String, task: TaskRecord) {
+    private func resolve(_ target: SessionTarget) -> TaskRecord? {
+        target.record(in: visibleTasks, mode: store.client.mode, list: mixedList)
+    }
+
+    private func perform(_ id: String, target: SessionTarget) {
+        guard let task = resolve(target) else { return }
         switch id {
         case "session.open":
-            open(task)
+            choose(.session(task, target))
         case "session.copy_prompt" where !task.prompt.isEmpty: UIPasteboard.general.string = task.prompt
         default: break
         }
     }
 
     private func performArchiveAfterMenu() {
-        guard let (task, mode) = archiveAfterMenu else { return }
+        guard let (task, target) = archiveAfterMenu else { return }
         archiveAfterMenu = nil
-        guard store.client.mode == mode, store.selectedTab == .tasks,
-              visibleTasks.contains(where: { $0.hasSameArchiveBinding(as: task) }) else { return }
-        open(task)
-        Task { await archive.perform(task, action: .archive, in: store, mode: mode) }
+        guard store.selectedTab == .tasks, resolve(target)?.hasSameArchiveBinding(as: task) == true else { return }
+        choose(.session(task, target, archive: true))
     }
 
     // A lens may replace the default menu entirely. For example, its only
     // command may need a prompt that disappeared in the latest snapshot.
-    private var unavailableRowMenu: SessionRowMenuTarget? {
+    private var unavailableRowMenu: SessionTarget? {
         guard let rowMenu else { return nil }
-        guard let task = rowMenu.record(in: visibleTasks, mode: store.client.mode),
+        guard let task = resolve(rowMenu),
               !menuItems(task, target: rowMenu).isEmpty else { return rowMenu }
         return nil
     }
@@ -890,19 +1029,19 @@ struct IOSSessionsView: View {
     }
 
     // A tap or Return can arrive during dismissal, after a live command was withdrawn.
-    private func currentRow(for action: String, target: SessionRowMenuTarget) -> TaskRecord? {
+    private func currentRow(for action: String, target: SessionTarget) -> TaskRecord? {
         // On iPad the session sidebar can also be visible beside another tab.
         guard rowMenu == target,
-              let current = target.record(in: visibleTasks, mode: store.client.mode),
+              let current = resolve(target),
               menuItems(current, target: target).contains(where: { $0.id == action }) else { return nil }
         return current
     }
 
-    private func menuItems(_ task: TaskRecord, target: SessionRowMenuTarget) -> [VaporMenuItem] {
+    private func menuItems(_ task: TaskRecord, target: SessionTarget) -> [VaporMenuItem] {
         func choose(_ action: String) {
-            guard let current = currentRow(for: action, target: target) else { return }
+            guard currentRow(for: action, target: target) != nil else { return }
             rowMenu = nil
-            perform(action, task: current)
+            perform(action, target: target)
         }
         var defaults = [VaporMenuItem(id: "session.open", title: "Open session") { choose("session.open") }]
         if !task.prompt.isEmpty {
@@ -914,7 +1053,7 @@ struct IOSSessionsView: View {
             defaults.append(VaporMenuItem(id: "session.archive", title: label.name) {
                 guard let current = currentRow(for: "session.archive", target: target),
                       current.hasSameArchiveBinding(as: task) else { return }
-                archiveAfterMenu = (current, store.client.mode)
+                archiveAfterMenu = (current, target)
                 rowMenu = nil
             })
         }
@@ -922,13 +1061,13 @@ struct IOSSessionsView: View {
                                       hasPrompt: !task.prompt.isEmpty, onAction: choose)
     }
 
-    private func rowActionSheet(_ target: SessionRowMenuTarget) -> some View {
-        let items = target.record(in: visibleTasks, mode: store.client.mode).map { menuItems($0, target: target) } ?? []
+    private func rowActionSheet(_ target: SessionTarget) -> some View {
+        let items = resolve(target).map { menuItems($0, target: target) } ?? []
         func close() { if rowMenu == target { rowMenu = nil } }
         return VStack(spacing: 0) {
             IOSSheetHeader(title: "Session actions", cancelTitle: "Close", onCancel: close, minimumTouch: IOSMetric.sheetTouch) {
                 #if DEBUG && targetEnvironment(simulator)
-                IOSPreview.menuRefreshControl(in: store, target: target)
+                IOSPreview.menuRefreshControl(in: store, target: target.session)
                 #else
                 EmptyView()
                 #endif
@@ -941,23 +1080,23 @@ struct IOSSessionsView: View {
     }
 
     @discardableResult
-    private func showRowMenu(_ target: SessionRowMenuTarget) -> Bool {
-        guard let current = target.record(in: visibleTasks, mode: store.client.mode),
+    private func showRowMenu(_ target: SessionTarget) -> Bool {
+        guard let current = resolve(target),
               !menuItems(current, target: target).isEmpty else { return false }
         searching = false
-        selectSession(current.hostIdentity)
+        select(.session(current.hostIdentity))
         rowMenu = target
         return true
     }
 
     // spec[impl ui.focus.touch]
-    private func taskRow(_ task: TaskRecord, card: Bool = false) -> some View {
+    private func taskRow(_ task: TaskRecord, card: Bool = false, owner: CompanionMissionGrid.Key? = nil) -> some View {
         let open = store.sessionSelection.detail?.matches(task) == true && store.selectedTab == .tasks
-        let cursor = keyboardSelection == task.hostIdentity
+        let cursor = keyboardSelection == .session(task.hostIdentity)
         let highlighted = cursor || (card && open)
-        let target = SessionRowMenuTarget(task, mode: store.client.mode)
+        let target = SessionTarget(task, mode: store.client.mode, owner: owner)
         let actions = menuItems(task, target: target)
-        let session = sessionButton(task, card: card, cursor: cursor)
+        let session = sessionButton(task, target: target, card: card, cursor: cursor)
         return HStack(alignment: .top, spacing: 0) {
             if actions.isEmpty {
                 session
@@ -999,10 +1138,10 @@ struct IOSSessionsView: View {
         }
     }
 
-    private func sessionButton(_ task: TaskRecord, card: Bool, cursor: Bool) -> some View {
+    private func sessionButton(_ task: TaskRecord, target: SessionTarget, card: Bool, cursor: Bool) -> some View {
         Button {
             guard rowMenu == nil else { return }
-            open(task)
+            choose(.session(task, target))
         } label: {
             VaporTaskRowContent(
                 task: task,
@@ -1010,7 +1149,7 @@ struct IOSSessionsView: View {
                 hostName: store.state.showsSessionHost ? store.state.hostName(for: task.hostId) : nil,
                 activityIsCurrent: store.sessionActivity.isCurrent(task),
                 showProject: true, projectSlot: projectSlot(task.project),
-                onAction: { perform($0, task: task) }
+                onAction: { perform($0, target: target) }
             )
             .padding(.vertical, 4)
             .padding(.leading, card ? 10 : 0)
@@ -1378,6 +1517,14 @@ private struct IOSNewTaskSheet: View {
         })
     }
 
+    private func promptHeight(in height: CGFloat) -> CGFloat {
+        if expanded { return max(154, height - (store.currentDraft.transcripts.isEmpty ? 224 : 336)) }
+        guard sendFailure != nil, !livePrompt else { return 100 }
+        // Reserve room for the two-line warning, toolbar, Record row and
+        // microphone disclosure. Keep a scrollable two-line editor on short screens.
+        return min(100, max(64, height - 240))
+    }
+
     private func editor(height: CGFloat) -> some View {
         VaporFormGroup {
             editorToolbar
@@ -1389,7 +1536,7 @@ private struct IOSNewTaskSheet: View {
                             onVoice: holdMicrophone, onDispatch: dispatch)
                 .id(ObjectIdentifier(store.currentDraft))
                 .padding(.bottom, livePrompt ? (expanded ? 74 : 42) : 0)
-                .frame(height: expanded ? max(154, height - (store.currentDraft.transcripts.isEmpty ? 224 : 336)) : 100)
+                .frame(height: promptHeight(in: height))
                 .overlay(alignment: .topLeading) {
                     if prompt.isEmpty, !voiceBusy {
                         Text(TranscriptActions.recordingHint)

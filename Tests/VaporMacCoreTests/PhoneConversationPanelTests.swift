@@ -8,10 +8,13 @@ import XCTest
 final class PhoneConversationPanelTests: XCTestCase, @unchecked Sendable {
     private let subject = FieldSubject(kind: .session, id: "fixture", host: "studio", project: "build")
 
+    // spec[verify field.tab.forum-pinned+2]
     func testBothKindsStartWithForumAndCloseToAnEmptyPicker() throws {
         for kind: FieldSubject.Kind in [.session, .mission] {
             var page = ConversationPanel.phone(FieldSubject(kind: kind, id: "fixture", host: "studio", project: "build"))
             XCTAssertEqual(page.tabs.map(\.app), [.forum])
+            XCTAssertTrue(try XCTUnwrap(page.tabs.first).isPinned)
+            XCTAssertTrue(try XCTUnwrap(page.closingOnPhone(page.tabs[0])).tabs.isEmpty)
             for app: ConversationPanel.App in [.browser, .music, .links, .notes, .files] {
                 page = try XCTUnwrap(page.selectingOnPhone(app))
                 XCTAssertEqual(page.focus, app.rawValue)
@@ -115,6 +118,7 @@ final class PhoneConversationPanelTests: XCTestCase, @unchecked Sendable {
     }
 
     // spec[verify view.browser.pin]
+    // spec[verify field.agent.visibility+2]
     func testBrowserWithdrawalRemovesOnlyTheAutomaticTabAndPreservesFocus() throws {
         let row = handoff()
         let pin = try XCTUnwrap(PhoneBrowserPin(row, current: row, visit: UUID()))

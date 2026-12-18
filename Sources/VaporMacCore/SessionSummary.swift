@@ -24,10 +24,13 @@ public struct SessionSummaryRequest: Encodable, Hashable, Sendable {
         private let native: SessionIdentity.Native
         private let pid: UInt32?
         private let project: Data
+        private let visit: SessionChapterVisit
 
         public init?(_ task: TaskRecord, host: String) {
             guard task.hostId == nil || task.hostId?.utf8.elementsEqual(host.utf8) == true, SessionSummaryRequest.validID(task.id),
-                  task.sessionId.map(SessionSummaryRequest.validID) ?? true else { return nil }
+                  task.sessionId.map(SessionSummaryRequest.validID) ?? true,
+                  let visit = SessionChapterVisit(task) else { return nil }
+            self.visit = visit
             source = ChapterSource(task)
             taskID = task.id
             sessionID = task.sessionId

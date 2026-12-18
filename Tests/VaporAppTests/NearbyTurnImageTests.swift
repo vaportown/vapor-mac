@@ -3,6 +3,8 @@
 
 import CryptoKit
 import Foundation
+import CoreGraphics
+@testable import VaporApp
 @testable import VaporMacCore
 @testable import VaporTabLink
 import VaporUI
@@ -22,6 +24,8 @@ final class NearbyTurnImageTests: XCTestCase {
         var pause = false
         var reading = false
         let kind: NearbyTurn.Kind
+        var attachment = "image"
+        var part: NearbyTurn.ImagePart?
         var text = "Private original."
         var transmitted: Data?
         var bytes: Data { kind == .png ? pixel : Data(text.utf8) }
@@ -53,10 +57,10 @@ final class NearbyTurnImageTests: XCTestCase {
             fields["state"] = "ready"
             fields["response"] = text
             fields["source_revision"] = revision
-            fields["attachments"] = [["id": String(repeating: "b", count: 64), "label": "Private name", "kind": "image"]]
+            fields["attachments"] = [["id": String(repeating: "b", count: 64), "label": "Private name", "kind": attachment]]
             let bytes = try JSONSerialization.data(withJSONObject: fields)
             let reply = try JSONDecoder().decode(OriginalTurnRequest.self, from: bytes).read(bytes)
-            let selection: NearbyTurn.Selection = kind == .png ? .png(try XCTUnwrap(reply.attachments.first)) : .reply
+            let selection: NearbyTurn.Selection = kind == .png ? .png(try XCTUnwrap(reply.attachments.first), part: part) : .reply
             return try NearbyTurn.Source(visit: visit, owner: owner, row: row, features: features,
                                          history: history, original: original, reply: reply, selection: selection)
         }
@@ -237,6 +241,94 @@ final class NearbyTurnImageTests: XCTestCase {
         } catch {}
         XCTAssertNil(viewer.image)
         XCTAssertNil(viewer.preview)
+    }
+
+    // spec[verify session.attachment.verified] spec[verify session.content.relay-opt-in]
+    @MainActor func testEncryptedFirstPageNeedsOneTapAndAnUnchangedWholePDF() async throws {
+        let renderer = try PDFPreviewFixture.executable()
+        let original = try PDFPreviewFixture.pdf()
+        let edited = try PDFPreviewFixture.pdf(lastPage: CGColor(gray: 0.5, alpha: 1))
+        let first = try XCTUnwrap(TurnImage(.pdf(original), renderer: renderer))
+        let samePage = try XCTUnwrap(TurnImage(.pdf(edited), renderer: renderer))
+        XCTAssertEqual(first.part, .firstPage)
+        let approved = try await TurnOffer.encode(first.image)
+        let other = try await TurnOffer.encode(samePage.image)
+        XCTAssertEqual(approved, other)
+        XCTAssertNotEqual(original, edited)
+        XCTAssertNil(TurnImage(.pdf(try PDFPreviewFixture.pdf(password: true)), renderer: renderer))
+        for changed in [false, true] {
+            let fixture = Fixture()
+            fixture.attachment = "document"
+            fixture.part = first.part
+            let publisher = try await NearbyTurn.Publisher.approve(fixture.source(), reviewed: approved,
+                current: { try fixture.source() }) {
+                fixture.readCount += 1
+                return try await first.checkedPNG(.pdf(changed ? edited : original))
+            }
+            let (host, viewer, reader) = try await link(publisher, binding: fixture.source().binding)
+            defer { viewer.close(); host.close() }
+            try await reader.connect(using: viewer.update, onClose: viewer.close)
+            let preview = try XCTUnwrap(reader.preview)
+            XCTAssertEqual(preview.label, "First PDF page from turn 5")
+            XCTAssertEqual(preview.summary, fixture.summary)
+            XCTAssertNil(reader.image)
+            XCTAssertEqual(fixture.readCount, 0)
+            if changed {
+                do {
+                    try await reader.open(preview)
+                    XCTFail("Editing only the second page should still withdraw the preview.")
+                } catch {}
+                XCTAssertNil(reader.preview)
+            } else {
+                try await reader.open(preview)
+                let image = try XCTUnwrap(reader.image)
+                XCTAssertEqual(image.width, 1280)
+                XCTAssertEqual(image.height, 640)
+                let color = try XCTUnwrap(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                color.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                let pixel = try XCTUnwrap(color.data).assumingMemoryBound(to: UInt8.self)
+                XCTAssertGreaterThan(pixel[0], 220)
+                XCTAssertLessThan(pixel[2], 32)
+                XCTAssertNil(reader.response)
+                reader.close()
+            }
+            XCTAssertNil(reader.image)
+            XCTAssertEqual(fixture.readCount, 1)
+        }
+    }
+
+    // spec[verify session.live.revocation] spec[verify session.summary.relay-form]
+    @MainActor func testImagePartIsBoundToTheReviewedAttachmentAndCannotChangeDuringReading() async throws {
+        let fixture = Fixture()
+        fixture.part = .firstPage
+        XCTAssertThrowsError(try fixture.source())
+        fixture.attachment = "document"
+        XCTAssertNoThrow(try fixture.source())
+        fixture.part = nil
+        XCTAssertThrowsError(try fixture.source())
+        fixture.part = .firstFrame
+        for kind in ["document", "diagram", "video", "audio"] {
+            fixture.attachment = kind
+            XCTAssertThrowsError(try fixture.source())
+        }
+        fixture.attachment = "image"
+        let publisher = try await fixture.approve()
+        let encoded = try await publisher.reply(nil)
+        var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertEqual(Set(fields.keys), ["turn", "kind", "summary", "offer", "part"])
+        XCTAssertEqual(fields["part"] as? String, "firstFrame")
+        fields["part"] = "firstPage"
+        let reader = NearbyTurn.Reader()
+        try await reader.connect(using: { _ in fixture.transmitted ?? encoded }, onClose: publisher.close)
+        XCTAssertEqual(reader.preview?.label, "First frame from turn 5")
+        fixture.transmitted = try JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys])
+        do {
+            try await reader.refresh()
+            XCTFail("The same pixels acquired a different label.")
+        } catch {}
+        XCTAssertNil(reader.preview)
+        XCTAssertEqual(fixture.readCount, 0)
     }
 
     // spec[verify session.live.revocation] spec[verify session.summary.relay-form]

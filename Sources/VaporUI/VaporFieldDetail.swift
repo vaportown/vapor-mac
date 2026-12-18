@@ -96,6 +96,7 @@ final class FieldForumReading {
         tab = next
     }
 
+    // spec[impl field.agent.visibility+2] spec[impl field.tab.forum-pinned+2]
     func apply(_ next: ConversationPanel) {
         guard tabs == nil || next.revision > (tabs?.revision ?? 0) else { return }
         let initial = tabs == nil
@@ -241,7 +242,9 @@ public struct VaporFieldDetail<Detail: View>: View {
         view.navigation = navigation
         return view
     }
-    @State private var preferredHeight: Double?
+    @Environment(\.panelSizes) private var savedSizes
+    @State private var localSizes = PanelSizes()
+    private var sizes: PanelSizes { savedSizes ?? localSizes }
     @GestureState private var translation: CGFloat = 0
     @Environment(\.scenePhase) private var scene
     @State private var reading: FieldForumReading?
@@ -286,13 +289,22 @@ public struct VaporFieldDetail<Detail: View>: View {
         self.detail = detail()
     }
 
-    public var body: some View {
+    private var selectedReading: FieldForumReading? {
         #if os(macOS)
-        let selected = reading?.record == record && reading?.matches(subject, mode: client?.mode) == true
-        #else
-        let selected = reading?.matches(subject, mode: client?.mode) == true
+        guard reading?.record == record else { return nil }
         #endif
+        guard let reading, reading.matches(subject, mode: client?.mode) else { return nil }
+        return reading
+    }
+
+    public var body: some View {
+        let selected = selectedReading != nil
         let open = selected && reading?.folded == false
+        // The compact footer still belongs above the title after collapse.
+        // A new selection cannot inherit the old record's pinned state.
+        let pinned = selected && reading?.tabs?.tabs.contains(where: \.isPinned) == true
+        let heightKey = subject.map(PanelSizes.Key.height)
+        let preferredHeight = heightKey.flatMap { sizes.points(for: $0) }
         let allowed = open && client.map { subject?.permits($0.mode, projects: projects) == true } == true
         let tab = selected ? reading?.tab : nil
         let canRead = allowed && reading?.choosingApp != true && (tab?.app == .forum || reading?.tabs == nil)
@@ -334,8 +346,9 @@ public struct VaporFieldDetail<Detail: View>: View {
                             .accessibilityIdentifier("vapor.panel.new")
                         }
                         #endif
-                        if open && !sheet {
-                            resizeHandle(height: height, available: available)
+                        if open && !sheet, let heightKey {
+                            resizeHandle(height: height, available: available, key: heightKey)
+                                .id(heightKey)
                         }
                     }
                     VaporHairline(subtle: true)
@@ -448,7 +461,7 @@ public struct VaporFieldDetail<Detail: View>: View {
         }
         #endif
         .onPreferenceChange(VaporFieldDrafts.self) { drafts = $0 }
-        .preference(key: VaporFieldVisible.self, value: open)
+        .preference(key: VaporFieldVisible.self, value: open || pinned)
         .onChange(of: selected) { _, selected in if !selected { reading = nil } }
         .onChange(of: allowed) { _, allowed in if !allowed && open { reading = nil } }
         .task(id: request) {
@@ -592,9 +605,9 @@ public struct VaporFieldDetail<Detail: View>: View {
     }
 
     // spec[impl field.panel.height]
-    private func resizeHandle(height: CGFloat, available: CGFloat) -> some View {
+    private func resizeHandle(height: CGFloat, available: CGFloat, key: PanelSizes.Key) -> some View {
         func adjust(_ offset: CGFloat) {
-            preferredHeight = FieldPanelLayout.height(available: available, preferred: height + offset)
+            sizes.resizeHeight(from: height, by: offset, available: available, for: key)
         }
         return Capsule().fill(VaporTheme.inkSubtle)
             .frame(width: 26, height: 3)
@@ -613,22 +626,25 @@ public struct VaporFieldDetail<Detail: View>: View {
             })
             .accessibilityElement()
             .accessibilityLabel("Panel height")
+            .accessibilityIdentifier("vapor.panel.height")
             .accessibilityValue("\(Int(height)) points")
             .accessibilityAdjustableAction { adjust($0 == .increment ? 32 : -32) }
             .help("Drag or use the arrow keys to resize the panel")
     }
 
+    // spec[impl ui.navigation.field-shortcut+2]
     @ViewBuilder private func fieldToggle(open: Bool) -> some View {
         if let subject {
-            let current = reading?.matches(subject, mode: client?.mode) == true ? reading : nil
+            let current = selectedReading
             let title = current?.choosingApp == true ? "Apps" : current?.tab?.title ?? (current?.tabs == nil ? "Forum" : "Apps")
             let action = (open ? "Collapse " : "Expand ") + title
             FieldPageButton {
-                if open {
-                    collapse()
-                } else if let reading, reading.matches(subject, mode: client?.mode), reading.folded {
-                    reading.folded = false
-                } else {
+                // The host can deliver the pins after SwiftUI registers the
+                // shortcut. Toggle the live reading, never a captured label.
+                if let page = selectedReading {
+                    if page.folded { page.folded = false }
+                    else { collapse() }
+                } else if reading == nil {
                     #if os(macOS)
                     reading = FieldForumReading(subject, mode: client?.mode)
                     reading?.record = record

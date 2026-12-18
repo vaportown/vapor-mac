@@ -9,20 +9,44 @@
   /// The terminal owns this headless process through its standard input. No recording starts
   /// during app launch, and losing the terminal closes the input and stops the microphone.
   public enum TerminalDictation {
-    @MainActor private final class Lifecycle { var recording = false }
-  private struct Event: Encodable {
-      let kind: String
-      let text: String
+    @MainActor private final class Lifecycle {
+      var recording = false
+      var interrupted = false
+      var transcript = TerminalMeetingStream()
     }
 
-    private static func emit(_ kind: String, _ text: String) {
-      guard var data = try? JSONEncoder().encode(Event(kind: kind, text: text)) else { return }
-      data.append(10)
-      try? FileHandle.standardOutput.write(contentsOf: data)
+    private static func write(_ events: [TerminalMeetingStream.Event]) -> Bool {
+      do {
+        for event in events {
+          var data = try JSONEncoder().encode(event)
+          data.append(10)
+          try FileHandle.standardOutput.write(contentsOf: data)
+        }
+        return true
+      } catch {
+        return false
+      }
+    }
+
+    @discardableResult
+    private static func emit(_ kind: String, _ text: String) -> Bool {
+      write([.init(kind, text)])
     }
 
     @MainActor
     public static func run() async -> Int32 {
+      await record(meeting: false)
+    }
+
+    @MainActor
+    public static func runMeeting() async -> Int32 {
+      guard TerminalMeetingGate.admit(input: STDIN_FILENO, output: STDOUT_FILENO,
+                                      foreground: TerminalMeetingGate.foreground()) else { return 64 }
+      return await record(meeting: true)
+    }
+
+    @MainActor
+    private static func record(meeting: Bool) async -> Int32 {
       guard ModelArtifactStore.shared.isParakeetInstalled() else {
         emit("error", "Download the speech model in Vapor Settings before dictating.")
         return 1
@@ -32,7 +56,7 @@
       let requestStop = { @MainActor in
         if !lifecycle.recording {
           // The terminal may close while macOS is still displaying its permission prompt.
-          emit("final", "")
+          if !meeting { emit("final", "") }
           Foundation.exit(0)
         }
         stop.continuation.yield(())
@@ -44,7 +68,18 @@
         Task { @MainActor in requestStop() }
       }
       let maximumDuration = Task {
-        do { try await Task.sleep(for: .seconds(120)) } catch { return }
+        if meeting {
+          let end = ContinuousClock.now + .seconds(TerminalMeetingStream.maximumSeconds)
+          while ContinuousClock.now < end {
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            if !TerminalMeetingGate.connected() {
+              lifecycle.interrupted = true
+              break
+            }
+          }
+        } else {
+          do { try await Task.sleep(for: .seconds(120)) } catch { return }
+        }
         requestStop()
       }
       defer {
@@ -60,18 +95,36 @@
         FileManager.default.fileExists(atPath: socket)
         ? TerminalSpeechClient(socket: socket) : NativeSpeechBackend.current()
       let engine = RealtimeDictationEngine(backend: backend)
-      engine.onCaptureLost = { requestStop() }
-      engine.onTranscriptUpdate = { committed, preview in
-        emit("preview", [committed, preview].filter { !$0.isEmpty }.joined(separator: " "))
+      engine.onCaptureLost = {
+        lifecycle.interrupted = true
+        requestStop()
       }
+      engine.onTranscriptUpdate = { committed, preview in
+        if meeting {
+          let events = lifecycle.transcript.update(committed, preview: preview)
+          if !write(events) || lifecycle.transcript.closed {
+            lifecycle.interrupted = true
+            requestStop()
+          }
+        } else {
+          emit("preview", [committed, preview].filter { !$0.isEmpty }.joined(separator: " "))
+        }
+      }
+      if meeting && !TerminalMeetingGate.connected() { return 1 }
       do { try engine.startMicrophoneCapture() } catch {
         emit("error", error.localizedDescription)
         return 1
       }
       lifecycle.recording = true
-      emit("recording", "")
+      if !emit("recording", "") { requestStop() }
       for await _ in stop.stream { break }
+      maximumDuration.cancel()
       let text = await engine.finishRecording()
+      if meeting {
+        let interrupted = lifecycle.interrupted || engine.lastError != nil
+        let events = lifecycle.transcript.finish(text, interrupted: interrupted)
+        return write(events) && events.last?.kind == "finished" ? 0 : 1
+      }
       if let message = engine.lastError {
         emit("error", message)
         return 1

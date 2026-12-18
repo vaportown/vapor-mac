@@ -30,6 +30,23 @@ final class MainWindowKeysTests: XCTestCase {
     private let list = Keys.Context(pane: .sessions)
     private let filtering = Keys.Context(pane: .sessions, isTyping: true, isFilterFocused: true)
 
+    // spec[verify ui.focus.navigation] spec[verify session.grid.reorder-keyboard]
+    func testMissionGridKeysCannotArchiveOrOpenASessionBehindTheCard() {
+        var cursor = Keys.Context(pane: .sessions, hasSelection: false, hasMissionSelection: true)
+        XCTAssertEqual(intent(keyCode: Keys.returnKey, context: cursor), .focusPanel)
+        XCTAssertEqual(intent(keyCode: Keys.downArrow, command: true, option: true, context: cursor), .moveCell(.down))
+        XCTAssertEqual(intent("p", command: true, context: cursor), .togglePin)
+        XCTAssertEqual(intent(".", context: cursor), .openSessionMenu)
+        XCTAssertNil(intent("r", command: true, shift: true, context: cursor))
+        XCTAssertNil(intent(keyCode: Keys.deleteKey, command: true, context: cursor))
+        cursor.isTyping = true
+        XCTAssertNil(intent(".", context: cursor))
+        XCTAssertNil(intent("p", command: true, context: cursor))
+        XCTAssertNil(intent(keyCode: Keys.returnKey, context: cursor))
+        cursor.isFilterFocused = true
+        XCTAssertEqual(intent(keyCode: Keys.returnKey, context: cursor), .focusPanel)
+    }
+
     func testArrowsAndLettersBrowseTheList() {
         XCTAssertEqual(intent(keyCode: Keys.downArrow, context: list), .moveSelection(1))
         XCTAssertEqual(intent(keyCode: Keys.upArrow, context: list), .moveSelection(-1))

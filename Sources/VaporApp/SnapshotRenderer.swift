@@ -705,7 +705,7 @@ enum SnapshotRenderer {
             }
             // Supply the same finite width as the session reader. A zero-width
             // size probe can wrap every character and enlarge the offscreen window.
-            return AnyView(SessionChapterList(result: page, expanded: .constant(1), preview: page.pendingTurn)
+            return AnyView(SessionChapterList(result: page, expanded: .constant(.init(1)), preview: page.pendingTurn)
                 .padding(18).frame(width: size.width, height: size.height, alignment: .topLeading)
                 .foregroundStyle(VaporTheme.ink).background(VaporTheme.fieldBg).preferredColorScheme(.dark))
         })
@@ -1145,12 +1145,13 @@ enum SnapshotRenderer {
         dispatchPrompt: String = "",
         browserTabs: [BrowserTab]? = nil,
         mode: RelayConnectionMode? = nil,
+        session: URLSession? = nil,
         daemonVersion: String = String(LocalDaemonDiscovery.pinnedRelease.dropFirst())
     ) -> PoolStore {
         // A replay must not load a real account or start lifecycle networking.
         var environment = ProcessInfo.processInfo.environment
         environment["VAPOR_DAEMON_URL"] = "http://127.0.0.1:7845"
-        let store = PoolStore(environment: environment, allowConnections: false,
+        let store = PoolStore(session: session, environment: environment, allowConnections: false,
             storeCloudToken: { _ in }, linkCloudHost: { _, _ in }, clearCloudToken: {}, unlinkCloudHost: { _, _ in },
             findBrowserExecutable: { nil }, startBrowserService: { _ in }, installBrowser: {}, connectionModeOverride: mode,
             locateRex: { SnapshotRenderer.rexCommand }, marksURL: nil)

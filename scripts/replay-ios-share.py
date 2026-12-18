@@ -179,6 +179,12 @@ else:
     selected = list(journeys.values()) if journey == "ci" else [journeys[journey]]
     if journey in ("ci", "writing"):
         selected.append(draft_recovery)
+if journey in ("ci", "writing", "composer-history"):
+    selected.append(("MissionQuestionTests", ("ios-mission-check", "ios-mission-found", "ios-mission-choices")))
+    selected.append(("MissionGridTests", (
+        "ios-mixed-sessions", "ios-mixed-paused", "ios-mixed-wide", "ios-mixed-withdrawal",
+        "ios-mixed-recovered", "ios-mixed-session-detail",
+    )))
 # The dedicated runner replays all of access. CI uses fresh simulators
 # for host settings, media, session reviews, and navigation. Keep the full
 # replay in the same order and run each checkpoint in exactly one group.
@@ -186,7 +192,12 @@ if journey in ("ci", "access", "host-access"):
     selected.append((
         "ForumInlinePanelTests/testSwipeFromThreadReturnsToForumThenOpenAppsFromSettings",
         ("ios-forum-threads", "ios-forum-later", "ios-forum-return", "ios-apps-settings", "ios-apps-library",
-         "ios-apps-later", "ios-apps-editor", "ios-apps-return"),
+         "ios-apps-layout", "ios-apps-later", "ios-apps-editor", "ios-apps-return"),
+    ))
+    selected.append((
+        "ForumInlinePanelTests/testFindAnIllustratedReplyBeyondTheFirstPageAndReturnToSearch",
+        ("ios-sketch-result", "ios-sketch-drawing", "ios-sketch-enlarged",
+         "ios-sketch-source", "ios-sketch-thread", "ios-sketch-return"),
     ))
 if journey in ("ci", "access", "session-media"):
     selected.append(("SessionRowActionTests/testNearbyFolderReturnsToTheSameListAndClosesOnDisconnect",
@@ -203,7 +214,8 @@ if journey in ("ci", "access", "session-media"):
                       "ios-history-reconnect", "ios-history-restored")))
     selected.append(("SessionRowActionTests/testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage",
                      ("ios-turn-image-confirm", "ios-turn-image-open", "ios-turn-image-wide",
-                      "ios-turn-image-withdrawn", "ios-turn-image-unavailable", "ios-turn-image-recovered")))
+                      "ios-turn-image-withdrawn", "ios-turn-image-unavailable", "ios-turn-image-recovered",
+                      "ios-turn-image-page-review", "ios-turn-image-page")))
     selected.append(("SessionRowActionTests/testReadOneOriginalReplyFoldAndRecoverAfterWithdrawal",
                      ("ios-turn-reply-confirm", "ios-turn-reply-open", "ios-turn-reply-end", "ios-turn-reply-folded",
                       "ios-turn-reply-withdrawn", "ios-turn-reply-unavailable", "ios-turn-reply-recovered")))

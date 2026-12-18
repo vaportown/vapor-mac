@@ -53,8 +53,11 @@ public struct SessionChapterRequest: Encodable, Hashable, Sendable {
     private let selection: SessionSummaryRequest.Selection
     package let tracksSummary: Bool
     private let originals: Bool
+    private let supportsTimeline: Bool
+    package private(set) var timeline: String?
+    package private(set) var earlier: String?
 
-    package enum ReadFailure: Error { case conversationChanged }
+    package enum ReadFailure: Error { case conversationChanged, earlierBusy }
 
     public init?(task: TaskRecord, features: DaemonFeatures?, local: Bool) {
         guard local, let features, features.features.contains("history-chapters-v1"),
@@ -66,10 +69,27 @@ public struct SessionChapterRequest: Encodable, Hashable, Sendable {
         self.selection = selection
         tracksSummary = selection.canReadBatch(on: features)
         originals = features.features.contains("history-turn-original-v1")
+        supportsTimeline = features.features.contains("history-session-timeline-v1")
+    }
+
+    /// Only the local reader opts in. Nearby sharing and original-turn
+    /// requests remain confined to the current native conversation.
+    // spec[impl session.timeline.one-across-harnesses]
+    package func localHistory(expanding position: SessionChapterPosition?) throws -> Self {
+        var query = self
+        query.timeline = supportsTimeline && sessionID != nil ? selection.trailID : nil
+        query.earlier = position?.earlier
+        query.expand = position?.first
+        if let prior = query.earlier {
+            guard let current = query.timeline, prior != current,
+                  SessionChapters.Earlier.provider(prior) != nil, let first = query.expand,
+                  (1...8192).contains(first) else { throw ReadFailure.conversationChanged }
+        }
+        return query
     }
 
     package func original(_ turn: SessionChapters.Turn, trail: String? = nil) -> OriginalTurnRequest? {
-        guard originals, !SessionChapters.hasNoReply(turn.summary), let sessionID, let trail = trail ?? selection.trailID,
+        guard earlier == nil, originals, !SessionChapters.hasNoReply(turn.summary), let sessionID, let trail = trail ?? selection.trailID,
               selection.source?.accepts(trail) == true, let number = UInt32(exactly: turn.turn), number > 0,
               !turn.exchangeID.isEmpty, turn.exchangeID.utf8.count <= 256 else { return nil }
         return OriginalTurnRequest(host: hostID, row: taskID, session: sessionID, trail: trail,
@@ -77,22 +97,27 @@ public struct SessionChapterRequest: Encodable, Hashable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case hostID = "host_id", taskID = "task_id", sessionID = "session_id", expand
+        case hostID = "host_id", taskID = "task_id", sessionID = "session_id", expand, timeline, earlier
     }
 
     public func read(_ data: Data) throws -> SessionChapters? {
-        struct State: Decodable { let state: String }
+        struct State: Decodable { let state: String; let reason: String? }
         let decoder = JSONDecoder()
-        let state = try decoder.decode(State.self, from: data).state
-        if state == "unavailable" { return nil }
-        guard state == "ready" else { throw CocoaError(.fileReadCorruptFile) }
+        let status = try decoder.decode(State.self, from: data)
+        if status.state == "unavailable" {
+            if timeline != nil, status.reason == "scope_changed" { throw ReadFailure.conversationChanged }
+            if earlier != nil, status.reason == "reader_busy" || status.reason == "host_unavailable" {
+                throw ReadFailure.earlierBusy
+            }
+            return nil
+        }
+        guard status.state == "ready" else { throw CocoaError(.fileReadCorruptFile) }
         let result = try decoder.decode(SessionChapters.self, from: data)
         guard result.hostID.utf8.elementsEqual(hostID.utf8), result.taskID.utf8.elementsEqual(taskID.utf8),
               result.sessionID == sessionID, result.sessionID.map(SessionSummaryRequest.validID) ?? true,
               result.valid else { throw CocoaError(.fileReadCorruptFile) }
         guard selection.source?.accepts(result.trailSessionID) == true else { throw ReadFailure.conversationChanged }
-        let expanded = result.chapters.filter { $0.turns != nil }.map(\.first)
-        guard expanded == expand.map({ [$0] }) ?? [] else { throw CocoaError(.fileReadCorruptFile) }
+        try result.validateExpansion(self, data: data)
         return result
     }
 }
@@ -162,12 +187,14 @@ public struct SessionChapters: Decodable, Sendable {
     public let pendingFrom: Int?
     public let pendingTurn: PendingTurn?
     public let trailSessionID: String
+    package let earlier: [Earlier]?
     fileprivate let hostID: String
     fileprivate let taskID: String
     fileprivate let sessionID: String?
 
     enum CodingKeys: String, CodingKey {
         case source, chapters, latest = "latest_turn", pendingFrom = "pending_from", pendingTurn = "pending_turn"
+        case earlier
         case hostID = "host_id", taskID = "task_id", sessionID = "session_id", trailSessionID = "trail_session_id"
     }
 
@@ -200,7 +227,7 @@ public struct SessionChapters: Decodable, Sendable {
             && preview.request.unicodeScalars.count <= 2048 && preview.response.unicodeScalars.count <= 2048
     }
 
-    fileprivate var valid: Bool {
+    static func validSequence(_ chapters: [Chapter], latest: Turn?) -> Bool {
         var previous = 0
         for chapter in chapters {
             guard previous < .max, chapter.first == previous + 1, chapter.valid else { return false }
@@ -216,6 +243,11 @@ public struct SessionChapters: Decodable, Sendable {
         if let last = chapters.last, last.turns == nil {
             guard let latest, latest.turn == last.last, latest.valid else { return false }
         } else if latest != nil { return false }
-        return Self.validPending(source: source, last: previous, from: pendingFrom, preview: pendingTurn)
+        return true
+    }
+
+    fileprivate var valid: Bool {
+        Self.validSequence(chapters, latest: latest)
+            && Self.validPending(source: source, last: chapters.last?.last ?? 0, from: pendingFrom, preview: pendingTurn)
     }
 }

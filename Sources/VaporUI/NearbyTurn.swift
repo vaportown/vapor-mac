@@ -16,8 +16,13 @@ public enum NearbyTurn {
         fileprivate var format: NearbyFilePreview.Format { self == .png ? .png : .markdown }
     }
 
+    /// An absent part preserves the original still-image page.
+    public enum ImagePart: String, Codable, Sendable {
+        case firstPage, firstFrame
+    }
+
     package enum Selection: Sendable {
-        case png(OriginalTurnRequest.Attachment)
+        case png(OriginalTurnRequest.Attachment, part: ImagePart? = nil)
         case reply
     }
 
@@ -42,6 +47,7 @@ public enum NearbyTurn {
         private let identity: [Data]
         private let revision: String
         private let attachmentID: String?
+        fileprivate let part: ImagePart?
         fileprivate let textDigest: Data?
         fileprivate var kind: Kind { textDigest == nil ? .png : .reply }
 
@@ -62,16 +68,19 @@ public enum NearbyTurn {
             self.identity = original.identity
             self.revision = reply.source_revision
             switch selection {
-            case .png(let attachment):
-                guard attachment.kind == "image", reply.contains(attachment, for: original) else {
+            case .png(let attachment, let part):
+                guard attachment.kind == (part == .firstPage ? "document" : "image"),
+                      reply.contains(attachment, for: original) else {
                     throw CocoaError(.fileReadNoPermission)
                 }
                 attachmentID = attachment.id
+                self.part = part
                 textDigest = nil
             case .reply:
                 let bytes = try reply.originalText(for: original)
                 _ = try NearbyTurn.text(bytes)
                 attachmentID = nil
+                part = nil
                 textDigest = Data(SHA256.hash(data: bytes))
             }
         }
@@ -83,16 +92,18 @@ public enum NearbyTurn {
     private struct Page: Codable, Equatable {
         let turn: Int
         let kind: Kind
+        let part: ImagePart?
         let summary: String
         let offer: NearbyFilePreview.Offer
 
         static func == (lhs: Self, rhs: Self) -> Bool {
-            lhs.turn == rhs.turn && lhs.kind == rhs.kind && lhs.offer == rhs.offer &&
+            lhs.turn == rhs.turn && lhs.kind == rhs.kind && lhs.part == rhs.part && lhs.offer == rhs.offer &&
                 SessionIdentity.same(lhs.summary, rhs.summary)
         }
 
         func encode() throws -> Data {
-            guard (1..<(1 << 31)).contains(turn), offer.format == kind.format, offer.turnRequest != nil,
+            guard (1..<(1 << 31)).contains(turn), part == nil || kind == .png,
+                  offer.format == kind.format, offer.turnRequest != nil,
                   SharedChapterHistory.permitsTurnSummary(summary) else { throw CocoaError(.coderInvalidValue) }
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
@@ -119,7 +130,7 @@ public enum NearbyTurn {
         private var busy = false
 
         private init(_ source: Source, offer: NearbyFilePreview.Offer, current: @escaping Current, read: @escaping Read) {
-            grant = (source, Page(turn: source.turn, kind: source.kind, summary: source.summary, offer: offer))
+            grant = (source, Page(turn: source.turn, kind: source.kind, part: source.part, summary: source.summary, offer: offer))
             self.current = current
             self.read = read
         }
@@ -190,7 +201,14 @@ public enum NearbyTurn {
             public let turn: Int
             public let summary: String
             public let kind: Kind
-            public var label: String { kind == .png ? "PNG from turn \(turn)" : "Original reply from turn \(turn)" }
+            public let part: ImagePart?
+            public var label: String {
+                switch part {
+                case .firstPage: "First PDF page from turn \(turn)"
+                case .firstFrame: "First frame from turn \(turn)"
+                case nil: kind == .png ? "PNG from turn \(turn)" : "Original reply from turn \(turn)"
+                }
+            }
         }
 
         public typealias Request = @MainActor @Sendable (Int?) async throws -> Data
@@ -240,7 +258,7 @@ public enum NearbyTurn {
                       page == nil || page == incoming else { throw CancellationError() }
                 if page == nil {
                     page = incoming
-                    preview = Preview(id: UUID(), turn: incoming.turn, summary: incoming.summary, kind: kind)
+                    preview = Preview(id: UUID(), turn: incoming.turn, summary: incoming.summary, kind: kind, part: incoming.part)
                 }
             } catch {
                 close()

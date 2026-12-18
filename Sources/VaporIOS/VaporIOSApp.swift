@@ -103,6 +103,7 @@ private struct IOSOwnerWindow: View {
             }
         }
         .modifier(IOSWindowTooltips())
+        .environment(\.panelSizes, store.panelSizes)
         .onChange(of: store.updateRequired || !store.isSignedIn) { _, restricted in
             if restricted { store.navigation.endMission() }
         }

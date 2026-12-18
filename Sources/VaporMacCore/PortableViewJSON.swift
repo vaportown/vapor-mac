@@ -18,6 +18,12 @@ public enum PortableViewJSON {
         return valid(data, unsignedIntegersOnly: true)
     }
 
+    /// A proposal can include both the old and new 4 KiB instructions, with
+    /// escaping. Use the same duplicate-key and unsigned-number checks.
+    package static func acceptsMissionEdit(_ data: Data) -> Bool {
+        data.count <= MissionEdit.responseLimit && valid(data, unsignedIntegersOnly: true)
+    }
+
     private static func valid(_ data: Data, unsignedIntegersOnly: Bool) -> Bool {
         guard !data.isEmpty else { return false }
         var parser = Parser(bytes: Array(data), unsignedIntegersOnly: unsignedIntegersOnly)

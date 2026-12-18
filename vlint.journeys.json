@@ -125,6 +125,32 @@
         "Sources/VaporApp/SnapshotRenderer.swift"
       ]
     },
+    "session-harness-switch": {
+      "title": "Read earlier chapters after a harness switch",
+      "start": "A local session moved from Claude to Codex. Both conversations begin at turn 1. The offscreen Mac reader uses the same synthetic history as the host tests.",
+      "steps": [
+        {"action": "Open chapter history at 320 points.", "expect": "Codex shows the latest turn above the folded Claude chapter.", "image": "timeline-overview-320.png"},
+        {"action": "Expand Review while the host is busy.", "expect": "The previous text clears and the reader offers a retry.", "image": "timeline-busy-320.png"},
+        {"action": "Retry chapter history.", "expect": "Both Claude turns appear. Turn 1 in Codex keeps its own summary.", "image": "timeline-earlier-320.png"},
+        {"action": "Keep Review open as the host withdraws history on the next refresh.", "expect": "The reader removes both conversations and offers Retry chapter history.", "image": "timeline-withdrawn-320.png"},
+        {"action": "Retry with access to the current conversation.", "expect": "The repair and latest turn return. Claude and its two turns stay hidden.", "image": "timeline-resume-320.png"},
+        {"action": "Open the full history again at 560 points.", "expect": "The repair appears above the folded review.", "image": "timeline-overview-560.png"},
+        {"action": "Expand Review during a slow host read.", "expect": "The reader says earlier chapters are catching up.", "image": "timeline-busy-560.png"},
+        {"action": "Retry the slow read.", "expect": "Both earlier turns appear under Claude. The Codex turn stays above them.", "image": "timeline-earlier-560.png"},
+        {"action": "Let the host withdraw the expanded review on refresh.", "expect": "Only the failure message and retry control remain.", "image": "timeline-withdrawn-560.png"},
+        {"action": "Wait for another refresh after the host restores the current conversation.", "expect": "The reader requests a fresh overview. The current summary returns without either earlier turn.", "image": "timeline-resume-560.png"}
+      ],
+      "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.SessionTimelineReaderTests/testReadAcrossHarnessesAndWithdrawEarlierChapters"],
+      "sources": [
+        "Sources/VaporMacCore/SessionChapters.swift",
+        "Sources/VaporMacCore/SessionChapterPosition.swift",
+        "Sources/VaporApp/MainWindow/SessionChapterPanel.swift",
+        "Sources/VaporApp/SnapshotRenderer.swift",
+        "Tests/VaporMacCoreTests/Fixtures/SessionChapters/session-timeline-v1.json",
+        "Tests/VaporMacCoreTests/SessionTimelineTests.swift",
+        "Tests/VaporAppTests/SessionTimelineReaderTests.swift"
+      ]
+    },
     "read-session-chapters": {
       "title": "Read chapters and the latest turn",
       "start": "The offscreen reader shows two chapters at 440 points. A second synthetic session stays open at 320 points as the host updates turn 4.",
@@ -583,6 +609,21 @@
         "Tests/VaporAppTests/PanelFileTests.swift"
       ]
     },
+    "panel-layout": {
+      "title": "Keep different panel sizes for two sessions",
+      "start": "Open two synthetic sessions on Studio. Each starts with a pinned Forum tab. A private preferences suite starts empty and each step uses the real Mac panel offscreen.",
+      "steps": [
+        {"action": "Open the Orchard plan session.", "expect": "Forum opens above the conversation with a height of 304 points.", "image": "panel-open.png"},
+        {"action": "Increase Panel height twice.", "expect": "The footer moves down by 64 points and the conversation remains visible.", "image": "panel-larger.png"},
+        {"action": "Press Command-J.", "expect": "The Forum tab remains available in the collapsed footer above the session.", "image": "panel-folded.png"},
+        {"action": "Open the Weather session.", "expect": "Its own Forum panel starts at 304 points.", "image": "panel-other.png"},
+        {"action": "Reopen Orchard plan in a new window.", "expect": "Its panel returns to 368 points.", "image": "panel-restored.png"},
+        {"action": "Close Forum while the host fails to confirm the change.", "expect": "Forum remains pinned and a message offers a retry.", "image": "panel-retry.png"},
+        {"action": "Close Forum again when the host responds.", "expect": "The last pin disappears and the empty panel offers apps.", "image": "panel-empty.png"}
+      ],
+      "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.PanelLayoutJourneyTests/testResizeCollapseRestoreAndRemoveTheLastPin"],
+      "sources": ["Sources/VaporUI/PanelSizes.swift", "Sources/VaporUI/VaporFieldDetail.swift", "Sources/VaporApp/MainWindow/PaneDivider.swift", "Sources/VaporApp/MainWindow/MainWindowView.swift", "Sources/VaporApp/MainWindow/MainWindowModel.swift", "Tests/VaporAppTests/PanelLayoutJourneyTests.swift", "Tests/VaporAppTests/PanelSizeTests.swift"]
+    },
     "panel-library": {
       "title": "Review a PDF suggestion and open a local Music project",
       "start": "A synthetic Mission has one PDF suggestion and one Music take. The app renders offscreen. No website, audio device, or file dialog opens.",
@@ -685,6 +726,28 @@
       ],
       "run": ["bash", "scripts/replay-home.sh"],
       "sources": ["Sources/VaporApp/PermissionCenter.swift", "Sources/VaporApp/SettingsView.swift", "Sources/VaporApp/OnboardingWindow.swift", "Sources/VaporApp/SpeechCapture.swift", "Sources/VaporApp/AutomaticSummaries.swift", "Sources/VaporApp/MainWindow/SessionDetailView.swift", "Sources/VaporApp/SnapshotRenderer.swift", "Tests/VaporAppTests/PermissionRefreshTests.swift", "Tests/VaporAppTests/AutomaticSummaryTests.swift"]
+    },
+    "keyboard-missions": {
+      "title": "Reach a paused Mission from the session grid by keyboard",
+      "start": "Open a Mac window with a draft, one paused Mission and 24 sessions on a synthetic host.",
+      "steps": [
+        {"action": "Focus the draft with Command-N. Press Escape, then Down.", "expect": "Review the guide is highlighted above Sessions. The draft stays unsent.", "image": "mission-focus.png"},
+        {"action": "Press Escape again.", "expect": "The Mission highlight clears. The grid and draft remain visible.", "image": "mission-clear.png"},
+        {"action": "Press Down twice.", "expect": "The highlight moves from the Mission to the first session.", "image": "mission-session.png"},
+        {"action": "Press Up, then End.", "expect": "The grid scrolls to the last session and highlights it.", "image": "mission-end.png"},
+        {"action": "Press Home.", "expect": "Review the guide is visible and highlighted again.", "image": "mission-home.png"},
+        {"action": "Press Return.", "expect": "The paused Mission opens with its brief. The session draft remains unsent.", "image": "mission-open.png"}
+      ],
+      "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.MissionGridKeyboardTests/testReachPausedMissionFromTheSessionGrid"],
+      "sources": [
+        "Sources/VaporMacCore/MainWindowKeys.swift",
+        "Sources/VaporApp/MainWindow/MissionGridCursor.swift",
+        "Sources/VaporApp/MainWindow/MainWindowController.swift",
+        "Sources/VaporApp/MainWindow/MainWindowModel.swift",
+        "Sources/VaporApp/MainWindow/SessionGridView.swift",
+        "Tests/VaporAppTests/MissionGridKeyboardTests.swift",
+        "Tests/VaporAppTests/MissionGridTests.swift"
+      ]
     },
     "keyboard-sessions": {
       "title": "Leave a prompt, browse sessions, and resume the same draft",
@@ -824,10 +887,13 @@
         {"action": "Cancel, reopen the review and allow after access changes.", "expect": "Sharing ends without a code. A fresh review is available and can be cancelled.", "image": "turn-image-withdrawn-320.png"},
         {"action": "View the same image at 480 points.", "expect": "The latest chart still needs explicit approval.", "image": "turn-image-preview-480.png"},
         {"action": "Review the wider preview.", "expect": "The summary says 62 ms to 16 ms. Allow and Cancel are visible.", "image": "turn-image-review-480.png"},
-        {"action": "Cancel, reopen and approve after access changes again.", "expect": "The original chart stays visible with a retry action and no code.", "image": "turn-image-withdrawn-480.png"}
+        {"action": "Cancel, reopen and approve after access changes again.", "expect": "The original chart stays visible with a retry action and no code.", "image": "turn-image-withdrawn-480.png"},
+        {"action": "Review the first page of a PDF at 320 points.", "expect": "The review says only the first page appears in the image and the PDF stays on the Mac.", "image": "turn-image-page-320.png"},
+        {"action": "Review the preview of an animation.", "expect": "The review limits sharing to its first frame and keeps Allow and Cancel visible.", "image": "turn-image-frame-320.png"},
+        {"action": "Review an image that exceeds 256 KiB.", "expect": "The smaller preview is visible with a new choice to allow sharing or cancel. The first approval cannot share it.", "image": "turn-image-smaller-320.png"}
       ],
       "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.TurnImageSharingTests/testReviewCancelAndRecoverOnNarrowAndWideMac"],
-      "sources": ["Sources/VaporApp/MainWindow/ShareTurn.swift", "Sources/VaporApp/MainWindow/OriginalReplyView.swift", "Sources/VaporApp/MainWindow/ShareChapterHistory.swift", "Sources/VaporUI/NearbyTurn.swift", "Sources/VaporTabLink/NearbyHistory.swift", "Tests/VaporAppTests/TurnImageSharingTests.swift", "Tests/VaporAppTests/NearbyTurnImageTests.swift", "Tests/VaporTabLinkTests/NearbyHistoryTests.swift"]
+      "sources": ["Sources/VaporApp/MainWindow/ShareTurn.swift", "Sources/VaporApp/MainWindow/OriginalReplyView.swift", "Sources/VaporApp/MainWindow/ShareChapterHistory.swift", "Sources/VaporUI/NearbyTurn.swift", "Sources/VaporTabLink/NearbyHistory.swift", "Tests/VaporAppTests/TurnImageSharingTests.swift", "Tests/VaporAppTests/NearbyTurnImageTests.swift", "Tests/VaporTabLinkTests/NearbyHistoryTests.swift", "Sources/VaporApp/SelectedPDFPreview.swift", "Sources/VaporUI/NearbyFileDisplay.swift", "Tests/VaporAppTests/SelectedPDFPreviewTests.swift"]
     },
     "mac-turn-reply": {
       "title": "Review one original reply before sharing it with an iPhone",
@@ -1036,7 +1102,7 @@
         {"action": "Touch and hold the attachment button.", "expect": "Add attachment appears as a hint. The picker stays closed.", "image": "ios-attach-hint.png"},
         {"action": "Find a session, finish searching, and tap its actions button.", "expect": "The filter keeps its text. Open session and Copy prompt appear without a long press.", "image": "ios-session-actions.png"},
         {"action": "Start a new session, enter a draft, and press Escape.", "expect": "The keyboard hides. Reopening New session recovers the same unsent draft.", "image": "ios-prompt-unfocused.png"},
-        {"action": "Press Send while the keyboard is open and the connection fails.", "expect": "The error appears above the keyboard. Cancel and reopen the composer to see the same draft without the old error.", "image": "ios-send-failure.png"},
+        {"action": "Press Send while the keyboard is open and the connection fails.", "expect": "The error appears above the keyboard. The full microphone notice fits between Record and the tab bar. Cancel and reopen the composer to see the same draft without the old error.", "image": "ios-send-failure.png"},
         {"action": "Choose Auto for the Mac, send a prompt, and lose the launch reply.", "expect": "Vapor asks you to check Sessions before sending again. Editing the draft clears the warning.", "image": "ios-send-unconfirmed.png"},
         {"action": "After a lost reply, tap Send again without changing the draft.", "expect": "Check Sessions keeps the draft. Only Send again starts a second request.", "image": "ios-send-repeat.png"},
         {"action": "Send https://example.org/reading to Studio and get an unreadable response while Vapor checks the Mac.", "expect": "The link stays in the draft. Vapor says to tap Send to retry. The retry sends the exact link as the person’s writing to Studio. After a lost launch reply, Cancel sends nothing. Only Send again opens the confirmed session.", "image": "ios-link-draft.png"},
@@ -1044,7 +1110,7 @@
         {"action": "Tap Draft Mission brief… and edit the title. Go back and discard the edit.", "expect": "New Mission opens with the prompt as its brief. Back returns to the same unsent draft.", "image": "ios-prompt-brief.png"}
       ],
       "run": ["bash", "scripts/replay-ios.sh", "writing"],
-      "sources": ["Sources/VaporIOS/IOSDesign.swift", "Sources/VaporMacCore/SpatialNavigation.swift", "ios/UITests/PromptDraftRecoveryTests.swift", "Sources/VaporUI/VaporMissionWorkspace.swift", "Sources/VaporUI/MissionWorkspaceModel.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSPoolStore.swift", "ios/UITests/ComposerHistoryTests.swift", "Sources/VaporIOS/IOSPromptEditor.swift", "Sources/VaporUI/VaporDraftHistory.swift", "Sources/VaporUI/VaporComposerHistory.swift"]
+      "sources": ["Sources/VaporIOS/IOSDesign.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporMacCore/SpatialNavigation.swift", "ios/UITests/PromptDraftRecoveryTests.swift", "Sources/VaporUI/VaporMissionWorkspace.swift", "Sources/VaporUI/MissionWorkspaceModel.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSPoolStore.swift", "ios/UITests/ComposerHistoryTests.swift", "Sources/VaporIOS/IOSPromptEditor.swift", "Sources/VaporUI/VaporDraftHistory.swift", "Sources/VaporUI/VaporComposerHistory.swift"]
     },
     "ios-access-and-hosts": {
       "title": "Restore Cloud Relay and choose a Mac for a draft",
@@ -1063,8 +1129,9 @@
         {"action": "Open Verify the release build, then tap Threads.", "expect": "The same thread returns within two points of its previous position.", "image": "ios-forum-return.png"},
         {"action": "Open Settings from Forum.", "expect": "Settings lists Apps on this device.", "image": "ios-apps-settings.png"},
         {"action": "Open Apps on this device.", "expect": "The library offers New app, Open app, and Back. Settings stays selected.", "image": "ios-apps-library.png"},
-        {"action": "Open Reading list and scroll beyond the first 60 books.", "expect": "Inside a tide pool is in view. The first book is offscreen.", "image": "ios-apps-later.png"},
-        {"action": "Open Inside a tide pool.", "expect": "The editor shows the book title at the top.", "image": "ios-apps-editor.png"},
+        {"action": "Open Reading list, tap Edit app, and choose Cards.", "expect": "The check moves from List to Cards. Both rows accept taps across their full width.", "image": "ios-apps-layout.png"},
+        {"action": "Go back without saving and scroll beyond the first 60 books.", "expect": "Inside a tide pool is in view. The first book is offscreen.", "image": "ios-apps-later.png"},
+        {"action": "Open Inside a tide pool, tap below the title text inside its field, and tap Hide keyboard.", "expect": "The keyboard closes. The editor keeps the title and offers Save.", "image": "ios-apps-editor.png"},
         {"action": "Swipe back from the left edge.", "expect": "The book returns within two points of its earlier position.", "image": "ios-apps-return.png"},
         {"action": "In Settings, simulate returning with notifications off while a relay registration finishes.", "expect": "iOS says Off and Cloud Relay says Registered. Open notification settings replaces Refresh registration.", "image": "ios-notifications-off.png"},
         {"action": "Simulate restoring notification access and return to Vapor.", "expect": "iOS says Allowed and Cloud Relay remains Registered. Refresh registration returns without a permission prompt.", "image": "ios-notifications-restored.png"},
@@ -1075,7 +1142,7 @@
         {"action": "Simulate losing microphone access during confirmation.", "expect": "The warning returns. Record disappears and Record meeting stays disabled until access returns.", "image": "ios-microphone-revoked.png"}
       ],
       "run": ["bash", "scripts/replay-ios.sh", "access"],
-      "sources": ["ios/UITests/CompanionRecoveryTests.swift", "ios/UITests/ForumInlinePanelTests.swift", "Sources/VaporIOS/IOSForumPage.swift", "Sources/VaporUI/NativeAppsPage.swift", "Sources/VaporUI/NativeAppsModel.swift", "Sources/VaporUI/NativeAppEditors.swift", "Sources/VaporUI/AppsJourney.swift", "Sources/VaporUI/VaporForumWorkspaceView.swift", "Sources/VaporUI/VaporSlotRenderer.swift", "Sources/VaporUI/VaporSmoothScrollView.swift", "Sources/VaporIOS/IOSDesign.swift", "Sources/VaporIOS/VaporIOSApp.swift", "Sources/VaporIOS/IOSAccessViews.swift", "Sources/VaporIOS/IOSSettingsView.swift", "Sources/VaporIOS/IOSHostsView.swift", "Sources/VaporIOS/IOSPoolView.swift", "Sources/VaporIOS/IOSPoolStore.swift", "Sources/VaporMacCore/CompanionAppStore.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/PushNotificationDelegate.swift", "Sources/VaporMacCore/PhoneNotifications.swift", "Sources/VaporMacCore/MobileRecording.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporUI/MeetingNotes.swift", "ios/UITests/TapTarget.swift"]
+      "sources": ["ios/UITests/CompanionRecoveryTests.swift", "ios/UITests/ForumInlinePanelTests.swift", "Sources/VaporIOS/IOSForumPage.swift", "Sources/VaporUI/NativeAppsPage.swift", "Sources/VaporUI/NativeAppsModel.swift", "Sources/VaporUI/NativeAppEditors.swift", "Sources/VaporUI/AppsJourney.swift", "Sources/VaporUI/VaporForumWorkspaceView.swift", "Sources/VaporUI/VaporSlotRenderer.swift", "Sources/VaporUI/VaporSmoothScrollView.swift", "Sources/VaporIOS/IOSDesign.swift", "Sources/VaporIOS/VaporIOSApp.swift", "Sources/VaporIOS/IOSAccessViews.swift", "Sources/VaporIOS/IOSSettingsView.swift", "Sources/VaporIOS/IOSHostsView.swift", "Sources/VaporIOS/IOSPoolView.swift", "Sources/VaporIOS/IOSPoolStore.swift", "Sources/VaporMacCore/CompanionAppStore.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/PushNotificationDelegate.swift", "Sources/VaporMacCore/PhoneNotifications.swift", "Sources/VaporMacCore/MobileRecording.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporUI/MeetingNotes.swift", "Sources/VaporUI/VaporComponents.swift", "ios/UITests/TapTarget.swift"]
     },
     "session-browser": {
       "title": "Use a Browser tab in a reply on Mac",
@@ -1152,7 +1219,9 @@
         {"action": "Rotate the phone to landscape.", "expect": "The chart fits beside the same turn label and summary.", "image": "ios-turn-image-wide.png"},
         {"action": "Choose Stop test share.", "expect": "The image, label and summary disappear together. The phone offers a new scan.", "image": "ios-turn-image-withdrawn.png"},
         {"action": "Return to portrait. Scan again, choose Use damaged image and tap Open image.", "expect": "The phone explains that the PNG could not open and removes the summary and image.", "image": "ios-turn-image-unavailable.png"},
-        {"action": "Scan a new test code and confirm Open image again.", "expect": "The chart returns under PNG from turn 5 after a fresh confirmation.", "image": "ios-turn-image-recovered.png"}
+        {"action": "Scan a new test code and confirm Open image again.", "expect": "The chart returns under PNG from turn 5 after a fresh confirmation.", "image": "ios-turn-image-recovered.png"},
+        {"action": "Stop sharing. Scan again and choose Use test PDF preview.", "expect": "First PDF page from turn 5 appears with the summary. The phone explains that the PDF stays on the Mac. The image remains hidden.", "image": "ios-turn-image-page-review.png"},
+        {"action": "Confirm Open image, then close the view.", "expect": "The image and first-page label appear together. Closing the view clears the image and returns to the session.", "image": "ios-turn-image-page.png"}
       ],
       "run": ["bash", "scripts/replay-ios.sh", "session-media"],
       "sources": ["Sources/VaporIOS/IOSSharedTurn.swift", "Sources/VaporIOS/IOSChapterHistory.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/Tab/IOSTabScanner.swift", "Sources/VaporUI/NearbyTurn.swift", "Sources/VaporTabLink/NearbyHistory.swift", "Tests/VaporAppTests/NearbyTurnImageTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
@@ -1171,6 +1240,45 @@
       ],
       "run": ["bash", "scripts/replay-ios.sh", "session-media"],
       "sources": ["Sources/VaporIOS/IOSSharedTurn.swift", "Sources/VaporIOS/IOSChapterHistory.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/Tab/IOSTabScanner.swift", "Sources/VaporUI/NearbyTurn.swift", "Sources/VaporUI/VaporMarkdown.swift", "Sources/VaporTabLink/NearbyHistory.swift", "Sources/VaporMacCore/NearbyFilePreview.swift", "Tests/VaporAppTests/NearbyTurnImageTests.swift", "Tests/VaporTabLinkTests/NearbyHistoryTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
+    },
+    "ios-forum-sketch": {
+      "title": "Find an illustrated Forum post on iPhone",
+      "start": "Forum shows saved discussions on the dedicated iPhone simulator. Check notifications has 14 posts. Only post 13 mentions delivery.",
+      "steps": [
+        {"action": "Search Forum for delivery and hide the keyboard.", "expect": "Check notifications previews the delivery path. Build report leaves the list.", "image": "ios-sketch-result.png"},
+        {"action": "Tap Check notifications.", "expect": "The matching post opens with its Relay to iPhone drawing and a description. The first 12 posts stay out of the way.", "image": "ios-sketch-drawing.png"},
+        {"action": "Tap Enlarge.", "expect": "The drawing opens at full size. Fit drawing and Source remain reachable.", "image": "ios-sketch-enlarged.png"},
+        {"action": "Tap Source.", "expect": "The original diagram text appears below the description. Drawing stays above the text.", "image": "ios-sketch-source.png"},
+        {"action": "Tap Drawing, Fit drawing, and All saved posts.", "expect": "The thread starts at Notification check 1 and offers Show matches.", "image": "ios-sketch-thread.png"},
+        {"action": "Tap Show matches, then tap Threads after the drawing returns.", "expect": "The same result returns within two points of its previous position. The search field keeps delivery and the keyboard stays hidden.", "image": "ios-sketch-return.png"}
+      ],
+      "run": ["bash", "scripts/replay-ios.sh", "host-access"],
+      "sources": ["Sources/VaporIOS/IOSForumPage.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporMacCore/ForumThreadPages.swift", "Sources/VaporMacCore/VaporAppCoreBridge.swift", "Sources/VaporMacCore/ForumSketch.swift", "Sources/VaporUI/VaporForumWorkspaceView.swift", "Sources/VaporUI/VaporSlotRenderer.swift", "Sources/VaporUI/ForumThreadReader.swift", "Sources/VaporUI/VaporMarkdown.swift", "Sources/VaporUI/ForumSketchView.swift", "Tests/VaporMacCoreTests/ForumThreadPageTests.swift", "ios/UITests/ForumInlinePanelTests.swift", "scripts/replay-ios-share.py"]
+    },
+    "ios-mission-grid": {
+      "title": "Open a Mission or its session on iPhone",
+      "start": "Sessions on iPhone shows two Missions on the selected Mac Studio. The synthetic host accepts reads only.",
+      "steps": [
+        {"action": "Find Review release notes and Ship the build in Sessions.", "expect": "Both Missions appear above ordinary sessions. Build iOS companion appears once under Ship the build.", "image": "ios-mixed-sessions.png"},
+        {"action": "Tap Review release notes.", "expect": "The paused Mission fills the narrow screen. Back stays reachable and the list leaves the accessibility tree.", "image": "ios-mixed-paused.png"},
+        {"action": "Rotate the phone to landscape.", "expect": "The list appears on the left and the same paused Mission remains open on the right.", "image": "ios-mixed-wide.png"},
+        {"action": "Return to portrait, swipe back from the leading edge and tap Ship the build as the Mac withdraws it.", "expect": "The phone reports that the Mission is unavailable and offers Reload Mission. No session opens in its place.", "image": "ios-mixed-withdrawal.png"},
+        {"action": "Tap Back.", "expect": "Review release notes stays visible. Ship the build is gone and Build iOS companion returns to the ordinary sessions.", "image": "ios-mixed-recovered.png"},
+        {"action": "Tap Build iOS companion.", "expect": "The session opens at its current turn.", "image": "ios-mixed-session-detail.png"}
+      ],
+      "run": ["bash", "scripts/replay-ios.sh", "composer-history"],
+      "sources": ["Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporIOS/IOSPoolStore.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporMacCore/CompanionMissionGrid.swift", "Sources/VaporUI/VaporMissionCell.swift", "Sources/VaporUI/VaporMissionWorkspace.swift", "Tests/VaporMacCoreTests/CompanionMissionGridTests.swift", "ios/UITests/MissionGridTests.swift", "scripts/replay-ios-share.py"]
+    },
+    "ios-mission-question": {
+      "title": "Find a Mission chat after a lost reply",
+      "start": "On the simulated Mac Studio, a chat about Tuesday started but the phone missed its receipt.",
+      "steps": [
+        {"action": "Return to the Mission and read the draft.", "expect": "The Tuesday question remains visible. Chat is disabled while Check Sessions is available.", "image": "ios-mission-check.png"},
+        {"action": "Tap Check Sessions.", "expect": "The phone finds the original chat, clears only the sent question, and offers Open last chat on Mac. New chat remains disabled until you type.", "image": "ios-mission-found.png"},
+        {"action": "Tap Edit brief, tap below the title text inside its field, tap Hide keyboard, and open Work class.", "expect": "The title stays intact. The keyboard closes and the work classes appear. No change or chat is sent.", "image": "ios-mission-choices.png"}
+      ],
+      "run": ["bash", "scripts/replay-ios.sh", "composer-history"],
+      "sources": ["Sources/VaporUI/MissionQuestion.swift", "Sources/VaporUI/MissionWorkspaceModel.swift", "Sources/VaporUI/MissionJourneyView.swift", "Sources/VaporUI/VaporMissionWorkspace.swift", "ios/UITests/MissionQuestionTests.swift", "Tests/VaporAppTests/MissionRecoveryTests.swift", "scripts/replay-ios-share.py", "Sources/VaporUI/VaporComponents.swift", "ios/UITests/TapTarget.swift"]
     },
     "ios-live-summaries": {
       "title": "Follow a new chapter while reading earlier turns on iPhone",
@@ -1340,6 +1448,32 @@
         "Sources/VaporUI/VaporMissionWorkspace.swift",
         "Sources/VaporUI/MissionWorkspaceModel.swift",
         "Tests/VaporAppTests/MissionRecoveryTests.swift"
+      ]
+    },
+    "edit-mission": {
+      "title": "Edit a paused Mission in chat and recover a missing receipt",
+      "start": "Open a paused Mission on its Mac. Type a change to the instructions, daily fuel and interval in Mission chat.",
+      "steps": [
+        {"action": "At 720 points, find the draft in Mission chat.", "expect": "The separate Chat and Edit Mission actions are visible.", "image": "mission-edit-chat-720.png"},
+        {"action": "Choose Edit Mission.", "expect": "The same draft appears with the helper’s inputs, fuel limit and time limit. No request has been sent.", "image": "mission-edit-prompt-720.png"},
+        {"action": "Request a preview.", "expect": "The current and proposed settings appear side by side with the cost. The Mission stays paused on its original schedule.", "image": "mission-edit-review-720.png"},
+        {"action": "Save the reviewed changes once.", "expect": "The receipt confirms the cost. The brief now says to check the guide every two hours and the Mission stays paused.", "image": "mission-edit-result-720.png"},
+        {"action": "At 320 points, open a fresh copy of the same Mission and choose Edit Mission.", "expect": "The complete draft and the preview action fit the narrow window.", "image": "mission-edit-prompt-320.png"},
+        {"action": "Preview the changes again.", "expect": "Each proposed value appears below its original. The paused state and existing scheduled time are visible.", "image": "mission-edit-review-320.png"},
+        {"action": "Scroll through the review before saving.", "expect": "The last interval change and Save changes are visible at the end.", "image": "mission-edit-confirm-320.png"},
+        {"action": "Save and lose the host response.", "expect": "Check Mission replaces Save changes. The usage from the preview remains visible.", "image": "mission-edit-uncertain-320.png"},
+        {"action": "Check the Mission.", "expect": "The latest settings return without repeating the edit. The original draft remains available.", "image": "mission-edit-result-320.png"}
+      ],
+      "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.MissionEditFlowTests/testReviewAndRecoverAtCompactAndWideWidths"],
+      "sources": [
+        "Sources/VaporMacCore/MissionEdit.swift",
+        "Sources/VaporUI/MissionConversation.swift",
+        "Sources/VaporUI/MissionEditFlow.swift",
+        "Sources/VaporUI/MissionEditPanel.swift",
+        "Sources/VaporUI/MissionWorkspaceModel.swift",
+        "Sources/VaporApp/MainWindow/MainWindowView.swift",
+        "Tests/VaporAppTests/MissionEditFlowTests.swift",
+        "Tests/VaporMacCoreTests/MissionEditTests.swift"
       ]
     },
     "missions": {

@@ -997,6 +997,34 @@
       "after": "The notice names a tab.",
       "expect": []
     },
+    "replay.panel-layout": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/panel-layout/run/3",
+      "value": "VaporAppTests.PanelLayoutJourneyTests/testMissing",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.panel-layout-retry": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/panel-layout/steps/5/image",
+      "value": "panel-empty.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.session-timeline": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/session-harness-switch/run/3",
+      "value": "VaporAppTests.SessionTimelineReaderTests/testMissing",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.session-timeline-retry": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/session-harness-switch/steps/9/image",
+      "value": "timeline-earlier-560.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.home-runner": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/public-workflow-reference/run/1",
@@ -1104,8 +1132,8 @@
     },
     "replay.review-first-action": {
       "path": "vlint.journeys.json",
-      "before": "Open the request to publish the preview build in Needs you.",
-      "after": "Open another request.",
+      "pointer": "/journeys/review-mission-answer/steps/0/action",
+      "value": "Open another request.",
       "expect": ["journeys.replay"]
     },
     "replay.windows-checkpoints": {
@@ -1181,6 +1209,27 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.mac-turn-image-page": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/mac-turn-image/steps/6/image",
+      "value": "turn-image-withdrawn-480.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.mac-turn-image-frame": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/mac-turn-image/steps/7/image",
+      "value": "turn-image-withdrawn-480.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.mac-turn-image-smaller": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/mac-turn-image/steps/8/image",
+      "value": "turn-image-preview-320.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.mac-turn-image-withdrawn": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/mac-turn-image/steps/2/image",
@@ -1232,7 +1281,7 @@
         {"action": "Touch and hold the attachment button.", "expect": "Add attachment appears as a hint. The picker stays closed.", "image": "ios-attach-hint.png"},
         {"action": "Find a session, finish searching, and tap its actions button.", "expect": "The filter keeps its text. Open session and Copy prompt appear without a long press.", "image": "ios-session-actions.png"},
         {"action": "Start a new session, enter a draft, and press Escape.", "expect": "The keyboard hides. Reopening New session recovers the same unsent draft.", "image": "ios-prompt-unfocused.png"},
-        {"action": "Press Send while the keyboard is open and the connection fails.", "expect": "The error appears above the keyboard. Cancel and reopen the composer to see the same draft without the old error.", "image": "ios-send-failure.png"},
+        {"action": "Press Send while the keyboard is open and the connection fails.", "expect": "The error appears above the keyboard. The full microphone notice fits between Record and the tab bar. Cancel and reopen the composer to see the same draft without the old error.", "image": "ios-send-failure.png"},
         {"action": "Choose Auto for the Mac, send a prompt, and lose the launch reply.", "expect": "Vapor asks you to check Sessions before sending again. Editing the draft clears the warning.", "image": "ios-send-unconfirmed.png"},
         {"action": "After a lost reply, tap Send again without changing the draft.", "expect": "Check Sessions keeps the draft. Only Send again starts a second request.", "image": "ios-send-repeat.png"},
         {"action": "Send https://example.org/reading to Studio and get an unreadable response while Vapor checks the Mac.", "expect": "The link stays in the draft. Vapor says to tap Send to retry. The retry sends the exact link as the person’s writing to Studio. After a lost launch reply, Cancel sends nothing. Only Send again opens the confirmed session.", "image": "ios-link-draft.png"},
@@ -1307,8 +1356,15 @@
     },
     "replay.ios-apps-return": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-access-and-hosts/steps/15/image",
+      "pointer": "/journeys/ios-access-and-hosts/steps/16/image",
       "value": "ios-apps-later.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-apps-layout": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-access-and-hosts/steps/13/image",
+      "value": "ios-apps-library.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
@@ -1342,21 +1398,21 @@
     },
     "replay.ios-notifications-off": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-access-and-hosts/steps/16/image",
+      "pointer": "/journeys/ios-access-and-hosts/steps/17/image",
       "value": "ios-notifications-restored.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
     "replay.ios-notifications-restored": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-access-and-hosts/steps/17/image",
+      "pointer": "/journeys/ios-access-and-hosts/steps/18/image",
       "value": "ios-notifications-off.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
     "replay.ios-microphone-revoked": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-access-and-hosts/steps/22/image",
+      "pointer": "/journeys/ios-access-and-hosts/steps/23/image",
       "value": "ios-microphone-ready.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
@@ -1467,8 +1523,8 @@
     },
     "replay.ios-share": {
       "path": "vlint.journeys.json",
-      "before": "\"scripts/replay-ios.sh\", \"share\"",
-      "after": "\"scripts/replay-ios.sh\", \"main\"",
+      "pointer": "/journeys/ios-share-to-prompt/run/2",
+      "value": "main",
       "expect": ["journeys.replay", "share.draft"],
       "expectBroken": ["journeys.replay", "share.draft"]
     },
@@ -1635,6 +1691,20 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.ios-turn-image-page": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-turn-image/steps/6/image",
+      "value": "ios-turn-image-recovered.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-turn-image-opened": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-turn-image/steps/7/image",
+      "value": "ios-turn-image-recovered.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.ios-turn-image-withdrawn": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-turn-image/steps/3/image",
@@ -1646,6 +1716,34 @@
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-turn-reply/steps/4/image",
       "value": "ios-turn-reply-folded.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-forum-sketch-source": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-forum-sketch/steps/3/image",
+      "value": "ios-sketch-drawing.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-mission-grid": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-mission-grid/steps/4/image",
+      "value": "ios-mixed-withdrawal.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-mission-choices": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-mission-question/steps/2/image",
+      "value": "ios-mission-found.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-mission-question": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-mission-question/steps/1/image",
+      "value": "ios-mission-check.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
@@ -1667,6 +1765,34 @@
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-session-activity/steps/0/image",
       "value": "ios-activity-ready.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.keyboard-missions": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/keyboard-missions/run/3",
+      "value": "VaporAppTests.MissionGridKeyboardTests/testMissing",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.keyboard-missions-cleared": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/keyboard-missions/steps/1/image",
+      "value": "mission-focus.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.edit-mission": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/edit-mission/run/3",
+      "value": "VaporAppTests.MissionEditFlowTests/testMissing",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.edit-mission-uncertain": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/edit-mission/steps/7/image",
+      "value": "mission-edit-result-320.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
@@ -2131,15 +2257,15 @@
     },
     "browser.active-step": {
       "path": "vlint.journeys.json",
-      "before": "Stop an installed local browser daemon, then open Tools in Settings.",
-      "after": "Start an installed local browser daemon.",
+      "pointer": "/journeys/browser-open-and-recovery/steps/2/action",
+      "value": "Start an installed local browser daemon.",
       "expect": ["browser.shortcut"],
       "expectBroken": []
     },
     "browser.adjacent-step": {
       "path": "vlint.journeys.json",
-      "before": "Choose a tab that closed before its show request completed.",
-      "after": "Choose a tab that closed before the request completed.",
+      "pointer": "/journeys/browser-open-and-recovery/steps/4/action",
+      "value": "Choose a tab that closed before the request completed.",
       "expect": []
     },
     "fuel.ios-order": {
@@ -2151,8 +2277,8 @@
     },
     "fuel.mac-version": {
       "path": "vlint.journeys.json",
-      "before": "a paired Mac Studio that runs Vapor 0.7.0.",
-      "after": "a paired Mac Studio that runs Vapor 0.7.2.",
+      "pointer": "/journeys/missions/steps/2/action",
+      "value": "Choose View shares on a paired Mac Studio that runs Vapor 0.7.2.",
       "expect": ["fuel.paired"],
       "expectBroken": []
     },
@@ -2206,8 +2332,8 @@
     },
     "fuel.ios-version": {
       "path": "vlint.journeys.json",
-      "before": "the selected Mac runs Vapor 0.7.0.",
-      "after": "the selected Mac runs Vapor 0.7.2.",
+      "pointer": "/journeys/ios-cloud-state-recovery/steps/19/action",
+      "value": "Choose View shares on the phone while the selected Mac runs Vapor 0.7.2.",
       "expect": ["fuel.paired"],
       "expectBroken": []
     },
@@ -2649,8 +2775,8 @@
     },
     "reset.recovery-network": {
       "path": "Sources/VaporApp/SnapshotRenderer.swift",
-      "before": "let store = PoolStore(environment: environment, allowConnections: false,",
-      "after": "let store = PoolStore(environment: environment, allowConnections: true,",
+      "before": "let store = PoolStore(session: session, environment: environment, allowConnections: false,",
+      "after": "let store = PoolStore(session: session, environment: environment, allowConnections: true,",
       "expect": ["reset.recovery"],
       "expectBroken": ["reset.recovery"]
     },

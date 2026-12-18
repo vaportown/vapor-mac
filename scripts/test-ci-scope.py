@@ -346,6 +346,16 @@ class CIScopeTests(unittest.TestCase):
 
             for runtime in (17, 26):
                 Path(folder, "runner.json").write_text('{"runtimeVersion":"%d.0"}' % runtime)
+                for group in ("ci", "writing", "composer-history"):
+                    grid = dict(selected(group))["MissionGridTests"]
+                    self.assertEqual(grid, ("ios-mixed-sessions", "ios-mixed-paused", "ios-mixed-wide",
+                                            "ios-mixed-withdrawal", "ios-mixed-recovered", "ios-mixed-session-detail"))
+                    self.assertEqual([name + ".png" for name in grid],
+                                     [step["image"] for step in journeys["ios-mission-grid"]["steps"]])
+                    chats = [frames for suite, frames in selected(group) if suite == "MissionQuestionTests"]
+                    self.assertEqual(chats, [("ios-mission-check", "ios-mission-found", "ios-mission-choices")])
+                    self.assertEqual([name + ".png" for name in chats[0]],
+                                     [step["image"] for step in journeys["ios-mission-question"]["steps"]])
                 access = selected("host-access")
                 microphone = [frame for frame in dict(access)["CompanionRecoveryTests"]
                               if frame.startswith("ios-microphone-")]
@@ -355,6 +365,16 @@ class CIScopeTests(unittest.TestCase):
                 self.assertEqual([name + ".png" for name in microphone],
                                  [step["image"] for step in journeys["ios-access-and-hosts"]["steps"]
                                   if step["image"].startswith("ios-microphone-")])
+                books = dict(access)["ForumInlinePanelTests/testSwipeFromThreadReturnsToForumThenOpenAppsFromSettings"]
+                self.assertIn("ios-apps-layout", books)
+                self.assertEqual([name + ".png" for name in books if name.startswith("ios-apps-")],
+                                 [step["image"] for step in journeys["ios-access-and-hosts"]["steps"]
+                                  if step["image"].startswith("ios-apps-")])
+                sketch = dict(access)["ForumInlinePanelTests/testFindAnIllustratedReplyBeyondTheFirstPageAndReturnToSearch"]
+                self.assertEqual(sketch, ("ios-sketch-result", "ios-sketch-drawing", "ios-sketch-enlarged",
+                                          "ios-sketch-source", "ios-sketch-thread", "ios-sketch-return"))
+                self.assertEqual([name + ".png" for name in sketch],
+                                 [step["image"] for step in journeys["ios-forum-sketch"]["steps"]])
                 media = selected("session-media")
                 details = selected("session-details")
                 actions = selected("session-actions")
@@ -372,12 +392,12 @@ class CIScopeTests(unittest.TestCase):
                 for journey, test in [
                     ("ios-nearby-folder", "testNearbyFolderReturnsToTheSameListAndClosesOnDisconnect"),
                     ("ios-nearby-reading", "testReadOneSharedPDFAndClearItOnDisconnect"),
+                    ("ios-turn-image", "testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage"),
                     ("ios-turn-reply", "testReadOneOriginalReplyFoldAndRecoverAfterWithdrawal"),
                 ]:
                     checkpoints = dict(media)["SessionRowActionTests/" + test]
                     self.assertEqual([name + ".png" for name in checkpoints],
                                      [step["image"] for step in journeys[journey]["steps"]])
-                self.assertIn("SessionRowActionTests/testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage", dict(media))
                 self.assertIn("SessionRowActionTests/testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect", dict(media))
                 self.assertIn("SessionRowActionTests/testSummaryHistoryClosesWhenUpdatesPause", dict(details))
                 frames = dict(details)["SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse"]

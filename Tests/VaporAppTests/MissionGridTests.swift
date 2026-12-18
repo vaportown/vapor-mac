@@ -280,6 +280,89 @@ private actor DeferredMissionPage {
         XCTAssertEqual(sections().orderedManagers.map(\.id), ["run"])
     }
 
+    // spec[verify mission.grid.section] spec[verify list.one] spec[verify ui.focus.navigation]
+    func testStandaloneMissionsUseTheirActualPositionsAndReturnOpensTheSameHost() async throws {
+        let store = missionStore([session("one"), session("two"), session("three")])
+        let model = MainWindowModel(defaults: nil)
+        model.missionColumns = 2
+        model.gridColumns = 3
+        await model.missionGrid.load(MissionGridScope(store)) { _, _ in
+            try missionPage("desk", ids: ["a", "b", "c"], status: .paused)
+        }
+        let keys = model.missionGrid.rows.map(\.gridKey)
+        let sessions = model.drawn(store).map(\.hostIdentity)
+        XCTAssertEqual(model.walkOrder(store), keys.map(\.subject) + sessions)
+        model.moveToBoundary(last: false, store: store)
+        XCTAssertEqual(model.focusedMission(store), keys[0])
+        XCTAssertNil(model.selectedTask(store))
+        XCTAssertNil(model.panelTask(store))
+        model.moveSelection(by: 1, store: store, across: true)
+        XCTAssertEqual(model.focusedMission(store), keys[1])
+        model.moveSelection(by: 1, store: store)
+        XCTAssertEqual(model.focusedMission(store), keys[2])
+        model.moveSelection(by: 1, store: store)
+        XCTAssertEqual(model.selection, sessions[1])
+        XCTAssertNil(model.focusedMission(store))
+        model.moveSelection(by: -1, store: store)
+        model.moveSelection(by: -1, store: store)
+        XCTAssertEqual(model.focusedMission(store), keys[1])
+        model.focusGridPanel(store)
+        XCTAssertEqual(model.pane, .mission(keys[1]))
+        XCTAssertNil(model.missionCursor)
+        XCTAssertNil(model.selectedTask(store))
+    }
+
+    // spec[verify list.one] spec[verify session.live.revocation]
+    func testMissionSelectionDoesNotTransferToASessionOrReturnAfterWithdrawal() async throws {
+        let store = missionStore([session("mission/review@desk")])
+        let model = MainWindowModel(defaults: nil)
+        model.compactLayout = true
+        let source = MissionGridScope(store)
+        await model.missionGrid.load(source) { _, _ in try missionPage("desk", id: "review") }
+        let key = try XCTUnwrap(model.missionGrid.rows.first?.gridKey)
+        model.moveSelection(by: 1, store: store)
+        XCTAssertEqual(model.focusedMission(store), key)
+        XCTAssertNil(model.selection)
+        XCTAssertFalse(model.compactShowsDetail)
+        model.moveSelection(by: 1, store: store)
+        XCTAssertEqual(model.selection, key.subject)
+        XCTAssertNil(model.focusedMission(store))
+        model.moveSelection(by: -1, store: store)
+        XCTAssertEqual(model.focusedMission(store), key)
+        model.filter = "not present"
+        model.filter = ""
+        XCTAssertNil(model.missionCursor)
+        model.moveSelection(by: 1, store: store)
+        await model.missionGrid.refresh(source) { _, _ in try missionPage("desk", ids: []) }
+        model.focusGridPanel(store)
+        XCTAssertEqual(model.pane, .sessions)
+        XCTAssertNil(model.panelFocusRequest)
+        model.syncSelection(store)
+        await model.missionGrid.refresh(source) { _, _ in try missionPage("desk", id: "review") }
+        XCTAssertNil(model.focusedMission(store))
+        model.moveToBoundary(last: false, store: store)
+        model.focusGridPanel(store)
+        XCTAssertEqual(model.pane, .mission(key))
+        XCTAssertTrue(model.compactShowsDetail)
+    }
+
+    func testUnsentFieldTextProtectsNavigationIntoAStandaloneMission() async throws {
+        let store = missionStore([session("current")])
+        let model = MainWindowModel(defaults: nil)
+        let source = MissionGridScope(store)
+        await model.missionGrid.load(source) { _, _ in try missionPage("desk", id: "review") }
+        model.select("current", store: store)
+        model.fieldDrafts = [UUID()]
+        model.moveSelection(by: -1, store: store)
+        let request = try XCTUnwrap(model.pendingNavigation)
+        XCTAssertEqual(model.panelSelection, "current")
+        XCTAssertNil(model.missionCursor)
+        await model.missionGrid.refresh(source) { _, _ in try missionPage("desk", ids: []) }
+        model.leaveMission(request, store: store)
+        XCTAssertEqual(model.panelSelection, "current")
+        XCTAssertEqual(model.fieldDrafts.count, 1)
+    }
+
     // spec[verify mission.grid.section]
     func testArrowsUseMissionWidthsAboveDenserSessionTiles() async throws {
         let store = missionStore(["a", "b", "c", "one", "two", "three", "four"].map { session($0) })
@@ -423,8 +506,12 @@ private actor DeferredMissionPage {
         XCTAssertTrue(sections().showsMissions)
         XCTAssertEqual(sections().missions.map(\.status), [.ended])
         XCTAssertTrue(sections().managers.isEmpty)
-        XCTAssertTrue(model.walkOrder(store).isEmpty)
+        let ended = try XCTUnwrap(sections().missions.first?.gridKey)
+        XCTAssertEqual(model.walkOrder(store), [ended.subject])
+        model.moveToBoundary(last: true, store: store)
+        XCTAssertEqual(model.focusedMission(store), ended)
         model.filter = "unrelated"
+        XCTAssertNil(model.missionCursor)
         XCTAssertFalse(sections().showsMissions)
         model.filter = "review"
         XCTAssertTrue(sections().showsMissions)

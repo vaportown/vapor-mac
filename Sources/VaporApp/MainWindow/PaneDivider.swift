@@ -24,6 +24,22 @@ struct PaneDivider: View {
     let onCommit: () -> Void
 
     @State private var isActive = false
+    @Environment(\.layoutDirection) private var direction
+
+    // spec[impl ui.focus.navigation] spec[impl ui.panel.resizable]
+    static func adjustment(_ key: KeyEquivalent, rtl: Bool) -> CGFloat? {
+        guard key == .leftArrow || key == .rightArrow else { return nil }
+        return widthDelta(key == .rightArrow ? 32 : -32, rtl: rtl)
+    }
+
+    static func widthDelta(_ travel: CGFloat, rtl: Bool) -> CGFloat {
+        rtl ? -travel : travel
+    }
+
+    private func adjust(_ offset: CGFloat) {
+        onChange(width + offset)
+        onCommit()
+    }
 
     /// How far the handle reaches from the line, into the panel only. The grid's overlay
     /// scroller sits against the other side of the line, and its knob keeps its clicks.
@@ -42,11 +58,20 @@ struct PaneDivider: View {
                     .allowsHitTesting(false)
             )
             .overlay(alignment: .leading) {
-                PaneDividerHandle(width: width, onChange: onChange, onCommit: onCommit, onActive: { isActive = $0 })
+                PaneDividerHandle(width: width, rtl: direction == .rightToLeft,
+                                  onChange: onChange, onCommit: onCommit, onActive: { isActive = $0 })
                     .frame(width: Self.reach)
                     .padding(.top, topInset)
-                    .help(isChosen ? "Drag to resize. Double-click to fit the window." : "Drag to resize")
+                    .panelResizeKeys { key in
+                        guard let offset = Self.adjustment(key, rtl: direction == .rightToLeft) else { return false }
+                        adjust(offset)
+                        return true
+                    }
+                    .help(isChosen ? "Drag or use the arrow keys to resize. Double-click to fit the window."
+                                   : "Drag or use the arrow keys to resize")
                     .accessibilityLabel("Resize the session grid")
+                    .accessibilityValue("\(Int(width)) points")
+                    .accessibilityAdjustableAction { adjust($0 == .increment ? 32 : -32) }
                     .accessibilityIdentifier("vapor.main.divider")
             }
             .animation(.easeOut(duration: 0.12), value: isActive)
@@ -55,6 +80,7 @@ struct PaneDivider: View {
 
 private struct PaneDividerHandle: NSViewRepresentable {
     let width: CGFloat
+    let rtl: Bool
     let onChange: (CGFloat?) -> Void
     let onCommit: () -> Void
     let onActive: (Bool) -> Void
@@ -67,6 +93,7 @@ private struct PaneDividerHandle: NSViewRepresentable {
 
     func updateNSView(_ view: HandleView, context: Context) {
         view.gridWidth = width
+        view.rtl = rtl
         view.onChange = onChange
         view.onCommit = onCommit
         view.onActive = onActive
@@ -74,6 +101,7 @@ private struct PaneDividerHandle: NSViewRepresentable {
 
     final class HandleView: NSView {
         var gridWidth: CGFloat = 0
+        var rtl = false
         var onChange: ((CGFloat?) -> Void)?
         var onCommit: (() -> Void)?
         var onActive: ((Bool) -> Void)?
@@ -124,7 +152,8 @@ private struct PaneDividerHandle: NSViewRepresentable {
             guard let dragStart else { return }
             // The pointer can run ahead of the line; keep the resize cursor until release.
             NSCursor.resizeLeftRight.set()
-            onChange?(dragStart.width + event.locationInWindow.x - dragStart.x)
+            let travel = event.locationInWindow.x - dragStart.x
+            onChange?(dragStart.width + PaneDivider.widthDelta(travel, rtl: rtl))
         }
 
         override func mouseUp(with event: NSEvent) {

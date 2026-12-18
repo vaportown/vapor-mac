@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import AppKit
+import CryptoKit
 import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 import VaporMacCore
+import VaporPDFWire
 import VaporTabLink
 import VaporUI
 
@@ -14,11 +16,67 @@ extension EnvironmentValues {
     @Entry var latestSharedTurn: SessionChapters?
 }
 
+/// Only the pixels shown next to the approval can leave the Mac. Keep a
+/// digest of the entire source, including unshown pages and metadata, so
+/// even an edit that produces identical pixels requires a new review.
+// spec[impl session.attachment.verified] spec[impl summary.media.context]
+struct TurnImage: Sendable {
+    static let types = [UTType.png.identifier, UTType.jpeg.identifier, UTType.webP.identifier,
+                        UTType.gif.identifier, "public.avif", "public.avif-sequence"]
+    private(set) var image: CGImage
+    let part: NearbyTurn.ImagePart?
+    private let digest: SHA256.Digest
+
+    init?(_ content: OriginalTurnRequest.Content, renderer: PDFRenderer? = nil) {
+        guard !Task.isCancelled else { return nil }
+        switch content {
+        case .image(let bytes):
+            guard bytes.count <= 12 * 1024 * 1024,
+                  let frame = NearbyFileDisplay.firstFrame(bytes, types: Self.types, allowAnimation: true) else { return nil }
+            image = frame.image
+            part = frame.animated ? .firstFrame : nil
+            digest = SHA256.hash(data: bytes)
+        case .pdf(let bytes):
+            guard let first = SelectedPDFPreview.read(data: bytes, size: .regular, executable: renderer) else { return nil }
+            image = first
+            part = .firstPage
+            digest = SHA256.hash(data: bytes)
+        case .diagramSource, .media: return nil
+        }
+    }
+
+    func matches(_ other: Self) -> Bool { part == other.part && digest == other.digest }
+
+    /// Prefer a legible page. Even noisy pixels will fit at the final size.
+    @concurrent func smaller() async throws -> Self {
+        for side in [960, 640, 420, 320, 224] where side < max(image.width, image.height) {
+            do {
+                var copy = self
+                copy.image = try await TurnOffer.render(image, longestSide: side).image
+                return copy
+            } catch let error as CocoaError where error.code == .fileReadTooLarge { continue }
+        }
+        throw CocoaError(.fileReadTooLarge)
+    }
+
+    @concurrent func checkedPNG(_ fresh: OriginalTurnRequest.Content) async throws -> Data {
+        try Task.checkCancellation()
+        let bytes: Data
+        switch fresh {
+        case .pdf(let data) where part == .firstPage: bytes = data
+        case .image(let data) where part != .firstPage: bytes = data
+        default: throw CocoaError(.fileReadNoPermission)
+        }
+        guard SHA256.hash(data: bytes) == digest else { throw CocoaError(.fileReadNoPermission) }
+        return try await TurnOffer.encode(image)
+    }
+}
+
 /// One displayed selection from the latest verified turn. A reply grant
 /// never includes an attachment. An image grant never includes the reply.
 struct TurnOffer: Sendable {
     enum Content: Sendable {
-        case png(OriginalTurnRequest.Attachment, CGImage)
+        case png(OriginalTurnRequest.Attachment, TurnImage)
         case reply
     }
 
@@ -33,8 +91,9 @@ struct TurnOffer: Sendable {
         guard history.source == .summaries, let turn = history.latestTurn, history.current?.last == turn.turn,
               SharedChapterHistory.permitsTurnSummary(turn.summary) else { return nil }
         switch content {
-        case .png(let attachment, _):
-            guard attachment.kind == "image", reply.contains(attachment, for: original) else { return nil }
+        case .png(let attachment, let preview):
+            guard attachment.kind == (preview.part == .firstPage ? "document" : "image"),
+                  reply.contains(attachment, for: original) else { return nil }
         case .reply:
             guard (try? reply.originalText(for: original)) != nil else { return nil }
         }
@@ -47,7 +106,7 @@ struct TurnOffer: Sendable {
 
     var selection: NearbyTurn.Selection {
         switch content {
-        case .png(let attachment, _): .png(attachment)
+        case .png(let attachment, let preview): .png(attachment, part: preview.part)
         case .reply: .reply
         }
     }
@@ -57,42 +116,54 @@ struct TurnOffer: Sendable {
         return nil
     }
 
-    func reviewed() async throws -> Data {
-        switch content {
-        case .png(_, let image): try await Self.encode(image)
-        case .reply: try reply.originalText(for: original)
-        }
+    var part: NearbyTurn.ImagePart? {
+        if case .png(_, let preview) = content { return preview.part }
+        return nil
+    }
+
+    func replacingImage(with smaller: TurnImage?) throws -> Self {
+        guard let smaller else { return self }
+        guard case .png(let attachment, let displayed) = content, displayed.matches(smaller),
+              let offer = Self(history: history, original: original, reply: reply, content: .png(attachment, smaller))
+        else { throw CocoaError(.fileReadNoPermission) }
+        return offer
     }
 
     /// Encode the displayed pixels into a new, bounded bitmap. A local PNG
     /// can also contain comments, private metadata or an extra payload.
     @concurrent static func encode(_ image: CGImage) async throws -> Data {
+        try await render(image, longestSide: 1600).bytes
+    }
+
+    @concurrent fileprivate static func render(_ image: CGImage, longestSide: Int) async throws -> (image: CGImage, bytes: Data) {
         try Task.checkCancellation()
-        let width = image.width, height = image.height
+        guard (1...1600).contains(image.width), (1...1600).contains(image.height) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let longest = max(image.width, image.height)
+        let side = min(longest, longestSide)
+        let width = max(1, image.width * side / longest), height = max(1, image.height * side / longest)
         let data = NSMutableData()
-        guard (1...1600).contains(width), (1...1600).contains(height),
-              let space = CGColorSpace(name: CGColorSpace.sRGB),
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let canvas = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
                                      bytesPerRow: width * 4, space: space,
                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
               let png = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)
         else { throw CocoaError(.fileReadCorruptFile) }
+        if side < longest { canvas.interpolationQuality = .high }
         canvas.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         guard let snapshot = canvas.makeImage() else { throw CocoaError(.fileReadCorruptFile) }
         CGImageDestinationAddImage(png, snapshot, nil)
         guard CGImageDestinationFinalize(png) else { throw CocoaError(.fileWriteUnknown) }
         guard data.length <= NearbyFilePreview.blockSize else { throw CocoaError(.fileReadTooLarge) }
-        return data as Data
+        return (snapshot, data as Data)
     }
 
     @concurrent func reread() async throws -> Data {
         switch content {
-        case .png(let attachment, _):
-            guard case .image(let data) = try await OriginalReplyView.fetchAttachment(
-                original, reply: reply, attachment: attachment
-            ), case .image(let preview) = await NearbyFileDisplay.decode(data, format: .png)
-            else { throw CocoaError(.fileReadCorruptFile) }
-            return try await Self.encode(preview)
+        case .png(let attachment, let preview):
+            let fresh = try await OriginalReplyView.fetchAttachment(original, reply: reply, attachment: attachment)
+            return try await preview.checkedPNG(fresh)
         case .reply:
             let fresh = try await OriginalReplyView.fetch(original)
             guard SessionIdentity.same(fresh.source_revision, reply.source_revision) else {
@@ -111,6 +182,7 @@ struct TurnOffer: Sendable {
         case idle, review, starting, code(CGImage), connected, unavailable, tooLarge
     }
     private(set) var phase = Phase.idle
+    private(set) var smaller: TurnImage?
     private(set) var attempt: UUID?
     private var generation: UInt64?
     private var host: NearbyHistoryHost?
@@ -138,7 +210,26 @@ struct TurnOffer: Sendable {
         }
     }
 
+    /// A smaller image needs its own approval. Release the reservation
+    /// before showing the replacement, and ignore a late conversion.
+    func approvedPNG(_ image: TurnImage, for visit: UUID, validate: () throws -> Void) async throws -> Data? {
+        guard attempt == visit, case .starting = phase, let generation else { throw CancellationError() }
+        do {
+            return try await TurnOffer.encode(image.image)
+        } catch let error as CocoaError where error.code == .fileReadTooLarge {
+            guard smaller == nil else { throw error }
+            let preview = try await image.smaller()
+            try Task.checkCancellation()
+            try validate()
+            guard attempt == visit else { throw CancellationError() }
+            review(generation)
+            smaller = preview
+            return nil
+        }
+    }
+
     func stop(_ next: Phase = .idle) {
+        smaller = nil
         attempt = nil
         generation = nil
         phase = next
@@ -149,7 +240,7 @@ struct TurnOffer: Sendable {
         previous?.close()
     }
 
-    func start(_ visit: UUID, selection: NearbyChapterSelection, offer: TurnOffer) async {
+    func start(_ visit: UUID, selection: NearbyChapterSelection, offer original: TurnOffer) async {
         guard attempt == visit, case .starting = phase, let generation else { return }
         let store = selection.store
         do {
@@ -161,7 +252,15 @@ struct TurnOffer: Sendable {
                 return try selection.selected(generation)
             }
             _ = try check()
-            let reviewed = try await offer.reviewed()
+            let offer = try original.replacingImage(with: smaller)
+            let reviewed: Data
+            switch offer.content {
+            case .png(_, let image):
+                guard let bytes = try await approvedPNG(image, for: visit, validate: { _ = try check() }) else { return }
+                reviewed = bytes
+            case .reply:
+                reviewed = try offer.reply.originalText(for: offer.original)
+            }
             _ = try check()
             guard let token = store.cloudToken,
                   let owner = try await store.client.fetchCurrentDeviceUserId(token: token) else {
@@ -216,6 +315,7 @@ struct ShareTurn: View {
 
     var body: some View {
         TurnConsent(phase: visit.phase, turn: offer.turn.turn, summary: offer.turn.summary, original: offer.text,
+                    part: offer.part, smaller: visit.smaller?.image,
                     review: { visit.review(selection.store.connectionGeneration) },
                     allow: {
                         visit.allow { generation, withdraw in
@@ -239,9 +339,19 @@ struct TurnConsent: View {
     let turn: Int
     let summary: String
     var original: String?
+    var part: NearbyTurn.ImagePart?
+    var smaller: CGImage?
     let review, allow, stop: @MainActor () -> Void
 
     private var isReply: Bool { original != nil }
+
+    private var reviewTitle: String {
+        switch part {
+        case .firstPage: "Share first PDF page with iPhone…"
+        case .firstFrame: "Share first frame with iPhone…"
+        case nil: isReply ? "Share original reply with iPhone…" : "Share image with iPhone…"
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -250,14 +360,25 @@ struct TurnConsent: View {
                 if case .unavailable = phase {
                     Text("Sharing ended. Check the latest turn and sign in to the same vapor.town account on both devices, then try again.")
                 }
-                Button(isReply ? "Share original reply with iPhone…" : "Share image with iPhone…", action: review)
+                Button(reviewTitle, action: review)
                     .accessibilityIdentifier(isReply ? "vapor.turnReply.review" : "vapor.turnImage.review")
             case .tooLarge:
                 Text("This preview exceeds the 256 KiB limit. Try a smaller image.")
+                Button("Done", action: stop)
             case .review:
                 Text(isReply ? "Turn \(turn) · Original reply and summary" : "Turn \(turn) · PNG preview and summary")
                     .font(VaporFont.bold(12))
                 Text(verbatim: summary).foregroundStyle(VaporTheme.inkMuted)
+                if let smaller {
+                    Text("The original preview exceeds 256 KiB. Review this smaller image before sharing it.")
+                        .accessibilityIdentifier("vapor.turnImage.smaller")
+                    Image(decorative: smaller, scale: 1).resizable().scaledToFit().frame(maxHeight: 180)
+                }
+                if part == .firstPage {
+                    Text("Only the first page appears in this image. The PDF stays on your Mac.")
+                } else if part == .firstFrame {
+                    Text("Only the first frame appears in this image. The animation stays on your Mac.")
+                }
                 if let original {
                     Text("Review the full reply, including any links, paths, or quoted text. Attachments stay on this Mac.")
                     let literal = Text(verbatim: VaporMarkdown.visibleSource(original)).font(VaporFont.code(12))

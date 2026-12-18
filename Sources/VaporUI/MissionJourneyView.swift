@@ -17,7 +17,9 @@ public struct MissionJourneyView: View {
         self.scene = scene
         self.localSummaries = localSummaries
         self.report = report
-        let client = VaporClient(mode: .local(.defaultLocal))
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MissionJourneyReply.self]
+        let client = VaporClient(mode: .local(.defaultLocal), session: URLSession(configuration: configuration))
         let model = MissionWorkspaceModel(client: client, host: "studio")
         let release = #"""
         {"id":"release-notes","host":"studio","revision":9,"status":"active","pending_wake":false,"balance_microfuel":240000000,
@@ -40,12 +42,7 @@ public struct MissionJourneyView: View {
          "brief":{"title":"Keep the synth guide playable","instructions":"Review the opening sound in the guide.","project":"sample",
           "cwd":"/work/sample","work_class":"taste","daily_microfuel":200000000,"capacity_microfuel":400000000,"estimate_microfuel":200000000,
           "wake":{"kind":"question","question_id":"q-preset"}},"last_result":"Repaired the opening preset.","goals":[{"title":"Repair sample","done":true}]}
-        """# : #"""
-        {"id":"onboarding","host":"studio","revision":7,"status":"active","balance_microfuel":65000000,"pending_wake":false,"funding_pool":"release",
-         "brief":{"title":"Keep onboarding clear","instructions":"Review the first five minutes for new users.","project":"app",
-          "cwd":"/work/app","work_class":"taste","daily_microfuel":40000000,"capacity_microfuel":80000000,"estimate_microfuel":15000000,
-          "wake":{"kind":"question","question_id":"q-23"}},"last_result":"Reviewed the welcome screen.","goals":[{"title":"Review sign-in","done":false}]}
-        """#
+        """# : MissionJourneyReply.onboarding
         do {
             let mission = try MissionWire.decode(VaporMission.self, from: Data(payload.utf8), localSummaries: localSummaries)
             let question = scene == .answerReceived
@@ -66,8 +63,12 @@ public struct MissionJourneyView: View {
                 model.chatDraft = "How much fuel is left for this week?"
             case .longBrief, .schedule: break
             case .phoneQuestion, .phoneUnconfirmed:
-                model.chatDraft = "Could the review run on Tuesday?"
-                model.chatUnconfirmed = scene == .phoneUnconfirmed
+                model.chatDraft = MissionJourneyReply.question
+                if scene == .phoneUnconfirmed {
+                    let request = try MissionJourneyReply.chat(mission)
+                    model.chatAttempt = MissionQuestion.Attempt(request, draft: model.chatDraft, previous: nil)
+                    model.chatUnconfirmed = true
+                }
             case .detail:
                 model.showingBudget = true
                 let pool = #"{"id":"release","host":"studio","revision":3,"daily_microfuel":60000000,"weights":{"onboarding":2,"guides":1}}"#
@@ -126,7 +127,8 @@ public struct MissionJourneyView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(VaporTheme.panelBg).foregroundStyle(VaporTheme.ink).allowsHitTesting(scene == .passFuel)
+        .background(VaporTheme.panelBg).foregroundStyle(VaporTheme.ink)
+        .allowsHitTesting(scene == .passFuel || scene == .phoneUnconfirmed)
             .onAppear {
                 let consistent = model.current?.brief.wake.questionId == model.question?.id && model.question?.project == model.current?.brief.project
                 let valid: Bool
@@ -158,5 +160,42 @@ public struct MissionJourneyView: View {
                 report((scene == .longBrief || scene == .schedule || consistent) && valid)
             }
     }
+}
+
+/// One synthetic session list. Every other request, including a second
+/// dispatch, fails locally even if a real host happens to be running.
+private final class MissionJourneyReply: URLProtocol, @unchecked Sendable {
+    static let onboarding = #"""
+    {"id":"onboarding","host":"studio","revision":7,"status":"active","balance_microfuel":65000000,"pending_wake":false,"funding_pool":"release",
+     "brief":{"title":"Keep onboarding clear","instructions":"Review the first five minutes for new users.","project":"app",
+      "cwd":"/work/app","work_class":"taste","daily_microfuel":40000000,"capacity_microfuel":80000000,"estimate_microfuel":15000000,
+      "wake":{"kind":"question","question_id":"q-23"}},"last_result":"Reviewed the welcome screen.","goals":[{"title":"Review sign-in","done":false}]}
+    """#
+    static let question = "Could the review run on Tuesday?"
+    static func chat(_ mission: VaporMission) throws -> DispatchRequest {
+        try MissionQuestion.request(mission, question: question,
+                                    chat: UUID(uuidString: "12345678-0000-4000-8000-000000000001")!)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        do {
+            guard let url = request.url, request.httpMethod == "GET", url.path == "/v1/tasks",
+                  let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)
+            else { throw URLError(.unsupportedURL) }
+            let mission = try MissionWire.decode(VaporMission.self, from: Data(Self.onboarding.utf8))
+            let task = TaskRecord(id: "recovered", prompt: try Self.chat(mission).prompt, title: "Tuesday review",
+                                  provider: .codex, cwd: "/work/app", project: "app", rexSession: "app",
+                                  state: .working, headline: "", createdAtSecs: 1, updatedAtSecs: 2, hostId: "studio")
+            let data = try JSONEncoder().encode([task])
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+    override func stopLoading() {}
 }
 #endif

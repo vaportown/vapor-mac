@@ -8,23 +8,23 @@ import VaporMacCore
 import XCTest
 @testable import VaporApp
 
-final class SelectedPDFPreviewTests: XCTestCase {
-    private func executable() throws -> PDFRenderer {
+enum PDFPreviewFixture {
+    static func executable() throws -> PDFRenderer {
         // Only the fixture supplies a code identity directly. A packaged app uses its signed plist.
-        let product = Bundle(for: Self.self).bundleURL.deletingLastPathComponent().appendingPathComponent("VaporPDFRenderer")
+        let product = Bundle(for: SelectedPDFPreviewTests.self).bundleURL.deletingLastPathComponent().appendingPathComponent("VaporPDFRenderer")
         var code: SecStaticCode?
         XCTAssertEqual(SecStaticCodeCreateWithPath(product as CFURL, [], &code), errSecSuccess)
         let hash = try XCTUnwrap(PDFRenderer.codeHash(try XCTUnwrap(code)))
         return PDFRenderer(executable: product, hashes: hash)
     }
 
-    private func pdf(password: Bool = false) throws -> Data {
+    static func pdf(password: Bool = false, lastPage: CGColor = CGColor(red: 0, green: 0, blue: 1, alpha: 1)) throws -> Data {
         let result = NSMutableData()
         let consumer = try XCTUnwrap(CGDataConsumer(data: result))
         var extent = CGRect(x: 3, y: 7, width: 200, height: 100)
         let options = password ? [kCGPDFContextUserPassword: "synthetic", kCGPDFContextOwnerPassword: "synthetic-owner"] as CFDictionary : nil
         let context = try XCTUnwrap(CGContext(consumer: consumer, mediaBox: &extent, options))
-        for color in [CGColor(red: 1, green: 0, blue: 0, alpha: 1), CGColor(red: 0, green: 0, blue: 1, alpha: 1)] {
+        for color in [CGColor(red: 1, green: 0, blue: 0, alpha: 1), lastPage] {
             context.beginPDFPage(nil)
             context.setFillColor(color)
             context.fill(extent)
@@ -37,7 +37,9 @@ final class SelectedPDFPreviewTests: XCTestCase {
         }
         return result as Data
     }
+}
 
+final class SelectedPDFPreviewTests: XCTestCase {
     private func selection(_ data: Data, in directory: URL, name: String = "Document.pdf") throws -> ComposerAttachment {
         let path = directory.appendingPathComponent(name)
         try data.write(to: path)
@@ -53,18 +55,18 @@ final class SelectedPDFPreviewTests: XCTestCase {
 
     // spec[verify session.timeline.not-stored]
     func testReplyPDFUsesTheSameRendererFromMemoryAndRejectsOversizedInput() throws {
-        let renderer = try executable()
-        var document = try pdf()
+        let renderer = try PDFPreviewFixture.executable()
+        var document = try PDFPreviewFixture.pdf()
         document.append(Data(repeating: 32, count: 128 * 1024))
         let page = try XCTUnwrap(SelectedPDFPreview.read(data: document, size: .compact, executable: renderer))
         XCTAssertEqual(page.width, 2 * page.height)
-        XCTAssertNil(SelectedPDFPreview.read(data: try pdf(password: true), size: .compact, executable: renderer))
+        XCTAssertNil(SelectedPDFPreview.read(data: try PDFPreviewFixture.pdf(password: true), size: .compact, executable: renderer))
         document.append(Data(repeating: 0, count: 8 * 1024 * 1024))
         XCTAssertNil(SelectedPDFPreview.read(data: document, size: .compact, executable: renderer))
     }
 
     func testSelectedFirstPageAtBothSizesFillsItsBoundsAndTheSecondPageStaysClosed() throws {
-        let root = try folder(), bytes = try pdf(), file = try selection(bytes, in: root), tool = try executable()
+        let root = try folder(), bytes = try PDFPreviewFixture.pdf(), file = try selection(bytes, in: root), tool = try PDFPreviewFixture.executable()
         for size in [SelectedPDFPreview.Size.compact, .regular] {
             guard case .pdf(let image) = SelectedAttachmentPreview.read(file, pdfSize: size, pdfExecutable: tool) else {
                 return XCTFail("Expected a static first page at \(size)")
@@ -86,7 +88,7 @@ final class SelectedPDFPreviewTests: XCTestCase {
     func testCropAndQuarterTurnPreservePageOrientation() throws {
         let fixture = try XCTUnwrap(Bundle.module.url(forResource: "rotated-crop", withExtension: "pdf", subdirectory: "MediaFixtures"))
         let file = try selection(Data(contentsOf: fixture), in: folder(), name: "Drawing")
-        guard case .pdf(let image) = SelectedAttachmentPreview.read(file, pdfExecutable: try executable()) else {
+        guard case .pdf(let image) = SelectedAttachmentPreview.read(file, pdfExecutable: try PDFPreviewFixture.executable()) else {
             return XCTFail("Expected the rotated crop of the selected page")
         }
         XCTAssertEqual(image.width, 320)
@@ -101,8 +103,8 @@ final class SelectedPDFPreviewTests: XCTestCase {
     }
 
     func testPasswordCorruptionAndSizeCapReturnFileDetailsAndStaleSelectionIsUnavailable() throws {
-        let root = try folder(), tool = try executable()
-        let sources = [try pdf(password: true), Data("%PDF-1.7\nnot a document".utf8), Data("Disguised".utf8),
+        let root = try folder(), tool = try PDFPreviewFixture.executable()
+        let sources = [try PDFPreviewFixture.pdf(password: true), Data("%PDF-1.7\nnot a document".utf8), Data("Disguised".utf8),
                        Data(repeating: 0x41, count: SelectedPDFPreview.byteLimit + 1)]
         for (index, input) in sources.enumerated() {
             let file = try selection(input, in: root, name: "\(index).pdf")
@@ -112,7 +114,7 @@ final class SelectedPDFPreviewTests: XCTestCase {
             XCTAssertEqual(rows.last?.label, "Preview")
             XCTAssertEqual(rows.last?.value, index == 3 ? "PDF previews support files up to 8 MiB." : "First page unavailable.")
         }
-        let file = try selection(pdf(), in: root)
+        let file = try selection(PDFPreviewFixture.pdf(), in: root)
         try Data("replacement".utf8).write(to: URL(fileURLWithPath: file.path), options: .atomic)
         guard case .unavailable = SelectedAttachmentPreview.read(file, pdfExecutable: tool) else {
             return XCTFail("A replacement file cannot supply a preview or metadata")
@@ -120,8 +122,8 @@ final class SelectedPDFPreviewTests: XCTestCase {
     }
 
     func testUntrustedRendererCannotReadSelectedInput() throws {
-        let tool = try executable(), root = try folder()
-        let fixture = try selection(pdf(), in: root)
+        let tool = try PDFPreviewFixture.executable(), root = try folder()
+        let fixture = try selection(PDFPreviewFixture.pdf(), in: root)
         let file = try FileHandle(forReadingFrom: URL(fileURLWithPath: fixture.path))
         defer { try? file.close() }
         let absent = root.appendingPathComponent("Missing")
@@ -144,8 +146,8 @@ final class SelectedPDFPreviewTests: XCTestCase {
     }
 
     func testStreamPreservesACompleteLargePDFAndRejectsAnExtraByte() throws {
-        let tool = try executable(), root = try folder()
-        var document = try pdf()
+        let tool = try PDFPreviewFixture.executable(), root = try folder()
+        var document = try PDFPreviewFixture.pdf()
         let tail = try XCTUnwrap(document.range(of: Data("startxref".utf8), options: .backwards))
         document.insert(contentsOf: Data(repeating: 0x20, count: SelectedPDFPreview.byteLimit - document.count), at: tail.lowerBound)
         let path = root.appendingPathComponent("Large.pdf")
@@ -160,8 +162,8 @@ final class SelectedPDFPreviewTests: XCTestCase {
     }
 
     func testMemoryAndDeadlineBudgetsAndCancellationReapTheirWorker() async throws {
-        let tool = try executable()
-        let fixture = try selection(pdf(), in: folder())
+        let tool = try PDFPreviewFixture.executable()
+        let fixture = try selection(PDFPreviewFixture.pdf(), in: folder())
         let file = try FileHandle(forReadingFrom: URL(fileURLWithPath: fixture.path))
         defer { try? file.close() }
         XCTAssertNil(SelectedPDFPreview.read(handle: file, size: .compact, executable: tool, footprintLimit: 1))
@@ -194,7 +196,7 @@ final class SelectedPDFPreviewTests: XCTestCase {
 
     @MainActor
     func testOffscreenSheetShowsFirstPageAndReplacesItWithUnreadableFileDetails() throws {
-        let root = try folder(), good = try selection(pdf(), in: root), tool = try executable()
+        let root = try folder(), good = try selection(PDFPreviewFixture.pdf(), in: root), tool = try PDFPreviewFixture.executable()
         let bad = try selection(Data("%PDF-1.7\nunreadable".utf8), in: root, name: "Unreadable.pdf")
         let view = { (file: ComposerAttachment) in
             SelectedAttachmentSheet(attachment: file, close: {}, pdfExecutable: tool).environment(\.accessibilityEnabled, true)

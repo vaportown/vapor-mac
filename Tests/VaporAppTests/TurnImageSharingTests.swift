@@ -98,6 +98,85 @@ final class TurnImageSharingTests: XCTestCase {
         return try XCTUnwrap(canvas.makeImage())
     }
 
+    // spec[verify session.content.relay-opt-in] spec[verify session.attachment.verified]
+    func testOversizeNeedsAnotherReviewAndALateResizeCannotReplaceANewChoice() async throws {
+        let data = NSMutableData()
+        let sink = try XCTUnwrap(CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(sink, try chart(width: 480, height: 480, noise: true), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(sink))
+        let original = try XCTUnwrap(TurnImage(.image(data as Data)))
+        let choice = try selection()
+        let visit = TurnVisit()
+        var withdrawn = 0
+        func allow() throws -> UUID {
+            visit.allow { generation, stop in
+                XCTAssertEqual(generation, 7)
+                return SharedChapterAccess(scope: choice.scope) { withdrawn += 1; stop() }
+            }
+            return try XCTUnwrap(visit.attempt)
+        }
+        visit.review(7)
+        let first = try allow()
+        let rejected = try await visit.approvedPNG(original, for: first, validate: {})
+        XCTAssertNil(rejected)
+        XCTAssertNil(visit.attempt)
+        XCTAssertEqual(withdrawn, 1)
+        guard case .review = visit.phase else { return XCTFail("Expected a fresh review.") }
+        let smaller = try XCTUnwrap(visit.smaller)
+        XCTAssertTrue(smaller.matches(original))
+        XCTAssertLessThan(smaller.image.width, original.image.width)
+        let second = try allow()
+        XCTAssertNotEqual(first, second)
+        let approved = try await visit.approvedPNG(smaller, for: second, validate: {})
+        let bytes = try XCTUnwrap(approved)
+        XCTAssertLessThanOrEqual(bytes.count, NearbyFilePreview.blockSize)
+        let delivered = try await smaller.checkedPNG(.image(data as Data))
+        XCTAssertEqual(delivered, bytes)
+        visit.stop()
+        XCTAssertNil(visit.smaller)
+        XCTAssertEqual(withdrawn, 2)
+        visit.review(7)
+        let old = try allow()
+        do {
+            _ = try await visit.approvedPNG(original, for: old) { visit.review(8) }
+            XCTFail("The previous image took over a newer review.")
+        } catch is CancellationError {}
+        XCTAssertNil(visit.smaller)
+        XCTAssertNil(visit.attempt)
+        XCTAssertEqual(withdrawn, 3)
+    }
+
+    // spec[verify session.attachment.verified] spec[verify summary.media.context]
+    func testImageReviewUsesOnlyOneFrameAndRejectsAnEditedSource() async throws {
+        for type in [UTType.png, .jpeg, .gif] {
+            let data = NSMutableData()
+            let frames = type == .gif ? 2 : 1
+            let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, type.identifier as CFString, frames, nil))
+            CGImageDestinationAddImage(destination, try chart(), nil)
+            if frames > 1 { CGImageDestinationAddImage(destination, try chart(noise: true), nil) }
+            XCTAssertTrue(CGImageDestinationFinalize(destination))
+            let input = data as Data
+            let reviewed = try XCTUnwrap(TurnImage(.image(input)))
+            XCTAssertEqual(reviewed.part, frames > 1 ? .firstFrame : nil)
+            let clean = try await reviewed.checkedPNG(.image(input))
+            let output = try XCTUnwrap(CGImageSourceCreateWithData(clean as CFData, nil))
+            XCTAssertEqual(CGImageSourceGetType(output) as String?, UTType.png.identifier)
+            XCTAssertEqual(CGImageSourceGetCount(output), 1)
+            XCTAssertEqual(CGImageSourceCreateImageAtIndex(output, 0, nil)?.width, 252)
+            if frames > 1 {
+                XCTAssertNil(NearbyFileDisplay.firstFrame(input, types: [UTType.gif.identifier], allowAnimation: false))
+            }
+            do {
+                _ = try await reviewed.checkedPNG(.image(input + Data("hidden edit".utf8)))
+                XCTFail("The same rendered pixels must not conceal a changed original.")
+            } catch let error as CocoaError { XCTAssertEqual(error.code, .fileReadNoPermission) }
+        }
+        XCTAssertNil(TurnImage(.diagramSource("graph LR; A --> B")))
+        XCTAssertNil(TurnImage(.media(Data([1, 2]), mime: "audio/mp4")))
+        XCTAssertNil(TurnImage(.media(Data([1, 2]), mime: "video/mp4")))
+        XCTAssertNil(TurnImage(.image(Data("<svg />".utf8))))
+    }
+
     // spec[verify session.attachment.verified] spec[verify summary.media.context]
     func testOnlyDisplayedPixelsFitTheBoundedPreview() async throws {
         let local = NSMutableData()
@@ -134,6 +213,8 @@ private struct TurnConsentFixture: View {
     let chart: CGImage
     let visit: TurnVisit
     let original: String?
+    var part: NearbyTurn.ImagePart?
+    var smaller: CGImage?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -142,7 +223,7 @@ private struct TurnConsentFixture: View {
             else { Image(decorative: chart, scale: 1) }
             TurnConsent(phase: visit.phase, turn: 5,
                 summary: "Median launch time fell from 62 ms to 16 ms over seven builds.",
-                original: original,
+                original: original, part: part, smaller: smaller,
                 review: { visit.review(7) },
                 allow: { visit.allow { _, _ in throw CocoaError(.fileReadNoPermission) } },
                 stop: { visit.stop() })
@@ -157,6 +238,25 @@ extension TurnImageSharingTests {
     // spec[verify summary.media.context] spec[verify session.content.relay-opt-in]
     func testReviewCancelAndRecoverOnNarrowAndWideMac() throws {
         try reviewCancelAndRecover(original: nil)
+        let cases: [(NearbyTurn.ImagePart?, String)] = [(.firstPage, "page"), (.firstFrame, "frame"), (nil, "smaller")]
+        for (part, name) in cases {
+            let visit = TurnVisit()
+            let compact = name == "smaller" ? try chart() : nil
+            let view = TurnConsentFixture(chart: try chart(), visit: visit, original: nil, part: part, smaller: compact)
+                .environment(\.accessibilityEnabled, true)
+            let folder = ProcessInfo.processInfo.environment["VLINT_WALK_DIR"].map { URL(fileURLWithPath: $0) }
+            let path = folder?.appendingPathComponent("turn-image-\(name)-320.png") ??
+                FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+            defer { if folder == nil { try? FileManager.default.removeItem(at: path) } }
+            try SnapshotRenderer.renderPNG(view: view, to: path, size: CGSize(width: 320, height: compact == nil ? 540 : 640)) { host in
+                let review = try SnapshotRenderer.element(in: host, id: "vapor.turnImage.review", enabled: true)
+                XCTAssertEqual(review.accessibilityPerformPress?(), true)
+                if compact != nil { _ = try SnapshotRenderer.element(in: host, id: "vapor.turnImage.smaller") }
+                _ = try SnapshotRenderer.element(in: host, id: "vapor.turnImage.allow", enabled: true)
+                _ = try SnapshotRenderer.element(in: host, id: "vapor.turnImage.cancel", enabled: true)
+                XCTAssertNil(visit.attempt)
+            }
+        }
     }
 
     // spec[verify session.content.relay-opt-in] spec[verify session.live.revocation]

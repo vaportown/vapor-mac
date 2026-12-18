@@ -213,22 +213,26 @@ Compare session layouts with [windows of work](docs/session-windows.md). The `se
 
 For the optional `session-window-model` comparison, use full Xcode on an Apple silicon Mac with a test store containing EmbeddingGemma 2 and its installation receipt. It uses only generated sessions and hidden windows. No display runner is needed. With the pinned package above, run `VAPOR_MODELS_DIR=/path/to/test-models bunx --package "$vlint_package" vlint walk session-window-model`. Compare the key, outlines, and avatar colors at both widths. Check the last topic after selecting it in the narrow menu. To replay a redacted workload, use the [single-sample instructions](docs/session-windows.md#replay-the-current-local-list). Keep personal samples and their reports private. If the model is unavailable, use `session-work-windows` for the fallback, then run `bash scripts/check-apple.sh debug VaporAppTests.SessionMapControllerTests` for interrupted reads, a busy model, and access loss.
 
+Replay `vlint walk session-harness-switch` offscreen on a Mac with Xcode and Metal. The synthetic reader prohibits activation. At 320 and 560 points, expand the earlier Claude chapter. Retry after a slow read and compare the two conversations’ first turns. The host then withdraws access. The second retry must restore only the current Codex conversation.
+
+Replay `vlint walk panel-layout` on a Mac with Xcode and Metal. This offscreen test prohibits activation and uses a temporary preferences suite. Resize Forum, collapse it with Command-J, and switch sessions. The saved height belongs to the original session. A failed removal keeps its pin until the host confirms a retry.
+
 Run `bunx --package "$vlint_package" vlint walk session-linked-cards` with full Xcode to check link targets and gaps in Recent. For a local comparison of scroll work, run `VAPOR_GRID_WORK=1 bash scripts/check-apple.sh debug VaporAppTests.SessionScrollWorkTests`. Both run offscreen. The timings include layout and layer submission. Only the dedicated display runner can measure frame cadence.
 
 ```bash
 bunx --package "$vlint_package" vlint walk home-harnesses-and-sessions onboarding-first-run home-daemon-recovery cloud-host-and-auth-recovery
 bunx --package "$vlint_package" vlint walk browser-open-and-recovery needs-you-badge compose-a-prompt dispatch-failure-recovery
 bunx --package "$vlint_package" vlint walk main-window-sessions inspect-local-health landing-pull-requests
-bunx --package "$vlint_package" vlint walk keyboard-sessions system-settings-recovery
-bunx --package "$vlint_package" vlint walk read-session-chapters
+bunx --package "$vlint_package" vlint walk keyboard-sessions keyboard-missions system-settings-recovery
+bunx --package "$vlint_package" vlint walk read-session-chapters session-harness-switch
 bunx --package "$vlint_package" vlint walk mac-turn-image
 bunx --package "$vlint_package" vlint walk mac-turn-reply
-bunx --package "$vlint_package" vlint walk session-grid session-work-windows
+bunx --package "$vlint_package" vlint walk session-grid session-work-windows panel-layout
 bunx --package "$vlint_package" vlint walk review-mission-answer compose-above-sessions meeting-notes panel-library panel-files read-sketch
 bunx --package "$vlint_package" vlint walk share-session-question
 bunx --package "$vlint_package" vlint walk review-session-input
 
-# For mac-turn-image, use full Xcode on macOS. Check the offscreen review, cancellation and lost access at 320 and 480 points. This replay runs without a phone or sign-in.
+# For mac-turn-image, use full Xcode on macOS. Check the offscreen review, cancellation and lost access at 320 and 480 points. Verify the first-page and first-frame disclosures at 320 points. Check the smaller preview requires fresh approval after exceeding 256 KiB. This replay runs without a phone or sign-in.
 # For mac-turn-reply, use full Xcode on macOS. Check the offscreen literal link destination, time limit and cancellation at both widths. The fixture simulates lost access before approval.
 # For panel-library, check Replies only, explicit inclusion of writing, and turning saving off in the offscreen Mac replay.
 ```
@@ -321,7 +325,15 @@ Apple builds resolve the immutable Rust XCFramework declared in `Package.swift`.
 
 ## Mission journeys
 
+Replay `vlint walk keyboard-missions` on the offscreen Mac test runner with Xcode and Metal. The hidden window uses a synthetic host and prohibits activation. Compare the Mission highlight before and after Escape. Check that End and Home scroll to the last session and back. Return opens the Mission brief. The draft must survive all six steps.
+
 Run the pinned `vlint map` and `vlint walk missions` directly, like `main-window-sessions`. Run the iPhone equivalents in `ios-cloud-state-recovery` on the dedicated simulator runner.
+
+For agent-assisted editing, use the pinned `vlint walk edit-mission` on the offscreen Mac test runner with Xcode and Metal. Use the synthetic paused Mission. Inspect the two columns at 720 points and the stacked changes at 320 points. Check that a missing save receipt offers a read without another helper call or save. The replay uses a private URL session and scripted replies. It never launches a paid model or shows an application window.
+
+On the dedicated iPhone simulator runner, run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-mission-question`. Check Sessions should find the original chat without dispatching a second request. Compare the retained question with the recovered chat and disabled New chat button.
+
+In that replay, open Edit brief and tap near the bottom of the title field. Tap Hide keyboard, then open Work class. The title must stay intact. The simulator host accepts only a session list read.
 
 On the scheduled build check, look for the next run, fuel meter, and folded result without opening Budget. At 320 points, verify that the previous result and fuel stay visible above a pending Forum question. The interrupted change should still offer a retry.
 
@@ -361,9 +373,13 @@ On two dedicated devices using the same vapor.town sign-in, share summaries for 
 
 Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-live-summaries` on a dedicated iPhone simulator runner. Choose Show original on the submitted prompt and expand the current chapter. Keep the prompt and turn 4 open while the next summary is pending. Check the moving highlight on a motion-enabled device and the stationary label with Reduce Motion. Turn 4 moves to the earlier section as turn 5 arrives. Open and close the separately shared PNG. Disconnect, reconnect, and read the summaries again. Turn 5 should return without the file. The fixture supplies summaries and a PNG. The summaries grant excludes original replies.
 
-Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-turn-image` on a dedicated iPhone simulator runner. Check the turn label and confirmation before opening the chart. Rotate the phone, withdraw the image and try the damaged copy. Verify a new scan needs a fresh confirmation. This fixture supplies a generated page and image block in memory. It does not use a camera or a network. Run `bash scripts/check-apple.sh debug VaporAppTests.NearbyTurnImageTests` for encrypted loopback and expiry. On dedicated devices, confirm the vapor.town sign-in and session match before scanning the Mac’s image code. Check that closing the Mac share clears the phone, and that a summary code cannot open the image reader.
+Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-turn-image` on a dedicated iPhone simulator runner. Check the turn label and confirmation before opening the chart. Rotate the phone, withdraw the image and try the damaged copy. Verify a new scan needs a fresh confirmation. Choose Use test PDF preview and check the first-page label before and after opening the image. This fixture supplies a generated page and image block in memory. It does not use a camera or a network. Run `bash scripts/check-apple.sh debug VaporAppTests.NearbyTurnImageTests` for encrypted loopback, expiry and refusal after editing the second PDF page. On dedicated devices, confirm the vapor.town sign-in and session match before scanning the Mac’s image code. Check that closing the Mac share clears the phone, and that a summary code cannot open the image reader.
 
 Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-turn-reply` on a dedicated iPhone simulator runner. Check the separate confirmation, long original, collapse, withdrawal and damaged response using the synthetic reply. Run the encrypted loopback tests above for a second viewer and changed text. On dedicated devices with the same vapor.town sign-in, open the latest completed turn on Mac, choose Share original reply with iPhone and review its literal text. Allow sharing, open that session on iPhone and choose Scan original reply. Verify that a summary or image code fails and that stopping on Mac clears the phone.
+
+## Missions in the iPhone session list
+
+Use `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-mission-grid` on the dedicated iPhone simulator runner. The synthetic Mac accepts only reads. Check that the paused Mission stays open across rotation. Swipe back, open the withdrawn Mission and return to its surviving session. Run `bash scripts/check-apple.sh debug VaporMacCoreTests.CompanionMissionGridTests` for colliding identifiers, grouped sessions, stale reads and changes in access.
 
 ## Session history journey
 
@@ -392,3 +408,7 @@ In Apps, scroll past the first 60 books and open *Inside a tide pool*. The edito
 In Spaces, find a guide and go back after opening it. Check that the search survives a return to the same space and clears after access ends. Use synthetic memberships only.
 
 On the dedicated iPhone runner, use the pinned `ios-access-and-hosts` command above. Compare `ios-forum-later.png` and `ios-forum-return.png` after Back. Compare `ios-apps-later.png` and `ios-apps-return.png` after an edge swipe. The selected row should stay within two points of its original position.
+
+Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-forum-sketch` on the dedicated iPhone simulator runner. Search for delivery in the saved posts, read the drawing and its source, inspect the whole thread, and return to the same result. Use `bash scripts/check-apple.sh debug VaporMacCoreTests.ForumThreadPageTests` to check edits, removals, duplicate identifiers, and post boundaries.
+
+Before scrolling through Reading list, switch the layout from List to Cards and go back without saving. Check the 44-point layout and item targets. Open the last book and hide the keyboard from the title field before swiping back.

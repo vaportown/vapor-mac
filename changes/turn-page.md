@@ -1,0 +1,1 @@
+- On your Mac, share a picture of the first PDF page or the first frame of an animation from the latest turn. If the preview is too large, review a smaller image before sharing it. The source file stays on your Mac.
