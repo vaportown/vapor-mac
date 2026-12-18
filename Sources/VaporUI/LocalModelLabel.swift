@@ -32,10 +32,16 @@ struct ModelVendor: Decodable {
     }()
 }
 
-struct LocalModelLabel: View {
+package struct LocalModelLabel: View {
     let modelID: String
+    let displayName: String
 
-    var body: some View {
+    package init(modelID: String, displayName: String? = nil) {
+        self.modelID = modelID
+        self.displayName = displayName ?? modelID
+    }
+
+    package var body: some View {
         let vendor = ModelVendor.lookup(modelID)
         HStack(spacing: 7) {
             Group {
@@ -54,13 +60,13 @@ struct LocalModelLabel: View {
             }
             .frame(width: 16, height: 16)
             .accessibilityHidden(true)
-            Text(verbatim: modelID)
+            Text(verbatim: displayName)
                 .font(VaporFont.regular(12))
                 .lineLimit(2)
         }
         .foregroundStyle(VaporTheme.ink)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: vendor.map { "\(modelID), \($0.name)" } ?? modelID))
+        .accessibilityLabel(Text(verbatim: vendor.map { "\(displayName), \($0.name)" } ?? displayName))
         .help(Text(verbatim: vendor?.name ?? modelID))
     }
 }

@@ -136,6 +136,8 @@ FAMILIES = {
     "environment": (
         ["getenv", "setenv", "unsetenv", "environ$", "_NSGetEnviron"],
         {DELEGATE, "Sources/VaporApp/CloudHostLinker.swift", "Sources/VaporApp/HarnessLoginRunner.swift", MARKS, "Sources/VaporApp/MenuBarJourney.swift", "Sources/VaporApp/SpeechServiceJourney.swift", DISPATCH, APPS,
+         # Only the presence of CloudHostLinker's session markers can block the private text service.
+         "Sources/VaporApp/OnDeviceHost.swift",
          # Only after picking a folder and choosing Share folder. Preserve the local actor.
          "Sources/VaporApp/FolderVisitCommand.swift",
          "Sources/VaporApp/PoolStore.swift", "Sources/VaporApp/SnapshotRenderer.swift",
@@ -196,7 +198,8 @@ URL_OPEN_FILES = {DELEGATE}
 # built from pieces there.
 # --transcribe-meeting requires a foreground person terminal and a separate start line.
 # --workflow enters the offline public-reference window before the owner workspace starts.
-LAUNCH_FLAGS = {"--install-search-model", "--launch-check", "--dictate-prompt", "--transcribe-meeting", "--render-marketing", "--render-snapshots", "--workflow"}
+# --serve-local-agent accepts no payload or audio. It starts the private text service without AppKit.
+LAUNCH_FLAGS = {"--install-search-model", "--launch-check", "--dictate-prompt", "--transcribe-meeting", "--render-marketing", "--render-snapshots", "--workflow", "--serve-local-agent"}
 JOINED_LITERAL = re.compile(rb'"(?:[^"\\\n]|\\.)*"\s*\+|\+\s*"(?:[^"\\\n]|\\.)*"')
 # Nor may it spell a character of a literal as a Unicode escape, or start a literal with an
 # interpolated literal, so a flag cannot be hidden from LAUNCH_FLAGS that way.
@@ -435,7 +438,7 @@ MAC_PLIST_KEYS = {
     "CFBundleTypeRole", "CFBundleURLName", "CFBundleURLSchemes", "CFBundleURLTypes", "CFBundleVersion", "LSMinimumSystemVersion",
     "LSUIElement", "NSAppleEventsUsageDescription", "NSHighResolutionCapable", "NSHumanReadableCopyright", "NSMicrophoneUsageDescription",
     "SUEnableAutomaticChecks", "SUFeedURL", "SUPublicEDKey", "VaporOfficialBuild", "VaporTerminalDictationProtocol",
-    "VaporTerminalMeetingProtocol", "VaporPDFRendererHashes", "NSBonjourServices", "NSLocalNetworkUsageDescription",
+    "VaporTerminalMeetingProtocol", "VaporAgentsProtocolVersion", "VaporPDFRendererHashes", "NSBonjourServices", "NSLocalNetworkUsageDescription",
 }
 PHONE_PLIST_KEYS = {
     "BGTaskSchedulerPermittedIdentifiers", "CFBundleDevelopmentRegion", "CFBundleExecutable", "CFBundleIdentifier",

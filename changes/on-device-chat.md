@@ -1,0 +1,2 @@
+- Choose **On this Mac** in the model picker to chat without a provider login. Download and test the model before disconnecting. The menu bar and window share your offline chat.
+- Choose a project folder to ask about code. Turn on **Suggest edits** to review a change before saving it, then undo it from the same chat.

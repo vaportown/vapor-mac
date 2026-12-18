@@ -56,6 +56,38 @@ final class UpdateRecordingGateTests: XCTestCase {
         XCTAssertEqual(events.filter { $0 == "relaunch" }.count, 1, "the held relaunch runs once")
     }
 
+    func testFinishingDictationCannotDiscardAnOfflineDraft() {
+        let chat = OnDeviceChat()
+        gate.localChat = chat
+        gate.dictationActiveChanged(true)
+        XCTAssertTrue(gate.shouldPostpone { [unowned self] in relaunch() })
+        chat.draft = "Unsent local question"
+        gate.dictationActiveChanged(false)
+        XCTAssertTrue(gate.isHoldingAnUpdate)
+        XCTAssertTrue(gate.isChatActive)
+        XCTAssertFalse(events.contains("relaunch"))
+        let message = UpdateHoldNotices.held(for: gate.heldWork) {}
+        XCTAssertTrue(UpdateHoldNotices.isUpdateHoldNotice(message))
+        XCTAssertFalse(message.message.contains(chat.draft))
+        gate.dictationActiveChanged(true)
+        XCTAssertEqual(gate.heldWork, .chatAndDictation)
+        let both = UpdateHoldNotices.held(for: gate.heldWork) {}
+        XCTAssertEqual(both.message, UpdateRecordingGate.combinedMessage)
+        XCTAssertTrue(UpdateHoldNotices.isUpdateHoldNotice(both))
+        timers.fireLive()
+        XCTAssertTrue(gate.isAskingAgain)
+        gate.dictationActiveChanged(false)
+        XCTAssertEqual(events.suffix(2), ["ask again", "ask again"])
+        XCTAssertEqual(gate.heldWork, .chat)
+        let reminder = UpdateHoldNotices.askAgain(for: gate.heldWork, relaunchNow: gate.relaunchNow, keepWaiting: gate.keepWaiting)
+        XCTAssertEqual(reminder.message, UpdateRecordingGate.chatMessage)
+        reminder.secondaryAction?.perform()
+        XCTAssertTrue(gate.isHoldingAnUpdate)
+        reminder.primaryAction?.perform()
+        XCTAssertFalse(gate.isHoldingAnUpdate)
+        XCTAssertEqual(events.suffix(3), ["released", "keep draft", "relaunch"])
+    }
+
     func testThePanelSaysTheRelaunchWaitsForDictation() {
         XCTAssertEqual(UpdateRecordingGate.heldMessage, "Vapor will relaunch when dictation finishes.")
         var relaunched = false

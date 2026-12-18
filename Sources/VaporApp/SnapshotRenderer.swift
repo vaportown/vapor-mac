@@ -166,7 +166,7 @@ enum SnapshotRenderer {
                     browserTabs: []
                 )
                 let coordinator = VaporOverlayCoordinator()
-                store.openModelPicker(in: coordinator)
+                store.openModelPicker(in: coordinator, inMenu: true)
                 return AnyView(makeRoot(store: store, overlayCoordinator: coordinator))
             }),
             ("10-onboarding-no-daemon.png", {

@@ -102,7 +102,6 @@ struct DispatchBar: View {
     }
 
     private var isConnected: Bool { route.connected }
-    private var connectionSubtitle: String { store.connectionSubtitle }
 
     // MARK: - The box
 
@@ -294,11 +293,11 @@ struct DispatchBar: View {
         if isConnected {
             providerPicker
         } else {
-            Text(connectionSubtitle)
-                .font(VaporFont.regular(11.5))
-                .foregroundStyle(VaporTheme.inkMuted)
-                .lineLimit(1)
-                .truncationMode(.tail)
+            Button("Open offline chat") { store.openLocalChat(inMenu: style == .flush) }
+                .buttonStyle(VaporActionButtonStyle(variant: .inverted))
+                .accessibilityIdentifier("vapor.dispatch.offline")
+                .accessibilityHint("Open a separate chat on this Mac. This prompt stays here.")
+                .vaporActionHint("Keep this draft and chat on this Mac", id: "vapor.prompt.hint.offline", in: overlayCoordinator)
         }
     }
 
@@ -381,7 +380,7 @@ struct DispatchBar: View {
     private var providerPicker: some View {
         let provider = store.selectedProvider ?? store.modelPreference.choice.provider
         let label = store.selectedProvider?.displayName ?? store.modelPreference.label
-        return Button { store.openModelPicker(in: overlayCoordinator) } label: {
+        return Button { store.openModelPicker(in: overlayCoordinator, inMenu: style == .flush) } label: {
             HStack(spacing: 5) {
                 if let provider { VaporProviderIcon(provider: provider, size: 12, tint: VaporTheme.providerColor(provider)) }
                 Text(label).font(VaporFont.regular(12.5)).lineLimit(1)
@@ -392,7 +391,7 @@ struct DispatchBar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .vaporMenuKeys(overlayCoordinator) { store.openModelPicker(in: overlayCoordinator) }
+        .vaporMenuKeys(overlayCoordinator) { store.openModelPicker(in: overlayCoordinator, inMenu: style == .flush) }
         .accessibilityLabel("Model, " + label)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("vaporPanel")) } action: { overlayCoordinator.modelPickerAnchor = $0 }
         .accessibilityIdentifier("vapor.dispatch.model")
@@ -524,12 +523,29 @@ struct CappedWidthLayout: Layout {
 }
 
 extension PoolStore {
-    func openModelPicker(in coordinator: VaporOverlayCoordinator) {
+    func openLocalChat(inMenu: Bool) {
+        guard inMenu else { onOpenLocalWindow?(); return }
+        guard DispatchBar.canRecoverDraft(self) else {
+            showNotice(VaporNotice(tone: .warning, message: "Finish editing or recording before opening offline chat."))
+            return
+        }
+        browsingPromptHistory = false
+        localChat.showsPanel = true
+    }
+
+    func leaveLocalChat() {
+        localChat.confirmsClear = false
+        localChat.showsPanel = false
+        promptFocusRequest &+= 1
+    }
+
+    func openModelPicker(in coordinator: VaporOverlayCoordinator, inMenu: Bool = false) {
         if coordinator.modelPicker != nil { coordinator.dismiss(); return }
         let destination = client
         let host = state.selectedHostId ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil)
-        coordinator.showModelPicker(preference: Binding(get: { self.modelPreference }, set: { self.modelPreference = $0 })) {
-            guard self.allowConnections, !destination.mode.isCloudRelay || host != nil else { return nil }
+        let preference = Binding(get: { self.modelPreference }, set: { self.modelPreference = $0 })
+        coordinator.showModelPicker(preference: preference, openLocal: { self.openLocalChat(inMenu: inMenu) }) {
+            guard self.isConnected, self.allowConnections, !destination.mode.isCloudRelay || host != nil else { return nil }
             do {
                 let meta = try await destination.fetchFeatures(hostId: host)
                 return meta?.features.contains("dispatch-model-selection") == true

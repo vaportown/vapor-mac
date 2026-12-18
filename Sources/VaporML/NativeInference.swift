@@ -73,14 +73,40 @@ actor NativeInference {
     case embed(EmbeddingGemma2Embedding, generation: String)
     case clef(any Sendable)
     case cerebellum(Cerebellum)
-    case language(String, ModelContainer, SpeculativeDecodingConfig?)
+    case language(String, URL, ModelContainer, SpeculativeDecodingConfig?)
   }
   private var loaded: Loaded?
   var loadedLanguageModel: String? {
-    if case .language(let id, _, _) = loaded { return id }
+    if case .language(let id, _, _, _) = loaded { return id }
     return nil
   }
+
+  func hasLanguageModel(_ id: String, in store: ModelStore) -> Bool {
+    if case .language(id, store.root, _, _) = loaded { return true }
+    return false
+  }
   private var eviction: Task<Void, Never>?
+  private var pressure: (any DispatchSourceMemoryPressure)?
+  private var releaseAfterTurn = false
+
+  private func watchMemoryPressure() {
+    guard pressure == nil else { return }
+    let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .global(qos: .utility))
+    source.setEventHandler { [weak self] in Task { await self?.releaseLanguageModel() } }
+    source.activate()
+    pressure = source
+  }
+
+  /// Never clear MLX while it owns a running kernel. A warning during a load
+  /// or reply releases the container once the current session synchronizes.
+  private func releaseLanguageModel() {
+    if active != nil {
+      releaseAfterTurn = true
+    } else if case .language = loaded {
+      eviction?.cancel()
+      unload()
+    }
+  }
   private enum Work { case foreground, background }
   private var active: Work?
   private var handoff: AsyncStream<Void>.Continuation?
@@ -123,9 +149,15 @@ actor NativeInference {
   func finish() {
     active = nil
     handoff?.yield(())
+    if releaseAfterTurn {
+      releaseAfterTurn = false
+      if case .language = loaded { unload(); return }
+      if loaded == nil { Memory.clearCache() }
+    }
     guard loaded != nil else { return }
     eviction = Task {
       do { try await Task.sleep(for: .seconds(150)) } catch { return }
+      guard !Task.isCancelled, active == nil else { return }
       unload()
     }
   }
@@ -156,8 +188,8 @@ actor NativeInference {
     try directory(for: NativeModelCatalog.manifest(id))
   }
 
-  private func directory(for manifest: ModelManifest) throws -> URL {
-    let store = ModelStore(root: ModelArtifactStore.shared.modelsRootURL)
+  private func directory(for manifest: ModelManifest,
+                         in store: ModelStore = ModelStore(root: ModelArtifactStore.shared.modelsRootURL)) throws -> URL {
     guard let url = try store.verifiedEntry(for: manifest) else {
       throw ModelArtifactStore.ArtifactError.missingArtifact(manifest.name)
     }
@@ -273,7 +305,11 @@ actor NativeInference {
       latencyMs: result.totalMilliseconds)
   }
 
-  func complete(_ request: MLCompleteRequest, model id: String) async throws -> MLCompleteResponse {
+  func complete(_ request: MLCompleteRequest, model id: String,
+                in store: ModelStore = ModelStore(root: ModelArtifactStore.shared.modelsRootURL),
+                turn: NativeToolTurn? = nil,
+                chat: Bool = false,
+                onText: @Sendable (String) -> Void = { _ in }) async throws -> MLCompleteResponse {
     guard (1...2048).contains(request.maxTokens), (0...2).contains(request.temperature),
       !request.prompt.isEmpty,
       request.prompt.utf8.count + (request.systemPrompt?.utf8.count ?? 0) <= 65536
@@ -283,25 +319,63 @@ actor NativeInference {
     let start = ContinuousClock.now
     let model: ModelContainer
     let speculation: SpeculativeDecodingConfig?
-    if case .language(let name, let cached, let configuration) = loaded, name == id {
+    if chat { watchMemoryPressure() }
+    if case .language(id, store.root, let cached, let configuration) = loaded {
       speculation = configuration
       model = cached
     } else {
       unload()
-      let target = try directory(id)
-      guard LocalLLMRouter.canColdLoad(id, manifest: try NativeModelCatalog.manifest(id)) else {
+      let manifest = try NativeModelCatalog.manifest(id)
+      guard LocalLLMRouter.canColdLoad(id, manifest: manifest, chat: chat) else {
+        throw LocalLLMRouter.insufficientMemory
+      }
+      let target = try directory(for: manifest, in: store)
+      try Task.checkCancellation()
+      // File verification takes seconds on a cold disk. Recheck immediately
+      // before allocating so closing or opening other apps can change the result.
+      guard !chat || LocalLLMRouter.canColdLoad(id, manifest: manifest, chat: true) else {
         throw LocalLLMRouter.insufficientMemory
       }
       model = try await VLMModelFactory.shared.loadContainer(from: target, using: LocalTokenizerLoader())
-      speculation = id == "inkling-2-mini" ? try await loadInklingDrafter(target: target) : nil
-      loaded = .language(id, model, speculation)
+      try Task.checkCancellation()
+      if chat, releaseAfterTurn { throw LocalLLMRouter.insufficientMemory }
+      speculation = id == "inkling-2-mini" ? try await loadInklingDrafter(target: target, in: store) : nil
+      try Task.checkCancellation()
+      if chat, releaseAfterTurn { throw LocalLLMRouter.insufficientMemory }
+      loaded = .language(id, store.root, model, speculation)
     }
     let session = ChatSession(
-      model, instructions: request.systemPrompt, speculativeDecoding: speculation,
+      model, instructions: turn?.system ?? request.systemPrompt, speculativeDecoding: speculation,
       generateParameters: GenerateParameters(
         maxTokens: request.maxTokens, temperature: Float(request.temperature)),
-      additionalContext: id == "inkling-2-mini" ? ["reasoning_effort": "none"] : ["enable_thinking": false])
-    let text = try await session.respond(to: request.prompt)
+      additionalContext: id == "inkling-2-mini" ? ["reasoning_effort": "none"] : ["enable_thinking": false],
+      tools: turn?.tools)
+    var text = ""
+    do {
+      if let turn {
+        var reply = NativeToolTurn.Reply()
+        for try await event in session.streamDetails(to: turn.messages) {
+          try Task.checkCancellation()
+          if chat, releaseAfterTurn { throw LocalLLMRouter.insufficientMemory }
+          try reply.append(event)
+        }
+        text = try reply.encoded()
+        onText(text)
+      } else {
+        for try await part in session.streamResponse(to: request.prompt) {
+          try Task.checkCancellation()
+          if chat, releaseAfterTurn { throw LocalLLMRouter.insufficientMemory }
+          text += part
+          onText(part)
+        }
+      }
+      try Task.checkCancellation()
+    } catch {
+      // Cancellation ends the consumer before MLX finishes its GPU work. Keep the
+      // foreground slot until the next turn can safely reuse the model.
+      await session.synchronize()
+      throw error
+    }
     let latency = (ContinuousClock.now - start).components
     return MLCompleteResponse(
       text: text, modelId: id,
@@ -309,8 +383,7 @@ actor NativeInference {
   }
 
   /// The quantized verifier and the official DSpark sidecar have separate immutable receipts.
-  private func loadInklingDrafter(target: URL) async throws -> SpeculativeDecodingConfig? {
-    let store = ModelStore(root: ModelArtifactStore.shared.modelsRootURL)
+  private func loadInklingDrafter(target: URL, in store: ModelStore) async throws -> SpeculativeDecodingConfig? {
     guard let sidecar = try store.verifiedEntry(for: NativeModelCatalog.drafterManifest()) else { return nil }
     let fm = FileManager.default
     let overlay = fm.temporaryDirectory.appendingPathComponent("vapor-dspark-" + UUID().uuidString)

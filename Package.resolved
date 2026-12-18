@@ -1,5 +1,5 @@
 {
-  "originHash" : "2433731a6aa4a3072d103c4bec90e2657109837ba9885f76ece91bd2e1a67096",
+  "originHash" : "5cc4707f91733d8d15c276bd93102dfe2d8d168235895a56dfa661b3ad511c9e",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -114,6 +114,14 @@
       "state" : {
         "revision" : "402a8a1105f52038b0949d9596981fc9e32bed17",
         "version" : "1.4.0"
+      }
+    },
+    {
+      "identity" : "vapor",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/vaportown/vapor.git",
+      "state" : {
+        "revision" : "6d6632e7a897be0adf90b5b1ad523861f3c84a71"
       }
     },
     {

@@ -9,12 +9,16 @@ import VaporMacCore
 public final class VaporSessionModelPicker {
     public private(set) var tier: SessionModelChoice?
     public private(set) var highlighted: SessionModelChoice
+    private(set) var highlightsLocal = false
+    let openLocal: (@MainActor () -> Void)?
     public let preference: Binding<SessionModelPreference>
     public private(set) var supportsSelection: Bool?
     @ObservationIgnored private let checkSupport: @MainActor () async -> Bool?
 
-    public init(preference: Binding<SessionModelPreference>, checkSupport: @escaping @MainActor () async -> Bool?) {
+    public init(preference: Binding<SessionModelPreference>, openLocal: (@MainActor () -> Void)? = nil,
+                checkSupport: @escaping @MainActor () async -> Bool?) {
         self.preference = preference
+        self.openLocal = openLocal
         self.checkSupport = checkSupport
         let current = preference.wrappedValue.choice
         tier = SessionModelChoice.roots.first { $0.children.contains(current) }
@@ -30,11 +34,15 @@ public final class VaporSessionModelPicker {
 
     func move(_ delta: Int) {
         let list = choices
-        guard !list.isEmpty, let index = list.firstIndex(of: highlighted) else { return }
-        for offset in 1...list.count {
-            let choice = list[(index + offset * delta + list.count) % list.count]
+        let count = list.count + (openLocal == nil ? 0 : 1)
+        guard let current = list.firstIndex(of: highlighted) else { return }
+        let index = highlightsLocal ? list.count : current
+        for offset in 1...count {
+            let next = (index + offset * delta + count) % count
+            if next == list.count { highlightsLocal = true; return }
+            let choice = list[next]
             if canChoose(choice) {
-                highlighted = choice
+                highlight(choice)
                 return
             }
         }
@@ -42,19 +50,20 @@ public final class VaporSessionModelPicker {
 
     func moveToEdge(last: Bool) {
         let options = choices.filter { canChoose($0) }
-        if let choice = last ? options.last : options.first { highlighted = choice }
+        if openLocal != nil && (last || options.isEmpty) { highlightsLocal = true; return }
+        if let choice = last ? options.last : options.first { highlight(choice) }
     }
 
     func enter(_ choice: SessionModelChoice) {
         guard let first = choice.children.first(where: { canChoose($0) }) else { return }
         tier = choice
-        highlighted = choice.children.contains(preference.wrappedValue.choice) ? preference.wrappedValue.choice : first
+        highlight(choice.children.contains(preference.wrappedValue.choice) ? preference.wrappedValue.choice : first)
     }
 
     @discardableResult func back() -> Bool {
         guard let tier else { return false }
         self.tier = nil
-        highlighted = tier
+        highlight(tier)
         return true
     }
 
@@ -66,6 +75,11 @@ public final class VaporSessionModelPicker {
         guard canChoose(choice) else { return false }
         preference.wrappedValue.choice = choice
         return true
+    }
+
+    func commitHighlight() -> Bool {
+        if highlightsLocal, let openLocal { openLocal(); return true }
+        return select(highlighted)
     }
 
     var canToggleUltra: Bool {
@@ -167,7 +181,7 @@ struct VaporSessionModelPanel: View {
                     }
                 }
                 .padding(.leading, 16).padding(.trailing, choice.children.isEmpty ? 16 : 0)
-                .background(picker.highlighted == choice ? VaporTheme.rowHover : .clear)
+                .background(!picker.highlightsLocal && picker.highlighted == choice ? VaporTheme.rowHover : .clear)
                 .onHover { hovering in if hovering && picker.canChoose(choice) { picker.highlight(choice) } }
                 #if os(iOS)
                 .background {
@@ -196,6 +210,29 @@ struct VaporSessionModelPanel: View {
             .accessibilityIdentifier("vapor.model.ultra")
             .help(VaporShortcut.toggleUltra.labelling("Toggle Ultra"))
             .padding(.horizontal, 16).frame(minHeight: 48)
+            if let openLocal = picker.openLocal {
+                Divider()
+                Button {
+                    dismiss()
+                    openLocal()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "cpu").accessibilityHidden(true)
+                        Text("On this Mac")
+                        Spacer(minLength: 4)
+                        Text("Offline").font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 38)
+                    .background(picker.highlightsLocal ? VaporTheme.rowHover : .clear)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("On this Mac")
+                .accessibilityHint("Open a separate chat that works offline after setup.")
+                .accessibilityIdentifier("vapor.model.local")
+                .onHover { if $0 { picker.highlightLocal() } }
+            }
         }
         .font(VaporFont.regular(13))
         .foregroundStyle(VaporTheme.ink)
@@ -207,5 +244,9 @@ struct VaporSessionModelPanel: View {
 }
 
 private extension VaporSessionModelPicker {
-    func highlight(_ choice: SessionModelChoice) { highlighted = choice }
+    func highlightLocal() { highlightsLocal = true }
+    func highlight(_ choice: SessionModelChoice) {
+        highlightsLocal = false
+        highlighted = choice
+    }
 }

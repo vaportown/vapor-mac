@@ -41,6 +41,14 @@ vapor_swift_build() {
 
 # Switching compiler flags between a test and a replay rebuilds their shared modules.
 vapor_swift_test_build() {
+  # Bound the compiler fan-out on a shared Mac. Keep hosted defaults intact.
+  if [[ -n "${VAPOR_TEST_BUILD_JOBS:-}" ]]; then
+    if [[ ! "$VAPOR_TEST_BUILD_JOBS" =~ ^[1-9][0-9]*$ ]]; then
+      echo "VAPOR_TEST_BUILD_JOBS must be a positive integer." >&2
+      return 2
+    fi
+    set -- --jobs "$VAPOR_TEST_BUILD_JOBS" "$@"
+  fi
   vapor_swift_build --package-path "$ROOT_DIR" --disable-sandbox -Xswiftc -enable-testing "$@"
 }
 

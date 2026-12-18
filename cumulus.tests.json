@@ -1,6 +1,61 @@
 {
   "version": 1,
   "cases": {
+    "local.chat.copy": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "Wait for **Ready offline** before disconnecting.",
+      "after": "Disconnect before the test finishes.",
+      "expect": ["chat.local"]
+    },
+    "local.chat.selection": {
+      "path": "Sources/VaporML/VaporLocalAgent.swift",
+      "before": "let id = \"gemma-4-e2b\"",
+      "after": "let id = \"gemma-4-e4b\"",
+      "expect": ["chat.local"],
+      "expectBroken": ["chat.local"]
+    },
+    "local.chat.relaunch": {
+      "path": "Sources/VaporApp/UpdateRecordingGate.swift",
+      "before": "guard isDictationActive || isChatActive else {",
+      "after": "guard isDictationActive else {",
+      "expect": ["chat.local"],
+      "expectBroken": ["chat.local"]
+    },
+    "local.chat.default": {
+      "path": "Sources/VaporApp/OnDeviceFolder.swift",
+      "before": "var suggestEdits = false",
+      "after": "var suggestEdits = true",
+      "expect": ["chat.local"],
+      "expectBroken": ["chat.local"]
+    },
+    "local.chat.undo": {
+      "path": "Sources/VaporApp/OnDeviceFolder.swift",
+      "before": "do { try await folder.workspace.undo() }",
+      "after": "do { await folder.workspace.discard() }",
+      "expect": ["chat.local"],
+      "expectBroken": ["chat.local"]
+    },
+    "local.chat.unrelated": {
+      "path": "Sources/VaporApp/OnDeviceFolder.swift",
+      "before": "picker.level = .modalPanel",
+      "after": "picker.level = .floating",
+      "expect": []
+    },
+    "local.chat.image": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/on-device-folder/steps/2/image",
+      "value": "folder-skipped.png",
+      "expect": ["chat.local"],
+      "expectBroken": ["chat.local"]
+    },
+    "local.chat.action": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/on-device-chat/steps/1/action",
+      "value": "Start a download before showing its size.",
+      "expect": ["chat.local"],
+      "expectBroken": []
+    },
     "setup.prompt": {
       "kind": "document",
       "path": "README.md",
@@ -3646,7 +3701,7 @@
       "kind": "document",
       "path": "vlint.journeys.json",
       "pointer": "/journeys/browser-open-and-recovery/steps/5/expect",
-      "value": "Open App stays disabled in the footer. The prompt shows vapord offline in place of the model picker. Home offers Start Daemon and Retry.",
+      "value": "Open App stays disabled in the footer. Open offline chat replaces the model picker. Home offers Start Daemon and Retry.",
       "expect": ["panel.controls"]
     },
     "panel.main.image": {

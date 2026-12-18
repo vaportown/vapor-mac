@@ -33,6 +33,14 @@ struct DaemonRecoveryView: View {
         VStack(alignment: .leading, spacing: 12) {
             VaporSectionHeader(store.connectionMode.isCloudRelay ? "Cloud Relay" : "vapord offline", dotColor: VaporTheme.err)
 
+            if !store.connectionMode.isCloudRelay {
+                Text("Offline chat works without vapord. Your session draft stays separate.")
+                    .font(VaporFont.reading(12.5))
+                    .foregroundStyle(VaporTheme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("vapor.offline.chat.help")
+            }
+
             VStack(alignment: .leading, spacing: 10) {
                 if store.connectionMode.isCloudRelay {
                     Text(store.state.subscriptionRequired

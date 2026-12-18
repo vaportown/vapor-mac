@@ -465,7 +465,7 @@ final class PoolStore {
 
     /// A system file chooser is open: the panel must stay up while the person uses it.
     var attachmentChooser: NSOpenPanel?
-    var isChoosingFiles: Bool { attachmentChooser != nil }
+    var isChoosingFiles: Bool { attachmentChooser != nil || localChat.chooser != nil }
     @ObservationIgnored private var providerChoiceRevision: UInt64 = 0
     /// A targeted action such as “New session with this account” retains its provider.
     var selectedProvider: ProviderKind? {
@@ -855,6 +855,8 @@ final class PoolStore {
     @ObservationIgnored var onNavigate: (@MainActor (MainWindowModel.Navigation.Destination) -> Void)?
     /// Opens the welcome window, from Settings.
     @ObservationIgnored var onShowOnboarding: (@MainActor () -> Void)?
+    @ObservationIgnored var onOpenLocalWindow: (@MainActor () -> Void)?
+    let localChat: OnDeviceChat
 
     func openMainWindow(pane: MainPane? = nil, selecting taskId: String? = nil) {
         onOpenMainWindow?(pane, taskId)
@@ -971,7 +973,9 @@ final class PoolStore {
          modelDefaults: UserDefaults? = nil, identityDefaults: UserDefaults = .standard,
          rexPresenter: RexPresenter = .live,
          sessionInputs: SessionInputs? = nil,
+         localChat: OnDeviceChat = OnDeviceChat(),
          runModelCLI: @escaping ForumSessionTarget.CLIRunner = CloudHostLinker.runModelCLI) {
+        self.localChat = localChat
         self.sessionInputs = sessionInputs ?? SessionInputs(
             file: marksURL?.deletingLastPathComponent().appendingPathComponent("session-replies.json"))
         self.runModelCLI = runModelCLI
