@@ -157,18 +157,47 @@ final class MainWindowModel {
         }
     }
     var settingsSection: MainSettingsSection = .accounts
+    // A card reads only its own highlight. Observing selection here would
+    // rebuild the inputs for every mounted card on each arrow press.
+    subscript(highlighted id: String) -> Bool {
+        access(keyPath: \.[highlighted: id])
+        return currentSelection == id
+    }
+
+    private func changingHighlight(_ id: String?, _ apply: () -> Void) {
+        guard let id else { return apply() }
+        withMutation(keyPath: \.[highlighted: id], apply)
+    }
+
     /// When a grid is visible, the panel follows an arrow after 150 ms without
     /// movement. Clicks, Return and navigation within compact detail take effect at once.
     var selection: String? {
+        get {
+            access(keyPath: \.selection)
+            return currentSelection
+        }
+        set {
+            if SessionIdentity.same(currentSelection, newValue) {
+                if newValue != nil { missionCursor = nil }
+                return
+            }
+            withMutation(keyPath: \.selection) {
+                changingHighlight(currentSelection) {
+                    changingHighlight(newValue) { currentSelection = newValue }
+                }
+            }
+        }
+    }
+
+    @ObservationIgnored private var currentSelection: String? {
         didSet {
-            if selection != nil { missionCursor = nil }
-            guard !SessionIdentity.same(selection, oldValue) else { return }
+            if currentSelection != nil { missionCursor = nil }
             forumImageVisit &+= 1
             sessionMissions.close()
             chapterAccess?.revoke()
             preferredColumn = nil
             panelFocusRequest = nil
-            if selection == nil {
+            if currentSelection == nil {
                 panelDelay?.cancel()
                 panelSelection = nil
             } else {

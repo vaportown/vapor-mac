@@ -472,15 +472,14 @@ private struct SessionGridDocument: View {
         let accounts = snapshot.accounts
         let leases = snapshot.leases
         let relay = store.connectionMode.isCloudRelay
-        // SessionCellContent observes selection here. A card only needs to
-        // redraw when its own highlight changes.
+        // SessionCellContent tracks this card’s highlight when it reads the row.
         let cell: (String, Bool) -> SessionCell? = { key, pooled in
             guard let task = rows[key] else { return nil }
             return SessionCell(input: .init(task: task), identity: key, store: store, model: model,
                                overlayCoordinator: overlayCoordinator, section: section, edges: edges?.forSession(key), density: density,
                                topic: map?.subject(for: key), cellSpace: cellSpace, accounts: accounts, leases: leases, relay: relay,
                                hostName: snapshot.showsSessionHost ? snapshot.hostName(for: task.hostId) : nil, pooled: pooled,
-                               isSelected: model.pane == .sessions && model.selection == key)
+                               isSelected: model.pane == .sessions && model[highlighted: key])
         }
         let lastPrompt = items.lastIndex { item in
             if case .queued = item { return true }
@@ -802,7 +801,7 @@ struct SessionCell: View {
     // Explicit even for Swift strings that compare equal across distinct hosts.
     let identity: String
     let store: PoolStore
-    @Bindable var model: MainWindowModel
+    let model: MainWindowModel
     let overlayCoordinator: VaporOverlayCoordinator
     let section: GridSection
     let edges: GridMenu.Edges?
