@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 #if DEBUG && targetEnvironment(simulator)
+import UIKit
 import VaporTabLink
 import XCTest
 
@@ -595,6 +596,34 @@ private final class IOSTabStub: URLProtocol {
         XCTFail("The shared tab window did not rotate.", line: line)
     }
 
+    private func slotCenter(_ index: Int, in page: CGRect) -> CGFloat {
+        let scale = min(page.width / 960, page.height / 720)
+        return page.midY + (TabFixture.slotRect(index).midY - 360) * scale
+    }
+
+    // The fixture paints unselected rows pale blue and the selection dark
+    // blue. Sample away from the text and allow for JPEG compression.
+    private func selectedSlots(in image: CGImage, page: CGRect, screen: CGRect) throws -> [Int] {
+        guard image.width > 1, image.height > 1, !page.isEmpty, !screen.isEmpty else {
+            XCTFail("Expected a full portrait frame with the shared calendar on screen.")
+            return []
+        }
+        let pixel = try XCTUnwrap(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8,
+                                           bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let rgba = try XCTUnwrap(pixel.data).assumingMemoryBound(to: UInt8.self)
+        let x = (page.midX - screen.minX) * CGFloat(image.width) / screen.width
+        return try (0..<3).filter { index in
+            let center = slotCenter(index, in: page)
+            let y = (center - screen.minY) * CGFloat(image.height) / screen.height
+            let sample = CGRect(x: floor(x), y: floor(y), width: 1, height: 1)
+            pixel.draw(try XCTUnwrap(image.cropping(to: sample)), in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            let blue = Int(rgba[2]) - Int(rgba[0])
+            XCTAssertGreaterThan(blue, 4, "Missing calendar row at \(index + 9) am in review.")
+            return blue > 80
+        }
+    }
+
     func testSharedMacTabInPortraitAndLandscape() async throws {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -602,11 +631,13 @@ private final class IOSTabStub: URLProtocol {
         // XCTest can abort this method on the first failed UI interaction.
         addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
         app.launch()
-        func capture(_ name: String) {
-            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        @discardableResult func capture(_ name: String) -> XCUIScreenshot {
+            let shot = XCUIScreen.main.screenshot()
+            let image = XCTAttachment(screenshot: shot)
             image.name = name
             image.lifetime = .keepAlways
             add(image)
+            return shot
         }
         let open = app.buttons["ios.browser.open"]
         XCTAssertTrue(open.waitForExistence(timeout: 12))
@@ -642,12 +673,17 @@ private final class IOSTabStub: URLProtocol {
         let cancel = app.buttons["Cancel"]
         let page = app.images["ios.browser.page"]
         let scrollHint = app.staticTexts["Swipe to scroll"]
-        func reviewAndCancel(_ name: String) {
+        func reviewAndCancel(_ name: String, expectedSlot: Int? = nil) throws {
             review.tap()
             XCTAssertTrue(confirm.waitForExistence(timeout: 5))
             XCTAssertTrue(scrollHint.waitForNonExistence(timeout: 5))
             XCTAssertFalse(app.buttons["Scroll down"].isEnabled)
-            capture("Review handoff portrait " + name)
+            // Use the stable review frame. A second screenshot right after a
+            // tap can stall the simulator and leave later screenshots stale.
+            let shot = capture("Review handoff portrait " + name)
+            let image = try XCTUnwrap(shot.image.cgImage)
+            let slots = try selectedSlots(in: image, page: page.frame, screen: app.frame)
+            XCTAssertEqual(slots, expectedSlot.map { [$0] } ?? [], "Shared calendar selection at " + name)
             if name == "initial" {
                 app.buttons["Zoom in"].tap()
                 XCTAssertTrue(app.staticTexts["Drag to pan"].waitForExistence(timeout: 5))
@@ -660,16 +696,13 @@ private final class IOSTabStub: URLProtocol {
             XCTAssertTrue(review.waitForExistence(timeout: 5))
             XCTAssertTrue(scrollHint.waitForExistence(timeout: 5))
         }
-        reviewAndCancel("initial")
-        let bounds = page.frame.size
-        let scale = min(bounds.width / 960, bounds.height / 720)
+        try reviewAndCancel("initial")
         for index in [0, 2, 1] {
-            let slot = TabFixture.slotRect(index)
-            let y = 0.5 + (slot.midY - 360) * scale / bounds.height
+            let bounds = page.frame
+            let y = (slotCenter(index, in: bounds) - bounds.minY) / bounds.height
             page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)).tap()
             XCTAssertTrue(review.wait(for: \.isEnabled, toEqual: true, timeout: 5))
-            capture("Shared tab selected \(index + 9) am")
-            reviewAndCancel("\(index + 9) am")
+            try reviewAndCancel("\(index + 9) am", expectedSlot: index)
         }
         app.buttons["Zoom in"].tap()
         capture("Shared tab zoomed")
