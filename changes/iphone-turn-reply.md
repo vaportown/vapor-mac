@@ -1,1 +1,0 @@
-- Share the latest original reply with one nearby iPhone. Review the full text on your Mac, then scan the code on iPhone to read and fold the reply. Sharing ends after two minutes or when you close the view.
