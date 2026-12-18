@@ -40,9 +40,14 @@ public struct FieldSubject: Hashable, Sendable {
         self.init(kind: .mission, id: mission.id, host: mission.host, project: mission.brief.project)
     }
 
-    public func permits(_ mode: RelayConnectionMode, projects: [ProjectInfo]) -> Bool {
+    var forumHost: String? {
         guard !id.isEmpty, project != "*", !project.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              let host, !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+              let host, !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return host
+    }
+
+    public func permits(_ mode: RelayConnectionMode, projects: [ProjectInfo]) -> Bool {
+        guard let host = forumHost else { return false }
         guard mode.isLocalLoopback || (mode.isCloudRelay && mode.bearerToken != nil) else { return false }
         return projects.filter { row in
             SessionIdentity.same(row.name, project) &&

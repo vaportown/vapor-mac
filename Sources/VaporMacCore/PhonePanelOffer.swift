@@ -11,6 +11,7 @@ public struct PhonePanelOffer: Equatable, Identifiable, Sendable {
     public let detail: String
     package let action: String
     private let subject: FieldSubject
+    private let file: NearbyFilePreview.Offer?
     private let current: @MainActor @Sendable () -> Bool
     private let presentation: UUID
     private let show: @MainActor @Sendable () -> Void
@@ -24,6 +25,7 @@ public struct PhonePanelOffer: Equatable, Identifiable, Sendable {
                             current: @escaping @MainActor @Sendable () -> Bool) {
         guard subject.kind == .session, let host = subject.host, !host.isEmpty else { return nil }
         self.subject = subject
+        file = files.offer
         switch (links.offer, files.available) {
         case (.some(let article), false):
             app = .links
@@ -69,6 +71,18 @@ public struct PhonePanelOffer: Equatable, Identifiable, Sendable {
 
     @MainActor public func open(in expected: FieldSubject) -> Bool {
         guard visible(in: expected) != nil else { return false }
+        show()
+        return true
+    }
+
+    // Matching the reference only enables the action. No block can be
+    // requested until the person taps and the same offer is revalidated.
+    @MainActor package func permits(_ image: ForumImage, in expected: FieldSubject) -> Bool {
+        visible(in: expected) != nil && file?.matches(image, in: expected) == true
+    }
+
+    @MainActor package func open(_ image: ForumImage, in expected: FieldSubject) -> Bool {
+        guard permits(image, in: expected) else { return false }
         show()
         return true
     }

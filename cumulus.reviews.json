@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "The pinned vlint 0.9.3 map resolves move-missions to the real mixed-grid test. Its four images use VLINT_WALK_DIR in the mapped order. The hidden window prohibits activation and checks the removed target, a fresh drop at the same point and the resulting order. The Cumulus cases reject an incorrect runner or recovery image.",
-    "fingerprint": "71cf8998f45488554cf9c6f38ad4fc1c190187f3c81cadaa8808336ead0f66da"
+    "evidence": "Pinned vlint 0.9.3 mapped 74 journeys, 28 commands, 492 steps and 484 distinct images. All 64 documented names and 337 source and runner paths resolved. Checked VLINT_WALK_DIR, compact output names and iPhone frame lists. The mixed-grid test records both widths, a removed drop target and a new drop. Version 2 was rejected. The 612 Cumulus cases check added steps, missing actions, changed Forum and Mission frames and an unrelated note.",
+    "fingerprint": "fd96623139efab38e1cb6fc2efa2b9394d083cdf2b5a1a738e541be0a25de7c7"
   },
   "mac.minimum": {
     "assessment": "supported",

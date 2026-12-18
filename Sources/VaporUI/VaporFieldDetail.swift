@@ -254,6 +254,15 @@ public struct VaporFieldDetail<Detail: View>: View {
     @State private var sharedItem: PhonePanelOffer?
     private var browserPin: PhoneBrowserPin?
     private var music: (() -> AnyView)?
+    private var forumImage: (@MainActor (ForumImage, (@MainActor () -> Void)?) -> AnyView)?
+
+    public func phoneForumImage<Preview: View>(
+        @ViewBuilder _ make: @escaping @MainActor (ForumImage, (@MainActor () -> Void)?) -> Preview
+    ) -> Self {
+        var view = self
+        view.forumImage = { AnyView(make($0, $1)) }
+        return view
+    }
 
     public func phoneMusic<Music: View>(@ViewBuilder _ make: @escaping () -> Music) -> Self {
         var view = self
@@ -780,10 +789,34 @@ public struct VaporFieldDetail<Detail: View>: View {
     }
 
     #if os(iOS)
+    private func showSharedItem(_ reading: FieldForumReading) {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        reading.expandedSheet = false
+        collapse()
+    }
+
+    private func imagePreview(_ reading: FieldForumReading, tab: ConversationPanel.Tab) -> ForumImagePreview? {
+        guard let forumImage, reading.subject.kind == .session, let snapshot = reading.snapshot else { return nil }
+        let thread = reading.thread
+        let offer = sharedItem
+        return { image in
+            guard scene == .active, let offer, offer.permits(image, in: reading.subject) else {
+                return forumImage(image, nil)
+            }
+            return forumImage(image) {
+                guard scene == .active, selectedReading === reading, !reading.folded, !reading.choosingApp,
+                      reading.tab == tab, reading.snapshot == snapshot, SessionIdentity.same(reading.thread, thread),
+                      offer == sharedItem, offer.open(image, in: reading.subject) else { return }
+                showSharedItem(reading)
+            }
+        }
+    }
+
     @ViewBuilder private func phonePage(_ reading: FieldForumReading, allowed: Bool) -> some View {
         if let tab = reading.tab {
             if tab.app == .forum && allowed {
                 ProjectForumPanel(reading: reading, client: client, expand: nil)
+                    .environment(\.forumImagePreview, imagePreview(reading, tab: tab))
                     .id(ObjectIdentifier(reading))
             } else if tab.app == .music, let music {
                 music().id(reading.subject)
@@ -797,9 +830,7 @@ public struct VaporFieldDetail<Detail: View>: View {
                 PhonePanelGuide(app: tab.app, session: reading.subject.kind == .session, offer: offer, open: {
                     guard scene == .active, self.reading === reading, reading.tab == tab,
                           let offer, offer == sharedItem, offer.app == tab.app, offer.open(in: reading.subject) else { return }
-                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    reading.expandedSheet = false
-                    collapse()
+                    showSharedItem(reading)
                 }, browser: allowed && tab.app == .browser ? browser?(nil) : nil)
             }
         }

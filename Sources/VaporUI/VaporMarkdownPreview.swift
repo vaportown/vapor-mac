@@ -54,6 +54,7 @@ actor MarkdownPreview {
         }
 
         var fallback: String {
+            if MarkdownReading.containsMedia(source.text) { return "Formatting…" }
             let visible = MarkdownReading.literalPreview(source.text, limit: 512)
             return visible.replacingOccurrences(of: "\n", with: " ")
                 + (truncated || source.text.utf8.count > 512 ? "…" : "")
@@ -101,11 +102,30 @@ actor MarkdownPreview {
             spans.append(flat)
         }
         let (markdown, literal) = input.parts
+        var clippedMedia = false
         for block in markdownDocument(source: markdown) {
             if clipped { break }
             if block.kind == .rule { continue }
             if !spans.isEmpty { append(.text(block.marker.isEmpty ? " · " : " ", label: true)) }
             if !block.marker.isEmpty { append(.text(block.marker + " ", label: true)) }
+            if let sketch = MarkdownReading.sketch(block, in: markdown) {
+                append(.text(sketch.ariaLabel))
+                continue
+            }
+            if let image = MarkdownReading.image(block, in: markdown) {
+                append(.text(image.alt))
+                continue
+            }
+            // A preview can end before the closing fence. Leave validation
+            // to the full reader and never fetch more bytes for this row.
+            if input.truncated, block.kind == .code, block.end == markdown.utf8.count,
+               block.info == "vapor-sketch" || block.info == "vapor-image" {
+                // A URL inside the last JSON word may have been split off
+                // to avoid turning an incomplete address into a link.
+                clippedMedia = true
+                append(.text(block.info == "vapor-sketch" ? "Diagram" : "Image"))
+                continue
+            }
             let heading = block.kind == .heading || block.kind == .tableHeader
             let groups = block.cells.isEmpty ? [block.runs] : block.cells.map(\.runs)
             let captions = MarkdownWebLink.captions(block, source: markdown)
@@ -116,7 +136,7 @@ actor MarkdownPreview {
                 }
             }
         }
-        if let literal {
+        if let literal, !clippedMedia {
             if !spans.isEmpty { append(.text(" ")) }
             append(.text(literal))
         }

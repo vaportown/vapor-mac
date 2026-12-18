@@ -418,6 +418,9 @@ class CIScopeTests(unittest.TestCase):
                                      [step["image"] for step in journeys[journey]["steps"]])
                 self.assertIn("SessionRowActionTests/testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect", dict(media))
                 self.assertIn("SessionRowActionTests/testSummaryHistoryClosesWhenUpdatesPause", dict(details))
+                images = dict(details)["SessionRowActionTests/testForumOpensOnlyTheReferencedShareAndReturnsAfterWithdrawal"]
+                self.assertEqual([name + ".png" for name in images],
+                                 [step["image"] for step in journeys["ios-forum-image"]["steps"]])
                 music = dict(details)["SessionRowActionTests/testMusicRestoresTwoTakesAndLinksOnlyTheChosenScore"]
                 self.assertEqual([name + ".png" for name in music],
                                  [step["image"] for step in journeys["ios-session-music"]["steps"]])

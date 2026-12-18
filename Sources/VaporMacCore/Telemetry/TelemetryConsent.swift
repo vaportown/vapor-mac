@@ -98,10 +98,31 @@ public struct TelemetryConsent: Codable, Equatable, Sendable {
         return TelemetryHash.hex((0..<32).map { _ in UInt8.random(in: .min ... .max, using: &generator) })
     }
 
+    // Consent writes and event producers may run on separate executors.
+    // Keep the mutable formatter behind the lock and retain no event values.
+    private final class Timestamp: @unchecked Sendable {
+        private let lock = NSLock()
+        private let formatter = ISO8601DateFormatter()
+
+        init() { formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds] }
+
+        func string(from date: Date) -> String {
+            lock.withLock { formatter.string(from: date) }
+        }
+
+        func date(from text: String) -> Date? {
+            lock.withLock { formatter.date(from: text) }
+        }
+    }
+
+    private static let timestamp = Timestamp()
+
     public static func rfc3339(_ date: Date) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.string(from: date)
+        timestamp.string(from: date)
+    }
+
+    static func date(fromRFC3339 text: String) -> Date? {
+        timestamp.date(from: text)
     }
 }
 

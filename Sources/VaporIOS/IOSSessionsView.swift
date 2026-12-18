@@ -526,7 +526,7 @@ struct IOSSessionsView: View {
         let browserPin = store.browserPin(for: task)
         var panel = reader
         #if DEBUG && targetEnvironment(simulator)
-        if store.isPreview, IOSPreview.meetingStorage != nil { panel = store.client }
+        if store.isPreview, IOSPreview.meetingStorage != nil || IOSPreview.forumImage { panel = store.client }
         #endif
         let subject = FieldSubject(task, mode: mode, hosts: store.state.hosts)
         return VaporFieldDetail(subject: subject, client: panel,
@@ -556,6 +556,7 @@ struct IOSSessionsView: View {
             }
         }
         .phoneMusic { IOSMusicPanel(store: store, task: task, visit: store.accountVisit) }
+        .phoneForumImage { IOSForumImage(image: $0, open: $1) }
         .phoneBrowser(browserPin) {
             if #available(iOS 26, *), !store.isPreview, let browserPin, let host = store.macChoices.host(task.hostId) {
                 IOSTabLauncher(store: store, host: host, task: task)
@@ -841,6 +842,10 @@ struct IOSSessionsView: View {
                                     .font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
                             }
                         }.padding(.horizontal, IOSMetric.gutter).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
+                            // A Mission arriving after the sessions can leave the scroll host at
+                            // its old height. Measure all rows before the host resizes so a title
+                            // and activity card never spill out of a 44-point button.
+                            .fixedSize(horizontal: false, vertical: true)
                             .environment(\.vaporProjectLabels, groups.projectLabels)
                             .coordinateSpace(name: "iosSessionsDocument")
                             .onPreferenceChange(SelectedSessionFrameKey.self) { frame in
