@@ -248,6 +248,8 @@ bunx --package "$vlint_package" vlint walk keyboard-sessions keyboard-missions s
 # On a Mac with full Xcode and Metal, check the order before and after a Mission disappears
 # during a drag. This replay runs offscreen, prohibits activation, and uses no live host.
 bunx --package "$vlint_package" vlint walk move-missions
+# On a Mac with full Xcode, check outside clicks during menu dismissal in a hidden window with activation disabled.
+bunx --package "$vlint_package" vlint walk menu-dismissal
 bunx --package "$vlint_package" vlint walk read-session-chapters session-harness-switch
 bunx --package "$vlint_package" vlint walk mac-turn-image
 bunx --package "$vlint_package" vlint walk mac-turn-reply

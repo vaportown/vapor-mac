@@ -71,6 +71,58 @@ final class MenuSearchRedrawTests: XCTestCase {
         view.layoutSubtreeIfNeeded()
     }
 
+    // Keep the removal animation active without ordering a window on screen.
+    private final class MenuWindow: NSWindow {
+        override var occlusionState: NSWindow.OcclusionState { [.visible] }
+    }
+
+    private struct MenuTarget: NSViewRepresentable {
+        let target: NSView
+        func makeNSView(context: Context) -> NSView { target }
+        func updateNSView(_ view: NSView, context: Context) {}
+    }
+
+    func testDismissingAMenuReturnsTheNextClickDuringTheFade() throws {
+        let app = NSApplication.shared
+        _ = app.setActivationPolicy(.prohibited)
+        XCTAssertEqual(app.activationPolicy(), .prohibited)
+        let menus = VaporOverlayCoordinator()
+        let target = NSView()
+        let frame = CGRect(origin: .zero, size: Self.size)
+        let host = NSHostingView(rootView: ZStack {
+            MenuTarget(target: target)
+            VaporMenuOverlayHost(coordinator: menus)
+        }.background(VaporTheme.panelBg).coordinateSpace(name: "vaporPanel"))
+        host.sizingOptions = []
+        host.frame = frame
+        let window = MenuWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        settle(host)
+        let parent = try XCTUnwrap(host.superview)
+        let point = parent.convert(CGPoint(x: 350, y: 440), from: host)
+        XCTAssertTrue(host.hitTest(point) === target)
+
+        let anchor = CGRect(x: 12, y: 48, width: 64, height: 22)
+        for title in ["Projects", "Sessions"] {
+            menus.open(id: title, anchorRect: anchor, items: [VaporMenuItem(id: title, title: title, action: {})])
+            settle(host)
+            _ = try draw(host, saveAs: "menu-open-" + title.lowercased())
+            XCTAssertTrue(host.hitTest(point) === host)
+
+            XCTAssertTrue(menus.handleHardwareKey(.escape))
+            // Hit-test in the same turn. Waiting for the fade would hide a lost click.
+            host.layoutSubtreeIfNeeded()
+            XCTAssertTrue(host.hitTest(point) === target)
+        }
+
+        menus.showHoverCard(id: "details", anchorRect: anchor, prefersAbove: false,
+                            interactive: true, content: AnyView(Text("Details").padding()))
+        settle(host)
+        XCTAssertTrue(host.hitTest(point) === host)
+    }
+
     /// What the window server would show: each layer's stored contents, composited. Unlike
     /// `cacheDisplay`, this does not ask any view to draw again, so a layer that was never
     /// told to redraw shows up empty here as it does on screen.
@@ -89,9 +141,10 @@ final class MenuSearchRedrawTests: XCTestCase {
             context.scaleBy(x: 1, y: -1)
         }
         try XCTUnwrap(view.layer).render(in: context)
-        if let folder = ProcessInfo.processInfo.environment["VAPOR_TEST_IMAGES"] {
+        let environment = ProcessInfo.processInfo.environment
+        if let folder = environment["VLINT_WALK_DIR"] ?? environment["VAPOR_TEST_IMAGES"] {
             let url = URL(fileURLWithPath: folder).appendingPathComponent("\(name).png")
-            try rep.representation(using: .png, properties: [:])?.write(to: url)
+            try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: url)
         }
         return rep
     }
