@@ -308,8 +308,14 @@ final class OnDeviceChatTests: XCTestCase {
                               CGSize(width: VaporTheme.panelWidth, height: VaporTheme.panelHeight))
         defer { panel.close() }
         let view = try XCTUnwrap(panel.contentView)
+        _ = try SnapshotRenderer.element(in: view, id: "vapor.offline.chat.help")
         try press("vapor.dispatch.offline", in: view)
         try await waitFor { chat.status?.state == .available }
+        let initialPrompts = await backend.prompts
+        XCTAssertTrue(initialPrompts.isEmpty)
+        XCTAssertTrue(chat.draft.isEmpty)
+        XCTAssertTrue(store.visiblePendingDispatches.isEmpty)
+        XCTAssertEqual(store.dispatchPrompt, "Keep this session draft")
         try await checkpoint("local-offer", in: view)
         let reads = await backend.downloads
         XCTAssertEqual(reads, 0)
@@ -356,6 +362,14 @@ final class OnDeviceChatTests: XCTestCase {
         XCTAssertEqual(chat.turns.count, 1)
         try await checkpoint("local-answer", in: view)
 
+        var relaunched = false
+        store.showNotice(UpdateHoldNotices.askAgain(forChat: true, relaunchNow: { relaunched = true }, keepWaiting: {}))
+        try await checkpoint("local-update", in: view)
+        try press("vapor.notice.dismiss", in: view)
+        XCTAssertNil(store.notice)
+        XCTAssertFalse(relaunched)
+        XCTAssertEqual(chat.turns.count, 1)
+
         var expanded = false
         store.onOpenLocalWindow = { expanded = true }
         try press("vapor.local.expand", in: view)
@@ -401,6 +415,34 @@ final class OnDeviceChatTests: XCTestCase {
         XCTAssertTrue(chat.canSend)
         let prompts = await backend.prompts
         XCTAssertTrue(prompts.isEmpty)
+    }
+
+    func testRelaunchWaitsAcrossTheTransitionFromTypingToAnswering() async throws {
+        let backend = ChatFixture()
+        let chat = OnDeviceChat(host: OnDeviceHost(backend: backend))
+        chat.refresh()
+        try await finish(chat)
+        XCTAssertFalse(chat.holdsRelaunch)
+        let gate = UpdateRecordingGate()
+        gate.localChat = chat
+        var relaunches = 0
+        let question = "What should I cut first?"
+        chat.draft = question
+        XCTAssertTrue(gate.shouldPostpone { relaunches += 1 })
+        await backend.pause()
+        chat.send()
+        try await waitFor { !chat.partial.isEmpty }
+        XCTAssertTrue(chat.draft.isEmpty)
+        XCTAssertEqual(relaunches, 0)
+        XCTAssertTrue(gate.isHoldingAnUpdate)
+        chat.stop()
+        try await finish(chat)
+        XCTAssertEqual(chat.draft, question)
+        XCTAssertTrue(gate.isHoldingAnUpdate)
+        chat.startOver()
+        try await waitFor { relaunches == 1 }
+        XCTAssertFalse(gate.isHoldingAnUpdate)
+        XCTAssertFalse(chat.holdsRelaunch)
     }
 
     func testRejectedToolCallPreservesTheEarlierReadAndLeavesTheProjectAlone() async throws {

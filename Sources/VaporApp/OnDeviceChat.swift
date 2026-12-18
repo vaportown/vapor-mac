@@ -43,6 +43,18 @@ final class OnDeviceChat {
     private(set) var focus = 0
     @ObservationIgnored private(set) var operation: Task<Void, Never>?
 
+    /// Prompts, staged edits and undo receipts stay in this process. A scheduled
+    /// update must not persist them in the session draft or silently discard them.
+    var holdsRelaunch: Bool {
+        if !draft.isEmpty || !turns.isEmpty || chooser != nil || folder != nil { return true }
+        switch activity {
+        case .idle, .checking: return false
+        case .opening, .editing, .downloading, .testing, .answering, .stopping: return true
+        }
+    }
+
+    var pendingFileChange: Task<Void, Never>? { activity == .editing ? operation : nil }
+
     init(host: OnDeviceHost = OnDeviceHost(), selectFolder: @escaping SelectFolder = OnDeviceFolder.pick) {
         self.host = host
         self.selectFolder = selectFolder

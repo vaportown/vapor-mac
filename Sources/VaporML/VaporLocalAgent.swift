@@ -13,60 +13,39 @@ public actor VaporLocalAgent: LocalAgentBackend {
     struct Model: Sendable {
         let id: String
         let name: String
-        let parts: [ModelManifest]
-        var bytes: Int64 { parts.flatMap(\.files).reduce(0) { $0 + $1.bytes } }
+        let manifest: ModelManifest
+        var bytes: Int64 { manifest.files.reduce(0) { $0 + $1.bytes } }
 
         func status(_ state: LocalAgentStatus.State) -> LocalAgentStatus {
             LocalAgentStatus(modelID: id, displayName: name, bytes: bytes, state: state)
         }
 
-        static func select(hardware: VaporMLHardwareProfile, store: ModelStore) throws -> Model? {
+        /// Use the model qualified with the SDK's tool grammar, regardless of
+        /// what a different feature or app has installed in the shared store.
+        static func select(hardware: VaporMLHardwareProfile) throws -> Model? {
             guard !hardware.isIOS, hardware.ramGigabytes >= 8 else { return nil }
-            let catalog = try NativeModelCatalog.manifests()
-            func candidate(_ id: String, _ name: String) throws -> Model {
-                guard let target = catalog[id] else { throw AgentError.vaporUnavailable }
-                let parts = id == "inkling-2-mini" ? [target, try NativeModelCatalog.drafterManifest()] : [target]
-                return Model(id: id, name: name, parts: parts)
-            }
-            // Start with the same small model on every Mac. A larger memory
-            // budget allows reuse of an existing model, never a larger first download.
-            let firstDownload = try candidate("gemma-4-e2b", "Gemma 4 E2B")
-            var models = [firstDownload]
-            if hardware.ramGigabytes >= 16 {
-                models.append(try candidate("gemma-4-e4b", "Gemma 4 E4B (experimental)"))
-            }
-            if hardware.ramGigabytes >= 32 {
-                models.append(try candidate("inkling-2-mini", "Inkling 2 Mini (experimental)"))
-                models.append(try candidate("gemma-4-26b-a4b", "Gemma 4 26B A4B (experimental)"))
-            }
-            // Prefer a compatible download shared by another app over a second download.
-            let known = models.filter { model in
-                model.parts.allSatisfy { store.installedEntry(for: $0) != nil }
-            }
-            return known.first { $0.installation(in: store) == .ready } ?? known.first ?? firstDownload
+            let id = "gemma-4-e2b"
+            guard let manifest = try NativeModelCatalog.manifests()[id] else { throw AgentError.vaporUnavailable }
+            return Model(id: id, name: "Gemma 4 E2B", manifest: manifest)
         }
 
         func installation(in store: ModelStore) -> LocalAgentStatus.State {
-            for part in parts {
-                guard let folder = store.installedEntry(for: part) else {
-                    return FileManager.default.fileExists(atPath: store.root.appendingPathComponent(part.name).path)
-                        ? .damaged : .available
-                }
-                // The cold load hashes every file. Refreshing the picker only reads sizes.
-                do { try store.verifyDirectory(folder, manifest: part, verifyContents: false) }
-                catch { return .damaged }
+            guard let folder = store.installedEntry(for: manifest) else {
+                return FileManager.default.fileExists(atPath: store.root.appendingPathComponent(manifest.name).path)
+                    ? .damaged : .available
             }
+            // The cold load hashes every file. Refreshing the picker only reads sizes.
+            do { try store.verifyDirectory(folder, manifest: manifest, verifyContents: false) }
+            catch { return .damaged }
             return .ready
         }
 
         /// An approved repair swaps the faulty directory atomically. A running helper
         /// must notice that replacement without requiring the caller to restart it.
-        func copies(in store: ModelStore) -> [ino_t] {
-            parts.map { part in
-                var info = stat()
-                let path = store.root.appendingPathComponent(part.name).path
-                return lstat(path, &info) == 0 ? info.st_ino : 0
-            }
+        func inode(in store: ModelStore) -> ino_t {
+            var info = stat()
+            let path = store.root.appendingPathComponent(manifest.name).path
+            return lstat(path, &info) == 0 ? info.st_ino : 0
         }
     }
 
@@ -78,14 +57,14 @@ public actor VaporLocalAgent: LocalAgentBackend {
     private let complete: Completion
     private var selection: (ModelStore, Model?)?
     private var activity: LocalAgentStatus?
-    private var failedCopies: [ino_t]?
+    private var failedInode: ino_t?
 
     public init() {
         configuration = {
             // Ignore development endpoint and directory overrides for the private agent.
             let store = ModelStore(root: ModelStoreLocation.root())
             #if arch(arm64)
-            return (store, try Model.select(hardware: .current, store: store))
+            return (store, try Model.select(hardware: .current))
             #else
             return (store, nil)
             #endif
@@ -126,12 +105,12 @@ public actor VaporLocalAgent: LocalAgentBackend {
         try Task.checkCancellation()
         if let activity { return activity }
         let (store, selected) = try selected()
-        guard let model = selected, let main = model.parts.first else {
+        guard let model = selected else {
             return LocalAgentStatus(modelID: "local", displayName: "On this Mac", bytes: 0, state: .unsupported)
         }
-        let state = failedCopies == model.copies(in: store) ? .damaged : model.installation(in: store)
+        let state = failedInode == model.inode(in: store) ? .damaged : model.installation(in: store)
         if state == .ready {
-            if !LocalLLMRouter.canColdLoad(model.id, manifest: main, chat: true),
+            if !LocalLLMRouter.canColdLoad(model.id, manifest: model.manifest, chat: true),
                !(await NativeInference.shared.hasLanguageModel(model.id, in: store)) {
                 return model.status(.insufficientMemory)
             }
@@ -153,7 +132,7 @@ public actor VaporLocalAgent: LocalAgentBackend {
         if let approval {
             guard activity == nil else { throw AgentError.busy }
             guard approval == model.status(.damaged) else { throw AgentError.setupRequired }
-            failedCopies = model.copies(in: store)
+            failedInode = model.inode(in: store)
         }
         let offer = try await status()
         guard activity == nil else { throw AgentError.busy }
@@ -165,20 +144,15 @@ public actor VaporLocalAgent: LocalAgentBackend {
         defer { activity = nil }
         let total = Double(max(1, model.bytes))
         progress(0)
-        var completed: Int64 = 0
-        for part in model.parts {
-            try Task.checkCancellation()
-            let before = completed
-            let installer = ModelInstaller(store: store, manifest: part, progress: { bytes in
-                progress(Double(before + bytes) / total)
-            }, allowRepair: offer.state == .damaged)
-            _ = try await installer.install()
-            completed += part.files.reduce(0) { $0 + $1.bytes }
-        }
+        try Task.checkCancellation()
+        let installer = ModelInstaller(store: store, manifest: model.manifest, progress: { bytes in
+            progress(Double(bytes) / total)
+        }, allowRepair: offer.state == .damaged)
+        _ = try await installer.install()
         try Task.checkCancellation()
         let models = Array(try NativeModelCatalog.manifests().values) + [ParakeetArtifacts.manifest, try NativeModelCatalog.drafterManifest()]
         try store.recordUses(appIdentifier: "town.vapor.app", manifests: models)
-        failedCopies = nil
+        failedInode = nil
         progress(1)
     }
 
@@ -212,7 +186,7 @@ public actor VaporLocalAgent: LocalAgentBackend {
             if error == LocalLLMRouter.insufficientMemory {
                 throw AgentError.insufficientMemory
             }
-            failedCopies = model.copies(in: store)
+            failedInode = model.inode(in: store)
             throw AgentError.setupRequired
         } catch let error as AgentError {
             throw error

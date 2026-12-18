@@ -56,6 +56,30 @@ final class UpdateRecordingGateTests: XCTestCase {
         XCTAssertEqual(events.filter { $0 == "relaunch" }.count, 1, "the held relaunch runs once")
     }
 
+    func testFinishingDictationCannotDiscardAnOfflineDraft() {
+        let chat = OnDeviceChat()
+        gate.localChat = chat
+        gate.dictationActiveChanged(true)
+        XCTAssertTrue(gate.shouldPostpone { [unowned self] in relaunch() })
+        chat.draft = "Unsent local question"
+        gate.dictationActiveChanged(false)
+        XCTAssertTrue(gate.isHoldingAnUpdate)
+        XCTAssertTrue(gate.isChatActive)
+        XCTAssertFalse(events.contains("relaunch"))
+        let message = UpdateHoldNotices.held(forChat: true) {}
+        XCTAssertTrue(UpdateHoldNotices.isUpdateHoldNotice(message))
+        XCTAssertFalse(message.message.contains(chat.draft))
+        timers.fireLive()
+        XCTAssertTrue(gate.isAskingAgain)
+        let reminder = UpdateHoldNotices.askAgain(forChat: true, relaunchNow: gate.relaunchNow, keepWaiting: gate.keepWaiting)
+        XCTAssertEqual(reminder.message, UpdateRecordingGate.chatMessage)
+        reminder.secondaryAction?.perform()
+        XCTAssertTrue(gate.isHoldingAnUpdate)
+        reminder.primaryAction?.perform()
+        XCTAssertFalse(gate.isHoldingAnUpdate)
+        XCTAssertEqual(events.suffix(3), ["released", "keep draft", "relaunch"])
+    }
+
     func testThePanelSaysTheRelaunchWaitsForDictation() {
         XCTAssertEqual(UpdateRecordingGate.heldMessage, "Vapor will relaunch when dictation finishes.")
         var relaunched = false

@@ -21,6 +21,7 @@ struct PoolView: View {
     var body: some View {
         VStack(spacing: 0) {
             if store.localChat.showsPanel {
+                if UpdateHoldNotices.isUpdateHoldNotice(store.notice) { noticeBanner }
                 OnDeviceChatView(chat: store.localChat, menus: overlayCoordinator, back: store.leaveLocalChat,
                                  expand: { store.onOpenLocalWindow?() })
             } else {
@@ -83,17 +84,7 @@ struct PoolView: View {
                     .padding(.vertical, 6)
                 }
 
-                if let notice = store.notice {
-                    banner(
-                        glyph: glyphForNotice(notice.tone),
-                        tint: tintForNotice(notice.tone),
-                        text: notice.message,
-                        primaryAction: notice.primaryAction,
-                        secondaryAction: notice.secondaryAction
-                    ) {
-                        store.dismissNotice()
-                    }
-                }
+                noticeBanner
 
                 content
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -376,6 +367,20 @@ struct PoolView: View {
         case .warning: return VaporTheme.warn
         case .info: return VaporTheme.rexBlue
         case .success: return VaporTheme.ok
+        }
+    }
+
+    @ViewBuilder private var noticeBanner: some View {
+        if let notice = store.notice {
+            banner(
+                glyph: glyphForNotice(notice.tone),
+                tint: tintForNotice(notice.tone),
+                text: notice.message,
+                primaryAction: notice.primaryAction,
+                secondaryAction: notice.secondaryAction
+            ) {
+                store.dismissNotice()
+            }
         }
     }
 

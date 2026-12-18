@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import Foundation
+import Observation
 import Sparkle
 
-/// Updates wait while dictation would lose words. Sparkle installs an update by relaunching
+/// Updates wait while dictation would lose words or an offline chat is open.
+/// Sparkle installs an update by relaunching
 /// the app, and a relaunch ends a recording that is listening or still turning its last words
 /// into text, and loses words not yet in the draft. So the relaunch the person asked for waits
 /// until the store says dictation has let go: listening, working, inserting, and the send that
@@ -19,6 +21,7 @@ final class UpdateRecordingGate {
     static let holdLimit: TimeInterval = 30 * 60
     static let heldMessage = "Vapor will relaunch when dictation finishes."
     static let askAgainMessage = "Dictation has kept the update waiting for 30 minutes. Relaunch Vapor now to finish it?"
+    static let chatMessage = "Update paused. Relaunching clears your offline chat, draft and Undo history. Saved edits stay on disk."
 
     /// Runs `body` after `delay` on the main actor; the returned closure cancels it.
     typealias Schedule = (TimeInterval, @escaping @MainActor () -> Void) -> () -> Void
@@ -28,6 +31,9 @@ final class UpdateRecordingGate {
     private let holdLimit: TimeInterval
     private let schedule: Schedule
     private(set) var isDictationActive = false
+    weak var localChat: OnDeviceChat?
+    private(set) var isChatActive = false
+    private var observation: UUID?
     /// True once the limit passed and the person was asked again.
     private(set) var isAskingAgain = false
 
@@ -43,17 +49,19 @@ final class UpdateRecordingGate {
         self.schedule = schedule
     }
 
-    /// Whether an install is waiting for dictation.
+    /// Whether an install is waiting for dictation or offline work.
     var isHoldingAnUpdate: Bool { pendingRelaunch != nil }
 
     /// Sparkle asks before it relaunches. True postpones; `relaunch` then runs when dictation
     /// lets go, or when the person says to.
     func shouldPostpone(relaunch: @escaping () -> Void) -> Bool {
-        guard isDictationActive else {
+        isChatActive = localChat?.holdsRelaunch == true
+        guard isDictationActive || isChatActive else {
             beforeRelaunch()
             return false
         }
         pendingRelaunch = relaunch
+        observeChat()
         isAskingAgain = false
         armLimit()
         onHoldChange(true)
@@ -64,14 +72,43 @@ final class UpdateRecordingGate {
     /// words are in the draft and any send they asked for has been made.
     func dictationActiveChanged(_ active: Bool) {
         isDictationActive = active
-        guard !active, pendingRelaunch != nil else { return }
-        relaunchNow()
+        if !active { resumeIfPossible() }
+    }
+
+    // Observe only while Sparkle has a pending relaunch. Check after the
+    // current event so clearing the editor to send a message cannot look idle.
+    private func observeChat() {
+        guard let localChat else { return }
+        let token = UUID()
+        observation = token
+        withObservationTracking {
+            _ = localChat.holdsRelaunch
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.observation == token else { return }
+                self.resumeIfPossible()
+                if self.isHoldingAnUpdate { self.observeChat() }
+            }
+        }
+    }
+
+    private func resumeIfPossible() {
+        guard isHoldingAnUpdate else { return }
+        let wasChatActive = isChatActive
+        isChatActive = localChat?.holdsRelaunch == true
+        if !isDictationActive && !isChatActive {
+            relaunchNow()
+        } else if wasChatActive != isChatActive {
+            if isAskingAgain { onAskAgain() } else { onHoldChange(true) }
+        }
     }
 
     /// The person chose to relaunch now, or dictation let go.
     func relaunchNow() {
         guard let relaunch = pendingRelaunch else { return }
         pendingRelaunch = nil
+        observation = nil
+        isChatActive = false
         isAskingAgain = false
         cancelLimit?()
         cancelLimit = nil
@@ -114,19 +151,20 @@ enum UpdateHoldNotices {
     static let relaunchNowLabel = "Relaunch Now"
     static let keepWaitingLabel = "Keep Waiting"
 
-    static func held(relaunchNow: @escaping @MainActor () -> Void) -> VaporNotice {
-        VaporNotice(tone: .info, message: UpdateRecordingGate.heldMessage,
+    static func held(forChat: Bool = false, relaunchNow: @escaping @MainActor () -> Void) -> VaporNotice {
+        VaporNotice(tone: .info, message: forChat ? UpdateRecordingGate.chatMessage : UpdateRecordingGate.heldMessage,
                     primaryAction: VaporNoticeAction(label: relaunchNowLabel, perform: relaunchNow))
     }
 
-    static func askAgain(relaunchNow: @escaping @MainActor () -> Void,
+    static func askAgain(forChat: Bool = false, relaunchNow: @escaping @MainActor () -> Void,
                          keepWaiting: @escaping @MainActor () -> Void) -> VaporNotice {
-        VaporNotice(tone: .info, message: UpdateRecordingGate.askAgainMessage,
+        VaporNotice(tone: .info, message: forChat ? UpdateRecordingGate.chatMessage : UpdateRecordingGate.askAgainMessage,
                     primaryAction: VaporNoticeAction(label: relaunchNowLabel, perform: relaunchNow),
                     secondaryAction: VaporNoticeAction(label: keepWaitingLabel, perform: keepWaiting))
     }
 
     static func isUpdateHoldNotice(_ notice: VaporNotice?) -> Bool {
         notice?.message == UpdateRecordingGate.heldMessage || notice?.message == UpdateRecordingGate.askAgainMessage
+            || notice?.message == UpdateRecordingGate.chatMessage
     }
 }

@@ -397,6 +397,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             self.isMicrophoneOpen = open
             self.updateStatusIcon(for: self.shownBadge ?? self.store.state.statusBadge, force: true)
         }
+        updateGate.localChat = store.localChat
         store.onDictationHoldChange = { [weak self] holds in
             self?.updateGate.dictationActiveChanged(holds)
         }
@@ -413,7 +414,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         updateGate.onHoldChange = { [weak self] held in
             guard let self else { return }
             if held {
-                self.store.showNotice(UpdateHoldNotices.held(relaunchNow: { [weak self] in self?.updateGate.relaunchNow() }))
+                self.store.showNotice(UpdateHoldNotices.held(forChat: self.updateGate.isChatActive,
+                    relaunchNow: { [weak self] in self?.updateGate.relaunchNow() }))
             } else if UpdateHoldNotices.isUpdateHoldNotice(self.store.notice) {
                 self.store.dismissNotice()
             }
@@ -421,6 +423,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         updateGate.onAskAgain = { [weak self] in
             guard let self else { return }
             self.store.showNotice(UpdateHoldNotices.askAgain(
+                forChat: self.updateGate.isChatActive,
                 relaunchNow: { [weak self] in self?.updateGate.relaunchNow() },
                 keepWaiting: { [weak self] in self?.updateGate.keepWaiting() }))
         }
@@ -799,9 +802,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         bridgeKeepAwakeOnTerminate = KeepAwakeController.shouldBridgeTermination(
             appleEvent: NSAppleEventManager.shared().currentAppleEvent)
-        guard let pending = store.finishSpeechForQuit() else { return .terminateNow }
+        let pending = store.finishSpeechForQuit()
+        let edit = store.localChat.pendingFileChange
+        guard pending != nil || edit != nil else { return .terminateNow }
         Task {
-            let saved = await pending.value
+            await edit?.value
+            let saved = await pending?.value ?? true
             if !saved {
                 bridgeKeepAwakeOnTerminate = false
                 keepAwake.cancelRelaunchHandoff()

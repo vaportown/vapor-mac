@@ -293,11 +293,11 @@ struct DispatchBar: View {
         if isConnected {
             providerPicker
         } else {
-            Button("On this Mac") { store.openLocalChat(inMenu: style == .flush) }
-                .buttonStyle(VaporActionButtonStyle(compact: true))
+            Button("Open offline chat") { store.openLocalChat(inMenu: style == .flush) }
+                .buttonStyle(VaporActionButtonStyle(variant: .inverted))
                 .accessibilityIdentifier("vapor.dispatch.offline")
-                .accessibilityHint("Open a separate chat without connecting to a host.")
-                .vaporActionHint("Chat offline on this Mac", id: "vapor.prompt.hint.offline", in: overlayCoordinator)
+                .accessibilityHint("Open a separate chat on this Mac. This prompt stays here.")
+                .vaporActionHint("Keep this draft and chat on this Mac", id: "vapor.prompt.hint.offline", in: overlayCoordinator)
         }
     }
 

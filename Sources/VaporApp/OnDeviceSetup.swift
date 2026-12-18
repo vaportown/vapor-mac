@@ -64,10 +64,6 @@ struct OnDeviceSetup: View {
                 .accessibilityHint("Download \(size) and test a reply on this Mac.")
                 .accessibilityIdentifier("vapor.local.download")
         case .ready:
-            if model.modelID != "gemma-4-e2b" {
-                LocalModelLabel(modelID: model.modelID, displayName: model.displayName)
-                description("Vapor found this larger model on your Mac. Replies can take longer. Check suggested edits carefully.")
-            }
             if let folder = chat.folder {
                 title(folder.suggestEdits ? "Review edits before saving" : "Read this folder offline")
                 if folder.suggestEdits {
@@ -76,7 +72,7 @@ struct OnDeviceSetup: View {
                     description("Vapor can list files and search or read source text here. Turn on Suggest edits to review a proposed change.")
                 }
             } else {
-                title(chat.tested ? "Ask a question offline" : "The model is installed")
+                title(chat.tested ? "Ask a question offline" : "\(model.displayName) is installed")
                 description("Paste text or type a question. Vapor keeps this chat in memory until you quit or start a new chat.")
             }
             if !chat.tested {

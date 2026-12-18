@@ -233,7 +233,7 @@
       "title": "Recover when the local daemon is unavailable",
       "start": "Same offscreen runner as home-harnesses-and-sessions. These checkpoints inspect connection recovery affordances; the separate scenario harness exercises clicks.",
       "steps": [
-        {"action": "Open Home while vapord is disconnected.", "expect": "Send is disabled. On this Mac opens offline chat. Home explains the connection problem and offers to start the local service.", "image": "07-home-offline.png"},
+        {"action": "Open Home while vapord is disconnected.", "expect": "Send is disabled. Open offline chat works without vapord. Home explains that the session draft stays separate and offers to start the local service.", "image": "07-home-offline.png"},
         {
           "action": "Restore the daemon connection and its initial snapshot.",
           "expect": "Home shows harness quotas and the enabled composer again, with the same panel geometry.",
@@ -317,23 +317,27 @@
       "title": "Prepare offline chat, stop a download, and ask a question",
       "start": "Open the menu bar panel with an unsent session prompt and no daemon. The synthetic runtime reports a model to download. The offscreen Mac runner uses no model files, network, or provider login.",
       "steps": [
-        {"action": "Choose On this Mac while the host is offline.", "expect": "The panel shows the download size and source before any transfer starts. The session prompt stays separate.", "image": "local-offer.png"},
+        {"action": "Choose Open offline chat while the host is offline.", "expect": "The panel shows the download size and source before any transfer starts. No prompt is sent. The session draft stays separate.", "image": "local-offer.png"},
         {"action": "Choose Download model.", "expect": "The panel shows the transferred size, progress at 41%, and Stop.", "image": "local-progress.png"},
         {"action": "Stop the download.", "expect": "The panel explains what Vapor kept and offers another download.", "image": "local-retry.png"},
         {"action": "Download again and wait for the local reply test.", "expect": "Ready offline appears after the test. A new message can start with Summarize notes.", "image": "local-ready.png"},
         {"action": "Choose Summarize notes, paste the review notes, and press Send. Choose Ready offline to test again.", "expect": "The question and answer appear in the panel. The new test omits the chat. No pending session or hosted prompt was created.", "image": "local-answer.png"},
+        {"action": "Read and dismiss the update reminder.", "expect": "Vapor warns that relaunching clears offline chat. Dismissing the reminder keeps the reply.", "image": "local-update.png"},
         {"action": "Open the same chat in a 320-point window.", "expect": "The local reply and Copy fit beside the message controls.", "image": "local-window-320.png"},
         {"action": "Read the reply at 720 points. Remove the chat and go back.", "expect": "The window shows the same reply. Removing the chat leaves the session draft intact.", "image": "local-window-720.png"}
       ],
       "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.OnDeviceChatTests/testSetUpStopRetryAndAskFromTheOfflinePanel"],
       "sources": [
         "Sources/VaporApp/DispatchBar.swift",
+        "Sources/VaporApp/DaemonRecoveryView.swift",
         "Sources/VaporUI/VaporSessionModelPicker.swift",
         "Sources/VaporApp/OnDeviceChat.swift",
         "Sources/VaporApp/OnDeviceChatView.swift",
         "Sources/VaporApp/OnDeviceSetup.swift",
         "Sources/VaporApp/OnDeviceWindow.swift",
         "Sources/VaporApp/OnDeviceHost.swift",
+        "Sources/VaporApp/UpdateRecordingGate.swift",
+        "Tests/VaporAppTests/UpdateRecordingGateTests.swift",
         "Sources/VaporML/VaporLocalAgent.swift",
         "Tests/VaporAppTests/OnDeviceChatTests.swift",
         "Tests/VaporMLTests/VaporLocalAgentTests.swift"
@@ -480,7 +484,7 @@
         {"action": "Stop an installed local browser daemon, then open Tools in Settings.", "expect": "The stopped state offers Start Vapor Browser while Command-Shift-B can start the installed service and show its window.", "image": "14-browser-stopped.png"},
         {"action": "Open Tools in Settings on a Mac without Vapor Browser installed.", "expect": "Install Vapor Browser appears beside Copy install command. Command-Shift-B opens the same installer.", "image": "15-browser-missing.png"},
         {"action": "Choose a tab that closed before its show request completed.", "expect": "The notice explains how to choose another tab. Dismiss notice leaves the browser controls available.", "image": "16-browser-open-error.png"},
-        {"action": "Open Vapor while the separate vapord daemon is unavailable.", "expect": "Open App stays enabled in the footer. On this Mac replaces the model picker. Home offers Start Daemon and Retry.", "image": "07-home-offline.png"}
+        {"action": "Open Vapor while the separate vapord daemon is unavailable.", "expect": "Open App stays enabled in the footer. Open offline chat replaces the model picker. Home offers Start Daemon and Retry.", "image": "07-home-offline.png"}
       ],
       "run": [
         "bash",

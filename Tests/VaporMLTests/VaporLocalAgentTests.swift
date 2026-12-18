@@ -18,7 +18,7 @@ final class VaporLocalAgentTests: XCTestCase, @unchecked Sendable {
             let file = ModelFile(path: "weights", bytes: Int64(bytes.count), sha256: ModelArtifactStore.sha256Hex(bytes),
                                  url: URL(string: "https://example.invalid/weights")!)
             manifest = try ModelManifest(repository: "vendor/model", revision: String(repeating: "f", count: 40), files: [file])
-            model = .init(id: "fixture", name: "Test model", parts: [manifest])
+            model = .init(id: "fixture", name: "Test model", manifest: manifest)
         }
 
         func stage() throws {
@@ -191,7 +191,7 @@ final class VaporLocalAgentTests: XCTestCase, @unchecked Sendable {
         let fixture = try Fixture()
         defer { fixture.remove() }
         func selected(_ ram: UInt64) throws -> VaporLocalAgent.Model? {
-            try .select(hardware: .init(physicalMemoryBytes: ram << 30, isIOS: false), store: fixture.store)
+            try .select(hardware: .init(physicalMemoryBytes: ram << 30, isIOS: false))
         }
         XCTAssertNil(try selected(4))
         let small = try XCTUnwrap(selected(8))
@@ -201,26 +201,25 @@ final class VaporLocalAgentTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(try selected(32)?.id, small.id)
         XCTAssertEqual(try selected(128)?.id, small.id)
         XCTAssertEqual(regular.bytes, 3_583_086_498)
-        XCTAssertTrue(regular.parts.flatMap(\.files).allSatisfy { $0.url.host == "huggingface.co" })
+        XCTAssertTrue(regular.manifest.files.allSatisfy { $0.url.host == "huggingface.co" })
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.store.root.path))
     }
 
-    func testRecognizedLargerModelKeepsItsRepairIdentity() throws {
+    func testLargeModelReceiptDoesNotChangeTheOfflineAgentOrRequireItsRepair() throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
-        let manifest = try XCTUnwrap(NativeModelCatalog.manifests()["gemma-4-e4b"])
         let entries = try fixture.store.directory([".entries"], create: true)
-        let receipt = entries.appendingPathComponent(manifest.name + ".json")
-        _ = try fixture.store.directory([manifest.name], create: true)
-        try JSONEncoder().encode(manifest).write(to: receipt)
-        let existing = try VaporLocalAgent.Model.select(hardware: .init(physicalMemoryBytes: 16 << 30, isIOS: false),
-                                                       store: fixture.store)
-        XCTAssertEqual(existing?.id, "gemma-4-e4b")
-        XCTAssertEqual(existing?.name, "Gemma 4 E4B (experimental)")
-        XCTAssertEqual(existing?.installation(in: fixture.store), .damaged)
-        let small = try VaporLocalAgent.Model.select(hardware: .init(physicalMemoryBytes: 8 << 30, isIOS: false),
-                                                    store: fixture.store)
-        XCTAssertEqual(small?.id, "gemma-4-e2b")
+        for id in ["gemma-4-e4b", "inkling-2-mini"] {
+            let manifest = try XCTUnwrap(NativeModelCatalog.manifests()[id])
+            let receipt = entries.appendingPathComponent(manifest.name + ".json")
+            _ = try fixture.store.directory([manifest.name], create: true)
+            let original = try JSONEncoder().encode(manifest)
+            try original.write(to: receipt)
+            let agent = try XCTUnwrap(VaporLocalAgent.Model.select(hardware: .init(physicalMemoryBytes: 32 << 30, isIOS: false)))
+            XCTAssertEqual(agent.id, "gemma-4-e2b")
+            XCTAssertEqual(agent.installation(in: fixture.store), .available)
+            XCTAssertEqual(try Data(contentsOf: receipt), original)
+        }
     }
 
     func testSmallChatModelsLeaveMemoryForPrefillAndMetal() throws {

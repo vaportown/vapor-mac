@@ -76,7 +76,7 @@ Leave the service, Rex, sign-ins, and permissions to me.
 ### Ask a question offline
 
 <!-- claim[chat.local] -->
-On a Mac with Apple silicon and at least 8 GB of memory, choose **On this Mac** in the menu bar’s model picker. When the service is offline, the prompt offers **On this Mac** directly. You can also open the chat window from Terminal.
+On a Mac with Apple silicon and at least 8 GB of memory, choose **On this Mac** in the menu bar’s model picker. When the service is offline, choose **Open offline chat** beside the prompt. You can also open the chat window from Terminal.
 
 <!-- watch[chat.local] -->
 ```sh
@@ -84,13 +84,13 @@ open vapor://on-device
 ```
 
 <!-- watch[chat.local] -->
-The first download is Gemma 4 E2B (3.58 GB). If you already have a compatible model in the shared store, Vapor can reuse it. Larger models are experimental. A failed request never switches models.
+Offline chat and apps using Vapor’s local agent share Gemma 4 E2B (3.58 GB). If you already have that model, Vapor reuses it. Other models and provider choices stay unchanged. A failed request never switches models.
 
 <!-- watch[chat.local] -->
 Before a trip, check the model name and size and choose **Download model** while online. Keep Vapor running. It downloads the files from Hugging Face, verifies them, and tests a short reply. If you stop, retry to reuse completed files. If the model is installed, choose **Test offline**. Wait for **Ready offline** before disconnecting. Choose **Ready offline** to repeat the test without sharing your conversation.
 
 <!-- watch[chat.local] -->
-Type a question or paste text and press `⌘↩`. Press Escape to stop a reply. This chat needs no provider login and sends no prompts to a hosted model. The menu and window share a draft and conversation in memory until you quit or choose **New chat**. Your session draft stays separate.
+Type a question or paste text and press `⌘↩`. Press Escape to stop a reply. This chat needs no provider login and sends no prompts to a hosted model. The menu and window share a draft and conversation in memory until you quit or choose **New chat**. Your session draft stays separate. Updates wait for you to clear the chat or choose **Relaunch Now**.
 
 <!-- watch[chat.local] -->
 To work on code, choose **Folder…** in a new chat. Vapor can list, search, and read supported source files up to 16 KiB in that folder. Turn on **Suggest edits** and name up to four files. Review **Changes**, **Before**, and **After**, then choose **Apply edit** or **Discard** for each file. **Undo** restores the last edit in this chat. If the file changed elsewhere, ask for a new edit. Starting a new chat ends folder access and clears Undo. The local model cannot run commands.
