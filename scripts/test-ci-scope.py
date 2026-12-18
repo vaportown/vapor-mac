@@ -173,6 +173,59 @@ class CIScopeTests(unittest.TestCase):
                     exec(replay, {})
                 command.assert_not_called()
 
+    def test_apps_checkpoint_during_termination_cannot_replace_the_fresh_launch(self):
+        import json
+        from unittest.mock import patch
+        replay = self.checkpoint_script()
+        valid = dict(scenario="apps-items", passed=True, networkAttempts=0,
+                     keychainLoaded=False, pushRegistrationRequested=False)
+        for late, fresh, error in [
+            (valid, valid, None),
+            (valid, None, SystemExit),
+            (valid, dict(valid, passed=False), AssertionError),
+            (dict(valid, passed=False), valid, AssertionError),
+            (dict(valid, scenario="apps-empty"), valid, AssertionError),
+            (dict(valid, networkAttempts=1), valid, AssertionError),
+            (dict(valid, keychainLoaded=True), valid, AssertionError),
+            (dict(valid, pushRegistrationRequested=True), valid, AssertionError),
+        ]:
+            with self.subTest(late=late, fresh=fresh), tempfile.TemporaryDirectory() as folder:
+                source, dest = Path(folder, "source.json"), Path(folder, "capture.json")
+                args = ["-", str(source), str(dest), "apps-items", "device", "bundle"]
+                calls = []
+
+                def run(command, *, timeout, **options):
+                    self.assertGreater(timeout, 0)
+                    if command == ["check-frame"]:
+                        self.assertEqual(options["stdin"].read(), b"new frame")
+                        return subprocess.CompletedProcess(command, 0)
+                    action = command[2]
+                    calls.append(action)
+                    if action == "terminate":
+                        source.write_text(json.dumps(dict(late, launch=1)))
+                    elif action == "launch":
+                        self.assertFalse(source.exists())
+                        if fresh:
+                            source.write_text(json.dumps(dict(fresh, launch=2)))
+                    elif action == "io":
+                        command[-1].write_bytes(b"new frame")
+                    else:
+                        self.fail(command)
+
+                with patch("sys.argv", args), patch.dict(os.environ, VAPOR_IOS_FRAME_CHECK="check-frame"), \
+                        patch("time.monotonic", side_effect=range(0, 5000, 65)), \
+                        patch("builtins.print"), patch("subprocess.run", run):
+                    if error:
+                        with self.assertRaises(error):
+                            exec(replay, {})
+                        self.assertEqual(calls, ["terminate", "launch"] if late == valid else ["terminate"])
+                        self.assertFalse(dest.with_suffix(".png").exists())
+                    else:
+                        exec(replay, {})
+                        self.assertEqual(calls, ["terminate", "launch", "io"])
+                        self.assertEqual(json.loads(dest.read_text())["launch"], 2)
+                        self.assertEqual(dest.with_suffix(".png").read_bytes(), b"new frame")
+
     def test_screenshot_retries_are_bounded_and_never_repeat_the_action(self):
         from unittest.mock import patch
         replay = self.checkpoint_script()
