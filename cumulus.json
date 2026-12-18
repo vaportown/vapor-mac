@@ -333,7 +333,7 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-nearby-reading/run", "equals": ["bash", "scripts/replay-ios.sh", "session-media"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-nearby-reading/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-nearby-reading/steps", "each": "/expect"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-nearby-reading/steps", "each": "/image", "equals": ["ios-links-page.png", "ios-links-changed.png", "ios-links-reviewed.png", "ios-links-cleared.png"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-nearby-reading/steps", "each": "/image", "equals": ["ios-links-page.png", "ios-links-find.png", "ios-links-changed.png", "ios-links-reviewed.png", "ios-links-blank.png", "ios-links-request.png", "ios-links-draft.png", "ios-links-cleared.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-turn-image/run", "equals": ["bash", "scripts/replay-ios.sh", "session-media"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-turn-image/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-turn-image/steps", "each": "/expect"},

@@ -159,6 +159,7 @@ public struct NearbyReading: Sendable, Equatable {
         @ObservationIgnored private(set) var presentation = UUID()
         public private(set) var article: NearbyReading?
         public private(set) var expanded = false
+        public private(set) var pendingEdit: SummaryEdit?
         private var payload = Data()
         private var readVisit = UUID()
 
@@ -167,11 +168,61 @@ public struct NearbyReading: Sendable, Equatable {
         public func update(_ incoming: Offer?) {
             guard incoming != offer else { return }
             collapse()
+            pendingEdit = nil
             presentation = UUID()
             offer = incoming?.valid == true ? incoming : nil
         }
 
-        public func open() { expanded = offer != nil }
+        public func open() {
+            pendingEdit = nil
+            expanded = offer != nil
+        }
+
+        public var opening: UUID? { expanded && article != nil ? readVisit : nil }
+
+        public func search(_ query: Query, opening: UUID) async -> Matches? {
+            guard self.opening == opening, let article, !Task.isCancelled else { return nil }
+            let result = try? await article.search(query)
+            return self.opening == opening && !Task.isCancelled ? result : nil
+        }
+
+        /// Review and insertion are separate gestures. The phone has no library
+        /// ID or edit capability. The draft names the approved bytes without
+        /// copying untrusted titles, URLs, or instructions into a prompt.
+        // spec[impl library.reader.summary]
+        public struct SummaryEdit: Identifiable, Sendable {
+            public let id = UUID()
+            public let invitation: UUID
+            public let prompt: String
+            fileprivate let opening: UUID
+            fileprivate let match: SharedChapterInput
+        }
+
+        public func reviewSummary(opening: UUID, invitation: UUID, match: SharedChapterInput) async -> SummaryEdit? {
+            guard self.opening == opening, let article, article.canRequestEdit, !Task.isCancelled else { return nil }
+            let prompt = await article.summaryPrompt()
+            guard self.opening == opening, !Task.isCancelled, SessionInputText.valid(prompt) else { return nil }
+            return SummaryEdit(invitation: invitation, prompt: prompt, opening: opening, match: match)
+        }
+
+        public func stage(_ request: SummaryEdit, invitation: UUID) {
+            guard opening == request.opening, invitation == request.invitation else { return }
+            pendingEdit = request
+            collapse()
+        }
+
+        public func discardEdit() { pendingEdit = nil }
+
+        @discardableResult public func insert(_ request: SummaryEdit, invitation: UUID, into editor: PairedInputEditor,
+                                             current: @escaping @MainActor () -> Bool) -> Bool {
+            guard pendingEdit?.id == request.id, invitation == request.invitation, current() else { return false }
+            guard editor.insert(request.prompt, matching: request.match, current: { [weak self, presentation] in
+                guard let self, self.presentation == presentation, self.offer != nil else { return false }
+                return current()
+            }) else { return false }
+            pendingEdit = nil
+            return true
+        }
 
         public func collapse() {
             readVisit = UUID()
@@ -205,5 +256,20 @@ public struct NearbyReading: Sendable, Equatable {
             article = NearbyReading(summary: summary, markdown: markdown)
             payload = Data()
         }
+    }
+
+    public var canRequestEdit: Bool {
+        !summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && SessionChapters.isGenerated(summary)
+    }
+
+    #if compiler(>=6.2)
+    @concurrent
+    #endif
+    private func summaryPrompt() async -> String {
+        func hash(_ text: String) -> String { TelemetryHash.hex(TelemetryHash.sha256(Array(text.utf8))) }
+        return "Propose adding the saved summary to the Markdown of one saved link in this session. "
+            + "Preserve the rest. Match both UTF-8 SHA-256 hashes exactly. "
+            + "Markdown \(hash(markdown)), summary \(hash(summary)). "
+            + "If there is no unique match, ask me before editing."
     }
 }

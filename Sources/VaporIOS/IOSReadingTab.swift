@@ -13,6 +13,7 @@ struct IOSReadingTab<Content: View>: View {
     let files: NearbyFilePreview.Reader
     let subject: FieldSubject
     let current: @MainActor @Sendable () -> Bool
+    @Binding var input: IOSPairedInput.Invitation?
     @ViewBuilder let conversation: () -> Content
     @Environment(\.scenePhase) private var scene
     @State private var full = false
@@ -28,7 +29,8 @@ struct IOSReadingTab<Content: View>: View {
             VStack(spacing: 0) {
                 if let selection, let offered = reader.offer {
                     if expanded {
-                        IOSReadingPanel(reader: reader, offer: offered, full: $full, compact: compact)
+                        IOSReadingPanel(reader: reader, offer: offered, full: $full, compact: compact,
+                                        input: $input, current: current)
                             .id(selection.id)
                             .frame(height: panelHeight)
                             .clipped()
@@ -80,6 +82,7 @@ struct IOSReadingTab<Content: View>: View {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
+    // spec[impl library.reader.chip] spec[impl library.reader.open]
     private func tab(_ offer: NearbyReading.Offer, selection: PhonePanelOffer) -> some View {
         Button { open(selection) } label: {
             VStack(alignment: .leading, spacing: 3) {
@@ -103,31 +106,81 @@ private struct IOSReadingPanel: View {
     let offer: NearbyReading.Offer
     @Binding var full: Bool
     let compact: Bool
+    @Binding var input: IOSPairedInput.Invitation?
+    let current: @MainActor () -> Bool
+    @Environment(\.scenePhase) private var phase
     @State private var index = 0
     @State private var summaryVisible = false
+    @State private var priorFull = false
+    @State private var finding = false
+    @State private var reviewing: UUID?
+    @State private var scroll = VaporScrollController()
 
     var body: some View {
         VStack(spacing: 8) {
-            HStack {
-                Text(verbatim: offer.site).font(IOSType.caption).lineLimit(2)
-                Spacer()
-                if !compact {
-                    Button(full ? "Restore" : "Expand") { full.toggle() }
-                        .buttonStyle(.ios(.secondary))
-                        .accessibilityIdentifier("ios.links.expand")
+            if let opening = reader.opening, finding {
+                IOSReadingSearch(reader: reader, offer: offer, opening: opening, current: current) {
+                    finding = false
+                    full = priorFull
                 }
-                Button("Done") { reader.collapse() }.buttonStyle(.ios(.secondary))
-                    .keyboardShortcut(.cancelAction)
-                    .accessibilityIdentifier("ios.links.done")
+            } else if let opening = reader.opening, let reviewing, let input,
+                      reviewing == input.id, input.current() {
+                IOSReadingEdit(reader: reader, opening: opening, invitation: input, current: {
+                    phase == .active && current() && self.input?.id == reviewing && input.current()
+                }, cancel: cancelReview)
+            } else {
+                document
             }
-            if let article = reader.article {
-                let pages = offer.pdf ? article.markdown.components(separatedBy: "\u{c}") : [article.markdown]
-                let page = min(index, pages.count - 1)
-                VaporSmoothScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(verbatim: offer.title).font(IOSType.title)
-                            .accessibilityAddTraits(.isHeader)
-                        if !article.summary.isEmpty {
+        }
+        .onChange(of: input?.id) { _, _ in if reviewing != nil { cancelReview() } }
+        .padding(IOSMetric.gutter)
+        .foregroundStyle(VaporTheme.ink)
+        .background(VaporTheme.panelBg)
+        .environment(\.vaporBlobSource, nil)
+    }
+
+    private func cancelReview() {
+        reviewing = nil
+        full = priorFull
+    }
+
+    // spec[impl library.reader.markdown]
+    @ViewBuilder private var document: some View {
+        let opening = reader.opening
+        HStack {
+            Text(verbatim: offer.site).font(IOSType.caption).lineLimit(2)
+            Spacer()
+            if let opening {
+                IOSIconButton(glyph: .search, label: "Find in shared link") {
+                    guard phase == .active, current(), reader.opening == opening else { return }
+                    priorFull = full
+                    full = true
+                    finding = true
+                }
+                .accessibilityIdentifier("ios.links.find")
+            }
+            if !compact {
+                Button(full ? "Restore" : "Expand") { full.toggle() }
+                    .buttonStyle(.ios(.secondary))
+                    .accessibilityIdentifier("ios.links.expand")
+            }
+            Button("Done") {
+                guard phase == .active, current(), reader.offer == offer, reader.opening == opening else { return }
+                reader.collapse()
+            }.buttonStyle(.ios(.secondary))
+                .keyboardShortcut(.cancelAction)
+                .accessibilityHint("Return to shared links in this session.")
+                .accessibilityIdentifier("ios.links.done")
+        }
+        if let article = reader.article {
+            let pages = offer.pdf ? article.markdown.components(separatedBy: "\u{c}") : [article.markdown]
+            let page = min(index, pages.count - 1)
+            VaporSmoothScrollView(controller: scroll, initialOffsetY: scroll.verticalOffset) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(verbatim: offer.title).font(IOSType.title)
+                        .accessibilityAddTraits(.isHeader)
+                    if !article.summary.isEmpty {
+                        HStack {
                             Button {
                                 summaryVisible.toggle()
                             } label: {
@@ -136,36 +189,103 @@ private struct IOSReadingPanel: View {
                             }
                             .buttonStyle(.ios(.secondary))
                             .accessibilityIdentifier("ios.links.summary")
-                            if summaryVisible { VaporMarkdown(article.summary, size: 15) }
+                            if summaryVisible, article.canRequestEdit, let input, input.current() {
+                                Button("Ask to edit") {
+                                    guard phase == .active, current(), self.input?.id == input.id,
+                                          input.current(), reader.opening == opening else { return }
+                                    priorFull = full
+                                    full = true
+                                    reviewing = input.id
+                                }
+                                .buttonStyle(.ios(.secondary))
+                                .accessibilityIdentifier("ios.links.edit")
+                            }
                         }
-                        if !pages[page].isEmpty {
-                            VaporMarkdown(pages[page], size: 16)
-                        } else {
-                            Text(offer.pdf ? "No text on this page." : "No article text was saved.").font(IOSType.reading)
-                        }
+                        if summaryVisible { VaporMarkdown(article.summary, size: 15) }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    IOSReadingPage(source: pages[page], pdf: offer.pdf)
+                    if summaryVisible, article.canRequestEdit, input?.current() != true {
+                        Text("To request an edit, choose Continue on iPhone for this session on your Mac.")
+                            .font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
+                    }
                 }
-                .id(page)
-                if pages.count > 1 {
-                    HStack {
-                        Button("Previous") { index = page - 1 }.disabled(page == 0)
-                        Spacer()
-                        Text("Page \(page + 1) of \(pages.count)").font(IOSType.caption)
-                            .accessibilityIdentifier("ios.links.page")
-                        Spacer()
-                        Button("Next") { index = page + 1 }.disabled(page + 1 == pages.count)
-                            .accessibilityIdentifier("ios.links.next")
-                    }.buttonStyle(.ios(.secondary))
-                }
-            } else {
-                Text("Reading from your Mac…").font(IOSType.reading)
-                Spacer()
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .id(page)
+            if pages.count > 1 {
+                HStack {
+                    Button("Previous") { scroll = VaporScrollController(); index = page - 1 }.disabled(page == 0)
+                    Spacer()
+                    Text("Page \(page + 1) of \(pages.count)").font(IOSType.caption)
+                        .accessibilityIdentifier("ios.links.page")
+                    Spacer()
+                    Button("Next") { scroll = VaporScrollController(); index = page + 1 }.disabled(page + 1 == pages.count)
+                        .accessibilityIdentifier("ios.links.next")
+                }.buttonStyle(.ios(.secondary))
+            }
+        } else {
+            Text("Reading from your Mac…").font(IOSType.reading)
+            Spacer()
         }
-        .padding(IOSMetric.gutter)
-        .foregroundStyle(VaporTheme.ink)
-        .background(VaporTheme.panelBg)
-        .environment(\.vaporBlobSource, nil)
+    }
+}
+
+struct IOSReadingPage: View {
+    let source: String
+    let pdf: Bool
+
+    var body: some View {
+        if source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            Text(pdf ? "No text on this page." : "No article text was saved.").font(IOSType.reading)
+        } else {
+            VaporMarkdown(source, size: 16)
+        }
+    }
+}
+
+private struct IOSReadingEdit: View {
+    let reader: NearbyReading.Reader
+    let opening: UUID
+    let invitation: IOSPairedInput.Invitation
+    let current: @MainActor () -> Bool
+    let cancel: () -> Void
+    @State private var request: NearbyReading.Reader.SummaryEdit?
+
+    var body: some View {
+        HStack {
+            Text("Review edit request").font(IOSType.headline)
+            Spacer()
+            Button("Cancel", action: cancel).buttonStyle(.ios(.secondary))
+        }
+        VaporSmoothScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if let offer = reader.offer {
+                    Text(verbatim: offer.title).font(IOSType.title)
+                    Text(verbatim: offer.site).font(IOSType.meta).foregroundStyle(VaporTheme.inkMuted)
+                }
+                Text("Ask your agent to include this summary in the saved Markdown. Two hashes identify the exact text. The request leaves out the article and summary.")
+                if let request {
+                    Text(verbatim: request.prompt).font(IOSType.body)
+                        .accessibilityIdentifier("ios.links.request")
+                }
+                Text("Use the session code from your Mac to insert this request. You decide when to send it.")
+            }
+            .font(IOSType.reading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .task {
+            guard current(), let edit = await reader.reviewSummary(opening: opening, invitation: invitation.id,
+                                                                   match: invitation.match),
+                  !Task.isCancelled, current() else { return }
+            request = edit
+        }
+        if let request {
+            Button("Prepare request") {
+                guard current() else { return }
+                reader.stage(request, invitation: invitation.id)
+            }
+            .buttonStyle(.ios(.primary, fill: true))
+            .accessibilityIdentifier("ios.links.prepare")
+        }
     }
 }

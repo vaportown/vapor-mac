@@ -317,7 +317,8 @@ if journey in ("ci", "access", "session-media"):
     selected.append(("SessionRowActionTests/testNewTabFindsAppsAndTheExactSharedItemAfterClosingEveryTab",
                      ("ios-panel-apps", "ios-panel-tabs", "ios-panel-reading")))
     selected.append(("SessionRowActionTests/testReadOneSharedPDFAndClearItOnDisconnect",
-                     ("ios-links-page", "ios-links-changed", "ios-links-reviewed", "ios-links-cleared")))
+                     ("ios-links-page", "ios-links-find", "ios-links-changed", "ios-links-reviewed",
+                      "ios-links-blank", "ios-links-request", "ios-links-draft", "ios-links-cleared")))
     selected.append(("SessionRowActionTests/testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect",
                      ("ios-history-pending", "ios-history-rollover", "ios-history-file",
                       "ios-history-reconnect", "ios-history-restored")))

@@ -269,6 +269,7 @@ struct IOSSearchField: View {
     let prompt: String
     @Binding var text: String
     var focus: FocusState<Bool>.Binding
+    var scope = "ios.sessions"
     let onFinish: () -> Void
     @State private var composing = false
 
@@ -298,14 +299,15 @@ struct IOSSearchField: View {
                 .accessibilityAction(.escape, onFinish)
                 .iosTouchTarget()
                 .onTapGesture { focus.wrappedValue = true }
-                .accessibilityIdentifier("ios.sessions.search")
+                .accessibilityIdentifier(scope + ".search")
             if !text.isEmpty {
                 IOSIconButton(glyph: .close, label: "Clear search", tint: VaporTheme.inkMuted) { text = "" }
+                    .accessibilityIdentifier(scope + ".clear")
             }
             if focus.wrappedValue {
                 IOSIconButton(glyph: .chevronDown, label: "Show results", action: onFinish)
                     .accessibilityHint("Hide the keyboard and keep the search.")
-                    .accessibilityIdentifier("ios.sessions.results")
+                    .accessibilityIdentifier(scope + ".results")
             }
         }
         .padding(.leading, 12)

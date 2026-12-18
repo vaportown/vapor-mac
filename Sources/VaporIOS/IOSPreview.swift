@@ -482,7 +482,8 @@ enum IOSPreview {
                 SummaryPreview(store: store, input: input, step: task.provider == .codex ? 0 : 2, offerInput: false)
             }
             if mode == "reading" {
-                ReadingPreview(reader: reading, step: task.updatedAtSecs > now ? task.updatedAtSecs - now : 0)
+                ReadingPreview(store: store, input: input, reader: reading,
+                               step: task.updatedAtSecs > now ? task.updatedAtSecs - now : 0)
             }
             if mode == "files" { FilePreviewFixture(reader: files) }
             if mode == "folder" {
@@ -650,6 +651,8 @@ enum IOSPreview {
     /// review is required before the revised copy can become a tab.
     private struct ReadingPreview: View {
         @MainActor private final class Saved { var revision = 1 }
+        let store: IOSPoolStore
+        @Binding var input: IOSPairedInput.Invitation?
         let reader: NearbyReading.Reader
         let step: UInt64
         @State private var publisher = NearbyReading.Publisher()
@@ -666,7 +669,8 @@ enum IOSPreview {
                         publisher.attach(visit, subject: subject)
                         let revision = saved.revision
                         let original = "## Preparation\n\nPrepare the build.\u{c}## Release\n\nPublish the archive."
-                        let revised = "## Review\n\nCheck the signed archive.\u{c}" + original
+                        let revised = "## Review\n\nCheck the signed archive.\u{c}## Preparation\n\nPrepare the build."
+                            + "\n\n## Release\n\nPublish the archive.\u{c}"
                         _ = try? publisher.share(visit: visit, subject: subject, title: "Test flight",
                             site: "example.org", pdf: true, summary: step == 0 ? "Two stages." : "Three stages.",
                             markdown: step == 0 ? original : revised) { [saved] in
@@ -676,6 +680,10 @@ enum IOSPreview {
                     let current = await publisher.confirmed(visit: visit)
                     guard !Task.isCancelled else { return }
                     reader.update(current)
+                    if step == 2, current != nil, let host = store.macChoices.host("studio"),
+                       let match = try? SharedChapterInput(PairedInputLocator(code: PairedInputSession.syntheticCode())) {
+                        input = IOSPairedInput.Invitation(match: match, host: host) { store.isPreview }
+                    } else { input = nil }
                 }
                 .task(id: reader.pending) { [request = reader.pending] in
                     guard let request, reader.pending == request, !Task.isCancelled else { return }
@@ -683,7 +691,7 @@ enum IOSPreview {
                     guard !Task.isCancelled else { return }
                     try? reader.receive(block, for: request)
                 }
-                .onDisappear { publisher.detach(visit); reader.update(nil) }
+                .onDisappear { publisher.detach(visit); reader.update(nil); input = nil }
         }
     }
 

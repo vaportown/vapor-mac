@@ -600,6 +600,7 @@ final class SessionRowActionTests: XCTestCase {
     }
 
     // spec[verify library.reader.chip] spec[verify library.reader.markdown] spec[verify session.live.revocation]
+    // spec[verify library.reader.search] spec[verify library.reader.open] spec[verify library.reader.summary]
     func testReadOneSharedPDFAndClearItOnDisconnect() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -610,8 +611,7 @@ final class SessionRowActionTests: XCTestCase {
         func tap(_ id: String) {
             let control = app.buttons["ios.links." + id]
             XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 6), id)
-            assertTapTarget(control)
-            control.tap()
+            tapSheetTarget(control, in: app, id)
         }
         let page = app.staticTexts["ios.links.page"]
         let tab = app.buttons["ios.links.open"]
@@ -637,6 +637,7 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertFalse(app.buttons["vapor.links.back"].exists)
         tap("summary")
         XCTAssertTrue(app.staticTexts[summary].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["ios.links.edit"].exists)
         tap("next")
         XCTAssertTrue(page.wait(for: \.label, toEqual: "Page 2 of 2", timeout: 5))
         XCTAssertTrue(app.staticTexts[second].waitForExistence(timeout: 5))
@@ -644,12 +645,51 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertFalse(app.staticTexts[first].exists)
         XCTAssertFalse(app.staticTexts[revised].exists)
         func capture(_ name: String) {
-            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            XCTAssertEqual(app.state, .runningForeground)
+            let image = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation,
+                                      uniformTypeIdentifier: "public.png")
+            XCTAssertEqual(app.state, .runningForeground)
             image.name = name
             image.lifetime = .keepAlways
             add(image)
         }
         capture("ios-links-page")
+        tap("find")
+        let search = app.textFields["ios.links.search"]
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        search.tap()
+        let introduction = app.otherElements["UIContinuousPathIntroductionView"]
+        if introduction.waitForExistence(timeout: 2) { introduction.buttons["Continue"].tap() }
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
+        search.typeText("build")
+        tap("results")
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 6))
+        XCTAssertEqual(search.value as? String, "build")
+        tap("withText")
+        tap("meaning")
+        let mode = app.staticTexts["ios.links.mode"]
+        let meaning = NSPredicate(format: "label IN %@", [
+            "Closest passages by meaning", "Meaning search unavailable for this text. Showing text matches."
+        ])
+        let outcome = XCTNSPredicateExpectation(predicate: meaning, object: mode)
+        XCTAssertEqual(XCTWaiter.wait(for: [outcome], timeout: 10), .completed)
+        XCTAssertTrue(app.buttons["ios.links.hit.1"].exists)
+        XCTAssertFalse(app.buttons["vapor.links.back"].exists)
+        capture("ios-links-find")
+        tap("text")
+        XCTAssertTrue(mode.wait(for: \.label, toEqual: "Text matches", timeout: 6))
+        XCTAssertFalse(app.buttons["ios.links.hit.2"].exists)
+        tap("hit.1")
+        XCTAssertTrue(app.staticTexts[first].waitForExistence(timeout: 6))
+        tap("backToResults")
+        XCTAssertTrue(app.buttons["ios.links.hit.1"].waitForExistence(timeout: 6))
+        XCTAssertEqual(search.value as? String, "build")
+        XCTAssertTrue(app.buttons["ios.links.withText"].isSelected)
+        tap("closeSearch")
+        XCTAssertTrue(page.wait(for: \.label, toEqual: "Page 2 of 2", timeout: 5))
+        XCTAssertTrue(app.staticTexts[summary].exists)
+        XCTAssertTrue(app.staticTexts[second].exists)
         tap("done")
         XCTAssertTrue(page.waitForNonExistence(timeout: 5))
         XCTAssertTrue(tab.waitForExistence(timeout: 5))
@@ -682,10 +722,46 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertFalse(app.staticTexts[first].exists)
         XCTAssertFalse(app.staticTexts[second].exists)
         capture("ios-links-reviewed")
+        tap("find")
+        tap("blank")
+        XCTAssertTrue(app.buttons["ios.links.hit.3"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["ios.links.hit.1"].exists)
+        tap("hit.3")
+        XCTAssertTrue(app.staticTexts["No text on this page."].waitForExistence(timeout: 5))
+        capture("ios-links-blank")
+        tap("backToResults")
+        tap("closeSearch")
+        XCTAssertTrue(page.wait(for: \.label, toEqual: "Page 1 of 3", timeout: 5))
+        tap("edit")
+        let request = app.staticTexts["ios.links.request"]
+        XCTAssertTrue(request.waitForExistence(timeout: 6))
+        let draft = request.label
+        XCTAssertTrue(draft.contains("085b45263ded1f86c0f180a2cf6b30b9c321aa2763ce28033ec2aa4385ef04c6"))
+        XCTAssertTrue(draft.contains("c654269a08adf376be54f7a729ca4e075ef5b558ec873fe432d96c0af51004e1"))
+        XCTAssertFalse(draft.contains(revised) || draft.contains(replacement))
+        capture("ios-links-request")
+        tap("prepare")
+        let prompt = app.textFields["ios.input.text"]
+        XCTAssertTrue(page.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(prompt.exists || app.buttons["ios.links.insert"].exists)
+        let scan = app.buttons["ios.history.scanInput"]
+        XCTAssertTrue(scan.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        tapSheetTarget(scan, in: app, "Scan a separate session code")
+        tap("insert")
+        let queue = app.buttons["ios.input.queue"]
+        XCTAssertTrue(queue.wait(for: \.isEnabled, toEqual: true, timeout: 6))
+        XCTAssertEqual(prompt.value as? String, draft)
+        XCTAssertFalse(app.staticTexts["ios.input.queued"].exists)
+        XCTAssertFalse(app.buttons["ios.links.insert"].exists)
+        capture("ios-links-draft")
+        tap("open")
+        XCTAssertTrue(page.wait(for: \.label, toEqual: "Page 1 of 3", timeout: 5))
         tapSheetTarget(next, in: app, "Disconnect the Mac")
         XCTAssertTrue(app.staticTexts["ios.activity.heading"].wait(for: \.label, toEqual: "Updates paused", timeout: 6))
         XCTAssertTrue(page.waitForNonExistence(timeout: 5))
         XCTAssertTrue(tab.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(prompt.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(search.exists)
         checkClosed()
         capture("ios-links-cleared")
     }

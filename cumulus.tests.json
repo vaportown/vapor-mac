@@ -1670,17 +1670,31 @@
       "after": "Keep the old tab after the saved article changes.",
       "expect": ["journeys.replay"]
     },
-    "replay.ios-reading-changed": {
+    "replay.ios-reading-search": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-nearby-reading/steps/1/image",
       "value": "ios-links-page.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
-    "replay.ios-reading-reviewed": {
+    "replay.ios-reading-changed": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-nearby-reading/steps/2/image",
+      "value": "ios-links-page.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-reading-reviewed": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-nearby-reading/steps/3/image",
       "value": "ios-links-changed.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-reading-draft": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-nearby-reading/steps/6/image",
+      "value": "ios-links-request.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
@@ -1700,7 +1714,7 @@
     },
     "replay.ios-nearby-reading": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-nearby-reading/steps/3/image",
+      "pointer": "/journeys/ios-nearby-reading/steps/7/image",
       "value": "ios-links-reviewed.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]

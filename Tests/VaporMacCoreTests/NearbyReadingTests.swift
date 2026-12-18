@@ -9,6 +9,66 @@ final class NearbyReadingTests: XCTestCase, @unchecked Sendable {
     let subject = FieldSubject(kind: .session, id: "session", host: "host", project: "project")
     let visit = UUID()
 
+    // spec[verify library.reader.search] spec[verify library.reader.markdown]
+    func testSearchFindsReviewedPassagesAndBlankPagesWithoutSearchingTheSummary() throws {
+        let long = String(repeating: "An earlier paragraph. ", count: 200) + "Café release."
+        let article = NearbyReading(summary: "Secret", markdown: "Introduction\u{c} \n\u{c}" + long)
+        var query = NearbyReading.Query()
+        func find() throws -> NearbyReading.Matches {
+            try article.matches(query) { _, _ in XCTFail("Unexpected model request"); return nil }
+        }
+        XCTAssertEqual(try find().hits.map(\.id), [0, 1, 2])
+        query.filter = .blank
+        XCTAssertEqual(try find().hits.map(\.id), [1])
+        query.filter = .text
+        XCTAssertEqual(try find().hits.map(\.id), [0, 2])
+        query.text = "  CAFE release "
+        let result = try find()
+        XCTAssertEqual(result.mode, .text)
+        XCTAssertEqual(result.hits.map(\.id), [2])
+        XCTAssertTrue(try XCTUnwrap(result.hits.first).excerpt.hasSuffix("Café release."))
+        query.text = "Secret"
+        XCTAssertTrue(try find().hits.isEmpty)
+        query.text = "Introduction"
+        query.meaning = true
+        let oversized = NearbyReading(summary: "", markdown: "Introduction " + String(repeating: "x", count: 32 * 1024))
+        let matches = try oversized.matches(query) { _, _ in XCTFail("Too large for meaning search"); return nil }
+        XCTAssertEqual(matches.mode, .fallback)
+        XCTAssertEqual(matches.hits.map(\.id), [0])
+    }
+
+    // spec[verify library.reader.search]
+    func testMeaningSearchRanksEachPageOnceOrFallsBackAsAWhole() async throws {
+        let article = NearbyReading(summary: "", markdown: "The canine rests.\u{c}\u{c}A cat watches."
+            + String(repeating: " ", count: 320) + "The dog eats.")
+        var query = NearbyReading.Query()
+        query.text = "canine"
+        query.meaning = true
+        let matches = try article.matches(query) { question, _ in
+            XCTAssertEqual(question, "canine")
+            return { $0.contains("dog") ? 0.1 : 0.4 }
+        }
+        XCTAssertEqual(matches.mode, .meaning)
+        XCTAssertEqual(matches.hits.map(\.id), [2, 0])
+        XCTAssertTrue(try XCTUnwrap(matches.hits.first).excerpt.contains("dog"))
+        for available in [false, true] {
+            let fallback = try article.matches(query) { _, _ -> NearbyReading.Distance? in
+                guard available else { return nil }
+                return { $0.contains("dog") ? nil : 0.2 }
+            }
+            XCTAssertEqual(fallback.mode, .fallback)
+            XCTAssertEqual(fallback.hits.map(\.id), [0])
+        }
+        // Run the installed model if present. CI and portable builds can lack it.
+        let native = try await article.search(query)
+        if native.mode == .meaning {
+            XCTAssertEqual(Set(native.hits.map(\.id)), [0, 2])
+        } else {
+            XCTAssertEqual(native.mode, .fallback)
+            XCTAssertEqual(native.hits.map(\.id), [0])
+        }
+    }
+
     // spec[verify session.live.revocation]
     @MainActor func testReopeningAndReconnectingDoNotReuseAPendingRead() async throws {
         let phone = NearbyReading.Reader()
@@ -42,6 +102,18 @@ final class NearbyReadingTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(phone.pending, active)
         try phone.receive(await fresh.frame(active.index, visit: visit), for: active)
         XCTAssertEqual(phone.article?.markdown, "Storms")
+        let opening = try XCTUnwrap(phone.opening)
+        var query = NearbyReading.Query()
+        query.text = "Storm"
+        let found = await phone.search(query, opening: opening)
+        XCTAssertEqual(found?.hits.first?.excerpt, "Storms")
+        phone.collapse()
+        phone.open()
+        let reread = try XCTUnwrap(phone.pending)
+        try phone.receive(await fresh.frame(reread.index, visit: visit), for: reread)
+        let stale = await phone.search(query, opening: opening)
+        XCTAssertNil(stale)
+        XCTAssertNotEqual(opening, phone.opening)
     }
 
     // spec[verify session.live.revocation]

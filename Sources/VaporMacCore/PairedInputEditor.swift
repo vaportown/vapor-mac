@@ -71,6 +71,7 @@ public final class PairedInputEditor {
     private var needsReview = false
     private var review = UUID()
     private var edit = UUID()
+    private var draftCurrent: (@MainActor () -> Bool)?
     // Only a receipt ID and timing may leave this visit. A fresh edit
     // discards the prior submission even if the person clears the field.
     private var lastSubmission: (id: String, text: String)?
@@ -83,6 +84,7 @@ public final class PairedInputEditor {
             if !draft.utf8.elementsEqual(oldValue.utf8) {
                 edit = UUID()
                 lastSubmission = nil
+                draftCurrent = nil
             }
         }
     }
@@ -114,6 +116,17 @@ public final class PairedInputEditor {
     public func revalidate() -> Bool {
         guard !unavailable, !Task.isCancelled, channel.current(),
               offer.map({ channel.now() < $0.expires_at }) ?? true else { stop(); return false }
+        if draftCurrent?() == false { draft = "" }
+        return true
+    }
+
+    /// A code for another session cannot receive a request, even if it points
+    /// to the same Mac. An inserted draft still needs the ordinary send gesture.
+    func insert(_ text: String, matching match: SharedChapterInput, current: @escaping @MainActor () -> Bool) -> Bool {
+        guard (try? SharedChapterInput(locator)) == match, revalidate(), current(),
+              !busy, !timings.isEmpty, draft.isEmpty, SessionInputText.valid(text) else { return false }
+        draft = text
+        draftCurrent = current
         return true
     }
 
@@ -203,7 +216,7 @@ public final class PairedInputEditor {
     }
 
     public func intent(for timing: Timing) -> Intent? {
-        guard !busy, timings.contains(timing), SessionInputText.valid(draft) else { return nil }
+        guard !busy, draftCurrent?() != false, timings.contains(timing), SessionInputText.valid(draft) else { return nil }
         return Intent(review: review, edit: edit, timing: timing)
     }
 

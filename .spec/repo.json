@@ -80,6 +80,18 @@
     "library.reader.chip": [
       {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-nearby-reading"}
     ],
+    "library.reader.markdown": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-nearby-reading"}
+    ],
+    "library.reader.open": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-nearby-reading"}
+    ],
+    "library.reader.search": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-nearby-reading"}
+    ],
+    "library.reader.summary": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-nearby-reading"}
+    ],
     "files.preview.directory": [
       {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-nearby-folder"}
     ],

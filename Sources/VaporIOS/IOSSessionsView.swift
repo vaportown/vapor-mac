@@ -2284,23 +2284,29 @@ private struct IOSSessionDetail: View {
     // spec[impl session.timeline.composer]
     var body: some View {
         let subject = FieldSubject(task, mode: store.client.mode, hosts: store.state.hosts)
-        IOSReadingTab(reader: reading, files: files, subject: subject, current: { [weak store, task, visit = store.accountVisit] in
+        let current: @MainActor @Sendable () -> Bool = { [weak store, task, visit = store.accountVisit] in
             guard let store, store.accountVisit == visit, store.isSignedIn, !store.state.subscriptionRequired,
                   !store.updateRequired, store.selectedTab == .tasks, store.sessionActivity.isCurrent(task),
                   store.macChoices.permitsMissionSession(task.hostId),
                   let row = store.sessionSelection.inspected(in: store.state.filteredTasks),
                   PairedQuestionSession(row) == PairedQuestionSession(task) else { return false }
             return FieldSubject(row, mode: store.client.mode, hosts: store.state.hosts) == subject
-        }) {
+        }
+        IOSReadingTab(reader: reading, files: files, subject: subject, current: current, input: $input) {
             // Apply the reader's flexible frame once. Otherwise the scan button
             // and the conversation each take half the remaining height.
             VStack(spacing: 0) {
                 conversation
                 if let input, store.sessionActivity.isCurrent(task) {
                     // spec[impl session.live.phone]
-                    IOSPairedInput.Inline(store: store, invitation: input).id(input.id)
+                    IOSPairedInput.Inline(store: store, invitation: input, reading: reading) {
+                        current() && self.input?.id == input.id && input.current()
+                    }.id(input.id)
                 }
             }
+        }
+        .onChange(of: input?.id) { _, id in
+            if reading.pendingEdit?.invitation != id { reading.discardEdit() }
         }
     }
 
