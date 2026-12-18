@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "Pinned vlint 0.9.3 mapped 73 journeys, 27 commands, 488 steps and 480 distinct images. All 63 documented names and 336 source and runner paths resolved. Verified VLINT_WALK_DIR, compact output names and iPhone frame lists. Version 2 was rejected. Extra steps, missing actions and changes to the Forum PNG approval or withdrawal frames broke the claim. A note did not. All 23 CI scope checks passed. The simulator build and dedicated Files, Music and Links replays passed before moving the edit guidance above page controls. The four Forum PNG frames require the dedicated simulator.",
-    "fingerprint": "93c238045613e26ed708829e6066360740e2e3ab1274e9570f3c0beaea5cb8a8"
+    "evidence": "Pinned vlint 0.9.3 mapped 73 journeys, 27 commands, 488 steps and 480 distinct images. All 63 documented names and 336 source and runner paths resolved. Verified VLINT_WALK_DIR, compact output names and iPhone frame lists. Version 2 was rejected. Extra steps, missing actions and changes to Mission recovery, sketch source or Forum PNG approval and withdrawal frames broke the claim. A note did not. All 23 CI scope checks passed. The simulator build and dedicated Files, Music and Links replays passed before moving the edit guidance above page controls. The updated sketch caption, full session row height and four Forum PNG frames require the dedicated simulator.",
+    "fingerprint": "a561a85ec7e9d8d3a89c13fa954153392d43a02c5ee230c478474be460682411"
   },
   "mac.minimum": {
     "assessment": "supported",

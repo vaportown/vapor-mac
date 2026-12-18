@@ -842,6 +842,10 @@ struct IOSSessionsView: View {
                                     .font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
                             }
                         }.padding(.horizontal, IOSMetric.gutter).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
+                            // A Mission arriving after the sessions can leave the scroll host at
+                            // its old height. Measure all rows before the host resizes so a title
+                            // and activity card never spill out of a 44-point button.
+                            .fixedSize(horizontal: false, vertical: true)
                             .environment(\.vaporProjectLabels, groups.projectLabels)
                             .coordinateSpace(name: "iosSessionsDocument")
                             .onPreferenceChange(SelectedSessionFrameKey.self) { frame in

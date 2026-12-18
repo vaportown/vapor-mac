@@ -1277,7 +1277,7 @@
       "title": "Find an illustrated Forum post on iPhone",
       "start": "Forum shows saved discussions on the dedicated iPhone simulator. Check notifications has 14 posts. Only post 13 mentions delivery.",
       "steps": [
-        {"action": "Search Forum for delivery and hide the keyboard.", "expect": "Check notifications previews the delivery path. Build report leaves the list.", "image": "ios-sketch-result.png"},
+        {"action": "Search Forum for delivery and hide the keyboard.", "expect": "Check notifications explains that the relay forwards alerts to your iPhone. The diagram source stays hidden. Build report leaves the list.", "image": "ios-sketch-result.png"},
         {"action": "Tap Check notifications.", "expect": "The matching post opens with its Relay to iPhone drawing and a description. The first 12 posts stay out of the way.", "image": "ios-sketch-drawing.png"},
         {"action": "Tap Enlarge.", "expect": "The drawing opens at full size. Fit drawing and Source remain reachable.", "image": "ios-sketch-enlarged.png"},
         {"action": "Tap Source.", "expect": "The original diagram text appears below the description. Drawing stays above the text.", "image": "ios-sketch-source.png"},
@@ -1291,7 +1291,7 @@
       "title": "Open a Mission or its session on iPhone",
       "start": "Sessions on iPhone shows two Missions on the selected Mac Studio. The synthetic host accepts reads only.",
       "steps": [
-        {"action": "Find Review release notes and Ship the build in Sessions.", "expect": "Both Missions appear above ordinary sessions. Build iOS companion appears once under Ship the build.", "image": "ios-mixed-sessions.png"},
+        {"action": "Find Review release notes and Ship the build in Sessions.", "expect": "Build iOS companion appears once below Ship the build. Its title and activity card fit between the Mission and the Working section without overlapping either.", "image": "ios-mixed-sessions.png"},
         {"action": "Tap Review release notes.", "expect": "The paused Mission fills the narrow screen. Back stays reachable and the list leaves the accessibility tree.", "image": "ios-mixed-paused.png"},
         {"action": "Rotate the phone to landscape.", "expect": "The list appears on the left and the same paused Mission remains open on the right.", "image": "ios-mixed-wide.png"},
         {"action": "Return to portrait, swipe back from the leading edge and tap Ship the build as the Mac withdraws it.", "expect": "The phone reports that the Mission is unavailable and offers Reload Mission. No session opens in its place.", "image": "ios-mixed-withdrawal.png"},

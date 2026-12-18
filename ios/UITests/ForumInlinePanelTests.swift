@@ -131,6 +131,14 @@ final class ForumInlinePanelTests: XCTestCase {
         let source = app.buttons["vapor.sketch.source"]
         let description = app.staticTexts["vapor.sketch.description"]
         let json = app.staticTexts["vapor.sketch.json"]
+        func checkPreview() {
+            let caption = "Delivery path · The relay forwards alerts to your iPhone."
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", caption), object: result)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 6), .completed, result.label)
+            XCTAssertFalse(result.label.contains("ariaLabel"))
+            XCTAssertFalse(result.label.contains("\"layout\""))
+            XCTAssertFalse(json.exists)
+        }
         XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 10))
         XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertTrue(keyboard.waitForNonExistence(timeout: 6))
@@ -145,6 +153,7 @@ final class ForumInlinePanelTests: XCTestCase {
         XCTAssertTrue(keyboard.waitForNonExistence(timeout: 8))
         XCTAssertTrue(first.waitForNonExistence(timeout: 5))
         XCTAssertTrue(result.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        checkPreview()
         let position = result.frame.midY
         capture("ios-sketch-result", in: app)
         tapSheetTarget(result, in: app, "Check notifications")
@@ -194,6 +203,7 @@ final class ForumInlinePanelTests: XCTestCase {
         tapSheetTarget(app.buttons["vapor.forum.back"], in: app, "Threads")
         XCTAssertTrue(result.wait(for: \.isHittable, toEqual: true, timeout: 6))
         XCTAssertEqual(field.value as? String, "delivery")
+        checkPreview()
         XCTAssertEqual(result.frame.midY, position, accuracy: 2)
         XCTAssertFalse(first.exists)
         XCTAssertFalse(keyboard.exists)
