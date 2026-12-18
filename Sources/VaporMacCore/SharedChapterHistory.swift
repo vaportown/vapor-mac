@@ -37,12 +37,48 @@ public struct SharedChapterScope: Hashable, Sendable {
     }
 }
 
+/// Sent only inside an authenticated chapter page. This proves that the
+/// separately scanned public code was shown for this exact conversation.
+/// It contains no locator, recipient, or authority to open a reader or act.
+public struct SharedChapterInput: Codable, Hashable, Sendable {
+    private let digest: Data
+
+    public init(_ locator: PairedInputLocator) throws {
+        digest = Data(TelemetryHash.sha256(Array(try locator.json)))
+    }
+
+    public func matches(_ code: String) -> Bool {
+        (try? Self(PairedInputLocator(code: code))) == self
+    }
+
+    fileprivate var valid: Bool { digest.count == 32 }
+}
+
 /// A sign-out and another sign-in can occur before SwiftUI draws a frame.
 /// Retire the current grant synchronously and only once, including during setup.
 /// spec[impl session.live.revocation]
 @MainActor public final class SharedChapterAccess {
     private let scope: SharedChapterScope
     private var withdraw: (() -> Void)?
+    private var shown: (code: SharedChapterInput, expires: Date)?
+
+    public var input: SharedChapterInput? {
+        guard withdraw != nil, let shown, shown.expires > Date() else { return nil }
+        return shown.code
+    }
+
+    /// Only the Mac that owns the read grant can associate a reviewed code.
+    public func showInput(_ locator: PairedInputLocator, for task: TaskRecord, until expires: Date) {
+        guard withdraw != nil, SharedChapterScope(task) == scope,
+              SessionIdentity.same(locator.host_id, task.hostId), task.state.isActive,
+              expires > Date(), expires.timeIntervalSinceNow <= 301,
+              let code = try? SharedChapterInput(locator) else { return }
+        shown = (code, expires)
+    }
+
+    public func hideInput(_ locator: PairedInputLocator) {
+        if shown?.code == (try? SharedChapterInput(locator)) { shown = nil }
+    }
 
     public init(scope: SharedChapterScope, withdraw: @escaping () -> Void) {
         self.scope = scope
@@ -56,6 +92,7 @@ public struct SharedChapterScope: Hashable, Sendable {
     public func revoke() {
         let end = withdraw
         withdraw = nil
+        shown = nil
         end?()
     }
 }
@@ -75,6 +112,7 @@ public struct SharedChapterHistory: Codable, Equatable, Sendable {
     public let chapters: [Chapter]
     public let latest: String?
     public let pending: Bool
+    public let input: SharedChapterInput?
     /// Only set by a separate, per-article action on the Mac.
     public var reading: NearbyReading.Offer?
     /// Only after a separate, person-approved preview check on the host.
@@ -98,7 +136,12 @@ public struct SharedChapterHistory: Codable, Equatable, Sendable {
         return true
     }
 
-    public init(_ page: SessionChapters, prompt: String) throws {
+    package static func permitsTurnSummary(_ value: String) -> Bool {
+        permitted(value, limit: 512)
+    }
+
+    public init(_ page: SessionChapters, prompt: String, input: SharedChapterInput? = nil) throws {
+        self.input = input
         guard page.source == .summaries, let turn = page.latestTurn else { throw CocoaError(.fileReadNoPermission) }
         let request = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         func safe(_ value: String, limit: Int) -> String? {
@@ -139,7 +182,7 @@ public struct SharedChapterHistory: Codable, Equatable, Sendable {
     public static func read(_ data: Data, expand: Int?) throws -> Self {
         guard data.count <= limit else { throw CocoaError(.fileReadTooLarge) }
         let page = try JSONDecoder().decode(Self.self, from: data)
-        guard (1...chapterLimit).contains(page.chapters.count), page.validTab,
+        guard page.input?.valid != false, (1...chapterLimit).contains(page.chapters.count), page.validTab,
               page.latest.map({ permitted($0, limit: 512) }) ?? true,
               page.chapters.filter({ $0.turns != nil }).map(\.first) == expand.map({ [$0] }) ?? []
         else { throw CocoaError(.fileReadCorruptFile) }

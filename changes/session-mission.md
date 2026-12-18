@@ -1,0 +1,1 @@
+- Keep a running session as a Mission on a supported Mac. Start another session in the same Mission and check its progress without interrupting the first session.

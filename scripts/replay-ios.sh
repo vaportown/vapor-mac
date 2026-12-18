@@ -93,7 +93,7 @@ xcrun simctl status_bar "$TASK_DEVICE" override --time '9:41' --batteryState cha
 # The first-use slide-to-type sheet can cover a visible keyboard accessory.
 # Mark it seen on this disposable simulator before the first editor appears.
 xcrun simctl spawn "$TASK_DEVICE" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
-if [[ "${1:-}" == "writing" || "${1:-}" == "composer-history" || "${1:-}" == "draft-recovery" || "${1:-}" == "share" || "${1:-}" == "access" || "${1:-}" == "host-access" || "${1:-}" == "session-details" || "${1:-}" == "session-actions" ]]; then
+if [[ "${1:-}" == "writing" || "${1:-}" == "composer-history" || "${1:-}" == "draft-recovery" || "${1:-}" == "share" || "${1:-}" == "access" || "${1:-}" == "host-access" || "${1:-}" == "session-media" || "${1:-}" == "session-details" || "${1:-}" == "session-actions" ]]; then
     # check-ios.sh selects Metal in a child shell. Keep the same SDK cache for XCTest.
     source "$ROOT_DIR/scripts/apple-toolchain.sh"
     python3 "$ROOT_DIR/scripts/replay-ios-share.py" "$TASK_DEVICE" "$OUT_DIR" "$1"
@@ -129,8 +129,10 @@ for pair in \
     'mission-answer-received:15-ios-mission-answer-received' \
     'mission-pass-fuel:19-ios-mission-pass-fuel' \
     'mission-brief:20-ios-mission-brief' \
+    'mission-schedule:ios-mission-schedule' \
     'mission-question:ios-mission-question' \
     'mission-chat-unconfirmed:ios-mission-unconfirmed' \
+    'mission-next-question:ios-mission-next' \
     'pool:03-ios-selected-host-pool' \
     'subscription-expired:04-ios-subscription-recovery' \
     'auth-expired:05-ios-sign-in-recovery' \

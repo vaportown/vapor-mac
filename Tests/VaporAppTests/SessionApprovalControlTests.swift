@@ -96,6 +96,36 @@ final class SessionApprovalControlTests: XCTestCase {
         return SessionDetailView(task: row, store: store, model: model)
     }
 
+    // spec[verify mission.keep.no-copy]
+    func testKeepingASessionRequiresItsOwnFeatureAndFreshLocalHost() throws {
+        let detail = try approvalDetail(), store = detail.store
+        store.state.tasks = [detail.task]
+        store.sessionsLoaded = true
+        PoolReducer.setHosts(state: &store.state, hosts: [host()])
+        XCTAssertNil(store.sessionMissionHost)
+        let approval = try XCTUnwrap(detail.approvalMount)
+        let capable = DaemonFeatures(version: "fixture", features: [SessionApprovalMount.feature, SessionMissionTarget.feature], host: "desk")
+        store.daemonFeatures = capable
+        XCTAssertEqual(store.sessionMissionHost, "desk")
+        let first = store.sessionMissionRevision
+        store.daemonFeatures = .init(version: "99", features: [SessionApprovalMount.feature], host: "desk")
+        XCTAssertNil(store.sessionMissionHost)
+        store.daemonFeatures = capable
+        XCTAssertNotEqual(first, store.sessionMissionRevision)
+        XCTAssertEqual(approval, detail.approvalMount)
+        store.daemonFeatures = .init(version: "fixture", features: [SessionMissionTarget.feature], host: "desk")
+        XCTAssertNil(detail.approvalMount)
+        XCTAssertEqual(store.sessionMissionHost, "desk")
+        for hosts in [[], [host(online: false)], [host(), host("other")], [host("other")]] {
+            PoolReducer.setHosts(state: &store.state, hosts: hosts)
+            XCTAssertNil(store.sessionMissionHost)
+        }
+        PoolReducer.setHosts(state: &store.state, hosts: [host()])
+        XCTAssertEqual(store.sessionMissionHost, "desk")
+        store.sessionsLoaded = false
+        XCTAssertNil(store.sessionMissionHost)
+    }
+
     // spec[verify approval-request.policy.scoped]
     func testOnlyOneOnlineLocalHostCanConfirmTheControl() throws {
         let detail = try approvalDetail(), store = detail.store

@@ -82,18 +82,25 @@ if not daemon_pin or not script_pin or daemon_pin[1] != script_pin[1]:
     errors.append("scripts/install.sh VAPOR_PINNED_RELEASE must equal LocalDaemonDiscovery.pinnedRelease")
 if "vaportown/vapor/main/scripts" in (root / "scripts" / "install.sh").read_text(encoding="utf-8"):
     errors.append("scripts/install.sh installs vapor from the mutable main branch; use a release tag")
-# Swift 6.3.3 crashes in IRGen when it converts a view method directly into
-# the isolated Bool setter of a Toggle. An explicit closure avoids that conversion.
-toggle_method = re.compile(
-    r"\bToggle\s*\(\s*isOn:\s*Binding(?:<Bool>)?\s*\(\s*get:\s*\{[^{}]*\}"
-    r"\s*,\s*set:\s*(?:self\.)?\w+\s*\)"
+# SwiftPM's Linux discovery table cannot reference synchronous main-actor
+# methods. Catch these before building the generated discovery module in CI.
+isolated_test = re.compile(r"@MainActor\s+func\s+(test\w+)\s*\(\s*\)\s*(?:throws\s*)?\{")
+for swift_file in sorted((root / "Tests/VaporMacCoreTests").rglob("*.swift")):
+    for method in isolated_test.finditer(swift_file.read_text(encoding="utf-8")):
+        errors.append(f"{swift_file}: mark @MainActor {method[1]} async for Linux test discovery")
+
+# Swift 6.3.3 crashes in IRGen when it converts a method directly into an
+# isolated setter, including a text field's editor method. Typechecking passes.
+binding_method = re.compile(
+    r"\bBinding(?:<(?:Bool|String)>)?\s*\(\s*get:\s*\{[^{}]*\}"
+    r"\s*,\s*set:\s*(?:\w+\.)*\w+\s*\)"
 )
 for swift_file in sorted((root / "Sources").rglob("*.swift")):
     source = swift_file.read_text(encoding="utf-8")
     if "raw.githubusercontent.com/vaportown/" in source and "/main/scripts/" in source:
         errors.append(f"{swift_file}: installs from the mutable main branch; use a release tag")
-    if toggle_method.search(source):
-        errors.append(f"{swift_file}: wrap a Toggle binding setter in a closure for Swift 6.3.3")
+    if binding_method.search(source):
+        errors.append(f"{swift_file}: wrap a binding setter in a closure for Swift 6.3.3")
 
 # Core screens use the same Rex interaction primitives on every Apple surface.
 screens = list((root / "Sources/VaporApp/MainWindow").glob("*View.swift"))

@@ -431,16 +431,9 @@ struct MissionPageView: View {
         }
     }
 
-    private func showEventInStatus(_ m: VaporMission) -> Bool {
-        m.status == .active && m.activeRunId == nil && !m.pendingWake && m.brief.wake.signalKey != nil
-    }
-
-    private func detailStatus(_ m: VaporMission) -> String {
-        if showEventInStatus(m), let key = m.brief.wake.signalKey { return "Waiting for event " + key }
-        return MissionWorkspaceModel.state(m, question: model.linkedQuestion)
-    }
-
+    // spec[impl mission.reader.latest]
     @ViewBuilder private func detail(_ m: VaporMission) -> some View {
+        let overview = MissionOverview(m, question: model.linkedQuestion)
         HStack(alignment: .top, spacing: 9) {
             VaporEntityAvatar(.mission, id: m.id, size: 20).padding(.top, 2)
             VStack(alignment: .leading, spacing: 4) {
@@ -448,9 +441,25 @@ struct MissionPageView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                     .textSelection(.enabled)
-                Text(verbatim: m.brief.project + " · " + detailStatus(m))
-                    .foregroundStyle(VaporTheme.secondaryInk)
+                Text(verbatim: m.brief.project + " · " + overview.state)
+                    .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.secondaryInk)
+                if model.answerReview == nil {
+                    HStack(spacing: 6) {
+                        MissionFuelMeter(mission: m)
+                        Text(verbatim: MissionWorkspaceModel.fuelBalance(m.balanceMicrofuel))
+                            .foregroundStyle(m.balanceMicrofuel < 0 ? VaporTheme.warn : VaporTheme.secondaryInk)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(VaporFont.regular(12))
+                    if let schedule = overview.schedule {
+                        Text(verbatim: schedule).font(VaporFont.regular(12))
+                            .foregroundStyle(VaporTheme.secondaryInk).textSelection(.enabled)
+                    }
+                }
             }
+        }
+        if model.answerReview == nil, let last = m.lastResult, !last.isEmpty {
+            MissionResult(title: "Last result", text: last, summary: m.lastSummary).id(last)
         }
         if let question = model.linkedQuestion {
             reply(to: question)
@@ -461,22 +470,13 @@ struct MissionPageView: View {
     }
 
     @ViewBuilder private func management(_ m: VaporMission) -> some View {
-        if let last = m.lastResult, !last.isEmpty {
-            MissionResult(title: "Last result", text: last, summary: m.lastSummary).id(last)
-        }
         if m.status != .ended { controls(m) }
         VStack(alignment: .leading, spacing: 5) {
-            if m.status != .ended && !m.brief.wake.waitsForReply && model.linkedQuestion == nil && !showEventInStatus(m) {
-                Text(verbatim: "Trigger  " + missionWakeLabel(m.brief.wake)).textSelection(.enabled)
-            }
             if let event = m.pendingEvent {
                 Text(verbatim: "Pending event  " + event.key + " · " + event.eventId).textSelection(.enabled)
             }
-            HStack(alignment: .top, spacing: 8) {
-                MissionFuelMeter(mission: m).padding(.top, 10)
-                VaporDisclosure("Budget", detail: MissionWorkspaceModel.fuelBalance(m.balanceMicrofuel), expanded: $model.showingBudget) {
-                    budget(m)
-                }
+            VaporDisclosure("Budget", expanded: $model.showingBudget) {
+                budget(m)
             }
         }
         if !m.goals.isEmpty {
@@ -915,10 +915,14 @@ package struct MissionResult: View {
                 Button("Collapse result") { expanded = false }
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
             }
+            .lineLimit(expanded ? nil : 3)
             .privacySensitive()
         } else {
-            Text(verbatim: title).font(VaporFont.bold(13))
-            VaporMarkdown(text)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: title).font(VaporFont.bold(13))
+                VaporMarkdown(text)
+            }
+            .privacySensitive()
         }
         #if os(macOS)
         PanelFileChips(text)
@@ -926,9 +930,51 @@ package struct MissionResult: View {
     }
 }
 
+// spec[impl mission.reader.latest]
+@MainActor
+struct MissionOverview {
+    let state: String
+    let schedule: String?
+
+    init(_ mission: VaporMission, question: ForumQuestion? = nil) {
+        let wake = mission.brief.wake
+        let waiting = mission.status == .active && mission.activeRunId == nil && !mission.pendingWake
+        let status = MissionWorkspaceModel.state(mission, question: question)
+        guard mission.status != .ended else {
+            state = status
+            schedule = nil
+            return
+        }
+        if waiting, let key = wake.signalKey {
+            state = "Waiting for event " + key
+            schedule = nil
+            return
+        }
+        if waiting && (wake.kind == .at || wake.kind == .interval) {
+            state = (wake.kind == .at ? "Scheduled for " : "") + missionWakeLabel(wake)
+            schedule = nil
+            return
+        }
+        state = status
+        switch wake.kind {
+        case .manual:
+            schedule = waiting ? nil : "Manual"
+        case .interval:
+            // An old next-at value is not a promised run while paused, pending or busy.
+            schedule = missionWakeLabel(MissionWake(.interval, everySecs: wake.everySecs))
+        case .at:
+            schedule = "Scheduled time  " + missionWakeLabel(wake)
+        case .event:
+            schedule = waiting ? nil : wake.signalKey.map { "Event " + $0 } ?? (wake.waitsForReply ? "Reply to a request" : "Event")
+        case .question:
+            schedule = waiting ? nil : "After a Forum answer"
+        }
+    }
+}
+
 private func missionWakeLabel(_ wake: MissionWake) -> String {
     func time(_ n: UInt64?) -> String {
-        guard let n else { return "Unknown time" }
+        guard let n, n <= 253_402_300_799 else { return "Unknown time" }
         return Date(timeIntervalSince1970: TimeInterval(n)).formatted(date: .abbreviated, time: .shortened)
     }
     switch wake.kind {

@@ -29,6 +29,7 @@ struct IOSHostsView: View {
                                 .accessibilityIdentifier("ios.host." + host.identityKey)
                                 .accessibilityAddTraits(selected ? .isSelected : [])
                                 .accessibilityHint("Show sessions on this Mac.")
+                                IOSPairedInput(store: store, host: host).id(store.accountVisit)
                                 if #available(iOS 26, *), !store.isPreview {
                                     IOSTabLauncher(store: store, host: host)
                                 }

@@ -1,0 +1,1 @@
+- If a chapter disappears during a summary update, the grid and menu clear the old text and check once more shortly after the refresh finishes while Vapor is active.

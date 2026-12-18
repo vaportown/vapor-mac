@@ -252,9 +252,9 @@ final class SessionActivityProjectionTests: XCTestCase {
         let a = row("shared", host: "café")
         let b = row("shared", host: "cafe\u{301}")
         let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [a, b, row("ended", state: .exited)])
-        let first = TasksView.sections(in: store)
+        let first = MenuSessionsView.sections(in: store)
         store.state.metadata["test"] = "another reading"
-        let second = TasksView.sections(in: store)
+        let second = MenuSessionsView.sections(in: store)
         func sharesRows(_ lhs: [SessionListSection], _ rhs: [SessionListSection]) -> Bool {
             !lhs.isEmpty && lhs.withUnsafeBufferPointer { left in
                 rhs.withUnsafeBufferPointer { right in left.baseAddress == right.baseAddress }
@@ -262,11 +262,11 @@ final class SessionActivityProjectionTests: XCTestCase {
         }
         XCTAssertTrue(sharesRows(first.active, second.active))
         XCTAssertTrue(sharesRows(first.closed, second.closed))
-        func items() -> [SessionListItem] { TasksView.sections(in: store).active.flatMap(\.items) }
+        func items() -> [SessionListItem] { MenuSessionsView.sections(in: store).active.flatMap(\.items) }
         for task in [a, b] {
             store.state.selectedHostId = task.hostId
             XCTAssertEqual(items().map(\.id), [task.hostIdentity])
-            XCTAssertTrue(TasksView.sections(in: store).closed.isEmpty)
+            XCTAssertTrue(MenuSessionsView.sections(in: store).closed.isEmpty)
         }
         nonisolated(unsafe) var changes = 0
         withObservationTracking { _ = items() } onChange: { changes += 1 }
@@ -285,18 +285,18 @@ final class SessionActivityProjectionTests: XCTestCase {
         XCTAssertEqual(items().map(\.id), [b.hostIdentity, pending.id])
         XCTAssertNil(store.menuSections)
         store.pendingDispatches.resolve(pending.id, with: waiting)
-        let linked = TasksView.sections(in: store).active
+        let linked = MenuSessionsView.sections(in: store).active
         XCTAssertEqual(linked.flatMap(\.items), [.task(waiting, key: pending.id)])
         store.state.metadata["test"] = "new quota"
-        XCTAssertTrue(sharesRows(linked, TasksView.sections(in: store).active))
+        XCTAssertTrue(sharesRows(linked, MenuSessionsView.sections(in: store).active))
         store.pendingDispatches = PendingDispatchLedger()
         XCTAssertEqual(items().map(\.id), [b.hostIdentity])
         let elsewhere = PendingDispatch(prompt: "Elsewhere", composerText: "Elsewhere", project: nil, provider: .codex,
                                         hostId: nil, connection: "other", createdAtSecs: now)
         store.pendingDispatches.enqueue(elsewhere)
-        let local = TasksView.sections(in: store).active
+        let local = MenuSessionsView.sections(in: store).active
         XCTAssertEqual(items().map(\.id), [b.hostIdentity])
-        XCTAssertTrue(sharesRows(local, TasksView.sections(in: store).active))
+        XCTAssertTrue(sharesRows(local, MenuSessionsView.sections(in: store).active))
         store.state.subscriptionRequired = true
         XCTAssertNil(store.menuSections)
         _ = items()

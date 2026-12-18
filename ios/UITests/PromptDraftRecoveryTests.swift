@@ -5,7 +5,8 @@ import XCTest
 
 @MainActor
 final class PromptDraftRecoveryTests: XCTestCase {
-    private func newSession(automatic: Bool = false, malformedReply: Bool = false, meeting: Bool = false) -> XCUIApplication {
+    private func newSession(automatic: Bool = false, malformedReply: Bool = false, meeting: Bool = false,
+                            writing: String = "sample") -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
@@ -34,8 +35,8 @@ final class PromptDraftRecoveryTests: XCTestCase {
         if keyboardIntroduction.waitForExistence(timeout: 2) {
             keyboardIntroduction.buttons["Continue"].tap()
         }
-        prompt.typeText("sample")
-        checkTyping("sample", in: prompt, app: app, name: "prompt")
+        prompt.typeText(writing)
+        checkTyping(writing, in: prompt, app: app, name: "prompt")
         return app
     }
 
@@ -65,7 +66,8 @@ final class PromptDraftRecoveryTests: XCTestCase {
         add(capture)
     }
 
-    private func send(in app: XCUIApplication, expecting error: String, capture name: String? = nil) -> XCUIElement {
+    private func send(in app: XCUIApplication, expecting error: String,
+                      retaining draft: String = "sample", capture name: String? = nil) -> XCUIElement {
         let send = app.buttons["ios.prompt.send"]
         XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 5), "Send did not become enabled after typing.")
         XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 5), "The keyboard still covers Send.")
@@ -85,7 +87,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
         XCTAssertLessThanOrEqual(failure.frame.maxY, app.buttons["vapor.compact.tab.sessions"].frame.minY)
         XCTAssertLessThanOrEqual(failure.frame.maxY, keyboard.frame.minY)
         XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 8), "Send stayed disabled after the failure.")
-        XCTAssertEqual(app.textViews["vapor.compose.prompt"].value as? String, "sample")
+        XCTAssertEqual(app.textViews["vapor.compose.prompt"].value as? String, draft)
         return failure
     }
 
@@ -236,15 +238,28 @@ final class PromptDraftRecoveryTests: XCTestCase {
     }
 
     // spec[verify compose.send.observed-revision]
-    // spec[ref library.capture.prompt-links+2]
+    // spec[verify library.capture.prompt-links+2]
     func testUnreadableResponseRequiresConfirmationOnlyAfterDispatch() {
-        let app = newSession(malformedReply: true)
+        let link = "https://example.org/reading"
+        let app = newSession(malformedReply: true, writing: link)
+        let prompt = app.textViews["vapor.compose.prompt"]
         // Losing the capability GET does not start work. The next tap can make the first POST.
-        _ = send(in: app, expecting: URLError(.cannotParseResponse).localizedDescription)
+        _ = send(in: app, expecting: URLError(.cannotParseResponse).localizedDescription,
+                 retaining: link, capture: "ios-link-draft")
         let review = app.buttons["vapor.session.draftBrief"]
         XCTAssertTrue(review.waitForExistence(timeout: 5))
-        _ = send(in: app, expecting: "Launch unconfirmed. Check Sessions before sending again.")
+        let warning = send(in: app, expecting: "Launch unconfirmed. Check Sessions before sending again.",
+                           retaining: link)
         XCTAssertTrue(review.waitForNonExistence(timeout: 5))
+        app.buttons["ios.prompt.send"].tap()
+        let cancel = app.alerts.firstMatch.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(warning.waitForExistence(timeout: 5))
+        XCTAssertEqual(prompt.value as? String, link)
+        XCTAssertFalse(app.buttons["vapor.sessions.row.studio:confirmed-repeat"].exists)
+        // Only the second correctly attributed POST can produce the confirmed row.
         app.buttons["ios.prompt.send"].tap()
         let again = app.alerts.firstMatch.buttons["Send again"]
         XCTAssertTrue(again.waitForExistence(timeout: 5))

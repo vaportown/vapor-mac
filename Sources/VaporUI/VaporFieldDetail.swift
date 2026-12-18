@@ -84,6 +84,9 @@ final class FieldForumReading {
     private(set) var tab: ConversationPanel.Tab?
 
     func select(_ next: ConversationPanel.Tab?) {
+        #if os(iOS)
+        if next != tab { beforeBrowser = next == ConversationPanel.sharedBrowser ? tab : nil }
+        #endif
         choosingApp = false
         if tab?.id != next?.id || tab?.target != next?.target || tab?.app != next?.app {
             thread = next?.app == .forum ? next?.target : nil
@@ -105,6 +108,34 @@ final class FieldForumReading {
         tabs = next
         select(requested ?? current ?? pinned ?? next.tabs.first)
     }
+
+    #if os(iOS)
+    var openedNote: MeetingNote.Opening?
+    private var beforeBrowser: ConversationPanel.Tab?
+
+    // Choosing an existing tab from Apps must focus it even when the
+    // most recent focus came from a direct tap on a different tab.
+    func chooseOnPhone(_ result: ConversationPanel?) {
+        guard let result else { changeFailed = true; return }
+        changeFailed = false
+        tabs = result
+        select(result.tabs.first { $0.id == result.focus })
+    }
+
+    func updateBrowser(_ pin: PhoneBrowserPin?) {
+        guard let tabs else { return }
+        let next = tabs.sharingOnPhone(pin, for: subject)
+        guard next != tabs else { return }
+        self.tabs = next
+        // Never navigate away from a draft, Notes, or the app picker.
+        // If the shared tab itself vanished, leave the next app closed.
+        guard tab == ConversationPanel.sharedBrowser, !next.tabs.contains(ConversationPanel.sharedBrowser) else { return }
+        let picking = choosingApp
+        select(next.tabs.first { $0 == beforeBrowser } ?? next.tabs.first { $0.id == next.focus } ?? next.tabs.first)
+        choosingApp = picking
+        if !picking { folded = true; expandedSheet = false }
+    }
+    #endif
 
     var expandedSheet = false
     var snapshot: ForumSnapshot?
@@ -217,6 +248,15 @@ public struct VaporFieldDetail<Detail: View>: View {
     @State private var drafts = Set<UUID>()
     @Environment(\.meetingNotes) private var notes
     #if os(iOS)
+    @State private var sharedItem: PhonePanelOffer?
+    private var browserPin: PhoneBrowserPin?
+
+    public func phoneBrowser<Browser: View>(_ pin: PhoneBrowserPin? = nil, @ViewBuilder _ make: @escaping () -> Browser) -> Self {
+        var result = panelBrowser { _ in make() }
+        if pin?.subject == subject { result.browserPin = pin }
+        return result
+    }
+
     private struct PhoneNotesRequest: Equatable {
         let subject: FieldSubject
         let visit: UUID?
@@ -278,6 +318,22 @@ public struct VaporFieldDetail<Detail: View>: View {
                 if subject != nil {
                     HStack(spacing: 0) {
                         fieldToggle(open: open)
+                        #if os(iOS)
+                        if !open, let subject {
+                            if browserPin != nil { browserShortcut(for: subject, current: selected ? reading : nil) }
+                            FieldPageButton {
+                                let page = currentPhonePanel(for: subject)
+                                page.choosingApp = true
+                                page.folded = false
+                            } label: {
+                                VaporGlyphIcon(glyph: .add, size: 16).frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("New tab")
+                            .accessibilityIdentifier("vapor.panel.new")
+                        }
+                        #endif
                         if open && !sheet {
                             resizeHandle(height: height, available: available)
                         }
@@ -292,7 +348,8 @@ public struct VaporFieldDetail<Detail: View>: View {
                         .padding(.vertical, 4)
                 }
                 detail.frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .environment(\.conversationShowsBrowser, open && allowed && tab?.app == .browser && browser != nil)
+                    .environment(\.conversationShowsBrowser, open && allowed && reading?.choosingApp != true
+                                 && tab?.app == .browser && browser != nil)
             }
             #if os(iOS)
             .sheet(isPresented: Binding(get: { sheet }, set: { if !$0 { dismissSheet(compact: compact) } })) {
@@ -303,7 +360,7 @@ public struct VaporFieldDetail<Detail: View>: View {
                         .padding(.horizontal)
                     panel(allowed)
                 }
-                .padding(.top).presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+                .padding(.top).presentationDetents([.large]).presentationDragIndicator(.visible)
             }
             #endif
         }
@@ -357,6 +414,10 @@ public struct VaporFieldDetail<Detail: View>: View {
             }
         }
         #else
+        .onPreferenceChange(PhonePanelSelection.self) { sharedItem = $0 }
+        .onChange(of: browserPin) { _, pin in
+            if reading?.matches(subject, mode: client?.mode) == true { reading?.updateBrowser(pin) }
+        }
         .task(id: phoneNotesRequest) {
             guard let request = phoneNotesRequest, let notes, let client,
                   let key = try? MeetingNote.Subject(request.subject) else { return }
@@ -364,17 +425,26 @@ public struct VaporFieldDetail<Detail: View>: View {
             if let opening = request.opening {
                 // A later save may already be first. If this note disappeared,
                 // the reader offers All notes instead of opening a different one.
-                guard let saved = opening.target(for: key) else { return }
+                guard opening != reading?.openedNote, let saved = opening.target(for: key) else { return }
                 target = saved
             } else {
-                guard let latest = try? await notes.list(key).first, latest.valid(for: key, hasText: false)
+                guard reading == nil, let latest = try? await notes.list(key).first, latest.valid(for: key, hasText: false)
                 else { return }
                 target = latest.id
             }
-            guard !Task.isCancelled, request == phoneNotesRequest, drafts.isEmpty else { return }
-            let page = FieldForumReading(request.subject, mode: client.mode)
-            page.apply(.phoneNotes(for: key, latest: target))
-            reading = page
+            guard !Task.isCancelled, request == phoneNotesRequest, drafts.isEmpty,
+                  request.opening != nil || reading == nil else { return }
+            if let reading, reading.matches(request.subject, mode: client.mode), let tabs = reading.tabs {
+                reading.folded = false
+                reading.chooseOnPhone(tabs.openingOnPhone(key, latest: target))
+                if !reading.changeFailed { reading.openedNote = request.opening }
+            } else {
+                let page = FieldForumReading(request.subject, mode: client.mode)
+                page.apply(.phoneNotes(for: key, latest: target))
+                page.updateBrowser(browserPin)
+                page.openedNote = request.opening
+                reading = page
+            }
         }
         #endif
         .onPreferenceChange(VaporFieldDrafts.self) { drafts = $0 }
@@ -471,6 +541,39 @@ public struct VaporFieldDetail<Detail: View>: View {
     }
 
     #if os(iOS)
+    // A shared request can arrive while the person is reading another
+    // tab. Offer a way in without focusing anything or starting a view.
+    @ViewBuilder private func browserShortcut(for subject: FieldSubject, current: FieldForumReading?) -> some View {
+        if current == nil || (current?.tab?.app != .browser || current?.choosingApp == true)
+            && current?.tabs?.tabs.contains(where: { $0.app == .browser }) == true {
+            FieldPageButton {
+                let page = currentPhonePanel(for: subject)
+                guard let tab = page.tabs?.tabs.first(where: { $0.app == .browser }) else { return }
+                page.select(tab)
+                page.folded = false
+            } label: {
+                HStack(spacing: 4) {
+                    VaporGlyphIcon(glyph: .pin, size: 12)
+                    Text("Browser").font(VaporFont.bold(13))
+                }
+                .padding(.horizontal, 8).frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Show shared Browser tab")
+            .accessibilityIdentifier("vapor.panel.browser.pin")
+        }
+    }
+
+    @discardableResult
+    private func currentPhonePanel(for subject: FieldSubject) -> FieldForumReading {
+        if let reading, reading.matches(subject, mode: client?.mode) { return reading }
+        let page = FieldForumReading(subject, mode: client?.mode)
+        page.apply(.phone(subject))
+        page.updateBrowser(browserPin)
+        reading = page
+        return page
+    }
+
     private func dismissSheet(compact: Bool) {
         reading?.expandedSheet = false
         if compact { collapse() }
@@ -518,7 +621,7 @@ public struct VaporFieldDetail<Detail: View>: View {
     @ViewBuilder private func fieldToggle(open: Bool) -> some View {
         if let subject {
             let current = reading?.matches(subject, mode: client?.mode) == true ? reading : nil
-            let title = current?.tab?.title ?? (current?.tabs == nil ? "Forum" : "Apps")
+            let title = current?.choosingApp == true ? "Apps" : current?.tab?.title ?? (current?.tabs == nil ? "Forum" : "Apps")
             let action = (open ? "Collapse " : "Expand ") + title
             FieldPageButton {
                 if open {
@@ -526,13 +629,20 @@ public struct VaporFieldDetail<Detail: View>: View {
                 } else if let reading, reading.matches(subject, mode: client?.mode), reading.folded {
                     reading.folded = false
                 } else {
-                    reading = FieldForumReading(subject, mode: client?.mode)
                     #if os(macOS)
+                    reading = FieldForumReading(subject, mode: client?.mode)
                     reading?.record = record
+                    #else
+                    currentPhonePanel(for: subject)
                     #endif
                 }
             } label: {
                 HStack(spacing: 6) {
+                    #if os(iOS)
+                    if browserPin != nil, current?.tab?.app == .browser, current?.choosingApp == false {
+                        VaporGlyphIcon(glyph: .pin, size: 12).accessibilityHidden(true)
+                    }
+                    #endif
                     Text(verbatim: title).font(VaporFont.regular(13)).lineLimit(1).foregroundStyle(VaporTheme.ink)
                     Spacer(minLength: 0)
                     VaporGlyphIcon(glyph: .chevronDown, size: 14)
@@ -557,11 +667,18 @@ public struct VaporFieldDetail<Detail: View>: View {
     }
 
     @ViewBuilder private func panel(_ allowed: Bool, expand: (() -> Void)? = nil) -> some View {
-        if allowed, let reading {
+        #if os(iOS)
+        // Offline sessions may still open a local picker and read guidance.
+        // Each app separately requires its existing host or device grant.
+        let visible = reading?.matches(subject, mode: client?.mode) == true
+        #else
+        let visible = allowed
+        #endif
+        if visible, let reading {
             VStack(alignment: .leading, spacing: 0) {
                 if let tabs = reading.tabs {
                     HStack(spacing: 4) {
-                        ConversationTabs(tabs: tabs.tabs, selected: reading.tab?.id) { reading.select($0) }
+                        ConversationTabs(tabs: tabs.tabs, selected: reading.choosingApp ? nil : reading.tab?.id) { reading.select($0) }
                         #if os(macOS)
                         if let current = reading.tab, !reading.choosingApp {
                             FieldPageButton {
@@ -578,6 +695,32 @@ public struct VaporFieldDetail<Detail: View>: View {
                         }
                         .disabled(tabs.tabs.isEmpty || (tabs.tabs.count >= 32 && !reading.choosingApp))
                         .accessibilityLabel(reading.choosingApp ? "Return to tab" : "New tab")
+                        #else
+                        if let expand {
+                            Button(action: expand) {
+                                Text("Expand").font(VaporFont.bold(13))
+                                    .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                            }
+                            .accessibilityIdentifier("vapor.panel.expand")
+                        }
+                        if let current = reading.tab, !reading.choosingApp {
+                            FieldPageButton {
+                                reading.chooseOnPhone(tabs.closingOnPhone(current))
+                            } label: {
+                                VaporGlyphIcon(glyph: .close, size: 14).frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .accessibilityLabel("Close " + current.title)
+                            .accessibilityIdentifier("vapor.panel.close")
+                        }
+                        if !tabs.tabs.isEmpty {
+                            FieldPageButton { reading.choosingApp.toggle() } label: {
+                                VaporGlyphIcon(glyph: reading.choosingApp ? .close : .add, size: 16)
+                                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                            }
+                            .accessibilityLabel(reading.choosingApp ? "Return to tab" : "New tab")
+                            .accessibilityIdentifier("vapor.panel.new")
+                        }
                         #endif
                     }
                     .disabled(reading.saving)
@@ -586,43 +729,24 @@ public struct VaporFieldDetail<Detail: View>: View {
                     if reading.changeFailed { Text("Couldn’t confirm the change. Check the tabs and try again.").font(VaporFont.reading(12)).padding(6) }
                 }
                 if let tabs = reading.tabs, reading.choosingApp || tabs.tabs.isEmpty {
+                    #if os(macOS)
                     PanelAppChoices(browser: browser != nil, notes: notes != nil && reading.subject.kind == .session) { app in
-                        #if os(macOS)
                         save(tabs.adding(app), page: reading)
-                        #endif
                     }.disabled(reading.saving)
-                } else if let tab = reading.tab, tab.app != .forum {
-                    if tab.app == .browser, let browser {
-                        browser(tab.target).id([tab.id, tab.target ?? ""])
-                    } else if tab.app == .notes, let notes, let key = try? MeetingNote.Subject(reading.subject) {
-                        MeetingNotesPanel(source: notes, subject: key, target: tab.target)
-                            .id([key.host_id, key.id, tab.id, tab.target ?? ""])
-                    } else if tab.app == .links || tab.app == .music || tab.app == .files {
-                        #if os(macOS)
-                        if let library, tab.app == .links && library.links {
-                            LinksPanel(source: library, subject: reading.subject, target: tab.target)
-                                .id([ObjectIdentifier(reading).debugDescription, tab.id, tab.target ?? ""])
-                        } else if let library, tab.app == .files {
-                            FilesPanel(source: library, subject: reading.subject, target: tab.target)
-                                .id([ObjectIdentifier(reading).debugDescription, tab.id, tab.target ?? ""])
-                        } else if let library, tab.app == .music {
-                            MusicPanel(source: library, subject: reading.subject, tab: tab)
-                                .id([ObjectIdentifier(reading).debugDescription, tab.id, tab.target ?? ""])
-                        } else {
-                            Text("Reconnect to the host with this app.").padding()
-                        }
-                        #else
-                        Text("Open this tab on the connected Mac.").padding()
-                        #endif
-                    } else if tab.app == .custom, let target = tab.target {
-                        PinnedNativeApp(target: target).id([tab.id, target])
-                    } else {
-                        Text("This version of Vapor can’t open this tab.").font(VaporFont.reading(13)).padding()
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    #else
+                    PanelAppChoices(browser: browser != nil, offered: sharedItem?.app,
+                                    installed: allowed ? { app in
+                        reading.chooseOnPhone(tabs.selectingOnPhone(.custom, installed: app))
+                    } : nil) { app in
+                        reading.chooseOnPhone(tabs.selectingOnPhone(app))
                     }
+                    #endif
                 } else {
-                    ProjectForumPanel(reading: reading, client: client, expand: expand)
-                        .id(ObjectIdentifier(reading))
+                    #if os(iOS)
+                    phonePage(reading, allowed: allowed)
+                    #else
+                    desktopPage(reading, expand: expand)
+                    #endif
                 }
             }
         } else {
@@ -631,6 +755,63 @@ public struct VaporFieldDetail<Detail: View>: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
     }
+
+    #if os(iOS)
+    @ViewBuilder private func phonePage(_ reading: FieldForumReading, allowed: Bool) -> some View {
+        if let tab = reading.tab {
+            if tab.app == .forum && allowed {
+                ProjectForumPanel(reading: reading, client: client, expand: nil)
+                    .id(ObjectIdentifier(reading))
+            } else if tab.app == .notes, allowed, let notes, let key = try? MeetingNote.Subject(reading.subject) {
+                MeetingNotesPanel(source: notes, subject: key, target: tab.target)
+                    .id([key.host_id, key.id, tab.id, tab.target ?? ""])
+            } else if tab.app == .custom, allowed, let target = tab.target {
+                PinnedNativeApp(target: target).id([tab.id, target])
+            } else {
+                let offer = scene == .active && reading.subject.kind == .session ? sharedItem : nil
+                PhonePanelGuide(app: tab.app, session: reading.subject.kind == .session, offer: offer, open: {
+                    guard scene == .active, self.reading === reading, reading.tab == tab,
+                          let offer, offer == sharedItem, offer.app == tab.app, offer.open() else { return }
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    reading.expandedSheet = false
+                    collapse()
+                }, browser: allowed && tab.app == .browser ? browser?(nil) : nil)
+            }
+        }
+    }
+    #else
+    @ViewBuilder private func desktopPage(_ reading: FieldForumReading, expand: (() -> Void)?) -> some View {
+        if let tab = reading.tab, tab.app != .forum {
+            if tab.app == .browser, let browser {
+                browser(tab.target).id([tab.id, tab.target ?? ""])
+            } else if tab.app == .notes, let notes, let key = try? MeetingNote.Subject(reading.subject) {
+                MeetingNotesPanel(source: notes, subject: key, target: tab.target)
+                    .id([key.host_id, key.id, tab.id, tab.target ?? ""])
+            } else if tab.app == .links || tab.app == .music || tab.app == .files {
+                if let library, tab.app == .links && library.links {
+                    LinksPanel(source: library, subject: reading.subject, target: tab.target)
+                        .id([ObjectIdentifier(reading).debugDescription, tab.id, tab.target ?? ""])
+                } else if let library, tab.app == .files {
+                    FilesPanel(source: library, subject: reading.subject, target: tab.target)
+                        .id([ObjectIdentifier(reading).debugDescription, tab.id, tab.target ?? ""])
+                } else if let library, tab.app == .music {
+                    MusicPanel(source: library, subject: reading.subject, tab: tab)
+                        .id([ObjectIdentifier(reading).debugDescription, tab.id, tab.target ?? ""])
+                } else {
+                    Text("Reconnect to the host with this app.").padding()
+                }
+            } else if tab.app == .custom, let target = tab.target {
+                PinnedNativeApp(target: target).id([tab.id, target])
+            } else {
+                Text("This version of Vapor can’t open this tab.").font(VaporFont.reading(13)).padding()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+        } else {
+            ProjectForumPanel(reading: reading, client: client, expand: expand)
+                .id(ObjectIdentifier(reading))
+        }
+    }
+    #endif
 }
 
 private struct ProjectForumPanel: View {

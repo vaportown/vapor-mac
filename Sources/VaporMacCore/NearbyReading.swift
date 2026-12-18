@@ -125,6 +125,7 @@ public struct NearbyReading: Sendable, Equatable {
     /// account or connection clears the tab before another read can complete.
     @MainActor @Observable public final class Reader {
         public private(set) var offer: Offer?
+        @ObservationIgnored private(set) var presentation = UUID()
         public private(set) var article: NearbyReading?
         public private(set) var expanded = false
         private var payload = Data()
@@ -134,6 +135,7 @@ public struct NearbyReading: Sendable, Equatable {
         public func update(_ incoming: Offer?) {
             guard incoming != offer else { return }
             collapse()
+            presentation = UUID()
             offer = incoming?.valid == true ? incoming : nil
         }
 

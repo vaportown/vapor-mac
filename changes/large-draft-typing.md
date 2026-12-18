@@ -1,0 +1,1 @@
+- Typing and moving the caret stay responsive in long prompts, including drafts with a meeting transcript.

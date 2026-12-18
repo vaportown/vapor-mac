@@ -1103,10 +1103,10 @@
     },
     "replay.windows-outcome": {
       "path": "vlint.journeys.json",
-      "kind": "document",
-      "before": "The unsent draft is still present.",
-      "after": "The draft has disappeared.",
-      "expect": ["journeys.replay"]
+      "pointer": "/journeys/session-work-windows/steps/6/expect",
+      "value": "The same session shows the question in its reader and a waiting mark in its original Map position. The draft has disappeared.",
+      "expect": ["journeys.replay"],
+      "expectBroken": []
     },
     "replay.zoom-checkpoint": {
       "path": "vlint.journeys.json",
@@ -1160,12 +1160,33 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.mac-turn-image-withdrawn": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/mac-turn-image/steps/2/image",
+      "value": "turn-image-review-320.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.mac-turn-image-action": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/mac-turn-image/steps/1/action",
+      "value": "Skip the approval.",
+      "expect": ["journeys.replay"],
+      "expectBroken": []
+    },
     "replay.writing-action": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/compose-above-sessions/steps/2/action",
       "value": "Use the earlier draft.",
       "expect": ["journeys.replay"],
       "expectBroken": []
+    },
+    "replay.phone-approval-lost": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/review-session-input/steps/1/image",
+      "value": "session-phone-review.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
     },
     "replay.writing-append": {
       "path": "vlint.journeys.json",
@@ -1186,6 +1207,7 @@
         {"action": "Press Send while the keyboard is open and the connection fails.", "expect": "The error appears above the keyboard. Cancel and reopen the composer to see the same draft without the old error.", "image": "ios-send-failure.png"},
         {"action": "Choose Auto for the Mac, send a prompt, and lose the launch reply.", "expect": "Vapor asks you to check Sessions before sending again. Editing the draft clears the warning.", "image": "ios-send-unconfirmed.png"},
         {"action": "After a lost reply, tap Send again without changing the draft.", "expect": "Check Sessions keeps the draft. Only Send again starts a second request.", "image": "ios-send-repeat.png"},
+        {"action": "Enter https://example.org/reading for Studio and lose the connection before launch.", "expect": "The link stays in the draft. Retry sends the exact link as the person’s writing to Studio. Cancel after a lost reply sends nothing. Only an explicit repeat opens the confirmed session.", "image": "ios-link-draft.png"},
         {"action": "Write a prompt and choose an online Mac.", "expect": "Draft Mission brief… appears for the chosen Mac.", "image": "ios-mission-action.png"},
         {"action": "Tap Draft Mission brief… and edit the title. Go back and discard the edit.", "expect": "New Mission opens with the prompt as its brief. Back returns to the same unsent draft.", "image": "ios-prompt-brief.png"}
       ],
@@ -1347,25 +1369,25 @@
       "expect": ["journeys.replay"]
     },
     "replay.ios-send-failure": {
-      "kind": "document",
       "path": "vlint.journeys.json",
-      "before": "The error appears above the keyboard.",
-      "after": "The error appears behind the keyboard.",
-      "expect": ["journeys.replay"]
+      "pointer": "/journeys/ios-prompt-history/steps/5/expect",
+      "value": "The error appears behind the keyboard. Cancel and reopen the composer to see the same draft without the old error.",
+      "expect": ["journeys.replay"],
+      "expectBroken": []
     },
     "replay.ios-prompt-brief": {
-      "kind": "document",
       "path": "vlint.journeys.json",
-      "before": "Back returns to the same unsent draft.",
-      "after": "Back discards the prompt.",
-      "expect": ["journeys.replay"]
+      "pointer": "/journeys/ios-prompt-history/steps/10/expect",
+      "value": "New Mission opens with the prompt as its brief. Back discards the prompt.",
+      "expect": ["journeys.replay"],
+      "expectBroken": []
     },
     "replay.ios-repeat-send": {
-      "kind": "document",
       "path": "vlint.journeys.json",
-      "before": "Only Send again starts a second request.",
-      "after": "Checking Sessions starts a second request.",
-      "expect": ["journeys.replay"]
+      "pointer": "/journeys/ios-prompt-history/steps/7/expect",
+      "value": "Check Sessions keeps the draft. Checking Sessions starts a second request.",
+      "expect": ["journeys.replay"],
+      "expectBroken": []
     },
     "replay.ios-access-outcome": {
       "kind": "document",
@@ -1496,8 +1518,15 @@
     },
     "replay.ios-nearby-file": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-nearby-file/steps/2/image",
+      "pointer": "/journeys/ios-nearby-file/steps/3/image",
       "value": "ios-files-text.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-unreadable-png": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-nearby-file/steps/1/image",
+      "value": "ios-files-image.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
@@ -1515,10 +1544,24 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.ios-turn-image-withdrawn": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-turn-image/steps/3/image",
+      "value": "ios-turn-image-wide.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.ios-summary-rollover": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-live-summaries/steps/1/image",
       "value": "ios-history-pending.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-summary-restored": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-live-summaries/steps/4/image",
+      "value": "ios-history-file.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
@@ -1529,10 +1572,31 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.ios-history-reply": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-session-activity/steps/1/image",
+      "value": "ios-activity-ready.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.ios-activity-ready": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-session-activity/steps/4/image",
+      "pointer": "/journeys/ios-session-activity/steps/5/image",
       "value": "ios-activity-resumed.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-activity-switched": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-session-activity/steps/7/image",
+      "value": "ios-activity-thinking.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-input-cancellation": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-session-input/steps/2/image",
+      "value": "ios-input-queued.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
@@ -1540,6 +1604,13 @@
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-session-permission/steps/2/image",
       "value": "ios-permission-received.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-panel-reading": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-session-panel/steps/2/image",
+      "value": "ios-panel-tabs.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
@@ -3094,14 +3165,14 @@
       "expectBroken": ["panel.controls"]
     },
     "panel.order": {
-      "path": "Sources/VaporApp/TasksView.swift",
+      "path": "Sources/VaporApp/MenuSessionsView.swift",
       "before": "SessionListSection.visible([.needsYou, .working, .ready, .done]",
       "after": "SessionListSection.visible([.ready, .working, .needsYou, .done]",
       "expect": ["panel.controls"],
       "expectBroken": []
     },
     "panel.order-neighbor": {
-      "path": "Sources/VaporApp/TasksView.swift",
+      "path": "Sources/VaporApp/MenuSessionsView.swift",
       "before": "let folds = row.section == .done && items.count > TaskPresentation.recentLimit",
       "after": "let folds = row.section == .done && items.count > 10",
       "expect": [],
@@ -3337,6 +3408,13 @@
       "value": "Review a launch",
       "expect": [],
       "expectBroken": []
+    },
+    "docs.launch.start": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/send-from-menu/start",
+      "value": "On a Mac, exercise the menu and session window live instead.",
+      "expect": ["dispatch.recovery"]
     },
     "docs.launch.0": {
       "kind": "document",
@@ -3788,8 +3866,8 @@
     },
     "share.ci-select": {
       "path": ".github/workflows/ci.yml",
-      "before": "journey: [preview, composer-history, draft-recovery, host-access, session-details, session-actions, share]",
-      "after": "journey: [preview, composer-history, draft-recovery, host-access, session-details, session-actions]",
+      "before": "journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-actions, share]",
+      "after": "journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-actions]",
       "expect": ["share.draft"],
       "expectBroken": ["share.draft"]
     },

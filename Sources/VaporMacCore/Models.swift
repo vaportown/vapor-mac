@@ -1066,7 +1066,7 @@ public enum SessionIdentity {
             // copy both strings even to reject a first-letter change.
             if !a.isContiguousUTF8 || !b.isContiguousUTF8 {
                 guard a.utf16.count == b.utf16.count else { return false }
-                if let (prefix, _) = borrowedUTF16Edges(a, b, prefixOnly: true) { return prefix == a.utf16.count }
+                if let (prefix, _) = foundationUTF16Edges(a, b, prefixOnly: true) { return prefix == a.utf16.count }
                 return a.utf16.elementsEqual(b.utf16)
             }
             return a.withUTF8 { left in
@@ -1081,28 +1081,34 @@ public enum SessionIdentity {
         }
     }
 
-    /// Borrow both immutable Foundation buffers or let Swift compare its views.
-    /// Swift repairs isolated surrogates. At an edge, the first mismatched unit
-    /// and its matched neighbor may pair differently. Check both in Swift.
-    static func borrowedUTF16Edges(_ a: String, _ b: String, prefixOnly: Bool = false) -> (Int, Int)? {
+    /// Swift repairs isolated surrogates. At a raw mismatch, check the
+    /// mismatched unit and its matched neighbor through Swift's UTF-16 view.
+    static func foundationUTF16Edges(_ a: String, _ b: String, prefixOnly: Bool = false) -> (Int, Int)? {
     #if canImport(ObjectiveC) && canImport(CoreFoundation)
         guard !a.isContiguousUTF8, !b.isContiguousUTF8 else { return nil }
         let x = a as NSString, y = b as NSString
         return withExtendedLifetime((x, y)) {
             let u = a.utf16, v = b.utf16
             let m = u.count, n = v.count, count = min(m, n)
-            guard x.length == m, y.length == n,
-                  let p = CFStringGetCharactersPtr(x), let q = CFStringGetCharactersPtr(y) else { return nil }
-            if p == q, m == n { return (m, m) }
+            guard x.length == m, y.length == n else { return nil }
+            if x === y { return (m, m) }
             func match(_ i: Int, _ j: Int) -> Bool {
                 u[u.index(u.startIndex, offsetBy: i)] == v[v.index(v.startIndex, offsetBy: j)]
             }
             var left = 0, right = 0
-            while left < count, p[left] == q[left] { left += 1 }
+            if let p = CFStringGetCharactersPtr(x), let q = CFStringGetCharactersPtr(y) {
+                if p == q, m == n { return (m, m) }
+                while left < count, p[left] == q[left] { left += 1 }
+                if !prefixOnly {
+                    while right < count, p[m - right - 1] == q[n - right - 1] { right += 1 }
+                }
+            } else {
+                left = matchingUnits(x, y, fromEnd: false)
+                if !prefixOnly { right = matchingUnits(x, y, fromEnd: true) }
+            }
             guard left == 0 || match(left - 1, left - 1),
                   left == count || !match(left, left) else { return nil }
             if prefixOnly { return (left, 0) }
-            while right < count, p[m - right - 1] == q[n - right - 1] { right += 1 }
             guard right == 0 || match(m - right, n - right),
                   right == count || !match(m - right - 1, n - right - 1) else { return nil }
             return (left, right)
@@ -1111,6 +1117,33 @@ public enum SessionIdentity {
         return nil
     #endif
     }
+
+    #if canImport(ObjectiveC) && canImport(CoreFoundation)
+    /// AppKit can store a long draft in pieces. Read bounded ranges so
+    /// each comparison avoids a call into Foundation for every code unit.
+    private static func matchingUnits(_ x: NSString, _ y: NSString, fromEnd: Bool) -> Int {
+        let m = x.length, n = y.length, count = min(m, n)
+        let block = 512
+        return withUnsafeTemporaryAllocation(of: UInt16.self, capacity: block * 2) { buffer in
+            let p = buffer.baseAddress!, q = p + block
+            var matched = 0
+            while matched < count {
+                let length = min(block, count - matched)
+                let end = matched + length
+                x.getCharacters(p, range: NSRange(location: fromEnd ? m - end : matched, length: length))
+                y.getCharacters(q, range: NSRange(location: fromEnd ? n - end : matched, length: length))
+                if memcmp(p, q, length * MemoryLayout<UInt16>.stride) != 0 {
+                    for offset in 0..<length {
+                        let i = fromEnd ? length - 1 - offset : offset
+                        if p[i] != q[i] { return matched + offset }
+                    }
+                }
+                matched = end
+            }
+            return matched
+        }
+    }
+    #endif
 
     /// Keep ordinary keys, including local IDs, stable. Reserve % for encoded
     /// components. Base64 contains neither the prefix nor the separator.

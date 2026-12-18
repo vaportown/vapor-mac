@@ -169,21 +169,8 @@ struct IOSSessionsView: View {
                 } else if store.sessionSelection.reader == .history {
                     VaporSessionHistoryView(client: store.client, hosts: store.state.hosts, hostID: store.state.selectedHostId) { store.sessionSelection.reader = nil }
                         .id(SessionHistoryScope(client: store.client, hostID: store.state.selectedHostId, hosts: store.state.hosts))
-                } else if regular {
-                    regularLayout(width: width)
-                } else if showNewTaskSheet {
-                    newSessionSheet(wide: false)
-                } else if let task = inspectedTask {
-                    // The hosted list has its own accessibility tree. Detach it
-                    // while reading so only the open session can be found.
-                    detailPane(task, wide: false)
-                        .vaporBackSwipe(width: width) {
-                            if store.sessionSelection.detail?.matches(task) == true {
-                                closeDetail()
-                            }
-                        }
                 } else {
-                    sessionList(width: width)
+                    sessionLayout(width: width, wide: regular)
                 }
             }
             .frame(width: width, height: geometry.size.height, alignment: .topLeading)
@@ -285,7 +272,7 @@ struct IOSSessionsView: View {
         }
     }
 
-    // MARK: - Regular width (iPad, a wide window): the Mac window's layout
+    // MARK: - Session list and detail
 
     /// What the right side shows. With nothing open the session grid fills the width.
     private enum RegularPanel: Equatable {
@@ -314,19 +301,32 @@ struct IOSSessionsView: View {
         }
     }
 
-    private func regularLayout(width: CGFloat) -> some View {
+    // Keep the detail and its presentation at the same structural position
+    // across rotation. Replacing the detail closes its one-use reader.
+    // spec[impl ui.navigation.compact-detail] spec[impl summary.media.context]
+    private func sessionLayout(width: CGFloat, wide: Bool) -> some View {
         let panel = regularPanel
-        let list = listWidth(panel, in: width)
         return HStack(spacing: 0) {
-            sessionList(width: list).frame(width: list)
+            // Detach the list's accessibility tree while a compact detail is open.
+            if wide || panel == .none {
+                let list = listWidth(panel, in: width)
+                sessionList(width: list).frame(width: list)
+            }
+            if wide && panel != .none { Rectangle().fill(VaporTheme.rule).frame(width: 1) }
             if panel != .none {
-                Rectangle().fill(VaporTheme.rule).frame(width: 1)
                 Group {
                     switch panel {
                     case .none: EmptyView()
-                    case .newSession: newSessionSheet(wide: true)
+                    case .newSession: newSessionSheet(wide: wide)
                     case .session:
-                        if let task = inspectedTask { detailPane(task, wide: true) }
+                        if let task = inspectedTask {
+                            detailPane(task, wide: wide)
+                                .vaporBackSwipe(width: width) {
+                                    if !wide, store.sessionSelection.detail?.matches(task) == true {
+                                        closeDetail()
+                                    }
+                                }
+                        }
                     case .pane(let tab): otherPane(tab)
                     }
                 }
@@ -334,7 +334,7 @@ struct IOSSessionsView: View {
                 .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
             }
         }
-        .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: panel)
+        .animation(wide && !reduceMotion ? .snappy(duration: 0.28) : nil, value: panel)
     }
 
     private var missionsPane: some View {
@@ -450,6 +450,7 @@ struct IOSSessionsView: View {
         let mode = store.client.mode
         let canRead = !store.isPreview && store.isSignedIn && store.macChoices.permitsMissionSession(task.hostId)
         let reader = canRead ? store.client : nil
+        let browserPin = store.browserPin(for: task)
         var panel = reader
         #if DEBUG && targetEnvironment(simulator)
         if store.isPreview, IOSPreview.meetingStorage != nil { panel = store.client }
@@ -480,6 +481,12 @@ struct IOSSessionsView: View {
                     .environment(\.vaporProjectLabels, VaporAppCoreBridge.shared.labels(for: visibleTasks, width: Float(pane.size.width)))
             }
         }
+        .phoneBrowser(browserPin) {
+            if #available(iOS 26, *), !store.isPreview, let browserPin, let host = store.macChoices.host(task.hostId) {
+                IOSTabLauncher(store: store, host: host, task: task)
+                    .id(browserPin)
+            }
+        }
         .recordHeader {
             IOSSheetHeader(title: "Session", cancelTitle: wide ? "Close" : "Back", onCancel: closeDetail) {
                 #if DEBUG && targetEnvironment(simulator)
@@ -496,6 +503,7 @@ struct IOSSessionsView: View {
             }
             .accessibilityAction(.escape, closeDetail)
         }
+        .id(IOSPairedQuestion.Identity(task, visit: store.accountVisit))
     }
 
     private func closeDetail() {
@@ -2082,8 +2090,12 @@ private struct IOSSessionDetail: View {
 
     @State private var copiedSession: String?
     @State private var revealRequest = 0
+    @State private var input: IOSPairedInput.Invitation?
     @State private var reading = NearbyReading.Reader()
     @State private var files = NearbyFilePreview.Reader()
+    @Environment(\.conversationShowsBrowser) private var showingBrowser
+    @Environment(\.scenePhase) private var scene
+    @State private var tools = PublicSessionActivity()
 
     private var mac: String {
         guard let hostName, !hostName.isEmpty, hostName != task.hostId else { return "your Mac" }
@@ -2105,9 +2117,18 @@ private struct IOSSessionDetail: View {
         .accessibilityValue(Text(verbatim: info))
     }
 
+    // spec[impl session.timeline.composer]
     var body: some View {
         IOSReadingTab(reader: reading, files: files, current: store.sessionActivity.isCurrent(task)) {
-            conversation
+            // Apply the reader's flexible frame once. Otherwise the scan button
+            // and the conversation each take half the remaining height.
+            VStack(spacing: 0) {
+                conversation
+                if let input, store.sessionActivity.isCurrent(task) {
+                    // spec[impl session.live.phone]
+                    IOSPairedInput.Inline(store: store, invitation: input).id(input.id)
+                }
+            }
         }
     }
 
@@ -2118,7 +2139,9 @@ private struct IOSSessionDetail: View {
         let hasPrompt = SessionFacts.hasPrompt(task)
         let promptIsTitle = hasPrompt && SessionFacts.distinctPrompt(task, title: display.title) == nil
         let requestFirst = activity.needsYou || !current
-        let card = IOSSessionActivityCard(store: store, activity: activity)
+        let sample = PublicSessionActivity.Sample(task, current: current && scene == .active)
+        let card = IOSSessionActivityCard(store: store, activity: activity, recent: tools.recentTools(for: sample),
+                                          switches: scene == .active ? store.sessionActivity.switches(for: task) : [])
         let prompt = VaporSubmittedPrompt(task.prompt, isTitle: promptIsTitle) { UIPasteboard.general.string = $0 }
         return VaporSmoothScrollView(scrollToTopTrigger: revealRequest) {
             VStack(alignment: .leading, spacing: 16) {
@@ -2155,6 +2178,7 @@ private struct IOSSessionDetail: View {
                 .sessionForumQuestion(task: task, client: current ? client : nil, onAnswer: onAnswer)
                 .id(store.accountVisit)
                 if current && task.state.isActive {
+                    // spec[impl session.live.phone]
                     IOSPairedQuestion(store: store, task: task, visit: store.accountVisit)
                         .id(IOSPairedQuestion.Identity(task, visit: store.accountVisit))
                 }
@@ -2168,17 +2192,17 @@ private struct IOSSessionDetail: View {
                     if !requestFirst { card }
                 }
                 if current, !store.isPreview, let scope = SharedChapterScope(task) {
-                    IOSChapterHistory(store: store, task: task, scope: scope, visit: store.accountVisit, reading: reading, files: files)
+                    IOSChapterHistory(store: store, task: task, scope: scope, visit: store.accountVisit, input: $input, reading: reading, files: files)
                         .id(scope).id(store.accountVisit)
                 }
                 #if DEBUG && targetEnvironment(simulator)
-                if current, store.isPreview { IOSPreview.summaryHistory(for: task, reading: reading, files: files) }
+                if current, store.isPreview { IOSPreview.summaryHistory(for: task, store: store, input: $input, reading: reading, files: files) }
                 #endif
                 if current { VaporSessionSlot(.sessionDetailAttentionCard, task: task) }
-                if #available(iOS 26, *), !store.isPreview, current, activity.needsYou,
-                   let need = task.browserNeed, need.shared, let host = store.macChoices.host(task.hostId) {
+                if #available(iOS 26, *), !showingBrowser, !store.isPreview,
+                   let pin = store.browserPin(for: task), let host = store.macChoices.host(task.hostId) {
                     IOSTabLauncher(store: store, host: host, task: task)
-                        .id(host.identityKey + "." + need.requestId)
+                        .id(pin)
                 }
                 VaporSessionSlot(.sessionDetailBodyCards, task: task, onAction: { id in
                     if id == "session.copy_prompt" { UIPasteboard.general.string = task.prompt }
@@ -2212,6 +2236,7 @@ private struct IOSSessionDetail: View {
             .padding(IOSMetric.gutter)
         }
         .background(VaporTheme.panelBg)
+        .onChange(of: sample, initial: true) { _, next in tools.observe(next) }
         .onChange(of: activity.needsYou ? task.attention : nil) { _, request in
             if request != nil { revealRequest &+= 1 }
         }
@@ -2222,6 +2247,8 @@ private struct IOSSessionDetail: View {
 private struct IOSSessionActivityCard: View {
     let store: IOSPoolStore
     let activity: IOSSessionActivity
+    let recent: [String]
+    let switches: [CompanionSessionActivity.Switch]
 
     var body: some View {
         IOSGroup {
@@ -2260,6 +2287,20 @@ private struct IOSSessionActivityCard: View {
                         .font(IOSType.caption)
                         .foregroundStyle(VaporTheme.inkMuted)
                         .accessibilityIdentifier("ios.activity.guidance")
+                }
+                // spec[impl session.activity.thinking-first]
+                // The host supplies a public label, never the model's reasoning.
+                if !recent.isEmpty {
+                    Text(verbatim: "Recent tools · " + recent.joined(separator: " · "))
+                        .font(IOSType.caption)
+                        .foregroundStyle(VaporTheme.inkMuted)
+                        .accessibilityIdentifier("ios.activity.recent")
+                }
+                ForEach(switches) { change in
+                    Text(verbatim: change.label)
+                        .font(IOSType.caption)
+                        .foregroundStyle(VaporTheme.inkMuted)
+                        .accessibilityIdentifier("ios.activity.switch")
                 }
             }
             .fixedSize(horizontal: false, vertical: true)

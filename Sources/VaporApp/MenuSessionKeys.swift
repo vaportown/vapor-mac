@@ -71,7 +71,7 @@ enum MenuSessionTarget: Equatable {
 
     @MainActor func open(in store: PoolStore, closed: Bool, recentLimit: Int) {
         guard store.isConnected, !store.browsingPromptHistory else { return }
-        let rows = TasksView.sections(in: store)
+        let rows = MenuSessionsView.sections(in: store)
         let current = Self.visible(closed ? rows.closed : rows.active, recentLimit: recentLimit)
         guard current.contains(self) else { return }
         switch self {
@@ -94,7 +94,7 @@ final class MenuSessionFocus {
     func leavePrompt(_ store: PoolStore, window: NSWindow) -> Bool {
         guard store.isConnected, !store.browsingPromptHistory,
               let editor = window.firstResponder as? VaporComposerTextView, !editor.hasMarkedText() else { return false }
-        let sections = TasksView.sections(in: store)
+        let sections = MenuSessionsView.sections(in: store)
         guard !sections.active.isEmpty || !sections.closed.isEmpty,
               window.makeFirstResponder(nil) else { return false }
         store.cancelPromptFocus()

@@ -72,8 +72,8 @@ targets:
         BGTaskSchedulerPermittedIdentifiers: ["town.vapor.ios.dictation.*"]
         UIBackgroundModes: [processing, audio]
         NSBonjourServices: ["_vapor-tab._tcp", "_vapor-reads._tcp"]
-        NSLocalNetworkUsageDescription: "Read encrypted session summaries or view a shared Vapor Browser tab on your nearby Mac."
-        NSCameraUsageDescription: "Scan a code for session summaries or Vapor Browser, or attach a photo to a prompt."
+        NSLocalNetworkUsageDescription: "Read encrypted summaries, open a shared turn image or view a Vapor Browser tab from your nearby Mac."
+        NSCameraUsageDescription: "Scan a code for summaries, a turn image or Vapor Browser, or attach a photo to a prompt."
         NSFaceIDUsageDescription: "Confirm it’s you when pairing with Vapor Browser or opening a shared tab."
         NSLocationWhenInUseUsageDescription: "Preview your location for a prompt or set a Mission reminder for when you arrive or leave."
         NSCalendarsFullAccessUsageDescription: "Vapor checks calendar blocks on this device so you can preview your busy time before adding it to a prompt."

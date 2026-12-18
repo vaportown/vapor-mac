@@ -33,8 +33,10 @@ enum IOSPreviewScenario: String, CaseIterable {
     case missionAnswerReceived = "mission-answer-received"
     case missionPassFuel = "mission-pass-fuel"
     case missionBrief = "mission-brief"
+    case missionSchedule = "mission-schedule"
     case missionQuestion = "mission-question"
     case missionChatUnconfirmed = "mission-chat-unconfirmed"
+    case missionNextQuestion = "mission-next-question"
     case sessionDetail = "session-detail"
     case terminalDetail = "terminal-detail"
     case voiceComposer = "voice-composer"
@@ -76,8 +78,10 @@ enum IOSPreviewScenario: String, CaseIterable {
         case .missionAnswerReceived: .answerReceived
         case .missionPassFuel: .passFuel
         case .missionBrief: .longBrief
+        case .missionSchedule: .schedule
         case .missionQuestion: .phoneQuestion
         case .missionChatUnconfirmed: .phoneUnconfirmed
+        case .missionNextQuestion: .phoneNextQuestion
         default: nil
         }
     }
@@ -211,6 +215,7 @@ enum IOSPreview {
             advanceActivity(&store.state, step: 2)
             advanceActivity(&store.state, step: 3)
         }
+        if isInputFixture { store.navigate(.tab(.hosts)) }
         if isQuestionFixture {
             store.handlePushRoute(PushRoute(hostId: "studio", taskId: "studio-build"))
         }
@@ -344,6 +349,11 @@ enum IOSPreview {
         }
     }
 
+    static var isInputFixture: Bool {
+        IOSPreviewScenario.current == .sessionRowActions &&
+            ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "paired-input"
+    }
+
     /// Use an isolated encrypted store, the real draft and Notes reader. The
     /// simulator supplies speech and a lost handoff without opening a mic.
     static let meetingStorage: DeviceMeetingNotes? = {
@@ -403,47 +413,100 @@ enum IOSPreview {
         }
     }
 
-    @ViewBuilder static func summaryHistory(for task: TaskRecord, reading: NearbyReading.Reader, files: NearbyFilePreview.Reader) -> some View {
+    @ViewBuilder static func summaryHistory(for task: TaskRecord, store: IOSPoolStore, input: Binding<IOSPairedInput.Invitation?>, reading: NearbyReading.Reader, files: NearbyFilePreview.Reader) -> some View {
         if IOSPreviewScenario.current == .sessionRowActions, task.id == "studio-build",
            let mode = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] {
-            if mode == "history" { SummaryPreview() }
+            if mode == "history" { SummaryPreview(store: store, input: input) }
             if mode == "live-history" {
-                SummaryPreview(step: task.updatedAtSecs > now ? task.updatedAtSecs - now : 0)
+                SummaryPreview(store: store, input: input, step: task.updatedAtSecs > now ? task.updatedAtSecs - now : 0,
+                               offerInput: false, files: files)
+            }
+            if mode == "handoff" {
+                SummaryPreview(store: store, input: input, step: task.provider == .codex ? 0 : 2, offerInput: false)
             }
             if mode == "reading" { ReadingPreview(reader: reading) }
             if mode == "files" { FilePreviewFixture(reader: files) }
+            if mode == "turn-image", let scope = SharedChapterScope(task) {
+                IOSTurnImage(store: store, task: task, scope: scope, visit: store.accountVisit)
+            }
+        }
+    }
+
+    static var isTurnImageFixture: Bool {
+        IOSPreviewScenario.current == .sessionRowActions &&
+            ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "turn-image"
+    }
+
+    /// The simulator supplies only a generated page and one image block.
+    /// Exercise the typed reader and decoder without opening a live connection.
+    static func connectImage(_ reader: NearbyTurnImage.Reader, code: String) async throws {
+        guard isTurnImageFixture, code == "sample" || code == "damaged" else { throw CancellationError() }
+        let bytes = chartPNG()
+        let first = 3 << 30
+        let hash = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        let page = try JSONSerialization.data(withJSONObject: [
+            "turn": 5, "kind": "png", "summary": "The chart shows all six build checks.",
+            "offer": ["first": first, "sha256": hash, "bytes": bytes.count, "format": "image/png"]
+        ], options: [.sortedKeys])
+        try await reader.connect(using: { request in
+            guard let request else { return page }
+            guard request == first else { throw CancellationError() }
+            return code == "sample" ? bytes : Data(bytes.dropLast())
+        }, onClose: {})
+    }
+
+    private static func chartPNG() -> Data {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 240, height: 104))
+        return renderer.pngData { context in
+            UIColor.black.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 240, height: 104))
+            UIColor.systemOrange.setFill()
+            for (i, value) in [30, 50, 38, 65, 59, 82].enumerated() {
+                context.fill(CGRect(x: 13 + i * 37, y: 92 - value, width: 26, height: value))
+            }
         }
     }
 
     /// Feed the same block validator and PNG decoder as the nearby session.
-    /// Only the simulator owns this synthetic host and its two fixed records.
+    /// Only the simulator owns this synthetic host. Even the damaged PNG
+    /// carries a valid digest so the real decoder must handle it.
     private struct FilePreviewFixture: View {
+        private enum Sample { case none, text, damaged, replacement }
         let reader: NearbyFilePreview.Reader
         @State private var publisher = NearbyFilePreview.Publisher()
         @State private var visit = UUID()
-        @State private var image = false
+        @State private var sample: Sample
         private let subject = FieldSubject(kind: .session, id: "studio-build", host: "studio", project: "demo")
 
+        init(reader: NearbyFilePreview.Reader, startWithText: Bool = true) {
+            self.reader = reader
+            _sample = State(initialValue: startWithText ? .text : .none)
+        }
+
         var body: some View {
-            Button("Share test image") { image = true }
+            let label = switch sample {
+            case .none: "Share test PNG"
+            case .text: "Share damaged PNG"
+            case .damaged: "Share replacement PNG"
+            case .replacement: "PNG shared"
+            }
+            Button(label) {
+                sample = sample == .text ? .damaged : .replacement
+            }
                 .buttonStyle(.ios(.secondary))
+                .disabled(sample == .replacement)
                 .accessibilityIdentifier("ios.files.offerImage")
-                .task(id: image) {
+                .task(id: sample) {
                     let bytes: Data
-                    if image {
-                        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 240, height: 104))
-                        bytes = renderer.pngData { context in
-                            UIColor.black.setFill()
-                            context.fill(CGRect(x: 0, y: 0, width: 240, height: 104))
-                            UIColor.systemOrange.setFill()
-                            for (i, value) in [30, 50, 38, 65, 59, 82].enumerated() {
-                                context.fill(CGRect(x: 13 + i * 37, y: 92 - value, width: 26, height: value))
-                            }
-                        }
-                    } else { bytes = Data("Build verified on Mac Studio.".utf8) }
+                    switch sample {
+                    case .none: return
+                    case .text: bytes = Data("Build verified on Mac Studio.".utf8)
+                    case .damaged: bytes = Data([137, 80, 78, 71, 13, 10, 26, 10])
+                    case .replacement: bytes = IOSPreview.chartPNG()
+                    }
                     let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
                     guard let selection = NearbyFilePreview.Selection(file: "f_" + String(repeating: "1", count: 26),
-                        mime: image ? "image/png" : "text/plain", bytes: bytes.count, sha256: digest) else { return }
+                        mime: sample == .text ? "text/plain" : "image/png", bytes: bytes.count, sha256: digest) else { return }
                     publisher.attach(visit, subject: subject) { _, index in index == nil ? Data() : bytes }
                     reader.update(try? await publisher.approve(selection, subject: subject, visit: visit))
                 }
@@ -480,7 +543,11 @@ enum IOSPreview {
     }
 
     private struct SummaryPreview: View {
+        let store: IOSPoolStore
+        @Binding var input: IOSPairedInput.Invitation?
         var step: UInt64?
+        var offerInput = true
+        var files: NearbyFilePreview.Reader?
         @State private var expand: Int?
         @State private var opened = false
 
@@ -499,7 +566,15 @@ enum IOSPreview {
                  "latest":"\(latest)","pending":\(step == 1)}
                 """.utf8)
                 if let page = try? SharedChapterHistory.read(data, expand: expand) {
+                    if let files { FilePreviewFixture(reader: files, startWithText: false) }
                     IOSChapterHistoryCard(page: page, expand: $expand)
+                        .onAppear {
+                            guard offerInput, let host = store.macChoices.host("studio"),
+                                  let match = try? SharedChapterInput(PairedInputLocator(code: PairedInputSession.syntheticCode()))
+                            else { return }
+                            input = IOSPairedInput.Invitation(match: match, host: host) { store.isPreview }
+                        }
+                        .onDisappear { input = nil }
                 }
             } else {
                 Button("Read summaries") { opened = true }
@@ -514,7 +589,7 @@ enum IOSPreview {
         let mode = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? ""
         let limit: UInt64 = mode == "1" ? 7 : 5
         if store.isPreview, IOSPreviewScenario.current == .sessionRowActions,
-           ["1", "scrolled", "browser", "history", "live-history", "reading", "files"].contains(mode),
+           ["1", "scrolled", "browser", "history", "live-history", "handoff", "reading", "files", "turn-image"].contains(mode),
            task.hostId == "studio", task.id == "studio-build", (now..<(now + limit)).contains(store.nowSecs) {
             let tick = store.nowSecs
             Button("Next") {
@@ -529,6 +604,10 @@ enum IOSPreview {
 
     private static func advanceActivity(_ state: inout PoolState, step: Int) {
         guard let row = state.tasks.first(where: { $0.hostId == "studio" && $0.id == "studio-build" }) else { return }
+        if ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "handoff" {
+            advanceHandoff(&state, row: row, step: step)
+            return
+        }
         // Only state changes during the final two events. A paired Mac can
         // send both within the same second, before its next tool headline.
         let timestamp = step > 5 ? row.updatedAtSecs : now + UInt64(step)
@@ -572,6 +651,30 @@ enum IOSPreview {
             updatedAtSecs: timestamp, hostId: row.hostId, attention: attention, facets: facets)
         _ = PoolReducer.reduce(state: &state, event: .taskUpdated(changed), nowSecs: timestamp, hostId: row.hostId)
     }
+
+    private static func advanceHandoff(_ state: inout PoolState, row: TaskRecord, step: Int) {
+        guard let wrapper = row.sessionId, let account = row.accountId else { return }
+        let timestamp = now + UInt64(step)
+        let headline: String
+        switch step {
+        case 1: headline = "Reading files"
+        case 2: headline = "Thinking"
+        case 3:
+            let receipt = HandoffReceipt(sessionId: wrapper, swapEpoch: 1, fromAccount: account, toAccount: "claude:next",
+                                         toProvider: .claude, committedAtSecs: timestamp)
+            _ = PoolReducer.reduce(state: &state, event: .handoffCommitted(receipt), nowSecs: timestamp, hostId: row.hostId)
+            headline = "Running commands /private/fixture"
+        case 4: headline = "Searching"
+        default:
+            state.connection = .reconnecting(attempt: 1, nextRetrySecs: 1)
+            return
+        }
+        let changed = TaskRecord(id: row.id, prompt: row.prompt, title: row.title, provider: step < 3 ? .codex : .claude,
+            cwd: row.cwd, project: row.project, rexSession: row.rexSession, rexWindow: row.rexWindow,
+            accountId: step < 3 ? account : "claude:next", sessionId: wrapper, state: .working, headline: headline,
+            createdAtSecs: row.createdAtSecs, updatedAtSecs: timestamp, hostId: row.hostId)
+        _ = PoolReducer.reduce(state: &state, event: .taskUpdated(changed), nowSecs: timestamp, hostId: row.hostId)
+    }
     #endif
 
     /// Exercise the native editor and its recording boundaries without an audio input.
@@ -611,7 +714,7 @@ enum IOSPreview {
             valid = appsReady && entry && store.state.hosts.isEmpty
                 && store.state.accounts.isEmpty && store.state.tasks.isEmpty
         case .missionDetail, .missionRecovery, .missionPoolUpdate, .missionAnswerReceived, .missionPassFuel, .missionBrief,
-             .missionQuestion, .missionChatUnconfirmed:
+             .missionQuestion, .missionChatUnconfirmed, .missionNextQuestion, .missionSchedule:
             guard let missionReady else { return }
             valid = missionReady && store.selectedTab == .tasks && store.state.selectedHostId == "studio"
         case .forumInlinePanel, .forumWorkflow, .offlineForumPrepare, .offlineForumEdit, .offlineForumReopened:
@@ -692,8 +795,11 @@ enum IOSPreview {
 
     private static func task(id: String, host: String, title: String, state: TaskState, headline: String,
                              prompt: String? = nil, question: Bool = false, terminal: Bool = false) -> TaskRecord {
-        TaskRecord(id: id, prompt: prompt ?? title, title: title, provider: .codex, cwd: "/home/dev/src/vapor", project: "vapor",
-            rexSession: terminal ? "" : "vapor", rexWindow: terminal ? nil : "review", state: state, headline: headline,
+        let sessionBound = id == "studio-build" &&
+            ["handoff", "turn-image"].contains(ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? "")
+        return TaskRecord(id: id, prompt: prompt ?? title, title: title, provider: .codex, cwd: "/home/dev/src/vapor", project: "vapor",
+            rexSession: terminal ? "" : "vapor", rexWindow: terminal ? nil : "review",
+            accountId: sessionBound ? "codex:work" : nil, sessionId: sessionBound ? "build-wrapper" : nil, state: state, headline: headline,
             createdAtSecs: now - 600, updatedAtSecs: now - 30, hostId: host,
             attention: question ? TaskAttention(kind: .question, message: headline, sinceSecs: now - 30) : nil,
             origin: terminal ? .terminal : nil)
@@ -711,6 +817,30 @@ final class IOSPreviewNetworkBlocker: URLProtocol, @unchecked Sendable {
     static var requestCount: Int { counter.lock.withLock { counter.value } }
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    #if targetEnvironment(simulator)
+    // Validate only the synthetic draft in memory. URLSession may move it into a stream.
+    private func matchesLinkDraft(on url: URL) -> Bool {
+        guard request.value(forHTTPHeaderField: "X-Vapor-Prompt-Author") == "person",
+              URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems == [URLQueryItem(name: "host_id", value: "studio")]
+        else { return false }
+        var bytes = request.httpBody ?? Data()
+        if let stream = request.httpBodyStream, bytes.isEmpty {
+            stream.open()
+            defer { stream.close() }
+            var buffer = [UInt8](repeating: 0, count: 1024)
+            while bytes.count <= 8192 {
+                let count = stream.read(&buffer, maxLength: buffer.count)
+                guard count >= 0 else { return false }
+                if count == 0 { break }
+                bytes.append(contentsOf: buffer.prefix(count))
+            }
+        }
+        guard bytes.count <= 8192, let launch = try? JSONDecoder().decode(DispatchRequest.self, from: bytes) else { return false }
+        return launch.prompt == "https://example.org/reading" && launch.hostId == "studio"
+            && launch.route != nil && launch.capture == nil
+    }
+    #endif
+
     override func startLoading() {
         #if targetEnvironment(simulator)
         let draft = IOSPreviewScenario.current == .sessionRowActions && IOSPreviewScenario.draftTestID != nil
@@ -740,7 +870,7 @@ final class IOSPreviewNetworkBlocker: URLProtocol, @unchecked Sendable {
         }
         if draft, let id = IOSPreviewScenario.draftTestID, request.httpMethod == "POST", let url = request.url,
            url.path == (malformed ? "/api/relay/v2/dispatch" : "/api/relay/v1/dispatch") {
-            if malformed && request.value(forHTTPHeaderField: "X-Vapor-Prompt-Author") != "person" {
+            if malformed && !matchesLinkDraft(on: url) {
                 client?.urlProtocol(self, didFailWithError: URLError(.badURL))
                 return
             }
@@ -754,7 +884,7 @@ final class IOSPreviewNetworkBlocker: URLProtocol, @unchecked Sendable {
                 return count
             }
             // Only the second POST succeeds. An accidental retry consumes this reply.
-            let task = TaskRecord(id: "confirmed-repeat", prompt: "sample", title: "Sample", provider: .codex,
+            let task = TaskRecord(id: "confirmed-repeat", prompt: malformed ? "https://example.org/reading" : "sample", title: "Sample", provider: .codex,
                                   cwd: "/home/dev/src/vapor", project: "vapor", rexSession: "vapor", state: .working,
                                   headline: "Working", createdAtSecs: 1_765_000_600, updatedAtSecs: 1_765_000_600, hostId: "studio")
             if attempt == 2, let data = try? JSONEncoder().encode(DispatchResponse(task: task)),

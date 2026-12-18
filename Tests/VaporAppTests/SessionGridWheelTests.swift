@@ -341,7 +341,7 @@ final class SessionGridWheelTests: XCTestCase {
         let first = tasks[0]
         store.marks.archive(first)
         store.marks.archive(tasks[10])
-        let rows = TasksView.sections(in: store)
+        let rows = MenuSessionsView.sections(in: store)
         XCTAssertEqual(rows.active.first?.items.count, 9)
         XCTAssertEqual(rows.closed.first?.items.count, 19)
         let request = TaskAttention(kind: .question, message: "Which build?", sinceSecs: store.nowSecs)
@@ -349,12 +349,12 @@ final class SessionGridWheelTests: XCTestCase {
                                           cwd: first.cwd, project: first.project, rexSession: first.rexSession,
                                           state: .waiting, headline: request.message, createdAtSecs: first.createdAtSecs,
                                           updatedAtSecs: store.nowSecs, attention: request)
-        let updated = TasksView.sections(in: store)
+        let updated = MenuSessionsView.sections(in: store)
         XCTAssertEqual(updated.active.map(\.section), [.needsYou, .working])
         XCTAssertEqual(updated.closed.first?.items.count, 19)
         store.state.tasks = []
-        XCTAssertTrue(TasksView.sections(in: store).active.isEmpty)
-        XCTAssertTrue(TasksView.sections(in: store).closed.isEmpty)
+        XCTAssertTrue(MenuSessionsView.sections(in: store).active.isEmpty)
+        XCTAssertTrue(MenuSessionsView.sections(in: store).closed.isEmpty)
     }
 
     func testMenuBoundsTheRowBufferAfterResizingAndJumpingPastBothEdges() {

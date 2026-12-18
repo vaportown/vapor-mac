@@ -221,10 +221,13 @@ bunx --package "$vlint_package" vlint walk browser-open-and-recovery needs-you-b
 bunx --package "$vlint_package" vlint walk main-window-sessions inspect-local-health landing-pull-requests
 bunx --package "$vlint_package" vlint walk keyboard-sessions system-settings-recovery
 bunx --package "$vlint_package" vlint walk read-session-chapters
+bunx --package "$vlint_package" vlint walk mac-turn-image
 bunx --package "$vlint_package" vlint walk session-grid session-work-windows
 bunx --package "$vlint_package" vlint walk review-mission-answer compose-above-sessions meeting-notes panel-library panel-files read-sketch
 bunx --package "$vlint_package" vlint walk share-session-question
+bunx --package "$vlint_package" vlint walk review-session-input
 
+# For mac-turn-image, use full Xcode on macOS. Check the offscreen review, cancellation and lost access at 320 and 480 points. This replay runs without a phone or sign-in.
 # For panel-library, check Replies only, explicit inclusion of writing, and turning saving off in the offscreen Mac replay.
 ```
 
@@ -276,7 +279,11 @@ bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vapor
 
 Replay `ios-meeting-notes` only on the dedicated iPhone simulator runner. The test uses synthetic speech and a private temporary folder. Check that retry after an interrupted save opens the original 62-minute meeting even when a newer meeting exists. A physical microphone, background recording and recognition accuracy require separate device testing.
 
+Run `vlint walk ios-session-browser` with the pinned version on the dedicated iPhone simulator runner. An explicitly shared handoff shows a Browser pin above the originating conversation. Tap it, then advance to the permission request. Verify the shared tab disappears and the permission remains visible. This synthetic journey opens no live page. Pairing, device presence and remote controls require a separate authorized device check.
+
 Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-session-question` on the dedicated simulator runner. The synthetic grant exercises review, a missing response and a receipt check. Verify real camera scanning, device grant and delivery separately on an authorized test Mac and iPhone with the mailbox enabled.
+
+Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-session-input` on the dedicated simulator runner. Queue a message, cancel it, then steer as the synthetic turn ends. Check that Edit message restores the declined text without sending a reply. Test the camera and a live authorized device separately.
 
 Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-session-permission` on the dedicated simulator runner. Check the literal file name, recipient, one-time scope, cancellation, confirmed rejection and the response to withdrawing the grant during review. This synthetic journey uses no camera, device credential or remote session. Pairing and real delivery require separate device checks.
 
@@ -312,6 +319,8 @@ Apple builds resolve the immutable Rust XCFramework declared in `Package.swift`.
 
 Run the pinned `vlint map` and `vlint walk missions` directly, like `main-window-sessions`. Run the iPhone equivalents in `ios-cloud-state-recovery` on the dedicated simulator runner.
 
+On the scheduled build check, look for the next run, fuel meter, and folded result without opening Budget. At 320 points, verify that the previous result and fuel stay visible above a pending Forum question. The interrupted change should still offer a retry.
+
 The last three `vlint walk missions` checkpoints render the shared phone question view at 320 points wide on an offscreen Mac. Check that the draft survives a missing receipt and the separate Forum answer stays untouched. After a confirmed chat, verify that the previous conversation and a new Mission prompt remain available. Run the iPhone app itself only on a dedicated simulator runner. The recovery tests send the question only to a synthetic host.
 
 The shared Mission views render a synthetic host ledger, an unconfirmed command, and a Forum answer received while an older host waits for fuel. Check the fuel-share upgrade notice on both platforms. A failed request for shares must clear the previous allocation weights.
@@ -320,11 +329,13 @@ The shared Mission views render a synthetic host ledger, an unconfirmed command,
 
 ## Nearby summary reader
 
-On a dedicated iPhone runner, replay `ios-session-activity` with the pinned vlint command above. The simulator uses synthetic summaries. Open an earlier chapter and check that the page disappears when updates pause. Reconnecting requires another grant. Run `bash scripts/check-apple.sh debug VaporTabLinkTests.NearbyHistoryTests` for headless loopback checks. Physical scanning requires two devices using the same vapor.town sign-in and local network. Use a synthetic session. In its Mac detail, choose Share summaries with iPhone, then Allow summary sharing. In the iPhone session, choose Read summaries and tap the code. Choose Stop sharing on the Mac and check that the phone clears its page.
+The `ios-session-activity` replay on a dedicated simulator also follows one synthetic session across a Codex to Claude switch. Check that Thinking stays above the recent tools, that the switch clears the prior summary, and that reading again requires a fresh tap. The relay supplies public labels and switch receipts. It can omit the switch reason and the current activity label.
+
+On a dedicated iPhone runner, replay `ios-session-activity` with the pinned vlint command above. The simulator uses synthetic summaries and a separate input code. Expand an earlier chapter, queue a reply below the reader, then interrupt updates. Reconnecting should restore neither the reply controls nor the summaries. Run `bash scripts/check-apple.sh debug VaporTabLinkTests.NearbyHistoryTests` for headless loopback checks. Physical scanning requires two devices using the same vapor.town sign-in and local network. Use a synthetic session. In its Mac detail, choose Share summaries with iPhone, then Allow summary sharing. In the iPhone session, choose Read summaries and tap the code. Choose Continue on iPhone in the same Mac session and allow a reply. Test a different session’s code first. It must leave the prompt closed. Scan the matching code below the summaries, then choose Stop sharing on the Mac. Verify the phone clears the reader and prompt. Input itself remains separately managed under Continue on iPhone. Approval requests still require this Mac.
 
 ## Nearby file previews
 
-Use a dedicated simulator runner for `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-nearby-file`. The fixture uses a generated PNG and plain text. Run `bash scripts/check-apple.sh debug VaporAppTests.PanelFileTests` for the Mac consent tests. A compatible host advertises `files-preview-person-v1`.
+Use a dedicated simulator runner for `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-nearby-file`. Preview the text, dismiss a damaged PNG, and open its replacement through Files. Disconnect and check that the preview clears. Run `bash scripts/check-apple.sh debug VaporAppTests.NearbyFileDisplayTests` for the image decoder and `bash scripts/check-apple.sh debug VaporAppTests.PanelFileTests` for Mac consent. A compatible host advertises `files-preview-person-v1`.
 
 On dedicated devices, connect the same session for summaries. In Files on the Mac, open a permitted PNG or text file, choose Share preview with iPhone and confirm. Verify that the phone shows only the file type and size until tapped. Close the Mac preview while the phone is reading it. Check that a pending block cannot reopen the preview. Repeat after revoking access to the file.
 
@@ -332,9 +343,13 @@ On dedicated devices, connect the same session for summaries. In Files on the Ma
 
 Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-nearby-reading` on a dedicated simulator runner. Read the second PDF page and check that disconnecting clears the title and body. The fixture substitutes a sender for the camera and nearby network. Run `bash scripts/check-apple.sh debug VaporAppTests.PanelLibraryTests` for offscreen consent and cancellation tests and `bash scripts/check-apple.sh debug VaporTabLinkTests.NearbyHistoryTests` for encrypted loopback.
 
+Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-session-panel` on a dedicated iPhone simulator. Choose an app, revisit it, and close every tab. The empty picker can reopen the approved PDF without granting library access. The tabs last for this visit on this phone. Music links to the public player. Check Vapor Browser pairing, installed apps, and device handoff separately.
+
 On two dedicated devices using the same vapor.town sign-in, share summaries for a single session. Open a saved article on the Mac and choose Share with iPhone. Confirm that the phone receives just the title and site before a tap. Stop sharing the article or close its Mac tab and verify it clears on the phone. A new article needs its own confirmation.
 
-Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-live-summaries` on a dedicated iPhone simulator runner. Open the current chapter’s turns before advancing into the next chapter. Check that the earlier section opens automatically, pending work keeps the latest completed turn, and disconnecting clears the reader. The fixture supplies generated summaries without model calls or device pairing.
+Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-live-summaries` on a dedicated iPhone simulator runner. Open the current chapter’s turns before advancing into the next chapter. Check that turn 4 stays visible while work is pending, then moves into the earlier section as turn 5 arrives. Open and close the separately shared PNG. Disconnect, reconnect, and read the summaries again. Turn 5 should return without the file. The fixture generates the summaries and PNG without model calls or device pairing.
+
+Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-turn-image` on a dedicated iPhone simulator runner. Check the turn label and confirmation before opening the chart. Rotate the phone, withdraw the image and try the damaged copy. Verify a new scan needs a fresh confirmation. This fixture supplies a generated page and image block in memory. It does not use a camera or a network. Run `bash scripts/check-apple.sh debug VaporAppTests.NearbyTurnImageTests` for encrypted loopback and expiry. On dedicated devices, confirm the vapor.town sign-in and session match before scanning the Mac’s image code. Check that closing the Mac share clears the phone, and that a summary code cannot open the image reader.
 
 ## Session history journey
 

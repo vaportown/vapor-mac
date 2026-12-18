@@ -7,7 +7,7 @@ import VaporUI
 
 /// Sessions grouped by what they need: the ones waiting on the person first, then running,
 /// then ready for the next instruction; finished work is listed separately as "Closed".
-struct TasksView: View {
+struct MenuSessionsView: View {
     let store: PoolStore
     let overlayCoordinator: VaporOverlayCoordinator
     let rows: [SessionListSection]
@@ -200,7 +200,10 @@ private struct MenuSessionRow: View {
                 SessionInputControl(editor: store.sessionInputs.editor(mount), accepting: task.acceptsSessionInput,
                                     visible: true, state: task.state,
                                     current: { store.sessionInputs.expanded == mount && store.inputMount(task) == mount },
-                                    openInRex: canFocus ? { openInRex() } : nil)
+                                    openInRex: canFocus ? { openInRex() } : nil,
+                                    phoneAccess: .local(store, task, mount) {
+                                        store.sessionInputs.expanded == mount && store.inputMount(task) == mount
+                                    })
                     .id(mount)
                     .transition(VaporMotion.inlineReveal(reduceMotion: reduceMotion))
                     .padding(.horizontal, 8)
@@ -238,7 +241,7 @@ private struct MenuSessionRow: View {
         let message = permission ? task.attention?.message.trimmingCharacters(in: .whitespacesAndNewlines) : nil
         let heading = message.map { $0.isEmpty ? "Permission requested" : $0 } ?? display.title
 
-        func inspect() -> some View {
+        func inspect(recent: [String]) -> some View {
             Button {
                 if NSApp.currentEvent?.modifierFlags.contains(.option) == true {
                     guard canFocus else { return }
@@ -266,6 +269,16 @@ private struct MenuSessionRow: View {
                                     .fixedSize(horizontal: false, vertical: permission)
                                     .truncationMode(.tail)
                                     .privacySensitive()
+                            }
+                            // spec[impl session.menu-bar.summaries]
+                            if !recent.isEmpty {
+                                HStack(spacing: 3) {
+                                    ForEach(recent.indices, id: \.self) { index in
+                                        VaporGlyphIcon(glyph: Self.toolIcon(recent[index]), size: 10)
+                                    }
+                                }
+                                .foregroundStyle(VaporTheme.inkMuted)
+                                .fixedSize()
                             }
                             if let label = display.progress {
                                 Text(verbatim: label)
@@ -329,12 +342,17 @@ private struct MenuSessionRow: View {
                 .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
             .buttonStyle(.plain)
-            .help(helpText)
+            .help(helpText(recent: recent))
             .accessibilityIdentifier("vapor.task.\(task.id)")
-            .accessibilityLabel(accessibilityText(display, meta: detail))
+            .accessibilityLabel(accessibilityText(display, meta: detail, recent: recent))
             .markdownRowActions()
             .accessibilityAction(named: Text(verbatim: dismissHelp)) { performRowAction() }
         }
+
+        let visible = !store.allowConnections || store.isPopoverOpen
+        let inspection = RecentSessionTools(sample: store.liveToolSample(task, display: display, visible: visible)) { recent in
+            inspect(recent: recent)
+        }.id(store.menuToolVisit)
 
         let replies = Group {
             if let mount, task.acceptsSessionInput || store.sessionInputs.hasReceipts(mount) {
@@ -359,7 +377,7 @@ private struct MenuSessionRow: View {
         return Group {
             if permission || browser != nil {
                 VStack(alignment: .leading, spacing: 0) {
-                    inspect()
+                    inspection
                     HStack(spacing: 0) {
                         if permission { permissionDestination }
                         if let browser { browserDestination(browser) }
@@ -373,7 +391,7 @@ private struct MenuSessionRow: View {
                 }
             } else {
                 HStack(spacing: 0) {
-                    inspect()
+                    inspection
                     if isHovering {
                         Button(dismissHelp, action: performRowAction)
                             .buttonStyle(VaporActionButtonStyle(
@@ -562,12 +580,13 @@ private struct MenuSessionRow: View {
         }
     }
 
-    private var helpText: String {
+    private func helpText(recent: [String]) -> String {
         var lines: [String] = []
         if let attention = task.attention, task.needsYou {
             lines.append("\(attention.kind.label): \(attention.message)")
         }
         if let progress = display.progress { lines.append(progress) }
+        if !recent.isEmpty { lines.append("Recent · " + recent.joined(separator: " · ")) }
         if !task.needsYou, let report = display.status { lines.append(report) }
         if let extra = display.supplement { lines.append(extra.text) }
         let prompt = task.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -579,7 +598,17 @@ private struct MenuSessionRow: View {
         return lines.joined(separator: "\n")
     }
 
-    private func accessibilityText(_ display: SessionDisplay, meta: String) -> String {
+    private static func toolIcon(_ label: String) -> VaporGlyph {
+        switch label {
+        case "Reading files": .file
+        case "Editing files": .edit
+        case "Searching": .search
+        case "Running commands": .terminal
+        default: .plug
+        }
+    }
+
+    private func accessibilityText(_ display: SessionDisplay, meta: String, recent: [String]) -> String {
         let state: String = switch mark {
         case .needsYou: "Needs you"
         case .launching: "Launching"
@@ -589,7 +618,8 @@ private struct MenuSessionRow: View {
         case .failed: "Failed"
         }
         let progress = display.showingPreview && display.activity == nil ? "Summarizing" : nil
-        let parts = [display.title, display.status == state ? nil : state, progress, meta, display.supplement?.text]
+        let tools = recent.isEmpty ? nil : "Recent tools, " + recent.joined(separator: ", ")
+        let parts = [display.title, display.status == state ? nil : state, tools, progress, meta, display.supplement?.text]
         return parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ") + ". Opens in Vapor"
     }
 }

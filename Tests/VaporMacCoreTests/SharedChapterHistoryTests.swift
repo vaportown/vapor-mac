@@ -100,6 +100,88 @@ final class SharedChapterHistoryTests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    // spec[verify session.live.revocation] spec[verify session.timeline.chapter-reader]
+    // spec[verify files.preview.from-paired-host]
+    @MainActor func testReadingTheSameCompletedTurnAgainDoesNotRestoreASeparateFile() async throws {
+        let source = try page(latest: "Finished.")
+        let summaries = try SharedChapterHistory(source, prompt: row().prompt)
+        let host = NearbyFilePreview.Publisher()
+        let phone = NearbyFilePreview.Reader()
+        let visit = UUID()
+        let subject = FieldSubject(kind: .session, id: row().id, host: "fixture-host", project: "")
+        let png = try XCTUnwrap(Data(base64Encoded:
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
+        let digest = TelemetryHash.sha256(Array(png)).map { String(format: "%02x", $0) }.joined()
+        let selection = try XCTUnwrap(NearbyFilePreview.Selection(file: "f_" + String(repeating: "a", count: 26),
+            mime: "image/png", bytes: png.count, sha256: digest))
+        host.attach(visit, subject: subject) { _, index in index == nil ? Data() : png }
+        var offered = summaries
+        offered.preview = try await host.approve(selection, subject: subject, visit: visit)
+        let body = try offered.encode()
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let preview = try XCTUnwrap(json["preview"] as? [String: Any])
+        XCTAssertEqual(Set(preview.keys), ["bytes", "format", "first", "sha256"])
+        let received = try SharedChapterHistory.read(body, expand: 1)
+        XCTAssertEqual(received.chapters.last?.last, 3)
+        XCTAssertTrue(received.pending)
+        XCTAssertEqual(received.preview?.label, "Shared PNG")
+        phone.update(received.preview)
+        XCTAssertNil(phone.request)
+        phone.open()
+        let request = try XCTUnwrap(phone.request)
+        let bytes = await host.frame(request, visit: visit)
+        try phone.receive(bytes, for: request)
+        XCTAssertEqual(phone.content, png)
+
+        host.detach(visit)
+        phone.update(nil)
+        let resumed = try SharedChapterHistory.read(summaries.encode(), expand: 1)
+        phone.update(resumed.preview)
+        try phone.receive(bytes, for: request)
+        XCTAssertEqual(resumed.chapters.last?.last, 3)
+        XCTAssertEqual(resumed.latest, "Finished.")
+        XCTAssertNil(phone.offer)
+        XCTAssertNil(phone.content)
+        XCTAssertNil(phone.request)
+    }
+
+    @MainActor func testOnlyTheSecondCodeForThisExactLiveConversationCanOpenInlineInput() async throws {
+        let task = row()
+        let grant = SharedChapterAccess(scope: try XCTUnwrap(SharedChapterScope(task))) {}
+        let raw = #"{"version":1,"issuer":"https://vapor.town","audience":"vapor.sessions.input.v1","host_id":"fixture-host","device_id":"phone","grant_id":"i-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","view_id":"g-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","row_id":"r-cccccccccccccccccccccccccccccccc"}"#
+        let locator = try PairedInputLocator(Data(raw.utf8))
+        let code = try PairedInputLocator.code(for: locator.json)
+        let until = Date().addingTimeInterval(60)
+        for other in [row("elsewhere"), row(wrapper: "other"), row(created: 2), row(native: false)] {
+            grant.showInput(locator, for: other, until: until)
+            XCTAssertNil(grant.input)
+        }
+        grant.showInput(locator, for: task, until: .distantPast)
+        XCTAssertNil(grant.input)
+        grant.showInput(locator, for: task, until: until)
+        let bytes = try SharedChapterHistory(page(), prompt: task.prompt, input: grant.input).encode()
+        let text = String(decoding: bytes, as: UTF8.self)
+        for field in ["fixture", "phone", "grant_id", "i-aaaa", "vapor-input", "view_id", "row_id"] {
+            XCTAssertFalse(text.contains(field))
+        }
+        let match = try XCTUnwrap(SharedChapterHistory.read(bytes, expand: 1).input)
+        XCTAssertTrue(match.matches(code))
+        XCTAssertFalse(match.matches("vapor-history-v1:wrong"))
+        for pair in [("fixture-host", "other"), ("phone", "new"), ("i-aa", "i-00"),
+                     ("g-bb", "g-00"), ("r-cc", "r-00")] {
+            let replacement = try PairedInputLocator(code: code.replacingOccurrences(of: pair.0, with: pair.1))
+            XCTAssertFalse(match.matches(try PairedInputLocator.code(for: replacement.json)))
+            grant.hideInput(replacement)
+            XCTAssertEqual(grant.input, match)
+        }
+        grant.hideInput(locator)
+        XCTAssertNil(grant.input)
+        grant.showInput(locator, for: task, until: until)
+        grant.revoke()
+        grant.showInput(locator, for: task, until: until)
+        XCTAssertNil(grant.input)
+    }
+
     func testRejectsUntrustedRangesTextPathsAndOverflow() throws {
         let shared = try SharedChapterHistory(page(), prompt: "")
         let body = try shared.encode()

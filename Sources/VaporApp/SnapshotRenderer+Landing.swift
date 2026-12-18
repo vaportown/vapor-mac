@@ -18,8 +18,8 @@ extension SnapshotRenderer {
         func list(_ size: CGSize) -> AnyView {
             let source = store()
             return AnyView(
-                TasksView(store: source, overlayCoordinator: VaporOverlayCoordinator(),
-                          rows: TasksView.sections(in: source).active)
+                MenuSessionsView(store: source, overlayCoordinator: VaporOverlayCoordinator(),
+                          rows: MenuSessionsView.sections(in: source).active)
                     .padding(.vertical, 8)
                     .frame(width: size.width, height: size.height, alignment: .top)
                     .background(VaporTheme.panelBg)

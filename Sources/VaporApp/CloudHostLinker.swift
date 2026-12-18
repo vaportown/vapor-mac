@@ -20,6 +20,23 @@ enum CloudHostLinker {
         try await runInstalledCLI(arguments: arguments, input: input, endpoint: endpoint, timeout: .seconds(20))
     }
 
+    // The receipt command has no request body. Pin its host query just as
+    // strictly as the host in a Keep or Prompt body.
+    static func runSessionMission(host: String, arguments: [String], input: Data) async throws -> Data {
+        try requirePerson()
+        guard CompletionScope.identifier(host) else { throw failure("Select this Mac again.") }
+        return try await run(executable: installedCLI(), arguments: arguments, input: input,
+                             endpoint: .defaultLocal, host: host)
+    }
+
+    static func commandEnvironment(_ inherited: [String: String], endpoint: DaemonEndpoint,
+                                   host: String?) -> [String: String] {
+        var environment = inherited
+        environment["VAPOR_DAEMON_URL"] = endpoint.rawString
+        if let host { environment["VAPOR_HOST_ID"] = host }
+        return environment
+    }
+
     static func queryPromptHistory(_ request: ComposerHistoryRequest) async throws -> ComposerHistoryPage {
         let response = try await run(executable: installedCLI(), arguments: ["history", "prompts", "--query-stdin"],
                                      input: JSONEncoder().encode(request), endpoint: .defaultLocal,
@@ -72,7 +89,8 @@ enum CloudHostLinker {
     // Match the CLI's local actor boundary even on versions without structured refusals.
     // A background app started by a session can inherit its markers. Never remove them.
     static func requirePerson(hasVariable: (String) -> Bool = { getenv($0) != nil }) throws {
-        if ["VAPOR_SESSION_ID", "VAPOR_ACCOUNT_ID", "VAPOR_TASK_ID", "VAPOR_SESSION_TOKEN"].contains(where: hasVariable) {
+        if ["VAPOR_SESSION_ID", "VAPOR_ACCOUNT_ID", "VAPOR_TASK_ID", "VAPOR_SESSION_TOKEN",
+            "VAPOR_SESSION_CREDENTIAL", "VAPOR_SESSION_LINK_CREDENTIAL"].contains(where: hasVariable) {
             throw NativeModelDispatch.StartError.insideSession
         }
     }
@@ -106,8 +124,8 @@ enum CloudHostLinker {
         }
     }
 
-    static func run(executable: String, arguments: [String], input: Data = Data(), endpoint: DaemonEndpoint, timeout: Duration? = .seconds(20), modelDispatch: Bool = false, onLaunch: ((Int32) -> Void)? = nil) async throws -> Data {
-        let command = CloudHostCommand(executable: executable, arguments: arguments, input: input, endpoint: endpoint, modelDispatch: modelDispatch, onLaunch: onLaunch)
+    static func run(executable: String, arguments: [String], input: Data = Data(), endpoint: DaemonEndpoint, host: String? = nil, timeout: Duration? = .seconds(20), modelDispatch: Bool = false, onLaunch: ((Int32) -> Void)? = nil) async throws -> Data {
+        let command = CloudHostCommand(executable: executable, arguments: arguments, input: input, endpoint: endpoint, host: host, modelDispatch: modelDispatch, onLaunch: onLaunch)
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
             return try await command.run(timeout: timeout)
@@ -138,12 +156,10 @@ private final class CloudHostCommand {
     private var exitStatus: Int32?
     private var output: Data?
 
-    init(executable: String, arguments: [String], input: Data, endpoint: DaemonEndpoint, modelDispatch: Bool, onLaunch: ((Int32) -> Void)?) {
+    init(executable: String, arguments: [String], input: Data, endpoint: DaemonEndpoint, host: String?, modelDispatch: Bool, onLaunch: ((Int32) -> Void)?) {
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
-        var environment = ProcessInfo.processInfo.environment
-        environment["VAPOR_DAEMON_URL"] = endpoint.rawString
-        process.environment = environment
+        process.environment = CloudHostLinker.commandEnvironment(ProcessInfo.processInfo.environment, endpoint: endpoint, host: host)
         process.standardInput = stdin
         process.standardOutput = stdout
         process.standardError = FileHandle.nullDevice

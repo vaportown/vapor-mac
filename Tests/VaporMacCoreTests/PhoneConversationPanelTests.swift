@@ -1,0 +1,209 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import Foundation
+import XCTest
+@testable import VaporMacCore
+
+final class PhoneConversationPanelTests: XCTestCase, @unchecked Sendable {
+    private let subject = FieldSubject(kind: .session, id: "fixture", host: "studio", project: "build")
+
+    func testBothKindsStartWithForumAndCloseToAnEmptyPicker() throws {
+        for kind: FieldSubject.Kind in [.session, .mission] {
+            var page = ConversationPanel.phone(FieldSubject(kind: kind, id: "fixture", host: "studio", project: "build"))
+            XCTAssertEqual(page.tabs.map(\.app), [.forum])
+            for app: ConversationPanel.App in [.browser, .music, .links, .notes, .files] {
+                page = try XCTUnwrap(page.selectingOnPhone(app))
+                XCTAssertEqual(page.focus, app.rawValue)
+            }
+            let ids = page.tabs.map(\.id)
+            XCTAssertEqual(ids.count, 6)
+            page = try XCTUnwrap(page.selectingOnPhone(.links))
+            XCTAssertEqual(page.tabs.map(\.id), ids)
+            XCTAssertTrue(page.tabs.allSatisfy { $0.target == nil })
+            page = try XCTUnwrap(page.closingOnPhone(page.tabs[3]))
+            XCTAssertEqual(page.focus, ids[4])
+            while let last = page.tabs.last {
+                page = try XCTUnwrap(page.closingOnPhone(last))
+                XCTAssertEqual(page.focus, page.tabs.last?.id)
+            }
+            XCTAssertNil(page.focus)
+            XCTAssertEqual(page.selectingOnPhone(.forum)?.tabs.count, 1)
+        }
+    }
+
+    func testSelectingNotesRetainsTheReviewedRecordingAndStaysLocalToTheVisit() throws {
+        let note = UUID().uuidString.lowercased()
+        let reviewed = ConversationPanel.phoneNotes(for: try .init(subject), latest: note)
+        let other = try XCTUnwrap(reviewed.selectingOnPhone(.files))
+        let again = try XCTUnwrap(other.selectingOnPhone(.notes))
+        XCTAssertEqual(again.focus, "notes")
+        XCTAssertEqual(again.tabs.first { $0.id == "notes" }?.target, note)
+        XCTAssertEqual(reviewed.tabs.count, 2)
+        let reopened = ConversationPanel.phone(subject)
+        XCTAssertEqual(reopened.tabs.count, 1)
+        XCTAssertNil(reopened.closingOnPhone(try XCTUnwrap(again.tabs.last)))
+    }
+
+    func testInstalledAppPinUsesOnlyItsInstallationAndName() throws {
+        let page = ConversationPanel.phone(subject)
+        let raw = Data(#"""
+        {"id":"installed-1","mine":true,"history":[],
+         "view":{"format":"vapor-app-v1","id":"books","version":1,"name":"Reading","itemLabel":"Book","query":"items.list","layout":"list","fields":["note"]},
+         "items":[{"id":"one","favorite":false,"values":{"title":"Private entry","note":"","url":"","date":"","tag":""}}]}
+        """#.utf8)
+        let app = try JSONDecoder().decode(NativeApp.self, from: raw)
+        let selected = try XCTUnwrap(page.selectingOnPhone(.custom, installed: app))
+        XCTAssertEqual(selected.tabs.last?.title, "Reading")
+        XCTAssertEqual(selected.tabs.last?.target, "installed-1")
+        XCTAssertEqual(selected.selectingOnPhone(.custom, installed: app)?.tabs.count, 2)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(selected), as: UTF8.self).contains("Private entry"))
+        XCTAssertNil(page.selectingOnPhone(.custom))
+        XCTAssertNil(page.selectingOnPhone(.links, installed: app))
+        for name in ["", "Line\nBreak", "Control\u{202e}"] {
+            var bad = app.view
+            bad.name = name
+            let installed = NativeApp(id: app.id, view: bad, base: nil, mine: true, items: [], history: [])
+            XCTAssertNil(page.selectingOnPhone(.custom, installed: installed))
+        }
+    }
+
+    func testSavingAnotherMeetingPreservesOpenTabsAndDoesNotRestoreClosedOnes() throws {
+        let key = try MeetingNote.Subject(subject)
+        let page = ConversationPanel.phone(subject)
+        let music = try XCTUnwrap(page.selectingOnPhone(.music))
+        let closed = try XCTUnwrap(music.closingOnPhone(try XCTUnwrap(music.tabs.first)))
+        let first = try XCTUnwrap(closed.openingOnPhone(key, latest: UUID().uuidString.lowercased()))
+        let saved = UUID().uuidString.lowercased()
+        let second = try XCTUnwrap(first.openingOnPhone(key, latest: saved))
+        XCTAssertEqual(second.tabs.map(\.app), [.music, .notes])
+        XCTAssertEqual(second.tabs.last?.target, saved)
+        XCTAssertEqual(second.focus, "notes")
+        let wrong = FieldSubject(kind: .session, id: subject.id, host: "elsewhere", project: subject.project)
+        XCTAssertNil(first.openingOnPhone(try .init(wrong), latest: saved))
+        XCTAssertNil(first.openingOnPhone(key, latest: "../other"))
+    }
+
+    private func handoff(host: String = "studio", id: String = "fixture", project: String = "build",
+                         account: String = "account", wrapper: String = "wrapper", native: String = "native",
+                         request: String = "a", shared: Bool = true, primary: Bool = true,
+                         attention: AttentionKind = .question, state: TaskState = .waiting) -> TaskRecord {
+        TaskRecord(id: id, prompt: "Private message", title: "Build", provider: .codex, cwd: "/build",
+                   project: project, rexSession: "build", accountId: account, sessionId: wrapper,
+                   state: state, headline: "", createdAtSecs: 10, updatedAtSecs: 20, hostId: host,
+                   attention: TaskAttention(kind: attention, message: "Continue", sinceSecs: 20),
+                   facets: ["vapor.native_session": .object(["id": .string(native)]),
+                            "vapor.browser": .object(["kind": .string("handoff"), "count": .int(1),
+                                "request_id": .string(String(repeating: request, count: 64)),
+                                "shared": .bool(shared), "primary": .bool(primary)])])
+    }
+
+    // spec[verify view.browser.pin] spec[verify notification.browser.private]
+    func testSharedBrowserPinRequiresTheSelectedLiveHandoffToRemainPrimary() throws {
+        let row = handoff()
+        let visit = UUID()
+        let pin = try XCTUnwrap(PhoneBrowserPin(row, current: row, visit: visit))
+        XCTAssertEqual(pin, PhoneBrowserPin(row, current: row, visit: visit))
+        XCTAssertNotEqual(pin, PhoneBrowserPin(row, current: row, visit: UUID()))
+        for changed in [handoff(host: "other"), handoff(id: "other"), handoff(project: "other"),
+                        handoff(account: "other"), handoff(wrapper: "other"), handoff(native: "other"),
+                        handoff(request: "b"), handoff(request: "Z"), handoff(shared: false),
+                        handoff(primary: false), handoff(attention: .permission), handoff(state: .exited)] {
+            XCTAssertNil(PhoneBrowserPin(row, current: changed, visit: visit))
+            XCTAssertNil(PhoneBrowserPin(changed, current: row, visit: visit))
+        }
+    }
+
+    // spec[verify view.browser.pin]
+    func testBrowserWithdrawalRemovesOnlyTheAutomaticTabAndPreservesFocus() throws {
+        let row = handoff()
+        let pin = try XCTUnwrap(PhoneBrowserPin(row, current: row, visit: UUID()))
+        let before = try XCTUnwrap(ConversationPanel.phone(subject).selectingOnPhone(.files))
+        let offered = before.sharingOnPhone(pin, for: subject)
+        XCTAssertEqual(offered.tabs.map(\.app), [.forum, .files, .browser])
+        XCTAssertEqual(offered.focus, before.focus)
+        XCTAssertEqual(offered.tabs.last, ConversationPanel.sharedBrowser)
+        XCTAssertEqual(offered.sharingOnPhone(pin, for: subject), offered)
+        XCTAssertEqual(offered.sharingOnPhone(nil, for: subject), before)
+        let encoded = String(decoding: try JSONEncoder().encode(offered), as: UTF8.self)
+        XCTAssertFalse(encoded.contains(pin.requestID))
+        XCTAssertFalse(encoded.contains(row.prompt))
+        let manual = try XCTUnwrap(before.selectingOnPhone(.browser))
+        XCTAssertEqual(manual.sharingOnPhone(pin, for: subject).sharingOnPhone(nil, for: subject), manual)
+        for other in [FieldSubject(kind: .mission, id: "fixture", host: "studio", project: "build"),
+                      FieldSubject(kind: .session, id: "fixture", host: "other", project: "build"),
+                      FieldSubject(kind: .session, id: "fixture", host: "studio", project: "other")] {
+            XCTAssertEqual(before.sharingOnPhone(pin, for: other), before)
+        }
+    }
+
+    // spec[verify session.live.revocation]
+    @MainActor func testAnOldTapCannotFetchAnIdenticalOfferAfterReconnect() async throws {
+        let links = NearbyReading.Reader()
+        let files = NearbyFilePreview.Reader()
+        XCTAssertNil(PhonePanelOffer(links: links, files: files))
+        let host = NearbyReading.Publisher()
+        let visit = UUID()
+        host.attach(visit, subject: subject)
+        let pdf = try host.share(visit: visit, subject: subject, title: "Build", site: "example.org",
+                                 pdf: true, summary: "", markdown: "Page one")
+        links.update(pdf)
+        let previous = try XCTUnwrap(PhonePanelOffer(links: links, files: files))
+        XCTAssertEqual(previous.app, .links)
+        XCTAssertEqual(previous.title, "Build")
+        XCTAssertEqual(previous.detail, "example.org")
+        XCTAssertNil(links.request)
+        links.update(pdf)
+        XCTAssertEqual(previous, PhonePanelOffer(links: links, files: files))
+        links.update(nil)
+        XCTAssertFalse(previous.open())
+        links.update(pdf)
+        XCTAssertFalse(previous.open())
+        XCTAssertNil(links.request)
+        let current = try XCTUnwrap(PhonePanelOffer(links: links, files: files))
+        XCTAssertNotEqual(previous, current)
+        XCTAssertTrue(current.open())
+        let frame = try XCTUnwrap(links.request)
+        try links.receive(host.frame(frame, visit: visit), for: frame)
+        XCTAssertEqual(links.article?.markdown, "Page one")
+        links.update(nil)
+        XCTAssertNil(links.article)
+    }
+
+    @MainActor func testAFileTabRequiresOneCurrentOfferAndDoesNotRequestBytesUntilTapped() async throws {
+        let links = NearbyReading.Reader()
+        let files = NearbyFilePreview.Reader()
+        let visit = UUID()
+        let host = NearbyFilePreview.Publisher()
+        let data = Data("Visible on request".utf8)
+        let digest = TelemetryHash.sha256(Array(data)).map { String(format: "%02x", $0) }.joined()
+        let record = try XCTUnwrap(NearbyFilePreview.Selection(file: "f_" + String(repeating: "1", count: 26),
+            mime: "text/plain", bytes: data.count, sha256: digest))
+        host.attach(visit, subject: subject) { _, index in index == nil ? Data() : data }
+        let file = try await host.approve(record, subject: subject, visit: visit)
+        files.update(file)
+        let tab = try XCTUnwrap(PhonePanelOffer(links: links, files: files))
+        XCTAssertEqual(tab.app, .files)
+        XCTAssertEqual(tab.title, "Shared text")
+        XCTAssertFalse(tab.detail.isEmpty)
+        XCTAssertNil(files.request)
+        let other = NearbyReading.Publisher()
+        other.attach(visit, subject: subject)
+        links.update(try other.share(visit: visit, subject: subject, title: "Build", site: "example.org",
+                                     pdf: false, summary: "", markdown: "Unrelated"))
+        XCTAssertNil(PhonePanelOffer(links: links, files: files))
+        XCTAssertFalse(tab.open())
+        XCTAssertNil(files.request)
+        links.update(nil)
+        files.update(nil)
+        files.update(file)
+        XCTAssertFalse(tab.open())
+        let reissued = try XCTUnwrap(PhonePanelOffer(links: links, files: files))
+        XCTAssertTrue(reissued.open())
+        let request = try XCTUnwrap(files.request)
+        try files.receive(await host.frame(request, visit: visit), for: request)
+        XCTAssertEqual(files.content, data)
+        files.update(nil)
+        XCTAssertNil(files.content)
+    }
+}
