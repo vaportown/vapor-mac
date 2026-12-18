@@ -376,6 +376,33 @@ final class OnDeviceChatTests: XCTestCase {
         XCTAssertEqual(store.dispatchPrompt, "Keep this session draft")
     }
 
+    func testCancellingFolderSelectionReturnsToTheDraftWithoutUsingTheModel() async throws {
+        let backend = ChatFixture()
+        var requests = 0
+        let chat = OnDeviceChat(host: OnDeviceHost(backend: backend), selectFolder: { complete in
+            requests += 1
+            complete(nil)
+            return nil
+        })
+        let store = pool(chat)
+        chat.showsPanel = true
+        chat.refresh()
+        try await finish(chat)
+        chat.draft = "Where is the playback rate set?"
+        let previousFocus = chat.focus
+        chat.chooseFolder()
+        XCTAssertEqual(requests, 1)
+        XCTAssertFalse(store.isChoosingFiles)
+        XCTAssertNil(chat.folder)
+        XCTAssertTrue(chat.canChooseFolder)
+        XCTAssertTrue(chat.showsPanel)
+        XCTAssertGreaterThan(chat.focus, previousFocus)
+        XCTAssertEqual(chat.draft, "Where is the playback rate set?")
+        XCTAssertTrue(chat.canSend)
+        let prompts = await backend.prompts
+        XCTAssertTrue(prompts.isEmpty)
+    }
+
     func testRejectedToolCallPreservesTheEarlierReadAndLeavesTheProjectAlone() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
