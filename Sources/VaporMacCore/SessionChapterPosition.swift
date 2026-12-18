@@ -89,11 +89,22 @@ extension SessionChapters {
             guard current == trailSessionID, let earlier, earlier.count <= 4,
                   earlier.reduce(0, { $0 + $1.chapters.count }) <= 128 else { throw invalid }
             if !earlier.isEmpty {
+                // Even without quotes, keys or escaping, these bytes must
+                // fit. Reject a large reply before building another JSON
+                // tree. The full encoded limit below also counts metadata.
+                let limit = 256 * 1024
+                var remaining = limit
+                for row in earlier {
+                    for chapter in row.chapters {
+                        guard chapter.summary.utf8.count < remaining else { throw invalid }
+                        remaining -= chapter.summary.utf8.count
+                    }
+                }
                 guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let rows = object["earlier"] as? [[String: Any]],
                       rows.count == earlier.count,
                       rows.allSatisfy({ Set($0.keys).isSubset(of: ["trail_session_id", "source", "chapters", "latest_turn"]) }),
-                      try JSONSerialization.data(withJSONObject: rows, options: [.withoutEscapingSlashes]).count <= 256 * 1024
+                      try JSONSerialization.data(withJSONObject: rows, options: [.withoutEscapingSlashes]).count <= limit
                 else { throw invalid }
             }
             var seen: Set<String> = [current]

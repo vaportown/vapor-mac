@@ -31,13 +31,13 @@ final class SessionTimelineTests: XCTestCase {
         return try XCTUnwrap(fixture[name] as? Object)
     }
 
-    private func data(_ object: Object) throws -> Data {
-        try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+    private func data(_ object: Object, sorted: Bool = false) throws -> Data {
+        try JSONSerialization.data(withJSONObject: object, options: sorted ? [.sortedKeys] : [])
     }
 
     private func assertWire(_ query: SessionChapterRequest, _ name: String) throws {
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(query)) as? Object)
-        XCTAssertEqual(try data(object), try data(entry(name)))
+        XCTAssertEqual(try data(object, sorted: true), try data(entry(name), sorted: true))
     }
 
     // spec[verify session.live.revocation] spec[verify session.timeline.one-across-harnesses]
@@ -82,7 +82,7 @@ final class SessionTimelineTests: XCTestCase {
     // one terminal wrapper. Both sides have one turn and identical counters.
     // spec[verify session.timeline.one-across-harnesses]
     func testAccountSwitchWithinOneProviderPreservesTwoDistinctFirstTurns() throws {
-        func payload(_ name: String) throws -> Data { try data(entry(name, in: "same-provider-switch")) }
+        func payload(_ name: String) throws -> Data { try data(entry(name, in: "same-provider-switch"), sorted: true) }
         let task = try JSONDecoder().decode(TaskRecord.self, from: payload("task"))
         let features = DaemonFeatures(version: nil, features: ["history-chapters-v1", "history-session-timeline-v1"],
                                       host: "fixture-host")
@@ -211,6 +211,9 @@ final class SessionTimelineTests: XCTestCase {
         }
         try check([long(129, summary: "short")])
         try check([long(128, summary: String(repeating: "a", count: 2048))])
+        // The UTF-8 text fits by itself. JSON escaping and keys do not.
+        let escaped = String(repeating: "\u{1}", count: 360)
+        try check([long(128, summary: escaped)])
         overview["earlier"] = [long(128, summary: "short")]
         XCTAssertNotNil(try query.read(data(overview)))
         overview["earlier"] = []
