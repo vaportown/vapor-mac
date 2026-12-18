@@ -162,6 +162,7 @@ private struct SessionGridDocument: View {
             content(sections, latest: latest ? rows : nil)
         }
         .background(SessionMapRefresh(store: store, model: model, rows: rows))
+        .background(RexGridRefresh(store: store, model: model, rows: rows))
     }
 
     private var cellSize: CGSize {
