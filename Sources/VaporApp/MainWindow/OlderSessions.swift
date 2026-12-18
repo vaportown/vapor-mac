@@ -185,21 +185,16 @@ struct OlderSessionSection: View {
         return OlderSessionLines(window: renderWindow, count: count, height: size.height, detail: expanded,
                                  layout: layout) { line, reuse in
             let group = rows[(line * per)..<min((line + 1) * per, rows.count)]
-            let detail = group.first { $0.identityKey == selected }
-            VStack(alignment: .leading, spacing: 6) {
-                OlderSessionButtons(columns: per, size: size, cards: group.indices.map { index in
-                    let row = rows[index]
-                    let key = row.identityKey
-                    return OlderSessionButton(id: reuse ? .column(index % per) : .record(key),
-                                              row: row, size: size, selected: selected == key,
-                                              abbreviated: excerpts.contains(key), marked: marked.contains(key),
-                                              action: action)
-                })
-                .equatable()
-                if let detail {
-                    preview(detail, abbreviated: excerpts.contains(detail.identityKey))
-                }
-            }
+            return OlderSessionButtons(columns: per, size: size, cards: group.indices.map { index in
+                let row = rows[index]
+                let key = row.identityKey
+                return OlderSessionButton(id: reuse ? .column(index % per) : .record(key),
+                                          row: row, size: size, selected: selected == key,
+                                          abbreviated: excerpts.contains(key), marked: marked.contains(key),
+                                          action: action)
+            })
+        } preview: { detail in
+            preview(detail.row, abbreviated: detail.abbreviated)
         }
     }
 
@@ -261,13 +256,21 @@ extension SessionHistoryBrowser {
     }
 }
 
-// Full keyboard and assistive traversal keep every line. Compare each
-// small group before building its layout and buttons, leaving the preview
-// and the space reserved above or below the line outside the comparison.
+// Compare a line's buttons before building their grid. The preview and
+// spacing depend on whether this line is selected or ends the document.
 private struct OlderSessionButtons: View, Equatable {
     let columns: Int
     let size: CGSize
     let cards: [OlderSessionButton]
+
+    func line<Preview: View>(last: Bool, preview: (OlderSessionButton) -> Preview) -> some View {
+        let detail = cards.first { $0.selected }
+        return VStack(alignment: .leading, spacing: 6) {
+            self.equatable()
+            if let detail { preview(detail) }
+        }
+        .padding(.bottom, last ? 0 : (detail == nil ? CGFloat(GridDensity.gap) : 6))
+    }
 
     var body: some View {
         FixedCellGrid(columns: columns, cell: size, gap: CGFloat(GridDensity.gap)) {
@@ -370,8 +373,16 @@ final class OlderSessionBand {
     private var visible = IndexSet(integersIn: 0..<OlderSessionBand.firstScreen)
     private var keyboard: Bool?
 
-    func lines(count: Int, detail: Int?, accessible: Bool) -> [Int] {
-        if accessible || keyboard == true { return Array(0..<count) }
+    // Keyboard and assistive navigation need every button from the first
+    // layout. Keep stable groups so a preview or another page only changes
+    // the affected lines. A partial group keeps its start when it grows.
+    func documentGroups(count: Int, accessible: Bool, initialKeyboard: @autoclosure () -> Bool = false) -> [Range<Int>]? {
+        guard accessible || (keyboard ?? initialKeyboard()) else { return nil }
+        let length = 16
+        return stride(from: 0, to: count, by: length).map { $0..<min(count, $0 + length) }
+    }
+
+    func lines(count: Int, detail: Int?) -> [Int] {
         var result = visible.intersection(IndexSet(integersIn: 0..<count))
         if result.isEmpty { result = IndexSet(integersIn: 0..<min(count, Self.firstScreen)) }
         if let detail { result.insert(detail) }
@@ -397,15 +408,8 @@ final class OlderSessionBand {
         }
     }
 
-    func positions(count: Int, detail: Int?, accessible: Bool, layout: Layout,
-                   initialKeyboard: @autoclosure () -> Bool = false) -> [Line] {
-        // Choose the right identities before the first geometry report.
-        // Switching to document order after mounting would recreate the buttons.
-        let full = accessible || (keyboard ?? initialKeyboard())
-        let shown = lines(count: count, detail: detail, accessible: full)
-        if full {
-            return shown.map { Line(id: .row($0), index: $0) }
-        }
+    func positions(count: Int, detail: Int?, layout: Layout) -> [Line] {
+        let shown = lines(count: count, detail: detail)
         // A moving window of consecutive lines visits each position once.
         // Keep pressed rows in place until mouse-up and let an open preview
         // keep its position even when the preview scrolls offscreen.
@@ -431,13 +435,86 @@ final class OlderSessionBand {
     }
 }
 
-private struct OlderSessionLines<Line: View>: View {
+// Lay out a whole group at once. Only the preview needs measurement.
+// It follows its line in the subview order so keyboard focus stays local.
+private struct OlderSessionGroupLayout: Layout {
+    let columns: Int
+    let cell: CGSize
+    let count: Int
+    let preview: Int?
+    private var gap: CGFloat { CGFloat(GridDensity.gap) }
+    private var lines: Int { (count + columns - 1) / columns }
+    private var advance: CGFloat { cell.height + gap }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let used = CGFloat(min(columns, count))
+        var size = CGSize(width: max(0, used * (cell.width + gap) - gap),
+                          height: max(0, CGFloat(lines) * advance - gap))
+        if let preview, subviews.indices.contains(preview) {
+            let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? size.width
+            let detail = subviews[preview].sizeThatFits(ProposedViewSize(width: width, height: nil))
+            size.width = max(size.width, detail.width)
+            size.height += detail.height + (preview == count ? 6 : 12 - gap)
+        }
+        return size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var index = 0
+        var top = bounds.minY
+        for (slot, view) in subviews.enumerated() {
+            if slot == preview {
+                let point = CGPoint(x: bounds.minX, y: top + CGFloat((index - 1) / columns) * advance + cell.height + 6)
+                let fit = ProposedViewSize(width: bounds.width, height: nil)
+                view.place(at: point, anchor: .topLeading, proposal: fit)
+                top += view.sizeThatFits(fit).height + 12 - gap
+            } else {
+                let point = CGPoint(x: bounds.minX + CGFloat(index % columns) * (cell.width + gap),
+                                    y: top + CGFloat(index / columns) * advance)
+                view.place(at: point, anchor: .topLeading, proposal: ProposedViewSize(cell))
+                index += 1
+            }
+        }
+    }
+}
+
+private struct OlderSessionGroup<Preview: View>: View, Equatable {
+    let rows: [OlderSessionButtons]
+    let last: Bool
+    let preview: (OlderSessionButton) -> Preview
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        // Each button compares its section, action, exact text and preview state.
+        lhs.last == rhs.last && lhs.rows == rhs.rows
+    }
+
+    var body: some View {
+        if let first = rows.first {
+            let detail = rows.firstIndex { row in row.cards.contains { $0.selected } }
+            let count = (rows.count - 1) * first.columns + (rows.last?.cards.count ?? 0)
+            let slot = detail.map { min(count, ($0 + 1) * first.columns) }
+            OlderSessionGroupLayout(columns: first.columns, cell: first.size, count: count, preview: slot) {
+                ForEach(rows.indices, id: \.self) { index in
+                    let buttons = rows[index]
+                    ForEach(buttons.cards, id: \.id) { card in card }
+                    if index == detail, let selected = buttons.cards.first(where: { $0.selected }) {
+                        preview(selected)
+                    }
+                }
+            }
+            .padding(.bottom, last ? 0 : (detail == rows.count - 1 ? 6 : CGFloat(GridDensity.gap)))
+        }
+    }
+}
+
+private struct OlderSessionLines<Preview: View>: View {
     let window: SessionRenderWindow
     let count: Int
     let height: CGFloat
     let detail: Int?
     let layout: OlderSessionBand.Layout
-    @ViewBuilder let line: (Int, Bool) -> Line
+    let buttons: (Int, Bool) -> OlderSessionButtons
+    let preview: (OlderSessionButton) -> Preview
     @State private var band = OlderSessionBand()
     @Environment(\.accessibilityEnabled) private var accessibility
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -446,19 +523,27 @@ private struct OlderSessionLines<Line: View>: View {
     var body: some View {
         let gap = CGFloat(GridDensity.gap)
         let step = height + gap
-        let shown = band.positions(count: count, detail: detail,
-                                   accessible: accessibility || voiceOver || switchControl, layout: layout,
-                                   initialKeyboard: window.fullKeyboardAccess)
+        let groups = band.documentGroups(count: count, accessible: accessibility || voiceOver || switchControl,
+                                         initialKeyboard: window.fullKeyboardAccess)
+        let shown = groups == nil ? band.positions(count: count, detail: detail, layout: layout) : []
         // A preview or a pressed line can sit outside the visible range.
         // Reserve every intervening gap without creating those buttons.
-        let tail = count - (shown.last?.index ?? -1) - 1
+        let tail = groups == nil ? count - (shown.last?.index ?? -1) - 1 : 0
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(shown.enumerated()), id: \.element.id) { offset, position in
-                let index = position.index
-                let previous = offset == 0 ? -1 : shown[offset - 1].index
-                line(index, position.reuse)
-                    .padding(.top, CGFloat(index - previous - 1) * step)
-                    .padding(.bottom, index == count - 1 ? 0 : (index == detail ? 6 : gap))
+            if let groups {
+                ForEach(groups, id: \.lowerBound) { range in
+                    OlderSessionGroup(rows: range.map { buttons($0, false) }, last: range.upperBound == count,
+                                      preview: preview)
+                        .equatable()
+                }
+            } else {
+                ForEach(Array(shown.enumerated()), id: \.element.id) { offset, position in
+                    let index = position.index
+                    let previous = offset == 0 ? -1 : shown[offset - 1].index
+                    buttons(index, position.reuse)
+                        .line(last: index == count - 1, preview: preview)
+                        .padding(.top, CGFloat(index - previous - 1) * step)
+                }
             }
         }
         .padding(.bottom, tail == 0 ? 0 : CGFloat(tail) * step - gap)
