@@ -128,8 +128,8 @@
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "SessionGridAppTests and OlderSessionTests passed for Stop, host confirmation, keyboard selection and typing, already closed panes, changed connections, unarchive and paging. I checked state/archive.rs at v0.7.70 for the selected pane, updated time and outstanding questions. The local mark follows confirmation. Unarchive restores the grid without a launch. Compared timestamp order and 24-row loading with the two-cell archive, its menu, the filtered compact archive, the return to Sessions and the interrupted older preview followed by Retry and the selected report.",
-    "fingerprint": "f524d85a7a037cd581f9512c86b59bfe653bdb30a432c6ba84a090609617deb6"
+    "evidence": "Checked the archive patch on top of c5644dc3. SessionGridAppTests, MainWindowKeysTests and OlderSessionTests passed for Stop, typing, host changes, confirmation, paging, search and cursors. In the v0.7.70 daemon, state/archive.rs rechecks the pane, update time and open questions. SessionArchive marks only a confirmed close. Unarchive edits local marks. SessionGridTests verified newest first and ties by host identity. Read the 24-row limit and footer separately. Compared the two archived cells, Unarchive menu, filtered build and return to Sessions in the offscreen replay. Retry filled the row beside report 25, then the preview opened under 26.",
+    "fingerprint": "e0d1756363fe83c09233d62568318cdc6900b59505167cc92058f5cbea144847"
   },
   "session.prompts": {
     "assessment": "supported",

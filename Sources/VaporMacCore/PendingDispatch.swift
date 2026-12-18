@@ -632,7 +632,8 @@ public struct PendingDispatchLedger: Equatable, Sendable {
 
     /// The key a list should give `task`'s row: the queued row it grew from, else its own.
     public func rowKey(for task: TaskRecord) -> String {
-        aliases[task.hostIdentity] ?? task.hostIdentity
+        let key = task.hostIdentity
+        return aliases[key] ?? key
     }
 
     /// The session is drawn as a failed queued row instead.
