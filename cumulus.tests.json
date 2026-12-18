@@ -3649,8 +3649,22 @@
     },
     "archive.sort": {
       "path": "Sources/VaporMacCore/SessionGrid.swift",
-      "before": "return a != b ? a > b : $0.hostIdentity < $1.hostIdentity",
-      "after": "return a != b ? a < b : $0.hostIdentity < $1.hostIdentity",
+      "before": "a.time != b.time ? a.time > b.time : a.id < b.id",
+      "after": "a.time != b.time ? a.time < b.time : a.id < b.id",
+      "expect": ["session.archive"],
+      "expectBroken": []
+    },
+    "archive.ties": {
+      "path": "Sources/VaporMacCore/SessionGrid.swift",
+      "before": "a.time != b.time ? a.time > b.time : a.id < b.id",
+      "after": "a.time != b.time ? a.time > b.time : a.id > b.id",
+      "expect": ["session.archive"],
+      "expectBroken": []
+    },
+    "archive.rows": {
+      "path": "Sources/VaporMacCore/SessionGrid.swift",
+      "before": "return SessionGridLayout(archived: rows.map { tasks[$0.index] })",
+      "after": "return SessionGridLayout(archived: tasks)",
       "expect": ["session.archive"],
       "expectBroken": ["session.archive"]
     },

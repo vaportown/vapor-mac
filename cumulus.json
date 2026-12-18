@@ -801,7 +801,7 @@
         {"path": "Tests/VaporAppTests/SessionGridAppTests.swift", "range": {"start": "func testArchiveLeavesAWorkingSessionVisibleAndOffersStop() throws {", "end": "private func controlStore() -> PoolStore {"}},
         {"path": "Tests/VaporAppTests/SessionGridAppTests.swift", "range": {"start": "func testOnlyTheOwningHostsConfirmedCloseRecordsTheArchive() async throws {", "end": "XCTAssertFalse(s.marks.isArchived(missing))"}},
         {"path": "Sources/VaporMacCore/SessionGrid.swift", "line": "public static let recentPage = 24"},
-        {"path": "Sources/VaporMacCore/SessionGrid.swift", "range": {"start": "let shown = (open + ended).filter { lookup.mark(for: $0)?.archivedAtMs != nil }", "end": "return a != b ? a > b : $0.hostIdentity < $1.hostIdentity"}},
+        {"path": "Sources/VaporMacCore/SessionGrid.swift", "range": {"start": "public static func arrange(open: [TaskRecord], ended: [TaskRecord], lookup: SessionMarks.Lookup, archived: Bool) -> SessionGridLayout {", "end": "return SessionGridLayout(archived: rows.map { tasks[$0.index] })"}},
         {"path": "Sources/VaporApp/MainWindow/MainWindowModel.swift", "line": "var archiveShown = SessionGrid.recentPage"},
         {"path": "Sources/VaporApp/MainWindow/SessionGridView.swift", "range": {"start": "if sections.showsMissions {", "end": "section(.pinned, tasks: layout.pinned, total: layout.pinned.count, pending: [])"}},
         {"path": "Sources/VaporApp/MainWindow/SessionGridView.swift", "line": "VaporPageFooter(\"More archived sessions\", id: count) {"},

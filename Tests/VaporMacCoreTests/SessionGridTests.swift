@@ -219,6 +219,21 @@ final class SessionGridIdentityTests: XCTestCase {
         XCTAssertEqual(index.mark(for: task("é"))?.pinned, true)
     }
 
+    func testLookupKeepsItsSnapshotWhenTheOriginalMarksChange() {
+        let row = task("same", host: "studio")
+        var marks = SessionMarks(sessions: [
+            row.hostIdentity: SessionMark(taskId: row.id, hostId: row.hostId, pinned: true),
+        ])
+        let before = SessionMarks.Lookup(marks)
+        marks.sessions.removeAll()
+        marks.sessions["legacy"] = SessionMark(taskId: row.id, hostId: row.hostId, archivedAtMs: 2)
+        let after = SessionMarks.Lookup(marks)
+        XCTAssertTrue(before.isPinned(row))
+        XCTAssertFalse(before.isArchived(row))
+        XCTAssertFalse(after.isPinned(row))
+        XCTAssertTrue(after.isArchived(row))
+    }
+
     func testTheIndexAnswersLikeTheStoredKeyOnMixedIds() {
         var rng = SplitMix(seed: 0xB0A7)
         for localHost in [nil, "h0"] as [String?] {

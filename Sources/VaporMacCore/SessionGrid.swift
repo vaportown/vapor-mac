@@ -289,23 +289,30 @@ public struct SessionMarks: Codable, Equatable, Sendable {
     public struct Lookup: Sendable {
         private let marks: SessionMarks
         private let localHostId: String?
-        private let byTaskId: [String: [String]]
+        // The indices always address this immutable snapshot, even after
+        // a later edit changes the caller's copy of the marks.
+        private typealias MarkIndex = Dictionary<String, SessionMark>.Index
+        private let byTaskId: [String: [MarkIndex]]
 
         public init(_ marks: SessionMarks) {
             self.marks = marks
             self.localHostId = marks.localHostId
-            byTaskId = Dictionary(grouping: marks.sessions.keys, by: { marks.sessions[$0]!.taskId })
-                .mapValues { $0.count > 1 ? $0.sorted() : $0 }
+            byTaskId = Dictionary(grouping: marks.sessions.indices, by: { marks.sessions[$0].value.taskId })
+                .mapValues { group in
+                    guard group.count > 1 else { return group }
+                    return group.sorted { marks.sessions[$0].key < marks.sessions[$1].key }
+                }
         }
 
         public func mark(for task: TaskRecord) -> SessionMark? {
-            guard let keys = byTaskId[task.id] else { return nil }
+            guard let indices = byTaskId[task.id] else { return nil }
             // Only a choice between marks needs the exact storage key.
             // A lone candidate still has to match the task and its Mac.
-            if keys.count > 1, let direct = marks.sessions[task.hostIdentity],
+            if indices.count > 1, let direct = marks.sessions[task.hostIdentity],
                SessionMarks.sameSession(direct, task, localHostId: localHostId) { return direct }
-            for key in keys {
-                if let mark = marks.sessions[key], SessionMarks.sameSession(mark, task, localHostId: localHostId) { return mark }
+            for index in indices {
+                let mark = marks.sessions[index].value
+                if SessionMarks.sameSession(mark, task, localHostId: localHostId) { return mark }
             }
             return nil
         }
