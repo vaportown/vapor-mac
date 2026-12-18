@@ -509,6 +509,69 @@ class CIScopeTests(unittest.TestCase):
         self.assertLess(helper.index("keyboard.waitForExistence"), helper.index(".typeText("))
         self.assertLess(helper.index(".typeText("), helper.index("value == %@"))
 
+    def test_cleanup_bounds_every_action_and_verifies_its_own_device_is_gone(self):
+        import io
+        import json
+        from unittest.mock import patch
+        replay = (ROOT / "scripts/replay-ios.sh").read_text()
+        trap = replay.split("cleanup() {", 1)[1].split("trap cleanup EXIT", 1)[0]
+        device = "12345678-90AB-4CDE-8123-0123456789AB"
+        other = device.lower().replace("1", "9")
+        plan = compile(trap.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0], "cleanup", "exec")
+        for case in ("gone", "terminate", "shutdown", "delete", "list", "refused", "remains",
+                     "malformed", "mismatch", "invalid"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                path = Path(folder, "runner.json")
+                target = "booted" if case == "invalid" else device
+                path.write_text(json.dumps({"ownedSimulator": other if case == "mismatch" else target}))
+                calls = []
+
+                def control(args, *, timeout, **kwargs):
+                    action = args[2]
+                    self.assertTrue(0 < timeout <= 60)
+                    expected = {"terminate": [device, "town.vapor.ios"], "shutdown": [device],
+                                "delete": [device], "list": ["devices", "-j"]}
+                    self.assertEqual(args, ["xcrun", "simctl", action, *expected[action]])
+                    calls.append((action, timeout))
+                    if case == action:
+                        raise subprocess.TimeoutExpired(args, timeout)
+                    rows = [{"udid": device.lower() if case == "remains" else other}]
+                    inventory = {"devices": {"iOS": [{}] if case == "malformed" else rows}}
+                    code = 1 if case == "refused" and action == "delete" else 0
+                    return subprocess.CompletedProcess(args, code, json.dumps(inventory).encode(), b"")
+
+                success = case in ("gone", "terminate", "shutdown")
+                with patch("sys.argv", ["-", str(path), target, "town.vapor.ios"]), \
+                        patch("subprocess.run", control), patch("sys.stderr", new=io.StringIO()) as log:
+                    if success:
+                        exec(plan, {})
+                    else:
+                        with self.assertRaises(SystemExit):
+                            exec(plan, {})
+                if case in ("mismatch", "invalid"):
+                    self.assertEqual(calls, [])
+                    continue
+                self.assertEqual([name for name, _ in calls], ["terminate", "shutdown", "delete", "list"])
+                self.assertLessEqual(sum(limit for _, limit in calls), 120)
+                self.assertEqual(json.loads(path.read_text())["cleanup"]["ownedSimulatorRemoved"], success)
+                if case in ("terminate", "shutdown", "delete", "list"):
+                    self.assertIn(case + " timed out", log.getvalue())
+        self.assertNotIn("xcrun simctl", trap)
+
+    def test_cleanup_failure_never_hides_the_prior_replay_result(self):
+        replay = (ROOT / "scripts/replay-ios.sh").read_text()
+        trap = replay[replay.index("cleanup() {"):replay.index("# A cold compiler")]
+        for replay_exit, cleanup_exit, expected in ((0, 0, 0), (0, 1, 1), (65, 0, 65), (65, 1, 65)):
+            with self.subTest(replay_exit=replay_exit, cleanup_exit=cleanup_exit), tempfile.TemporaryDirectory() as folder:
+                tools = Path(folder, "tools")
+                tools.mkdir()
+                env = dict(os.environ, TASK_DEVICE="owned", BUNDLE_ID="bundle", OUT_DIR=folder, FRAME_TOOLS=str(tools))
+                script = ("xcrun() { exit 99; }\n"
+                          f"python3() {{ echo cleanup; return {cleanup_exit}; }}\n" + trap + f"exit {replay_exit}")
+                result = subprocess.run(["bash", "-euc", script], capture_output=True, text=True, env=env, timeout=5)
+                self.assertEqual(result.stdout, "cleanup\n")
+                self.assertEqual(result.returncode, expected)
+
     def test_prebuilt_journeys_require_the_archived_frame_checker_without_compiling(self):
         build = step_run_script(self.jobs["ios-compile"], "Build iOS companion and UI test runner once")
         self.assertIn("ios/Journeys/CheckFrame.swift -o dist/ios-Debug/Build/check-frame", build)

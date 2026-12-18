@@ -20,27 +20,56 @@ FRAME_TOOLS="$(mktemp -d "${TMPDIR:-/tmp}/vapor-ios-replay.XXXXXX")"
 cleanup() {
     task_result=$?
     trap - EXIT INT TERM
-    rm -f "$FRAME_TOOLS/check-frame" || task_result=1
-    rmdir "$FRAME_TOOLS" || task_result=1
+    if ! rm -f "$FRAME_TOOLS/check-frame" || ! rmdir "$FRAME_TOOLS"; then
+        if [[ "$task_result" -eq 0 ]]; then task_result=1; fi
+    fi
     if [[ -n "$TASK_DEVICE" ]]; then
-        xcrun simctl terminate "$TASK_DEVICE" "$BUNDLE_ID" >/dev/null 2>&1 || true
-        xcrun simctl shutdown "$TASK_DEVICE" >/dev/null 2>&1 || true
-        if xcrun simctl delete "$TASK_DEVICE"; then
-            python3 - "$OUT_DIR/runner.json" "$TASK_DEVICE" <<'PY'
-import json, pathlib, subprocess, sys
+        # A wedged launch can leave CoreSimulator busy for minutes. Keep
+        # time for deletion, its verification and the original failure log.
+        if ! python3 - "$OUT_DIR/runner.json" "$TASK_DEVICE" "$BUNDLE_ID" <<'PY'
+import json, pathlib, re, subprocess, sys, time
 record_path = pathlib.Path(sys.argv[1])
 record = json.loads(record_path.read_text())
-device_id = sys.argv[2]
-devices = json.loads(subprocess.check_output(['xcrun', 'simctl', 'list', 'devices', '-j']))
-remaining = any(d.get('udid') == device_id for group in devices['devices'].values() for d in group)
-record['cleanup'] = {'ownedSimulatorRemoved': not remaining}
+device, bundle = sys.argv[2:]
+uuid = r'[A-Fa-f0-9]{8}(?:-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}'
+if record.get('ownedSimulator') != device or not re.fullmatch(uuid, device):
+    sys.exit('Cleanup requires the task-owned simulator UUID.')
+
+def control(action, timeout, *args):
+    start = time.monotonic()
+    print(f'Cleanup {action} (up to {timeout}s)', file=sys.stderr, flush=True)
+    try:
+        result = subprocess.run(['xcrun', 'simctl', action, *args],
+                                capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        print(f'Cleanup {action} timed out.', file=sys.stderr)
+    except OSError as error:
+        print(f'Cleanup {action} failed. {error}', file=sys.stderr)
+    else:
+        print(f'Cleanup {action} exited {result.returncode} in {time.monotonic() - start:.1f}s.', file=sys.stderr)
+        if result.returncode == 0:
+            return result.stdout
+        if action in ('delete', 'list'):
+            print(result.stderr.decode(errors='replace').strip(), file=sys.stderr)
+
+# The app or device may already be stopped. Deletion and proof are mandatory.
+control('terminate', 12, device, bundle)
+control('shutdown', 30, device)
+deleted = control('delete', 60, device) is not None
+inventory = control('list', 18, 'devices', '-j')
+try:
+    groups = json.loads(inventory)['devices']
+    removed = deleted and all(isinstance(group, list) and all(
+        re.fullmatch(uuid, row['udid']) and row['udid'].lower() != device.lower() for row in group
+    ) for group in groups.values())
+except (ValueError, TypeError, KeyError, AttributeError):
+    removed = False
+record['cleanup'] = {'ownedSimulatorRemoved': removed}
 record_path.write_text(json.dumps(record, indent=2) + '\n')
-if remaining:
-    sys.exit('Task-owned simulator remained after cleanup.')
+if not removed:
+    sys.exit('Could not verify deletion of the task-owned simulator.')
 PY
-            cleanup_result=$?
-            if [[ "$cleanup_result" -ne 0 && "$task_result" -eq 0 ]]; then task_result="$cleanup_result"; fi
-        else
+        then
             if [[ "$task_result" -eq 0 ]]; then task_result=1; fi
         fi
     fi
