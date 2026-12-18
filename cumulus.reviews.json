@@ -122,8 +122,8 @@
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "SessionGridAppTests (40), OlderSessionTests (11), and ContinuousListTests (11) passed. MainWindowKeys reserves Command-Delete for a selection outside an editor. SessionArchive and v0.7.62 state/archive.rs require the same host and a closed pane before the Mac saves a mark. Stopping leaves the row visible. Unarchive removes the mark. Verified newest-first sorting, groups of 24, automatic loading, and More archived sessions. In the archive and older-session replays, Retry kept report 25 and filled its row with 26 and 27. OlderSessions matches host, filter, and cursor and offers Show older after an empty page. A marked preview has no session commands.",
-    "fingerprint": "83837ced4b5eced7fb2463628e13684320f39dda8813a02d716e690fd515e786"
+    "evidence": "At 156fc434 I checked all seven passages and the unchanged archive code against the prior offscreen run with 40 SessionGridAppTests, 15 OlderSessionTests and 11 ContinuousListTests passing. MainWindowKeys requires a selection outside an editor for Command-Delete. SessionArchive and state/archive.rs at v0.7.62 (7a51d697) keep a working pane visible until the selected host confirms closure. Unarchive removes the mark on this Mac. In SessionGrid and SessionGridView I verified newest first, 24 at a time, automatic loading and More archived sessions. I inspected the archive, menu and older preview captures. Retry keeps 25, then 26 and 27 finish the line. Preview 26 stays open on return. OlderSessions checks host, cursor, filter and exclusions. Empty groups retain Show older. Marked previews lack session commands. The position tests cover a held press through resize, open previews and keyboard order. I checked 248 viewport states and 3,824 action targets.",
+    "fingerprint": "5936c30dd4dba15100d61fed94b355fb0c6032a34a57afb21af04d9f71ad0bad"
   },
   "session.prompts": {
     "assessment": "supported",

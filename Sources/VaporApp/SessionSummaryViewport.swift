@@ -25,6 +25,8 @@ final class SessionRenderWindow {
         self.keyboardNavigation = keyboardNavigation
     }
 
+    var fullKeyboardAccess: Bool { keyboardNavigation() }
+
     private subscript(row id: String) -> CGFloat? { heights[id] }
 
     func placeholder(_ id: String) -> CGFloat? {

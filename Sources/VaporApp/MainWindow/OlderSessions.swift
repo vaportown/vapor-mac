@@ -128,11 +128,12 @@ struct OlderSessionSection: View {
                 note("Shorten the filter to search older sessions.")
             } else {
                 if let page = browser.page {
-                    let rows = source.visible(page, excluding: excluded)
+                    let hidden = excluded
+                    let rows = source.visible(page, excluding: hidden)
                     if rows.isEmpty {
                         note(page.nextCursor == nil ? "No older sessions match." : "No matches yet. Continue searching older sessions.")
                     } else {
-                        cards(rows, page: page)
+                        cards(rows, page: page, hidden: hidden)
                     }
                 }
                 if browser.page == nil || browser.page?.nextCursor != nil {
@@ -170,21 +171,27 @@ struct OlderSessionSection: View {
     }
 
     // spec[impl session.grid.layout]
-    private func cards(_ rows: [SessionHistoryRow], page: SessionHistoryPage) -> some View {
+    private func cards(_ rows: [SessionHistoryRow], page: SessionHistoryPage, hidden: Set<String>) -> some View {
         let marked = source.archivedIDs(store.marks.marks)
         let excerpts = Set(page.previewIds.map(SessionIdentity.component))
         let per = max(1, columns)
         let count = (rows.count + per - 1) / per
+        // Pages only append. A resize or a newly tracked session can move
+        // a different record under the pointer before mouse-up.
+        let layout = OlderSessionBand.Layout(columns: per, hidden: rows.count == page.tasks.count ? [] : hidden)
         let selected = browser.displayed?.identityKey
         let action = OlderSessionAction(visit: visit, source: source.id, store: store, model: model, browser: $browser)
         let expanded = selected.flatMap { id in rows.firstIndex { $0.identityKey == id }.map { $0 / per } }
-        return OlderSessionLines(window: renderWindow, count: count, height: size.height, detail: expanded) { line in
+        return OlderSessionLines(window: renderWindow, count: count, height: size.height, detail: expanded,
+                                 layout: layout) { line, reuse in
             let group = rows[(line * per)..<min((line + 1) * per, rows.count)]
             let detail = group.first { $0.identityKey == selected }
             VStack(alignment: .leading, spacing: 6) {
-                OlderSessionButtons(columns: per, size: size, cards: group.map { row in
+                OlderSessionButtons(columns: per, size: size, cards: group.indices.map { index in
+                    let row = rows[index]
                     let key = row.identityKey
-                    return OlderSessionButton(row: row, size: size, selected: selected == key,
+                    return OlderSessionButton(id: reuse ? .column(index % per) : .record(key),
+                                              row: row, size: size, selected: selected == key,
                                               abbreviated: excerpts.contains(key), marked: marked.contains(key),
                                               action: action)
                 })
@@ -264,12 +271,18 @@ private struct OlderSessionButtons: View, Equatable {
 
     var body: some View {
         FixedCellGrid(columns: columns, cell: size, gap: CGFloat(GridDensity.gap)) {
-            ForEach(cards, id: \.row.identityKey) { card in card }
+            ForEach(cards, id: \.id) { card in card }
         }
     }
 }
 
 private struct OlderSessionButton: View, Equatable {
+    enum ID: Hashable {
+        case record(String)
+        case column(Int)
+    }
+
+    let id: ID
     let row: SessionHistoryRow
     let size: CGSize
     let selected: Bool
@@ -278,7 +291,7 @@ private struct OlderSessionButton: View, Equatable {
     let action: OlderSessionAction
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.action == rhs.action && lhs.size == rhs.size && lhs.selected == rhs.selected
+        lhs.id == rhs.id && lhs.action == rhs.action && lhs.size == rhs.size && lhs.selected == rhs.selected
             && lhs.marked == rhs.marked && lhs.abbreviated == rhs.abbreviated
             && lhs.row == rhs.row && SessionIdentity.same(lhs.row.id, rhs.row.id)
             && SessionIdentity.same(lhs.row.title, rhs.row.title)
@@ -349,23 +362,66 @@ final class OlderSessionBand {
     }
 
     @ObservationIgnored var section: Section?
-    @ObservationIgnored private var held: IndexSet?
+    // A resize during a press can change the positions without changing
+    // the visible lines on release. Observe both sets.
+    private var held: IndexSet?
     // Seed the first screen before the layout reports its clip.
     private static let firstScreen = 12
     private var visible = IndexSet(integersIn: 0..<OlderSessionBand.firstScreen)
-    private var keyboard = false
+    private var keyboard: Bool?
 
     func lines(count: Int, detail: Int?, accessible: Bool) -> [Int] {
-        if accessible || keyboard { return Array(0..<count) }
+        if accessible || keyboard == true { return Array(0..<count) }
         var result = visible.intersection(IndexSet(integersIn: 0..<count))
         if result.isEmpty { result = IndexSet(integersIn: 0..<min(count, Self.firstScreen)) }
         if let detail { result.insert(detail) }
         return Array(result)
     }
 
+    struct Layout: Hashable {
+        let columns: Int
+        let hidden: Set<String>
+    }
+
+    struct Line: Identifiable {
+        enum ID: Hashable {
+            case position(Int, Layout)
+            case row(Int)
+        }
+
+        let id: ID
+        let index: Int
+        var reuse: Bool {
+            if case .position = id { return true }
+            return false
+        }
+    }
+
+    func positions(count: Int, detail: Int?, accessible: Bool, layout: Layout,
+                   initialKeyboard: @autoclosure () -> Bool = false) -> [Line] {
+        // Choose the right identities before the first geometry report.
+        // Switching to document order after mounting would recreate the buttons.
+        let full = accessible || (keyboard ?? initialKeyboard())
+        let shown = lines(count: count, detail: detail, accessible: full)
+        if full {
+            return shown.map { Line(id: .row($0), index: $0) }
+        }
+        // A moving window of consecutive lines visits each position once.
+        // Keep pressed rows in place until mouse-up and let an open preview
+        // keep its position even when the preview scrolls offscreen.
+        let pinned = held ?? visible
+        let length = max(1, (pinned.last ?? 0) - (pinned.first ?? 0) + 1)
+        let reserved = detail.map { $0 % length }
+        return shown.map { index in
+            let position = index % length
+            let reuse = index == detail || (pinned.contains(index) && position != reserved)
+            return Line(id: reuse ? .position(position, layout) : .row(index), index: index)
+        }
+    }
+
     func update(clip: CGRect, keyboard: Bool, pressed: Bool) {
         if self.keyboard != keyboard { self.keyboard = keyboard }
-        if !pressed { held = nil }
+        if !pressed, held != nil { held = nil }
         guard let section, !clip.isEmpty else { return }
         // Preserve the mouse-down target through a scroll until mouse-up.
         if pressed && held == nil { held = visible }
@@ -380,7 +436,8 @@ private struct OlderSessionLines<Line: View>: View {
     let count: Int
     let height: CGFloat
     let detail: Int?
-    @ViewBuilder let line: (Int) -> Line
+    let layout: OlderSessionBand.Layout
+    @ViewBuilder let line: (Int, Bool) -> Line
     @State private var band = OlderSessionBand()
     @Environment(\.accessibilityEnabled) private var accessibility
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -389,14 +446,17 @@ private struct OlderSessionLines<Line: View>: View {
     var body: some View {
         let gap = CGFloat(GridDensity.gap)
         let step = height + gap
-        let shown = band.lines(count: count, detail: detail, accessible: accessibility || voiceOver || switchControl)
+        let shown = band.positions(count: count, detail: detail,
+                                   accessible: accessibility || voiceOver || switchControl, layout: layout,
+                                   initialKeyboard: window.fullKeyboardAccess)
         // A preview or a pressed line can sit outside the visible range.
         // Reserve every intervening gap without creating those buttons.
-        let tail = count - (shown.last ?? -1) - 1
+        let tail = count - (shown.last?.index ?? -1) - 1
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(shown.enumerated()), id: \.element) { offset, index in
-                let previous = offset == 0 ? -1 : shown[offset - 1]
-                line(index)
+            ForEach(Array(shown.enumerated()), id: \.element.id) { offset, position in
+                let index = position.index
+                let previous = offset == 0 ? -1 : shown[offset - 1].index
+                line(index, position.reuse)
                     .padding(.top, CGFloat(index - previous - 1) * step)
                     .padding(.bottom, index == count - 1 ? 0 : (index == detail ? 6 : gap))
             }
