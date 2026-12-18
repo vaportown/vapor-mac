@@ -56,6 +56,8 @@ targets.append(.target(name: "VaporTabLink"))
 targets.append(.testTarget(name: "VaporTabLinkTests", dependencies: ["VaporTabLink"]))
 dependencies.append(.package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.6.4"))
 dependencies.append(.package(url: "https://github.com/vaportown/vapor-ui", exact: "0.1.13"))
+dependencies.append(.package(url: "https://github.com/vaportown/vapor.git", revision: "6d6632e7a897be0adf90b5b1ad523861f3c84a71"))
+let vaporAgents = Target.Dependency.product(name: "VaporAgents", package: "vapor", condition: .when(platforms: [.macOS]))
 dependencies.append(.package(url: "https://github.com/FluidInference/FluidAudio.git", revision: "e396cf780c4abf8e395087467c0585d3b0d17f68", traits: []))
 dependencies.append(.package(url: "https://github.com/ml-explore/mlx-swift-lm", revision: "d8d2de27f4d5e8b90e28e1759af4489021f4154f"))
 dependencies.append(.package(url: "https://github.com/ml-explore/mlx-swift", .upToNextMinor(from: "0.33.0")))
@@ -77,7 +79,7 @@ targets.append(.target(name: "WhistleEngine", dependencies: ["WhistleRuntime", "
 targets.append(
     .target(
         name: "VaporML",
-        dependencies: ["VaporMacCore", "ClefFlash", "WhistleEngine",
+        dependencies: ["VaporMacCore", "ClefFlash", "WhistleEngine", vaporAgents,
             .product(name: "MLXVLM", package: "mlx-swift-lm"),
             .product(name: "MLX", package: "mlx-swift"),
             .product(name: "MLXNN", package: "mlx-swift"),
@@ -118,6 +120,7 @@ targets.append(
     .executableTarget(
         name: "VaporApp",
         dependencies: [
+            vaporAgents,
             "VaporTabLink",
             "VaporMacCore",
             "VaporML",
@@ -142,10 +145,10 @@ targets.append(
         ]
     )
 )
-targets.append(.testTarget(name: "VaporMLTests", dependencies: ["VaporML", "VaporMacCore", "ClefHalfPrecision"]))
+targets.append(.testTarget(name: "VaporMLTests", dependencies: ["VaporML", "VaporMacCore", "ClefHalfPrecision", vaporAgents]))
 // The XPC adapter over an anonymous listener in this process: no launchd, no service launch.
 targets.append(.testTarget(name: "VaporSpeechXPCTests", dependencies: ["VaporSpeechXPC", "VaporSpeech"]))
-targets.append(.testTarget(name: "VaporAppTests", dependencies: ["VaporApp", "VaporUI", "VaporML", "VaporSpeechXPC", "VaporTabLink"],
+targets.append(.testTarget(name: "VaporAppTests", dependencies: ["VaporApp", "VaporUI", "VaporML", "VaporSpeechXPC", "VaporTabLink", vaporAgents],
                            resources: [.copy("MediaFixtures")]))
 #endif
 

@@ -60,6 +60,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         handoffURL: KeepAwakeHandoff.url(besidePendingDispatches: PendingDispatchStore.appURL()))
     private var bridgeKeepAwakeOnTerminate = false
     private var onboarding: OnboardingWindowController?
+    private var localWindow: OnDeviceWindow?
+    private var pendingLocalSetup = false
     #if DEBUG
     private let store = PoolStore(allowConnections: !MenuBarJourney.isRequested && !SpeechServiceJourney.isRequested, marksURL: SessionMarksStore.appURL(),
                                   pendingDispatchesURL: PendingDispatchStore.appURL(),
@@ -138,6 +140,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     static func main() {
+        if CommandLine.arguments.dropFirst().first == "--serve-local-agent" {
+            guard CommandLine.arguments.count == 2 else { Foundation.exit(64) }
+            OnDeviceHost.serveUntilIdle()
+        }
         if CommandLine.arguments.dropFirst().first == "--workflow" {
             guard CommandLine.arguments.count == 3 else {
                 FileHandle.standardError.write(Data("Usage: Vapor --workflow LINK\n".utf8))
@@ -236,6 +242,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
+        if OnDeviceHost.acceptsSetup(urls) {
+            if readyForPageLinks { showLocalChat() } else { pendingLocalSetup = true }
+            return
+        }
         if let url = urls.last, PublicWorkflowSelection.isReference(url) {
             publicWorkflowWindow?.close()
             let window = PublicWorkflowWindow.make(reference: url.absoluteString)
@@ -266,6 +276,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         defer {
             readyForPageLinks = true
             if let link = pendingPageLink { pendingPageLink = nil; openPage(link) }
+            if pendingLocalSetup { pendingLocalSetup = false; showLocalChat() }
         }
         NSApp.appearance = VaporAppearanceModel.shared.appearance
         if NotificationManager.isBundledApp {
@@ -386,6 +397,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             self.isMicrophoneOpen = open
             self.updateStatusIcon(for: self.shownBadge ?? self.store.state.statusBadge, force: true)
         }
+        updateGate.localChat = store.localChat
         store.onDictationHoldChange = { [weak self] holds in
             self?.updateGate.dictationActiveChanged(holds)
         }
@@ -402,7 +414,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         updateGate.onHoldChange = { [weak self] held in
             guard let self else { return }
             if held {
-                self.store.showNotice(UpdateHoldNotices.held(relaunchNow: { [weak self] in self?.updateGate.relaunchNow() }))
+                self.store.showNotice(UpdateHoldNotices.held(for: self.updateGate.heldWork,
+                    relaunchNow: { [weak self] in self?.updateGate.relaunchNow() }))
             } else if UpdateHoldNotices.isUpdateHoldNotice(self.store.notice) {
                 self.store.dismissNotice()
             }
@@ -410,6 +423,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         updateGate.onAskAgain = { [weak self] in
             guard let self else { return }
             self.store.showNotice(UpdateHoldNotices.askAgain(
+                for: self.updateGate.heldWork,
                 relaunchNow: { [weak self] in self?.updateGate.relaunchNow() },
                 keepWaiting: { [weak self] in self?.updateGate.keepWaiting() }))
         }
@@ -418,6 +432,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         store.onNavigate = { [weak self] in self?.navigate($0) }
         store.onShowOnboarding = { [weak self] in self?.showOnboarding() }
+        store.onOpenLocalWindow = { [weak self] in self?.showLocalChat() }
         store.start()
 
         installDiagnosticsSignalHandler()
@@ -425,7 +440,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // A new install opens the welcome; harness and journey runs never do.
         let personLaunch = NotificationManager.isBundledApp && !Self.isWindowMode && !Self.opensMainWindowAtLaunch
             && ProcessInfo.processInfo.environment["VAPOR_DAEMON_URL"] == nil && store.allowConnections
-        let welcomeShown = welcomeAtLaunch && personLaunch
+        if personLaunch { Task { await store.localChat.host.startSharing() } }
+        let welcomeShown = welcomeAtLaunch && personLaunch && !pendingLocalSetup
         if welcomeShown {
             showOnboarding()
         }
@@ -494,6 +510,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             let isPanelEvent = self.panel?.isVisible == true && event.window === self.panel
             let isDogfoodEvent = self.dogfoodWindow?.isVisible == true && event.window === self.dogfoodWindow
+            let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+            if let window = self.localWindow?.window, window === event.window {
+                guard (window.firstResponder as? NSTextView)?.hasMarkedText() != true else { return event }
+                if (event.keyCode == 36 || event.keyCode == 76), modifiers == [.command] {
+                    if !event.isARepeat { VaporComposerTextView.submit(in: window, onDevice: true) }
+                    return nil
+                }
+                guard event.keyCode == MainWindowKeys.escapeKey, modifiers.isEmpty else { return event }
+                if !event.isARepeat, !self.store.localChat.escape() { window.performClose(nil) }
+                return nil
+            }
             guard isPanelEvent || isDogfoodEvent else {
                 return event
             }
@@ -503,7 +530,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if editor?.hasMarkedText() == true {
                 return event
             }
-            let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
             // One press leaves one layer, even when the key stays down.
             if event.keyCode == MainWindowKeys.escapeKey {
                 guard modifiers.isEmpty else { return event }
@@ -511,8 +537,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             if self.overlayCoordinator.handleKeyDown(event) { return nil }
             if self.overlayCoordinator.routesToControl(event) { return event }
+            if self.store.localChat.showsPanel {
+                if event.keyCode == MainWindowKeys.escapeKey {
+                    if !self.store.localChat.escape() { self.store.leaveLocalChat() }
+                    return nil
+                }
+                if modifiers == [.command], event.charactersIgnoringModifiers == "/" {
+                    self.store.leaveLocalChat()
+                    return nil
+                }
+            }
             if modifiers == [.command], event.charactersIgnoringModifiers == "/" {
-                self.store.openModelPicker(in: self.overlayCoordinator)
+                self.store.openModelPicker(in: self.overlayCoordinator, inMenu: true)
                 return nil
             }
             if modifiers == [.command], event.charactersIgnoringModifiers?.lowercased() == "o" {
@@ -527,7 +563,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                MainWindowKeys.allowsWindowSend(isTyping: editor?.isEditable == true,
                                               isComposerFocused: editor is VaporComposerTextView)
             {
-                VaporComposerTextView.submit(in: event.window)
+                if !event.isARepeat {
+                    VaporComposerTextView.submit(in: event.window, onDevice: self.store.localChat.showsPanel)
+                }
                 return nil
             }
             guard event.keyCode == 53 else {
@@ -586,6 +624,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     // MARK: - Main window
+
+    private func showLocalChat() {
+        pendingReopen?.cancel()
+        closePanel(reason: "open_local_chat", restoreFocus: false)
+        let controller = localWindow ?? OnDeviceWindow(chat: store.localChat)
+        localWindow = controller
+        controller.show()
+    }
 
     private func showOnboarding() {
         if onboarding == nil {
@@ -756,9 +802,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         bridgeKeepAwakeOnTerminate = KeepAwakeController.shouldBridgeTermination(
             appleEvent: NSAppleEventManager.shared().currentAppleEvent)
-        guard let pending = store.finishSpeechForQuit() else { return .terminateNow }
+        let pending = store.finishSpeechForQuit()
+        let edit = store.localChat.pendingFileChange
+        guard pending != nil || edit != nil else { return .terminateNow }
         Task {
-            let saved = await pending.value
+            await edit?.value
+            let saved = await pending?.value ?? true
             if !saved {
                 bridgeKeepAwakeOnTerminate = false
                 keepAwake.cancelRelaunchHandoff()
@@ -854,7 +903,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func revealAttachmentChooser() -> Bool {
-        guard let chooser = store.attachmentChooser else { return false }
+        guard let chooser = store.attachmentChooser ?? store.localChat.chooser else { return false }
         if NSApp.isHidden { NSApp.unhideWithoutActivation() }
         NSApp.activate(ignoringOtherApps: true)
         chooser.makeKeyAndOrderFront(nil)

@@ -582,6 +582,23 @@ class CIScopeTests(unittest.TestCase):
         fixture = (ROOT / "Sources/VaporIOS/IOSPreview.swift").read_text()
         self.assertIn("guard !malformed || Self.counter.checks == Int(count) + 1 else", fixture)
 
+    def test_history_append_keeps_all_prior_journey_checks(self):
+        import json
+        # Editing the exact array avoids a full-file selector replay. Make
+        # sure the changed array still differs only by the extra checkpoint.
+        path = "vlint.journeys.json"
+        origin = json.loads((ROOT / path).read_bytes())["journeys"]["compose-above-sessions"]["steps"]
+        case = json.loads((ROOT / "cumulus.tests.json").read_bytes())["cases"]["replay.writing-append"]
+        self.assertEqual(case["path"], path)
+        self.assertEqual(case["pointer"], "/journeys/compose-above-sessions/steps")
+        self.assertEqual(case["value"], origin + [{
+            "action": "Close the history.",
+            "expect": "The draft keeps its text.",
+            "image": "compact-prompt-restored.png",
+        }])
+        self.assertEqual(case["expect"], ["journeys.replay"])
+        self.assertEqual(case["expectBroken"], ["journeys.replay"])
+
     def test_share_link_and_text_use_disjoint_fresh_simulators_with_all_cases_and_images(self):
         from unittest.mock import patch
 

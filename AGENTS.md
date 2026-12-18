@@ -209,6 +209,21 @@ bunx --package "$vlint_package" vlint map
 
 Replay the SwiftUI Home and main window views offscreen with synthetic data. In the same shell, pass several names to share one render. Pick the command for the views you changed.
 
+Run the offline chat replay on a Mac with full Xcode and Metal. It prohibits activation, uses a synthetic model, and needs no dedicated display. Stop a download, resume setup, and check that the reply appears in the panel and both window widths. Verify that clearing chat preserves the unsent session prompt. Set `VAPOR_TEST_BUILD_JOBS=2` when sharing a Mac with other Swift builds to limit memory pressure during tests and replays.
+
+<!-- watch[chat.local] -->
+```bash
+bunx --package "$vlint_package" vlint walk on-device-chat on-device-folder
+bash scripts/check-apple.sh debug VaporAppTests.OnDeviceChatTests
+bash scripts/check-apple.sh debug VaporMLTests.VaporLocalAgentTests
+bash scripts/check-apple.sh debug VaporMLTests.NativeToolTurnTests
+bash scripts/check-apple.sh debug VaporMLTests.SharedModelCacheTests
+```
+
+The folder journey uses the same local file tools against a temporary project and a synthetic chooser. Review the file diff, compare Before with After, and undo the edit. A newer edit saved outside Vapor must survive a stale approval. When two edits are ready, saving one must leave the other file unchanged until a separate review.
+
+Use a separate macOS user and the signed release to verify a cold load, an offline reply, cancellation, and a second request from an SDK client. This check needs an installed model. Keep model downloads explicit and live credentials out of fixtures.
+
 Compare session layouts with [windows of work](docs/session-windows.md). The `session-work-windows` journey needs macOS with full Xcode. It runs entirely offscreen without the dedicated display runner. Review `index.html` beside the checkpoints to compare the same sessions in Map, Latest, and Cards. Check the selected session, question, and unsent draft through zoom and Fit to window. Keep reports from personal observations local.
 
 For the optional `session-window-model` comparison, use full Xcode on an Apple silicon Mac with a test store containing EmbeddingGemma 2 and its installation receipt. It uses only generated sessions and hidden windows. No display runner is needed. With the pinned package above, run `VAPOR_MODELS_DIR=/path/to/test-models bunx --package "$vlint_package" vlint walk session-window-model`. Compare the key, outlines, and avatar colors at both widths. Check the last topic after selecting it in the narrow menu. To replay a redacted workload, use the [single-sample instructions](docs/session-windows.md#replay-the-current-local-list). Keep personal samples and their reports private. If the model is unavailable, use `session-work-windows` for the fallback, then run `bash scripts/check-apple.sh debug VaporAppTests.SessionMapControllerTests` for interrupted reads, a busy model, and access loss.

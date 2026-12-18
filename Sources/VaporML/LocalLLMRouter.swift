@@ -190,7 +190,7 @@ public final class LocalLLMRouter: @unchecked Sendable {
     .unavailable("Insufficient available memory to load this model. Choose an installed smaller model or release memory and retry.")
   }
 
-  /// A cold 26B model needs available unified memory even when the Mac meets its hardware tier.
+  /// A cold model needs available unified memory even when the Mac meets its hardware tier.
   /// Count free memory and inactive file cache, without relying on swap or evicting active apps.
   private static func availableMemory() -> UInt64 {
     let host = mach_host_self()
@@ -206,11 +206,19 @@ public final class LocalLLMRouter: @unchecked Sendable {
     return (UInt64(info.free_count) + UInt64(min(info.inactive_count, info.external_page_count))) * UInt64(getpagesize())
   }
 
-  static func canColdLoad(_ id: String, manifest: ModelManifest) -> Bool {
-    guard id == "inkling-2-mini" || id == "gemma-4-26b-a4b" else { return true }
+  static func canColdLoad(_ id: String, manifest: ModelManifest, chat: Bool = false, available: UInt64? = nil) -> Bool {
+    let reserve: UInt64
+    switch id {
+    case "inkling-2-mini": reserve = 3 * gb
+    case "gemma-4-26b-a4b": reserve = 2 * gb
+    case "gemma-4-e2b", "gemma-4-e4b":
+      guard chat else { return true }
+      reserve = gb
+    default: return true
+    }
     let weights = manifest.files.reduce(UInt64(0)) { $0 + UInt64($1.bytes) }
-    // Allow two GiB for prefill and Metal buffers, plus the separate Inkling drafter.
-    return availableMemory() >= weights + (id == "inkling-2-mini" ? 3 : 2) * gb
+    // Leave room for prefill and Metal buffers, plus the separate Inkling drafter.
+    return (available ?? availableMemory()) >= weights + reserve
   }
 
   public func complete(_ request: MLCompleteRequest) async throws -> MLCompleteResponse {
