@@ -829,6 +829,49 @@ final class SessionRenderTests: XCTestCase {
     }
 
     // spec[verify session.grid.layout] spec[verify session.grid.identity]
+    func testCardGroupsKeepTheSelectionAndReuseHolesAfterADrag() throws {
+        let band = SessionGridBand()
+        let ids = (0..<100).map(String.init)
+        let selected = ids[7]
+        band.set(.init(ids: ids, columns: 4, size: CGSize(width: 288, height: 120), gap: 8, keep: [selected]))
+        let top = CGRect(x: 0, y: 0, width: 1_184, height: 640)
+        let lower = top.offsetBy(dx: 0, dy: 1_920)
+        let anchor = try XCTUnwrap(band.positions.first { $0.key == selected })
+
+        func membership() -> [ObjectIdentifier: Int] {
+            var result: [ObjectIdentifier: Int] = [:]
+            for group in band.groups {
+                XCTAssertTrue((1...4).contains(group.positions.count))
+                for position in group.positions {
+                    XCTAssertNil(result.updateValue(group.id, forKey: position.id))
+                }
+            }
+            XCTAssertEqual(Set(result.keys), Set(band.positions.map(\.id)))
+            return result
+        }
+
+        // Keep the original positions until the drag ends. One of them
+        // still holds the selection after the other three in its group leave.
+        band.update(clip: lower, keyboard: false, pressed: true)
+        let held = membership()
+        XCTAssertEqual(held.count, 80)
+        band.finishDrag()
+        let remaining = membership()
+        XCTAssertEqual(remaining.count, 41)
+        XCTAssertEqual(remaining[anchor.id], held[anchor.id])
+        XCTAssertEqual(anchor.key, selected)
+        for (id, group) in remaining { XCTAssertEqual(held[id], group) }
+
+        band.update(clip: top, keyboard: false, pressed: true)
+        let returning = membership()
+        XCTAssertEqual(Set(returning.values), Set(held.values))
+        for (id, group) in remaining { XCTAssertEqual(returning[id], group) }
+        band.finishDrag()
+        XCTAssertEqual(membership().count, 40)
+        XCTAssertTrue(band.positions.contains { $0 === anchor && $0.key == selected })
+    }
+
+    // spec[verify session.grid.layout] spec[verify session.grid.identity]
     func testReversingThenSelectingKeepsTheSameCardsThroughMenuAndDragChanges() {
         let band = SessionGridBand()
         let ids = (0..<100).map(String.init)

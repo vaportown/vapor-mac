@@ -1,0 +1,1 @@
+- Scroll the session grid more smoothly as new cards come into view.

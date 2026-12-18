@@ -1635,8 +1635,15 @@ private struct MountedSessionRows: View {
                     row(key)
                 }
             } else {
-                ForEach(band.positions) { position in
-                    MountedSessionEntry(position: position, rows: self)
+                // Resolve geometry in small groups when a position changes
+                // occupants. Every card still has its own document offset.
+                ForEach(band.groups) { group in
+                    ZStack(alignment: .topLeading) {
+                        ForEach(group.positions) { position in
+                            MountedSessionEntry(position: position, rows: self)
+                        }
+                    }
+                    .geometryGroup()
                 }
             }
         }
