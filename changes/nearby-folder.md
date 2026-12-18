@@ -1,1 +1,0 @@
-- In Files on a supported Mac, share one folder with the iPhone reading the same session. Browse its subfolders, preview text or PNG files, and return to the list. Closing the share removes the folder from the phone.
