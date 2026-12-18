@@ -50,8 +50,23 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-export VAPOR_IOS_FRAME_CHECK="$FRAME_TOOLS/check-frame"
-xcrun --sdk macosx swiftc -warnings-as-errors "$ROOT_DIR/ios/Journeys/CheckFrame.swift" -o "$VAPOR_IOS_FRAME_CHECK"
+# A cold compiler and Metal discovery can consume minutes on each hosted
+# simulator. The prebuilt path only runs tests and validates their images.
+if [[ "${VAPOR_IOS_PREBUILT:-0}" == "1" ]]; then
+    export VAPOR_IOS_FRAME_CHECK="$ROOT_DIR/dist/ios-Debug/Build/check-frame"
+    [[ -x "$VAPOR_IOS_FRAME_CHECK" ]] || { echo "Missing prebuilt iOS frame checker." >&2; exit 1; }
+else
+    export VAPOR_IOS_FRAME_CHECK="$FRAME_TOOLS/check-frame"
+    xcrun --sdk macosx swiftc -warnings-as-errors "$ROOT_DIR/ios/Journeys/CheckFrame.swift" -o "$VAPOR_IOS_FRAME_CHECK"
+fi
+
+run_ios_tests() {
+    if [[ "${VAPOR_IOS_PREBUILT:-0}" != "1" ]]; then
+        # Local xcodebuild test compiles sources in a new shell.
+        source "$ROOT_DIR/scripts/apple-toolchain.sh"
+    fi
+    python3 "$ROOT_DIR/scripts/replay-ios-share.py" "$TASK_DEVICE" "$OUT_DIR" "$1"
+}
 
 python3 - "$OUT_DIR/runner.json" <<'PY'
 import json, pathlib, re, subprocess, sys
@@ -94,9 +109,7 @@ xcrun simctl status_bar "$TASK_DEVICE" override --time '9:41' --batteryState cha
 # Mark it seen on this disposable simulator before the first editor appears.
 xcrun simctl spawn "$TASK_DEVICE" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
 if [[ "${1:-}" == "writing" || "${1:-}" == "composer-history" || "${1:-}" == "draft-recovery" || "${1:-}" == "share" || "${1:-}" == "access" || "${1:-}" == "host-access" || "${1:-}" == "session-media" || "${1:-}" == "session-details" || "${1:-}" == "session-actions" ]]; then
-    # check-ios.sh selects Metal in a child shell. Keep the same SDK cache for XCTest.
-    source "$ROOT_DIR/scripts/apple-toolchain.sh"
-    python3 "$ROOT_DIR/scripts/replay-ios-share.py" "$TASK_DEVICE" "$OUT_DIR" "$1"
+    run_ios_tests "$1"
     exit 0
 fi
 xcrun simctl install "$TASK_DEVICE" "$APP_PATH"
@@ -263,6 +276,5 @@ PY
 done
 echo "iOS preview checkpoints verified; live push delivery remains unqualified."
 if [[ "${1:-}" == "ci" ]]; then
-    source "$ROOT_DIR/scripts/apple-toolchain.sh"
-    python3 "$ROOT_DIR/scripts/replay-ios-share.py" "$TASK_DEVICE" "$OUT_DIR" ci
+    run_ios_tests ci
 fi

@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "On 109c154d plus the folder and Links changes, pinned vlint 0.9.3 map and map --summary listed 61 journeys, 18 commands, and 392 image references. Verified 50 documented replay names and all 290 runner and source paths. Traced VLINT_WALK_DIR through session windows, compact composer, and both iOS outputs. Matched the five folder and four Links checkpoints to the session-media runner for both iOS runtimes. Version 2 and a missing action failed. An extra step changed the count and a note left it unchanged. Simulator interaction uses dedicated runners.",
-    "fingerprint": "56711cb5ecbe4f40261950da4c50fa573c3a9f1bbd345021a1224b41b5c64212"
+    "evidence": "Pinned vlint 0.9.3 mapped 62 journeys, 399 steps and 395 image references. All 39 documented command names resolve. All eight replay groups require the same executable checker from the simulator products archive. Each checkpoint on the prebuilt path still uses the selected device, output directory and journey. Redirecting that output breaks both exact checks. Omitting the checker from the archive also breaks the replay check. All 16 scope tests and 577 mutations passed. The iPhone question and permission checkpoints still match the runner after the observer fix.",
+    "fingerprint": "fa835067ff2ecc6b86a0b7243c178feb1d14d4a7283c72c73d03dd62fc900dc2"
   },
   "mac.minimum": {
     "assessment": "supported",

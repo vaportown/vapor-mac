@@ -110,7 +110,10 @@ public final class PairedSessionQuestion {
     /// Start with a status lookup after any uncertain send, even after relaunch.
     /// A refresh never submits, retries or replaces the question under review.
     public func check() async {
-        guard !stopped, [.checking, .ready, .unconfirmed, .notApplied].contains(phase) else { return }
+        // An observer cancelled before it started never owned this check.
+        // Cancellation during a read still revokes that attempt in live(_:).
+        guard !Task.isCancelled, !stopped,
+              [.checking, .ready, .unconfirmed, .notApplied].contains(phase) else { return }
         let previous = phase
         generation = UUID()
         let attempt = generation

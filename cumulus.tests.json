@@ -1716,12 +1716,19 @@
       "after": "SKIP_FRAME_CHECK",
       "expect": ["journeys.replay"]
     },
+    "replay.missing-frame-tool": {
+      "path": ".github/workflows/ci.yml",
+      "before": "ios-simulator-products.tar\" Products check-frame",
+      "after": "ios-simulator-products.tar\" Products",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.share-output": {
       "path": "scripts/replay-ios.sh",
-      "before": "\"$OUT_DIR\" \"$1\"\n    exit 0\nfi",
-      "after": "\"$ROOT_DIR/dist\" \"$1\"\n    exit 0\nfi",
+      "before": "\"$TASK_DEVICE\" \"$OUT_DIR\" \"$1\"",
+      "after": "\"$TASK_DEVICE\" \"$ROOT_DIR/dist\" \"$1\"",
       "expect": ["journeys.replay", "share.draft"],
-      "expectBroken": ["share.draft"]
+      "expectBroken": ["journeys.replay", "share.draft"]
     },
     "replay.home-log": {
       "path": "scripts/replay-home.sh",

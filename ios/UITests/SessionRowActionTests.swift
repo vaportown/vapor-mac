@@ -982,14 +982,14 @@ final class SessionRowActionTests: XCTestCase {
         checkQuestionWhileReadingALongPrompt(in: app)
     }
 
-    // A hosted row can exist before the first layout and before the hit point
-    // reaches the intended session. Observe it twice, then tap the button once.
+    // Verify the whole build row is visible, then use its settled window
+    // coordinates. XCTest can resolve a row again while synthesizing a tap.
     @discardableResult
     private func openBuildSession(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
         let row = app.buttons["vapor.sessions.row.studio:studio-build"]
         func failed(_ message: String) -> XCUIElement {
             if app.state == .runningForeground {
-                let attachment = XCTAttachment(screenshot: app.screenshot())
+                let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
                 attachment.name = "Open studio build"
                 attachment.lifetime = .keepAlways
                 add(attachment)
@@ -1001,29 +1001,28 @@ final class SessionRowActionTests: XCTestCase {
             return failed("The session list did not enter the foreground.")
         }
         let deadline = ProcessInfo.processInfo.systemUptime + 15
-        var previous: CGRect?
         repeat {
             if row.exists && row.isHittable {
                 let frame = row.frame
-                if let previous, !frame.isEmpty, abs(previous.midX - frame.midX) < 0.5,
-                   abs(previous.midY - frame.midY) < 0.5, app.frame.contains(frame) {
-                    assertTapTarget(row, file: file, line: line)
-                    row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-                    guard app.staticTexts["ios.activity.heading"].wait(for: \.label, toEqual: "Current turn", timeout: 8) else {
-                        return failed("The build row did not open its current turn. Actions open: \(app.buttons["Open session"].exists).")
+                if !frame.isEmpty, app.frame.contains(frame) {
+                    tapSheetTarget(row, in: app, "Mac Studio build", file: file, line: line)
+                    let heading = app.staticTexts["ios.activity.heading"]
+                    guard heading.waitForExistence(timeout: 8) else {
+                        let actions = app.buttons["Open session"].exists && app.buttons["Close"].exists
+                        return failed("No activity after opening the build at \(frame). Actions open: \(actions).")
+                    }
+                    guard heading.wait(for: \.label, toEqual: "Current turn", timeout: 8) else {
+                        return failed("The build opened without its current turn.")
                     }
                     guard app.buttons["ios.preview.next"].wait(for: \.isHittable, toEqual: true, timeout: 8) else {
                         return failed("The current turn opened without a tappable activity control.")
                     }
                     return row
                 }
-                previous = frame
-            } else {
-                previous = nil
             }
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
         } while ProcessInfo.processInfo.systemUptime < deadline
-        return failed("The Mac Studio build row did not settle on screen. Last frame \(String(describing: previous)).")
+        return failed("The full Mac Studio build row did not appear on screen.")
     }
 
     // spec[verify notification.browser.private] spec[verify view.browser.pin]
