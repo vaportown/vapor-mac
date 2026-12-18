@@ -303,32 +303,23 @@ final class CompanionRecoveryTests: XCTestCase {
         XCTAssertNil(notificationOpenPoint(.zero, card: card, screen: screen))
     }
 
-    // The simulator can ignore Home while it is finishing the launch.
-    // Only repeat that gesture if Vapor stayed in front for the entire wait.
-    // Never relaunch the app or retry the notification itself.
-    private func backgroundForNotification(pressHomeAndWait: () -> XCUIApplication.State) -> Bool {
-        for _ in 0..<2 {
-            switch pressHomeAndWait() {
-            case .runningBackground, .runningBackgroundSuspended: return true
-            case .runningForeground: continue
-            default: return false
-            }
-        }
-        return false
-    }
-
     func testNotificationHomeRetriesOnlyAMissedPress() {
-        func verify(_ states: [XCUIApplication.State], expected: Bool, presses: Int) {
+        func verify(_ results: [XCUIApplication.State], expected: Bool, presses: Int,
+                    initial: XCUIApplication.State = .runningForeground,
+                    beforeRetry: XCUIApplication.State = .runningForeground) {
             var attempts = 0
-            let entered = backgroundForNotification {
+            let entered = pressHomeToBackground(state: { attempts == 0 ? initial : beforeRetry }) {
                 defer { attempts += 1 }
-                return attempts < states.count ? states[attempts] : .unknown
+                return attempts < results.count ? results[attempts] : .unknown
             }
             XCTAssertEqual(entered, expected)
             XCTAssertEqual(attempts, presses)
         }
+        verify([], expected: false, presses: 0, initial: .runningBackground)
         verify([.runningBackground], expected: true, presses: 1)
         verify([.runningBackgroundSuspended], expected: true, presses: 1)
+        verify([.runningForeground], expected: true, presses: 1, beforeRetry: .runningBackgroundSuspended)
+        verify([.runningForeground], expected: false, presses: 1, beforeRetry: .notRunning)
         verify([.runningForeground, .runningBackgroundSuspended], expected: true, presses: 2)
         verify([.runningForeground, .runningForeground], expected: false, presses: 2)
         verify([.notRunning, .runningBackground], expected: false, presses: 1)
@@ -340,14 +331,7 @@ final class CompanionRecoveryTests: XCTestCase {
         launch("session-alert")
         button("vapor.sessions.row.studio:studio-review")
         XCTAssertEqual(app.state, .runningForeground)
-        let entered = backgroundForNotification {
-            let before = app.state
-            guard before == .runningForeground else { return before }
-            XCUIDevice.shared.press(.home)
-            if app.wait(for: .runningBackground, timeout: 6) { return .runningBackground }
-            return app.state
-        }
-        guard entered else {
+        guard pressHomeToBackground(app) else {
             notificationCheckpoint("home")
             return XCTFail("Vapor did not enter the background. State \(app.state).")
         }
