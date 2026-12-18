@@ -627,6 +627,7 @@ final class SessionRowActionTests: XCTestCase {
 
     // spec[verify files.preview.from-paired-host] spec[verify forum.page.rich]
     // spec[verify markdown.remote.no-fetch] spec[verify session.live.revocation]
+    // spec[verify field.tab.forum-pinned+2]
     func testForumOpensOnlyTheReferencedShareAndReturnsAfterWithdrawal() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -663,6 +664,7 @@ final class SessionRowActionTests: XCTestCase {
         // A different library row has exactly the same image bytes.
         XCTAssertTrue(files.waitForExistence(timeout: 8))
         tap(toggle, "Open Forum")
+        XCTAssertTrue(app.buttons["vapor.panel.tab.forum"].wait(for: \.isSelected, toEqual: true, timeout: 6))
         tap(expand, "Expand")
         tap(app.buttons["vapor.forum.thread.checks"], "Build checks")
         checkCaption()
@@ -877,7 +879,7 @@ final class SessionRowActionTests: XCTestCase {
         tapSheetTarget(insert, in: app, "Insert the approved edit request")
         XCTAssertTrue(queue.wait(for: \.isEnabled, toEqual: true, timeout: 6))
         XCTAssertEqual(prompt.value as? String, draft)
-        XCTAssertFalse(app.staticTexts["ios.input.queued"].exists)
+        XCTAssertFalse(app.staticTexts["ios.input.receipt.queue.queued"].exists)
         XCTAssertFalse(app.buttons["ios.links.insert"].exists)
         capture("ios-links-draft")
         tap("open")
@@ -1343,7 +1345,7 @@ final class SessionRowActionTests: XCTestCase {
         reveal(queue, in: app.scrollViews.containing(.button, identifier: "ios.input.queue").firstMatch)
         assertTapTarget(queue)
         queue.tap()
-        let queued = app.staticTexts["ios.input.queued"]
+        let queued = app.staticTexts["ios.input.receipt.queue.queued"]
         XCTAssertTrue(queued.waitForExistence(timeout: 5))
         let receipt = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         receipt.name = "ios-history-reply"

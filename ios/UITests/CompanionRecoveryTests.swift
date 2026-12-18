@@ -35,7 +35,7 @@ final class CompanionRecoveryTests: XCTestCase {
     }
 
     #if DEBUG && targetEnvironment(simulator)
-    /// Cancelling the queue removes its receipt buttons and moves the field.
+    /// Changing either receipt can move the message field.
     /// Resolve the new layout before the one tap. Never type a second time.
     private func typeMessage(_ text: String, stage: String, file: StaticString = #filePath, line: UInt = #line) {
         let prompt = app.textFields["ios.input.text"]
@@ -85,11 +85,30 @@ final class CompanionRecoveryTests: XCTestCase {
         XCTAssertTrue(button("ios.input.steer").wait(for: \.isEnabled, toEqual: true, timeout: 5))
         capture("ios-input-ready")
         tap("ios.input.queue")
-        XCTAssertTrue(app.staticTexts["ios.input.queued"].waitForExistence(timeout: 8))
+        let queued = app.staticTexts["ios.input.receipt.queue.queued"]
+        XCTAssertTrue(queued.waitForExistence(timeout: 8))
+        XCTAssertEqual(queued.label, "Queued for the next turn.")
         XCTAssertFalse(app.buttons["ios.input.queue"].exists)
+        XCTAssertEqual(button("ios.input.check.queue").label, "Check queue receipt")
         capture("ios-input-queued")
+
+        // Correct this turn without replacing or cancelling the next prompt.
+        typeMessage("Use the local mirror", stage: "correction")
+        tap("ios.input.steer")
+        let accepted = app.staticTexts["ios.input.receipt.steer.submitted"]
+        XCTAssertTrue(accepted.waitForExistence(timeout: 8))
+        XCTAssertEqual(accepted.label, "Steering submitted to the turn you chose.")
+        XCTAssertTrue(queued.exists)
+        XCTAssertTrue(button("ios.input.check.queue").isHittable)
+        XCTAssertFalse(app.buttons["ios.input.check.steer"].exists)
+        XCTAssertFalse(app.buttons["ios.input.edit"].exists)
+        XCTAssertFalse(app.buttons["ios.input.queue"].exists)
+        capture("ios-input-steered")
         tap("ios.input.cancel")
-        XCTAssertTrue(app.staticTexts["ios.input.cancelled"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["ios.input.receipt.queue.cancelled"].waitForExistence(timeout: 8))
+        XCTAssertTrue(accepted.exists)
+        XCTAssertFalse(queued.exists)
+        XCTAssertFalse(app.buttons["ios.input.check.queue"].exists)
         XCTAssertFalse(app.buttons["ios.input.cancel"].exists)
         XCTAssertFalse(button("ios.input.queue").isEnabled)
         capture("ios-input-cancelled")
@@ -98,8 +117,10 @@ final class CompanionRecoveryTests: XCTestCase {
         // spec[verify session.live.outcome] spec[verify session.live.steer]
         typeMessage("Check the tests", stage: "steer")
         tap("ios.input.steer")
-        let declined = app.staticTexts["ios.input.refused"]
+        let declined = app.staticTexts["ios.input.receipt.steer.refused"]
         XCTAssertTrue(declined.waitForExistence(timeout: 8))
+        XCTAssertEqual(declined.label, "Your Mac declined the steering message.")
+        XCTAssertFalse(accepted.exists)
         let reply = button("ios.input.reply")
         XCTAssertFalse(reply.isEnabled)
         XCTAssertFalse(app.buttons["ios.input.steer"].exists)
@@ -109,8 +130,9 @@ final class CompanionRecoveryTests: XCTestCase {
         XCTAssertEqual(prompt.value as? String, "Check the tests")
         XCTAssertTrue(declined.exists)
         XCTAssertFalse(app.buttons["ios.input.edit"].exists)
-        XCTAssertFalse(app.staticTexts["ios.input.queued"].exists)
-        XCTAssertFalse(app.staticTexts["ios.input.unknown"].exists)
+        XCTAssertFalse(queued.exists)
+        XCTAssertFalse(app.staticTexts["ios.input.receipt.queue.outcome_unknown"].exists)
+        XCTAssertFalse(app.staticTexts["ios.input.receipt.steer.outcome_unknown"].exists)
         capture("ios-input-restored")
     }
 
@@ -464,15 +486,21 @@ final class CompanionRecoveryTests: XCTestCase {
         XCTAssertFalse(app.buttons["ios.settings.refresh"].exists)
         capture("ios-harness-settings")
 
-        button("ios.settings.macs").tap()
+        let computers = button("ios.settings.macs")
+        XCTAssertEqual(computers.label, "Computers")
+        assertTapTarget(computers)
+        computers.tap()
+        XCTAssertTrue(app.staticTexts["Computers"].waitForExistence(timeout: 5))
         XCTAssertTrue(button("ios.host.studio").isSelected)
         let laptop = button("ios.host.laptop")
+        XCTAssertTrue(laptop.label.contains("Linux PC"))
+        XCTAssertTrue(laptop.label.contains("Offline"))
         XCTAssertFalse(laptop.isSelected)
         capture("ios-connected-macs")
         laptop.tap()
         button("vapor.sessions.row.laptop:laptop-docs")
         XCTAssertFalse(app.buttons["vapor.sessions.row.studio:studio-review"].exists)
-        XCTAssertTrue(button("MacBook").isSelected)
+        XCTAssertTrue(button("Linux PC").isSelected)
         XCTAssertTrue(app.descendants(matching: .any)["Connection: Offline"].exists)
         capture("ios-switched-sessions")
 
@@ -483,14 +511,17 @@ final class CompanionRecoveryTests: XCTestCase {
         if !chooser.isHittable { app.swipeUp() }
         // This saved prompt came from a version without draft destinations.
         assertTapTarget(chooser)
-        XCTAssertEqual(chooser.label, "Mac")
-        XCTAssertEqual(chooser.value as? String, "Choose a Mac")
+        XCTAssertEqual(chooser.label, "Computer")
+        XCTAssertEqual(chooser.value as? String, "Choose a computer")
         chooser.tap()
         let offline = button("ios.target.host.laptop")
         assertTapTarget(offline)
         XCTAssertFalse(offline.isSelected)
         XCTAssertFalse(button("ios.target.host.studio").isSelected)
         offline.tap()
+        let selected = expectation(for: NSPredicate(format: "value == %@", "Linux PC"), evaluatedWith: chooser)
+        wait(for: [selected], timeout: 5)
+        XCTAssertTrue(app.staticTexts["Choose an online computer before sending."].exists)
         XCTAssertFalse(send.isEnabled)
         chooser.tap()
         let studio = button("ios.target.host.studio")
@@ -538,7 +569,7 @@ final class CompanionRecoveryTests: XCTestCase {
         XCTAssertTrue(send.isEnabled)
         XCTAssertEqual(app.textViews["vapor.compose.prompt"].value as? String, "Review the reconnect test.")
         button("Cancel").tap()
-        XCTAssertTrue(button("MacBook").isSelected)
+        XCTAssertTrue(button("Linux PC").isSelected)
         button("New session").tap()
         XCTAssertTrue(button("ios.prompt.send").isEnabled, "Reopening keeps the chosen Mac, even under another filter.")
         XCTAssertEqual(app.textViews["vapor.compose.prompt"].value as? String, "Review the reconnect test.")
@@ -551,11 +582,11 @@ final class CompanionRecoveryTests: XCTestCase {
     func testAllMacsShowsBothOwnersAndOnlyOffersHoldOnTheOnlineMac() {
         launch("session-row-actions")
         button("vapor.compact.tab.pool").tap()
-        button("All Macs").tap()
+        button("All computers").tap()
         let harness = Data("codex:work".utf8).base64EncodedString()
         XCTAssertTrue(button("ios.harness.studio:%" + harness).isEnabled)
         XCTAssertTrue(app.staticTexts["Offline"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Reconnect this Mac to make changes."].exists)
+        XCTAssertTrue(app.staticTexts["Reconnect this computer to make changes."].exists)
         XCTAssertTrue(app.staticTexts["Mac Studio"].exists)
         XCTAssertTrue(app.staticTexts["MacBook"].exists)
         XCTAssertFalse(app.buttons["ios.harness.laptop:%" + harness].exists)

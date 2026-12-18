@@ -11,10 +11,21 @@ public struct PairedQuestionSession: Encodable, Hashable, Sendable {
     private let ids: [Data?]
 
     public init(_ row: TaskRecord) {
+        self.init(row, wrapper: row.sessionId, process: row.pid)
+    }
+
+    /// A fresh dispatch can return before its process registers. Only
+    /// a field absent in that launch receipt may be filled in later.
+    init(_ row: TaskRecord, attachingTo launch: TaskRecord) {
+        self.init(row, wrapper: launch.sessionId == nil ? nil : row.sessionId,
+                  process: launch.pid == nil ? nil : row.pid)
+    }
+
+    private init(_ row: TaskRecord, wrapper: String?, process: UInt32?) {
         created = row.createdAtSecs
-        pid = row.pid
+        pid = process
         let native = row.facets["vapor.native_session"]
-        let parts: [String?] = [row.hostId, row.id, row.accountId, row.provider.rawValue, row.sessionId,
+        let parts: [String?] = [row.hostId, row.id, row.accountId, row.provider.rawValue, wrapper,
                                 row.rexSession, row.rexWindow, row.rexBlock,
                                 native?["id"]?.stringValue, native?["account_id"]?.stringValue]
         ids = parts.map { $0.map { Data($0.utf8) } }

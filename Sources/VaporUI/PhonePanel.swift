@@ -5,6 +5,11 @@
 import SwiftUI
 import VaporMacCore
 
+public extension EnvironmentValues {
+    @Entry var phoneSessionPanel: PhonePanels.Visit?
+    @Entry var phoneMissionPanels: PhonePanels?
+}
+
 public struct PhonePanelSelection: PreferenceKey {
     public static let defaultValue: PhonePanelOffer? = nil
     public static func reduce(value: inout PhonePanelOffer?, nextValue: () -> PhonePanelOffer?) {
@@ -44,7 +49,7 @@ struct PhonePanelGuide: View {
                 case .browser:
                     if let browser { browser }
                     Text(session
-                         ? "Open a tab shared for this session. Pair Vapor Browser in Connected Macs first."
+                         ? "Open a tab shared for this session. Pair Vapor Browser in Settings → Computers first."
                          : "Open a session in this Mission to view its shared browser tab.")
                 case .music:
                     Text("Open a session to choose a Music project from Files.")
@@ -56,7 +61,7 @@ struct PhonePanelGuide: View {
                 case .notes:
                     Text("Start a meeting from the prompt and save its transcript in a session on this iPhone.")
                 case .forum:
-                    Text("Connect to the Mac with this project to read its Forum.")
+                    Text("Connect to the computer with this project to read its Forum.")
                 case .custom:
                     Text("Reconnect to this conversation to open the installed app.")
                 }

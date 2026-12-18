@@ -57,7 +57,7 @@ extension SessionModelPreference {
 
     /// Named models and Ultra require capability discovery on the Mac that will launch the session.
     public var relayHostRequirement: String? {
-        self == Self() ? nil : "Choose a Mac or use Auto with Ultra off."
+        self == Self() ? nil : "Choose a computer or use Auto with Ultra off."
     }
 
     /// Use the old route only for an unpinned automatic choice. The new endpoint decides

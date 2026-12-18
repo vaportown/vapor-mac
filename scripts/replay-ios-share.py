@@ -336,7 +336,7 @@ journeys = {
         "ios-notifications-off", "ios-notifications-restored",
         "ios-microphone-off", "ios-microphone-allowed", "ios-microphone-blocked",
         "ios-microphone-ready", "ios-microphone-revoked",
-        "ios-input-ready", "ios-input-queued", "ios-input-cancelled", "ios-input-restored",
+        "ios-input-ready", "ios-input-queued", "ios-input-steered", "ios-input-cancelled", "ios-input-restored",
     )),
     "share": ("PromptShareTests", ("ios-share-extension", "ios-share-review", "ios-share-restored")),
 }
@@ -345,7 +345,7 @@ journeys = {
 draft_recovery = (
     "PromptDraftRecoveryTests",
     ("ios-send-failure", "ios-send-unconfirmed", "ios-send-repeat", "ios-link-draft", "ios-mission-action", "ios-prompt-brief",
-     "ios-notes-recovered", "ios-notes-interrupted", "ios-notes-opened"),
+     "ios-notes-recovered", "ios-notes-interrupted", "ios-notes-opened", "ios-notes-pinned"),
 )
 if journey == "composer-history":
     selected = [journeys["writing"]]
@@ -360,9 +360,9 @@ else:
     if journey in ("ci", "writing"):
         selected.append(draft_recovery)
 if journey in ("ci", "writing", "composer-history"):
-    selected.append(("MissionQuestionTests", ("ios-mission-check", "ios-mission-found", "ios-mission-choices")))
+    selected.append(("MissionQuestionTests", ("ios-mission-check", "ios-mission-pending", "ios-mission-found", "ios-mission-open", "ios-mission-choices")))
     selected.append(("MissionGridTests", (
-        "ios-mixed-sessions", "ios-mixed-paused", "ios-mixed-wide", "ios-mixed-withdrawal",
+        "ios-mixed-sessions", "ios-mixed-paused", "ios-mixed-original", "ios-mixed-wide", "ios-mixed-withdrawal",
         "ios-mixed-recovered", "ios-mixed-session-detail",
     )))
 # The dedicated runner replays all of access. CI uses fresh simulators
@@ -422,6 +422,9 @@ if journey in ("ci", "access", "session-details"):
         ("ios-question-review", "ios-question-check", "ios-question-reopened", "ios-question-received"),
     ))
 if journey in ("ci", "access", "session-actions"):
+    selected.append(("PhonePanelTests", (
+        "ios-tabs-sized", "ios-tabs-edit", "ios-tabs-pins", "ios-tabs-empty", "ios-tabs-refilled", "ios-tabs-unpinned",
+    )))
     selected.append((
         "SessionRowActionTests/testReturningFromALaterSessionKeepsTheListPosition",
         ("ios-list-start", "ios-list-end", "ios-list-back", "ios-list-swipe"),

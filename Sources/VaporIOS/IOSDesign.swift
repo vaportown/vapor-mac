@@ -454,8 +454,8 @@ struct IOSActionRow: View {
     }
 }
 
-/// Sessions, Logins, and Connected Macs share setup and recovery. Actions specific
-/// to the list stay with its owner so a refresh never changes the selected Mac.
+/// Sessions, Logins, and Computers share setup and recovery. Actions specific
+/// to the list stay with its owner so a refresh never changes the selected computer.
 struct IOSListPlaceholder: View {
     let store: IOSPoolStore
     let state: CompanionListPlaceholder
@@ -477,11 +477,11 @@ struct IOSListPlaceholder: View {
         case .accessRequired:
             IOSAccessRecovery(store: store)
         case .ambiguousMacs:
-            VaporStatusCard(title: "Mac list unavailable", message: "Vapor couldn’t identify each Mac. Refresh the list to try again.") {
-                VaporActionLabel(.refresh, target: "Macs").button { store.refreshAll() }.buttonStyle(.ios(.secondary))
+            VaporStatusCard(title: "Computer list unavailable", message: "Vapor couldn’t identify each computer. Refresh the list to try again.") {
+                VaporActionLabel(.refresh, target: "computers").button { store.refreshAll() }.buttonStyle(.ios(.secondary))
             }
         case .syncing:
-            VaporStatusCard(title: "Connecting to your Macs", message: "Waiting for the latest list from Cloud Relay.")
+            VaporStatusCard(title: "Connecting to your computers", message: "Waiting for the latest list from Cloud Relay.")
         case .disconnected:
             VaporStatusCard(title: "Connection lost", message: "Check your network and try again.") {
                 VaporActionLabel(.reconnect).button { store.reconnect() }.buttonStyle(.ios(.primary))
@@ -491,11 +491,11 @@ struct IOSListPlaceholder: View {
                 .accessibilityIdentifier("ios.sessions.noMacs")
         case .offline(let canSwitch):
             VaporStatusCard(
-                title: canSwitch ? "Selected Mac unavailable" : "No Macs online",
-                message: canSwitch ? "Choose an online Mac to continue." : "Open Vapor on your Mac, then refresh here."
+                title: canSwitch ? "Selected computer unavailable" : "No computers online",
+                message: canSwitch ? "Choose an online computer to continue." : "Start Vapor on your computer, then refresh here."
             ) {
                 if canSwitch && store.state.hosts.count == 1 {
-                    Button("Show all Macs") { store.selectHost(nil) }.buttonStyle(.ios(.primary))
+                    Button("Show all computers") { store.selectHost(nil) }.buttonStyle(.ios(.primary))
                 } else if !canSwitch {
                     VaporActionLabel(.refresh).button { store.refreshAll() }.buttonStyle(.ios(.secondary))
                 }
@@ -506,11 +506,11 @@ struct IOSListPlaceholder: View {
                 if let openArchive { Button("Archived sessions", action: openArchive).buttonStyle(.ios(.secondary)) }
             }
         case .emptySessions:
-            VaporStatusCard(title: "No sessions yet", message: "Send a prompt to your Mac. Open the session here to follow its progress.") {
+            VaporStatusCard(title: "No sessions yet", message: "Send a prompt to your computer. Open the session here to follow its progress.") {
                 if let startSession { Button("New session", action: startSession).buttonStyle(.ios(.primary)) }
             }
         case .emptyPool:
-            VaporStatusCard(title: "No logins yet", message: "Add a login on your Mac to see how much usage you have left.")
+            VaporStatusCard(title: "No logins yet", message: "Add a login on your computer to see how much usage you have left.")
         }
     }
 }

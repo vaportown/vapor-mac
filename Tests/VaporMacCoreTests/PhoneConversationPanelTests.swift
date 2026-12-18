@@ -71,6 +71,91 @@ final class PhoneConversationPanelTests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    func testEditMovesOnlyTheSelectedLocalTabAndSurvivesSavingTheNextNote() throws {
+        let key = try MeetingNote.Subject(subject)
+        let note = UUID().uuidString.lowercased()
+        let panel = ConversationPanel.phoneNotes(for: key, latest: note)
+        let tab = panel.tabs[1]
+        let changed = try XCTUnwrap(panel.editingOnPhone(tab, title: " Planning ", pinned: false, position: 0))
+        XCTAssertEqual(changed.tabs.map(\.title), ["Planning", "Forum"])
+        XCTAssertEqual(changed.tabs[0].target, note)
+        XCTAssertFalse(changed.tabs[0].isPinned)
+        XCTAssertEqual(changed.focus, tab.id)
+        XCTAssertNil(changed.editingOnPhone(tab, title: "Stale", pinned: true, position: 0))
+        for invalid in ["   ", "a\nb", "A\u{202e}B", String(repeating: "é", count: 65)] {
+            XCTAssertNil(panel.editingOnPhone(tab, title: invalid, pinned: true, position: 0))
+        }
+        for position in [-1, 2] {
+            XCTAssertNil(panel.editingOnPhone(tab, title: "Valid", pinned: true, position: position))
+        }
+        let next = try XCTUnwrap(changed.openingOnPhone(key, latest: UUID().uuidString.lowercased()))
+        XCTAssertEqual(next.tabs.map(\.title), ["Planning", "Forum"])
+        XCTAssertFalse(next.tabs[0].isPinned)
+        XCTAssertNotEqual(next.tabs[0].target, note)
+    }
+
+    @MainActor
+    func testReturnFindsOnlyPinsForTheSameRecordAndDropsAllReadTargets() async throws {
+        let history = PhonePanels()
+        let row = handoff()
+        let owner = try XCTUnwrap(history.visit(row))
+        let key = try MeetingNote.Subject(subject)
+        let note = UUID().uuidString.lowercased()
+        let panel = ConversationPanel.phoneNotes(for: key, latest: note)
+        let moved = try XCTUnwrap(panel.editingOnPhone(panel.tabs[1], title: "Plan", pinned: true, position: 0))
+        let pin = try XCTUnwrap(PhoneBrowserPin(row, current: row, visit: UUID()))
+        let offered = moved.sharingOnPhone(pin, for: subject)
+        XCTAssertNil(offered.editingOnPhone(ConversationPanel.sharedBrowser, title: "Browser", pinned: false, position: 0))
+        owner.save(offered, selected: moved.tabs.first)
+        let restored = try XCTUnwrap(history.visit(row)?.layout)
+        XCTAssertEqual(restored.tabs.map(\.title), ["Plan", "Forum"])
+        XCTAssertEqual(restored.focus, "notes")
+        XCTAssertTrue(restored.tabs.allSatisfy { $0.target == nil })
+        XCTAssertNil(PhonePanels().visit(row)?.layout)
+        for change in [handoff(host: "other"), handoff(id: "other"), handoff(project: "other"),
+                       handoff(account: "other"), handoff(wrapper: "other"), handoff(native: "other")] {
+            XCTAssertNil(history.visit(change)?.layout)
+        }
+        let mission = FieldSubject(kind: .mission, id: "fixture", host: "studio", project: "build")
+        let visit = try XCTUnwrap(history.mission(mission))
+        XCTAssertNil(visit.layout)
+        visit.save(moved, selected: moved.tabs.first)
+        XCTAssertNil(visit.layout)
+        let start = ConversationPanel.phone(mission)
+        let empty = try XCTUnwrap(start.closingOnPhone(start.tabs[0]))
+        visit.save(empty, selected: nil)
+        XCTAssertEqual(history.mission(mission)?.layout?.tabs, [])
+        XCTAssertEqual(owner.layout, restored)
+        let unpinned = try XCTUnwrap(restored.editingOnPhone(restored.tabs[0], title: "Plan", pinned: false, position: 0))
+        owner.save(unpinned, selected: unpinned.tabs.first)
+        XCTAssertEqual(owner.layout?.tabs.map(\.title), ["Forum"])
+        XCTAssertEqual(owner.layout?.focus, "forum")
+    }
+
+    @MainActor
+    func testAReplacedVisitCannotOverwriteTheNewLayoutAndTheHistoryStaysBounded() async throws {
+        let history = PhonePanels()
+        let original = try XCTUnwrap(history.visit(handoff()))
+        let next = try XCTUnwrap(history.visit(handoff(wrapper: "replacement")))
+        let panel = ConversationPanel.phone(subject)
+        let music = try XCTUnwrap(panel.selectingOnPhone(.music))
+        next.save(music, selected: music.tabs.last)
+        original.save(panel, selected: panel.tabs.first)
+        XCTAssertEqual(next.layout?.focus, "music")
+        XCTAssertEqual(original.layout?.focus, "forum")
+        for number in 0..<63 {
+            let visit = try XCTUnwrap(history.visit(handoff(id: "session-\(number)")))
+            let other = ConversationPanel.phone(visit.subject)
+            visit.save(other, selected: other.tabs.first)
+        }
+        XCTAssertNil(next.layout)
+        XCTAssertEqual(original.layout?.focus, "forum")
+        let fresh = PhonePanels()
+        XCTAssertNil(fresh.visit(handoff())?.layout)
+        XCTAssertNil(history.visit(handoff(host: "")))
+        XCTAssertNil(history.mission(subject))
+    }
+
     func testSavingAnotherMeetingPreservesOpenTabsAndDoesNotRestoreClosedOnes() throws {
         let key = try MeetingNote.Subject(subject)
         let page = ConversationPanel.phone(subject)

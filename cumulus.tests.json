@@ -623,10 +623,12 @@
       "pointer": "/journeys/send-from-menu/steps/0/expect",
       "value": "The extension shows the link and offers Cancel or Save to Vapor.",
       "expect": [
-        "dispatch.recovery"
+        "dispatch.recovery",
+        "session.prompts"
       ],
       "expectBroken": [
-        "dispatch.recovery"
+        "dispatch.recovery",
+        "session.prompts"
       ]
     },
     "dispatch.bound.send-from-menu.1": {
@@ -727,6 +729,76 @@
       "expectBroken": [
         "share.draft"
       ]
+    },
+    "reset.sign-in.result-onboarding-first-run.12": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/onboarding-first-run/steps/12/expect",
+      "value": "The original result disappeared.",
+      "expect": ["reset.sign-in"],
+      "expectBroken": ["reset.sign-in"]
+    },
+    "reset.request.result-main-window-sessions.11": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/main-window-sessions/steps/11/expect",
+      "value": "The original result disappeared.",
+      "expect": ["reset.request"],
+      "expectBroken": ["reset.request"]
+    },
+    "session.prompts.result-compose-prompt-history.0": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/compose-prompt-history/steps/0/expect",
+      "value": "The original result disappeared.",
+      "expect": ["session.prompts"],
+      "expectBroken": ["session.prompts"]
+    },
+    "session.prompts.result-session-grid.3": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/session-grid/steps/3/expect",
+      "value": "The original result disappeared.",
+      "expect": ["session.prompts"],
+      "expectBroken": ["session.prompts"]
+    },
+    "session.prompts.result-session-grid.12": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/session-grid/steps/12/expect",
+      "value": "The original result disappeared.",
+      "expect": ["session.prompts"],
+      "expectBroken": ["session.prompts"]
+    },
+    "dispatch.diagram.result-onboarding-first-run.10": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/onboarding-first-run/steps/10/expect",
+      "value": "The original result disappeared.",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": ["dispatch.diagram"]
+    },
+    "host.update.result-onboarding-first-run.1": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/onboarding-first-run/steps/1/expect",
+      "value": "The original result disappeared.",
+      "expect": ["host.update"],
+      "expectBroken": ["host.update"]
+    },
+    "host.update.result-onboarding-first-run.2": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/onboarding-first-run/steps/2/expect",
+      "value": "The original result disappeared.",
+      "expect": ["host.update"],
+      "expectBroken": ["host.update"]
+    },
+    "fuel.paired.result-missions.2": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/missions/steps/2/expect",
+      "value": "The original result disappeared.",
+      "expect": ["fuel.paired"],
+      "expectBroken": ["fuel.paired"]
+    },
+    "fuel.paired.result-ios-cloud-state-recovery.19": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-cloud-state-recovery/steps/19/expect",
+      "value": "The original result disappeared.",
+      "expect": ["fuel.paired"],
+      "expectBroken": ["fuel.paired"]
     },
     "shortcut.welcome": {
       "kind": "document",
@@ -1349,7 +1421,7 @@
     },
     "replay.ios-access-missing-action": {
       "path": "vlint.journeys.json",
-      "before": "\"action\": \"Open Connected Macs.\", ",
+      "before": "\"action\": \"Open Computers.\", ",
       "after": "",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
@@ -1573,8 +1645,8 @@
     "replay.nearby-ios-title": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "before": "Restore Cloud Relay and choose a Mac for a draft",
-      "after": "Choose a Mac or restore access",
+      "before": "Restore Cloud Relay and choose a computer for a draft",
+      "after": "Choose a computer or restore access",
       "expect": []
     },
     "replay.ios-share": {
@@ -1803,6 +1875,13 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.ios-meeting-pin": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-meeting-notes/steps/3/image",
+      "value": "ios-notes-opened.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.ios-meeting-notes": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-meeting-notes/steps/2/image",
@@ -1845,23 +1924,44 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.ios-mixed-original": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-mission-grid/steps/2/image",
+      "value": "ios-mixed-paused.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-mission-pending": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-mission-question/steps/1/image",
+      "value": "ios-mission-found.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-mission-open": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-mission-question/steps/3/image",
+      "value": "ios-mission-check.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.ios-mission-grid": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-mission-grid/steps/4/image",
+      "pointer": "/journeys/ios-mission-grid/steps/5/image",
       "value": "ios-mixed-withdrawal.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
     "replay.ios-mission-choices": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-mission-question/steps/2/image",
+      "pointer": "/journeys/ios-mission-question/steps/4/image",
       "value": "ios-mission-found.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
     "replay.ios-mission-question": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-mission-question/steps/1/image",
+      "pointer": "/journeys/ios-mission-question/steps/2/image",
       "value": "ios-mission-check.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
@@ -1936,9 +2036,16 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
-    "replay.ios-input-cancellation": {
+    "replay.ios-input-steering": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-session-input/steps/2/image",
+      "value": "ios-input-queued.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-input-cancellation": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-session-input/steps/3/image",
       "value": "ios-input-queued.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
@@ -1947,6 +2054,13 @@
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-session-permission/steps/2/image",
       "value": "ios-permission-received.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-panel-empty": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-panel-pins/steps/3/image",
+      "value": "ios-tabs-pins.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },

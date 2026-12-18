@@ -6,6 +6,7 @@ import XCTest
 @MainActor
 final class MissionGridTests: XCTestCase {
     // spec[verify platform.launch.mvp]
+    // spec[verify mission.reader.latest] spec[verify summary.mission.replies]
     // spec[verify mission.grid.section] spec[verify ui.navigation.compact-detail]
     // spec[verify list.one] spec[verify ui.stats.compact]
     func testChooseAPausedMissionThenOpenTheSessionOfAWithdrawnMission() async throws {
@@ -68,7 +69,29 @@ final class MissionGridTests: XCTestCase {
         XCTAssertTrue(paused.waitForExistence(timeout: 8))
         XCTAssertTrue(notes.waitForNonExistence(timeout: 5))
         XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(app.staticTexts["12 fuel available"].exists)
+        XCTAssertTrue(app.staticTexts["Manual"].exists)
+        let result = app.buttons["vapor.mission.result"]
+        let last = app.staticTexts["Confirm the two screenshots before publishing."]
+        let fold = app.buttons["Collapse result"]
+        XCTAssertTrue(result.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertEqual(result.value as? String, "Collapsed")
+        XCTAssertTrue(result.label.contains("Last result"))
+        XCTAssertTrue(result.label.contains("Checked the release checklist."))
+        XCTAssertFalse(result.label.contains("Untrusted relay summary"))
+        XCTAssertFalse(last.exists)
+        XCTAssertFalse(fold.exists)
         capture("ios-mixed-paused")
+        tapSheetTarget(result, in: app, "Last result")
+        XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertEqual(result.value as? String, "Expanded")
+        XCTAssertTrue(fold.isHittable)
+        XCTAssertFalse(app.staticTexts["Untrusted relay summary"].exists)
+        capture("ios-mixed-original")
+        tapSheetTarget(fold, in: app, "Collapse result")
+        XCTAssertTrue(last.waitForNonExistence(timeout: 6))
+        XCTAssertEqual(result.value as? String, "Collapsed")
+        XCTAssertFalse(fold.exists)
         try await rotate(wide: true)
         XCTAssertTrue(notes.isHittable)
         XCTAssertTrue(paused.isHittable)

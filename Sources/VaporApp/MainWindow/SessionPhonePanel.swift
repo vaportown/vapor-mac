@@ -107,7 +107,7 @@ struct SessionPhonePanel: View {
             case .code(let grant):
                 if let json = try? grant.locator.json, let code = try? PairedInputLocator.code(for: json),
                    let image = questionCodeImage(code), grant.expires > Date() {
-                    Text("Tap Scan session code below the shared summaries or under this Mac in Settings → Connected Macs. Tap the code in the viewfinder.")
+                    Text("Tap Scan session code below the shared summaries or under this Mac in Settings → Computers. Tap the code in the viewfinder.")
                     Image(decorative: image, scale: 1).interpolation(.none).resizable().scaledToFit()
                         .frame(width: 174, height: 174).padding(12).background(.white)
                         .accessibilityLabel("Session code for the reviewed iPhone")

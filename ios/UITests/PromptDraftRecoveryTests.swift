@@ -182,7 +182,22 @@ final class PromptDraftRecoveryTests: XCTestCase {
         let notes = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "vapor.notes.open.studio-build."))
         XCTAssertTrue(notes.element(boundBy: 1).waitForExistence(timeout: 6))
         XCTAssertEqual(notes.count, 2, "Retry must not create a third meeting.")
-        app.buttons["Back"].tap()
+        tapSheetTarget(app.buttons["Back"], in: app, "Back to Sessions")
+        let build = app.buttons["vapor.sessions.row.studio:studio-build"]
+        XCTAssertTrue(build.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        tapSheetTarget(build, in: app, "Build iOS companion", titleBand: true)
+        let panel = app.buttons["vapor.field.toggle"]
+        let pinned = app.buttons["vapor.panel.tab.notes"]
+        XCTAssertTrue(panel.wait(for: \.label, toEqual: "Expand Notes", timeout: 8))
+        XCTAssertTrue(pinned.wait(for: \.isSelected, toEqual: true, timeout: 6))
+        XCTAssertFalse(app.buttons["vapor.notes.refresh"].exists)
+        XCTAssertFalse(app.staticTexts[full].exists)
+        tapSheetTarget(pinned, in: app, "Reopen the Notes list")
+        XCTAssertTrue(notes.element(boundBy: 1).waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["vapor.notes.back"].exists)
+        XCTAssertEqual(notes.count, 2)
+        capture("ios-notes-pinned", in: app)
+        tapSheetTarget(app.buttons["Back"], in: app, "Leave Notes")
         let compose = app.buttons["New session"]
         XCTAssertTrue(compose.waitForExistence(timeout: 6))
         tapSheetTarget(compose, in: app, "New session")
@@ -292,7 +307,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
         let app = newSession(malformedReply: true, writing: link)
         let prompt = app.textViews["vapor.compose.prompt"]
         // Losing the capability GET does not start work. The next tap can make the first POST.
-        let check = send(in: app, expecting: "Vapor couldn’t read your Mac’s response. Tap Send to try again.",
+        let check = send(in: app, expecting: "Vapor couldn’t read the response from your computer. Tap Send to try again.",
                          retaining: link, capture: "ios-link-draft")
         let review = app.buttons["vapor.session.draftBrief"]
         XCTAssertTrue(review.waitForExistence(timeout: 5))

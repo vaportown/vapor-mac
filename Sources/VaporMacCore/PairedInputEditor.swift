@@ -19,6 +19,47 @@ public final class PairedInputEditor {
         public let timing: Timing
         public fileprivate(set) var phase: Phase
         var unsettled: Bool { phase == .queued || phase == .unknown }
+
+        /// A next-turn message and a correction can both have pending receipts.
+        /// Keep each tied to its original action even when the turn has changed.
+        public var receiptAction: String {
+            switch timing {
+            case .queue: "Check queue receipt"
+            case .steer: "Check steering receipt"
+            case .reply: "Check reply receipt"
+            }
+        }
+
+        public var status: String {
+            switch phase {
+            case .queued: "Queued for the next turn."
+            case .cancelled: "Queued message cancelled."
+            case .submitted:
+                switch timing {
+                case .steer: "Steering submitted to the turn you chose."
+                case .queue: "Queued message submitted to this session."
+                case .reply: "Reply submitted to this session."
+                }
+            case .unknown:
+                switch timing {
+                case .steer: "Steering unconfirmed. Check the receipt without resending."
+                case .queue: "Queue request unconfirmed. Check the receipt without resending."
+                case .reply: "Reply unconfirmed. Check the receipt without resending."
+                }
+            case .refused:
+                switch timing {
+                case .steer: "Your Mac declined the steering message."
+                case .queue: "Your Mac declined the queued message."
+                case .reply: "Your Mac declined the reply."
+                }
+            case .expired:
+                switch timing {
+                case .steer: "Steering expired before delivery."
+                case .queue: "The queued message expired before delivery."
+                case .reply: "The reply expired before delivery."
+                }
+            }
+        }
     }
     struct Key: Codable, Equatable { let id: String; let timing: Timing }
     struct Channel {

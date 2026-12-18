@@ -203,7 +203,7 @@ struct IOSDeleteAccountView: View {
                 if deleting { ProgressView().tint(VaporTheme.inkMuted) }
             }
             VStack(alignment: .leading, spacing: 14) {
-                Text("This permanently deletes your vapor.town account and its synced data, ends any subscription on it, and signs out all of your devices. Sessions on your Macs stay on your Macs.")
+                Text("This permanently deletes your vapor.town account and its synced data, ends any subscription on it, and signs out all of your devices. Sessions stored on your computers stay there.")
                     .font(IOSType.reading)
                     .foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)

@@ -367,9 +367,9 @@ public enum CompanionStorePolicy {
     /// Shown under the sign-in button. It names no plan, price, or place to buy.
     public static let signInFooter = "Use the same vapor.town account on both devices."
 
-    /// The empty state before any Mac is connected: the companion needs Vapor on a Mac.
-    public static let noMacsTitle = "No Macs connected yet"
-    public static let noMacsMessage = "Install Vapor on your Mac from vapor.town and sign in with the same vapor.town account. Your sessions appear here when the Mac comes online."
+    /// Cloud Relay can show work from a Mac or Linux computer.
+    public static let noMacsTitle = "No computers connected yet"
+    public static let noMacsMessage = "Install Vapor on your Mac or Linux computer from vapor.town. Sign in with the same account you use on this iPhone to see your sessions."
 
     /// True in the App Store build. Every shared view there shows `noAccessMessage` for a 402,
     /// because the relay's own text names a price.

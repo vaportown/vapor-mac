@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 #if DEBUG
+import os
 import SwiftUI
 import VaporMacCore
 
@@ -122,7 +123,7 @@ public struct MissionJourneyView: View {
                 }.font(VaporFont.regular(13)).vaporPageMargin().padding(.vertical, 12)
             } else if scene == .phoneQuestion || scene == .phoneUnconfirmed || scene == .phoneNextQuestion {
                 MissionPageView(journey: model, fromGrid: true)
-                    .environment(\.phoneMissionAccess, PhoneMissionAccess { $0 == "studio" })
+                    .environment(\.phoneMissionAccess, PhoneMissionAccess(readHere: { _ in }) { $0 == "studio" })
             } else {
                 #if os(macOS)
                 MissionPageView(journey: model, fromGrid: true)
@@ -176,6 +177,8 @@ private final class MissionJourneyReply: URLProtocol, @unchecked Sendable {
       "cwd":"/work/app","work_class":"taste","daily_microfuel":40000000,"capacity_microfuel":80000000,"estimate_microfuel":15000000,
       "wake":{"kind":"question","question_id":"q-23"}},"last_result":"Reviewed the welcome screen.","goals":[{"title":"Review sign-in","done":false}]}
     """#
+    // Each simulator replay launches this read-only fixture in a fresh process.
+    private static let checked = OSAllocatedUnfairLock(initialState: false)
     static let question = "Could the review run on Tuesday?"
     static func chat(_ mission: VaporMission) throws -> DispatchRequest {
         try MissionQuestion.request(mission, question: question,
@@ -190,10 +193,20 @@ private final class MissionJourneyReply: URLProtocol, @unchecked Sendable {
                   let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)
             else { throw URLError(.unsupportedURL) }
             let mission = try MissionWire.decode(VaporMission.self, from: Data(Self.onboarding.utf8))
-            let task = TaskRecord(id: "recovered", prompt: try Self.chat(mission).prompt, title: "Tuesday review",
-                                  provider: .codex, cwd: "/work/app", project: "app", rexSession: "app",
-                                  state: .working, headline: "", createdAtSecs: 1, updatedAtSecs: 2, hostId: "studio")
-            let data = try JSONEncoder().encode([task])
+            func row(_ id: String, _ launch: DispatchRequest) -> TaskRecord {
+                TaskRecord(id: id, prompt: launch.prompt, title: "Tuesday review",
+                           provider: .codex, cwd: "/work/app", project: "app", rexSession: "app",
+                           rexWindow: "workspace", rexBlock: id, sessionId: id,
+                           state: .working, headline: "", createdAtSecs: 1, updatedAtSecs: 2,
+                           hostId: "studio")
+            }
+            let earlier = try MissionQuestion.request(mission, question: Self.question,
+                                                      chat: UUID(uuidString: "12345678-0000-4000-8000-000000000002")!)
+            var tasks = [row("earlier", earlier)]
+            if Self.checked.withLock({ previous in let found = previous; previous = true; return found }) {
+                tasks.append(row("recovered", try Self.chat(mission)))
+            }
+            let data = try JSONEncoder().encode(tasks)
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)
             client?.urlProtocolDidFinishLoading(self)

@@ -71,7 +71,7 @@ struct IOSPoolView: View {
             switch item.outcome {
             case .unavailable:
                 Alert(title: Text("Couldn’t confirm the change"),
-                      message: Text("Refresh usage on this Mac before trying again."))
+                      message: Text("Refresh usage on this computer before trying again."))
             case .review(let page):
                 Alert(title: Text("Open usage page?"), message: Text(verbatim: page.absoluteString),
                       primaryButton: .default(Text("Open in browser")) {
@@ -110,7 +110,7 @@ struct IOSPoolView: View {
                         .fixedSize(horizontal: false, vertical: true)
 
                     if store.state.selectedHostId == nil {
-                        Text(owner?.name ?? "Mac unavailable")
+                        Text(owner?.name ?? "Computer unavailable")
                             .font(IOSType.meta)
                             .foregroundStyle(VaporTheme.inkMuted)
                     }
@@ -118,7 +118,7 @@ struct IOSPoolView: View {
                         .font(IOSType.meta)
                         .foregroundStyle(VaporTheme.inkMuted)
                     if offline {
-                        Text("Reconnect this Mac to make changes.")
+                        Text("Reconnect this computer to make changes.")
                             .font(IOSType.meta)
                             .foregroundStyle(VaporTheme.inkMuted)
                     }

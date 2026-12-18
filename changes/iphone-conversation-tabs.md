@@ -1,0 +1,3 @@
+- On iPhone, rename, move or unpin tabs above a session or Mission. Return to that conversation during the same visit to find its pinned tabs.
+- Choose a computer in Settings → Computers. When you steer a running turn, its receipt stays separate from the next queued prompt.
+- Check Sessions can recover a Mission chat after a lost reply. Open it on iPhone or also bring it forward on a Mac that can confirm the exact session.

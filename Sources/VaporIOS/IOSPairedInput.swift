@@ -208,7 +208,8 @@ struct IOSPairedInput: View {
                         .font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
                     ForEach(editor.items) { item in
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(status(item)).accessibilityIdentifier("ios.input." + item.phase.rawValue)
+                            Text(item.status)
+                                .accessibilityIdentifier("ios.input.receipt.\(item.timing.rawValue).\(item.phase.rawValue)")
                             if editor.canEdit(item) {
                                 Button("Edit message") {
                                     guard scene == .active, editor.editMessage(item) else { return }
@@ -218,8 +219,8 @@ struct IOSPairedInput: View {
                                 .accessibilityHint("Restore the text without sending it.")
                             }
                             if item.phase == .queued || item.phase == .unknown {
-                                Button("Check receipt") { run { await editor.check(item) } }
-                                    .accessibilityIdentifier("ios.input.check")
+                                Button(item.receiptAction) { run { await editor.check(item) } }
+                                    .accessibilityIdentifier("ios.input.check." + item.timing.rawValue)
                                 if item.phase == .queued {
                                     Button("Cancel queued message") { run { await editor.check(item, cancel: true) } }
                                         .accessibilityIdentifier("ios.input.cancel")
@@ -295,17 +296,6 @@ struct IOSPairedInput: View {
             case .queue: compact ? "Queue" : "Queue for the next turn"
             case .reply: "Send reply"
             case .steer: compact ? "Steer now" : "Steer this turn"
-            }
-        }
-
-        private func status(_ item: PairedInputEditor.Item) -> String {
-            switch item.phase {
-            case .queued: "Queued on your Mac."
-            case .unknown: "Delivery unconfirmed. Check the receipt without resending."
-            case .submitted: "Submitted to this session."
-            case .cancelled: "Queued message cancelled."
-            case .refused: "Your Mac declined the message."
-            case .expired: "The message expired before delivery."
             }
         }
     }

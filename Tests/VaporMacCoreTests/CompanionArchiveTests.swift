@@ -190,7 +190,7 @@ final class CompanionArchiveTests: XCTestCase {
             surface.state.tasks[0] = PhoneArchiveSurface.record(host, state: .idle)
             let original = surface.state.tasks[0]
             await model.perform(original, action: .archive, in: surface, mode: surface.client.mode)
-            XCTAssertEqual(model.message, "Update the Vapor daemon on this Mac so it can confirm the archive.")
+            XCTAssertEqual(model.message, "Update Vapor on this computer so it can confirm the archive.")
             XCTAssertEqual(surface.inspectedTaskIdentity, original.hostIdentity)
             surface.state.tasks[0] = PhoneArchiveSurface.record(host, state: .idle, block: "replacement")
             model.message = nil

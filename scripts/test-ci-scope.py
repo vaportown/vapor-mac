@@ -7,6 +7,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -366,12 +367,12 @@ class CIScopeTests(unittest.TestCase):
                 Path(folder, "runner.json").write_text('{"runtimeVersion":"%d.0"}' % runtime)
                 for group in ("ci", "writing", "composer-history"):
                     grid = dict(selected(group))["MissionGridTests"]
-                    self.assertEqual(grid, ("ios-mixed-sessions", "ios-mixed-paused", "ios-mixed-wide",
+                    self.assertEqual(grid, ("ios-mixed-sessions", "ios-mixed-paused", "ios-mixed-original", "ios-mixed-wide",
                                             "ios-mixed-withdrawal", "ios-mixed-recovered", "ios-mixed-session-detail"))
                     self.assertEqual([name + ".png" for name in grid],
                                      [step["image"] for step in journeys["ios-mission-grid"]["steps"]])
                     chats = [frames for suite, frames in selected(group) if suite == "MissionQuestionTests"]
-                    self.assertEqual(chats, [("ios-mission-check", "ios-mission-found", "ios-mission-choices")])
+                    self.assertEqual(chats, [("ios-mission-check", "ios-mission-pending", "ios-mission-found", "ios-mission-open", "ios-mission-choices")])
                     self.assertEqual([name + ".png" for name in chats[0]],
                                      [step["image"] for step in journeys["ios-mission-question"]["steps"]])
                 access = selected("host-access")
@@ -396,6 +397,11 @@ class CIScopeTests(unittest.TestCase):
                 media = selected("session-media")
                 details = selected("session-details")
                 actions = selected("session-actions")
+                tabs = dict(actions)["PhonePanelTests"]
+                self.assertEqual([name + ".png" for name in tabs],
+                                 [step["image"] for step in journeys["ios-panel-pins"]["steps"]])
+                panel = (ROOT / "ios/UITests/PhonePanelTests.swift").read_text()
+                self.assertEqual(re.findall(r'capture\("(ios-tabs-[-a-z]+)"\)', panel), list(tabs))
                 combined = access + media + details + actions
                 self.assertEqual(combined, selected("access"))
                 self.assertEqual(len(dict(combined)), len(combined))
@@ -467,7 +473,7 @@ class CIScopeTests(unittest.TestCase):
             self.assertIn(check, ready)
         self.assertNotIn("isHittable", ready)
         self.assertIn("XCTAssertEqual(prompt.value as? String, draft)", inserted)
-        self.assertIn('XCTAssertFalse(app.staticTexts["ios.input.queued"].exists)', inserted)
+        self.assertIn('XCTAssertFalse(app.staticTexts["ios.input.receipt.queue.queued"].exists)', inserted)
 
     def test_build_row_opens_once_through_the_settled_window_and_checks_the_destination(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
@@ -498,10 +504,15 @@ class CIScopeTests(unittest.TestCase):
     def test_queue_cancellation_refocuses_before_typing_each_message_once(self):
         source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()
         case = source.split("func testQueueThenCancelASharedSessionMessage()", 1)[1].split("\n    }", 1)[0]
-        self.assertEqual(case.count("typeMessage("), 2)
-        self.assertLess(case.index('typeMessage("Check the app"'), case.index('tap("ios.input.queue")'))
-        self.assertLess(case.index('tap("ios.input.cancel")'), case.index('typeMessage("Check the tests"'))
-        self.assertLess(case.index('typeMessage("Check the tests"'), case.index('tap("ios.input.steer")'))
+        self.assertEqual(case.count("typeMessage("), 3)
+        self.assertEqual(case.count('tap("ios.input.steer")'), 2)
+        steps = ['typeMessage("Check the app"', 'tap("ios.input.queue")', 'capture("ios-input-queued")',
+                 'typeMessage("Use the local mirror"', 'tap("ios.input.steer")', 'capture("ios-input-steered")',
+                 'tap("ios.input.cancel")', 'capture("ios-input-cancelled")', 'typeMessage("Check the tests"',
+                 'tap("ios.input.steer")', 'tap("ios.input.edit")', 'capture("ios-input-restored")']
+        position = 0
+        for step in steps:
+            position = case.index(step, position) + len(step)
         self.assertNotIn(".typeText(", case)
         helper = source.split("private func typeMessage(", 1)[1].split("\n    }", 1)[0]
         self.assertEqual(helper.count(".typeText("), 1)

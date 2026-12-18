@@ -20,7 +20,7 @@ struct IOSSettingsView: View {
             VaporSmoothScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     IOSGroup {
-                        IOSActionRow(title: "Connected Macs", chevron: true) { store.navigate(.tab(.hosts)) }
+                        IOSActionRow(title: "Computers", chevron: true) { store.navigate(.tab(.hosts)) }
                             .accessibilityIdentifier("ios.settings.macs")
                         IOSRowDivider()
                         IOSActionRow(title: "Apps on this device", chevron: true) { store.navigate(.tab(.apps)) }
@@ -145,7 +145,7 @@ struct IOSSettingsView: View {
         }
         .background(VaporTheme.panelBg)
         .overlay {
-            // Deleting the account takes over the pane, like Connected Macs; Cancel returns here.
+            // Deleting the account takes over the pane, like Computers; Cancel returns here.
             if store.accountDeletion.phase != .idle {
                 IOSDeleteAccountView(store: store)
             }

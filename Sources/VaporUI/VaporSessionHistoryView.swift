@@ -118,7 +118,7 @@ public struct VaporSessionHistoryView: View {
                     }
                 }) { _, _ in
                     HStack {
-                        Text(hosts.first { SessionIdentity.same($0.hostId, browser.hostID) }?.name ?? "Choose a Mac")
+                        Text(hosts.first { SessionIdentity.same($0.hostId, browser.hostID) }?.name ?? "Choose a computer")
                             .lineLimit(1)
                         VaporGlyphIcon(glyph: .chevronDown, size: 12)
                     }
@@ -132,7 +132,7 @@ public struct VaporSessionHistoryView: View {
                     .disabled(browser.query.utf8.count > 256)
             }.padding(8).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5)).vaporPageMargin()
             if requiresHost && browser.hostID == nil {
-                Text("Choose a Mac to browse its session history.").font(VaporFont.reading(13)).vaporPageMargin()
+                Text("Choose a computer to browse its session history.").font(VaporFont.reading(13)).vaporPageMargin()
             } else if let page = browser.page {
                 let excerpts = Set(page.previewIds.map(SessionIdentity.component))
                 if page.fromDevice {
