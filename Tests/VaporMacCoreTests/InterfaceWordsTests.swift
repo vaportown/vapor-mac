@@ -194,6 +194,24 @@ final class InterfaceWordsTests: XCTestCase {
         XCTAssertEqual(fast.map(\.1), full.map(\.1))
     }
 
+    func testQuotedLinesPreserveCopyAndDiagnosticLocations() {
+        let plain = "let task = 1\n\n"
+        let copy = #"Text("Reopen 👩‍💻 Ta\(id)sk")"#
+        let tail = #"Button("Pick a Seat") {}"#
+        let file = plain + copy + "\r\nlet account = 2\n" + tail
+        XCTAssertEqual(Self.quotedLines(in: ""), "")
+        XCTAssertEqual(Self.quotedLines(in: plain), "\n\n")
+        XCTAssertEqual(Self.quotedLines(in: file), "\n\n" + copy + "\r\n\n" + tail)
+        let found = Self.retiredUses(in: file)
+        XCTAssertEqual(found.map(\.0), [3, 5])
+        XCTAssertEqual(found.map(\.1), ["Reopen 👩‍💻 Task", "Pick a Seat"])
+
+        // Both delimiters survive the filter. Keep the unquoted line between them.
+        let block = plain + "let title = \"\"\"\nRead the account\n\"\"\""
+        XCTAssertEqual(Self.retiredUses(in: block).map(\.0), [4])
+        XCTAssertEqual(Self.retiredUses(in: block).map(\.1), ["Read the account"])
+    }
+
     static func usesRetiredWord(_ text: String) -> Bool {
         if kept.contains(text) { return false }
         var rest = text
@@ -201,15 +219,42 @@ final class InterfaceWordsTests: XCTestCase {
         return retiredPattern.firstMatch(in: rest, range: NSRange(rest.startIndex..., in: rest)) != nil
     }
 
+    // Without a multiline literal, only lines with a quote can match.
+    // Keep every LF so diagnostics still refer to the original source.
+    private static func quotedLines(in source: String) -> String {
+        var copy = source
+        return copy.withUTF8 { buffer in
+            let bytes = UnsafeRawBufferPointer(buffer)
+            guard var start = bytes.baseAddress else { return source }
+            let end = start + bytes.count
+            let newline = UInt8(ascii: "\n")
+            let quote = UInt8(ascii: "\"")
+            var lines: [UInt8] = []
+            while start < end {
+                let next = UnsafeRawPointer(memchr(start, Int32(newline), end - start)) ?? end
+                if memchr(start, Int32(quote), next - start) != nil {
+                    lines.append(contentsOf: UnsafeRawBufferPointer(start: start, count: next - start))
+                }
+                guard next < end else { break }
+                lines.append(newline)
+                start = next + 1
+            }
+            return String(decoding: lines, as: UTF8.self)
+        }
+    }
+
     /// The readable text in a source file that uses a retired word, with its line number.
     /// It gives what `readableText` filtered by `usesRetiredWord` gives, and reads closely
     /// only candidate lines, so a scan of every source file stays cheap.
-    static func retiredUses(in source: String) -> [(Int, String)] {
+    static func retiredUses(in original: String) -> [(Int, String)] {
+        // A triple quote always survives. In that case keep every line in the file.
+        let lines = quotedLines(in: original)
+        let hasBlock = NSString(string: lines).range(of: "\"\"\"", options: .literal).location != NSNotFound
+        let source = hasBlock ? original : lines
         let whole = NSString(string: source)
         var results: [(Int, String)] = []
         var inBlock = false
         var next = 0
-        let hasBlock = whole.range(of: "\"\"\"", options: .literal).location != NSNotFound
         let candidates = hasBlock ? multiline : quoted
         for match in candidates.matches(in: source, range: NSRange(location: 0, length: whole.length)) {
             // Several matches on one line read that line once.
