@@ -2,6 +2,11 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.78
+
+- Typing, moving the caret and undoing edits in long prompts take less work on Mac and iPhone, including after a large paste or a meeting transcript.
+- A Mission’s title and project can now update on its card and in search without redrawing the rest of the unfiltered grid.
+
 ## 0.14.77
 
 - After you start a chat from a Mission, the prompt stays available. Choose Open last chat to continue or New chat to start another conversation.

@@ -1,1 +1,0 @@
-- Typing and undoing edits in a long prompt take less work on Mac and iPhone, even when the change is at the end of a large paste.
