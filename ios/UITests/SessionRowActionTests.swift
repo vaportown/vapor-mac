@@ -24,11 +24,30 @@ final class SessionRowActionTests: XCTestCase {
             }
             tapSheetTarget(button, in: app, name, file: file, line: line)
         }
-        func capture(_ name: String) {
-            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        func capture(_ name: String, check: (() -> Bool)? = nil) {
+            let image: XCTAttachment
+            if let check {
+                guard app.state == .runningForeground, check() else {
+                    return XCTFail("Lost the expected screen before \(name).")
+                }
+                do {
+                    let png = try QuestionFrame.request(name) ?? XCUIScreen.main.screenshot().pngRepresentation
+                    image = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+                } catch {
+                    return XCTFail("Could not capture \(name). \(error)")
+                }
+            } else {
+                // Retain the actual failure screen even when a control never arrived.
+                image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            }
             image.name = name
             image.lifetime = .keepAlways
             add(image)
+            if let check {
+                guard app.state == .runningForeground, check() else {
+                    return XCTFail("Lost the expected screen during \(name).")
+                }
+            }
         }
         tap("ios.question.scan")
         // The first cold layout can move the choices as the question settles.
@@ -52,11 +71,14 @@ final class SessionRowActionTests: XCTestCase {
         }
         XCTAssertEqual(app.staticTexts["notification-form-recipient"].label, "Answer to session studio-build")
         XCTAssertTrue(app.staticTexts["Now"].exists)
-        capture("ios-question-review")
+        capture("ios-question-review") {
+            confirm.isHittable && app.staticTexts["Now"].exists
+                && app.staticTexts["notification-form-recipient"].label == "Answer to session studio-build"
+        }
         tap("notification-form-confirm")
         XCTAssertTrue(app.buttons["ios.question.receipt"].wait(for: \.isHittable, toEqual: true, timeout: 6))
         XCTAssertFalse(confirm.exists)
-        capture("ios-question-check")
+        capture("ios-question-check") { app.buttons["ios.question.receipt"].isHittable && !confirm.exists }
         app.terminate()
         app.launch()
         let resume = app.buttons["ios.question.resume"]
@@ -65,7 +87,9 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertFalse(option.exists)
         XCTAssertFalse(confirm.exists)
         XCTAssertFalse(app.buttons["ios.question.receipt"].exists)
-        capture("ios-question-reopened")
+        capture("ios-question-reopened") {
+            resume.isHittable && app.staticTexts["ios.question.pending"].exists && !confirm.exists
+        }
         tap("ios.question.resume")
         let result = app.staticTexts["ios.question.result"]
         XCTAssertTrue(result.wait(for: \.label, toEqual: "Your Mac received your last answer.", timeout: 8))
@@ -73,7 +97,9 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertFalse(option.exists)
         XCTAssertFalse(confirm.exists)
         XCTAssertTrue(app.buttons["ios.question.scan"].waitForExistence(timeout: 6))
-        capture("ios-question-received")
+        capture("ios-question-received") {
+            result.label == "Your Mac received your last answer." && app.buttons["ios.question.scan"].exists
+        }
     }
 
     // spec[verify notification.needs-you.declared] spec[verify notification.answer.seen-version]

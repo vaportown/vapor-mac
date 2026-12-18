@@ -730,6 +730,82 @@ class CIScopeTests(unittest.TestCase):
             self.assertEqual({p.name for p in Path(folder).iterdir()},
                              {"failed-failure.jpg", "failed-screen.png", "failed-writing.xcresult"})
 
+    def test_question_keeps_failure_images_and_checks_the_receipt_before_and_after_each_frame(self):
+        source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        body = source.split("func testCheckQuestionReceiptAfterLostDeliveryResponse()", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(body.count("app.launch()"), 2)
+        self.assertEqual(body.count('tap("notification-form-confirm")'), 1)
+        self.assertEqual(body.count('tap("ios.question.resume")'), 1)
+        for step in ("review", "check", "reopened", "received"):
+            self.assertEqual(body.count('capture("ios-question-' + step + '") {'), 1)
+        capture = body.split("func capture(", 1)[1].split('tap("ios.question.scan")', 1)[0]
+        self.assertIn("XCTAttachment(screenshot: XCUIScreen.main.screenshot())", capture)
+        self.assertLess(capture.index("app.state == .runningForeground"), capture.index("QuestionFrame.request(name)"))
+        self.assertLess(capture.index("add(image)"), capture.rindex("app.state == .runningForeground"))
+
+    def test_question_frames_require_a_fresh_owned_capture_for_each_unchanged_checkpoint(self):
+        import json
+        import time
+        from unittest.mock import patch
+        script = ROOT / "scripts/replay-ios-share.py"
+        source = script.read_text()
+        plan = compile(source[:source.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
+        phone = "12345678-90AB-4CDE-8123-0123456789AB"
+        case = "SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse"
+        flag = "-only-testing:VaporIOSUITests/" + case
+        command = ["xcodebuild", "-destination", "platform=iOS Simulator,id=" + phone, flag, "test-without-building"]
+        for failure in ("", "owner", "device", "unexpected", "stale", "timeout", "empty", "missing", "assertion"):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as folder:
+                scope = {"__file__": str(script)}
+                with patch("sys.argv", [str(script), phone, folder, "session-details"]):
+                    exec(plan, scope)
+                path = Path(folder, "runner.json")
+                path.write_text(json.dumps({"ownedSimulator": "other" if failure == "owner" else phone,
+                                            "previewBuild": "Debug"}))
+                names = dict(scope["selected"])[case]
+                actions = []
+
+                def run(args, *, timeout, **options):
+                    actions.append(args[0])
+                    if args[0] == "xcrun":
+                        self.assertEqual(args[:-1], ["xcrun", "simctl", "io", phone, "screenshot"])
+                        self.assertTrue(0 < timeout <= 45)
+                        if failure == "timeout":
+                            raise subprocess.TimeoutExpired(args, timeout)
+                        Path(args[-1]).write_bytes(b"" if failure == "empty" else b"\x89PNG\r\n\x1a\nframe")
+                        return subprocess.CompletedProcess(args, 0)
+                    self.assertEqual(args, command)
+                    self.assertTrue(0 < timeout <= 1200)
+                    frames = Path(options["env"]["TEST_RUNNER_VAPOR_QUESTION_FRAMES"])
+                    self.assertEqual(frames.name, phone)
+                    for i, name in enumerate(names):
+                        if failure == "missing": break
+                        nonce = f'12345678-90AB-4CDE-8123-0123456789A{i}'
+                        response = frames / (nonce + ".png")
+                        if failure == "stale": response.write_bytes(b"\x89PNG\r\n\x1a\nold")
+                        data = {"device": phone if failure != "device" else "booted",
+                                "name": name if failure != "unexpected" else names[-1], "nonce": nonce}
+                        request = frames / "writing"
+                        request.write_text(json.dumps(data))
+                        request.rename(frames / "request")
+                        limit = time.monotonic() + 3
+                        while not (frames / "failed").exists() and not (response.exists() and failure != "stale"):
+                            self.assertLess(time.monotonic(), limit)
+                            time.sleep(0.01)
+                        if failure and failure != "assertion": break
+                        self.assertEqual(response.read_bytes(), b"\x89PNG\r\n\x1a\nframe")
+                    return subprocess.CompletedProcess(args, 65 if failure == "assertion" else 0, "", "")
+
+                with patch("subprocess.run", run):
+                    result = scope["run_prebuilt"](command, Path(folder, "result"), phone)
+                if failure == "assertion":
+                    self.assertEqual(result.returncode, 65)
+                else:
+                    self.assertEqual(result.returncode == 0, not failure)
+                calls = 0 if failure in ("owner", "device", "unexpected", "stale", "missing") else (
+                    1 if failure in ("timeout", "empty") else len(names))
+                self.assertEqual(actions, ([] if failure == "owner" else ["xcodebuild"]) + ["xcrun"] * calls)
+
     def test_first_launch_proves_offline_readiness_before_xctest_without_retrying(self):
         import json
         from unittest.mock import patch
