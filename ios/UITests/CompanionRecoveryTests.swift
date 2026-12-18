@@ -14,7 +14,14 @@ final class CompanionRecoveryTests: XCTestCase {
     }
 
     private func capture(_ name: String) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        // A transition can stall XCTest while it snapshots the application
+        // element. Capture the simulator screen after verifying its owner.
+        guard app.state == .runningForeground || app.wait(for: .runningForeground, timeout: 5) else {
+            return XCTFail("Vapor left the foreground before \(name).")
+        }
+        let attachment = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation,
+                                       uniformTypeIdentifier: "public.png")
+        XCTAssertEqual(app.state, .runningForeground, "Vapor left the foreground during \(name).")
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)

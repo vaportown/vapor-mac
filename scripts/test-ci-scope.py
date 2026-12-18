@@ -312,6 +312,15 @@ class CIScopeTests(unittest.TestCase):
             self.assertIn(shard, matrix)
             self.assertIn('== "' + shard + '"', (ROOT / "scripts/replay-ios.sh").read_text())
 
+    def test_recovery_captures_the_foreground_simulator_without_an_app_element_snapshot(self):
+        source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()
+        capture = source.split("private func capture(_ name: String)", 1)[1].split("\n    }", 1)[0]
+        self.assertNotIn("app.screenshot()", capture)
+        self.assertLess(capture.index(".runningForeground"), capture.index("XCUIScreen.main.screenshot()"))
+        self.assertIn(".pngRepresentation", capture)
+        self.assertIn("attachment.name = name", capture)
+        self.assertIn(".keepAlways", capture)
+
     def test_prebuilt_journeys_require_the_archived_frame_checker_without_compiling(self):
         build = step_run_script(self.jobs["ios-compile"], "Build iOS companion and UI test runner once")
         self.assertIn("ios/Journeys/CheckFrame.swift -o dist/ios-Debug/Build/check-frame", build)
