@@ -1546,7 +1546,10 @@ private struct IOSNewTaskSheet: View {
     @ViewBuilder private var sharedContent: some View {
         #if DEBUG && targetEnvironment(simulator)
         if store.isPreview, IOSPreviewScenario.sharePhase == .source, let id = IOSPreviewScenario.shareTestID {
-            ShareLink("Share sample link", item: URL(string: "https://example.test/" + id.uuidString + ".")!)
+            // The synthetic domain has no metadata server. Give the system
+            // sheet its preview locally while still sharing the URL itself.
+            ShareLink("Share sample link", item: URL(string: "https://example.test/" + id.uuidString + ".")!,
+                      preview: SharePreview("Sample link"))
                 .buttonStyle(IOSButtonStyle(variant: .ghost, minimumTouch: IOSMetric.sheetTouch))
                 .accessibilityIdentifier("vapor.fixture.share-link")
             ShareLink("Share sample text", item: "A note from the share sheet.")

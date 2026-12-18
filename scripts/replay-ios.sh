@@ -150,25 +150,25 @@ device = sys.argv[2]
 if device != record['ownedSimulator']:
     sys.exit('Setup needs the task-owned simulator.')
 deadline = record.pop('setupDeadline')
+setup_limit = deadline + 120
 path.write_text(json.dumps(record, indent=2) + '\n')
 
 def control(action, *args):
-    remaining = deadline - time.monotonic()
-    if remaining <= 0:
+    global deadline
+    now = time.monotonic()
+    if now >= deadline:
         sys.exit(f'No simulator setup time left for {action}.')
+    # The first status override alone can take 110s after a cold migration.
+    # Both on-time setup steps can draw on the same two-minute reserve.
+    # Never extend an expired step or exceed eight minutes from inventory.
+    if action in ('status_bar', 'spawn'):
+        deadline = min(setup_limit, max(deadline, now + 120))
+    remaining = deadline - now
     print(f'Simulator setup {action} (up to {remaining:.1f}s)', flush=True)
     subprocess.run(['xcrun', 'simctl', action, device, *args], timeout=remaining, check=True)
 
 control('boot')
 control('bootstatus', '-b')
-# After a cold migration the first status override can take over 90s.
-# Only an on-time boot gets the reserve, shared by both commands once.
-ready = time.monotonic()
-if ready >= deadline:
-    sys.exit('No simulator setup time left for status_bar.')
-if deadline - ready < 120:
-    print(f'Boot completed with {deadline - ready:.1f}s left. Sharing 120s for status and keyboard setup.', flush=True)
-    deadline = ready + 120
 control('status_bar', 'override', '--time', '9:41', '--batteryState', 'charged', '--batteryLevel', '100')
 # Mark the slide-to-type introduction seen before the first editor appears.
 control('spawn', 'defaults', 'write', 'com.apple.keyboard.preferences', 'DidShowContinuousPathIntroduction', '-bool', 'true')

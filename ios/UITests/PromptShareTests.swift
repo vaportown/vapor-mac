@@ -9,7 +9,12 @@ final class PromptShareTests: XCTestCase {
     // Emit the phase before querying either so the original failure survives.
     private func diagnoseShare(_ failure: String, in app: XCUIApplication) {
         FileHandle.standardError.write(Data((failure + "\n").utf8))
-        FileHandle.standardError.write(Data((String(app.debugDescription.prefix(8192)) + "\n").utf8))
+        // The activity sheet follows the entire composer in the hierarchy.
+        // Keep both ends of one snapshot if the screenshot service is stuck.
+        let hierarchy = app.debugDescription
+        let excerpt = hierarchy.count <= 16384 ? hierarchy
+            : String(hierarchy.prefix(8192)) + "\n…\n" + String(hierarchy.suffix(8192))
+        FileHandle.standardError.write(Data((excerpt + "\n").utf8))
     }
 
     private func capture(_ name: String) {

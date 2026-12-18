@@ -134,8 +134,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "Both hosted attempts on run 50308950771 reached the three link frames showing Save, review and one copy after relaunch. The next share first opened an empty system container. On retry the selected extension never showed Save, then its failure screenshot timed out. The four share actions now resolve fresh 44-point targets and emit phase diagnostics before taking failure screenshots. Separate simulator jobs isolate the link and text scenarios while the three text operations stay together. The two new guards failed before the split and all 42 scope tests pass with it. All 35 prior inbox and draft checks passed, including interruptions, retries and pairing isolation. The dedicated simulator must still verify both groups and the added note image.",
-    "fingerprint": "6e5f085da13324d220942c5776f1bf5ce7c4ec4d9c3f4d4ced1fa96d44727f06"
+    "evidence": "Run 50308950771 recorded all three link views on both attempts. Run 50329178765 passed text sharing and the other groups. One link run exhausted the keyboard budget. On retry the system sheet offered Vapor but no Save button appeared and its failure screenshot timed out. The simulator now supplies a local preview for the synthetic URL. It still shares the URL itself and checks the full address, review before append and one copy after relaunch. The failure log keeps both ends of one accessibility snapshot. The two new checks failed on the old code. All 43 scope tests and Swift 6 checks of the iOS 17 fixture and share tests passed. Rerun both native share scenarios on fresh simulators.",
+    "fingerprint": "16c4960f1c97ba1c9cabd4d8d17e79f99a35bfcc5f516994093e25e7c599ce7d"
   },
   "shortcut.notation": {
     "assessment": "supported",

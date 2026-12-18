@@ -620,7 +620,9 @@ class CIScopeTests(unittest.TestCase):
         source = (ROOT / "ios/UITests/PromptShareTests.swift").read_text()
         helper = source.split("private func diagnoseShare(", 1)[-1].split("\n    }", 1)[0]
         self.assertIn("FileHandle.standardError.write", helper)
-        self.assertIn("app.debugDescription.prefix(", helper)
+        self.assertEqual(helper.count("app.debugDescription"), 1)
+        self.assertIn("hierarchy.prefix(8192)", helper)
+        self.assertIn("hierarchy.suffix(8192)", helper)
         for marker in ("failed-share-source-", "failed-share-sheet-", "failed-share-extension"):
             before = source.split('capture("' + marker, 1)[0].split("\n        }")[-1]
             self.assertIn("diagnoseShare(", before)
@@ -637,6 +639,14 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('app.buttons["New session"]', helper)
         self.assertIn(r'button.wait(for: \.isHittable, toEqual: true, timeout: 12)', helper)
         self.assertNotIn(".tap()", helper)
+
+    def test_share_link_supplies_its_preview_before_presenting_the_system_sheet(self):
+        fixture = (ROOT / "Sources/VaporIOS/IOSSessionsView.swift").read_text()
+        link = fixture.split('ShareLink("Share sample link",', 1)[1].split(
+            '.accessibilityIdentifier("vapor.fixture.share-link")', 1)[0]
+        self.assertIn('item: URL(string: "https://example.test/" + id.uuidString + ".")!', link)
+        self.assertIn('preview: SharePreview("Sample link")', link)
+        self.assertEqual(fixture.count('ShareLink("Share sample link",'), 1)
 
     def test_each_sample_share_resolves_one_settled_source_after_reopening_the_composer(self):
         source = (ROOT / "ios/UITests/PromptShareTests.swift").read_text()
@@ -831,10 +841,14 @@ class CIScopeTests(unittest.TestCase):
         device = "12345678-90AB-4CDE-8123-0123456789AB"
         inventory = {"runtimes": [{"identifier": "runtime.iOS-26", "isAvailable": True, "version": "26.2"}],
                      "devicetypes": [{"identifier": "phone", "name": "iPhone 16"}]}
-        # Remaining time logged before each action in #563 host-access. After
-        # cold migration, status_bar had just 28.7s. Other runs used up to 90.3s.
-        recorded = [360, 300.4, 299.7, 298.9, 295.1, 28.7]
-        for case in ("warm", "cold", "host-access", "missing", "stall", "overrun", "error",
+        # Remaining seconds before each action on two #563 runners. The Share
+        # keyboard command ran out at 33.6s. Model a 45s write and keep both
+        # actions within the original 360 + 120 second ceiling.
+        recorded = {
+            "host-access": ([360, 300.4, 299.7, 298.9, 295.1, 28.7], 90.3, 9.2, 58.4),
+            "share": ([360, 287.6, 287.1, 286.6, 283.5, 144.4], 110.8, 45, 120),
+        }
+        for case in ("warm", "cold", *recorded, "missing", "stall", "overrun", "error",
                      "status-timeout", "post-overrun", "keyboard-timeout"):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
                 path = Path(folder, "runner.json")
@@ -845,19 +859,21 @@ class CIScopeTests(unittest.TestCase):
                     self.assertEqual(args[:2], ["xcrun", "simctl"])
                     action = args[2]
                     actions.append(action)
-                    if case == "host-access":
-                        if len(actions) < len(recorded):
-                            self.assertAlmostEqual(timeout, recorded[len(actions) - 1])
-                            clock[0] = 460 - recorded[len(actions)]
+                    self.assertLessEqual(clock[0] + timeout, 580)
+                    if case in recorded:
+                        trace, status, keyboard, remaining = recorded[case]
+                        if len(actions) < len(trace):
+                            self.assertAlmostEqual(timeout, trace[len(actions) - 1])
+                            clock[0] = 460 - trace[len(actions)]
                         else:
-                            duration = 90.3 if action == "status_bar" else 9.2
+                            duration = status if action == "status_bar" else keyboard
                             if timeout < duration:
                                 raise subprocess.TimeoutExpired(args, timeout)
-                            self.assertAlmostEqual(timeout, 120 if action == "status_bar" else 29.7)
+                            self.assertAlmostEqual(timeout, max(120, trace[-1]) if action == "status_bar" else remaining)
                             clock[0] += duration
                     else:
                         # Default boot completes at 375. A faster one keeps the original deadline.
-                        end = 495 if action in ("status_bar", "spawn") and case != "warm" else 460
+                        end = 460 if case == "warm" else {"status_bar": 495, "spawn": 507}.get(action, 460)
                         self.assertAlmostEqual(timeout, end - clock[0])
                         clock[0] += {"boot": 111, "bootstatus": 50 if case == "warm" else 128}.get(action, 12)
                     if action == "list":
@@ -900,7 +916,7 @@ class CIScopeTests(unittest.TestCase):
                     self.assertEqual(received.getvalue().strip(), device)
                     self.assertEqual(json.loads(path.read_text())["ownedSimulator"], device)
                     with patch("sys.argv", ["-", str(path), device]):
-                        if case in ("warm", "cold", "host-access"):
+                        if case in ("warm", "cold", *recorded):
                             exec(boot, {})
                         else:
                             expected = {"overrun": SystemExit, "stall": subprocess.TimeoutExpired,
@@ -911,7 +927,7 @@ class CIScopeTests(unittest.TestCase):
                 expected = ["list", "list", "create", "boot", "bootstatus"]
                 if case not in ("stall", "overrun"):
                     expected.append("status_bar")
-                if case in ("warm", "cold", "host-access", "keyboard-timeout"):
+                if case in ("warm", "cold", *recorded, "keyboard-timeout"):
                     expected.append("spawn")
                 self.assertEqual(actions, expected)
 
