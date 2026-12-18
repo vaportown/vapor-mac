@@ -2,6 +2,17 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.84
+
+- Open and close previews faster in long archives when you use Full Keyboard Access or assistive navigation.
+- Load the next page of older sessions faster with Full Keyboard Access or assistive navigation enabled.
+- Find visits sooner in Vapor Browser. Confirming saved actions and sending large automation requests also take less time.
+- Search a shared article or PDF on iPhone, filter pages without text, and return to your place. With a separate session code, you can review a request for your agent to add the summary to the saved Markdown.
+- In a session on iPhone, open Music to compare .vmusic projects, play a WAV from Files, save a desktop copy or copy a link for one score. Long scores now use the web player’s share format on both iPhone and Mac.
+- Shared Files and Links on iPhone stay with the session and Mac that shared them. Return to a folder after reading a document or viewing a PNG. Switching Macs or losing access closes the preview.
+- Drag a Mission onto another card to move it. If the grid changes during the drag, the old drop can no longer move a replacement card.
+- Open a PNG from a saved Forum post on iPhone when the Mac shares that file with the same session. Withdrawing the preview closes the image and leaves the caption in the post.
+
 ## 0.14.83
 
 - On this Mac, describe a change in Mission chat and choose Edit Mission. Review the proposed instructions, title, interval or daily limit before saving. Requires Vapor 0.7.61 or later.
