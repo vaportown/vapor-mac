@@ -718,6 +718,24 @@ final class ApprovalsTests: XCTestCase {
         }
     }
 
+    // spec[verify notification.needs-you.withdrawn]
+    func testLongIdentifiersStillResolveAfterAnAmbiguousRemoval() {
+        let history = (0..<PoolState.maxTrackedTasks).map { task("older-\($0)") }
+        let long = String(repeating: "é", count: 129)
+        for (id, host) in [(long, "first"), ("task", long)] {
+            var first = task(id, attention: TaskAttention(kind: .permission, message: "Wait", sinceSecs: 500))
+            first.hostId = host
+            var second = first
+            second.hostId = "other"
+            var snapshot = NeedsYouNotificationSnapshot(history + [first, second])
+            let remove = PoolEvent.taskRemoved(taskId: id)
+            XCTAssertNil(snapshot.apply(remove, host: nil))
+            XCTAssertEqual(snapshot.apply(remove, host: host), NeedsYouReminders.identifier(for: first))
+            XCTAssertEqual(snapshot.apply(remove, host: nil), NeedsYouReminders.identifier(for: second))
+            XCTAssertTrue(snapshot.openIdentifiers.isEmpty)
+        }
+    }
+
     func testNotificationSnapshotRequiresAnExactHostAndUsesTheSameRemovalKey() {
         var waiting = task("task:old", attention: TaskAttention(kind: .permission, message: "Waiting", sinceSecs: 1_000))
         waiting.hostId = "caf\u{e9}"
