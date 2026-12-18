@@ -2,6 +2,24 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import Foundation
+
+#if VAPOR_INTERFACE_PREFLIGHT
+@main
+enum InterfaceWordsTests {
+    static func main() async throws {
+        let (scanned, found) = try await scanSources()
+        guard scanned > 50 else {
+            print("Expected to read the app's sources.")
+            exit(1)
+        }
+        guard found.isEmpty else {
+            for line in found { print(line) }
+            print("Interface text uses a retired word for a harness or a session.")
+            exit(1)
+        }
+    }
+}
+#else
 import XCTest
 @testable import VaporMacCore
 
@@ -10,83 +28,10 @@ import XCTest
 /// literal under `Sources/`, outside generated bindings.
 /// spec[verify naming.session.sense] spec[ref naming.harness.sense]
 final class InterfaceWordsTests: XCTestCase {
-    /// Generated code is renamed where it is generated.
-    static let excludedPaths = [
-        "Sources/VaporCoreBindings/",
-    ]
-
-    /// Exact strings that keep a retired word in a sense the glossary keeps.
-    static let kept: Set<String> = [
-        // Reason strings the daemon sends and the app matches.
-        "Local seat identity unavailable",
-        "Duplicate provider seat",
-        // The native SDK reports the end of a connection task.
-        "connection task stopped",
-        // A flight recorder detail, which names the wire field.
-        "account= status=",
-    ]
-
-    /// Phrases inside a string that name something else: the vapor.town account, and the
-    /// separate program that assigns provider logins to Macs.
-    static let keptPhrases = [
-        "vapor.town account",
-        "Vapor Account",
-        "account manager",
-    ]
-
-    static let retired = #"\b([Aa]ccounts?|ACCOUNTS?|[Tt]asks?|TASKS?|[Ss]eats?|SEATS?)\b"#
-    // Compiled once: the scan checks many strings.
-    static let retiredPattern = try! NSRegularExpression(pattern: retired)
-
-    // A single-line literal must have a quote before the word. In a
-    // multiline literal the opening quote may be on an earlier line.
-    // In either case, removing an interpolation can join parts of a word.
-    static let quoted = try! NSRegularExpression(
-        pattern: #"\"[^\"\r\n]*(?:account|task|seat|\\)"#, options: [.caseInsensitive])
-    static let multiline = try! NSRegularExpression(
-        pattern: #"\"\"\"|account|task|seat|\\"#, options: [.caseInsensitive])
-
     func testInterfaceTextSaysHarnessAndSession() async throws {
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let prefixLength = root.standardizedFileURL.path.count + 1
-        let sources = root.appendingPathComponent("Sources")
-        let files = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)?
-            .compactMap { $0 as? URL }
-            .filter { $0.pathExtension == "swift" } ?? []
-        // Each file has its own multiline state. Read whole files in four batches
-        // and report failures in a stable order on the test’s task.
-        let workers = 4
-        var scanned = 0
-        var found: [String] = []
-        try await withThrowingTaskGroup(of: (Int, [String]).self) { group in
-            for first in 0..<workers {
-                let batch = stride(from: first, to: files.count, by: workers).map { files[$0] }
-                group.addTask { try Self.scan(batch, prefixLength: prefixLength) }
-            }
-            for try await (count, lines) in group {
-                scanned += count
-                found += lines
-            }
-        }
-        found.sort()
+        let (scanned, found) = try await Self.scanSources()
         XCTAssertGreaterThan(scanned, 50, "The scan must read the app's sources.")
         XCTAssertEqual(found, [], "Interface text uses a retired word for a harness or a session.")
-    }
-
-    private static func scan(_ files: [URL], prefixLength: Int) throws -> (Int, [String]) {
-        var scanned = 0
-        var found: [String] = []
-        for file in files {
-            let path = String(file.standardizedFileURL.path.dropFirst(prefixLength))
-            if Self.excludedPaths.contains(where: { path.hasPrefix($0) }) { continue }
-            scanned += 1
-            let source = try String(contentsOf: file, encoding: .utf8)
-            for (line, text) in Self.retiredUses(in: source) {
-                found.append("\(path):\(line): \(text)")
-            }
-        }
-        return (scanned, found)
     }
 
     func testSummaryAndFactsSayHarness() {
@@ -231,6 +176,88 @@ final class InterfaceWordsTests: XCTestCase {
             XCTAssertEqual(fast.map(\.0), full.map(\.0))
             XCTAssertEqual(fast.map(\.1), full.map(\.1))
         }
+    }
+}
+#endif
+
+// Run the same pass in the fast preflight and in both platform test suites.
+private extension InterfaceWordsTests {
+    /// Generated code is renamed where it is generated.
+    static let excludedPaths = [
+        "Sources/VaporCoreBindings/",
+    ]
+
+    /// Exact strings that keep a retired word in a sense the glossary keeps.
+    static let kept: Set<String> = [
+        // Reason strings the daemon sends and the app matches.
+        "Local seat identity unavailable",
+        "Duplicate provider seat",
+        // The native SDK reports the end of a connection task.
+        "connection task stopped",
+        // A flight recorder detail, which names the wire field.
+        "account= status=",
+    ]
+
+    /// Phrases inside a string that name something else: the vapor.town account, and the
+    /// separate program that assigns provider logins to Macs.
+    static let keptPhrases = [
+        "vapor.town account",
+        "Vapor Account",
+        "account manager",
+    ]
+
+    static let retired = #"\b([Aa]ccounts?|ACCOUNTS?|[Tt]asks?|TASKS?|[Ss]eats?|SEATS?)\b"#
+    // Compiled once: the scan checks many strings.
+    static let retiredPattern = try! NSRegularExpression(pattern: retired)
+
+    // A single-line literal must have a quote before the word. In a
+    // multiline literal the opening quote may be on an earlier line.
+    // In either case, removing an interpolation can join parts of a word.
+    static let quoted = try! NSRegularExpression(
+        pattern: #"\"[^\"\r\n]*(?:account|task|seat|\\)"#, options: [.caseInsensitive])
+    static let multiline = try! NSRegularExpression(
+        pattern: #"\"\"\"|account|task|seat|\\"#, options: [.caseInsensitive])
+
+    static func scanSources() async throws -> (Int, [String]) {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let prefixLength = root.standardizedFileURL.path.count + 1
+        let sources = root.appendingPathComponent("Sources")
+        let files = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)?
+            .compactMap { $0 as? URL }
+            .filter { $0.pathExtension == "swift" } ?? []
+        // Each file has its own multiline state. Read whole files in four batches
+        // and report failures in a stable order on the test’s task.
+        let workers = 4
+        var scanned = 0
+        var found: [String] = []
+        try await withThrowingTaskGroup(of: (Int, [String]).self) { group in
+            for first in 0..<workers {
+                let batch = stride(from: first, to: files.count, by: workers).map { files[$0] }
+                group.addTask { try Self.scan(batch, prefixLength: prefixLength) }
+            }
+            for try await (count, lines) in group {
+                scanned += count
+                found += lines
+            }
+        }
+        found.sort()
+        return (scanned, found)
+    }
+
+    private static func scan(_ files: [URL], prefixLength: Int) throws -> (Int, [String]) {
+        var scanned = 0
+        var found: [String] = []
+        for file in files {
+            let path = String(file.standardizedFileURL.path.dropFirst(prefixLength))
+            if Self.excludedPaths.contains(where: { path.hasPrefix($0) }) { continue }
+            scanned += 1
+            let source = try String(contentsOf: file, encoding: .utf8)
+            for (line, text) in Self.retiredUses(in: source) {
+                found.append("\(path):\(line): \(text)")
+            }
+        }
+        return (scanned, found)
     }
 
     static func usesRetiredWord(_ text: String) -> Bool {

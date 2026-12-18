@@ -194,6 +194,15 @@ if errors:
 print("verify-repo OK (workflows SHA-pinned with permissions; VaporMacCore pure; no personal paths; iOS version matches).")
 PY
 
+# Run the actual interface scanner before building the app or test bundle.
+(
+    scratch="$(mktemp -d)"
+    trap 'rm -f "$scratch/check-interface"; rmdir "$scratch"' EXIT
+    swiftc -parse-as-library -D VAPOR_INTERFACE_PREFLIGHT \
+        "$ROOT_DIR/Tests/VaporMacCoreTests/InterfaceWordsTests.swift" -o "$scratch/check-interface"
+    "$scratch/check-interface"
+)
+
 python3 scripts/model-vendor-icons.py --check
 python3 scripts/check-app-core-sdk.py
 python3 scripts/test-codeql-coverage.py

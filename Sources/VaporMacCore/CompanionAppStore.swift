@@ -369,7 +369,7 @@ public enum CompanionStorePolicy {
 
     /// Cloud Relay can show work from a Mac or Linux computer.
     public static let noMacsTitle = "No computers connected yet"
-    public static let noMacsMessage = "Install Vapor on your Mac or Linux computer from vapor.town. Sign in with the same account you use on this iPhone to see your sessions."
+    public static let noMacsMessage = "Install Vapor on your Mac or Linux computer from vapor.town. Use the same Vapor login on both devices to see your sessions."
 
     /// True in the App Store build. Every shared view there shows `noAccessMessage` for a 402,
     /// because the relay's own text names a price.
