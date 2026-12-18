@@ -490,6 +490,11 @@ public struct VaporClient: Sendable {
         try buildCloudRequest(method: "GET", path: "/api/relay/v1/sync/quota", bearerToken: token)
     }
 
+    /// The daemon gives Rex six seconds to answer, after any request already in Rex has
+    /// had its six. A person who clicked is not kept a minute for an answer that would
+    /// say only that Rex is slow.
+    static let focusTimeout: TimeInterval = 15
+
     // MARK: - Async Network Operations (macOS + iOS)
 
     #if os(macOS) || os(iOS)
@@ -630,11 +635,6 @@ public struct VaporClient: Sendable {
         request.timeoutInterval = Self.focusTimeout
         return try JSONDecoder().decode(FocusTaskResponse.self, from: try await executeRaw(request))
     }
-
-    /// The daemon gives Rex six seconds to answer, after any request already in Rex has
-    /// had its six. A person who clicked is not kept a minute for an answer that would
-    /// say only that Rex is slow.
-    static let focusTimeout: TimeInterval = 15
 
     public func dismissTask(id: String, hostId: String? = nil) async throws -> DismissTaskResponse {
         let encoded = Self.encodePathSegment(id)

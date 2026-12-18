@@ -54,12 +54,18 @@ for swift_file in sorted((root / "Sources" / "VaporMacCore").rglob("*.swift")):
     # Swift 6.0 can parse @concurrent inside an inactive platform branch
     # even when it contains a nested compiler check. Gate the syntax first.
     lines = text.splitlines()
-    depth = 0
+    # URLRequest construction is portable. Only the Apple transport defines
+    # executeRaw, even when FoundationNetworking supplies URLRequest on Linux.
+    apple = []
     for number, line in enumerate(lines, 1):
-        if re.match(r"^\s*#if\b", line):
-            depth += 1
-        elif re.match(r"^\s*#endif\b", line):
-            depth -= 1
+        code = line.partition("//")[0].strip()
+        if re.match(r"#(?:else|elseif|endif)\b", code) and apple:
+            apple.pop()
+        if re.match(r"#(?:if|else|elseif)\b", code):
+            apple.append(bool(re.fullmatch(r"#(?:if|elseif)\s+os\((?:macOS|iOS)\)(?:\s*\|\|\s*os\((?:macOS|iOS)\))?", code)))
+        if re.search(r"\bexecuteRaw\s*\(", code) and not any(apple):
+            errors.append(f"{swift_file}:{number}: put executeRaw in an Apple-only #if branch and keep request builders portable")
+        depth = len(apple)
         if not re.match(r"^\s*@concurrent\b", line):
             continue
         previous = lines[number - 2].strip() if number > 1 else ""

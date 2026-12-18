@@ -131,8 +131,10 @@ extension VaporClient {
         return request
     }
 
+    #if os(macOS) || os(iOS)
     public func focusConfirmedTask(_ task: TaskRecord) async throws -> FocusTaskResponse {
         let request = try confirmedFocusRequest(task)
         return try JSONDecoder().decode(FocusTaskResponse.self, from: await executeRaw(request))
     }
+    #endif
 }

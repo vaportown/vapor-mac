@@ -142,7 +142,9 @@ final class MissionReaderUpdateTests: XCTestCase {
             // here and count visits without adding a measurement to the view.
             let visits = OSAllocatedUnfairLock(initialState: 0)
             let view = MissionPageView(journey: model, fromGrid: true)
-                .environment(\.phoneMissionAccess, PhoneMissionAccess { _ in
+                .environment(\.phoneMissionAccess, PhoneMissionAccess(readHere: { _ in
+                    XCTFail("Declined access must never open a session")
+                }) { _ in
                     visits.withLock { $0 += 1 }
                     return false
                 })
