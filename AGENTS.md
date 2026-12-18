@@ -351,7 +351,7 @@ On a dedicated iPhone runner, replay `ios-session-activity` with the pinned vlin
 
 ## Nearby file previews
 
-On the dedicated simulator runner, use `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-nearby-folder`. Open Drafts, read Review.txt, go back to the parent, and find the empty Archives folder on the next page. Return to the file and stop sharing while the session keeps updating. When the Mac shares again, open Files and select the file. Disconnect and reconnect. The tab and its contents must stay closed.
+On the dedicated simulator runner, use `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-nearby-folder`. Open Drafts and read Review.txt. Return to the folder, expand Review.png, and restore the split view. Find empty Archives on the next page. Open the image again and switch to MacBook. The previous preview must disappear. Return to Mac Studio, open the fresh offer, and stop sharing while the image is open. When the Mac shares again, open Files and select the text file. Disconnect and reconnect. The tab and its contents must stay closed.
 
 On dedicated devices, use a disposable folder on a Mac advertising `files-directory-person-v1` and `files-preview-person-v1`. Share summaries for the same session, open Files, choose Share a folder with iPhone, select the folder, and review its name. Cancel first and confirm no folder appears. On a second visit, choose Share folder. Stop sharing or leave the file list during a read. No later page or block from that visit can open.
 

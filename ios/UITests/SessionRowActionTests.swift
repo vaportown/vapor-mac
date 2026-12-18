@@ -218,7 +218,7 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 5))
     }
 
-    // spec[verify session.live.revocation] spec[verify files.preview.from-paired-host]
+    // spec[verify session.live.revocation] spec[verify files.preview.from-paired-host] spec[verify files.preview.directory]
     func testNearbyFolderReturnsToTheSameListAndClosesOnDisconnect() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -227,12 +227,11 @@ final class SessionRowActionTests: XCTestCase {
         app.launch()
         openBuildSession(in: app)
         func control(_ id: String, named: String? = nil) -> XCUIElement {
-            let button = app.buttons["ios." + id]
+            let buttons = app.buttons.matching(identifier: "ios." + id)
+            let matches = named.map { buttons.matching(NSPredicate(format: "label CONTAINS %@", $0)) } ?? buttons
+            let button = matches.firstMatch
             XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8), id)
-            if let named {
-                let match = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", named), object: button)
-                XCTAssertEqual(XCTWaiter.wait(for: [match], timeout: 5), .completed, id)
-            }
+            XCTAssertEqual(matches.count, 1, id)
             return button
         }
         func tap(_ id: String, named: String? = nil) {
@@ -246,9 +245,11 @@ final class SessionRowActionTests: XCTestCase {
             add(image)
         }
         let text = app.staticTexts["ios.files.text"]
+        let png = app.images["ios.files.image"]
         let tab = control("files.open", named: "Shared folder")
         func checkClosed() {
             XCTAssertTrue(text.waitForNonExistence(timeout: 6))
+            XCTAssertTrue(png.waitForNonExistence(timeout: 6))
             XCTAssertFalse(app.buttons["ios.folder.back"].exists)
             XCTAssertFalse(app.buttons["ios.folder.child"].exists)
             XCTAssertFalse(app.buttons["ios.folder.file"].exists)
@@ -259,6 +260,12 @@ final class SessionRowActionTests: XCTestCase {
             tap("folder.child", named: "Drafts")
             tap("folder.file", named: "Review.txt")
             XCTAssertTrue(text.wait(for: \.label, toEqual: "Ready for the second review.", timeout: 8))
+        }
+        func openImage() {
+            tap("folder.file", named: "Review.png")
+            XCTAssertTrue(png.waitForExistence(timeout: 8))
+            XCTAssertEqual(png.label, "Shared PNG preview")
+            XCTAssertFalse(text.exists)
         }
         XCTAssertFalse(tab.label.contains("Drafts"))
         XCTAssertFalse(app.buttons["ios.folder.child"].exists)
@@ -271,6 +278,15 @@ final class SessionRowActionTests: XCTestCase {
         tap("folder.back")
         XCTAssertTrue(text.waitForNonExistence(timeout: 5))
         _ = control("folder.file", named: "Review.txt")
+        openImage()
+        tap("files.expand", named: "Expand")
+        _ = control("files.expand", named: "Restore")
+        XCTAssertTrue(png.isHittable)
+        capture("ios-folder-image")
+        tap("files.expand", named: "Restore")
+        tap("folder.back")
+        XCTAssertTrue(png.waitForNonExistence(timeout: 5))
+        _ = control("folder.file", named: "Review.png")
         tap("folder.up")
         tap("folder.next")
         tap("folder.child", named: "Archives")
@@ -278,7 +294,26 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertFalse(text.exists)
         capture("ios-folder-empty")
         tap("folder.up")
-        openReview()
+        tap("folder.child", named: "Drafts")
+        openImage()
+        func navigate(_ label: String) {
+            let button = app.buttons[label]
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8), label)
+            tapSheetTarget(button, in: app, label)
+        }
+        navigate("Back")
+        navigate("MacBook")
+        XCTAssertTrue(app.buttons["vapor.sessions.row.laptop:laptop-docs"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["vapor.sessions.row.studio:studio-build"].exists)
+        checkClosed()
+        capture("ios-folder-switched")
+        navigate("Mac Studio")
+        openBuildSession(in: app)
+        _ = control("files.open", named: "Shared folder")
+        XCTAssertFalse(png.exists || text.exists)
+        tap("files.open")
+        tap("folder.child", named: "Drafts")
+        openImage()
         let activity = app.staticTexts["ios.activity.message"]
         tap("preview.next")
         XCTAssertTrue(activity.wait(for: \.label, toEqual: "Editing files", timeout: 6))

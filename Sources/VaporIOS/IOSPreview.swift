@@ -466,7 +466,7 @@ enum IOSPreview {
     }
 
     @ViewBuilder static func summaryHistory(for task: TaskRecord, store: IOSPoolStore, input: Binding<IOSPairedInput.Invitation?>, reading: NearbyReading.Reader, files: NearbyFilePreview.Reader) -> some View {
-        if IOSPreviewScenario.current == .sessionRowActions, task.id == "studio-build",
+        if IOSPreviewScenario.current == .sessionRowActions, task.hostId == "studio", task.id == "studio-build",
            let mode = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] {
             if mode == "history" { SummaryPreview(store: store, input: input) }
             if mode == "live-history" {
@@ -571,8 +571,8 @@ enum IOSPreview {
                     // The Mac explicitly approves again before disconnection.
                     // Reconnecting the session alone must never recreate a tab.
                     if step == 0 || step == 2 {
-                        let subject = FieldSubject(kind: .session, id: "studio-build", host: "studio", project: "demo")
-                        _ = try? await NearbyFolder.example(publisher, visit: visit, subject: subject)
+                        let subject = FieldSubject(kind: .session, id: "studio-build", host: "studio", project: "vapor")
+                        _ = try? await NearbyFolder.example(publisher, visit: visit, subject: subject, image: IOSPreview.chartPNG())
                     }
                     let grant = await publisher.confirmedFolder(visit: visit)
                     guard !Task.isCancelled else { return }
@@ -597,7 +597,7 @@ enum IOSPreview {
         @State private var publisher = NearbyFilePreview.Publisher()
         @State private var visit = UUID()
         @State private var sample: Sample
-        private let subject = FieldSubject(kind: .session, id: "studio-build", host: "studio", project: "demo")
+        private let subject = FieldSubject(kind: .session, id: "studio-build", host: "studio", project: "vapor")
 
         init(reader: NearbyFilePreview.Reader, startWithText: Bool = true) {
             self.reader = reader
@@ -652,7 +652,7 @@ enum IOSPreview {
         @State private var saved = Saved()
 
         var body: some View {
-            let subject = FieldSubject(kind: .session, id: "studio-build", host: "studio", project: "demo")
+            let subject = FieldSubject(kind: .session, id: "studio-build", host: "studio", project: "vapor")
             Text("Reading summaries").font(IOSType.caption)
                 .task(id: step) { [step] in
                     guard !Task.isCancelled else { return }

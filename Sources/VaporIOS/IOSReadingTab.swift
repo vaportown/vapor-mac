@@ -11,7 +11,8 @@ import VaporUI
 struct IOSReadingTab<Content: View>: View {
     let reader: NearbyReading.Reader
     let files: NearbyFilePreview.Reader
-    let current: Bool
+    let subject: FieldSubject
+    let current: @MainActor @Sendable () -> Bool
     @ViewBuilder let conversation: () -> Content
     @Environment(\.scenePhase) private var scene
     @State private var full = false
@@ -20,7 +21,7 @@ struct IOSReadingTab<Content: View>: View {
         GeometryReader { geometry in
             let height = geometry.size.height
             let compact = height < 540
-            let selection = current && scene == .active ? PhonePanelOffer(links: reader, files: files) : nil
+            let selection = scene == .active ? PhonePanelOffer(links: reader, files: files, subject: subject, current: current) : nil
             let expanded = selection != nil && (reader.expanded || files.expanded)
             let exclusive = expanded && (compact || full)
             let panelHeight = exclusive ? height : FieldPanelLayout.height(available: height, preferred: height * 0.55)
@@ -75,7 +76,7 @@ struct IOSReadingTab<Content: View>: View {
     }
 
     private func open(_ selection: PhonePanelOffer) {
-        guard current, scene == .active, selection.open() else { return }
+        guard scene == .active, selection.open(in: subject) else { return }
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 

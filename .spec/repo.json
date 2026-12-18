@@ -80,6 +80,9 @@
     "library.reader.chip": [
       {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-nearby-reading"}
     ],
+    "files.preview.directory": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-nearby-folder"}
+    ],
     "files.preview.from-paired-host": [
       {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-nearby-folder"},
       {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-nearby-file"}

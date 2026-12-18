@@ -1614,23 +1614,37 @@
       "after": "Reopen the last tab after reconnecting.",
       "expect": ["journeys.replay"]
     },
-    "replay.ios-folder-empty": {
+    "replay.ios-folder-image": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-nearby-folder/steps/2/image",
-      "value": "ios-folder-list.png",
+      "value": "ios-folder-text.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-folder-empty": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-nearby-folder/steps/3/image",
+      "value": "ios-folder-image.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-folder-switched": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-nearby-folder/steps/4/image",
+      "value": "ios-folder-empty.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
     "replay.ios-folder-withdrawn": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-nearby-folder/steps/3/image",
-      "value": "ios-folder-text.png",
+      "pointer": "/journeys/ios-nearby-folder/steps/5/image",
+      "value": "ios-folder-switched.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
     "replay.ios-folder-reconnected": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-nearby-folder/steps/4/image",
+      "pointer": "/journeys/ios-nearby-folder/steps/6/image",
       "value": "ios-folder-withdrawn.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]

@@ -317,7 +317,7 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-nearby-folder/run", "equals": ["bash", "scripts/replay-ios.sh", "session-media"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-nearby-folder/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-nearby-folder/steps", "each": "/expect"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-nearby-folder/steps", "each": "/image", "equals": ["ios-folder-list.png", "ios-folder-text.png", "ios-folder-empty.png", "ios-folder-withdrawn.png", "ios-folder-reconnected.png"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-nearby-folder/steps", "each": "/image", "equals": ["ios-folder-list.png", "ios-folder-text.png", "ios-folder-image.png", "ios-folder-empty.png", "ios-folder-switched.png", "ios-folder-withdrawn.png", "ios-folder-reconnected.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-nearby-file/run", "equals": ["bash", "scripts/replay-ios.sh", "access"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-nearby-file/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-nearby-file/steps", "each": "/expect"},

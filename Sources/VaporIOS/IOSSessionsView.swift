@@ -528,7 +528,8 @@ struct IOSSessionsView: View {
         #if DEBUG && targetEnvironment(simulator)
         if store.isPreview, IOSPreview.meetingStorage != nil { panel = store.client }
         #endif
-        return VaporFieldDetail(subject: FieldSubject(task, mode: mode, hosts: store.state.hosts), client: panel,
+        let subject = FieldSubject(task, mode: mode, hosts: store.state.hosts)
+        return VaporFieldDetail(subject: subject, client: panel,
                                 projects: store.state.projects) {
             GeometryReader { pane in
                 IOSSessionDetail(store: store, task: task, client: reader, hostName: store.state.hostName(for: task.hostId),
@@ -550,7 +551,7 @@ struct IOSSessionsView: View {
                     missionAnswer = review
                     store.beginMission()
                 })
-                    .id(task.hostIdentity)
+                    .id(subject)
                     .environment(\.vaporProjectLabels, VaporAppCoreBridge.shared.labels(for: visibleTasks, width: Float(pane.size.width)))
             }
         }
@@ -2281,7 +2282,15 @@ private struct IOSSessionDetail: View {
 
     // spec[impl session.timeline.composer]
     var body: some View {
-        IOSReadingTab(reader: reading, files: files, current: store.sessionActivity.isCurrent(task)) {
+        let subject = FieldSubject(task, mode: store.client.mode, hosts: store.state.hosts)
+        IOSReadingTab(reader: reading, files: files, subject: subject, current: { [weak store, task, visit = store.accountVisit] in
+            guard let store, store.accountVisit == visit, store.isSignedIn, !store.state.subscriptionRequired,
+                  !store.updateRequired, store.selectedTab == .tasks, store.sessionActivity.isCurrent(task),
+                  store.macChoices.permitsMissionSession(task.hostId),
+                  let row = store.sessionSelection.inspected(in: store.state.filteredTasks),
+                  PairedQuestionSession(row) == PairedQuestionSession(task) else { return false }
+            return FieldSubject(row, mode: store.client.mode, hosts: store.state.hosts) == subject
+        }) {
             // Apply the reader's flexible frame once. Otherwise the scan button
             // and the conversation each take half the remaining height.
             VStack(spacing: 0) {

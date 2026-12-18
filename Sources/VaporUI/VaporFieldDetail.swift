@@ -750,7 +750,7 @@ public struct VaporFieldDetail<Detail: View>: View {
                         save(tabs.adding(app), page: reading)
                     }.disabled(reading.saving)
                     #else
-                    PanelAppChoices(browser: browser != nil, offered: sharedItem?.app,
+                    PanelAppChoices(browser: browser != nil, offered: sharedItem?.visible(in: reading.subject)?.app,
                                     installed: allowed ? { app in
                         reading.chooseOnPhone(tabs.selectingOnPhone(.custom, installed: app))
                     } : nil) { app in
@@ -784,10 +784,10 @@ public struct VaporFieldDetail<Detail: View>: View {
             } else if tab.app == .custom, allowed, let target = tab.target {
                 PinnedNativeApp(target: target).id([tab.id, target])
             } else {
-                let offer = scene == .active && reading.subject.kind == .session ? sharedItem : nil
+                let offer = scene == .active ? sharedItem?.visible(in: reading.subject) : nil
                 PhonePanelGuide(app: tab.app, session: reading.subject.kind == .session, offer: offer, open: {
                     guard scene == .active, self.reading === reading, reading.tab == tab,
-                          let offer, offer == sharedItem, offer.app == tab.app, offer.open() else { return }
+                          let offer, offer == sharedItem, offer.app == tab.app, offer.open(in: reading.subject) else { return }
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                     reading.expandedSheet = false
                     collapse()
