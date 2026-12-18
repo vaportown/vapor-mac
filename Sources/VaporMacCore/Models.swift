@@ -1298,8 +1298,13 @@ public enum SessionIdentity {
     /// Keep ordinary keys, including local IDs, stable. Reserve % for encoded
     /// components. Base64 contains neither the prefix nor the separator.
     public static func component(_ value: String) -> String {
-        if value.utf8.allSatisfy({ $0 < 128 && $0 != 37 && $0 != 58 }) { return value }
-        return "%" + Data(value.utf8).base64EncodedString()
+        var text = value
+        return text.withUTF8 { bytes in
+            for byte in bytes where byte >= 128 || byte == 37 || byte == 58 {
+                return "%" + Data(bytes).base64EncodedString()
+            }
+            return value
+        }
     }
 
     static func key(host: String?, id: String) -> String {

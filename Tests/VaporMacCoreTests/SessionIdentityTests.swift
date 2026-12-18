@@ -114,6 +114,12 @@ final class SessionIdentityTests: XCTestCase {
 
     // spec[verify sync.compat.released-apps+2]
     func testLocalAndPairedKeysAreDistinctWithoutChangingOrdinaryIDsOrWireBytes() throws {
+        for plain in ["", "task-123-4", "x\0y", "a\u{7f}"] {
+            XCTAssertEqual(SessionIdentity.component(plain), plain)
+        }
+        for escaped in ["%", "a:b", "x%y", first, second, "a🧭", String(repeating: "x", count: 32) + ":"] {
+            XCTAssertEqual(SessionIdentity.component(escaped), "%" + Data(escaped.utf8).base64EncodedString())
+        }
         XCTAssertEqual(row(nil, "task-123-4").hostIdentity, "task-123-4")
         XCTAssertEqual(row("studio", "task-123-4").hostIdentity, "studio:task-123-4")
         let hosts: [String?] = [nil, "", "a", "a:b", first, second, "%", "%3A"]

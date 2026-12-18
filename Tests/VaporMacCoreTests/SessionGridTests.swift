@@ -97,6 +97,17 @@ final class SessionGridTests: XCTestCase {
         XCTAssertEqual(archive.archived.map(\.id), ["e", "a"], "newest archive first")
     }
 
+    func testArchiveBreaksTimeTiesByHostIdentityAcrossOpenAndEndedSessions() {
+        let a = task("same", host: "a"), b = task("same", state: .exited, host: "b")
+        let c = task("c:local"), d = task("d", host: "d"), unmarked = task("same", host: "other")
+        var marks = SessionMarks()
+        for row in [a, b, c, d] {
+            marks.update(row, nowMs: 5) { $0.archivedAtMs = row.id == "d" ? 6 : 5 }
+        }
+        let grid = SessionGrid.arrange(open: [a, d, unmarked, c], ended: [b], marks: marks, archived: true)
+        XCTAssertEqual(grid.archived.map(\.hostIdentity), [d, c, a, b].map(\.hostIdentity))
+    }
+
     // spec[verify session.grid.stable-order]
     func testNewSessionsEnterFirstAndMovedCellsKeepTheirPlaces() {
         let tasks = [task("old", created: 1), task("mid", created: 2), task("new", created: 3)]
@@ -188,6 +199,24 @@ final class SessionGridIdentityTests: XCTestCase {
         older.update(task("t2", host: "laptop"), nowMs: 2) { $0.archivedAtMs = 2 }
         XCTAssertEqual(older.sessions["laptop:t2"]?.hostId, "laptop", "an edit there makes that Mac its own mark")
         XCTAssertNil(older.sessions["t2"]?.archivedAtMs)
+    }
+
+    func testLookupPrefersTheExactMarkThenTheFirstMatchingAlias() {
+        let local = task("same"), paired = task("same", host: "studio")
+        let marks = SessionMarks(sessions: [
+            "old-z": SessionMark(taskId: local.id, hostId: "studio", archivedAtMs: 3),
+            "old-a": SessionMark(taskId: local.id, hostId: "studio", archivedAtMs: 2),
+            paired.hostIdentity: SessionMark(taskId: local.id, hostId: "studio", archivedAtMs: 1),
+            "other": SessionMark(taskId: "different", hostId: "laptop", pinned: true),
+            "accent": SessionMark(taskId: "é", pinned: true),
+        ], localHostId: "studio")
+        let index = SessionMarks.Lookup(marks)
+        XCTAssertEqual(index.mark(for: paired)?.archivedAtMs, 1)
+        XCTAssertEqual(index.mark(for: local)?.archivedAtMs, 2)
+        XCTAssertNil(index.mark(for: task(local.id, host: "laptop")))
+        XCTAssertNil(index.mark(for: task("different", host: "studio")))
+        XCTAssertNil(index.mark(for: task("e\u{301}")))
+        XCTAssertEqual(index.mark(for: task("é"))?.pinned, true)
     }
 
     func testTheIndexAnswersLikeTheStoredKeyOnMixedIds() {

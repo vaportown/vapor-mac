@@ -294,13 +294,16 @@ public struct SessionMarks: Codable, Equatable, Sendable {
         public init(_ marks: SessionMarks) {
             self.marks = marks
             self.localHostId = marks.localHostId
-            byTaskId = Dictionary(grouping: marks.sessions.keys.sorted(), by: { marks.sessions[$0]!.taskId })
+            byTaskId = Dictionary(grouping: marks.sessions.keys, by: { marks.sessions[$0]!.taskId })
+                .mapValues { $0.count > 1 ? $0.sorted() : $0 }
         }
 
         public func mark(for task: TaskRecord) -> SessionMark? {
-            if let direct = marks.sessions[task.hostIdentity],
-               SessionMarks.sameSession(direct, task, localHostId: localHostId) { return direct }
             guard let keys = byTaskId[task.id] else { return nil }
+            // Only a choice between marks needs the exact storage key.
+            // A lone candidate still has to match the task and its Mac.
+            if keys.count > 1, let direct = marks.sessions[task.hostIdentity],
+               SessionMarks.sameSession(direct, task, localHostId: localHostId) { return direct }
             for key in keys {
                 if let mark = marks.sessions[key], SessionMarks.sameSession(mark, task, localHostId: localHostId) { return mark }
             }
@@ -432,12 +435,18 @@ public enum SessionGrid {
     /// The same, reading an index the caller already holds (the app keeps one per change of marks).
     public static func arrange(open: [TaskRecord], ended: [TaskRecord], lookup: SessionMarks.Lookup, archived: Bool) -> SessionGridLayout {
         if archived {
-            let shown = (open + ended).filter { lookup.mark(for: $0)?.archivedAtMs != nil }
-            return SessionGridLayout(archived: shown.sorted {
-                let a = lookup.mark(for: $0)?.archivedAtMs ?? 0
-                let b = lookup.mark(for: $1)?.archivedAtMs ?? 0
-                return a != b ? a > b : $0.hostIdentity < $1.hostIdentity
-            })
+            // Resolve each mark once. Sort small keys instead of looking up
+            // both tasks and moving full records on every comparison.
+            let tasks = open + ended
+            var rows: [(index: Int, time: Int64, id: String)] = []
+            for i in tasks.indices {
+                guard let time = lookup.mark(for: tasks[i])?.archivedAtMs else { continue }
+                rows.append((i, time, tasks[i].hostIdentity))
+            }
+            rows.sort { a, b in
+                a.time != b.time ? a.time > b.time : a.id < b.id
+            }
+            return SessionGridLayout(archived: rows.map { tasks[$0.index] })
         }
         // Each cell's mark is read once.
         var pinned: [TaskRecord] = [], sessions: [TaskRecord] = [], recent: [TaskRecord] = []
