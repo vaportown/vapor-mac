@@ -569,6 +569,29 @@ private final class IOSTabStub: URLProtocol {
         XCTAssertFalse(observe([nil, "unknown"], cost: 1).on)
     }
 
+    func testLocalSwitchCanFinishDuringTheSetupCheckpoint() {
+        func confirm(initial: String, after: String?) -> Bool {
+            var clock: TimeInterval = 0
+            var checkpoints = 0
+            var readsAfterSaving = 0
+            let on = confirmSheetSwitchOn(now: { clock }, pause: { clock += 0.1 }, checkpoint: {
+                if initial == "0" { XCTAssertGreaterThanOrEqual(clock, 5) }
+                checkpoints += 1
+            }) {
+                guard checkpoints > 0 else { return initial }
+                readsAfterSaving += 1
+                return after
+            }
+            XCTAssertEqual(checkpoints, 1)
+            XCTAssertEqual(readsAfterSaving, initial == "0" ? 1 : 0)
+            return on
+        }
+        XCTAssertTrue(confirm(initial: "1", after: nil))
+        XCTAssertTrue(confirm(initial: "0", after: "1"))
+        XCTAssertFalse(confirm(initial: "0", after: "0"))
+        XCTAssertFalse(confirm(initial: "0", after: nil))
+    }
+
     func testLocalSwitchNeedsAVisibleFullSizeTarget() throws {
         let bounds = CGRect(x: 30, y: 50, width: 320, height: 600)
         let row = CGRect(x: 46, y: 178, width: 288, height: 44)
@@ -646,15 +669,14 @@ private final class IOSTabStub: URLProtocol {
         XCTAssertTrue(local.waitForExistence(timeout: 5))
         XCTAssertEqual(local.value as? String, "0")
         tapSheetSwitch(local, in: app, "Local screen updates")
-        guard waitForSheetSwitchOn(
+        guard confirmSheetSwitchOn(
             now: { ProcessInfo.processInfo.systemUptime },
             pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) },
+            checkpoint: { capture("Shared tab local setup") },
             read: { local.value as? String }
         ) else {
-            capture("Shared tab switch stayed off")
             return XCTFail("Local screen updates did not turn on after one touch.")
         }
-        capture("Shared tab local setup")
         // The local network explanation moves Open down after the switch changes.
         tapSheetTarget(open, in: app, "Open shared tab")
         let stop = app.buttons["ios.browser.stop"]
