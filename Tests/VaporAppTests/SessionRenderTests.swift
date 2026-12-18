@@ -199,7 +199,8 @@ final class SessionRenderTests: XCTestCase {
         var body: some View {
             SessionCell(input: input, identity: input.task.hostIdentity, store: store, model: model,
                         overlayCoordinator: overlay, section: .sessions, edges: nil, density: .list,
-                        cellSpace: space, accounts: [], leases: [], relay: false, hostName: nil, pooled: true)
+                        cellSpace: space, accounts: [], leases: [], relay: false, hostName: nil, pooled: true,
+                        isSelected: model.pane == .sessions && model.selection == input.task.hostIdentity)
         }
     }
 #endif

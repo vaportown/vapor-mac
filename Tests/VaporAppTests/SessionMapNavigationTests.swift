@@ -310,6 +310,47 @@ final class SessionMapNavigationTests: XCTestCase {
 
     #if DEBUG
     // spec[verify session.grid.compare] spec[verify session.grid.recent]
+    func testRequestsUpdateTheVisibleCountWithoutRebuildingZoomAndOrder() throws {
+        _ = NSApplication.shared
+        let tasks = (0..<16).map { row("window-\($0)", UInt64($0), UInt64(100 - $0), "park") }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
+        let model = MainWindowModel(defaults: nil)
+        let rows = model.gridDocument(store)
+        // The last session has a Mission card of its own.
+        let visible = Array(tasks.dropLast())
+        let controls = SessionMapControls(store: store, model: model, overlay: VaporOverlayCoordinator(), width: 600,
+                                          movable: visible.count, rows: rows, sessions: visible, map: nil)
+        let previous = SessionGridMeasurement.active
+        let measurement = SessionGridMeasurement()
+        SessionGridMeasurement.active = measurement
+        defer { SessionGridMeasurement.active = previous }
+        let view = HStack { controls }.environment(\.accessibilityEnabled, true)
+        try SnapshotRenderer.renderPNG(view: view, to: temporarySnapshotURL(),
+                                       size: CGSize(width: 600, height: 80)) { host in
+            let initial = measurement.mapControlsBodies
+            XCTAssertGreaterThan(initial, 0)
+            for (index, count) in [(15, 0), (1, 1), (2, 2), (15, 2), (1, 1), (2, 0)] {
+                let task = tasks[index]
+                let waiting = store.state.tasks[index].needsYou
+                store.state.tasks[index] = waiting ? task : self.row(
+                    task.id, task.createdAtSecs, task.updatedAtSecs, "park", state: .waiting
+                )
+                XCTAssertTrue(rows === model.gridDocument(store))
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+                host.layoutSubtreeIfNeeded()
+                let id = "vapor.grid.next-request"
+                if count == 0 {
+                    XCTAssertNil(try? SnapshotRenderer.element(in: host, id: id, timeout: .milliseconds(100)))
+                } else {
+                    let label = count == 1 ? "1 needs you" : "2 need you"
+                    _ = try SnapshotRenderer.element(in: host, id: id, text: label, enabled: true)
+                }
+                XCTAssertEqual(measurement.mapControlsBodies, initial)
+            }
+        }
+    }
+
+    // spec[verify session.grid.compare] spec[verify session.grid.recent]
     func testMapControlsReachAWaitingSessionWithoutAFilter() throws {
         _ = NSApplication.shared
         VaporFonts.register()
