@@ -78,6 +78,11 @@ final class HarnessLoginRunnerTests: XCTestCase {
         let fakeCodex = bin.appendingPathComponent("codex")
         let script = """
         #!/bin/sh
+        if [ "$1" != "-c" ] || [ "$2" != 'cli_auth_credentials_store="file"' ]; then
+          echo "missing file-backed credential store flag: $*" >&2
+          exit 8
+        fi
+        shift 2
         if [ "$1" = "login" ] && [ "$2" = "status" ]; then
           exit 0
         fi
