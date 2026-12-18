@@ -381,8 +381,9 @@ final class SessionGridBand {
         }
         if changedRows { members = Set(document.ids) }
         self.document = document
-        previous = nil
-        update(clip: lastClip, keyboard: keyboard ?? self.keyboard, pressed: pressed)
+        // A selection, menu or new ordering can change membership without
+        // moving the viewport. Keep its anchor and refresh the occupants.
+        update(clip: lastClip, keyboard: keyboard ?? self.keyboard, pressed: pressed, refresh: true)
     }
 
     func report(frames: [String: CGRect], clip: CGRect, keyboard: Bool, pressed: Bool) {
@@ -399,7 +400,7 @@ final class SessionGridBand {
         if held != nil { update(clip: lastClip, keyboard: keyboard, pressed: false) }
     }
 
-    func update(clip: CGRect, keyboard: Bool, pressed: Bool) {
+    func update(clip: CGRect, keyboard: Bool, pressed: Bool, refresh: Bool = false) {
         guard let d = document else { return }
         let oldClip = lastClip
         lastClip = clip
@@ -422,25 +423,23 @@ final class SessionGridBand {
         // AppKit may start a drag before the grid sees its first clip change.
         // Preserve that one set of rows until release, even over a long drag.
         if pressed && held == nil { held = positions.map(\.key) }
-        if !pressed && held != nil {
-            held = nil
-            previous = nil
-        }
+        let released = !pressed && held != nil
+        if released { held = nil }
         let count = d.ids.count
         let per = d.columns
         let height = clip.height > 0 ? clip.height : 640
-        // Keep the same five extra rows for partial rows and prefetching.
-        // Let the viewport move within that buffer before recycling a card.
-        // A small reversal should not rebuild the cells we just scrolled past.
+        // Keep five extra rows. Reserve a partial row and at least half
+        // a row of prefetch above and below the visible cards.
         let buffer = 5 * per
         let length = min(count, Int(ceil(height / d.step)) * per + buffer)
-        // Anchor to the top so small height changes never shift the recycle
-        // cadence. Keep a partial row and at least half a row above it.
-        // The next full row of travel is available for direction changes.
         let margin = per - 1 + (per + 1) / 2
         let top = Int(floor(clip.minY / d.step * CGFloat(per)))
         let start = previous?.lowerBound ?? (top - 2 * per)
-        let adjusted = max(top - margin - per, min(start, top - margin))
+        // Let the grid travel back two rows before replacing cards. When
+        // the first and last sets overlap, start recycling one row sooner
+        // to spread the remaining replacements over more scroll steps.
+        let reversal = length <= count / 2 ? 2 * per : per
+        let adjusted = max(top - margin - reversal, min(start, top - margin))
         var first = min(count - length, max(0, adjusted))
         // spec[impl session.grid.layout]
         // The selection arrives before the clip moves. Reuse one spare cell
@@ -460,7 +459,7 @@ final class SessionGridBand {
             }
         }
         let range = first..<(first + length)
-        guard range != previous else { return }
+        guard refresh || released || range != previous else { return }
         previous = range
         var ids = Array(d.ids[max(0, first)..<min(count, range.upperBound)])
         if first < 0 { ids += d.ids.suffix(-first) }

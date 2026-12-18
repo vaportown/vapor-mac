@@ -1,0 +1,1 @@
+- Scroll back through Sessions or open a card menu with fewer interruptions as the grid reuses cards already on screen.
