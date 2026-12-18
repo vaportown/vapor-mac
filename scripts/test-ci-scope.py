@@ -374,6 +374,66 @@ class CIScopeTests(unittest.TestCase):
             self.assertIn(shard, matrix)
             self.assertIn('== "' + shard + '"', (ROOT / "scripts/replay-ios.sh").read_text())
 
+    def test_build_row_opens_once_through_the_settled_window_and_checks_the_destination(self):
+        source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        helper = source.split("private func openBuildSession(", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(helper.count("tapSheetTarget(row,"), 1)
+        self.assertNotIn("row.coordinate(", helper)
+        self.assertNotIn(".tap()", helper)
+        self.assertLess(helper.index("app.frame.contains(frame)"), helper.index("tapSheetTarget(row,"))
+        self.assertLess(helper.index("tapSheetTarget(row,"), helper.index("heading.waitForExistence("))
+        self.assertLess(helper.index("heading.waitForExistence("), helper.index("heading.wait(for:"))
+        self.assertIn('toEqual: "Current turn"', helper)
+        self.assertIn('app.buttons["ios.preview.next"]', helper)
+
+    def test_recovery_captures_the_foreground_simulator_without_an_app_element_snapshot(self):
+        source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()
+        capture = source.split("private func capture(_ name: String)", 1)[1].split("\n    }", 1)[0]
+        self.assertNotIn("app.screenshot()", capture)
+        self.assertLess(capture.index(".runningForeground"), capture.index("XCUIScreen.main.screenshot()"))
+        self.assertIn(".pngRepresentation", capture)
+        self.assertIn("attachment.name = name", capture)
+        self.assertIn(".keepAlways", capture)
+
+    def test_queue_cancellation_refocuses_before_typing_each_message_once(self):
+        source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()
+        case = source.split("func testQueueThenCancelASharedSessionMessage()", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(case.count("typeMessage("), 2)
+        self.assertLess(case.index('typeMessage("Check the app"'), case.index('tap("ios.input.queue")'))
+        self.assertLess(case.index('tap("ios.input.cancel")'), case.index('typeMessage("Check the tests"'))
+        self.assertLess(case.index('typeMessage("Check the tests"'), case.index('tap("ios.input.steer")'))
+        self.assertNotIn(".typeText(", case)
+        helper = source.split("private func typeMessage(", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(helper.count(".typeText("), 1)
+        self.assertLess(helper.index("tapSheetTarget("), helper.index("keyboard.waitForExistence"))
+        self.assertLess(helper.index("keyboard.waitForExistence"), helper.index(".typeText("))
+        self.assertLess(helper.index(".typeText("), helper.index("value == %@"))
+
+    def test_prebuilt_journeys_require_the_archived_frame_checker_without_compiling(self):
+        build = step_run_script(self.jobs["ios-compile"], "Build iOS companion and UI test runner once")
+        self.assertIn("ios/Journeys/CheckFrame.swift -o dist/ios-Debug/Build/check-frame", build)
+        self.assertIn('ios-simulator-products.tar" Products check-frame', build)
+        replay = (ROOT / "scripts/replay-ios.sh").read_text(encoding="utf-8")
+        start = replay.index('if [[ "${VAPOR_IOS_PREBUILT:-0}" == "1" ]]')
+        setup = replay[start:replay.index('python3 - "$OUT_DIR/runner.json" <<', start)]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            checker = root / "dist/ios-Debug/Build/check-frame"
+            checker.parent.mkdir(parents=True)
+            (root / "scripts").mkdir()
+            (root / "scripts/apple-toolchain.sh").write_text("exit 7")
+            (root / "scripts/replay-ios-share.py").write_text(
+                "import os, subprocess\nsubprocess.run([os.environ['VAPOR_IOS_FRAME_CHECK']], check=True)\n")
+            command = ["bash", "-euc", "xcrun() { exit 8; }\n" + setup + "run_ios_tests draft-recovery"]
+            env = dict(os.environ, ROOT_DIR=folder, VAPOR_IOS_PREBUILT="1", TASK_DEVICE="phone", OUT_DIR=folder)
+            rejected = subprocess.run(command, env=env, capture_output=True, text=True, timeout=10)
+            self.assertIn("Missing prebuilt iOS frame checker", rejected.stderr)
+            self.assertNotEqual(rejected.returncode, 0)
+            checker.write_text("#!/bin/sh\necho checked\n")
+            checker.chmod(0o700)
+            result = subprocess.run(command, env=env, capture_output=True, text=True, check=True, timeout=10)
+            self.assertEqual(result.stdout, "checked\n")
+
     def test_xctest_validation_only_retries_a_decoder_timeout_on_the_same_attachment(self):
         from unittest.mock import patch
         script = ROOT / "scripts/replay-ios-share.py"

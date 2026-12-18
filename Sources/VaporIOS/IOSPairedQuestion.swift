@@ -88,12 +88,14 @@ struct IOSPairedQuestion: View {
             .foregroundStyle(VaporTheme.ink)
             .buttonStyle(.ios(.secondary, fill: true))
             .privacySensitive()
-            .task(id: question.map(ObjectIdentifier.init)) {
-                guard let question else { return }
+            // SwiftUI can start a cancelled observer after the scan replaced
+            // its @State. Only the instance that scheduled this task may run.
+            .task(id: question.map(ObjectIdentifier.init)) { [question] in
+                guard let question, !Task.isCancelled, self.question === question else { return }
                 await question.check()
                 while !Task.isCancelled {
                     do { try await Task.sleep(for: .seconds(5)) } catch { return }
-                    guard scene == .active else { return }
+                    guard !Task.isCancelled, scene == .active, self.question === question else { return }
                     if question.phase == .ready { await question.check() }
                     if [.applied, .elsewhere, .unavailable].contains(question.phase) { return }
                 }

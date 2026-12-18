@@ -300,7 +300,8 @@ jobs:
       - name: Build iOS companion and UI test runner once
         run: |
           bash scripts/check-ios.sh Debug simulator --for-testing
-          tar -C dist/ios-Debug/Build -cf "$RUNNER_TEMP/ios-simulator-products.tar" Products
+          xcrun --sdk macosx swiftc -warnings-as-errors ios/Journeys/CheckFrame.swift -o dist/ios-Debug/Build/check-frame
+          tar -C dist/ios-Debug/Build -cf "$RUNNER_TEMP/ios-simulator-products.tar" Products check-frame
 
       - name: Upload prebuilt iOS simulator products for journey shards
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

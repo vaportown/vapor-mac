@@ -56,6 +56,42 @@ private final class PhoneFixture {
 
 // The test case has no mutable state. XCTest discovery transfers it to isolated tests on Linux.
 final class PairedSessionQuestionTests: XCTestCase, @unchecked Sendable {
+    @MainActor func testAlreadyCancelledObserverCannotTakeOverNewQuestionOrReview() async throws {
+        for phase in [PairedSessionQuestion.Phase.checking, .ready] {
+            let fixture = try PhoneFixture()
+            let question = fixture.open()
+            if phase == .ready { await question.check() }
+            let shows = fixture.shows
+            let old = Task { @MainActor in
+                withUnsafeCurrentTask { $0?.cancel() }
+                await question.check()
+            }
+            await old.value
+            XCTAssertEqual(question.phase, phase)
+            XCTAssertEqual(fixture.shows, shows)
+            await question.check()
+            XCTAssertEqual(question.phase, .ready)
+            XCTAssertEqual(fixture.shows, shows + 1)
+            XCTAssertNotNil(question.form)
+            XCTAssertTrue(fixture.requests.isEmpty)
+            XCTAssertEqual(fixture.statusReads, 0)
+        }
+    }
+
+    @MainActor func testCancellationDuringActiveReadStillRevokesReview() async throws {
+        let fixture = try PhoneFixture()
+        let question = fixture.open()
+        await question.check()
+        fixture.onShow = { withUnsafeCurrentTask { $0?.cancel() } }
+        await Task { @MainActor in await question.check() }.value
+        XCTAssertEqual(question.phase, .unavailable)
+        XCTAssertNil(question.form)
+        fixture.onShow = nil
+        await question.check()
+        XCTAssertEqual(question.phase, .unavailable)
+        XCTAssertTrue(fixture.requests.isEmpty)
+    }
+
     func testQuestionCodeCarriesOnlyExactPublicCoordinates() throws {
         let code = try PairedQuestionLocator.code(for: Data(questionJSON.utf8))
         XCTAssertTrue(code.hasPrefix("vapor-question-v1:{"))
