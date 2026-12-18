@@ -647,6 +647,22 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('toEqual: "Current turn"', helper)
         self.assertIn('app.buttons["ios.preview.next"]', helper)
 
+    def test_studio_build_checks_a_control_the_selected_preview_renders(self):
+        source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        preview = (ROOT / "Sources/VaporIOS/IOSPreview.swift").read_text()
+        modes = preview.split("static func activityControl(", 1)[1].split(".contains(mode)", 1)[0]
+        for case in source.split("\n    func test")[1:]:
+            case = case.split("\n    }", 1)[0]
+            if "openBuildSession(in: app)" not in case:
+                continue
+            mode = case.split('launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "', 1)[1].split('"', 1)[0]
+            if mode != "app-design":
+                self.assertIn(f'"{mode}"', modes, case.splitlines()[0])
+        helper = source.split("private func openBuildSession(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn('app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] == "app-design"', helper)
+        self.assertIn('? app.buttons["vapor.panel.new"] : app.buttons["ios.preview.next"]', helper)
+        self.assertIn(r"destination.wait(for: \.isHittable, toEqual: true", helper)
+
     def test_recovery_captures_the_foreground_simulator_without_an_app_element_snapshot(self):
         source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()
         capture = source.split("private func capture(_ name: String)", 1)[1].split("\n    }", 1)[0]

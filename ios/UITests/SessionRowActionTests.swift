@@ -1644,8 +1644,12 @@ final class SessionRowActionTests: XCTestCase {
                     guard heading.wait(for: \.label, toEqual: "Current turn", timeout: 8) else {
                         return failed("The build opened without its current turn.")
                     }
-                    guard app.buttons["ios.preview.next"].wait(for: \.isHittable, toEqual: true, timeout: 8) else {
-                        return failed("The current turn opened without a tappable activity control.")
+                    // The design preview opens the real panel. Only the scripted
+                    // activity previews have a Next button to advance the clock.
+                    let destination = app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] == "app-design"
+                        ? app.buttons["vapor.panel.new"] : app.buttons["ios.preview.next"]
+                    guard destination.wait(for: \.isHittable, toEqual: true, timeout: 8) else {
+                        return failed("The current turn opened without its expected session control.")
                     }
                     return row
                 }
