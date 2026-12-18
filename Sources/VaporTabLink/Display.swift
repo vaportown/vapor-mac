@@ -31,6 +31,12 @@ public struct TabImage: Sendable {
     public let origin: String
     public let revision: UInt64
 
+    init(decodedVideo pixels: CGImage, origin: String, revision: UInt64) {
+        self.pixels = pixels
+        self.origin = origin
+        self.revision = revision
+    }
+
     public init(_ frame: TabFrame, over previous: Self? = nil) throws {
         guard let source = CGImageSourceCreateWithData(frame.jpeg as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0,

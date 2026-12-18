@@ -143,7 +143,7 @@ public struct TabFrame: Equatable, Sendable {
         self.revision = revision
     }
 
-    private static func validOrigin(_ value: String) -> Bool {
+    static func validOrigin(_ value: String) -> Bool {
         guard value.utf8.count <= 512, value.utf8.allSatisfy({ (33...126).contains($0) }),
               let url = URLComponents(string: value), let host = url.host,
               !host.isEmpty, host == host.lowercased(), !host.contains("%"),
