@@ -305,32 +305,42 @@ final class SessionSummaryCache {
         }
         let next: Plan? = {
             guard local, let features, let host = features.host else { return nil }
-            let selected = tasks.filter { task in
+            var selected: [SessionSummaryRequest.Row] = []
+            var revisions: [String: Plan.Revision] = [:]
+            var onScreen: Set<String> = []
+            for task in tasks {
                 let identity = task.hostIdentity
-                if visible.contains(identity) {
-                    return SessionSummaryRequest.Selection(task, host: host)?.canReadBatch(on: features) == true
+                let shown = visible.contains(identity)
+                let required: SessionSummaryRequest.Selection?
+                if shown {
+                    required = nil
+                } else {
+                    // A search can start before the first title arrives. Skip
+                    // unconfirmed candidates before building their bindings.
+                    guard candidates.contains(identity), let title = titles[task.id], title.host == host,
+                          title.text != nil, title.selection.canReadBatch(on: features) else { continue }
+                    required = title.selection
                 }
+                guard let row = SessionSummaryRequest.Row(task, host: host, visible: shown),
+                      row.selection.canReadBatch(on: features) else { continue }
                 // A reference cannot grant access to a new host, wrapper, or conversation.
-                guard candidates.contains(identity), let title = titles[task.id] else { return false }
-                return title.host == host && title.text != nil && title.selection.canReadBatch(on: features) && title.matches(task)
+                if let required, required != row.selection { continue }
+                if shown { onScreen.insert(task.id) }
+                guard revisions[task.id] == nil else { return nil }
+                // Coalesce public activity while reflecting state transitions immediately.
+                let time = task.state == .working ? task.updatedAtSecs / 20 : task.updatedAtSecs
+                revisions[task.id] = Plan.Revision(state: task.state, updated: time)
+                selected.append(row)
             }
-            guard !selected.isEmpty, Set(selected.map(\.id)).count == selected.count else { return nil }
+            guard !selected.isEmpty else { return nil }
             let limit = SessionSummaryRequest.limit
             var requests: [SessionSummaryRequest] = []
             for index in stride(from: 0, to: selected.count, by: limit) {
-                let batch = Array(selected[index...].prefix(limit))
-                guard let request = SessionSummaryRequest(tasks: batch, features: features, local: local, visible: visible) else { return nil }
+                let batch = selected[index...].prefix(limit)
+                guard let request = SessionSummaryRequest(rows: batch, features: features, local: local) else { return nil }
                 requests.append(request)
             }
-            // A working session can report many public activity changes per turn.
-            // Coalesce its timestamps while reflecting state transitions immediately.
-            let revisions = selected.map { task in
-                let time = task.state == .working ? task.updatedAtSecs / 20 : task.updatedAtSecs
-                return (task.id, Plan.Revision(state: task.state, updated: time))
-            }
-            let onScreen = Set(selected.lazy.filter { visible.contains($0.hostIdentity) }.map(\.id))
-            return Plan(requests: requests, visible: onScreen, filtering: !candidates.isEmpty,
-                        revisions: Dictionary(uniqueKeysWithValues: revisions))
+            return Plan(requests: requests, visible: onScreen, filtering: !candidates.isEmpty, revisions: revisions)
         }()
         guard force || next != plan else { return }
         refresh?.cancel()

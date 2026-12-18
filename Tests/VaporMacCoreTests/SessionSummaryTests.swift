@@ -131,6 +131,37 @@ final class SessionSummaryTests: SessionSummaryFixture {
     }
 
     // spec[verify summary.final.fallback] spec[verify session.timeline.from-trail]
+    func testPreparedRowsStillRequireTheSameLocalHostAndCurrentPermissions() throws {
+        let modern = DaemonFeatures(version: nil, features: features.features + ["history-reply-excerpt-v1"], host: "studio")
+        let remote = DaemonFeatures(version: nil, features: modern.features, host: "away")
+        let legacy = DaemonFeatures(version: nil, features: ["history-session-summaries-v1"], host: "studio")
+        let a = task("a")
+        let b = task("b", host: "studio")
+        let first = try XCTUnwrap(SessionSummaryRequest.Row(a, host: "studio", visible: true))
+        let second = try XCTUnwrap(SessionSummaryRequest.Row(b, host: "studio", visible: false))
+        let rows = [first, second]
+        let request = try XCTUnwrap(SessionSummaryRequest(rows: rows[...], features: modern, local: true))
+        XCTAssertEqual(request, SessionSummaryRequest(tasks: [a, b], features: modern, local: true, visible: [a.hostIdentity]))
+        XCTAssertEqual(request.replyIDs, ["a"])
+        let reduced = try XCTUnwrap(SessionSummaryRequest(rows: rows[...], features: features, local: true))
+        XCTAssertTrue(reduced.replyIDs.isEmpty)
+        XCTAssertNil(SessionSummaryRequest.Row(b, host: "away", visible: true))
+        XCTAssertNil(SessionSummaryRequest(rows: rows[...], features: modern, local: false))
+        XCTAssertNil(SessionSummaryRequest(rows: [first], features: remote, local: true))
+        XCTAssertNil(SessionSummaryRequest(rows: rows[...], features: legacy, local: true))
+        XCTAssertNil(SessionSummaryRequest(rows: [first, first], features: modern, local: true))
+        XCTAssertNil(SessionSummaryRequest(rows: [], features: modern, local: true))
+        let away = try XCTUnwrap(SessionSummaryRequest.Row(task("c"), host: "away", visible: true))
+        XCTAssertNil(SessionSummaryRequest(rows: [first, away], features: modern, local: true))
+
+        let oversized = try (0...SessionSummaryRequest.limit).map { index in
+            try XCTUnwrap(SessionSummaryRequest.Row(task("row-\(index)"), host: "studio", visible: true))
+        }
+        XCTAssertNil(SessionSummaryRequest(rows: oversized[...], features: modern, local: true))
+        XCTAssertNotNil(SessionSummaryRequest(rows: oversized.dropFirst(), features: modern, local: true))
+    }
+
+    // spec[verify summary.final.fallback] spec[verify session.timeline.from-trail]
     func testLocalExcerptNeedsAnAdvertisedFeatureAndExactTurn() throws {
         let modern = DaemonFeatures(version: nil, features: features.features + ["history-reply-excerpt-v1"], host: "studio")
         let current = task()

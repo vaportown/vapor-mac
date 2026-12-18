@@ -243,6 +243,8 @@ final class ComposerHistoryTests: XCTestCase {
         }
         editor.typeText(original)
         expectPrompt(original, after: "typing-original")
+        let send = app.buttons["ios.prompt.send"]
+        XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 5), "Send never enabled for the original draft.")
         // A paused simulator can dismiss the keyboard between the two
         // edits. Resume at the end of the single character without retyping.
         let hideKeyboard = app.buttons["Hide keyboard"]
@@ -252,8 +254,23 @@ final class ComposerHistoryTests: XCTestCase {
         }
         // One deletion creates just one checkpoint. A series of backspaces
         // also retains the last fragment, and double tapping can miss a word.
-        editor.typeText(XCUIKeyboardKey.delete.rawValue)
-        XCTAssertTrue(app.buttons["ios.prompt.send"].wait(for: \.isEnabled, toEqual: false, timeout: 5))
+        // Tap the software key once. Check the edit independently of Send
+        // so a missing key event and a stale button have distinct failures.
+        let delete = app.keyboards.firstMatch.keys["delete"]
+        XCTAssertTrue(delete.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        delete.tap()
+        // An empty UITextView can report nil or the empty string.
+        let empty = NSPredicate(format: "exists == YES AND (value == nil OR value == '')")
+        if !empty.evaluate(with: editor) {
+            let cleared = XCTNSPredicateExpectation(predicate: empty, object: editor)
+            _ = XCTWaiter.wait(for: [cleared], timeout: 5)
+            guard empty.evaluate(with: editor) else {
+                capture("ios-history-after-delete", in: app)
+                return XCTFail("Delete did not clear the original prompt.")
+            }
+        }
+        XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: false, timeout: 5), "Send stayed enabled with an empty prompt.")
+        XCTAssertTrue(send.exists, "The composer lost its Send button.")
         editor.typeText(later)
         expectPrompt(later, after: "replacing-original")
         hideKeyboard.tap()
