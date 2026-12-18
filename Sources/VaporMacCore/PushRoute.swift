@@ -44,19 +44,25 @@ public struct CompanionSessionSelection: Sendable {
     public struct Target: Equatable, Sendable {
         fileprivate let host: String?
         fileprivate let session: String
+        fileprivate var confirmed: CompanionMissionChat.Receipt?
 
         public static func == (lhs: Self, rhs: Self) -> Bool {
             lhs.session.utf8.elementsEqual(rhs.session.utf8) && SessionIdentity.same(lhs.host, rhs.host)
+                && lhs.confirmed == rhs.confirmed
+        }
+
+        private func sameID(_ row: TaskRecord) -> Bool {
+            SessionIdentity.same(session, row.id) && SessionIdentity.same(host, row.hostId)
         }
 
         public func matches(_ row: TaskRecord) -> Bool {
-            self == Target(host: row.hostId, session: row.id)
+            sameID(row) && (confirmed?.accepts(row) ?? true)
         }
 
         fileprivate func resolve(in rows: [TaskRecord]) -> TaskRecord? {
             var found: TaskRecord?
-            for row in rows where matches(row) {
-                guard found == nil else { return nil }
+            for row in rows where sameID(row) {
+                guard found == nil, matches(row) else { return nil }
                 found = row
             }
             return found
@@ -87,6 +93,11 @@ public struct CompanionSessionSelection: Sendable {
         reader = nil
         pending = nil
         detail = Target(host: row.hostId, session: row.id)
+    }
+
+    public mutating func openMissionChat(_ row: TaskRecord) {
+        open(row)
+        detail?.confirmed = CompanionMissionChat.Receipt(row)
     }
 
     public mutating func cancelPending() { pending = nil }

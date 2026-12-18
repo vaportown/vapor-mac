@@ -1156,7 +1156,8 @@
       "steps": [
         {"action": "Confirm Transcribe a meeting, stop, relaunch Vapor and review the unsaved meeting.", "expect": "The prompt remains separate. The transcript starts with Pat opening the call and ends with Ana reviewing the build. Recording stays stopped.", "image": "ios-notes-recovered.png"},
         {"action": "Resume after five minutes. Stop when Jae closes the call. Save to Build iOS companion and lose the handoff.", "expect": "The original prompt remains. A message confirms the local save and offers a retry.", "image": "ios-notes-interrupted.png"},
-        {"action": "Retry after another meeting arrives. Open All notes, then return to the composer.", "expect": "The selected iPhone note contains all three sentences in order. Its duration of 1 hour, 2 minutes and 30 seconds excludes the break. All notes lists two meetings. The prompt is unchanged.", "image": "ios-notes-opened.png"}
+        {"action": "Retry after another meeting arrives. Open All notes, then return to the composer.", "expect": "The selected iPhone note contains all three sentences in order. Its duration of 1 hour, 2 minutes and 30 seconds excludes the break. All notes lists two meetings. The prompt is unchanged.", "image": "ios-notes-opened.png"},
+        {"action": "Leave the session and return. Tap the selected Notes pin.", "expect": "The panel returns folded. Opening the pin shows the two saved notes without reopening either transcript. The prompt stays intact.", "image": "ios-notes-pinned.png"}
       ],
       "run": ["bash", "scripts/replay-ios.sh", "writing"],
       "sources": ["Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporUI/MeetingNotes.swift", "Sources/VaporUI/VaporFieldDetail.swift", "Sources/VaporMacCore/CurrentPromptDraft.swift", "Sources/VaporMacCore/MeetingNote.swift", "Tests/VaporMacCoreTests/MeetingNoteTests.swift", "ios/UITests/PromptDraftRecoveryTests.swift", "scripts/replay-ios-share.py"]
@@ -1181,17 +1182,17 @@
       "sources": ["Sources/VaporIOS/IOSDesign.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporMacCore/SpatialNavigation.swift", "ios/UITests/PromptDraftRecoveryTests.swift", "Sources/VaporUI/VaporMissionWorkspace.swift", "Sources/VaporUI/MissionWorkspaceModel.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSPoolStore.swift", "ios/UITests/ComposerHistoryTests.swift", "Sources/VaporIOS/IOSPromptEditor.swift", "Sources/VaporUI/VaporDraftHistory.swift", "Sources/VaporUI/VaporComposerHistory.swift"]
     },
     "ios-access-and-hosts": {
-      "title": "Restore Cloud Relay and choose a Mac for a draft",
+      "title": "Restore Cloud Relay and choose a computer for a draft",
       "start": "On a fresh iPhone simulator, the signed-in app receives a failed access check followed by a simulated approval. The draft stays on the phone.",
       "steps": [
         {"action": "Refresh Cloud Relay access while the plan check is unavailable.", "expect": "Sessions keeps work hidden and offers another check or Settings.", "image": "ios-access-retry.png"},
         {"action": "Open Settings.", "expect": "Settings shows an unavailable plan and a refresh action.", "image": "ios-settings-retry.png"},
         {"action": "Refresh access after approval.", "expect": "Settings shows Vapor Pro and removes the retry action.", "image": "ios-harness-settings.png"},
-        {"action": "Open Connected Macs.", "expect": "The selected Mac Studio is online. The MacBook is offline.", "image": "ios-connected-macs.png"},
-        {"action": "Choose the MacBook.", "expect": "Only its sessions appear.", "image": "ios-switched-sessions.png"},
-        {"action": "Open New session and choose a Mac for the draft.", "expect": "The picker marks the offline MacBook. Choosing Mac Studio enables Send and keeps the Sessions filter on MacBook.", "image": "ios-session-mac-picker.png"},
-        {"action": "Reconnect with a saved list of Macs.", "expect": "Saved Macs remain available to browse. Sending waits for the current list.", "image": "ios-saved-macs.png"},
-        {"action": "Open Logins and choose All Macs.", "expect": "Both harnesses name their Mac. Mac Studio offers Hold. MacBook says Offline and explains how to make changes.", "image": "ios-pool-owners.png"},
+        {"action": "Open Computers.", "expect": "The selected Mac Studio is online. Linux PC is offline.", "image": "ios-connected-macs.png"},
+        {"action": "Choose Linux PC.", "expect": "Only its sessions appear.", "image": "ios-switched-sessions.png"},
+        {"action": "Open New session and choose a computer for the draft.", "expect": "The picker marks Linux PC offline. Send stays disabled until you choose Mac Studio. Sessions stays on Linux PC.", "image": "ios-session-mac-picker.png"},
+        {"action": "Reconnect with a saved list of computers.", "expect": "Saved computers remain available to browse. Sending waits for the current list.", "image": "ios-saved-macs.png"},
+        {"action": "Open Logins and choose All computers.", "expect": "Both harnesses name their computer. Mac Studio offers Pause routing. MacBook says Offline and explains how to reconnect.", "image": "ios-pool-owners.png"},
         {"action": "Swipe back from a Forum thread.", "expect": "Forum stays selected and shows its search field. Apps has no tab.", "image": "ios-forum-threads.png"},
         {"action": "Scroll to Verify the release build.", "expect": "The last thread is in view and the first has scrolled offscreen.", "image": "ios-forum-later.png"},
         {"action": "Open Verify the release build, then tap Threads.", "expect": "The same thread returns within two points of its previous position.", "image": "ios-forum-return.png"},
@@ -1267,6 +1268,20 @@
       ],
       "run": ["bash", "scripts/replay-ios.sh", "access"],
       "sources": ["Sources/VaporUI/VaporFieldDetail.swift", "Sources/VaporUI/PhonePanel.swift", "Sources/VaporUI/ConversationPanelSource.swift", "Sources/VaporMacCore/ConversationPanel.swift", "Sources/VaporMacCore/PhonePanelOffer.swift", "Sources/VaporMacCore/NearbyReading.swift", "Sources/VaporMacCore/NearbyFilePreview.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporIOS/IOSReadingTab.swift", "Tests/VaporMacCoreTests/PhoneConversationPanelTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
+    },
+    "ios-panel-pins": {
+      "title": "Reopen the right panel tabs on iPhone",
+      "start": "Use a dedicated iPhone simulator. Sessions shows Build iOS companion and a paused Mission on the same computer. Both start with Forum.",
+      "steps": [
+        {"action": "Open Build iOS companion, expand Forum, drag the panel handle down, collapse and reopen.", "expect": "The panel keeps its taller height above Back and the session title.", "image": "ios-tabs-sized.png"},
+        {"action": "Add Music, tap Edit Music tab, clear the name, enter Scores and move the tab earlier.", "expect": "An empty name disables Save. Scores comes first, remains pinned and cannot move earlier again.", "image": "ios-tabs-edit.png"},
+        {"action": "Save and fold the panel.", "expect": "Scores is selected before Forum above the session title. The height handle disappears.", "image": "ios-tabs-pins.png"},
+        {"action": "Leave the session. Open Review release notes, close Forum and fold the empty panel. Return to Build iOS companion, reopen Scores and unpin it. Return to the Mission and open Apps.", "expect": "The session kept its order and height. The Mission still has no pins and offers the app list.", "image": "ios-tabs-empty.png"},
+        {"action": "Fold Apps and tap New tab. Choose Music.", "expect": "The Mission has one Music tab. It did not inherit the name Scores or restore Forum.", "image": "ios-tabs-refilled.png"},
+        {"action": "Return to the session and expand its remaining pin.", "expect": "Only Forum remains. Unpinning Scores left the Mission’s tab alone.", "image": "ios-tabs-unpinned.png"}
+      ],
+      "run": ["bash", "scripts/replay-ios.sh", "access"],
+      "sources": ["Sources/VaporMacCore/ConversationPanel.swift", "Sources/VaporMacCore/PhonePanels.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporIOS/IOSPoolStore.swift", "Sources/VaporUI/VaporFieldDetail.swift", "Sources/VaporUI/PhoneTabEditor.swift", "Sources/VaporUI/PanelSizes.swift", "Tests/VaporMacCoreTests/PhoneConversationPanelTests.swift", "ios/UITests/PhonePanelTests.swift", "scripts/replay-ios-share.py"]
     },
     "ios-session-music": {
       "title": "Compare two takes and share one score on iPhone",
@@ -1359,9 +1374,10 @@
       "title": "Open a Mission or its session on iPhone",
       "start": "Sessions on iPhone shows two Missions on the selected Mac Studio. The synthetic host accepts reads only.",
       "steps": [
-        {"action": "Find Review release notes and Ship the build in Sessions.", "expect": "Build iOS companion appears once below Ship the build. Its title and activity card fit between the Mission and the Working section without overlapping either.", "image": "ios-mixed-sessions.png"},
-        {"action": "Tap Review release notes.", "expect": "The paused Mission fills the narrow screen. Back stays reachable and the list leaves the accessibility tree.", "image": "ios-mixed-paused.png"},
-        {"action": "Rotate the phone to landscape.", "expect": "The list appears on the left and the same paused Mission remains open on the right.", "image": "ios-mixed-wide.png"},
+        {"action": "Find Review release notes and Ship the build in Sessions.", "expect": "The paused Mission shows an excerpt. Ship the build stays compact. Both rows show 12 fuel and a daily budget of 20. Build iOS companion appears once below Ship the build with its activity card clear of both neighboring rows.", "image": "ios-mixed-sessions.png"},
+        {"action": "Tap Review release notes.", "expect": "The paused Mission shows Manual, 12 fuel and a folded excerpt of the release checklist. The phone ignores the relay’s suggested summary. Back stays reachable and the list leaves the accessibility tree.", "image": "ios-mixed-paused.png"},
+        {"action": "Tap Last result.", "expect": "The full reply ends with a reminder to confirm two screenshots. Collapse result is within reach.", "image": "ios-mixed-original.png"},
+        {"action": "Tap Collapse result and rotate the phone to landscape.", "expect": "The list appears on the left and the same paused Mission remains open on the right.", "image": "ios-mixed-wide.png"},
         {"action": "Return to portrait, swipe back from the leading edge and tap Ship the build as the Mac withdraws it.", "expect": "The phone reports that the Mission is unavailable and offers Reload Mission. No session opens in its place.", "image": "ios-mixed-withdrawal.png"},
         {"action": "Tap Back.", "expect": "Review release notes stays visible. Ship the build is gone and Build iOS companion returns to the ordinary sessions.", "image": "ios-mixed-recovered.png"},
         {"action": "Tap Build iOS companion.", "expect": "The session opens at its current turn.", "image": "ios-mixed-session-detail.png"}
@@ -1374,11 +1390,13 @@
       "start": "On the simulated Mac Studio, a chat about Tuesday started but the phone missed its receipt.",
       "steps": [
         {"action": "Return to the Mission and read the draft.", "expect": "The Tuesday question remains visible. Chat is disabled while Check Sessions is available.", "image": "ios-mission-check.png"},
-        {"action": "Tap Check Sessions.", "expect": "The phone finds the original chat, clears only the sent question, and offers Open last chat on Mac. New chat remains disabled until you type.", "image": "ios-mission-found.png"},
-        {"action": "Tap Edit brief, tap below the title text inside its field, tap Hide keyboard, and open Work class.", "expect": "The title stays intact. The keyboard closes and the work classes appear. No change or chat is sent.", "image": "ios-mission-choices.png"}
+        {"action": "Tap Check Sessions while only an earlier chat with the same question is available.", "expect": "The draft stays in place. A warning explains the risk of sending twice and Chat stays disabled.", "image": "ios-mission-pending.png"},
+        {"action": "Tap Check Sessions again when the original chat appears.", "expect": "The phone finds the exact request, clears only the sent question and offers Open last chat. New chat stays disabled until you type.", "image": "ios-mission-found.png"},
+        {"action": "Tap Open last chat.", "expect": "You can read here or also focus the matching chat on the Mac. Neither action runs until you choose one.", "image": "ios-mission-open.png"},
+        {"action": "Dismiss the choices with Cancel or a tap outside the popover. Tap Edit brief, then below the title text inside its field. Tap Hide keyboard and open Work class.", "expect": "The title stays intact. The keyboard closes and the work classes appear. No change or chat is sent.", "image": "ios-mission-choices.png"}
       ],
       "run": ["bash", "scripts/replay-ios.sh", "composer-history"],
-      "sources": ["Sources/VaporUI/MissionQuestion.swift", "Sources/VaporUI/MissionWorkspaceModel.swift", "Sources/VaporUI/MissionJourneyView.swift", "Sources/VaporUI/VaporMissionWorkspace.swift", "ios/UITests/MissionQuestionTests.swift", "Tests/VaporAppTests/MissionRecoveryTests.swift", "scripts/replay-ios-share.py", "Sources/VaporUI/VaporComponents.swift", "ios/UITests/TapTarget.swift"]
+      "sources": ["Sources/VaporUI/MissionQuestion.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporMacCore/CompanionMissionChat.swift", "Sources/VaporMacCore/PushRoute.swift", "Tests/VaporMacCoreTests/CompanionMissionChatTests.swift", "Sources/VaporUI/MissionWorkspaceModel.swift", "Sources/VaporUI/MissionJourneyView.swift", "Sources/VaporUI/VaporMissionWorkspace.swift", "ios/UITests/MissionQuestionTests.swift", "Tests/VaporAppTests/MissionRecoveryTests.swift", "scripts/replay-ios-share.py", "Sources/VaporUI/VaporComponents.swift", "ios/UITests/TapTarget.swift"]
     },
     "ios-live-summaries": {
       "title": "Follow a new chapter while reading earlier turns on iPhone",
@@ -1411,11 +1429,12 @@
       "sources": ["Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSChapterHistory.swift", "Sources/VaporIOS/IOSPairedInput.swift", "Sources/VaporMacCore/SharedChapterHistory.swift", "Sources/VaporTabLink/NearbyHistory.swift", "Sources/VaporIOS/IOSSessionActivity.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporMacCore/SessionSummary.swift", "Sources/VaporMacCore/PublicSessionActivity.swift", "Sources/VaporMacCore/CompanionAppStore.swift", "Sources/VaporUI/VaporComponents.swift", "Tests/VaporAppTests/CompanionSessionRowTests.swift", "Tests/VaporMacCoreTests/SessionSummaryTests.swift", "Tests/VaporMacCoreTests/PublicSessionActivityTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
     },
     "ios-session-input": {
-      "title": "Cancel a queued message and edit a declined message on iPhone",
-      "start": "Open Connected Macs on the dedicated iPhone simulator with a temporary code for the live Build iOS companion session.",
+      "title": "Steer a running turn, cancel a queued message and edit a declined one on iPhone",
+      "start": "Open Settings and then Computers on the dedicated iPhone simulator with a temporary code for the live Build iOS companion session.",
       "steps": [
         {"action": "Tap Scan session code and type Check the app.", "expect": "The working session offers Queue for the next turn and Steer this turn. Neither action has sent text.", "image": "ios-input-ready.png"},
         {"action": "Queue the message.", "expect": "A receipt shows that the message is queued. Delivery remains unconfirmed.", "image": "ios-input-queued.png"},
+        {"action": "While the message is queued, type Use the local mirror and tap Steer this turn.", "expect": "The steering receipt names the chosen turn. The queue receipt and Cancel queued message remain available for the next turn.", "image": "ios-input-steered.png"},
         {"action": "Tap Cancel queued message.", "expect": "The cancellation receipt replaces the pending controls. The empty composer cannot resend the message.", "image": "ios-input-cancelled.png"},
         {"action": "Type Check the tests, tap Steer this turn, then tap Edit message after the Mac declines it.", "expect": "The session is idle. The text returns to the editor. Send reply needs a separate tap.", "image": "ios-input-restored.png"}
       ],
@@ -1477,8 +1496,8 @@
       "steps": [
         {"action": "Open the companion before signing in.", "expect": "Open Apps is available before sign-in. The setup note for sessions, sign-in button, and reminder to use the same sign-in fit above the bottom edge.", "image": "01-ios-onboarding.png"},
         {"action": "Show work on the selected Mac Studio with another host offline.", "expect": "One Studio session needs a reply. The other shows Running commands. The offline Mac remains available in the picker.", "image": "02-ios-multi-host-tasks.png"},
-        {"action": "Sign in with no Macs connected.", "expect": "Sessions explains how to sign in on a Mac to connect it.", "image": "02a-ios-no-macs.png"},
-        {"action": "Choose an offline Mac while another Mac is online.", "expect": "The page points to the Mac filter and keeps the selected Mac until the person changes it.", "image": "02b-ios-offline-mac.png"},
+        {"action": "Sign in with no computers connected.", "expect": "Sessions explains how to connect a Mac or Linux computer with the same vapor.town sign-in.", "image": "02a-ios-no-macs.png"},
+        {"action": "Choose Linux PC while it is offline and Mac Studio is online.", "expect": "Sessions asks you to choose an online computer and keeps Linux PC selected until you switch.", "image": "02b-ios-offline-mac.png"},
         {"action": "Choose an online Mac with no sessions.", "expect": "A single New session action appears next to an explanation of how to follow work.", "image": "02c-ios-empty-sessions.png"},
         {"action": "Open the Mac Studio session from a notification.", "expect": "The question, prompt, selected Mac, Rex session, and Back action fit the compact detail page.", "image": "07-ios-session-detail.png"},
         {"action": "Open a terminal session whose short prompt is its automatic title.", "expect": "The title appears once. Running commands and the Mac are visible. A terminal note replaces the Rex instructions and copy action.", "image": "07a-ios-terminal-detail.png"},

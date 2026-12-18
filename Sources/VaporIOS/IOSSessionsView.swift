@@ -39,11 +39,12 @@ struct IOSSessionsView: View {
     @State private var missionHasInput = false
     @State private var departure: MissionDeparture?
     @State private var openingInterview: UUID?
+    @State private var interviewIssue: String?
     private enum ListChoice {
         case mission(CompanionMissionGrid.Key), allMissions, session(TaskRecord, SessionTarget, archive: Bool = false)
         case reader(CompanionSessionSelection.Reader), host(String?), newSession(focus: Bool)
     }
-    private enum Destination { case back, open(CompanionNavigation.Destination), interview(TaskRecord), list(ListChoice) }
+    private enum Destination { case back, open(CompanionNavigation.Destination), interview(TaskRecord, alsoOnMac: Bool), list(ListChoice) }
     private struct MissionDeparture {
         let visit: UUID
         let accountVisit: UUID
@@ -375,9 +376,12 @@ struct IOSSessionsView: View {
                     && visit == store.accountVisit && editor == mission
                     && store.macChoices.permitsMissionSession(host)
             }, changed: { store.missionGrid.refresh() }, close: { requestDeparture(.back) }) { task in
-                requestDeparture(.interview(task))
+                requestDeparture(.interview(task, alsoOnMac: true))
             }
-                .environment(\.phoneMissionAccess, PhoneMissionAccess { [visit = store.accountVisit, editor = mission, scope = missionScope] host in
+                .environment(\.phoneMissionPanels, missionsOnline || store.isPreview ? store.phonePanels : nil)
+                .environment(\.phoneMissionAccess, PhoneMissionAccess(readHere: { task in
+                    requestDeparture(.interview(task, alsoOnMac: false))
+                }) { [visit = store.accountVisit, editor = mission, scope = missionScope] host in
                     editor != nil && editor == mission && visit == store.accountVisit && missionScope == scope &&
                         store.isSignedIn && !store.isPreview && store.hasSessionList && missionAnswer == nil &&
                         store.macChoices.permitsMissionSession(host) &&
@@ -391,6 +395,13 @@ struct IOSSessionsView: View {
             guard store.navigation.requested != nil, let next = store.navigation.takeRequest() else { return }
             requestDeparture(.open(next))
         }
+        .alert("Chat unavailable", isPresented: Binding(
+            get: { interviewIssue != nil }, set: { if !$0 { interviewIssue = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(verbatim: interviewIssue ?? "")
+        }
         .alert("Discard unsaved edits?", isPresented: Binding(
             get: { departure != nil }, set: { if !$0 { departure = nil } }
         ), presenting: departure) { request in
@@ -401,7 +412,7 @@ struct IOSSessionsView: View {
 
     private func requestDeparture(_ destination: Destination) {
         guard let mission, departure == nil else { return }
-        if case .interview(let task) = destination, !store.macChoices.permitsMissionSession(task.hostId) { return }
+        if case .interview(let task, _) = destination, !store.macChoices.permitsMissionSession(task.hostId) { return }
         let choice = MissionDeparture(visit: mission, accountVisit: store.accountVisit, scope: missionScope, destination: destination)
         if missionHasInput && openingInterview == nil { departure = choice }
         else { leaveMission(choice) }
@@ -413,6 +424,7 @@ struct IOSSessionsView: View {
         missionPrompt = nil
         departure = nil
         openingInterview = nil
+        interviewIssue = nil
     }
 
     private func closeMission() {
@@ -428,6 +440,7 @@ struct IOSSessionsView: View {
         missionPrompt = nil
         missionHasInput = false
         openingInterview = nil
+        interviewIssue = nil
         departure = nil
     }
 
@@ -442,29 +455,44 @@ struct IOSSessionsView: View {
             guard store.accountVisit == request.accountVisit else { return }
             closeMission()
             store.navigate(destination)
-        case .interview(let task):
+        case .interview(let task, let alsoOnMac):
             guard openingInterview == nil, store.accountVisit == request.accountVisit,
                   store.macChoices.permitsMissionSession(task.hostId) else { return }
-            openingInterview = request.visit
+            let attempt = UUID()
+            openingInterview = attempt
             Task {
-                defer { if openingInterview == request.visit { openingInterview = nil } }
+                defer { if openingInterview == attempt { openingInterview = nil } }
                 @MainActor func current() -> Bool {
-                    !Task.isCancelled && mission == request.visit && openingInterview == request.visit
-                        && missionScope == request.scope && store.isSignedIn
+                    !Task.isCancelled && mission == request.visit && openingInterview == attempt
+                        && missionScope == request.scope && store.isSignedIn && store.hasSessionList
+                        && !store.updateRequired && !store.state.subscriptionRequired && scenePhase == .active
                         && store.accountVisit == request.accountVisit && store.macChoices.permitsMissionSession(task.hostId)
                 }
                 guard current() else { return }
+                let client = store.client
                 do {
-                    _ = try await store.client.focusTask(id: task.id, hostId: task.hostId)
-                } catch VaporClientError.httpError(let statusCode, _) where statusCode == 409 {
-                    // A later request owns the host's focus. The session can still open here.
+                    let latest = try await CompanionMissionChat.open(task, alsoOnMac: alsoOnMac, authorized: current, read: {
+                        try await client.fetchTasks()
+                    }, focus: { row in
+                        try await client.focusConfirmedTask(row)
+                    })
+                    guard current() else { return }
+                    var check = CompanionSessionSelection()
+                    check.openMissionChat(latest)
+                    guard let row = check.inspected(in: visibleTasks) else {
+                        interviewIssue = "This chat isn’t in the current Sessions list. Wait for the list to refresh, then check again."
+                        return
+                    }
+                    closeMission()
+                    open(row, fromMission: true)
+                } catch CompanionMissionChat.Failure.unsupported {
+                    if current() { interviewIssue = "This Mac couldn’t confirm the chat. Choose Open on iPhone or update Vapor on the Mac." }
+                } catch CompanionMissionChat.Failure.changed {
+                    if current() { interviewIssue = "The session changed. Check Sessions before opening this chat again." }
                 } catch {
-                    store.handleActionError(error, current: current())
-                    return
+                    guard current(), !store.handleReadAccessError(error) else { return }
+                    interviewIssue = "Couldn’t confirm the chat. Check the connection and try again."
                 }
-                guard current() else { return }
-                closeMission()
-                open(task)
             }
         }
     }
@@ -579,6 +607,7 @@ struct IOSSessionsView: View {
             }
             .accessibilityAction(.escape, closeDetail)
         }
+        .environment(\.phoneSessionPanel, canRead || store.isPreview ? store.phonePanels.visit(task) : nil)
         .id(IOSPairedQuestion.Identity(task, visit: store.accountVisit))
     }
 
@@ -589,13 +618,14 @@ struct IOSSessionsView: View {
     }
 
     /// Opens a session in the panel, leaving any other pane.
-    private func open(_ task: TaskRecord) {
+    private func open(_ task: TaskRecord, fromMission: Bool = false) {
         openedMeeting = nil
         searching = false
         select(.session(task.hostIdentity))
         store.focusSessions()
         showNewTaskSheet = false
-        store.sessionSelection.open(task)
+        if fromMission { store.sessionSelection.openMissionChat(task) }
+        else { store.sessionSelection.open(task) }
         store.inspectedTaskIdentity = task.hostIdentity
     }
 
@@ -755,7 +785,7 @@ struct IOSSessionsView: View {
             }
             if grid.failed {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Some Missions are unavailable. Check the connection to your Mac.")
+                    Text("Some Missions are unavailable. Check the connection to your computer.")
                         .font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
                     Button("Retry Missions") { grid.refresh() }.buttonStyle(.ios(.secondary)).disabled(grid.busy)
                 }
@@ -1625,7 +1655,7 @@ private struct IOSNewTaskSheet: View {
             let scope = attachmentScope
             let chosen = store.currentDraft.body.destination != nil
             let name = choices.host(selectedHostId)?.name ?? (selectedHostId == nil ? "Auto" : "Unavailable")
-            chooser("Mac", value: chosen ? name : "Choose a Mac", accessibilityId: "ios.target.mac") {
+            chooser("Computer", value: chosen ? name : "Choose a computer", accessibilityId: "ios.target.mac") {
                 [VaporMenuItem(id: "auto", title: "Auto", isSelected: chosen && selectedHostId == nil,
                                accessibilityId: "ios.target.auto") {
                     if sheetActive && scope == attachmentScope { selectDestination(nil) }
@@ -1770,7 +1800,7 @@ private struct IOSNewTaskSheet: View {
             .disabled(sending || attachmentLoading)
         }
         if needsReview && destination == nil {
-            Text("Choose a Mac to send this session.").font(IOSType.caption)
+            Text("Choose a computer for this session.").font(IOSType.caption)
         }
     }
 
@@ -1813,7 +1843,7 @@ private struct IOSNewTaskSheet: View {
                 VaporComposerHistory(records: records, menus: menus, slot: projectSlot, showsHeading: false)
                     .id(SessionHistoryScope(client: store.client, hostID: origin, hosts: store.state.hosts))
             } else if canBrowse, !store.macChoices.hosts.isEmpty {
-                Text("Choose a Mac to see its past prompts.").font(IOSType.caption)
+                Text("Choose a computer to see its past prompts.").font(IOSType.caption)
             } else if !owner.hasClearedDraft && !owner.canRestoreSubmitted {
                 Text("No saved drafts on this device.").font(IOSType.caption)
             }
@@ -1908,17 +1938,17 @@ private struct IOSNewTaskSheet: View {
     private var destinationHelp: String {
         if store.state.subscriptionRequired { return "Restore access before sending." }
         let choices = store.macChoices
-        guard choices.isCurrent else { return "Wait for Vapor to reconnect to your Mac." }
+        guard choices.isCurrent else { return "Wait for Vapor to reconnect to your computer." }
         if store.currentDraft.body.destination == nil, !choices.hosts.isEmpty {
-            return "Choose a Mac or Auto for this draft."
+            return "Choose a computer or Auto for this draft."
         }
-        if choices.hasAmbiguity && choices.hosts.isEmpty { return "Refresh Connected Macs in Settings before sending." }
+        if choices.hasAmbiguity && choices.hosts.isEmpty { return "Refresh Computers in Settings before sending." }
         if choices.permits(destination) {
             if !projectAvailable { return "Choose an available project or Auto before sending." }
             if let modelDestinationHelp { return modelDestinationHelp }
         }
         return choices.hosts.contains(where: \.online)
-            ? "Choose an online Mac before sending." : "Open Vapor on your Mac before sending."
+            ? "Choose an online computer before sending." : "Start Vapor on your computer before sending."
     }
     private var sendDisabledReason: String? {
         guard hasOnlineDestination else { return destinationHelp }
@@ -1928,7 +1958,7 @@ private struct IOSNewTaskSheet: View {
         if voiceBusy || store.currentDraft.hasUnfinishedSpeech { return "Finish dictation to send this prompt." }
         if store.currentDraft.hasMarkedText { return "Finish editing the current word." }
         guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return "Write a prompt." }
-        if needsReview, destination == nil { return "Choose a Mac to review what you’ll share." }
+        if needsReview, destination == nil { return "Choose a computer to review what you’ll share." }
         return nil
     }
     private var canDispatch: Bool { sendDisabledReason == nil }
@@ -1942,7 +1972,7 @@ private struct IOSNewTaskSheet: View {
         guard canDispatch, pendingRepeat == nil, pendingReview == nil else { return }
         let review = Review(owner: store.currentDraft, scope: attachmentScope,
                             accountVisit: store.accountVisit, revision: store.currentDraft.revision,
-                            host: destination, hostName: store.state.hostName(for: destination) ?? "Mac",
+                            host: destination, hostName: store.state.hostName(for: destination) ?? "Computer",
                             project: selectedProject, route: store.modelPreference,
                             context: phoneContext, capture: store.currentDraft.body.capture, isRepeat: store.launchUnconfirmed)
         if review.isRepeat { pendingRepeat = review }
@@ -2267,7 +2297,7 @@ private struct IOSSessionDetail: View {
     @State private var tools = PublicSessionActivity()
 
     private var mac: String {
-        guard let hostName, !hostName.isEmpty, hostName != task.hostId else { return "your Mac" }
+        guard let hostName, !hostName.isEmpty, hostName != task.hostId else { return "your computer" }
         return hostName
     }
 

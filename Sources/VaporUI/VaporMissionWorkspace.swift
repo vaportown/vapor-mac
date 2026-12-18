@@ -203,7 +203,7 @@ struct MissionPageView: View {
                 #endif
                 if focusedField == nil, let phoneAccess, subject != nil, let current = model.current,
                    phoneAccess.check(current.host) {
-                    PhoneMissionQuestion(mission: current, model: model, authorized: phoneAccess.check, open: openSession)
+                    PhoneMissionQuestion(mission: current, model: model, access: phoneAccess, open: openSession)
                         .id(Data(current.id.utf8))
                 }
                 #if os(macOS)

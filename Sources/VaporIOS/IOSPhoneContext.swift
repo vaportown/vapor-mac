@@ -42,7 +42,7 @@ struct IOSPhoneContext: View {
                     Text(verbatim: preview).font(IOSType.body).privacySensitive()
                     Text("Your paired host can share this text with Anthropic, OpenAI, or Google when the session starts or switches providers. It may appear in history and trails. Removing it cannot recall sent copies.")
                         .font(IOSType.caption)
-                    if !hasDestination { Text("Choose a Mac before adding this reading.").font(IOSType.caption) }
+                    if !hasDestination { Text("Choose a computer before adding this reading.").font(IOSType.caption) }
                     Button("Add to preview") {
                         guard hasDestination, stillCurrent() else { close(); return }
                         insert(preview)

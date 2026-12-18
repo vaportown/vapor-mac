@@ -6,6 +6,7 @@ import XCTest
 @MainActor
 final class MissionGridTests: XCTestCase {
     // spec[verify platform.launch.mvp]
+    // spec[verify mission.reader.latest] spec[verify summary.mission.replies]
     // spec[verify mission.grid.section] spec[verify ui.navigation.compact-detail]
     // spec[verify list.one] spec[verify ui.stats.compact]
     func testChooseAPausedMissionThenOpenTheSessionOfAWithdrawnMission() async throws {
@@ -58,17 +59,44 @@ final class MissionGridTests: XCTestCase {
         XCTAssertLessThan(nested.maxY, ordinary.minY)
         XCTAssertGreaterThan(nested.minX, ordinary.minX)
         XCTAssertEqual(app.buttons.matching(identifier: build.identifier).count, 1)
-        let fuel = notes.label + " " + (notes.value as? String ?? "")
-        XCTAssertTrue(fuel.contains("12 fuel available"), fuel)
-        XCTAssertTrue(fuel.contains("Daily 20"), fuel)
-        XCTAssertLessThanOrEqual(notes.frame.height, 80)
+        // The standard row makes room for a folded result. A Mission
+        // without a result stays compact and still shows both fuel figures.
+        XCTAssertEqual(notes.frame.height, 120, accuracy: 1)
+        XCTAssertEqual(publish.frame.height, 72, accuracy: 1)
+        for row in [notes, publish] {
+            let fuel = row.label + " " + (row.value as? String ?? "")
+            XCTAssertTrue(fuel.contains("12 fuel available"), fuel)
+            XCTAssertTrue(fuel.contains("Daily 20"), fuel)
+        }
         capture("ios-mixed-sessions")
 
-        tapSheetTarget(notes, in: app, "Review release notes")
+        tapSheetTarget(notes, in: app, "Review release notes", titleBand: true)
         XCTAssertTrue(paused.waitForExistence(timeout: 8))
         XCTAssertTrue(notes.waitForNonExistence(timeout: 5))
         XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(app.staticTexts["12 fuel available"].exists)
+        XCTAssertTrue(app.staticTexts["Manual"].exists)
+        let result = app.buttons["vapor.mission.result"]
+        let last = app.staticTexts["Confirm the two screenshots before publishing."]
+        let fold = app.buttons["Collapse result"]
+        XCTAssertTrue(result.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertEqual(result.value as? String, "Collapsed")
+        XCTAssertTrue(result.label.contains("Last result"))
+        XCTAssertTrue(result.label.contains("Checked the release checklist."))
+        XCTAssertFalse(result.label.contains("Untrusted relay summary"))
+        XCTAssertFalse(last.exists)
+        XCTAssertFalse(fold.exists)
         capture("ios-mixed-paused")
+        tapSheetTarget(result, in: app, "Last result")
+        XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertEqual(result.value as? String, "Expanded")
+        XCTAssertTrue(fold.isHittable)
+        XCTAssertFalse(app.staticTexts["Untrusted relay summary"].exists)
+        capture("ios-mixed-original")
+        tapSheetTarget(fold, in: app, "Collapse result")
+        XCTAssertTrue(last.waitForNonExistence(timeout: 6))
+        XCTAssertEqual(result.value as? String, "Collapsed")
+        XCTAssertFalse(fold.exists)
         try await rotate(wide: true)
         XCTAssertTrue(notes.isHittable)
         XCTAssertTrue(paused.isHittable)

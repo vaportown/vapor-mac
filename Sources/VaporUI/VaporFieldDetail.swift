@@ -112,6 +112,12 @@ final class FieldForumReading {
 
     #if os(iOS)
     var openedNote: MeetingNote.Opening?
+    var phoneVisit: PhonePanels.Visit?
+
+    func rememberOnPhone() {
+        guard let tabs, phoneVisit?.subject == subject else { return }
+        phoneVisit?.save(tabs, selected: tab)
+    }
     private var beforeBrowser: ConversationPanel.Tab?
 
     // Choosing an existing tab from Apps must focus it even when the
@@ -121,6 +127,7 @@ final class FieldForumReading {
         changeFailed = false
         tabs = result
         select(result.tabs.first { $0.id == result.focus })
+        rememberOnPhone()
     }
 
     func updateBrowser(_ pin: PhoneBrowserPin?) {
@@ -261,6 +268,15 @@ public struct VaporFieldDetail<Detail: View>: View {
     @Environment(\.meetingNotes) private var notes
     #if os(iOS)
     @State private var sharedItem: PhonePanelOffer?
+    @Environment(\.phoneSessionPanel) private var sessionPanel
+    @Environment(\.phoneMissionPanels) private var missionPanels
+
+    private var phoneVisit: PhonePanels.Visit? {
+        guard let subject else { return nil }
+        if subject.kind == .mission { return missionPanels?.mission(subject) }
+        return sessionPanel?.subject == subject ? sessionPanel : nil
+    }
+
     private var browserPin: PhoneBrowserPin?
     private var music: (() -> AnyView)?
     private var forumImage: (@MainActor (ForumImage, (@MainActor () -> Void)?) -> AnyView)?
@@ -320,6 +336,9 @@ public struct VaporFieldDetail<Detail: View>: View {
         guard reading?.record == record else { return nil }
         #endif
         guard let reading, reading.matches(subject, mode: client?.mode) else { return nil }
+        #if os(iOS)
+        guard reading.phoneVisit == phoneVisit else { return nil }
+        #endif
         return reading
     }
 
@@ -355,10 +374,21 @@ public struct VaporFieldDetail<Detail: View>: View {
                 }
                 if subject != nil {
                     HStack(spacing: 0) {
-                        fieldToggle(open: open)
                         #if os(iOS)
+                        let pins = collapsedPins
+                        if !pins.isEmpty, let page = selectedReading {
+                            ConversationTabs(tabs: pins, selected: page.tab?.id) { tab in
+                                guard page === selectedReading, page.tabs?.tabs.contains(tab) == true else { return }
+                                page.select(tab)
+                                page.rememberOnPhone()
+                                page.folded = false
+                            }
+                        }
+                        fieldToggle(open: open, showTitle: pins.isEmpty)
                         if !open, let subject {
-                            if browserPin != nil { browserShortcut(for: subject, current: selected ? reading : nil) }
+                            if browserPin != nil, !pins.contains(where: { $0.app == .browser }) {
+                                browserShortcut(for: subject, current: selected ? reading : nil)
+                            }
                             FieldPageButton {
                                 let page = currentPhonePanel(for: subject)
                                 page.choosingApp = true
@@ -371,6 +401,8 @@ public struct VaporFieldDetail<Detail: View>: View {
                             .accessibilityLabel("New tab")
                             .accessibilityIdentifier("vapor.panel.new")
                         }
+                        #else
+                        fieldToggle(open: open)
                         #endif
                         if open && !sheet, let heightKey {
                             resizeHandle(height: height, available: available, key: heightKey)
@@ -453,6 +485,20 @@ public struct VaporFieldDetail<Detail: View>: View {
             }
         }
         #else
+        .onChange(of: phoneVisit, initial: true) { _, visit in
+            // Restore only a collapsed strip. Opening a fresh document or
+            // remote panel still requires a tap and a current access check.
+            guard let visit, let pins = visit.layout else {
+                if reading?.phoneVisit != visit { reading = nil }
+                return
+            }
+            let page = FieldForumReading(visit.subject, mode: client?.mode)
+            page.phoneVisit = visit
+            page.apply(pins)
+            page.updateBrowser(browserPin)
+            page.folded = true
+            reading = page
+        }
         .onPreferenceChange(PhonePanelSelection.self) { sharedItem = $0 }
         .onChange(of: browserPin) { _, pin in
             if reading?.matches(subject, mode: client?.mode) == true { reading?.updateBrowser(pin) }
@@ -479,16 +525,22 @@ public struct VaporFieldDetail<Detail: View>: View {
                 if !reading.changeFailed { reading.openedNote = request.opening }
             } else {
                 let page = FieldForumReading(request.subject, mode: client.mode)
+                page.phoneVisit = phoneVisit
                 page.apply(.phoneNotes(for: key, latest: target))
                 page.updateBrowser(browserPin)
                 page.openedNote = request.opening
+                // Remember a deliberate save, never the transcript target
+                // or a visit that merely found a recent local note.
+                if request.opening != nil { page.rememberOnPhone() }
                 reading = page
             }
         }
         #endif
         .onPreferenceChange(VaporFieldDrafts.self) { drafts = $0 }
         .preference(key: VaporFieldVisible.self, value: open || pinned)
-        .onChange(of: selected) { _, selected in if !selected { reading = nil } }
+        .onChange(of: selected) { _, selected in
+            if !selected && selectedReading == nil { reading = nil }
+        }
         .onChange(of: allowed) { _, allowed in if !allowed && open { reading = nil } }
         .task(id: request) {
             guard let request, let reading, ObjectIdentifier(reading) == request.reading, let client else { return }
@@ -603,11 +655,20 @@ public struct VaporFieldDetail<Detail: View>: View {
         }
     }
 
+    private var collapsedPins: [ConversationPanel.Tab] {
+        guard let page = selectedReading, page.folded, let tabs = page.tabs else { return [] }
+        let pins = tabs.tabs.filter(\.isPinned)
+        // A single selected pin already labels the disclosure button.
+        if pins.count == 1 && pins.first == page.tab && !page.choosingApp { return [] }
+        return pins
+    }
+
     @discardableResult
     private func currentPhonePanel(for subject: FieldSubject) -> FieldForumReading {
-        if let reading, reading.matches(subject, mode: client?.mode) { return reading }
+        if let selectedReading { return selectedReading }
         let page = FieldForumReading(subject, mode: client?.mode)
-        page.apply(.phone(subject))
+        page.phoneVisit = phoneVisit
+        page.apply(phoneVisit?.layout ?? .phone(subject))
         page.updateBrowser(browserPin)
         reading = page
         return page
@@ -659,7 +720,7 @@ public struct VaporFieldDetail<Detail: View>: View {
     }
 
     // spec[impl ui.navigation.field-shortcut+2]
-    @ViewBuilder private func fieldToggle(open: Bool) -> some View {
+    @ViewBuilder private func fieldToggle(open: Bool, showTitle: Bool = true) -> some View {
         if let subject {
             let current = selectedReading
             let title = current?.choosingApp == true ? "Apps" : current?.tab?.title ?? (current?.tabs == nil ? "Forum" : "Apps")
@@ -681,12 +742,14 @@ public struct VaporFieldDetail<Detail: View>: View {
             } label: {
                 HStack(spacing: 6) {
                     #if os(iOS)
-                    if browserPin != nil, current?.tab?.app == .browser, current?.choosingApp == false {
+                    if showTitle, browserPin != nil, current?.tab?.app == .browser, current?.choosingApp == false {
                         VaporGlyphIcon(glyph: .pin, size: 12).accessibilityHidden(true)
                     }
                     #endif
-                    Text(verbatim: title).font(VaporFont.regular(13)).lineLimit(1).foregroundStyle(VaporTheme.ink)
-                    Spacer(minLength: 0)
+                    if showTitle {
+                        Text(verbatim: title).font(VaporFont.regular(13)).lineLimit(1).foregroundStyle(VaporTheme.ink)
+                        Spacer(minLength: 0)
+                    }
                     VaporGlyphIcon(glyph: .chevronDown, size: 14)
                         .rotationEffect(.degrees(open ? 180 : 0))
                         .foregroundStyle(VaporTheme.inkMuted).accessibilityHidden(true)
@@ -695,7 +758,7 @@ public struct VaporFieldDetail<Detail: View>: View {
                 #if os(macOS)
                 .frame(minHeight: 32)
                 #else
-                .frame(minHeight: 44)
+                .frame(minWidth: 44, minHeight: 44)
                 #endif
                 .contentShape(Rectangle())
             }
@@ -720,7 +783,12 @@ public struct VaporFieldDetail<Detail: View>: View {
             VStack(alignment: .leading, spacing: 0) {
                 if let tabs = reading.tabs {
                     HStack(spacing: 4) {
-                        ConversationTabs(tabs: tabs.tabs, selected: reading.choosingApp ? nil : reading.tab?.id) { reading.select($0) }
+                        ConversationTabs(tabs: tabs.tabs, selected: reading.choosingApp ? nil : reading.tab?.id) { tab in
+                            reading.select(tab)
+                            #if os(iOS)
+                            reading.rememberOnPhone()
+                            #endif
+                        }
                         #if os(macOS)
                         if let current = reading.tab, !reading.choosingApp {
                             FieldPageButton {
@@ -746,6 +814,11 @@ public struct VaporFieldDetail<Detail: View>: View {
                             .accessibilityIdentifier("vapor.panel.expand")
                         }
                         if let current = reading.tab, !reading.choosingApp {
+                            if current != ConversationPanel.sharedBrowser {
+                                PhoneTabOptions(reading: reading, tab: current) {
+                                    selectedReading === reading
+                                }
+                            }
                             FieldPageButton {
                                 reading.chooseOnPhone(tabs.closingOnPhone(current))
                             } label: {

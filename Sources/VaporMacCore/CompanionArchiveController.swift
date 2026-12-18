@@ -98,7 +98,7 @@ public final class CompanionArchiveController {
         guard !busy else { return }
         guard let now = current(task, in: store, mode: mode), let host = now.hostId else {
             if action == .archive, origin == mode, store.client.mode == mode {
-                message = "Reconnect to the Mac that owns this session, then select it again."
+                message = "Reconnect to the computer running this session, then select it again."
             }
             return
         }
@@ -118,7 +118,7 @@ public final class CompanionArchiveController {
             let features = try await client.fetchFeatures(hostId: host)
             guard revision == generation, current(now, in: store, mode: mode) != nil, !Task.isCancelled else { return }
             guard SessionIdentity.same(features?.host, host), features?.features.contains("confirmed-session-archive") == true else {
-                message = "Update the Vapor daemon on this Mac so it can confirm the archive."
+                message = "Update Vapor on this computer so it can confirm the archive."
                 return
             }
             let selected = task
@@ -139,7 +139,7 @@ public final class CompanionArchiveController {
                 do { updated = try await storage.update(entry, archived: true, mode: mode) }
                 catch {
                     if origin == mode, store.client.mode == mode {
-                        message = "The Mac closed the session. This device could not save the archive entry."
+                        message = "The computer closed the session. This device could not save the archive entry."
                     }
                     return
                 }

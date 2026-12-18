@@ -122,6 +122,35 @@ package struct ConversationPanel: Codable, Equatable, Sendable {
         return result
     }
 
+    /// An edit belongs to the exact local tab that opened the editor. The
+    /// automatic Browser handoff stays under the active session's control.
+    package func editingOnPhone(_ tab: Tab, title: String, pinned: Bool, position: Int) -> Self? {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let old = tabs.firstIndex(of: tab), tab.id != Self.sharedBrowser.id,
+              tabs.indices.contains(position), Self.validTitle(title) else { return nil }
+        var result = self
+        result.tabs.remove(at: old)
+        result.tabs.insert(Tab(id: tab.id, title: title, app: tab.app, target: tab.target, pinned: pinned), at: position)
+        result.focus = tab.id
+        return result
+    }
+
+    /// Keep the local arrangement, never a remote handoff or a document.
+    /// A custom app uses only the phone's installation ID and must still
+    /// reopen through the private library's ordinary access check.
+    package func phonePins(for subject: FieldSubject, selected: Tab?) -> Self? {
+        guard kind == (subject.kind == .session ? "session" : "mission"),
+              SessionIdentity.same(host_id, subject.host), SessionIdentity.same(id, subject.id),
+              selected.map(tabs.contains) ?? true else { return nil }
+        var result = self
+        result.tabs = tabs.compactMap { tab in
+            guard tab.id != Self.sharedBrowser.id, tab.isPinned else { return nil }
+            return Tab(id: tab.id, title: tab.title, app: tab.app, target: tab.app == .custom ? tab.target : nil, pinned: true)
+        }
+        result.focus = result.tabs.first { $0.id == selected?.id }?.id ?? result.tabs.first?.id
+        return result
+    }
+
     package func closingOnPhone(_ tab: Tab) -> Self? {
         guard let index = tabs.firstIndex(of: tab) else { return nil }
         var result = removing(tab)
@@ -158,7 +187,7 @@ package struct ConversationPanel: Codable, Equatable, Sendable {
               var next = selectingOnPhone(.notes),
               let index = next.tabs.firstIndex(where: { $0.app == .notes }) else { return nil }
         let note = next.tabs[index]
-        next.tabs[index] = Tab(id: note.id, title: note.title, app: .notes, target: latest, pinned: true)
+        next.tabs[index] = Tab(id: note.id, title: note.title, app: .notes, target: latest, pinned: note.isPinned)
         return next
     }
 
@@ -167,6 +196,14 @@ package struct ConversationPanel: Codable, Equatable, Sendable {
         result.tabs.removeAll { $0.id == tab.id }
         if focus == tab.id { result.focus = nil }
         return result
+    }
+
+    private static func validTitle(_ title: String) -> Bool {
+        !title.isEmpty && title.unicodeScalars.count <= 64 &&
+            !title.unicodeScalars.contains(where: {
+                $0.properties.generalCategory == .control || (0x2028...0x202e).contains($0.value) ||
+                    (0x2066...0x2069).contains($0.value)
+            })
     }
 
     private static func validID(_ id: String, target: Bool = false) -> Bool {
@@ -192,11 +229,7 @@ package struct ConversationPanel: Codable, Equatable, Sendable {
               Set(value.tabs.map(\.id)).count == value.tabs.count,
               value.tabs.allSatisfy({ tab in
                   let title = tab.title.trimmingCharacters(in: .whitespacesAndNewlines)
-                  return !title.isEmpty && title == tab.title && title.unicodeScalars.count <= 64 &&
-                      !title.unicodeScalars.contains(where: {
-                          $0.properties.generalCategory == .control || (0x2028...0x202e).contains($0.value) ||
-                              (0x2066...0x2069).contains($0.value)
-                      }) &&
+                  return title == tab.title && validTitle(title) &&
                       validID(tab.id) && (tab.target.map { validID($0, target: true) } ?? true)
               }),
               value.focus.map({ id in value.tabs.contains { $0.id == id } }) ?? true else {

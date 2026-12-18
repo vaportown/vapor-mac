@@ -340,7 +340,7 @@ Run the pinned `vlint map` and `vlint walk missions` directly, like `main-window
 
 For agent-assisted editing, use the pinned `vlint walk edit-mission` on the offscreen Mac test runner with Xcode and Metal. Use the synthetic paused Mission. Inspect the two columns at 720 points and the stacked changes at 320 points. Check that a missing save receipt offers a read without another helper call or save. The replay uses a private URL session and scripted replies. It never launches a paid model or shows an application window.
 
-On the dedicated iPhone simulator runner, run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-mission-question`. Check Sessions should find the original chat without dispatching a second request. Compare the retained question with the recovered chat and disabled New chat button.
+On the dedicated iPhone simulator runner, run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-mission-question`. Check Sessions should leave the question intact when only an earlier chat with the same words exists. Check again, inspect the two destinations and cancel without sending anything. Run `bash scripts/check-apple.sh debug VaporMacCoreTests.CompanionMissionChatTests` for changed sessions, withdrawn access and older hosts.
 
 In that replay, open Edit brief and tap near the bottom of the title field. Tap Hide keyboard, then open Work class. The title must stay intact. The simulator host accepts only a session list read.
 
@@ -386,7 +386,7 @@ Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/
 
 Run `bash scripts/check-apple.sh debug VaporAppTests.PanelLibraryTests` for offscreen consent and cancellation. Run `bash scripts/check-apple.sh debug VaporAppTests.NearbyLinkDisplayTests` for encrypted loopback with synthetic replies to the local article lookup. Run `bash scripts/check-apple.sh debug VaporMacCoreTests.NearbyReadingTests` for delayed replies after closing and reconnecting. On dedicated devices, remove a shared article on the Mac while it is open on the iPhone. Verify that the session remains readable and the article disappears.
 
-Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-session-panel` on a dedicated iPhone simulator. Choose an app, revisit it, and close every tab. The empty picker can reopen the approved PDF without granting library access. The tabs last for this visit on this phone. Music links to the public player. Check Vapor Browser pairing, installed apps, and device handoff separately.
+Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-session-panel ios-panel-pins` on a dedicated iPhone simulator. Choose an app, revisit it, and close every tab. The empty picker can reopen the approved PDF without granting library access. Resize the panel, rename and move a pin, and check the empty Mission after leaving the session. Only pinned tabs return during this signed-in visit on this iPhone. Opening a document still requires its own permission. Music links to the public player. Check Vapor Browser pairing, installed apps, and device handoff separately.
 
 On two dedicated devices using the same vapor.town sign-in, share summaries for a single session. Open a saved article on the Mac and choose Share with iPhone. Confirm that the phone receives just the title and site before a tap. Stop sharing the article or close its Mac tab and verify it clears on the phone. A new article needs its own confirmation.
 
@@ -398,7 +398,7 @@ Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/
 
 ## Missions in the iPhone session list
 
-Use `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-mission-grid` on the dedicated iPhone simulator runner. The synthetic Mac accepts only reads. Check that the paused Mission stays open across rotation. Swipe back, open the withdrawn Mission and return to its surviving session. Run `bash scripts/check-apple.sh debug VaporMacCoreTests.CompanionMissionGridTests` for colliding identifiers, grouped sessions, stale reads and changes in access.
+Use `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-mission-grid` on the dedicated iPhone simulator runner. The synthetic Mac accepts only reads. Read the folded result on the paused Mission, expand it, then collapse it and rotate. The same Mission should stay open. Swipe back, open the withdrawn Mission and return to its surviving session. Run `bash scripts/check-apple.sh debug VaporMacCoreTests.CompanionMissionGridTests` for colliding identifiers, grouped sessions, stale reads and changes in access.
 
 ## Session history journey
 

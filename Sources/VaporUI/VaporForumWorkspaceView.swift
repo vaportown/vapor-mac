@@ -183,12 +183,12 @@ public struct VaporForumWorkspaceView: View {
                     ProgressView("Loading Forum").controlSize(.small)
                 case .chooseMac:
                     #if os(iOS)
-                    Text("Choose a Mac in Sessions to read its discussions.").font(VaporFont.reading(13))
+                    Text("Choose a computer in Sessions to read its discussions.").font(VaporFont.reading(13))
                     #else
                     Text("Open Vapor in the menu bar and choose a Mac to read its discussions.").font(VaporFont.reading(13))
                     #endif
                 case .disconnected:
-                    Text("Reconnect to your Mac to load Forum.").font(VaporFont.reading(13))
+                    Text("Reconnect to your computer to load Forum.").font(VaporFont.reading(13))
                 case .restricted:
                     Text("Check Cloud Relay access in Settings to read Forum.").font(VaporFont.reading(13))
                 case .failed(let reason):

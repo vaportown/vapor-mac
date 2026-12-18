@@ -73,7 +73,7 @@ public struct VaporHostFilterBar: View {
     public var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Self.spacing) {
-                filterPill(title: "All Macs", online: nil, isSelected: selectedHostId == nil) {
+                filterPill(title: "All computers", online: nil, isSelected: selectedHostId == nil) {
                     onSelect(nil)
                 }
 
@@ -100,7 +100,7 @@ public struct VaporHostFilterBar: View {
     ) -> some View {
         Button {
             action()
-            // The All Macs pill is a choice too, even though its host ID is nil.
+            // The All computers pill is a choice too, even though its host ID is nil.
             VaporHaptics.selectionChanged(from: isSelected, to: true)
         } label: {
             HStack(spacing: 5) {

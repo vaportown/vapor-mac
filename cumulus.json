@@ -320,7 +320,7 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-meeting-notes/run", "equals": ["bash", "scripts/replay-ios.sh", "writing"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-meeting-notes/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-meeting-notes/steps", "each": "/expect"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-meeting-notes/steps", "each": "/image", "equals": ["ios-notes-recovered.png", "ios-notes-interrupted.png", "ios-notes-opened.png"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-meeting-notes/steps", "each": "/image", "equals": ["ios-notes-recovered.png", "ios-notes-interrupted.png", "ios-notes-opened.png", "ios-notes-pinned.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/run", "equals": ["bash", "scripts/replay-ios.sh", "writing"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/session-browser/run", "equals": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.SessionBrowserPanelTests"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/session-browser/steps", "each": "/action"},
@@ -334,6 +334,10 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-nearby-file/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-nearby-file/steps", "each": "/expect"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-nearby-file/steps", "each": "/image", "equals": ["ios-files-text.png", "ios-files-unreadable.png", "ios-files-image.png", "ios-files-withdrawn.png"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-panel-pins/run", "equals": ["bash", "scripts/replay-ios.sh", "access"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-panel-pins/steps", "each": "/action"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-panel-pins/steps", "each": "/expect"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-panel-pins/steps", "each": "/image", "equals": ["ios-tabs-sized.png", "ios-tabs-edit.png", "ios-tabs-pins.png", "ios-tabs-empty.png", "ios-tabs-refilled.png", "ios-tabs-unpinned.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-panel/run", "equals": ["bash", "scripts/replay-ios.sh", "access"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-panel/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-panel/steps", "each": "/expect"},
@@ -366,11 +370,11 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-mission-grid/run", "equals": ["bash", "scripts/replay-ios.sh", "composer-history"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-mission-grid/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-mission-grid/steps", "each": "/expect"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-mission-grid/steps", "each": "/image", "equals": ["ios-mixed-sessions.png", "ios-mixed-paused.png", "ios-mixed-wide.png", "ios-mixed-withdrawal.png", "ios-mixed-recovered.png", "ios-mixed-session-detail.png"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-mission-grid/steps", "each": "/image", "equals": ["ios-mixed-sessions.png", "ios-mixed-paused.png", "ios-mixed-original.png", "ios-mixed-wide.png", "ios-mixed-withdrawal.png", "ios-mixed-recovered.png", "ios-mixed-session-detail.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-mission-question/run", "equals": ["bash", "scripts/replay-ios.sh", "composer-history"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-mission-question/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-mission-question/steps", "each": "/expect"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-mission-question/steps", "each": "/image", "equals": ["ios-mission-check.png", "ios-mission-found.png", "ios-mission-choices.png"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-mission-question/steps", "each": "/image", "equals": ["ios-mission-check.png", "ios-mission-pending.png", "ios-mission-found.png", "ios-mission-open.png", "ios-mission-choices.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-live-summaries/run", "equals": ["bash", "scripts/replay-ios.sh", "session-media"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-live-summaries/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-live-summaries/steps", "each": "/expect"},
@@ -382,7 +386,7 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-input/run", "equals": ["bash", "scripts/replay-ios.sh", "access"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-input/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-input/steps", "each": "/expect"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-input/steps", "each": "/image", "equals": ["ios-input-ready.png", "ios-input-queued.png", "ios-input-cancelled.png", "ios-input-restored.png"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-input/steps", "each": "/image", "equals": ["ios-input-ready.png", "ios-input-queued.png", "ios-input-steered.png", "ios-input-cancelled.png", "ios-input-restored.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-permission/run", "equals": ["bash", "scripts/replay-ios.sh", "access"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-permission/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-permission/steps", "each": "/expect"},
@@ -558,7 +562,7 @@
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"The selected Mac", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"Only its sessions", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"The picker marks", "context": "line"},
-        {"path": "vlint.journeys.json", "quote": "\"expect\": \"Saved Macs remain", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"Saved computers remain", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"Both harnesses name", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"Forum stays selected", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"Settings lists Apps", "context": "line"},
@@ -600,6 +604,7 @@
     "reset.sign-in": {
       "statement": "The local Claude harness menu can open the usage page in Vapor Browser for sign-in. The prompt asks you to choose Return to agent.",
       "sources": [
+        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/12/expect", "equals": "The menu shows a pencil beside Use any Claude login, then Claim reset, Sign in to claude.ai…, Pause routing, and a divider above Remove login. All five labels fit and align."},
         {"path": "Sources/VaporApp/ProviderLoginsSection.swift", "range": {"start": "var isLocal: Bool {", "end": "return destination.observed || destination.id == nil"}},
         {"path": "Sources/VaporApp/ProviderLoginsSection.swift", "range": {"start": "if available, store.offersBrowserSetup(for: account), !showsBrowserSettings || account.usage != nil {", "end": "if checkReset {"}},
         {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "private var usesLocalBrowserForSignIn: Bool {", "end": "return target.isLocal && target.canUseHost(in: state) && usesLocalBrowserForSignIn"}},
@@ -616,7 +621,7 @@
       ],
       "targets": [
         {"path": "AGENTS.md", "quote": "Trace Claude sign-in", "context": "line"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/12/expect", "quote": "The menu shows"}
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"The menu shows a pencil", "context": "line"}
       ],
       "terms": ["Sign in to claude.ai", "Claude reset checks", "Return to agent"],
       "maxAgeDays": 180,
@@ -625,6 +630,7 @@
     "reset.request": {
       "statement": "Check for reset can appear at 98% weekly usage on a local Claude harness. It sends the same claim request as Claim reset. A submitted request can trigger the success notice.",
       "sources": [
+        {"path": "vlint.journeys.json", "pointer": "/journeys/main-window-sessions/steps/11/expect", "equals": "Logins shows Claim reset for the Claude harness, remaining allowances, reset times, and Add login. Tools and General follow. The title strip shows the app version. Trail shows a weekly estimate in hours, a quota that should reset first, and a third harness without an estimate."},
         {"path": "Sources/VaporApp/ProviderLoginsSection.swift", "range": {"start": "var isLocal: Bool {", "end": "return destination.observed || destination.id == nil"}},
         {"path": "Sources/VaporApp/ProviderLoginsSection.swift", "range": {"start": "} else if detailed, available, account.usage?.earnedResetAvailable == true {", "end": ".disabled(store.isBusy)"}},
         {"path": "Sources/VaporApp/ProviderLoginsSection.swift", "range": {"start": "if available, !showsBrowserSettings, !showsResetButton,", "end": "perform(.reset(via: nil))"}},
@@ -652,7 +658,7 @@
         {"path": "README.md", "quote": "- **[Reset claiming]", "context": "line"},
         {"path": "AGENTS.md", "quote": "Verify **Check for reset**", "context": "line"},
         {"path": "AGENTS.md", "quote": "The Logins Settings checkpoint", "context": "line"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/main-window-sessions/steps/11/expect", "quote": "Logins shows"},
+        {"path": "vlint.journeys.json", "quote": "remaining allowances, reset times, and Add login.", "context": "line"},
         {"path": "README.md", "quote": "<td><img alt=\"Manage offers", "context": "line"}
       ],
       "terms": ["Check for reset", "Claim reset", "Reset claimed", "98% weekly usage"],
@@ -735,6 +741,10 @@
     "session.prompts": {
       "statement": "The session filter searches earlier prompts. Recent prompts can reopen an unsent draft or a copy of the last prompt for editing. Sending needs a separate action. The compact composer keeps the history control. Recent groups sessions by day and reveals the next 24 as you scroll. The history view shows prompt excerpts, projects, dates, and filters.",
       "sources": [
+        {"path": "vlint.journeys.json", "pointer": "/journeys/compose-prompt-history/steps/0/expect", "equals": "Available prompts show their excerpts, project chips and submission dates below an independent search field. Project and date filters and Close are visible."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/session-grid/steps/3/expect", "equals": "The grid fits its columns to the window. Recent groups the first 24 ended sessions by day. Scroll down to see the next group or choose More recent sessions."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/session-grid/steps/12/expect", "equals": "Antigravity fits above the controls. Expand prompt, Recent prompts, + for attachments, and dictation sit on the left, with Send on the right."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/send-from-menu/steps/0/expect", "equals": "The menu shows why the request failed. The editor keeps both lines and Astra stays selected. Recent prompts omits the duplicate copy."},
         {"path": "Sources/VaporMacCore/KeyChord.swift", "range": {"start": "public static let newSession = KeyChord(.command, \"N\")", "end": "public static let filter = KeyChord(.command, \"K\")"}},
         {"path": "Sources/VaporMacCore/KeyChord.swift", "line": "public static let pin = KeyChord(.command, \"P\")"},
         {"path": "Sources/VaporApp/MainWindow/MainWindowModel.swift", "range": {"start": "func showNewSession(store: PoolStore) {", "end": "store.promptFocusRequest &+= 1"}},
@@ -768,10 +778,10 @@
         {"path": "README.md", "quote": "Under **Last sent**", "context": "line"},
         {"path": "README.md", "quote": "Review the project, attachments", "context": "line"},
         {"path": "README.md", "quote": "`⌘P` pins a session", "context": "line"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/compose-prompt-history/steps/0/expect", "quote": "Available prompts show"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/session-grid/steps/3/expect", "quote": "Recent groups the first 24"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/session-grid/steps/12/expect", "quote": "Antigravity fits"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/send-from-menu/steps/0/expect", "quote": "Recent prompts"}
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"Available prompts show their excerpts,", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"The grid fits its columns", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"Antigravity fits above the controls.", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"The menu shows why the", "context": "line"}
       ],
       "terms": ["Recent prompts", "Use a copy", "Use draft", "Unsent draft"],
       "maxAgeDays": 180,
@@ -780,6 +790,7 @@
     "dispatch.diagram": {
       "statement": "The Mac diagram shows the optional menu shortcut, the shortcut to open the window, and how to send a prompt to Rex. Choosing a provider under Manage opens the draft. Vapor picks an eligible login when you send. A terminal session can run without Rex.",
       "sources": [
+        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/10/expect", "equals": "The page explains how to open the menu and send a first prompt. It offers Option-Space, Choose shortcut, and Use menu bar only. Open Vapor works without a shortcut."},
         {"path": "docs/vapor-mac-dark.svg"},
         {"path": "docs/vapor-mac-light.svg"},
         {"path": "Sources/VaporMacCore/PanelShortcut.swift", "line": "public static let `default` = PanelShortcutSetting.off"},
@@ -837,7 +848,7 @@
       ],
       "dependsOn": ["host.release"],
       "targets": [
-        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/10/expect", "quote": "The page explains how to open the menu"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"The page explains how to", "context": "line"},
         {"path": "README.md", "quote": "Session window (`", "context": "line"},
         {"path": "README.md", "quote": "**Optional global shortcut.**", "context": "line"},
         {"path": "README.md", "quote": "To connect a Mac", "context": "line"},
@@ -908,6 +919,8 @@
     "host.update": {
       "statement": "The local update action opens a Terminal script. Replacing host binaries requires a stopped service, and a matching current pair stays in place.",
       "sources": [
+        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/1/expect", "equals": "Home offers Update daemon and asks you to finish sessions and jobs, then stop the local host before updating."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/2/expect", "equals": "Home explains how to manage shared fuel on the host. The Update daemon action stays hidden."},
         {"path": "scripts/install.sh", "range": {"start": "require_stopped_host() {", "end": "require_unowned_host() {"}},
         {"path": "scripts/bundle-app.sh", "line": "cp \"$ROOT_DIR/scripts/install.sh\" \"$OUT_PATH/Contents/Resources/install-vapor.sh\""},
         {"path": "Sources/VaporMacCore/AccountHelpers.swift", "range": {"start": "if let script = resourceDirectory?.appendingPathComponent(\"install-vapor.sh\"),", "end": "public static var updateCommand: String { installCommand }"}},
@@ -937,8 +950,8 @@
       ],
       "dependsOn": ["host.release"],
       "targets": [
-        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/1/expect", "quote": "Update daemon"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/2/expect", "quote": "Update daemon"}
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"Home offers Update daemon and", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"Home explains how to manage", "context": "line"}
       ],
       "terms": ["Update daemon", "installer-managed", "unload the service"],
       "maxAgeDays": 365,
@@ -958,6 +971,8 @@
     "fuel.paired": {
       "statement": "Without feature metadata, Vapor for Mac recognizes Missions on hosts from 0.7.0. Cloud Relay requires a stable host at 0.7.2 or later for shared fuel.",
       "sources": [
+        {"path": "vlint.journeys.json", "pointer": "/journeys/missions/steps/2/expect", "equals": "The Mission stays open. The notice names the required host update and both commands you can run on Mac Studio. Earlier allocation weights are cleared."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-cloud-state-recovery/steps/19/expect", "equals": "The Mission stays open. The notice names the required host update and both commands you can run on the Mac. Earlier allocation weights are cleared."},
         {"path": "Sources/VaporMacCore/DaemonFeatures.swift", "range": {"start": "case .pairedFuel: return LocalDaemonDiscovery.legacyMeets(version, (0, 7, 2), stableOnly: true)", "end": "case .missions: return LocalDaemonDiscovery.legacyMeets(version, (0, 7, 0))"}},
         {"path": "Sources/VaporMacCore/AccountHelpers.swift", "line": "var supportsPairedFuel: Bool { !isPrerelease && meets((0, 7, 2)) }"},
         {"path": "Sources/VaporMacCore/AccountHelpers.swift", "line": "return \"Managing shared fuel from a paired device requires a stable Vapor host 0.7.2 or later. Use vapor mission pool and vapor mission share directly on this host.\""},
@@ -980,8 +995,8 @@
       "targets": [
         {"path": "README.md", "quote": "In **Sessions**, choose **New Mission** beside the filter"},
         {"path": "AGENTS.md", "quote": "fuel-share upgrade notice", "context": "line"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/missions/steps/2/expect", "quote": "The Mission stays open."},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-cloud-state-recovery/steps/19/expect", "quote": "The Mission stays open."}
+        {"path": "vlint.journeys.json", "quote": "run on Mac Studio. Earlier allocation weights", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "run on the Mac. Earlier allocation weights", "context": "line"}
       ],
       "terms": ["vapor mission pool", "vapor mission share", "0.7.2 or later"],
       "maxAgeDays": 90,

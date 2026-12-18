@@ -105,13 +105,20 @@ extension PairedInputSession {
         let working = Data(#"{"locator":\#(target),"idle":false,"prompt_revision":1,"actions":["reply","queue","steer"],"steer_turn":"\#(turn)","expires_at":\#(expires)}"#.utf8)
         let idle = Data(#"{"locator":\#(target),"idle":true,"prompt_revision":2,"actions":["reply","queue","steer"],"expires_at":\#(expires)}"#.utf8)
         var queued: String?
+        var steering: String?
         var finished = false
         return PairedInputSession(locator: locator, reader: reader, current: { true }) { current in
             let channel = PairedInputEditor.Channel(current: current, read: { finished ? idle : working }, send: { payload, begin in
                 try begin()
-                guard !finished, queued == nil, let item = try JSONSerialization.jsonObject(with: payload) as? [String: Any],
+                guard !finished, let item = try JSONSerialization.jsonObject(with: payload) as? [String: Any],
                       item["prompt_revision"] as? Int == 1, let id = item["request_id"] as? String
                 else { throw PairedInputError.unavailable }
+                if let queued, id != queued, steering == nil, item["timing"] as? String == "steer",
+                   item["steer_turn"] as? String == turn, item["text"] as? String == "Use the local mirror" {
+                    steering = id
+                    return Data(#"{"request_id":"\#(id)","phase":"submitted"}"#.utf8)
+                }
+                guard queued == nil, id != steering else { throw PairedInputError.unavailable }
                 if item["timing"] as? String == "steer", item["steer_turn"] as? String == turn,
                    item["text"] as? String == "Check the tests" {
                     finished = true

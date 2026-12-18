@@ -27,9 +27,14 @@ final class IOSPoolStore {
     }
     @ObservationIgnored weak var chapterAccess: SharedChapterAccess?
     let music = PhoneMusic()
+    private(set) var phonePanels = PhonePanels()
     let missionGrid = CompanionMissionGrid()
     private(set) var accountVisit = UUID() {
-        didSet { chapterAccess?.revoke(); updateMissionAccess() }
+        didSet {
+            phonePanels = PhonePanels()
+            chapterAccess?.revoke()
+            updateMissionAccess()
+        }
     }
     var state = PoolState() {
         didSet {
@@ -53,7 +58,10 @@ final class IOSPoolStore {
     // A socket or one changed row cannot confirm the other rows left from an earlier connection.
     private(set) var hasSessionList = false {
         didSet {
-            if !hasSessionList { chapterAccess?.revoke() }
+            if !hasSessionList {
+                if oldValue { phonePanels = PhonePanels() }
+                chapterAccess?.revoke()
+            }
             if hasSessionList { music.reconcile(state.tasks) }
             if oldValue != hasSessionList { updateMissionAccess() }
         }
@@ -558,7 +566,7 @@ final class IOSPoolStore {
                 start()
                 #if DEBUG && targetEnvironment(simulator)
                 if isPreview {
-                    state = IOSPreview.workspace(.tasks)
+                    state = IOSPreview.workspace(.accessRetry)
                     hasSessionList = state.hasCurrentHosts
                 }
                 #endif
@@ -1061,7 +1069,7 @@ final class IOSPoolStore {
         if !attemptedLaunch,
            error is DecodingError || (error as? VaporClientError) == .invalidResponse
             || (error as? URLError)?.code == .cannotParseResponse {
-            return "Vapor couldn’t read your Mac’s response. Tap Send to try again."
+            return "Vapor couldn’t read the response from your computer. Tap Send to try again."
         }
         if (error as? URLError)?.code == .notConnectedToInternet {
             return "You’re offline. Reconnect to send your prompt."
@@ -1103,7 +1111,7 @@ final class IOSPoolStore {
         guard isCurrent(), CompanionListPlaceholder.hasOnlineMac(state: state, selectedHostId: selection) else { return }
         beginBusy()
         defer { endBusy() }
-        // "All Macs" probes every online Mac; the relay would otherwise pick one.
+        // "All computers" probes every online computer; the relay would otherwise pick one.
         let targets = selection.map { [$0] } ?? state.hosts.filter(\.online).map(\.hostId)
         var firstError: Error?
         for hostId in targets {

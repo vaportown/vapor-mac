@@ -11,7 +11,7 @@ struct IOSHostsView: View {
     var body: some View {
         let choices = store.macChoices
         VStack(spacing: 0) {
-            IOSSheetHeader(title: "Connected Macs", cancelTitle: "Back", onCancel: { store.navigate(.tab(.settings)) }) { EmptyView() }
+            IOSSheetHeader(title: "Computers", cancelTitle: "Back", onCancel: { store.navigate(.tab(.settings)) }) { EmptyView() }
             VStack(spacing: 0) {
                 if choices.hosts.isEmpty {
                     IOSListPlaceholder(store: store, state: .init(state: store.state, list: .hosts))
@@ -28,7 +28,7 @@ struct IOSHostsView: View {
                                 .buttonStyle(.plain)
                                 .accessibilityIdentifier("ios.host." + host.identityKey)
                                 .accessibilityAddTraits(selected ? .isSelected : [])
-                                .accessibilityHint("Show sessions on this Mac.")
+                                .accessibilityHint("Show sessions on this computer.")
                                 IOSPairedInput(store: store, host: host).id(store.accountVisit)
                                 if #available(iOS 26, *), !store.isPreview {
                                     IOSTabLauncher(store: store, host: host)

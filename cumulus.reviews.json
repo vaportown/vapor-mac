@@ -32,8 +32,8 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "Matched 60 SVG text elements and 25 paths across themes, the README references, and alt text. Checked optional Carbon registration, Command-O, Sparkle, and Rex signatures before the Finder handoff. VaporComposer caps height at 160 points, inserts a newline on Return, and sends on Command-Return. The setup and welcome replays and two-ready-logins test passed. Either ready login opens the provider draft with attachments without sending. At v0.7.62 a matching tab with space wins over a finished pane, with four panes by default. The claude, codex, and agy commands run directly in a terminal.",
-    "fingerprint": "3e1ed2a8ee2235ee809ce1ab42d7a6e7849349ed8fdacd57ecd57906b1f1e94e"
+    "evidence": "Matched 60 SVG text elements and 25 paths across themes, the README references, and alt text. Checked optional Carbon registration, Command-O, Sparkle, and Rex signatures before the Finder handoff. VaporComposer caps height at 160 points, inserts a newline on Return, and sends on Command-Return. The setup and welcome replays and two-ready-logins test passed. Either ready login opens the provider draft with attachments without sending. At v0.7.62 a matching tab with space wins over a finished pane, with four panes by default. The claude, codex, and agy commands run directly in a terminal. On 8ad075a9 the same journey step now has a unique line anchor and an exact result check. Changing the result broke this claim.",
+    "fingerprint": "a261bc086b102bd300286ee3e74dae6d0fd16b802e17fed81521420b0cf43a00"
   },
   "dispatch.recovery": {
     "assessment": "supported",
@@ -43,9 +43,9 @@
   },
   "fuel.paired": {
     "assessment": "supported",
-    "date": "2026-12-16",
-    "evidence": "At 2840b2af the DaemonFeatures tests passed for stable versions, build metadata, and prereleases around Missions 0.7.0 and paired fuel 0.7.2. Compared that fallback with supportsCompletePoolWeights at vaportown/vaportown e4781aa6 and the pool and share handlers at vaportown/vapor 687bd542. The Mac Mission replay showed both commands. MissionRecoveryTests cleared weights on a failed read and recovered on retry. The iPhone preview uses the same poolUpdate scene.",
-    "fingerprint": "643259072cc44e4bfdd3e51d3581c808def4d86eef99328c993763da94bc9997"
+    "date": "2026-12-18",
+    "evidence": "At 2840b2af the DaemonFeatures tests passed for stable versions, build metadata, and prereleases around Missions 0.7.0 and paired fuel 0.7.2. Compared that fallback with supportsCompletePoolWeights at vaportown/vaportown e4781aa6 and the pool and share handlers at vaportown/vapor 687bd542. The Mac Mission replay showed both commands. MissionRecoveryTests cleared weights on a failed read and recovered on retry. The iPhone preview uses the same poolUpdate scene. On 8ad075a9 the same 2 steps now have unique line anchors and exact result checks. Changing each result broke this claim.",
+    "fingerprint": "8c536c5d38f15d5c26a0805660be83546a1aab9bbeae60a0f7c3baef9c259069"
   },
   "host.install": {
     "assessment": "supported",
@@ -62,14 +62,14 @@
   "host.update": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "The Update daemon button and PoolStore recheck the managed endpoint, expected version, and missing features before Terminal runs the bundled installer. The command targets v0.7.62. All 19 installer fixtures passed, including a loaded service, running process, occupied port, unmanaged pair, staging failure, and preservation of current or newer pairs. Home offered the update on 0.6.4 and hid it on the newer prerelease.",
-    "fingerprint": "8cd3cb3147dd0908d77b03613d380ede3e70fd63960a1b7021b1f87588caff1f"
+    "evidence": "The Update daemon button and PoolStore recheck the managed endpoint, expected version, and missing features before Terminal runs the bundled installer. The command targets v0.7.62. All 19 installer fixtures passed, including a loaded service, running process, occupied port, unmanaged pair, staging failure, and preservation of current or newer pairs. Home offered the update on 0.6.4 and hid it on the newer prerelease. On 8ad075a9 the same 2 steps now have unique line anchors and exact result checks. Changing each result broke this claim.",
+    "fingerprint": "b22915b6e90e202f9f7235a820a91c0f9a50cd6a4494c8e1cdf18c96ef744d0f"
   },
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "Pinned vlint 0.9.3 mapped 77 journeys, 31 replay commands, 524 steps and 344 sources. All 44 explicitly named command targets resolved. Bad version, missing action and missing recovery were refused. With activation prohibited I ran move-missions, forum-images, mission-notes, menu-link-review, panel-layout and panel-library and inspected all 55 steps. A removed Mission cancels a delayed drop. The chart needed fresh access at both 360 and 560 points. A hidden or folded post reopened with its caption. The Mission at 320 and 560 points required a session and recovered after withdrawal. At 296 and 492 points the first menu click revealed the whole link, dragging away cancelled and replacing the target prevented an open. All 123 selected Mac checks passed apart from the separate optional installed-model comparison, which skipped. The simulator command tests verified the named frame order and refusal of stale or missing captures.",
-    "fingerprint": "bd69e838c4286faed7034cadf0a4dd03938d27b4877590ae696e387176933599"
+    "evidence": "On 424437c9 with the iPhone work through f4b1bc4 and the Forum checkpoint changes, pinned vlint 0.9.3 resolves 78 journeys, 31 replay commands and 350 source files. The 535 steps use 527 distinct images. The simulator app and tests compiled. All 34 inventory tests passed, including fresh owned screenshots in both XCTest orders, invalid frame rejection, both Mission row heights and safe dismissal of chat choices. The hosted replay on f68b48a1 showed both row sizes and the anchored popover. The revised gestures and Forum capture still need their hosted run.",
+    "fingerprint": "c389f9c11f1d174353af0ea9ee81aeff575e8aed1bff78ed659aac1b089de338"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -91,15 +91,15 @@
   },
   "reset.request": {
     "assessment": "supported",
-    "date": "2026-12-15",
-    "evidence": "With the login changes on aa4893e2, Check for reset can appear at 98% weekly Claude usage without a recorded offer. Claim reset uses the offer flag. Both use the selected host’s claim-reset POST with by=person. Submitted and restored trigger success. The 20 request and host safety tests passed. Settings showed Claim reset, allowances, reset times, and all three Trail estimate cases.",
-    "fingerprint": "4ffbfa7fd67c7b19b07cdd81a4dffe1a0ded2bd61ae765d1e847298f3862ff1c"
+    "date": "2026-12-18",
+    "evidence": "With the login changes on aa4893e2, Check for reset can appear at 98% weekly Claude usage without a recorded offer. Claim reset uses the offer flag. Both use the selected host’s claim-reset POST with by=person. Submitted and restored trigger success. The 20 request and host safety tests passed. Settings showed Claim reset, allowances, reset times, and all three Trail estimate cases. On 8ad075a9 the same journey step now has a unique line anchor and an exact result check. Changing the result broke this claim.",
+    "fingerprint": "0781813b0977c03e1b00575a4747369b59202294e3fe60c72274f1b1db250006"
   },
   "reset.sign-in": {
     "assessment": "supported",
-    "date": "2026-12-15",
-    "evidence": "On b796fdbc with the menu patch, replay 14 showed five aligned actions. The README capture showed four without a reset offer. Both showed a pencil beside Use any Claude login. ProviderLoginsSection and PoolStore require a current local login, a connected host, and a local browser. The arguments select that login, the Claude usage page, and the Return to agent prompt. Verified without signing in.",
-    "fingerprint": "763addefe002c278521d6969d868851af4b7c0c544e0fa3cffaa2739d492873c"
+    "date": "2026-12-18",
+    "evidence": "On b796fdbc with the menu patch, replay 14 showed five aligned actions. The README capture showed four without a reset offer. Both showed a pencil beside Use any Claude login. ProviderLoginsSection and PoolStore require a current local login, a connected host, and a local browser. The arguments select that login, the Claude usage page, and the Return to agent prompt. Verified without signing in. On 8ad075a9 the same journey step now has a unique line anchor and an exact result check. Changing the result broke this claim.",
+    "fingerprint": "18bf64a7ffd8a121b26b1fc013fef4b52219a4cf8d320670c5adb4247c521b69"
   },
   "review.scope": {
     "assessment": "supported",
@@ -127,9 +127,9 @@
   },
   "session.prompts": {
     "assessment": "supported",
-    "date": "2026-12-17",
-    "evidence": "On 1af78e91, previous reads the last cleared writing or a copy of the submitted body. use checks document, revision and active editing state before recoverClearedDraft or restoreSubmittedDraft. Both paths still require a separate send. The recovery selector follows the same assignment inside writing. The core-only test package passed 51 draft, history, meeting and share tests, including relaunch and adjacent pruning budgets. Search, recent paging and the compact history control are unchanged.",
-    "fingerprint": "ee40e3a0dd581d1db520dfacd1e70762da5773f3f19096c146ca32e419042122"
+    "date": "2026-12-18",
+    "evidence": "On 1af78e91, previous reads the last cleared writing or a copy of the submitted body. use checks document, revision and active editing state before recoverClearedDraft or restoreSubmittedDraft. Both paths still require a separate send. The recovery selector follows the same assignment inside writing. The core-only test package passed 51 draft, history, meeting and share tests, including relaunch and adjacent pruning budgets. Search, recent paging and the compact history control are unchanged. On 8ad075a9 the same 4 steps now have unique line anchors and exact result checks. Changing each result broke this claim.",
+    "fingerprint": "8e212f483dce5f29dd4bd1b918bcd57564f463f103965d0937c63204cb71845f"
   },
   "share.draft": {
     "assessment": "supported",

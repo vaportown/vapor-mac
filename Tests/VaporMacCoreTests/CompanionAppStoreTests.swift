@@ -102,6 +102,9 @@ final class CompanionAppStoreTests: XCTestCase {
 
     // spec[verify ui.empty.next-action]
     func testEmptyListsWaitForAccessAndAFullSnapshotBeforeOnboarding() {
+        XCTAssertEqual(CompanionStorePolicy.noMacsTitle, "No computers connected yet")
+        XCTAssertTrue(CompanionStorePolicy.noMacsMessage.contains("Mac or Linux computer"))
+        XCTAssertTrue(CompanionStorePolicy.noMacsMessage.contains("same Vapor login on both devices"))
         var state = PoolState()
         for connection in [ConnectionState.connecting, .connected(hasInitialSnapshot: false),
                            .reconnecting(attempt: 1, nextRetrySecs: 4)] {

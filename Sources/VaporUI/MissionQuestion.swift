@@ -93,8 +93,12 @@ enum MissionQuestion {
 public struct PhoneMissionAccess: Sendable {
     let check: @MainActor @Sendable (String) -> Bool
 
-    public init(_ check: @escaping @MainActor @Sendable (String) -> Bool) {
+    let readHere: @MainActor @Sendable (TaskRecord) -> Void
+
+    public init(readHere: @escaping @MainActor @Sendable (TaskRecord) -> Void,
+                check: @escaping @MainActor @Sendable (String) -> Bool) {
         self.check = check
+        self.readHere = readHere
     }
 }
 
@@ -106,12 +110,13 @@ public extension EnvironmentValues {
 struct PhoneMissionQuestion: View {
     let mission: VaporMission
     @Bindable var model: MissionWorkspaceModel
-    let authorized: @MainActor (String) -> Bool
+    let access: PhoneMissionAccess
+    @State private var selected: TaskRecord?
     let open: (TaskRecord) -> Void
     @FocusState private var editing: Bool
 
     private var canReview: Bool {
-        model.canReviewPhoneChat(mission) && authorized(mission.host)
+        model.canReviewPhoneChat(mission) && access.check(mission.host)
     }
 
     var body: some View {
@@ -127,12 +132,7 @@ struct PhoneMissionQuestion: View {
                         .accessibilityLabel("Hide keyboard")
                         .accessibilityIdentifier("vapor.mission.chat.done")
                 } else if let task = model.chatSession, !model.chatUnconfirmed {
-                    Button("Open last chat on Mac") {
-                        guard canReview, !model.chatUnconfirmed,
-                              SessionIdentity.same(model.chatSession?.id, task.id),
-                              SessionIdentity.same(task.hostId, mission.host) else { return }
-                        open(task)
-                    }
+                    Button("Open last chat") { selected = task }
                     .frame(minHeight: 44)
                     .disabled(!canReview)
                     .accessibilityIdentifier("vapor.mission.chat.previous")
@@ -151,11 +151,11 @@ struct PhoneMissionQuestion: View {
                     .disabled(model.busy)
                 Button(model.chatSession == nil ? "Chat" : "New chat") {
                     editing = false
-                    model.askFromPhone(mission, authorized: authorized)
+                    model.askFromPhone(mission, authorized: access.check)
                 }
                 .buttonStyle(VaporActionButtonStyle(variant: .accent))
                 .frame(minWidth: 44, minHeight: 44)
-                .disabled(!model.canAskFromPhone(mission) || !authorized(mission.host))
+                .disabled(!model.canAskFromPhone(mission) || !access.check(mission.host))
                 .accessibilityIdentifier("vapor.mission.chat.send")
             }
             if model.chatUnconfirmed && model.busy {
@@ -178,14 +178,31 @@ struct PhoneMissionQuestion: View {
         .font(VaporFont.reading(12))
         .foregroundStyle(VaporTheme.ink)
         .buttonStyle(VaporActionButtonStyle(variant: .secondary))
+        .confirmationDialog("Open last chat", isPresented: Binding(
+            get: { selected != nil }, set: { if !$0 { selected = nil } }
+        ), titleVisibility: .visible, presenting: selected) { task in
+            Button("Open on iPhone") { choose(task, alsoOnMac: false) }
+            if CompanionMissionChat.canFocus(task) {
+                Button("Open on Mac and iPhone") { choose(task, alsoOnMac: true) }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
         .privacySensitive()
         .padding(.horizontal, 12).padding(.bottom, 6)
+    }
+
+    private func choose(_ task: TaskRecord, alsoOnMac: Bool) {
+        guard canReview, !model.chatUnconfirmed,
+              let current = model.chatSession, CompanionMissionChat.sameReceipt(current, as: task),
+              SessionIdentity.same(task.hostId, mission.host) else { return }
+        if alsoOnMac { open(task) }
+        else { access.readHere(task) }
     }
 
     @ViewBuilder private var recovery: some View {
         Button("Check Sessions") {
             editing = false
-            model.checkPhoneChat(mission, authorized: authorized)
+            model.checkPhoneChat(mission, authorized: access.check)
         }
         .frame(minHeight: 44)
         .accessibilityHint("Looks for this chat without sending the question again.")

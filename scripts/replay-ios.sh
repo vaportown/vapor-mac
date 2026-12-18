@@ -169,8 +169,20 @@ if [[ "${1:-}" == "writing" || "${1:-}" == "composer-history" || "${1:-}" == "dr
     run_ios_tests "$1"
     exit 0
 fi
-xcrun simctl install "$TASK_DEVICE" "$APP_PATH"
-APP_DATA="$(xcrun simctl get_app_container "$TASK_DEVICE" "$BUNDLE_ID" data)"
+# simctl can stop responding after a successful boot. Bound the static
+# preview calls as well as the XCTest setup and the EXIT trap.
+preview_control() {
+    python3 -IB - "$@" <<'PY'
+import subprocess, sys
+timeout, *arguments = sys.argv[1:]
+try:
+    subprocess.run(["xcrun", "simctl", *arguments], timeout=int(timeout), check=True)
+except subprocess.TimeoutExpired:
+    sys.exit(f"Simulator preview {arguments[0]} timed out after {timeout}s.")
+PY
+}
+preview_control 120 install "$TASK_DEVICE" "$APP_PATH"
+APP_DATA="$(preview_control 60 get_app_container "$TASK_DEVICE" "$BUNDLE_ID" data)"
 CHECKPOINT="$APP_DATA/Documents/preview-checkpoint.json"
 FORUM_FIXTURE="$APP_DATA/Documents/journey-forum.sqlite"
 
@@ -209,7 +221,9 @@ for pair in \
     'device-approval:06-ios-device-approval'; do
     scenario="${pair%%:*}"
     checkpoint_name="${pair#*:}"
-    xcrun simctl terminate "$TASK_DEVICE" "$BUNDLE_ID" >/dev/null 2>&1 || true
+    if [[ "$scenario" != onboarding ]]; then
+        preview_control 30 terminate "$TASK_DEVICE" "$BUNDLE_ID"
+    fi
     rm -f "$CHECKPOINT"
     # Let the SDK initialize a fresh replica and its companion file together.
     # On a first open it correctly discards any pre-existing sync timestamp.
@@ -225,31 +239,97 @@ with closing(sqlite3.connect(Path(sys.argv[1]).as_uri() + "?mode=rw", uri=True))
     db.execute("INSERT INTO _vapor_meta(key, value) VALUES ('paired_last_sync', '1765000600')")
 PYSEED
     fi
-    SIMCTL_CHILD_VAPOR_IOS_PREVIEW_SCENARIO="$scenario" \
-        xcrun simctl launch "$TASK_DEVICE" "$BUNDLE_ID"
-    python3 -IB - "$CHECKPOINT" "$OUT_DIR/$checkpoint_name.json" "$scenario" "$TASK_DEVICE" "$BUNDLE_ID" <<'PY'
+    launch="$(SIMCTL_CHILD_VAPOR_IOS_PREVIEW_SCENARIO="$scenario" \
+        preview_control 120 launch "$TASK_DEVICE" "$BUNDLE_ID")"
+    printf '%s\n' "$launch"
+    python3 -IB - "$CHECKPOINT" "$OUT_DIR/$checkpoint_name.json" "$scenario" "$TASK_DEVICE" "$BUNDLE_ID" "$launch" <<'PY'
 from pathlib import Path
-import json, os, subprocess, sys, tempfile, time
+import json, os, re, subprocess, sys, tempfile, time
 source, dest = map(Path, sys.argv[1:3])
 scenario = sys.argv[3]
 
 def validate(data):
     d = json.loads(data)
     assert d['scenario'] == scenario, d
-    assert d['passed'], d
-    assert d['networkAttempts'] == 0 and not d['keychainLoaded'] and not d['pushRegistrationRequested'], d
+    assert d['passed'] is True, d
+    assert type(d['networkAttempts']) is int and d['networkAttempts'] == 0, d
+    assert d['keychainLoaded'] is False and d['pushRegistrationRequested'] is False, d
     return d
+
+# A delayed simulator can acknowledge launch before the saved login list
+# appears. Only a stateless, still-running preview may take the extra time.
+# Identify the process at launch, at 60 seconds and again after its receipt.
+def identity(pid):
+    if not pid or pid <= 1:
+        return None
+    try:
+        result = subprocess.run(["/bin/ps", "-ww", "-p", str(pid), "-o", "lstart=", "-o", "comm="],
+                                timeout=5, capture_output=True, text=True, check=True,
+                                env=dict(os.environ, LC_ALL="C"))
+    except (OSError, subprocess.SubprocessError):
+        return None
+    fields = result.stdout.strip().split(None, 5)
+    if len(fields) != 6 or not Path(fields[-1]).is_absolute():
+        return None
+    return fields[:5], Path(fields[-1]).resolve()
+
+def slow_preview():
+    deadline = start + 120
+    record = json.loads((dest.parent / "runner.json").read_text())
+    if (record.get("ownedSimulator") != device or record.get("previewBuild") != "Debug"
+            or bundle != "town.vapor.ios" or not original or identity(pid) != original):
+        sys.exit(f"Cannot confirm the original live {scenario} process after 60 seconds.")
+
+    def container(kind):
+        remaining = min(15, deadline - time.monotonic())
+        if remaining <= 0:
+            sys.exit(f"No time left to verify the {scenario} container.")
+        response = subprocess.run(["xcrun", "simctl", "get_app_container", device, bundle, kind],
+                                  capture_output=True, text=True, timeout=remaining, check=True)
+        path = Path(response.stdout.strip())
+        if not path.is_absolute():
+            sys.exit("Unexpected simulator container path.")
+        return path.resolve()
+
+    if (source.resolve() != container("data") / "Documents/preview-checkpoint.json"
+            or original[1] != container("app") / "Vapor"):
+        sys.exit(f"The {scenario} process or container changed.")
+    print(f"::warning::No {scenario} checkpoint after 60s. Waiting for the same process {pid} (120s total).",
+          flush=True)
+    while not source.is_file():
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            sys.exit(f"No {scenario} checkpoint from process {pid} after 120s.")
+        time.sleep(min(0.2, remaining))
+    if source.is_symlink() or time.monotonic() > deadline or source.stat().st_mtime_ns < started_ns:
+        sys.exit(f"Stale or late {scenario} checkpoint.")
+    proof = source.read_bytes()
+    checkpoint_pid = validate(proof).get("processIdentifier")
+    if (type(checkpoint_pid) is not int or checkpoint_pid != pid or identity(pid) != original
+            or source.read_bytes() != proof):
+        sys.exit(f"The {scenario} receipt did not come from the original live process.")
+    return proof
 
 # On a busy runner the stateless Apps preview can still be running without
 # a checkpoint after a minute. Allow one fresh launch of that fixture.
 # A crash, an assertion, or a missing stateful checkpoint always fails.
 device, bundle = sys.argv[4:6]
 start = time.monotonic()
+started_ns = time.time_ns()
+stateless = scenario in {"onboarding", "tasks", "no-macs", "offline-mac", "empty-sessions", "empty-pool", "pool"}
+proof = None
+if stateless:
+    match = re.fullmatch(re.escape(bundle) + r": ([1-9][0-9]{0,9})", sys.argv[6])
+    pid = int(match[1]) if match else None
+    original = identity(pid)
 for attempt in range(2):
-    deadline = time.monotonic() + 60
+    deadline = (start if stateless else time.monotonic()) + 60
     while not source.is_file() and time.monotonic() < deadline:
         time.sleep(0.2)
     if source.is_file():
+        break
+    if stateless:
+        proof = slow_preview()
         break
     if attempt or scenario not in {"apps-empty", "apps-items", "apps-design", "apps-share"}:
         sys.exit(f"No iOS app checkpoint for {scenario} after {attempt + 1} launch(es)")
@@ -262,7 +342,7 @@ for attempt in range(2):
         source.unlink()
     subprocess.run(["xcrun", "simctl", "launch", device, bundle], check=True, timeout=30,
                    env=dict(os.environ, SIMCTL_CHILD_VAPOR_IOS_PREVIEW_SCENARIO=scenario))
-data = source.read_bytes()
+data = proof if proof is not None else source.read_bytes()
 dest.write_bytes(data)
 d = validate(data)
 elapsed = time.monotonic() - start

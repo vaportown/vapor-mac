@@ -5,6 +5,32 @@ import XCTest
 
 @MainActor
 final class SessionRowActionTests: XCTestCase {
+    private func checkpoint(_ name: String, in app: XCUIApplication, check: (() -> Bool)? = nil) {
+        let image: XCTAttachment
+        if let check {
+            guard app.state == .runningForeground, check() else {
+                return XCTFail("Lost the expected screen before \(name).")
+            }
+            do {
+                let png = try QuestionFrame.request(name) ?? XCUIScreen.main.screenshot().pngRepresentation
+                image = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+            } catch {
+                return XCTFail("Could not capture \(name). \(error)")
+            }
+        } else {
+            // Retain the actual failure screen even when a control never arrived.
+            image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        }
+        image.name = name
+        image.lifetime = .keepAlways
+        add(image)
+        if let check {
+            guard app.state == .runningForeground, check() else {
+                return XCTFail("Lost the expected screen during \(name).")
+            }
+        }
+    }
+
     // spec[verify notification.needs-you.declared] spec[verify notification.answer.seen-version]
     // spec[verify session.live.phone]
     func testCheckQuestionReceiptAfterLostDeliveryResponse() {
@@ -18,36 +44,11 @@ final class SessionRowActionTests: XCTestCase {
             let button = app.buttons[name]
             guard button.wait(for: \.isHittable, toEqual: true, timeout: 12),
                   button.wait(for: \.isEnabled, toEqual: true, timeout: 6) else {
-                capture("ios-question-blocked-" + name)
+                checkpoint("ios-question-blocked-" + name, in: app)
                 XCTFail("Expected an enabled, hittable \(name)", file: file, line: line)
                 return
             }
             tapSheetTarget(button, in: app, name, file: file, line: line)
-        }
-        func capture(_ name: String, check: (() -> Bool)? = nil) {
-            let image: XCTAttachment
-            if let check {
-                guard app.state == .runningForeground, check() else {
-                    return XCTFail("Lost the expected screen before \(name).")
-                }
-                do {
-                    let png = try QuestionFrame.request(name) ?? XCUIScreen.main.screenshot().pngRepresentation
-                    image = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
-                } catch {
-                    return XCTFail("Could not capture \(name). \(error)")
-                }
-            } else {
-                // Retain the actual failure screen even when a control never arrived.
-                image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-            }
-            image.name = name
-            image.lifetime = .keepAlways
-            add(image)
-            if let check {
-                guard app.state == .runningForeground, check() else {
-                    return XCTFail("Lost the expected screen during \(name).")
-                }
-            }
         }
         tap("ios.question.scan")
         // The first cold layout can move the choices as the question settles.
@@ -58,27 +59,27 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertTrue(choose.wait(for: \.isEnabled, toEqual: false, timeout: 6))
         tap("notification-form-option-0")
         guard option.wait(for: \.isSelected, toEqual: true, timeout: 6) else {
-            capture("ios-question-missing-choice")
+            checkpoint("ios-question-missing-choice", in: app)
             XCTFail("Now was not selected")
             return
         }
         tap("notification-form-choose")
         let confirm = app.buttons["notification-form-confirm"]
         guard confirm.wait(for: \.isHittable, toEqual: true, timeout: 6) else {
-            capture("ios-question-missing-review")
+            checkpoint("ios-question-missing-review", in: app)
             XCTFail("Review did not open")
             return
         }
         XCTAssertEqual(app.staticTexts["notification-form-recipient"].label, "Answer to session studio-build")
         XCTAssertTrue(app.staticTexts["Now"].exists)
-        capture("ios-question-review") {
+        checkpoint("ios-question-review", in: app) {
             confirm.isHittable && app.staticTexts["Now"].exists
                 && app.staticTexts["notification-form-recipient"].label == "Answer to session studio-build"
         }
         tap("notification-form-confirm")
         XCTAssertTrue(app.buttons["ios.question.receipt"].wait(for: \.isHittable, toEqual: true, timeout: 6))
         XCTAssertFalse(confirm.exists)
-        capture("ios-question-check") { app.buttons["ios.question.receipt"].isHittable && !confirm.exists }
+        checkpoint("ios-question-check", in: app) { app.buttons["ios.question.receipt"].isHittable && !confirm.exists }
         app.terminate()
         app.launch()
         let resume = app.buttons["ios.question.resume"]
@@ -87,7 +88,7 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertFalse(option.exists)
         XCTAssertFalse(confirm.exists)
         XCTAssertFalse(app.buttons["ios.question.receipt"].exists)
-        capture("ios-question-reopened") {
+        checkpoint("ios-question-reopened", in: app) {
             resume.isHittable && app.staticTexts["ios.question.pending"].exists && !confirm.exists
         }
         tap("ios.question.resume")
@@ -97,7 +98,7 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertFalse(option.exists)
         XCTAssertFalse(confirm.exists)
         XCTAssertTrue(app.buttons["ios.question.scan"].waitForExistence(timeout: 6))
-        capture("ios-question-received") {
+        checkpoint("ios-question-received", in: app) {
             result.label == "Your Mac received your last answer." && app.buttons["ios.question.scan"].exists
         }
     }
@@ -627,6 +628,7 @@ final class SessionRowActionTests: XCTestCase {
 
     // spec[verify files.preview.from-paired-host] spec[verify forum.page.rich]
     // spec[verify markdown.remote.no-fetch] spec[verify session.live.revocation]
+    // spec[verify field.tab.forum-pinned+2]
     func testForumOpensOnlyTheReferencedShareAndReturnsAfterWithdrawal() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -651,24 +653,18 @@ final class SessionRowActionTests: XCTestCase {
             XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "f_11111111")).firstMatch.exists)
             XCTAssertFalse(image.exists)
         }
-        func capture(_ name: String) {
-            XCTAssertEqual(app.state, .runningForeground)
-            let picture = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation,
-                                        uniformTypeIdentifier: "public.png")
-            XCTAssertEqual(app.state, .runningForeground)
-            picture.name = "ios-forum-image-" + name
-            picture.lifetime = .keepAlways
-            add(picture)
-        }
         // A different library row has exactly the same image bytes.
         XCTAssertTrue(files.waitForExistence(timeout: 8))
         tap(toggle, "Open Forum")
+        XCTAssertTrue(app.buttons["vapor.panel.tab.forum"].wait(for: \.isSelected, toEqual: true, timeout: 6))
         tap(expand, "Expand")
         tap(app.buttons["vapor.forum.thread.checks"], "Build checks")
         checkCaption()
         XCTAssertTrue(guide.wait(for: \.isHittable, toEqual: true, timeout: 8))
         XCTAssertFalse(open.exists)
-        capture("copy")
+        checkpoint("ios-forum-image-copy", in: app) {
+            guide.isHittable && !open.exists && !image.exists
+        }
 
         tap(app.buttons["Return to conversation"], "Return to conversation")
         tap(next, "Share the referenced file")
@@ -676,12 +672,16 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertTrue(open.wait(for: \.isHittable, toEqual: true, timeout: 8))
         checkCaption()
         XCTAssertFalse(guide.exists)
-        capture("ready")
+        checkpoint("ios-forum-image-ready", in: app) {
+            open.isHittable && !guide.exists && !image.exists
+        }
         tap(open, "Open shared PNG")
         XCTAssertTrue(image.wait(for: \.isHittable, toEqual: true, timeout: 8))
         XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Expand Forum", timeout: 5))
         XCTAssertEqual(image.label, "Shared PNG preview")
-        capture("open")
+        checkpoint("ios-forum-image-open", in: app) {
+            image.isHittable && image.label == "Shared PNG preview" && toggle.label == "Expand Forum"
+        }
 
         tap(next, "Withdraw the shared file")
         XCTAssertTrue(image.waitForNonExistence(timeout: 8))
@@ -691,7 +691,9 @@ final class SessionRowActionTests: XCTestCase {
         checkCaption()
         XCTAssertTrue(guide.wait(for: \.isHittable, toEqual: true, timeout: 8))
         XCTAssertFalse(open.exists)
-        capture("withdrawn")
+        checkpoint("ios-forum-image-withdrawn", in: app) {
+            guide.isHittable && !open.exists && !image.exists && !files.exists
+        }
     }
 
     // spec[verify library.reader.chip] spec[verify library.reader.markdown] spec[verify session.live.revocation]
@@ -877,7 +879,7 @@ final class SessionRowActionTests: XCTestCase {
         tapSheetTarget(insert, in: app, "Insert the approved edit request")
         XCTAssertTrue(queue.wait(for: \.isEnabled, toEqual: true, timeout: 6))
         XCTAssertEqual(prompt.value as? String, draft)
-        XCTAssertFalse(app.staticTexts["ios.input.queued"].exists)
+        XCTAssertFalse(app.staticTexts["ios.input.receipt.queue.queued"].exists)
         XCTAssertFalse(app.buttons["ios.links.insert"].exists)
         capture("ios-links-draft")
         tap("open")
@@ -1343,7 +1345,7 @@ final class SessionRowActionTests: XCTestCase {
         reveal(queue, in: app.scrollViews.containing(.button, identifier: "ios.input.queue").firstMatch)
         assertTapTarget(queue)
         queue.tap()
-        let queued = app.staticTexts["ios.input.queued"]
+        let queued = app.staticTexts["ios.input.receipt.queue.queued"]
         XCTAssertTrue(queued.waitForExistence(timeout: 5))
         let receipt = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         receipt.name = "ios-history-reply"

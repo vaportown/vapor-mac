@@ -272,7 +272,8 @@ enum IOSPreview {
     }
 
     static func workspace(_ scenario: IOSPreviewScenario) -> PoolState {
-        let question = scenario == .tasks || scenario == .pool || scenario == .sessionDetail
+        let question = scenario == .tasks || scenario == .pool || scenario == .sessionDetail || scenario == .accessRetry
+        let laptop = scenario == .accessRetry || scenario == .offlineMac ? "Linux PC" : "MacBook"
         let scrolled = scenario == .sessionRowActions && ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "scrolled"
         return PoolState(
             connection: .connected(hasInitialSnapshot: true),
@@ -294,7 +295,7 @@ enum IOSPreview {
             ],
             hosts: [
                 HostSummary(hostId: "studio", name: "Mac Studio", online: true, lastSeenSecs: now, projectCount: 1, activeTasks: 2),
-                HostSummary(hostId: "laptop", name: "MacBook", online: false, lastSeenSecs: now - 90, projectCount: 1, activeTasks: 0),
+                HostSummary(hostId: "laptop", name: laptop, online: false, lastSeenSecs: now - 90, projectCount: 1, activeTasks: 0),
             ],
             selectedHostId: "studio", metadata: ["preview": "synthetic"], lastSnapshotAtSecs: now
         )
@@ -896,6 +897,7 @@ enum IOSPreview {
                 && CompanionListPlaceholder(state: store.state, list: .sessions) == .unpaired
         case .offlineMac:
             valid = store.state.filteredTasks.isEmpty && store.selectedTab == .tasks && store.state.selectedHostId == "laptop"
+                && store.state.hostName(for: "laptop") == "Linux PC"
                 && CompanionListPlaceholder(state: store.state, list: .sessions) == .offline(canSwitch: true)
         case .emptySessions:
             valid = store.state.filteredTasks.isEmpty && store.selectedTab == .tasks
@@ -1039,7 +1041,15 @@ final class IOSPreviewNetworkBlocker: URLProtocol, @unchecked Sendable {
                 ]
             ]
         }
-        let notes = row("notes", "Review release notes", running: false)
+        var notes = row("notes", "Review release notes", running: false)
+        notes["last_result"] = """
+        Checked the release checklist. One item still needs a review before the build can ship.
+
+        The installation guide uses the current command and links to the latest build. The draft includes the changes to the phone app.
+
+        Confirm the two screenshots before publishing.
+        """
+        notes["last_summary"] = "Untrusted relay summary"
         let body: [String: Any]
         switch url.path {
         case "/api/relay/v1/missions" where query == page:
@@ -1138,6 +1148,9 @@ final class IOSPreviewNetworkBlocker: URLProtocol, @unchecked Sendable {
                 Self.counter.value += 1
                 let file = FileManager.default.temporaryDirectory.appendingPathComponent("launches-" + id.uuidString)
                 let count = min((try? Data(contentsOf: file))?.first ?? 0, 2) + 1
+                // The link fixture loses its first capability lookup. Each deliberate
+                // dispatch thereafter needs its own fresh capability response.
+                guard !malformed || Self.counter.checks == Int(count) + 1 else { return 0 }
                 do { try Data([count]).write(to: file, options: .atomic) }
                 catch { return 0 }
                 return count

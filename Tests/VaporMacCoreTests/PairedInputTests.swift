@@ -47,6 +47,7 @@ private final class InputFixture {
     var onSave: (() -> Void)?
     var beforeSend: (() -> Void)?
     var onRead: (@MainActor () async -> Void)?
+    var onCheck: (@MainActor (String) async -> Void)?
 
     init() throws { locator = try PairedInputLocator(Data(inputLocator.utf8)) }
 
@@ -73,6 +74,7 @@ private final class InputFixture {
             return try self.receipt(XCTUnwrap(payload["request_id"] as? String))
         }, check: { id, cancel in
             self.checks.append(cancel)
+            await self.onCheck?(id)
             return try self.receipt(id)
         }, load: { self.saved }, save: { self.saved = $0; self.onSave?() }, now: { self.now }))
     }
@@ -179,6 +181,63 @@ extension PairedInputTests {
         XCTAssertEqual(f.checks, [true])
         XCTAssertEqual(editor.items[0].phase, .cancelled)
         XCTAssertEqual(f.saved.map(\.timing), [.steer])
+    }
+
+    // spec[verify session.live.steer] spec[verify session.live.outcome]
+    @MainActor func testLateSteerReceiptCannotChangeTheQueueOrSteerTheReplacementTurn() async throws {
+        let f = try InputFixture()
+        let editor = f.open()
+        await editor.refresh()
+        editor.draft = "Run the suite next."
+        await editor.submit(try XCTUnwrap(editor.intent(for: .queue)))
+        let queue = try XCTUnwrap(editor.items.first)
+        XCTAssertEqual(queue.phase, .queued)
+
+        editor.draft = "Use the local mirror."
+        let intent = try XCTUnwrap(editor.intent(for: .steer))
+        let offered = f.turn
+        f.outcome = "dropped"
+        await editor.submit(intent)
+        let steering = try XCTUnwrap(editor.items.last)
+        XCTAssertEqual(steering.phase, .unknown)
+        XCTAssertNotEqual(queue.receiptAction, steering.receiptAction)
+        XCTAssertTrue(steering.status.contains("Steering"))
+        XCTAssertEqual(editor.timings, [])
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(f.sent.last)) as? [String: Any])
+        XCTAssertEqual(sent["steer_turn"] as? String, offered)
+        XCTAssertEqual(sent["prompt_revision"] as? Int, f.revision)
+        XCTAssertEqual(sent["text"] as? String, "Use the local mirror.")
+
+        f.turn = String(repeating: "c", count: 32)
+        f.revision += 1
+        f.outcome = "queued"
+        f.onCheck = { id in
+            guard id == steering.id else { return }
+            f.onCheck = nil
+            // The explicit lookup completes first. A passive read for the old
+            // turn returns a different result after the manual check.
+            f.outcome = "submitted"
+            await editor.check(steering)
+            f.outcome = "refused"
+        }
+        await editor.refresh()
+        XCTAssertTrue(editor.changed)
+        XCTAssertEqual(editor.items.first, queue)
+        XCTAssertEqual(editor.items.last?.phase, .submitted)
+        XCTAssertEqual(editor.items.last?.status, "Steering submitted to the turn you chose.")
+        XCTAssertEqual(f.saved.map(\.id), [queue.id])
+        XCTAssertEqual(f.checks, [false, false, false])
+        XCTAssertFalse(editor.editMessage(steering))
+
+        editor.draft = "Use the local mirror."
+        await editor.submit(intent)
+        XCTAssertEqual(f.sent.count, 2)
+        XCTAssertEqual(editor.draft, "Use the local mirror.")
+        f.outcome = "cancelled"
+        await editor.check(queue, cancel: true)
+        XCTAssertEqual(editor.items.map(\.phase), [.cancelled, .submitted])
+        XCTAssertEqual(f.checks.last, true)
+        XCTAssertTrue(f.saved.isEmpty)
     }
 
     // spec[verify library.reader.summary] spec[verify session.live.revocation]
