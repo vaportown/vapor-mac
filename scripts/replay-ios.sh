@@ -162,6 +162,13 @@ from pathlib import Path
 import json, os, subprocess, sys, tempfile, time
 source, dest = map(Path, sys.argv[1:3])
 scenario = sys.argv[3]
+
+def validate(data):
+    d = json.loads(data)
+    assert d['scenario'] == scenario, d
+    assert d['passed'], d
+    assert d['networkAttempts'] == 0 and not d['keychainLoaded'] and not d['pushRegistrationRequested'], d
+
 # On a busy runner the stateless Apps preview can still be running without
 # a checkpoint after a minute. Allow one fresh launch of that fixture.
 # A crash, an assertion, or a missing stateful checkpoint always fails.
@@ -178,19 +185,19 @@ for attempt in range(2):
     print(f"::warning::No checkpoint for {scenario} after 60 seconds. Relaunching the fixture once.")
     subprocess.run(["xcrun", "simctl", "terminate", device, bundle], check=True, timeout=30)
     if source.is_file():
-        sys.exit(f"Checkpoint for {scenario} arrived during termination")
+        # The app can finish while simctl is stopping it. Fail on a bad
+        # result, then require a new checkpoint from the app we capture.
+        validate(source.read_bytes())
+        source.unlink()
     subprocess.run(["xcrun", "simctl", "launch", device, bundle], check=True, timeout=30,
                    env=dict(os.environ, SIMCTL_CHILD_VAPOR_IOS_PREVIEW_SCENARIO=scenario))
 data = source.read_bytes()
 dest.write_bytes(data)
-d = json.loads(data)
-assert d['scenario'] == scenario, d
-assert d['passed'], d
-assert d['networkAttempts'] == 0 and not d['keychainLoaded'] and not d['pushRegistrationRequested'], d
+validate(data)
 elapsed = time.monotonic() - start
 if elapsed > 5:
     print(f"Waited {elapsed:.1f}s for {scenario}")
-print('Verified iOS projection:', d['scenario'], flush=True)
+print('Verified iOS projection:', scenario, flush=True)
 if scenario == "offline-forum-prepare":
     sys.exit(0)  # Database setup only. Capture the actual edit and reopen below.
 
