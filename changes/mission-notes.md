@@ -1,1 +1,0 @@
-- Open Notes from a Mission and choose a session in its project. Each person chooses which meeting to read. The shared tab keeps the transcript and title private.
