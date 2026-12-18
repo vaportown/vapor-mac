@@ -144,9 +144,11 @@ final class InterfaceWordsTests: XCTestCase {
         let copy = #"Text("Reopen 👩‍💻 Ta\(id)sk")"#
         let tail = #"Button("Pick a Seat") {}"#
         let file = plain + copy + "\r\nlet account = 2\n" + tail
-        XCTAssertEqual(Self.quotedLines(in: ""), "")
-        XCTAssertEqual(Self.quotedLines(in: plain), "\n\n")
-        XCTAssertEqual(Self.quotedLines(in: file), "\n\n" + copy + "\r\n\n" + tail)
+        XCTAssertTrue(Self.candidates(in: "").isEmpty)
+        XCTAssertTrue(Self.candidates(in: plain).isEmpty)
+        let candidates = Self.candidates(in: file.replacingOccurrences(of: "\r\n", with: "\n"))
+        XCTAssertEqual(candidates.map(\.0), [3, 5])
+        XCTAssertEqual(candidates.map(\.1), [copy, tail])
         let found = Self.retiredUses(in: file)
         XCTAssertEqual(found.map(\.0), [3, 5])
         XCTAssertEqual(found.map(\.1), ["Reopen 👩‍💻 Task", "Pick a Seat"])
@@ -173,6 +175,31 @@ final class InterfaceWordsTests: XCTestCase {
             let full = Self.readableText(in: input).filter { Self.usesRetiredWord($0.1) }
             let fast = Self.retiredUses(in: input)
             XCTAssertGreaterThanOrEqual(full.count, examples.count)
+            XCTAssertEqual(fast.map(\.0), full.map(\.0))
+            XCTAssertEqual(fast.map(\.1), full.map(\.1))
+        }
+    }
+
+    func testCandidatesIncludeEverySpellingAndKeepMultilineBoundaries() {
+        let words = ["account", "task", "seat"].flatMap { root in
+            [root, root.capitalized, root.uppercased(), root + "s", root.capitalized + "s", root.uppercased() + "S"]
+        }
+        let declarations = ["// \"\"\"", "let value = \"\"\"", "No matching words", "Close this Task", "\"\"\""]
+        let lines = words.map { "Text(\"Review \($0)\")" } + declarations + [
+            #"Text("Verify se\(model.id)at")"#,
+            #"Text("Restore tavapor.town accountsk")"#,
+            #"Text("Open a Task")"#,
+            #"Text("Skip this mask")"#,
+            #"Text("Choose an ACCOUNT")"#
+        ]
+        let source = lines.joined(separator: "\r\n")
+        let accents = "\"\"\"\r\nReview this Task\r\n\u{0301}A Seat\r\n\"\"\""
+        let repeated = "\"\"\"\nExamples\r\r\nOpen a Task\r\nChoose a Seat\n\"\"\""
+        for input in [lines.joined(separator: "\n"), source, accents, accents.replacingOccurrences(of: "\r", with: ""), repeated] {
+            let full = Self.readableText(in: input).filter { Self.usesRetiredWord($0.1) }
+            let fast = Self.retiredUses(in: input)
+            if input == source { XCTAssertEqual(full.count, words.count + 5) }
+            XCTAssertFalse(full.isEmpty)
             XCTAssertEqual(fast.map(\.0), full.map(\.0))
             XCTAssertEqual(fast.map(\.1), full.map(\.1))
         }
@@ -209,14 +236,6 @@ private extension InterfaceWordsTests {
     static let retired = #"\b([Aa]ccounts?|ACCOUNTS?|[Tt]asks?|TASKS?|[Ss]eats?|SEATS?)\b"#
     // Compiled once: the scan checks many strings.
     static let retiredPattern = try! NSRegularExpression(pattern: retired)
-
-    // A single-line literal must have a quote before the word. In a
-    // multiline literal the opening quote may be on an earlier line.
-    // In either case, removing an interpolation can join parts of a word.
-    static let quoted = try! NSRegularExpression(
-        pattern: #"\"[^\"\r\n]*(?:account|task|seat|\\)"#, options: [.caseInsensitive])
-    static let multiline = try! NSRegularExpression(
-        pattern: #"\"\"\"|account|task|seat|\\"#, options: [.caseInsensitive])
 
     static func scanSources() async throws -> (Int, [String]) {
         let root = URL(fileURLWithPath: #filePath)
@@ -267,83 +286,88 @@ private extension InterfaceWordsTests {
         return retiredPattern.firstMatch(in: rest, range: NSRange(rest.startIndex..., in: rest)) != nil
     }
 
-    private static func tripleQuote(_ first: UnsafeRawPointer, _ end: UnsafeRawPointer) -> Bool {
-        let quote = UInt8(ascii: "\"")
-        var current = first
-        while end - current >= 3 {
-            if current.load(fromByteOffset: 1, as: UInt8.self) == quote,
-               current.load(fromByteOffset: 2, as: UInt8.self) == quote { return true }
-            guard let next = memchr(current + 1, Int32(quote), end - current - 1) else { return false }
-            current = UnsafeRawPointer(next)
+    // Preserve the original line numbers without allocating strings for skipped lines.
+    // After the first triple quote, the parser decides which lines are in a block.
+    private static func candidates(in source: String) -> [(Int, String)] {
+        // CR normalization and combining marks after a line break can change
+        // Foundation's line boundaries. Share its exact split for these files.
+        func allLines() -> [(Int, String)] {
+            sourceLines(in: source).enumerated().map { ($0.offset + 1, $0.element) }
+        }
+        var copy = source
+        return copy.withUTF8 { buffer in
+            let bytes = UnsafeRawBufferPointer(buffer)
+            guard var start = bytes.baseAddress else { return [] }
+            if memchr(start, Int32(UInt8(ascii: "\r")), bytes.count) != nil { return allLines() }
+            let end = start + bytes.count
+            let newline = Int32(UInt8(ascii: "\n"))
+            let quote = Int32(UInt8(ascii: "\""))
+            var number = 0
+            var lines: [(Int, String)] = []
+            var mayHaveBlock = false
+            while start < end {
+                number += 1
+                if number > 1, start.load(as: UInt8.self) >= 0x80 { return allLines() }
+                let next = UnsafeRawPointer(memchr(start, newline, end - start)) ?? end
+                if let first = mayHaveBlock ? start : UnsafeRawPointer(memchr(start, quote, next - start)) {
+                    let delimiter = contains("\"\"\"", from: first, to: next)
+                    if delimiter { mayHaveBlock = true }
+                    if delimiter || mayContainWord(from: first, to: next) {
+                        let row = UnsafeRawBufferPointer(start: start, count: next - start)
+                        lines.append((number, String(decoding: row, as: UTF8.self)))
+                    }
+                }
+                guard next < end else { break }
+                start = next + 1
+            }
+            return lines
+        }
+    }
+
+    // Search only positions with enough bytes left for the complete spelling.
+    private static func contains(_ text: StaticString, from start: UnsafeRawPointer, to end: UnsafeRawPointer) -> Bool {
+        let length = text.utf8CodeUnitCount
+        precondition(length > 0)
+        var position = start
+        while end - position >= length,
+              let found = memchr(position, Int32(text.utf8Start.pointee), end - position - length + 1) {
+            if memcmp(found, text.utf8Start, length) == 0 { return true }
+            position = UnsafeRawPointer(found) + 1
         }
         return false
     }
 
-    // Without a multiline literal, only lines with a quote can match.
-    // Keep every LF so diagnostics still refer to the original source.
-    private static func quotedLines(in source: String, matchingOnly: Bool = false) -> String {
-        var copy = source
-        return copy.withUTF8 { buffer in
-            let bytes = UnsafeRawBufferPointer(buffer)
-            guard var start = bytes.baseAddress else { return source }
-            let end = start + bytes.count
-            let newline = UInt8(ascii: "\n")
-            let quote = UInt8(ascii: "\"")
-            var lines: [UInt8] = []
-            while start < end {
-                let next = UnsafeRawPointer(memchr(start, Int32(newline), end - start)) ?? end
-                if let first = UnsafeRawPointer(memchr(start, Int32(quote), next - start)) {
-                    func contains(_ byte: UInt8) -> Bool {
-                        // Check both cases of a lowercase ASCII letter.
-                        memchr(first, Int32(byte), next - first) != nil
-                            || memchr(first, Int32(byte - (UInt8(ascii: "a") - UInt8(ascii: "A"))), next - first) != nil
-                    }
-                    // All retired spellings require A, T and one of S or C.
-                    // Removing escapes or interpolations can only drop letters.
-                    // Keep triple quotes even when the word is on a later line.
-                    if !matchingOnly || (contains(UInt8(ascii: "a")) && contains(UInt8(ascii: "t"))
-                        && (contains(UInt8(ascii: "s")) || contains(UInt8(ascii: "c"))))
-                        || tripleQuote(first, next) {
-                        lines.append(contentsOf: UnsafeRawBufferPointer(start: start, count: next - start))
-                    }
-                }
-                guard next < end else { break }
-                lines.append(newline)
-                start = next + 1
-            }
-            return String(decoding: lines, as: UTF8.self)
+    private static func mayContainWord(from start: UnsafeRawPointer, to end: UnsafeRawPointer) -> Bool {
+        func has(_ byte: UInt8) -> Bool {
+            memchr(start, Int32(byte), end - start) != nil
         }
+        if has(UInt8(ascii: "\\")) {
+            // Removing escapes and interpolations can only drop letters.
+            return (has(UInt8(ascii: "a")) || has(UInt8(ascii: "A")))
+                && (has(UInt8(ascii: "t")) || has(UInt8(ascii: "T")))
+                && (has(UInt8(ascii: "s")) || has(UInt8(ascii: "S")) || has(UInt8(ascii: "c")) || has(UInt8(ascii: "C")))
+        }
+        // Each capitalization in the glossary pattern has one of these endings.
+        // The kept phrases that we remove also contain the ending of “account”.
+        return contains("ask", from: start, to: end) || contains("ASK", from: start, to: end)
+            || contains("eat", from: start, to: end) || contains("EAT", from: start, to: end)
+            || contains("ccount", from: start, to: end) || contains("CCOUNT", from: start, to: end)
     }
 
-    /// The readable text in a source file that uses a retired word, with its line number.
-    /// It gives what `readableText` filtered by `usesRetiredWord` gives, and reads closely
-    /// only candidate lines, so a scan of every source file stays cheap.
+    /// Same results as filtering readableText(in:) by usesRetiredWord.
     static func retiredUses(in original: String) -> [(Int, String)] {
-        // A triple quote always survives. In that case keep every line in the file.
-        let lines = quotedLines(in: original, matchingOnly: true)
-        let hasBlock = NSString(string: lines).range(of: "\"\"\"", options: .literal).location != NSNotFound
-        let source = hasBlock ? original : lines
-        let whole = NSString(string: source)
         var results: [(Int, String)] = []
         var inBlock = false
-        var next = 0
-        let candidates = hasBlock ? multiline : quoted
-        for match in candidates.matches(in: source, range: NSRange(location: 0, length: whole.length)) {
-            // Several matches on one line read that line once.
-            guard match.range.location >= next else { continue }
-            let range = whole.lineRange(for: match.range)
-            next = range.location + range.length
-            // A line of declarations can mention many session identifiers.
-            // Outside a multiline literal only a double quote can start copy.
-            if hasBlock && !inBlock && whole.range(of: "\"", options: .literal, range: range).location == NSNotFound { continue }
-            let line = whole.substring(with: range).trimmingCharacters(in: .newlines)
+        for (number, line) in candidates(in: original) {
             for text in read(line: line, inBlock: &inBlock) where usesRetiredWord(text) {
-                // Count LF bytes even when Foundation treats CRLF as one character.
-                let number = 1 + whole.substring(to: range.location).utf8.count { $0 == UInt8(ascii: "\n") }
                 results.append((number, text))
             }
         }
         return results
+    }
+
+    private static func sourceLines(in source: String) -> [String] {
+        source.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
     }
 
     /// Each piece of string-literal text in a source file with its line number, outside
@@ -353,8 +377,7 @@ private extension InterfaceWordsTests {
     static func readableText(in source: String) -> [(Int, String)] {
         var results: [(Int, String)] = []
         var inBlock = false
-        let normalized = source.replacingOccurrences(of: "\r\n", with: "\n")
-        for (index, line) in normalized.components(separatedBy: "\n").enumerated() {
+        for (index, line) in sourceLines(in: source).enumerated() {
             for text in read(line: line, inBlock: &inBlock) { results.append((index + 1, text)) }
         }
         return results

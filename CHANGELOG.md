@@ -2,6 +2,16 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.86
+
+- Catch up on notifications faster after reconnecting to a Mac with a long session history.
+
+## 0.14.85
+
+- Choose **Show image** in a saved Forum post to see a PNG shared with that session on your Mac. The caption stays readable if the host denies access. Closing the panel clears the preview.
+- Click a link in the menu bar panel to review its destination even while another app has focus. Clicking the link after seeing its preview opens it without opening the session.
+- Open Notes from a Mission and choose a session in its project. Each person chooses which meeting to read. The shared tab keeps the transcript and title private.
+
 ## 0.14.84
 
 - Open and close previews faster in long archives when you use Full Keyboard Access or assistive navigation.
