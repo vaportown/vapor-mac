@@ -1648,6 +1648,8 @@ private struct MountedSessionRows: View {
         if let position = index[key] {
             let origin = grid.rect(position, origin: .zero).origin
             SessionCellFrame(id: key, size: grid.size, make: make)
+                // Move the card as a unit when a recycled position changes rows.
+                .geometryGroup()
                 .offset(x: origin.x, y: origin.y)
         }
     }
