@@ -924,7 +924,7 @@ class CIScopeTests(unittest.TestCase):
                     actions.append(args[0])
                     if args[0] == "xcrun":
                         self.assertEqual(args[:-1], ["xcrun", "simctl", "io", phone, "screenshot"])
-                        self.assertTrue(0 < timeout <= 45)
+                        self.assertEqual(timeout, 90 if len(actions) == 2 else 45)
                         if failure == "timeout":
                             raise subprocess.TimeoutExpired(args, timeout)
                         Path(args[-1]).write_bytes(b"" if failure == "empty" else b"\x89PNG\r\n\x1a\nframe")
@@ -960,6 +960,46 @@ class CIScopeTests(unittest.TestCase):
                 calls = 0 if failure in ("owner", "device", "unexpected", "stale", "missing") else (
                     1 if failure in ("timeout", "empty", "interleave") else len(names))
                 self.assertEqual(actions, ([] if failure == "owner" else ["xcodebuild"]) + ["xcrun"] * calls)
+
+    def test_only_the_first_simctl_image_can_take_longer_than_45_seconds(self):
+        import json
+        import threading
+        from unittest.mock import patch
+        script = ROOT / "scripts/replay-ios-share.py"
+        text = script.read_text()
+        plan = compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
+        phone = "12345678-90AB-4CDE-8123-0123456789AB"
+        names = ("ios-question-review", "ios-question-check")
+        for duration, remaining, accepted in ((54, 150, True), (91, 150, False), (54, 46, False)):
+            with self.subTest(duration=duration, remaining=remaining), tempfile.TemporaryDirectory() as folder:
+                frames = Path(folder)
+                scope = {"__file__": str(script)}
+                with patch("sys.argv", [str(script), phone, folder, "session-details"]):
+                    exec(plan, scope)
+                limits, saved = [], []
+                now = 0
+
+                def request(index):
+                    item = {"device": phone, "name": names[index], "nonce": phone[:-1] + str(index)}
+                    (frames / "request").write_text(json.dumps(item))
+
+                def capture(args, *, check, timeout):
+                    nonlocal now
+                    self.assertEqual(args[:-1], ["xcrun", "simctl", "io", phone, "screenshot"])
+                    self.assertTrue(check)
+                    limits.append(timeout)
+                    if len(limits) == 1:
+                        now += duration
+                        request(1)
+                    Path(args[-1]).write_bytes(b"\x89PNG\r\n\x1a\nframe")
+
+                request(0)
+                with patch("time.monotonic", lambda: now), patch("subprocess.run", capture):
+                    scope["capture_checkpoints"](frames, phone, (names,), threading.Event(), remaining, saved)
+                self.assertEqual(limits, [90, 45] if accepted else [min(remaining, 90)])
+                self.assertEqual(saved, list(names) if accepted else [])
+                self.assertEqual((frames / "failed").exists(), not accepted)
+                self.assertEqual((frames / (phone[:-1] + "0.png")).exists(), accepted)
 
     def test_first_launch_proves_offline_readiness_before_xctest_without_retrying(self):
         import json

@@ -29,7 +29,11 @@ enum QuestionFrame {
         }
         let data = try JSONEncoder().encode(["device": device, "name": name, "nonce": nonce])
         try data.write(to: request, options: .atomic)
-        let deadline = ContinuousClock.now + .seconds(50)
+        // The host gives the first simctl io command up to 90 seconds.
+        // Hold the screen for its response plus a short handoff allowance.
+        let first = name == "ios-question-review" || name == "ios-forum-image-copy"
+        let seconds = first ? 95 : 50
+        let deadline = ContinuousClock.now + .seconds(seconds)
         while ContinuousClock.now < deadline {
             guard !fm.fileExists(atPath: failed.path) else {
                 throw Failure("The host could not capture \(name). See the simctl log.")
@@ -43,6 +47,6 @@ enum QuestionFrame {
             }
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
         }
-        throw Failure("Timed out waiting 50 seconds for \(name).")
+        throw Failure("Timed out waiting \(seconds) seconds for \(name).")
     }
 }

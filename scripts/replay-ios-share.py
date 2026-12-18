@@ -190,6 +190,11 @@ def prelaunch_cases(log, cmd, *, recovery=False):
     return sorted(finished) if recovery else missing
 
 
+# The first simctl io connection on a cold simulator can exceed 45 seconds.
+# Keep the same single request and the original enclosing replay deadline.
+FIRST_FRAME_SECONDS = 90
+
+
 def capture_checkpoints(frames, device, groups, stop, deadline, saved):
     # A cold XCUIScreen query can fail an otherwise healthy test in XCTest.
     # Take one actual screen per request while the runner holds that step.
@@ -223,7 +228,7 @@ def capture_checkpoints(frames, device, groups, stop, deadline, saved):
             if any(path.exists() or path.is_symlink() for path in (image, temp)):
                 raise ValueError("Stale checkpoint image")
             start = time.monotonic()
-            limit = min(45, deadline - start)
+            limit = min(45 if saved else FIRST_FRAME_SECONDS, deadline - start)
             if limit <= 0 or stop.is_set():
                 raise TimeoutError("No time remains for a checkpoint image")
             print(f"Capturing {name} on the owned simulator (up to {limit:.1f}s)", flush=True)
@@ -264,7 +269,7 @@ def run_xctest(arguments, device, deadline, **options):
             result = subprocess.run(arguments, **options, env=env)
         finally:
             stop.set()
-            worker.join(timeout=46)
+            worker.join(timeout=FIRST_FRAME_SECONDS + 1)
         missing = len(saved) != sum(map(len, groups))
         if worker.is_alive() or (frames / "failed").exists() or (not result.returncode and missing):
             print(f"Expected {groups}, captured {saved}", file=sys.stderr)
