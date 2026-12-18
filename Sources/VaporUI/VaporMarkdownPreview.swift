@@ -115,6 +115,13 @@ actor MarkdownPreview {
                 append(.text(image.alt))
                 continue
             }
+            // A preview can end before the closing fence. Leave validation
+            // to the full reader and never fetch more bytes for this row.
+            if input.truncated, block.kind == .code, block.end == markdown.utf8.count,
+               block.info == "vapor-sketch" || block.info == "vapor-image" {
+                append(.text(block.info == "vapor-sketch" ? "Diagram" : "Image"))
+                continue
+            }
             let heading = block.kind == .heading || block.kind == .tableHeader
             let groups = block.cells.isEmpty ? [block.runs] : block.cells.map(\.runs)
             let captions = MarkdownWebLink.captions(block, source: markdown)

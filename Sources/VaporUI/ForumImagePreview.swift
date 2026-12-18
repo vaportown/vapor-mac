@@ -15,7 +15,7 @@ package extension EnvironmentValues {
 
 extension MarkdownReading {
     nonisolated static func containsMedia(_ text: String) -> Bool {
-        text.utf8.contains(96) && (text.contains("```vapor-sketch\n") || text.contains("```vapor-image\n"))
+        text.utf8.contains(96) && (text.contains("```vapor-sketch") || text.contains("```vapor-image"))
     }
 
     // spec[impl forum.page.rich] spec[impl markdown.remote.no-fetch]
