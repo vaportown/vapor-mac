@@ -278,7 +278,62 @@ final class PoolReducerAndHelpersTests: XCTestCase {
         XCTAssertEqual(codexPlan.envVarName, "CODEX_HOME")
         XCTAssertEqual(codexPlan.profileDir, "/Users/dev/.config/vapor/profiles/codex/team")
         XCTAssertTrue(codexPlan.scriptContents.contains("export CODEX_HOME="))
-        XCTAssertTrue(codexPlan.scriptContents.contains("codex login"))
+        XCTAssertTrue(codexPlan.scriptContents.contains("cli_auth_credentials_store=\"file\""))
+        XCTAssertTrue(codexPlan.scriptContents.contains("codex -c 'cli_auth_credentials_store=\"file\"' login"))
+        XCTAssertTrue(codexPlan.scriptContents.contains("codex -c 'cli_auth_credentials_store=\"file\"' login status"))
+
+        // AccountRecord preserves unknown facets, parses exclusive-slot metadata, and omits empty facets.
+        let slotJSON = """
+        {
+          "id": "agy:alice-example",
+          "label": "alice@example.com",
+          "provider": "antigravity",
+          "pinned_host": "local",
+          "readiness": "ready",
+          "active_sessions": 0,
+          "active_frontier_sessions": 0,
+          "supports_images": false,
+          "facets": {
+            "vapor-exclusive-slot": {
+              "state": "active",
+              "email": "alice@example.com",
+              "browser_profile": "agy:alice-example"
+            },
+            "vapor-claude-login": {
+              "expires_at_secs": 1800000000
+            },
+            "custom-plugin": { "flag": true }
+          }
+        }
+        """
+        let decoded = try JSONDecoder().decode(AccountRecord.self, from: Data(slotJSON.utf8))
+        XCTAssertEqual(decoded.exclusiveSlot?.state, .active)
+        XCTAssertEqual(decoded.exclusiveSlot?.browserProfile, "agy:alice-example")
+        XCTAssertEqual(decoded.claudeLoginExpiresAtSecs, 1_800_000_000)
+        XCTAssertEqual(decoded.facets["custom-plugin"]?["flag"], .bool(true))
+        let reencoded = try JSONEncoder().encode(decoded)
+        let roundTripped = try JSONDecoder().decode(AccountRecord.self, from: reencoded)
+        XCTAssertEqual(roundTripped.facets, decoded.facets)
+
+        let emptyFacets = AccountRecord(id: "claude:work", label: "Work", provider: .claude, readiness: .ready)
+        let emptyData = try JSONEncoder().encode(emptyFacets)
+        let emptyString = String(decoding: emptyData, as: UTF8.self)
+        XCTAssertFalse(emptyString.contains("\"facets\""))
+
+        // Out-of-range, negative, and fractional expiry doubles return nil instead of trapping.
+        for bad in ["1e30", "18446744073709551615", "-5", "1800000000.5"] {
+            let badJSON = slotJSON.replacingOccurrences(of: "1800000000", with: bad)
+            let badDecoded = try JSONDecoder().decode(AccountRecord.self, from: Data(badJSON.utf8))
+            XCTAssertNil(badDecoded.claudeLoginExpiresAtSecs, "expected nil for \(bad)")
+        }
+        let withNative = AccountRecord(
+            id: "agy:local",
+            label: "Antigravity (local)",
+            provider: .antigravity,
+            readiness: .ready,
+            facets: ["vapor-native-login": .object(["email": .string("  Alice@Example.COM ")])]
+        )
+        XCTAssertEqual(withNative.nativeLoginEmail, "alice@example.com")
 
         XCTAssertThrowsError(
             try ProfileLoginPlan.build(provider: .antigravity, label: "local", homeDirectory: "/Users/dev")

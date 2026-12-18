@@ -130,7 +130,7 @@ public struct ProfileLoginPlan: Equatable, Hashable, Sendable {
             loginCommand = "claude auth login"
         case .codex:
             envVarName = "CODEX_HOME"
-            loginCommand = "codex login"
+            loginCommand = "codex -c 'cli_auth_credentials_store=\"file\"' login"
         case .antigravity, .unknown:
             throw ProfileLoginError.unsupportedProvider(provider)
         }
@@ -185,7 +185,9 @@ public struct ProfileLoginPlan: Equatable, Hashable, Sendable {
         let ownerName = markerName.replacingOccurrences(of: "-complete-", with: "-owner-")
         let home = directory.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-        let status = provider == .codex ? "codex login status" : "claude auth status"
+        let status = provider == .codex
+            ? "codex -c 'cli_auth_credentials_store=\"file\"' login status"
+            : "claude auth status"
         // Descend from the physical home. Relative creation stays anchored to the
         // checked working directory even if a parent path is renamed concurrently.
         return """

@@ -3251,23 +3251,39 @@ final class PoolStore {
         guard connectionMode.isLocalLoopback, plan.hasCompletedLogin else { return nil }
         let targetClient = client
         guard let receipt = await importLocalAccounts(), targetClient.mode == connectionMode else { return nil }
-        if let issue = receipt.profileRegistrationIssue(provider: plan.provider, accountId: plan.accountId) {
+        func canonicalPath(_ raw: String) -> String {
+            URL(fileURLWithPath: raw).resolvingSymlinksInPath().standardizedFileURL.path
+        }
+        let normalizedPlanDir = canonicalPath(plan.profileDir)
+        func match(_ rows: [AccountRecord]) -> AccountRecord? {
+            rows.first { row in
+                guard row.provider == plan.provider, row.hostId == nil, let dir = row.configDir else { return false }
+                return canonicalPath(dir) == normalizedPlanDir
+            }
+        }
+        var matched = match(receipt.imported)
+        if matched == nil {
+            do {
+                let snapshot = try await targetClient.fetchSnapshot()
+                guard targetClient.mode == connectionMode, plan.hasCompletedLogin else { return nil }
+                matched = match(snapshot.accounts)
+            } catch {
+                guard targetClient.mode == connectionMode else { return nil }
+                if let issue = receipt.profileRegistrationIssue(provider: plan.provider, accountId: plan.accountId) {
+                    errorMessage = issue
+                } else {
+                    errorMessage = "Vapor couldn’t confirm this login. Choose \(findLoginsAction) to check it."
+                }
+                return nil
+            }
+        }
+        let resolvedId = matched?.id ?? plan.accountId
+        if let issue = receipt.profileRegistrationIssue(provider: plan.provider, accountId: resolvedId) {
             errorMessage = issue
             return nil
         }
-        func match(_ rows: [AccountRecord]) -> String? {
-            rows.first { $0.id == plan.accountId && $0.provider == plan.provider && $0.configDir == plan.profileDir }?.label
-        }
-        if let label = match(receipt.imported) { return label }
-        do {
-            let snapshot = try await targetClient.fetchSnapshot()
-            guard targetClient.mode == connectionMode, plan.hasCompletedLogin else { return nil }
-            if let label = match(snapshot.accounts) { return label }
-            errorMessage = "Open Logins to see which harnesses are ready."
-        } catch {
-            guard targetClient.mode == connectionMode else { return nil }
-            errorMessage = "Vapor couldn’t confirm this login. Choose \(findLoginsAction) to check it."
-        }
+        if let label = matched?.label { return label }
+        errorMessage = "Open Logins to see which harnesses are ready."
         return nil
     }
 

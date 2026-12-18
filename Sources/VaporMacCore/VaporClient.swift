@@ -736,6 +736,22 @@ public struct VaporClient: Sendable {
         _ = try await sendRaw(method: "POST", path: "/v1/accounts", body: body)
     }
 
+    public func activateAccount(id: String) async throws -> SwitchSlotResponse {
+        guard mode.isLocalLoopback else { throw VaporClientError.invalidURL }
+        let encoded = Self.encodePathSegment(id)
+        var request = try buildRequest(method: "POST", path: "/v1/accounts/\(encoded)/activate", body: Data("{}".utf8))
+        request.timeoutInterval = 120
+        return try JSONDecoder().decode(SwitchSlotResponse.self, from: await executeRaw(request))
+    }
+
+    public func renewAccountSignIn(id: String) async throws -> RenewSignInResponse {
+        guard mode.isLocalLoopback else { throw VaporClientError.invalidURL }
+        let encoded = Self.encodePathSegment(id)
+        var request = try buildRequest(method: "POST", path: "/v1/accounts/\(encoded)/renew-sign-in", body: Data("{}".utf8))
+        request.timeoutInterval = 120
+        return try JSONDecoder().decode(RenewSignInResponse.self, from: await executeRaw(request))
+    }
+
     // MARK: - vapor.town Cloud Auth, Billing & APNs Push Registration
 
     public func startDeviceAuth(deviceName: String, kind: String, hostId: String? = nil) async throws -> DeviceAuthStartResponse {
