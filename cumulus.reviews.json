@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "On 8ad075a9 plus the five iPhone commits through 809e4c95, pinned vlint 0.9.3 maps 78 journeys, 31 commands, 535 steps and 527 distinct images. All 68 documented names and 352 paths resolve. Version 2 is rejected. The real iOS app and simulator test bundle compiled. The controls for an interrupted chat, steering the running turn and arranging tabs all have recovery steps. Swapping the pending, selected, reopened and original result images broke this claim. All 32 inventory tests and 634 mutations passed. The hosted iPhone replay still needs to verify the new gestures.",
-    "fingerprint": "8f30cf724e80120753c794bd8f9073bb2b09ef6410381342f9fe48578c7045a9"
+    "evidence": "On 424437c9 with the iPhone work through f4b1bc4 and the Forum checkpoint changes, pinned vlint 0.9.3 resolves 78 journeys, 31 replay commands and 350 source files. The 535 steps use 527 distinct images. The simulator app and tests compiled. All 34 inventory tests passed, including fresh owned screenshots in both XCTest orders, invalid frame rejection, both Mission row heights and safe dismissal of chat choices. The hosted replay on f68b48a1 showed both row sizes and the anchored popover. The revised gestures and Forum capture still need their hosted run.",
+    "fingerprint": "c389f9c11f1d174353af0ea9ee81aeff575e8aed1bff78ed659aac1b089de338"
   },
   "mac.minimum": {
     "assessment": "supported",

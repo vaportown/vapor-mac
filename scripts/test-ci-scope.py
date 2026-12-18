@@ -780,8 +780,12 @@ class CIScopeTests(unittest.TestCase):
         self.assertEqual(body.count('tap("notification-form-confirm")'), 1)
         self.assertEqual(body.count('tap("ios.question.resume")'), 1)
         for step in ("review", "check", "reopened", "received"):
-            self.assertEqual(body.count('capture("ios-question-' + step + '") {'), 1)
-        capture = body.split("func capture(", 1)[1].split('tap("ios.question.scan")', 1)[0]
+            self.assertEqual(body.count('checkpoint("ios-question-' + step + '", in: app) {'), 1)
+        forum = source.split("func testForumOpensOnlyTheReferencedShareAndReturnsAfterWithdrawal()", 1)[1].split("\n    }", 1)[0]
+        self.assertNotIn("screenshot()", forum)
+        for step in ("copy", "ready", "open", "withdrawn"):
+            self.assertEqual(forum.count('checkpoint("ios-forum-image-' + step + '", in: app) {'), 1)
+        capture = source.split("private func checkpoint(", 1)[1].split("\n    }", 1)[0]
         self.assertIn("XCTAttachment(screenshot: XCUIScreen.main.screenshot())", capture)
         self.assertLess(capture.index("app.state == .runningForeground"), capture.index("QuestionFrame.request(name)"))
         self.assertLess(capture.index("add(image)"), capture.rindex("app.state == .runningForeground"))
@@ -795,17 +799,24 @@ class CIScopeTests(unittest.TestCase):
         plan = compile(source[:source.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
         phone = "12345678-90AB-4CDE-8123-0123456789AB"
         case = "SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse"
-        flag = "-only-testing:VaporIOSUITests/" + case
-        command = ["xcodebuild", "-destination", "platform=iOS Simulator,id=" + phone, flag, "test-without-building"]
-        for failure in ("", "owner", "device", "unexpected", "stale", "timeout", "empty", "missing", "assertion"):
-            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as folder:
+        forum = "SessionRowActionTests/testForumOpensOnlyTheReferencedShareAndReturnsAfterWithdrawal"
+        errors = ("", "owner", "device", "unexpected", "stale", "timeout", "empty", "missing", "assertion")
+        checks = [((case,), failure) for failure in errors]
+        checks += [((forum,), failure) for failure in errors]
+        checks += [((case, forum), ""), ((forum, case), ""), ((case, forum), "interleave")]
+        for cases, failure in checks:
+            flags = ["-only-testing:VaporIOSUITests/" + name for name in sorted(cases)]
+            command = ["xcodebuild", "-destination", "platform=iOS Simulator,id=" + phone, *flags, "test-without-building"]
+            with self.subTest(cases=cases, failure=failure), tempfile.TemporaryDirectory() as folder:
                 scope = {"__file__": str(script)}
                 with patch("sys.argv", [str(script), phone, folder, "session-details"]):
                     exec(plan, scope)
                 path = Path(folder, "runner.json")
                 path.write_text(json.dumps({"ownedSimulator": "other" if failure == "owner" else phone,
                                             "previewBuild": "Debug"}))
-                names = dict(scope["selected"])[case]
+                names = [name for test in cases for name in dict(scope["selected"])[test]]
+                if failure == "interleave":
+                    names[1] = dict(scope["selected"])[forum][0]
                 actions = []
 
                 def run(args, *, timeout, **options):
@@ -835,7 +846,7 @@ class CIScopeTests(unittest.TestCase):
                         while not (frames / "failed").exists() and not (response.exists() and failure != "stale"):
                             self.assertLess(time.monotonic(), limit)
                             time.sleep(0.01)
-                        if failure and failure != "assertion": break
+                        if failure and failure != "assertion" and (failure != "interleave" or i == 1): break
                         self.assertEqual(response.read_bytes(), b"\x89PNG\r\n\x1a\nframe")
                     return subprocess.CompletedProcess(args, 65 if failure == "assertion" else 0, "", "")
 
@@ -846,7 +857,7 @@ class CIScopeTests(unittest.TestCase):
                 else:
                     self.assertEqual(result.returncode == 0, not failure)
                 calls = 0 if failure in ("owner", "device", "unexpected", "stale", "missing") else (
-                    1 if failure in ("timeout", "empty") else len(names))
+                    1 if failure in ("timeout", "empty", "interleave") else len(names))
                 self.assertEqual(actions, ([] if failure == "owner" else ["xcodebuild"]) + ["xcrun"] * calls)
 
     def test_first_launch_proves_offline_readiness_before_xctest_without_retrying(self):

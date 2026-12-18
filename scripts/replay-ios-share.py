@@ -190,12 +190,17 @@ def prelaunch_cases(log, cmd, *, recovery=False):
     return sorted(finished) if recovery else missing
 
 
-def capture_questions(frames, device, names, stop, deadline, saved):
+def capture_checkpoints(frames, device, groups, stop, deadline, saved):
     # A cold XCUIScreen query can fail an otherwise healthy test in XCTest.
     # Take one actual screen per request while the runner holds that step.
     request = frames / "request"
+    # XCTest chooses the order of the two methods. Once either starts,
+    # require every checkpoint of that method in order and exactly once.
+    pending = list(groups)
+    current = ()
+    name = "checkpoint"
     try:
-        for name in names:
+        while current or pending:
             while not request.exists():
                 if stop.wait(0.05):
                     return
@@ -203,6 +208,12 @@ def capture_questions(frames, device, names, stop, deadline, saved):
                 raise ValueError("Invalid frame request")
             item = json.loads(request.read_bytes())
             request.unlink()
+            if not current:
+                current = next((group for group in pending if group[0] == item.get("name")), ())
+                if not current:
+                    raise ValueError("Wrong initial checkpoint")
+                pending.remove(current)
+            name, current = current[0], current[1:]
             nonce = item.get("nonce")
             if (item.get("device") != device or item.get("name") != name or not isinstance(nonce, str)
                     or not re.fullmatch(r"[A-F0-9]{8}(?:-[A-F0-9]{4}){3}-[A-F0-9]{12}", nonce)):
@@ -210,18 +221,18 @@ def capture_questions(frames, device, names, stop, deadline, saved):
             image = frames / (nonce + ".png")
             temp = frames / "capture.png"
             if any(path.exists() or path.is_symlink() for path in (image, temp)):
-                raise ValueError("Stale question frame")
+                raise ValueError("Stale checkpoint image")
             start = time.monotonic()
             limit = min(45, deadline - start)
             if limit <= 0 or stop.is_set():
-                raise TimeoutError("No time remains for a question frame")
+                raise TimeoutError("No time remains for a checkpoint image")
             print(f"Capturing {name} on the owned simulator (up to {limit:.1f}s)", flush=True)
             subprocess.run(["xcrun", "simctl", "io", device, "screenshot", str(temp)], check=True, timeout=limit)
             with temp.open("rb") as file:
                 if file.read(8) != b"\x89PNG\r\n\x1a\n":
                     raise ValueError("Simulator did not produce a PNG")
             if stop.is_set() or time.monotonic() > start + limit:
-                raise TimeoutError("Late question frame")
+                raise TimeoutError("Late checkpoint image")
             temp.rename(image)
             saved.append(name)
             print(f"Captured {name} in {time.monotonic() - start:.1f}s", flush=True)
@@ -231,21 +242,22 @@ def capture_questions(frames, device, names, stop, deadline, saved):
 
 
 def run_xctest(arguments, device, deadline, **options):
-    case = "SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse"
-    if journey != "session-details" or "-only-testing:VaporIOSUITests/" + case not in arguments:
+    cases = ("SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse",
+             "SessionRowActionTests/testForumOpensOnlyTheReferencedShareAndReturnsAfterWithdrawal")
+    groups = [names for case, names in selected if case in cases and "-only-testing:VaporIOSUITests/" + case in arguments]
+    if journey != "session-details" or not groups:
         return subprocess.run(arguments, **options)
     record = json.loads((output / "runner.json").read_bytes())
     if (record.get("previewBuild") != "Debug" or record.get("ownedSimulator") != device
             or not re.fullmatch(r"[A-Fa-f0-9]{8}(?:-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}", device)
             or "platform=iOS Simulator,id=" + device not in arguments):
-        return subprocess.CompletedProcess(arguments, 1, stderr="Question frames need the owned Debug simulator.")
-    names = dict(selected)[case]
+        return subprocess.CompletedProcess(arguments, 1, stderr="Checkpoints need the owned Debug simulator.")
     with tempfile.TemporaryDirectory(prefix="question-frames-") as folder:
         frames = Path(folder, device)
         frames.mkdir(mode=0o700)
         stop = threading.Event()
         saved = []
-        worker = threading.Thread(target=capture_questions, args=(frames, device, names, stop, deadline, saved), daemon=True)
+        worker = threading.Thread(target=capture_checkpoints, args=(frames, device, groups, stop, deadline, saved), daemon=True)
         worker.start()
         try:
             env = dict(os.environ, TEST_RUNNER_VAPOR_QUESTION_FRAMES=str(frames))
@@ -253,8 +265,9 @@ def run_xctest(arguments, device, deadline, **options):
         finally:
             stop.set()
             worker.join(timeout=46)
-        if worker.is_alive() or (frames / "failed").exists() or (not result.returncode and tuple(saved) != names):
-            print(f"Expected {names}, captured {saved}", file=sys.stderr)
+        missing = len(saved) != sum(map(len, groups))
+        if worker.is_alive() or (frames / "failed").exists() or (not result.returncode and missing):
+            print(f"Expected {groups}, captured {saved}", file=sys.stderr)
             if not result.returncode:
                 result.returncode = 1
         return result
