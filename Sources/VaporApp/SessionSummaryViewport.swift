@@ -362,11 +362,23 @@ final class SessionGridBand {
 
     @MainActor @Observable
     final class Position: Identifiable {
+        let group: Int
         fileprivate(set) var key: String
-        init(_ key: String) { self.key = key }
+        init(_ key: String, group: Int) {
+            self.key = key
+            self.group = group
+        }
+    }
+
+    struct PositionGroup: Identifiable {
+        static let capacity = 4
+        let id: Int
+        let positions: [Position]
     }
 
     private(set) var positions: [Position] = []
+    private(set) var groups: [PositionGroup] = []
+    @ObservationIgnored private var vacancies: [Int] = []
     private(set) var keyboard = false
     @ObservationIgnored private var document: Document?
     @ObservationIgnored private var members: Set<String> = []
@@ -489,11 +501,22 @@ final class SessionGridBand {
 #endif
                     recycled.key = key
                 } else {
-                    next.append(Position(key))
+                    // A selected card or a drag can hold an extra position.
+                    // Refill gaps without moving surviving views between groups.
+                    let group = vacancies.popLast() ?? next.count / PositionGroup.capacity
+                    next.append(Position(key, group: group))
                 }
             }
-            if !available.isEmpty { next.removeAll { !wanted.contains($0.key) } }
-            if next.count != positions.count { positions = next }
+            if !available.isEmpty {
+                vacancies.append(contentsOf: available.map(\.group))
+                next.removeAll { !wanted.contains($0.key) }
+            }
+            if next.count != positions.count {
+                positions = next
+                groups = Dictionary(grouping: next, by: \.group)
+                    .map { PositionGroup(id: $0.key, positions: $0.value) }
+                    .sorted { $0.id < $1.id }
+            }
         }
     }
 }
