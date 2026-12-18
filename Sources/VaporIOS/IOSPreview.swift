@@ -894,6 +894,7 @@ enum IOSPreview {
             valid = !store.isSignedIn && store.isSigningIn && store.deviceAuth?.userCode == "VAPR-1234"
         }
         let checkpoint: [String: Any] = [
+            "processIdentifier": ProcessInfo.processInfo.processIdentifier,
             "scenario": scenario.rawValue, "passed": valid && IOSPreviewNetworkBlocker.requestCount == 0,
             "signedIn": store.isSignedIn, "selectedTab": store.selectedTab.rawValue,
             "hostCount": store.state.hosts.count, "accountCount": store.state.accounts.count,

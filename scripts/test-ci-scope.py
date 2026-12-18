@@ -525,7 +525,11 @@ class CIScopeTests(unittest.TestCase):
         plan = compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
         for case in ("ready", "cold", "slow-setup", "cold-launch", "launch-timeout", "exhausted",
                      "combined", "wrong-device", "stale", "late", "crash", "wrong-screen", "signed-in",
-                     "network", "keychain", "push", "failed", "removal-error", "removal-timeout"):
+                     "network", "keychain", "push", "failed", "removal-error", "removal-timeout",
+                     "explicit-error", "timeout-ready", "timeout-early", "timeout-late", "timeout-network",
+                     "timeout-missing-pid", "timeout-unbooted", "timeout-device", "timeout-container",
+                     "timeout-exited", "timeout-other-app", "timeout-replaced", "timeout-terminate",
+                     "timeout-budget", "timeout-uninstall"):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
                 output = Path(folder)
                 scope = {"__file__": str(script)}
@@ -540,11 +544,13 @@ class CIScopeTests(unittest.TestCase):
                     checkpoint.write_text("{}")
                 actions = []
                 elapsed = 0
+                timed_out = case.startswith("timeout-")
+                now = 1_800_000_000_000_000_000
                 # Simulate a cold install or container lookup without spending wall time.
                 durations = {"cold": (32, 78, 2), "slow-setup": (108, 108, 23),
                              "exhausted": (119, 119, 3), "cold-launch": (25, 12, 155),
                              "launch-timeout": (25, 12, 204)}
-                install, lookup, launch_time = durations.get(case, (0, 0, 2))
+                install, lookup, launch_time = (25, 12, 203) if timed_out else durations.get(case, (0, 0, 2))
 
                 def wait(seconds):
                     nonlocal elapsed
@@ -552,10 +558,46 @@ class CIScopeTests(unittest.TestCase):
 
                 def run(args, **options):
                     nonlocal elapsed
-                    self.assertEqual(args[:2], ["xcrun", "simctl"])
-                    self.assertEqual(args[3], "phone")
                     self.assertTrue(options["check"])
                     self.assertGreater(options["timeout"], 0)
+                    if timed_out and "launch" in actions:
+                        self.assertLessEqual(options["timeout"], 360 - elapsed)
+                        if args[0] == "/bin/ps":
+                            self.assertEqual(args, ["/bin/ps", "-ww", "-p", "123", "-o", "comm="])
+                            self.assertLessEqual(options["timeout"], 5)
+                            actions.append("ps")
+                            if case == "timeout-exited":
+                                raise subprocess.CalledProcessError(1, args)
+                            if case == "timeout-replaced":
+                                checkpoint.write_text("{}")
+                            name = "Other" if case == "timeout-other-app" else "Vapor"
+                            return subprocess.CompletedProcess(args, 0, stdout=f"{folder}/Vapor.app/{name}\n")
+                        if args[2] == "list":
+                            self.assertEqual(args, ["xcrun", "simctl", "list", "devices", "-j"])
+                            self.assertLessEqual(options["timeout"], 45)
+                            actions.append("list")
+                            elapsed += 30
+                            row = {"udid": "other" if case == "timeout-device" else "phone",
+                                   "state": "Shutdown" if case == "timeout-unbooted" else "Booted",
+                                   "isAvailable": True}
+                            data = json.dumps({"devices": {"ios": [row]}})
+                            return subprocess.CompletedProcess(args, 0, stdout=data)
+                        self.assertEqual(args[:2], ["xcrun", "simctl"])
+                        self.assertEqual(args[3:5], ["phone", "town.vapor.ios"])
+                        if args[2] == "get_app_container":
+                            actions.append(args[5])
+                            elapsed += 5
+                            home = folder + ("/changed" if case == "timeout-container" else "")
+                            value = f"{folder}/Vapor.app" if args[5] == "app" else home
+                            return subprocess.CompletedProcess(args, 0, stdout=value)
+                        if args[2] == "terminate":
+                            actions.append("terminate")
+                            if case == "timeout-terminate":
+                                raise subprocess.CalledProcessError(1, args)
+                            elapsed += options["timeout"] if case == "timeout-budget" else 1
+                            return subprocess.CompletedProcess(args, 0)
+                    self.assertEqual(args[:2], ["xcrun", "simctl"])
+                    self.assertEqual(args[3], "phone")
                     if args[2] != "launch":
                         self.assertLessEqual(options["timeout"], 120)
                     if args[2] != "uninstall":
@@ -567,7 +609,7 @@ class CIScopeTests(unittest.TestCase):
                     actions.append(args[2])
                     if args[2] == "uninstall":
                         self.assertEqual(args[4:], ["town.vapor.ios"])
-                        if case == "removal-error":
+                        if case in ("removal-error", "timeout-uninstall"):
                             raise subprocess.CalledProcessError(1, args)
                         if case == "removal-timeout":
                             raise subprocess.TimeoutExpired(args, options["timeout"])
@@ -585,12 +627,22 @@ class CIScopeTests(unittest.TestCase):
                             checkpoint.write_text(json.dumps({
                                 "scenario": "tasks" if case == "wrong-screen" else "onboarding",
                                 "passed": case != "failed", "signedIn": case == "signed-in",
-                                "networkAttempts": int(case == "network"), "keychainLoaded": case == "keychain",
+                                "networkAttempts": int(case in ("network", "timeout-network")),
+                                "processIdentifier": None if case == "timeout-missing-pid" else 123,
+                                "keychainLoaded": case == "keychain",
                                 "pushRegistrationRequested": case == "push",
                             }))
+                            if case == "explicit-error":
+                                raise subprocess.CalledProcessError(1, args)
+                            if timed_out:
+                                offset = {"timeout-early": -1, "timeout-late": launch_time + 1}.get(case, 10)
+                                stamp = now + offset * 1_000_000_000
+                                os.utime(checkpoint, ns=(stamp, stamp))
+                                raise subprocess.TimeoutExpired(args, options["timeout"])
                     return subprocess.CompletedProcess(args, 0, stdout=folder)
 
-                with patch("subprocess.run", run), patch("builtins.print"), patch("time.sleep", side_effect=wait), \
+                with patch("subprocess.run", run), patch("builtins.print") as log, patch("time.time_ns", return_value=now), \
+                        patch("time.sleep", side_effect=wait), \
                         patch("time.monotonic", side_effect=lambda: elapsed):
                     launch = scope["confirm_first_launch"]
                     if case == "combined":
@@ -601,6 +653,17 @@ class CIScopeTests(unittest.TestCase):
                         launch("phone", output, "Vapor.app", "host-access")
                         self.assertEqual(actions, ["install", "get_app_container", "launch", "uninstall"])
                         self.assertEqual(json.loads(runner.read_text())["firstLaunchSeconds"], launch_time)
+                    elif case in ("timeout-ready", "timeout-uninstall"):
+                        if case == "timeout-ready":
+                            launch("phone", output, "Vapor.app", "host-access")
+                            self.assertIs(json.loads(runner.read_text())["firstLaunchAcknowledgementTimedOut"], True)
+                            self.assertIn("::warning::", str(log.call_args_list))
+                        else:
+                            with self.assertRaises(subprocess.CalledProcessError):
+                                launch("phone", output, "Vapor.app", "host-access")
+                            self.assertNotIn("firstLaunchSeconds", json.loads(runner.read_text()))
+                        self.assertEqual(actions, ["install", "get_app_container", "launch", "list",
+                                                   "data", "app", "ps", "terminate", "uninstall"])
                     elif case in ("removal-error", "removal-timeout"):
                         failure = subprocess.TimeoutExpired if case == "removal-timeout" else subprocess.CalledProcessError
                         with self.assertRaises(failure):
@@ -608,12 +671,16 @@ class CIScopeTests(unittest.TestCase):
                         self.assertEqual(actions, ["install", "get_app_container", "launch", "uninstall"])
                         self.assertNotIn("firstLaunchSeconds", json.loads(runner.read_text()))
                     else:
-                        failure = {"crash": subprocess.CalledProcessError, "launch-timeout": subprocess.TimeoutExpired}
+                        failure = {name: subprocess.CalledProcessError for name in
+                                   ("crash", "explicit-error", "timeout-exited", "timeout-terminate")}
+                        failure["launch-timeout"] = subprocess.TimeoutExpired
                         with self.assertRaises(failure.get(case, SystemExit)):
                             launch("phone", output, "Vapor.app", "host-access")
                         if case == "late":
                             self.assertLessEqual(elapsed - launch_time, 120)
                         self.assertNotIn("uninstall", actions)
+                        if case not in ("timeout-terminate", "timeout-budget"):
+                            self.assertNotIn("terminate", actions)
                         self.assertEqual(actions.count("launch"), int(case not in ("wrong-device", "stale")))
                         if case == "wrong-device":
                             self.assertEqual(actions, [])

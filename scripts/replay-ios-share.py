@@ -14,6 +14,13 @@ import tempfile
 import time
 
 
+def booted(device, timeout=45):
+    inventory = subprocess.run(["xcrun", "simctl", "list", "devices", "-j"],
+                               capture_output=True, text=True, timeout=timeout, check=True)
+    return any(row["udid"] == device and row["state"] == "Booted" and row["isAvailable"] is True
+               for group in json.loads(inventory.stdout)["devices"].values() for row in group)
+
+
 def confirm_first_launch(device, output, app, journey):
     # The combined run has already validated onboarding on this simulator.
     if journey == "ci":
@@ -30,17 +37,15 @@ def confirm_first_launch(device, output, app, journey):
     # across setup and readiness. Keep a separate cleanup allowance.
     deadline = time.monotonic() + 240
 
+    def budget(action, cap):
+        available = min(cap, deadline - time.monotonic())
+        if available <= 0:
+            sys.exit(f"First launch ran out of time before {action}. XCTest has not started.")
+        return available
+
     def control(action, *args, **options):
         before = time.monotonic()
-        # A booted simulator may still take more than two minutes to
-        # acknowledge the launch. Use the unused setup time for that one
-        # command. Never launch twice or extend the four-minute deadline.
-        if action == "launch":
-            remaining = deadline - before
-        else:
-            remaining = 120 if action == "uninstall" else min(120, deadline - before)
-        if remaining <= 0:
-            sys.exit(f"First launch ran out of time before {action}. XCTest has not started.")
+        remaining = budget(action, 240 if action == "launch" else 120)
         print(f"First launch: {action} (up to {remaining:.1f}s)", flush=True)
         result = subprocess.run(["xcrun", "simctl", action, device, *args],
                                 check=True, timeout=remaining, **options)
@@ -50,29 +55,63 @@ def confirm_first_launch(device, output, app, journey):
     control("install", str(app))
     home = control("get_app_container", bundle, "data", capture_output=True, text=True).stdout.strip()
     checkpoint = Path(home) / "Documents/preview-checkpoint.json"
-    if not Path(home).is_absolute() or checkpoint.exists():
+    if not Path(home).is_absolute() or checkpoint.exists() or checkpoint.is_symlink():
         sys.exit("Expected a fresh app container before the first launch.")
+    start_ns = time.time_ns()
     start = time.monotonic()
-    control("launch", bundle, env=dict(os.environ, SIMCTL_CHILD_VAPOR_IOS_PREVIEW_SCENARIO="onboarding"))
-    deadline = min(deadline, time.monotonic() + 120)
-    while True:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            sys.exit("No signed-out checkpoint within the first launch deadline. XCTest has not started.")
-        if checkpoint.is_file():
-            break
-        time.sleep(min(0.25, remaining))
-    result = json.loads(checkpoint.read_bytes())
+    timed_out = False
+    try:
+        control("launch", bundle, env=dict(os.environ, SIMCTL_CHILD_VAPOR_IOS_PREVIEW_SCENARIO="onboarding"))
+    except subprocess.TimeoutExpired:
+        # simctl can still be waiting for acknowledgement after the app
+        # has written its atomic checkpoint. Never wait for a late file.
+        if not checkpoint.is_file():
+            raise
+        end_ns = start_ns + int((deadline - start) * 1_000_000_000)
+        if not start_ns <= checkpoint.stat().st_mtime_ns <= end_ns:
+            sys.exit("The signed-out checkpoint was outside the launch deadline.")
+        timed_out = True
+    else:
+        deadline = min(deadline, time.monotonic() + 120)
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                sys.exit("No signed-out checkpoint within the first launch deadline. XCTest has not started.")
+            if checkpoint.is_file():
+                break
+            time.sleep(min(0.25, remaining))
+    if checkpoint.resolve() != Path(home).resolve() / "Documents/preview-checkpoint.json":
+        sys.exit("The signed-out checkpoint was outside the app container.")
+    proof = checkpoint.read_bytes()
+    result = json.loads(proof)
     if not (result.get("scenario") == "onboarding" and result.get("passed") is True
             and result.get("signedIn") is False and result.get("networkAttempts") == 0
             and result.get("keychainLoaded") is False and result.get("pushRegistrationRequested") is False):
         sys.exit("First launch did not confirm the offline signed-out screen.")
     elapsed = round(time.monotonic() - start, 2)
-    # Uninstall also stops the app. A separate terminate can stall on a
-    # newly booted phone. Spend the same bounded cleanup time on removal
-    # and require it to succeed before XCTest can install a clean copy.
+    # The normal uninstall also stops the app. After a timeout, require
+    # the very same process to be live and successfully terminate its
+    # bundle on the owned device, all within the original cleanup budget.
+    deadline = time.monotonic() + 120
+    if timed_out:
+        pid = result.get("processIdentifier")
+        if type(pid) is not int or pid <= 1 or not booted(device, budget("list", 45)):
+            sys.exit("Cannot confirm the process on the booted simulator.")
+        current = control("get_app_container", bundle, "data", capture_output=True, text=True).stdout.strip()
+        if current != home:
+            sys.exit("The first launch app container changed.")
+        installed = control("get_app_container", bundle, "app", capture_output=True, text=True).stdout.strip()
+        process = subprocess.run(["/bin/ps", "-ww", "-p", str(pid), "-o", "comm="],
+                                 capture_output=True, text=True, timeout=budget("ps", 5), check=True)
+        if (not Path(installed).is_absolute() or Path(process.stdout.strip()).resolve() != (Path(installed) / "Vapor").resolve()
+                or checkpoint.read_bytes() != proof):
+            sys.exit("The live app no longer matches the first launch checkpoint.")
+        control("terminate", bundle)
     print(f"Signed-out screen ready in {elapsed}s. Removing the fixture.", flush=True)
     control("uninstall", bundle)
+    if timed_out:
+        print("::warning::simctl launch timed out. Verified the timely signed-out checkpoint and terminated its app.", flush=True)
+        record["firstLaunchAcknowledgementTimedOut"] = True
     record["firstLaunchSeconds"] = elapsed
     (output / "runner.json").write_text(json.dumps(record, indent=2) + "\n")
     print("Starting XCTest with a clean install.", flush=True)
@@ -92,10 +131,7 @@ def run_prebuilt(cmd, result, device):
     # same unfiltered list as cleanup, then require the exact booted UDID.
     start = time.monotonic()
     try:
-        inventory = subprocess.run(["xcrun", "simctl", "list", "devices", "-j"],
-                                   capture_output=True, text=True, timeout=45, check=True)
-        available = any(row["udid"] == device and row["state"] == "Booted" and row["isAvailable"] is True
-                        for group in json.loads(inventory.stdout)["devices"].values() for row in group)
+        available = booted(device)
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"Skipping destination recovery. Simulator inventory failed after {time.monotonic() - start:.1f}s "
               f"({type(error).__name__}).", flush=True)
