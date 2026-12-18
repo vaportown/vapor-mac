@@ -2,6 +2,16 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.82
+
+- Move faster between distant pages of older sessions. The archive keeps your open preview in place when you scroll away and back.
+- Share the latest original reply with one nearby iPhone. Review the full text on your Mac, then scan the code on iPhone to read and fold the reply. Sharing ends after two minutes or when you close the view.
+- After a lost answer confirmation on iPhone, reopen the same live session within 15 minutes and choose Check last answer. Vapor checks the receipt without resending or asking for the code again.
+- If Vapor for iOS can’t read your Mac’s response before sending a prompt, it keeps your draft and explains how to retry.
+- On iPhone, check microphone access in Settings. If access turns off, Vapor stops recording and shows how to restore access before you download the speech model.
+- On iPhone, a subtle highlight appears while the next turn summary is pending. Reduce Motion keeps the progress label still.
+- Scroll back through Sessions or open a card menu with fewer interruptions as the grid reuses cards already on screen.
+
 ## 0.14.81
 
 - On Mac and iPhone, the Sessions list reuses unchanged rows when one session updates or you type a search. Reconnecting loads a fresh list.
