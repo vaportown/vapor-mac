@@ -16,7 +16,17 @@ enum CheckSignedAgent {
         }
     }
 
-    enum Failure: Error { case wrongRunner, wrongBundle, unexpectedInventory, serviceUnavailable }
+    enum Failure: Error { case wrongRunner, wrongBundle, unexpectedInventory, serviceUnavailable, incompatibleClientAccepted }
+
+    /// Simulate an older SDK. This uses the standard authenticated peer check,
+    /// sends no prompt, and cannot invoke the SDK's automatic helper launcher.
+    static func rejectIncompatibleClient() throws {
+        let socket = try AgentSocket(timeout: .seconds(5))
+        try socket.connect(to: .standard)
+        try socket.write(AgentWireRequest(version: AgentClient.protocolVersion - 1, prompt: nil))
+        let reply: AgentWireReply = try socket.read(within: .seconds(5))
+        guard case .failed(.vaporUnavailable) = reply else { throw Failure.incompatibleClientAccepted }
+    }
 
     static func check() async throws {
         try AgentLaunchContext.requirePerson()
@@ -31,7 +41,7 @@ enum CheckSignedAgent {
 
         // Start only the candidate we just signed. Do not install it, open AppKit,
         // inherit the signing environment, download weights or send a prompt.
-        let app = URL(fileURLWithPath: CommandLine.arguments[1])
+        let app = URL(fileURLWithPath: CommandLine.arguments[1]).absoluteURL
         guard let bundle = Bundle(url: app), bundle.bundleIdentifier == "town.vapor.mac",
               bundle.object(forInfoDictionaryKey: "VaporOfficialBuild") as? Bool == true,
               bundle.object(forInfoDictionaryKey: "VaporAgentsProtocolVersion") as? Int == AgentClient.protocolVersion
@@ -65,6 +75,11 @@ enum CheckSignedAgent {
                 } else {
                     guard status.state == .unsupported else { throw Failure.unexpectedInventory }
                 }
+                try rejectIncompatibleClient()
+                guard try await client.localStatus() == status, service.isRunning else {
+                    throw Failure.unexpectedInventory
+                }
+                print("Rejected an incompatible local client and verified a fresh connection.")
                 print("Verified the signed local service and its offline inventory.")
                 return
             } catch AgentError.vaporUnavailable {
