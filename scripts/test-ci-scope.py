@@ -439,6 +439,24 @@ class CIScopeTests(unittest.TestCase):
             self.assertIn(shard, matrix)
             self.assertIn('== "' + shard + '"', (ROOT / "scripts/replay-ios.sh").read_text())
 
+    def test_draft_recovery_sends_once_to_a_settled_enabled_button(self):
+        source = (ROOT / "ios/UITests/PromptDraftRecoveryTests.swift").read_text()
+        self.assertNotIn('app.buttons["ios.prompt.send"].tap()', source)
+        self.assertNotRegex(source, r"\bsend\.tap\(")
+        start = source.index("private func tapSend(")
+        helper = source[start:source.index("private func send(", start)]
+        self.assertIn('app.buttons["ios.prompt.send"]', helper)
+        self.assertIn(r"send.wait(for: \.isEnabled", helper)
+        self.assertEqual(helper.count("tapSheetTarget(send,"), 1)
+        self.assertNotRegex(helper, r"\b(while|repeat|for \w+ in)\b")
+        trial = source[source.index("func testUnreadableResponseRequiresConfirmationOnlyAfterDispatch"):]
+        trial = trial[:trial.index("func testOnlyAnExplicitChoice")]
+        self.assertEqual(trial.count("send(in: app,"), 2)
+        self.assertEqual(trial.count("tapSend(in: app)"), 2)
+        self.assertEqual(trial.count("again.tap()"), 1)
+        fixture = (ROOT / "Sources/VaporIOS/IOSPreview.swift").read_text()
+        self.assertIn("guard !malformed || Self.counter.checks == Int(count) + 1 else", fixture)
+
     def test_link_share_waits_for_a_live_composer_button_after_each_relaunch(self):
         source = (ROOT / "ios/UITests/PromptShareTests.swift").read_text()
         replay = source.split("func testSystemShareAppendsOnlyAfterReviewAndSurvivesRelaunchOnce()", 1)[1].split("\n    }", 1)[0]

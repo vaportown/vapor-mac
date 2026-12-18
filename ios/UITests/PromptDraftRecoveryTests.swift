@@ -81,12 +81,19 @@ final class PromptDraftRecoveryTests: XCTestCase {
         add(capture)
     }
 
-    private func send(in app: XCUIApplication, expecting error: String,
-                      retaining draft: String = "sample", capture name: String? = nil) -> XCUIElement {
+    // A dispatch warning can rebuild the header while the keyboard remains.
+    // Aim at the new header's settled center. Never repeat a missing send.
+    private func tapSend(in app: XCUIApplication) {
         let send = app.buttons["ios.prompt.send"]
         XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 5), "Send did not become enabled after typing.")
         XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 5), "The keyboard still covers Send.")
-        send.tap()
+        tapSheetTarget(send, in: app, "Send prompt")
+    }
+
+    private func send(in app: XCUIApplication, expecting error: String,
+                      retaining draft: String = "sample", capture name: String? = nil) -> XCUIElement {
+        tapSend(in: app)
+        let send = app.buttons["ios.prompt.send"]
         let failure = app.staticTexts[error]
         guard failure.waitForExistence(timeout: 8) else {
             // Never repeat a send to diagnose a missing acknowledgement.
@@ -276,7 +283,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
         XCTAssertEqual(prompt.value as? String, "sample")
         XCTAssertFalse(failure.exists)
         // Preflight failed before any launch. Sending again needs no duplicate warning.
-        app.buttons["ios.prompt.send"].tap()
+        tapSend(in: app)
         XCTAssertTrue(failure.waitForExistence(timeout: 5))
         XCTAssertFalse(app.alerts.firstMatch.exists)
         app.terminate()
@@ -296,7 +303,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
         prompt.typeText("2")
         XCTAssertTrue(failure.waitForNonExistence(timeout: 5))
         XCTAssertEqual(prompt.value as? String, "sample2")
-        app.buttons["ios.prompt.send"].tap()
+        tapSend(in: app)
         XCTAssertTrue(app.buttons["vapor.sessions.row.studio:confirmed-repeat"].waitForExistence(timeout: 8))
     }
 
@@ -315,7 +322,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
                            retaining: link)
         XCTAssertFalse(check.exists)
         XCTAssertTrue(review.waitForNonExistence(timeout: 5))
-        app.buttons["ios.prompt.send"].tap()
+        tapSend(in: app)
         let cancel = app.alerts.firstMatch.buttons["Cancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
         cancel.tap()
@@ -324,7 +331,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
         XCTAssertEqual(prompt.value as? String, link)
         XCTAssertFalse(app.buttons["vapor.sessions.row.studio:confirmed-repeat"].exists)
         // Only the second correctly attributed POST can produce the confirmed row.
-        app.buttons["ios.prompt.send"].tap()
+        tapSend(in: app)
         let again = app.alerts.firstMatch.buttons["Send again"]
         XCTAssertTrue(again.waitForExistence(timeout: 5))
         again.tap()
@@ -335,13 +342,12 @@ final class PromptDraftRecoveryTests: XCTestCase {
     func testOnlyAnExplicitChoiceRepeatsAnUnconfirmedLaunch() {
         let app = newSession(automatic: true)
         let warning = send(in: app, expecting: "Launch unconfirmed. Check Sessions before sending again.")
-        let send = app.buttons["ios.prompt.send"]
         let prompt = app.textViews["vapor.compose.prompt"]
         let alert = app.alerts.firstMatch
         let confirmed = app.buttons["vapor.sessions.row.studio:confirmed-repeat"]
         // Accessibility can expose the sheet before the warning text or actions.
         // Wait for each outcome once. Never repeat an action to recover a missing view.
-        send.tap()
+        tapSend(in: app)
         XCTAssertTrue(alert.waitForExistence(timeout: 5), "Missing repeat warning on the first attempt.")
         let caution = alert.staticTexts["The original session may already be running. Sending again can start a second session."]
         XCTAssertTrue(caution.waitForExistence(timeout: 5), "The repeat warning omitted the duplicate launch risk.")
@@ -357,7 +363,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
         XCTAssertTrue(warning.waitForExistence(timeout: 5), "Relaunch lost the unconfirmed launch warning.")
         XCTAssertEqual(prompt.value as? String, "sample")
         XCTAssertFalse(confirmed.exists)
-        send.tap()
+        tapSend(in: app)
         XCTAssertTrue(alert.waitForExistence(timeout: 5), "Missing repeat warning after relaunch.")
         alert.buttons["Check Sessions"].tap()
         XCTAssertTrue(open.waitForExistence(timeout: 5), "Check Sessions did not return to Sessions.")
@@ -368,7 +374,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
         open.tap()
         XCTAssertTrue(warning.waitForExistence(timeout: 5), "Check Sessions lost the unconfirmed launch warning.")
         XCTAssertEqual(prompt.value as? String, "sample")
-        send.tap()
+        tapSend(in: app)
         let repeatButton = alert.buttons["Send again"]
         XCTAssertTrue(repeatButton.waitForExistence(timeout: 5), "Missing explicit repeat action.")
         repeatButton.tap()
@@ -380,6 +386,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
         // Also check the send state and type into the field without clearing it.
         let value = prompt.value
         XCTAssertTrue(value == nil || value as? String == "", "The confirmed prompt was retained.")
+        let send = app.buttons["ios.prompt.send"]
         XCTAssertTrue(send.waitForExistence(timeout: 5))
         XCTAssertFalse(send.isEnabled, "An empty prompt should not be sendable.")
         XCTAssertFalse(warning.exists)

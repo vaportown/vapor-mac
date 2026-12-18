@@ -1148,6 +1148,9 @@ final class IOSPreviewNetworkBlocker: URLProtocol, @unchecked Sendable {
                 Self.counter.value += 1
                 let file = FileManager.default.temporaryDirectory.appendingPathComponent("launches-" + id.uuidString)
                 let count = min((try? Data(contentsOf: file))?.first ?? 0, 2) + 1
+                // The link fixture loses its first capability lookup. Each deliberate
+                // dispatch thereafter needs its own fresh capability response.
+                guard !malformed || Self.counter.checks == Int(count) + 1 else { return 0 }
                 do { try Data([count]).write(to: file, options: .atomic) }
                 catch { return 0 }
                 return count
