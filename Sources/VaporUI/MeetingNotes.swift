@@ -616,10 +616,12 @@ public struct MeetingControls: View {
                 }
             } else if meeting.hasWords {
                 if meeting.interrupted {
-                    Text("Recording was interrupted. Review the transcript for gaps before saving.")
-                        .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("vapor.meeting.interrupted")
+                    WholePointHeight {
+                        Text("Recording was interrupted. Review the transcript for gaps before saving.")
+                            .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("vapor.meeting.interrupted")
+                    }
                 }
                 Button(expanded ? "Hide unsaved meeting" : "Review unsaved meeting") { expanded.toggle() }
                 if expanded {
@@ -696,5 +698,19 @@ public struct MeetingControls: View {
                 .accessibilityIdentifier("vapor.meeting.save")
         }
         Button("Discard…") { discarding = true }
+    }
+}
+
+/// Wrapped text can end half a pixel below a whole point. The buttons under it then
+/// leave the pixel grid and one can draw a pixel short of its 44-point target.
+private struct WholePointHeight: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let text = subviews.first else { return .zero }
+        let size = text.sizeThatFits(proposal)
+        return CGSize(width: size.width, height: size.height.rounded(.up))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
     }
 }

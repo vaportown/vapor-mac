@@ -226,6 +226,9 @@ final class MeetingNoteTests: XCTestCase, @unchecked Sendable {
         meeting.receive("Second plan", at: Date(timeIntervalSince1970: 1000))
         XCTAssertTrue(meeting.finish(Date(timeIntervalSince1970: 1000)))
         XCTAssertFalse(meeting.interrupted, "A clean resumed take leaves no warning.")
+        meeting.begin(Date(timeIntervalSince1970: 1010))
+        XCTAssertTrue(meeting.finish(Date(timeIntervalSince1970: 1020)))
+        XCTAssertFalse(meeting.interrupted, "A clean resumed take without words leaves no warning.")
         // The app ends during the next take, before any words are confirmed.
         meeting.begin(Date(timeIntervalSince1970: 1100))
         XCTAssertTrue(meeting.draft.flush())
