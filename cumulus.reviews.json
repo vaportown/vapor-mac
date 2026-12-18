@@ -29,11 +29,17 @@
     "evidence": "Replayed browser-open-and-recovery offscreen at 049c4420 with vlint 0.9.3. Each unique expected result now checks its entire line including action, shortcut and checkpoint filename. The source selectors still bind the four actions and images to their original positions. All 532 edit cases passed.",
     "fingerprint": "1a19657ee63249b9bf5a6802c2335b0cdcc68b1323171d5eb0fdf17b146600a0"
   },
+  "chat.local": {
+    "assessment": "supported",
+    "date": "2026-12-18",
+    "evidence": "On Mac ac931e9c with VaporAgents 6d6632e7, on-device-chat and on-device-folder passed offscreen with synthetic prompts and files. The agent chose E2B with larger models present. Checked its source and size, stop and retry, offline probe, isolated draft, Escape, and narrow and wide layouts. The read-only folder listed each read. Suggest edits showed Changes, Before and After. Applying one file left the next unsaved, Undo restored the original bytes and stale approval preserved the external edit. OnDeviceChatTests, NativeToolTurnTests, VaporLocalAgentTests, UpdateRecordingGateTests and SharedModelCacheTests passed using fixtures.",
+    "fingerprint": "a048e814b07c86d75a61ac0e161eee664c95b0d1844b03e919c8ae19d2d5da6c"
+  },
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "Matched 60 SVG text elements and 25 paths across themes, the README references, and alt text. Checked optional Carbon registration, Command-O, Sparkle, and Rex signatures before the Finder handoff. VaporComposer caps height at 160 points, inserts a newline on Return, and sends on Command-Return. The setup and welcome replays and two-ready-logins test passed. Either ready login opens the provider draft with attachments without sending. At v0.7.62 a matching tab with space wins over a finished pane, with four panes by default. The claude, codex, and agy commands run directly in a terminal. On 8ad075a9 the same journey step now has a unique line anchor and an exact result check. Changing the result broke this claim.",
-    "fingerprint": "a261bc086b102bd300286ee3e74dae6d0fd16b802e17fed81521420b0cf43a00"
+    "evidence": "On Mac ac931e9c, both SVG themes, links, and text alternative match the AppDelegate and VaporComposer shortcuts and the Sparkle checks in the bundle and updater. The pinned host v0.7.62 (7a51d697) fills matching Rex tabs up to four panes by default, reuses finished untracked panes in full groups, then opens a numbered tab. Direct terminal commands do not depend on Rex. Home setup screenshots 10, 11, and 60 distinguish service, Rex and login steps. RexInstaller checks the release and signing team before the Finder handoff. The two-login HarnessReply test kept the provider, prompt and attachments unsent. Offline chat has a separate send path.",
+    "fingerprint": "e69e583753395989e7901b550144b9003101664aedcf5692291ab6594e591eb8"
   },
   "dispatch.recovery": {
     "assessment": "supported",
@@ -80,14 +86,14 @@
   "panel.controls": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "I compared the menu with zero, waiting and busy sessions, the narrow composer, the six-cell window and the offline Mac capture. Open App remains available with Start Daemon and Retry. HomeComposerTests, MenuKeyboardTests, DaemonFeatureRefreshTests, PanelShortcutTests and MainWindowKeysTests passed offscreen. Each of the six exact values and its unique checkpoint line reopened review on mutation.",
-    "fingerprint": "20253789c3e09f0a2f84f367dcae4ef3370b9f1b39b1ac2909c1cdfbd3e1ae6e"
+    "evidence": "On Mac ac931e9c the pinned Home, offline, browser, composer and session replays passed. Inspected active and waiting panels, the three-line draft with seven full rows, Open App, and both compact and wide session grids. Open offline chat works without vapord and preserves the session draft. The missing executable offers Install in Terminal, while the installed service offers Start Daemon and Retry. Compared PoolView and AppDelegate handlers to PanelShortcutTests and MainWindowKeysTests. Both suites passed.",
+    "fingerprint": "1bd53230b57cc50c320172f83638a3f02bb1ae48e7ed4fc2cf03c43238f9875d"
   },
   "reset.recovery": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "The snapshot store still prohibits connections. The keyboard test injects an ephemeral URL session limited to a synthetic read. Inspected 12-recovery-claim-reset-signin.png and compared the shared sign-in message, Open Sign-In and Retry to PoolStore and the simulated empty actions. No login or reset was performed.",
-    "fingerprint": "6b92971a0e66ef4205f235482b2b8b36e3988a5ff0733727fd7d172e88f54b4e"
+    "evidence": "On Mac ac931e9c, PoolStore and SnapshotRenderer use the same resetSignInMessage. The recovery-actionable-errors replay showed the warning, Open Sign-In and Retry in 12-recovery-claim-reset-signin.png. Traced the local sign-in handler to the provider usage page. Both reset menu commands request redemption. HarnessReply menu fixtures and ClaimResetRequestTests passed without a real sign-in or reset.",
+    "fingerprint": "99eb9e40b24d2fe6fc821cce73a42dca7a407e5c85b5d7411a74ed05ac5c9c4f"
   },
   "reset.request": {
     "assessment": "supported",
