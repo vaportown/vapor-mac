@@ -1097,6 +1097,27 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.review-app-tab": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/review-app-tab/run/3",
+      "value": "VaporAppTests.PanelAppJourneyTests/testMissing",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.review-app-retry": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/review-app-tab/steps/3/image",
+      "value": "app-tab-320-saved.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.review-app-save": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/review-app-tab/steps/13/image",
+      "value": "app-tab-560-pinned.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.menu-link-review": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/menu-link-review/run/3",
@@ -1837,6 +1858,27 @@
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-session-music/steps/4/image",
       "value": "ios-music-restored.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-app-design-guide": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "Withdraw the design before creation, then scan the replacement.",
+      "after": "Create the app before checking for withdrawal.",
+      "expect": ["journeys.replay"]
+    },
+    "replay.ios-app-design-approval": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-app-design/steps/1/image",
+      "value": "ios-design-preview.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-app-design-withdrawal": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-app-design/steps/2/image",
+      "value": "ios-design-review.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },

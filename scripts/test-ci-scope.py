@@ -525,6 +525,13 @@ class CIScopeTests(unittest.TestCase):
                                      [step["image"] for step in journeys[journey]["steps"]])
                 self.assertIn("SessionRowActionTests/testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect", dict(media))
                 self.assertIn("SessionRowActionTests/testSummaryHistoryClosesWhenUpdatesPause", dict(details))
+                # The scan action needs a session wrapper even with synthetic transport.
+                preview = (ROOT / "Sources/VaporIOS/IOSPreview.swift").read_text()
+                binding = preview.partition("let sessionBound =")[2].partition("return TaskRecord(")[0]
+                self.assertIn('"app-design"', binding)
+                design = dict(actions)["SessionRowActionTests/testReviewAnAppDesignRecoverAfterWithdrawalAndReopenThePrivateItem"]
+                self.assertEqual([name + ".png" for name in design],
+                                 [step["image"] for step in journeys["ios-app-design"]["steps"]])
                 images = dict(details)["SessionRowActionTests/testForumOpensOnlyTheReferencedShareAndReturnsAfterWithdrawal"]
                 self.assertEqual([name + ".png" for name in images],
                                  [step["image"] for step in journeys["ios-forum-image"]["steps"]])
@@ -539,6 +546,21 @@ class CIScopeTests(unittest.TestCase):
         for shard in ("host-access", "session-media", "session-details", "session-actions"):
             self.assertIn(shard, matrix)
             self.assertIn('== "' + shard + '"', (ROOT / "scripts/replay-ios.sh").read_text())
+
+    def test_attachment_context_switch_checks_both_destinations_after_one_settled_tap(self):
+        source = (ROOT / "ios/UITests/ComposerHistoryTests.swift").read_text()
+        test = source.split("func testAttachmentHelpOpensNoPickerAndSwitchingMacDropsPhoneContext()", 1)[1].split("\n    }", 1)[0]
+        self.assertIn('("laptop", "MacBook"), ("studio", "Mac Studio")', test)
+        self.assertEqual(test.count("tapSheetTarget(chooser,"), 1)
+        self.assertEqual(test.count("tapSheetTarget(host,"), 1)
+        self.assertNotRegex(test, r"\b(?:chooser|mac|host)\.tap\(")
+        self.assertIn("host.waitForNonExistence(timeout: 5)", test)
+        self.assertIn('NSPredicate(format: "value == %@", name)', test)
+        self.assertIn("XCUIScreen.main.screenshot()", test)
+        after = test.split("tapSheetTarget(host,", 1)[1]
+        self.assertIn("remove.waitForNonExistence", after)
+        self.assertIn('XCTAssertFalse(app.staticTexts["Time zone UTC"].exists)', after)
+        self.assertIn('XCTAssertEqual(editor.value as? String, "Keep my draft")', after)
 
     def test_draft_recovery_sends_once_to_a_settled_enabled_button(self):
         source = (ROOT / "ios/UITests/PromptDraftRecoveryTests.swift").read_text()

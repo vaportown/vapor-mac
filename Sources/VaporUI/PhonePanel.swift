@@ -74,9 +74,16 @@ struct PhonePanelGuide: View {
     }
 }
 
+public extension EnvironmentValues {
+    /// The simulator supplies a disposable folder for the complete workflow,
+    /// including the installed list, editor and subsequent visits to the tab.
+    @Entry var phoneApps: NativeAppsClient?
+}
+
 /// The local library is read only after the person asks to see installed
 /// apps. Opening an item pins a reference for this visit without copying it.
 struct PhoneInstalledApps: View {
+    @Environment(\.phoneApps) private var library
     let choose: (NativeApp) -> Void
     @State private var requested = false
     @State private var apps: [NativeApp]?
@@ -110,7 +117,7 @@ struct PhoneInstalledApps: View {
         .privacySensitive()
         .task(id: requested) {
             guard requested, apps == nil else { return }
-            let result = try? await NativeAppsClient().perform(.list, revision: nil)
+            let result = try? await (library ?? NativeAppsClient()).perform(.list, revision: nil)
             guard !Task.isCancelled else { return }
             if let result { apps = result.apps }
             else { failed = true; requested = false }

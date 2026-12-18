@@ -649,6 +649,28 @@
       "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.MacForumImageJourneyTests/testReviewImageRecoverAndLeaveThePost"],
       "sources": ["Sources/VaporMacCore/ForumImage.swift", "Sources/VaporMacCore/NearbyFilePreview.swift", "Sources/VaporUI/ForumImagePreview.swift", "Sources/VaporUI/MacForumImage.swift", "Sources/VaporUI/VaporFieldDetail.swift", "Sources/VaporUI/ForumThreadReader.swift", "Sources/VaporUI/PanelFile.swift", "Sources/VaporApp/MainWindow/MainWindowModel.swift", "Sources/VaporApp/MainWindow/MainWindowView.swift", "Sources/VaporApp/MainWindow/ForumImages.swift", "Tests/VaporAppTests/MacForumImageJourneyTests.swift"]
     },
+    "review-app-tab": {
+      "title": "Review an agent’s suggestion and add a private item",
+      "start": "A synthetic session has a proposed Reading list between Forum and Links. The first tab change times out after a local save. The offscreen Mac view uses a test library and host.",
+      "steps": [
+        {"action": "Open Coastal history at 320 points.", "expect": "Reading list shows the suggested cards and fields. The private library has not been read.", "image": "app-tab-320-suggested.png"},
+        {"action": "Choose Review app.", "expect": "The review explains what stays on this Mac and what the agent sees. Create and pin and Cancel are available.", "image": "app-tab-320-review.png"},
+        {"action": "Choose Cancel.", "expect": "The suggestion remains. No app or tab was written.", "image": "app-tab-320-cancelled.png"},
+        {"action": "Review again and choose Create and pin while the host cannot confirm the tab.", "expect": "A message explains that the app was saved and offers a way to use the same copy.", "image": "app-tab-320-retry.png"},
+        {"action": "Review the suggestion and choose Create and pin again.", "expect": "Custom app replaces the suggestion between Forum and Links. The empty Reading list opens in that tab.", "image": "app-tab-320-pinned.png"},
+        {"action": "Choose Add item and enter The lighthouse log.", "expect": "The title appears in the item editor with Save available.", "image": "app-tab-320-item.png"},
+        {"action": "Choose Save.", "expect": "The lighthouse log appears in Reading list. Saving the item made no change to the shared panel.", "image": "app-tab-320-saved.png"},
+        {"action": "Open Coastal history at 560 points.", "expect": "Reading list shows the suggested cards and fields. The private library has not been read.", "image": "app-tab-560-suggested.png"},
+        {"action": "Choose Review app.", "expect": "The review explains what stays on this Mac and what the agent sees. Create and pin and Cancel are available.", "image": "app-tab-560-review.png"},
+        {"action": "Choose Cancel.", "expect": "The suggestion remains. No app or tab was written.", "image": "app-tab-560-cancelled.png"},
+        {"action": "Review again and choose Create and pin while the host cannot confirm the tab.", "expect": "A message explains that the app was saved and offers a way to use the same copy.", "image": "app-tab-560-retry.png"},
+        {"action": "Review the suggestion and choose Create and pin again.", "expect": "Custom app replaces the suggestion between Forum and Links. The empty Reading list opens in that tab.", "image": "app-tab-560-pinned.png"},
+        {"action": "Choose Add item and enter The lighthouse log.", "expect": "The title appears in the item editor with Save available.", "image": "app-tab-560-item.png"},
+        {"action": "Choose Save.", "expect": "The lighthouse log appears in Reading list. Saving the item made no change to the shared panel.", "image": "app-tab-560-saved.png"}
+      ],
+      "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.PanelAppJourneyTests/testReviewCreateRetryAndAddAnItemInThePinnedTab"],
+      "sources": ["Sources/VaporMacCore/ConversationPanel.swift", "Sources/VaporMacCore/PanelAppProposal.swift", "Sources/VaporMacCore/NativeApps.swift", "Sources/VaporUI/PanelAppReview.swift", "Sources/VaporUI/VaporFieldDetail.swift", "Sources/VaporUI/ConversationPanelSource.swift", "Sources/VaporUI/NativeAppsModel.swift", "Tests/VaporAppTests/PanelAppJourneyTests.swift", "Tests/VaporAppTests/PanelAppReviewTests.swift", "Tests/VaporAppTests/PanelLayoutJourneyTests.swift"]
+    },
     "menu-link-review": {
       "title": "Review a link in the menu without opening its session",
       "start": "Compare a synthetic session in the grid and menu in an offscreen Mac panel. A test handler records destinations without contacting a server.",
@@ -1296,6 +1318,18 @@
       ],
       "run": ["bash", "scripts/replay-ios.sh", "session-details"],
       "sources": ["Sources/VaporIOS/IOSMusicPanel.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporIOS/IOSPoolStore.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSReviewedDocumentPicker.swift", "Sources/VaporMacCore/PhoneMusic.swift", "Sources/VaporMacCore/MusicProject.swift", "Sources/VaporUI/PhoneMusicPreview.swift", "Sources/VaporUI/MusicTake.swift", "Sources/VaporUI/SelectedMediaSource.swift", "Tests/VaporMacCoreTests/PhoneMusicTests.swift", "Tests/VaporMacCoreTests/MusicProjectTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
+    },
+    "ios-app-design": {
+      "title": "Review a suggested app and keep a private iPhone copy",
+      "start": "Open Build iOS companion on the dedicated simulator. The synthetic Mac offers one app design. The iPhone uses a new temporary library.",
+      "steps": [
+        {"action": "Choose New tab, expand the panel and scan the app design.", "expect": "Listening log groups items by tag. The phone shows the four fields and asks for a review before opening Apps.", "image": "ios-design-preview.png"},
+        {"action": "Choose Review app.", "expect": "Create and pin explains where the private copy and its items stay.", "image": "ios-design-review.png"},
+        {"action": "Withdraw the design on the Mac.", "expect": "The design and create action disappear. The phone offers a new scan.", "image": "ios-design-withdrawn.png"},
+        {"action": "Scan a new code, review the app and choose Create and pin. Save River Light, close the tab and reopen Listening log from installed apps.", "expect": "One Listening log tab opens with the saved item.", "image": "ios-design-reopened.png"}
+      ],
+      "run": ["bash", "scripts/replay-ios.sh", "session-actions"],
+      "sources": ["Sources/VaporIOS/IOSAppDesign.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporUI/NearbyAppDesign.swift", "Sources/VaporUI/PhonePanel.swift", "Sources/VaporUI/ConversationPanelSource.swift", "Sources/VaporUI/VaporFieldDetail.swift", "Sources/VaporApp/MainWindow/ShareAppDesign.swift", "Sources/VaporTabLink/NearbyHistory.swift", "Tests/VaporAppTests/NearbyAppDesignTests.swift", "Tests/VaporTabLinkTests/NearbyHistoryTests.swift", "ios/UITests/SessionRowActionTests.swift"]
     },
     "ios-forum-image": {
       "title": "Open the PNG from a saved Forum post on iPhone",

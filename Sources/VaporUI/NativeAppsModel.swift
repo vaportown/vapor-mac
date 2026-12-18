@@ -12,6 +12,7 @@ public final class NativeAppsModel {
     enum Page { case library, create, app, item, design, source, history, choices, review, deleteApp, deleteItem }
     typealias Change = NativeAppDesign.Change
     private let client: any NativeAppsServing
+    private var pinnedID: String?
     private(set) var page: Page = .library
     private(set) var busy = false
     private(set) var snapshot: NativeAppsSnapshot?
@@ -43,6 +44,14 @@ public final class NativeAppsModel {
 
     public init(client: any NativeAppsServing = NativeAppsClient()) {
         self.client = client
+    }
+
+    init?(pin id: String, snapshot: NativeAppsSnapshot, client: any NativeAppsServing) {
+        guard let pinned = snapshot.pinned(id) else { return nil }
+        self.client = client
+        pinnedID = id
+        self.snapshot = pinned
+        show(id)
     }
 
     public func load() async {
@@ -165,9 +174,24 @@ public final class NativeAppsModel {
 
     private func send(_ command: NativeAppsCommand, next: (NativeAppsSnapshot) -> Void) async {
         await call {
+            if let pinnedID {
+                switch command {
+                case .list: break
+                case .save(let app, nil, _) where SessionIdentity.same(app, pinnedID): break
+                default: throw NativeAppsError("Open Apps to edit the library.")
+                }
+            }
             let result = try await client.perform(command, revision: snapshot?.revision)
-            snapshot = result
-            next(result)
+            if let pinnedID {
+                guard let selection = result.pinned(pinnedID) else {
+                    throw NativeAppsError("This app isn’t available on this device.")
+                }
+                snapshot = selection
+                next(selection)
+            } else {
+                snapshot = result
+                next(result)
+            }
         }
     }
 

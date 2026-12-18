@@ -626,6 +626,89 @@ final class SessionRowActionTests: XCTestCase {
         capture("ios-panel-reading")
     }
 
+    // spec[verify app.panel.custom] spec[verify app.native.local+3] spec[verify session.live.revocation]
+    func testReviewAnAppDesignRecoverAfterWithdrawalAndReopenThePrivateItem() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "app-design"
+        app.launchEnvironment["VAPOR_IOS_DRAFT_TEST_ID"] = UUID().uuidString
+        app.launch()
+        openBuildSession(in: app)
+        func capture(_ name: String) {
+            XCTAssertEqual(app.state, .runningForeground)
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = name
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        func tap(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
+            let control = app.buttons[id]
+            guard control.wait(for: \.isHittable, toEqual: true, timeout: 10),
+                  control.wait(for: \.isEnabled, toEqual: true, timeout: 5) else {
+                capture("ios-design-missing-" + id)
+                XCTFail("Missing action \(id)", file: file, line: line)
+                return
+            }
+            tapSheetTarget(control, in: app, id, file: file, line: line)
+        }
+        tap("vapor.panel.new")
+        tap("vapor.panel.expand")
+        tap("ios.design.scan")
+        tap("ios.design.sample")
+        let name = "Listening log"
+        let create = app.buttons["ios.design.create"]
+        let review = app.buttons["ios.design.review"]
+        XCTAssertTrue(review.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(app.staticTexts[name].exists)
+        XCTAssertTrue(app.staticTexts["By tag · Title, Note, Link, Tag"].exists)
+        XCTAssertFalse(create.exists)
+        capture("ios-design-preview")
+        tap("ios.design.review")
+        XCTAssertTrue(create.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        capture("ios-design-review")
+        tap("ios.design.withdraw")
+        XCTAssertTrue(app.staticTexts["ios.design.problem"].waitForExistence(timeout: 10))
+        XCTAssertFalse(create.exists)
+        XCTAssertFalse(app.staticTexts[name].exists)
+        capture("ios-design-withdrawn")
+        tap("ios.design.retry")
+        tap("ios.design.sample")
+        tap("ios.design.review")
+        tap("ios.design.create")
+        let addItem = app.buttons["vapor.panel.app.add"]
+        XCTAssertTrue(addItem.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        XCTAssertTrue(app.staticTexts["No items yet."].waitForExistence(timeout: 6))
+        let tab = app.buttons.matching(NSPredicate(format: "label == %@", name)).firstMatch
+        XCTAssertTrue(tab.isSelected)
+        tap("vapor.panel.app.add")
+        let title = app.textFields["vapor.apps.item.title"]
+        XCTAssertTrue(title.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let introduction = app.otherElements["UIContinuousPathIntroductionView"]
+        if introduction.waitForExistence(timeout: 2) { introduction.buttons["Continue"].tap() }
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
+        let saved = "River Light"
+        title.typeText(saved)
+        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", saved), object: title)
+        XCTAssertEqual(XCTWaiter.wait(for: [typed], timeout: 6), .completed)
+        tap("vapor.form.hide-keyboard")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
+        tap("vapor.apps.item.save")
+        let row = app.staticTexts[saved]
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
+        tap("vapor.panel.close")
+        XCTAssertTrue(tab.waitForNonExistence(timeout: 6))
+        tap("vapor.panel.new")
+        tap("vapor.panel.installed")
+        tap(name)
+        XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(tab.isSelected)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", name)).count, 1)
+        capture("ios-design-reopened")
+    }
+
     // spec[verify files.preview.from-paired-host] spec[verify forum.page.rich]
     // spec[verify markdown.remote.no-fetch] spec[verify session.live.revocation]
     // spec[verify field.tab.forum-pinned+2]

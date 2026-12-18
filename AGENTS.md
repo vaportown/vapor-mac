@@ -219,6 +219,8 @@ Run `vlint walk mission-notes` with Xcode and Metal on a Mac. The offscreen test
 
 Run `vlint walk forum-images` with Xcode and Metal on the dedicated Mac runner. This journey prohibits activation. It opens a synthetic session’s saved post at two widths, checks that the first visit reads no file, recovers from a denied preview and verifies that collapse clears the image.
 
+Run `vlint walk review-app-tab` with Xcode and Metal on the dedicated Mac runner. The view stays offscreen with activation prohibited. Inspect both widths. Cancel must leave the library untouched. Retry must link the saved copy once. Adding an item must leave the shared tabs unchanged.
+
 Run `vlint walk menu-link-review` with Xcode and Metal on the dedicated Mac runner. The transparent panel stays offscreen and prohibits activation. Check the first click, Dismiss and the hover preview at both widths. A test handler records the one intended open. Replacing the summary during a press must leave the new link and session closed.
 
 Replay `vlint walk panel-layout` on a Mac with Xcode and Metal. This offscreen test prohibits activation and uses a temporary preferences suite. Resize Forum, collapse it with Command-J, and switch sessions. The saved height belongs to the original session. A failed removal keeps its pin until the host confirms a retry.
@@ -375,6 +377,12 @@ On dedicated devices, connect the same session for summaries. In Files on the Ma
 Use the pinned `vlint walk ios-session-music` on the dedicated simulator runner. The production panel opens synthetic project and WAV bytes, plays the WAV, prepares an export, and checks the two player links without using the system clipboard or opening a browser. Confirm that reopening the panel preserves the selected take and a second session has no access to either take.
 
 For a device check, choose a .vmusic project and its WAV from Files. Save a copy, change a credited part in Vapor Music on the desktop, then choose the edit on the phone. Reopen both scores with their own player links. Confirm the originals still open in Files after you sign out.
+
+## Suggested app on iPhone
+
+Use the pinned `vlint walk ios-app-design` on the dedicated simulator runner. The synthetic Mac sends one design and the phone saves into a temporary Apps folder. Withdraw the design before creation, then scan the replacement. Reopen Listening log from installed apps and check that River Light survived closing its tab.
+
+Sign in to Vapor with the same login on both dedicated devices and open the same session. On the Mac, choose Share design with iPhone on the proposed tab. On iPhone, tap New tab and Scan app design. Inspect the fields, then choose Review app. Stop sharing on the Mac and confirm the create action disappears. Use a new code, create a copy, save an item and check the other device cannot see it. Check that a different session, an expired code and a signed-out phone cannot load the suggestion.
 
 ## Forum images on iPhone
 

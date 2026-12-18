@@ -50,7 +50,7 @@ struct FieldPageButton<Label: View>: View {
                 button.modifier(PanelChoiceFocus(choice: panelChoice, activate: activate))
             } else { button }
         }
-        .alert("Discard unsaved passages and comments?", isPresented: Binding(
+        .alert("Discard unsaved changes?", isPresented: Binding(
             get: { choice != nil }, set: { if !$0 { choice = nil } }
         ), presenting: choice) { previous in
             Button("Keep editing", role: .cancel) {}
@@ -270,6 +270,7 @@ public struct VaporFieldDetail<Detail: View>: View {
     @State private var sharedItem: PhonePanelOffer?
     @Environment(\.phoneSessionPanel) private var sessionPanel
     @Environment(\.phoneMissionPanels) private var missionPanels
+    @Environment(\.phoneApps) private var phoneApps
 
     private var phoneVisit: PhonePanels.Visit? {
         guard let subject else { return nil }
@@ -279,6 +280,16 @@ public struct VaporFieldDetail<Detail: View>: View {
 
     private var browserPin: PhoneBrowserPin?
     private var music: (() -> AnyView)?
+    private var appDesign: (@MainActor (@escaping @MainActor () -> Bool, @escaping @MainActor (NativeApp) -> Bool) -> AnyView)?
+
+    public func phoneAppDesign<Design: View>(
+        @ViewBuilder _ make: @escaping @MainActor (@escaping @MainActor () -> Bool, @escaping @MainActor (NativeApp) -> Bool) -> Design
+    ) -> Self {
+        var view = self
+        view.appDesign = { AnyView(make($0, $1)) }
+        return view
+    }
+
     private var forumImage: (@MainActor (ForumImage, (@MainActor () -> Void)?) -> AnyView)?
 
     public func phoneForumImage<Preview: View>(
@@ -849,8 +860,13 @@ public struct VaporFieldDetail<Detail: View>: View {
                         save(tabs.adding(app), page: reading)
                     }.disabled(reading.saving)
                     #else
+                    // Present a camera from the sheet or panel itself. The scroll
+                    // document has its own hosting controller and environment.
+                    if allowed, let design = designPicker(reading, tabs: tabs) { design.padding(.horizontal, 12) }
                     PanelAppChoices(browser: browser != nil, offered: sharedItem?.visible(in: reading.subject)?.app,
                                     installed: allowed ? { app in
+                        guard selectedReading === reading, reading.tabs == tabs,
+                              reading.choosingApp || tabs.tabs.isEmpty else { return }
                         reading.chooseOnPhone(tabs.selectingOnPhone(.custom, installed: app))
                     } : nil) { app in
                         reading.chooseOnPhone(tabs.selectingOnPhone(app))
@@ -909,6 +925,19 @@ public struct VaporFieldDetail<Detail: View>: View {
         }
     }
 
+    private func designPicker(_ reading: FieldForumReading, tabs: ConversationPanel) -> AnyView? {
+        guard reading.subject.kind == .session, tabs.tabs.count < 32 else { return nil }
+        func current() -> Bool {
+            scene != .background && selectedReading === reading && !reading.folded && drafts.isEmpty &&
+                reading.tabs == tabs && (reading.choosingApp || tabs.tabs.isEmpty)
+        }
+        return appDesign?(current) { app in
+            guard scene == .active, current(), let next = tabs.selectingOnPhone(.custom, installed: app) else { return false }
+            reading.chooseOnPhone(next)
+            return true
+        }
+    }
+
     @ViewBuilder private func phonePage(_ reading: FieldForumReading, allowed: Bool) -> some View {
         if let tab = reading.tab {
             if tab.app == .forum && allowed {
@@ -920,7 +949,7 @@ public struct VaporFieldDetail<Detail: View>: View {
             } else if tab.app == .notes, allowed, let notes {
                 notePage(reading, tab: tab, source: notes)
             } else if tab.app == .custom, allowed, let target = tab.target {
-                PinnedNativeApp(target: target).id([tab.id, target])
+                PinnedNativeApp(target: target, client: phoneApps ?? NativeAppsClient()).id([tab.id, target])
             } else {
                 let offer = scene == .active ? sharedItem?.visible(in: reading.subject) : nil
                 PhonePanelGuide(app: tab.app, session: reading.subject.kind == .session, offer: offer, open: {
@@ -952,7 +981,25 @@ public struct VaporFieldDetail<Detail: View>: View {
                     Text("Reconnect to the host with this app.").padding()
                 }
             } else if tab.app == .custom, let target = tab.target {
-                PinnedNativeApp(target: target).id([tab.id, target])
+                if target.hasPrefix("draft-v1.") {
+                    if let key = panelRequest, let source = panelSource, let panel = reading.tabs,
+                       let proposal = PanelAppProposal(subject: key.subject, tab: tab) {
+                        ProposedPanelApp(proposal: proposal, panel: panel, pinned: tab.isPinned,
+                                         source: source, client: source.apps) {
+                            scene == .active && panelRequest == key && selectedReading === reading
+                                && !reading.folded && !reading.saving && !reading.choosingApp
+                                && reading.tabs == panel && reading.tab == tab
+                        } apply: { next in
+                            reading.apply(next)
+                        }
+                        .id([ObjectIdentifier(reading).debugDescription, String(panel.revision), tab.id, target])
+                    } else {
+                        Text("This suggestion isn’t available. Ask for a new app tab.").padding()
+                    }
+                } else if let panelSource {
+                    PinnedNativeApp(target: target, client: panelSource.apps)
+                        .id([ObjectIdentifier(reading).debugDescription, tab.id, target])
+                }
             } else {
                 Text("This version of Vapor can’t open this tab.").font(VaporFont.reading(13)).padding()
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

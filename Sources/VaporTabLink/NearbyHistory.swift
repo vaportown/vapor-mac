@@ -11,13 +11,14 @@ import Network
 /// the QR nor the Bonjour advertisement exposes any of those fields.
 struct HistoryInvitation {
     enum Mode: UInt8 {
-        case summaries = 1, turnPNG = 2, turnReply = 3
+        case summaries = 1, turnPNG = 2, turnReply = 3, appDesign = 4
         var prefix: String { "vapor-history-v\(rawValue):" }
         var domain: String {
             switch self {
             case .summaries: "history-v1"
             case .turnPNG: "history-v2-turn-png"
             case .turnReply: "history-v3-turn-reply"
+            case .appDesign: "history-v4-app-design"
             }
         }
         var singleTurn: Bool { self != .summaries }
@@ -96,6 +97,11 @@ struct HistoryInvitation {
         self.onClose = onClose
     }
 
+    public convenience init(appDesignBinding binding: Data, onClose: @escaping () -> Void, read: @escaping Read) throws {
+        try self.init(binding: binding, loopback: false, mode: .appDesign, read: read)
+        self.onClose = onClose
+    }
+
     init(binding: Data, loopback: Bool, mode: HistoryInvitation.Mode = .summaries,
          issued: Date = Date(), read: @escaping Read) throws {
         let grant = try HistoryInvitation(binding: binding, now: issued, mode: mode)
@@ -136,6 +142,7 @@ struct HistoryInvitation {
                             var frame = Reader(packet)
                             var query = Reader(try keys.request.open(&frame, sequence: sequence, header: Data(), limit: 4))
                             let first = try query.number(UInt32.self)
+                            guard mode != .appDesign || first == 0 else { return }
                             if sequence == 1 {
                                 guard mode == .summaries || first == 0 else { return }
                                 try LinkClock.host.check(expiry: grant.expires, lifetimeMS: 120_000, now: Date())
@@ -226,6 +233,11 @@ struct HistoryInvitation {
 
     public convenience init(turnReplyBinding binding: Data, code: String, onClose: @escaping () -> Void) throws {
         try self.init(binding: binding, code: code, loopback: nil, mode: .turnReply)
+        self.onClose = onClose
+    }
+
+    public convenience init(appDesignBinding binding: Data, code: String, onClose: @escaping () -> Void) throws {
+        try self.init(binding: binding, code: code, loopback: nil, mode: .appDesign)
         self.onClose = onClose
     }
 

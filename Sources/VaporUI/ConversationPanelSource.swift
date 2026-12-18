@@ -5,14 +5,21 @@ import SwiftUI
 import VaporMacCore
 
 package struct ConversationPanelSource: Sendable {
-    let host: String
-    let generation: UInt64
+    package let host: String
+    package let generation: UInt64
+    let apps: any NativeAppsServing
     let request: @MainActor @Sendable (FieldSubject, ConversationPanel?) async throws -> ConversationPanel
 
+    @MainActor package func read(_ subject: FieldSubject) async throws -> ConversationPanel {
+        try await request(subject, nil)
+    }
+
     package init(host: String, generation: UInt64,
+                 apps: any NativeAppsServing = NativeAppsClient(),
                  request: @escaping @MainActor @Sendable (FieldSubject, ConversationPanel?) async throws -> ConversationPanel) {
         self.host = host
         self.generation = generation
+        self.apps = apps
         self.request = request
     }
 }
@@ -119,6 +126,7 @@ struct PanelAppChoices: View {
     #else
     var offered: ConversationPanel.App?
     var installed: ((NativeApp) -> Void)?
+    @Environment(\.phoneApps) private var phoneApps
     #endif
     let add: (ConversationPanel.App) -> Void
 
@@ -168,7 +176,7 @@ struct PanelAppChoices: View {
                     }
                 }
                 #if os(iOS)
-                if let installed { PhoneInstalledApps(choose: installed) }
+                if let installed { PhoneInstalledApps(choose: installed).environment(\.phoneApps, phoneApps) }
                 #endif
                 if let docs = URL(string: "https://github.com/vaportown/vapor-spec/blob/main/FIELD.md#ask-an-agent-for-a-reusable-app") {
                     Link("Ask an agent to create a custom app. Read the guide.", destination: docs)
@@ -195,7 +203,9 @@ struct PanelAppChoices: View {
 struct PinnedNativeApp: View {
     let target: String
     var client: any NativeAppsServing = NativeAppsClient()
-    @State private var app: NativeApp?
+    @State private var pinned: NativeAppsModel?
+    @State private var draft = UUID()
+    private var app: NativeApp? { pinned?.app }
     @State private var search = ""
     @State private var limit = 40
     @State private var refresh = 0
@@ -209,11 +219,46 @@ struct PinnedNativeApp: View {
     }
 
     var body: some View {
+        Group {
+            if let pinned, pinned.page == .item {
+                NativeAppsPage(model: pinned)
+                    .preference(key: VaporFieldDrafts.self,
+                                value: pinned.values == NativeAppValues() && !pinned.busy ? [] : [draft])
+                    .onChange(of: pinned.values) { draft = UUID() }
+            } else {
+                reader
+            }
+        }
+        .task(id: refresh) {
+            let snapshot = try? await client.perform(.list, revision: nil)
+            guard !Task.isCancelled else { return }
+            #if os(iOS)
+            // A different installation with the same design cannot replace
+            // the person's local phone selection.
+            let id: String? = target
+            #else
+            let id = snapshot.flatMap { Self.resolve(target, in: $0) }?.id
+            #endif
+            pinned = snapshot.flatMap { snapshot in id.flatMap { NativeAppsModel(pin: $0, snapshot: snapshot, client: client) } }
+            failed = pinned == nil
+        }
+    }
+
+    private var reader: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Text(verbatim: app?.view.name ?? "On this device").font(VaporFont.bold(13)).lineLimit(1)
                 Spacer()
-                Button("Refresh") { refresh &+= 1 }
+                if let pinned {
+                    Button("Add item") {
+                        search = ""
+                        limit = 40
+                        pinned.editItem()
+                    }
+                        .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
+                        .accessibilityIdentifier("vapor.panel.app.add")
+                }
+                Button("Refresh") { pinned = nil; failed = false; refresh &+= 1 }
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
             }
             if let app {
@@ -258,18 +303,5 @@ struct PinnedNativeApp: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .font(VaporFont.regular(12))
         .privacySensitive()
-        .task(id: refresh) {
-            let snapshot = try? await client.perform(.list, revision: nil)
-            guard !Task.isCancelled else { return }
-            #if os(iOS)
-            // Local pins refer only to the exact installation. A different
-            // app that reuses a design identifier cannot replace a lost one.
-            let matches = snapshot?.apps.filter { SessionIdentity.same($0.id, target) } ?? []
-            app = matches.count == 1 ? matches[0] : nil
-            #else
-            app = snapshot.flatMap { Self.resolve(target, in: $0) }
-            #endif
-            failed = app == nil
-        }
     }
 }

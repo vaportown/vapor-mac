@@ -8,8 +8,8 @@
   "apps.local": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "At 6dba1ad1 I traced Open Apps before sign-in and the Mac and iPhone Settings routes. I compared the empty library, two grouped books and By tag editing across the Mac and iPhone captures. The offscreen build passed all four AppsJourneyTests and five NativeAppsFlowTests. All seven exact outcomes match the steps and each changed value reopens the claim.",
-    "fingerprint": "53743d89d0652af29a149bca687eb47a5bee1a37c5afe9fe25737b4001a03305"
+    "evidence": "Traced the Mac and iPhone library entries, including opening Apps on iPhone before sign-in. Checked the empty library, the book list grouped by tag, title and layout editor, and the share screen. In the 320- and 560-point session panels I cancelled a suggestion, retried a failed pin, added The lighthouse log and checked that the list showed the saved item. Native app, panel, receipt and nearby design tests covered deletion, stale approval, duplicate installs and design-only transfer using the 0.7.70 core.",
+    "fingerprint": "b14234c73534ad255b1af22b8735e260187f16bd42c954e97727fba2c9595aa2"
   },
   "apps.spaces": {
     "assessment": "supported",
@@ -32,14 +32,14 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "Matched 60 SVG text elements and 25 paths across themes, the README references, and alt text. Checked optional Carbon registration, Command-O, Sparkle, and Rex signatures before the Finder handoff. VaporComposer caps height at 160 points, inserts a newline on Return, and sends on Command-Return. The setup and welcome replays and two-ready-logins test passed. Either ready login opens the provider draft with attachments without sending. At v0.7.62 a matching tab with space wins over a finished pane, with four panes by default. The claude, codex, and agy commands run directly in a terminal. On 8ad075a9 the same journey step now has a unique line anchor and an exact result check. Changing the result broke this claim.",
-    "fingerprint": "a261bc086b102bd300286ee3e74dae6d0fd16b802e17fed81521420b0cf43a00"
+    "evidence": "Compared all 60 labels and 25 paths in each SVG, the README references and alt text with the menu, shortcut registration, draft and attachment handlers. The setup images show the service, Rex and login choices separately. Compared provider selection with two eligible logins and the optional shortcut with Command-O and Command-Return. Checked the Sparkle feed and key, Rex Developer ID requirement and Finder fallback. Vapor 0.7.70 routes local launches through the selected project and available Rex panes with a default cap of four. Direct terminal commands can run independently.",
+    "fingerprint": "01566a485a25e8fb9ba2f93e09dbb462cd20f7fd6d8353427157def8dbf90fad"
   },
   "dispatch.recovery": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "All ModelPickerTests and PendingDispatch suites passed for refusal, timeout, restart, queued writes, connection changes, mismatched hosts, and absent receipts. The four send-from-menu captures preserve both draft lines and Astra after refusal, then show one working session after Check launch. The two failure panels distinguish an unanswered launch from a saved receipt. VaporClient checks both local receipt capabilities and the default endpoint. NativeModelDispatch reuses --host and --request-id with --check-receipt. At v0.7.62, command.rs requires a valid lookup and state.rs locks before checking it. Only Start can reserve a missing ID.",
-    "fingerprint": "a30fe9439b9e5ef5801c6850627be44df0ccfa0df0c18e1894de4b05f853235a"
+    "evidence": "The model picker, queued, pending dispatch, identity, timeout, sequence and file tests passed. I checked the two-line café prompt, model refusal, unconfirmed card, Check launch and recovered session across the offscreen menu and window captures. The tests preserve the original selection through restart and exercise missing capabilities, stale replies, failed writes and connection changes. Checked the receipt capability and CLI arguments against the local caller and host guards in 0.7.70 model_dispatch.rs. state.rs looks up the receipt under the placement lock before launch. A lookup with no match stops there.",
+    "fingerprint": "e7b684c1042496e17096c8b4164510e283f6189a77fc7cae9fb79b69aafae43d"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -50,26 +50,26 @@
   "host.install": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "All 19 test-host-install.py fixtures passed with disposable homes and stub downloads at the v0.7.62 pin. App-only skips both binaries. --with-vapor installs a fresh pair and --start-new-host opts into daemon install after a fresh setup. Managed pairs, dangling service links, another binary, and unknown service state block a fresh install.",
-    "fingerprint": "fa2484adf137435ac9d10218a9b151548bcbc4835f28db41fc74eb1cb4135315"
+    "evidence": "All 20 installer tests passed with disposable directories and stubbed downloads. Checked the app-only, host-only and --with-vapor paths. Startup requires --start-new-host on a new installation. An existing managed pair or service does not enter that path.",
+    "fingerprint": "20c37be2040ae2b1459fa82bfdf4c633291b9f6f5578a2084bc07cd7918a6dd9"
   },
   "host.release": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "Verified the Ed25519 release manifest and archive digests for v0.7.62 at 7a51d697. Both install.sh and LocalDaemonDiscovery.pinnedRelease request this release. All 19 installer cases, five onboarding tests, and ten DaemonFeaturesTests passed. The update uses --host-only --vapor-version v0.7.62 and only the fresh install adds --start-new-host.",
-    "fingerprint": "10ab532d319e94c6142c368fe7046b10e8de349a1ddce82ee1886218491e3ee9"
+    "evidence": "scripts/install.sh and LocalDaemonDiscovery select v0.7.70. I checked the bundled installer, versioned fallback and the fresh and update arguments. The 20 installer fixtures and the native host setup tests passed. The signed release archive and Swift bindings also match the pinned version.",
+    "fingerprint": "38e77fe0b76185b4920d80cb20d78b738043d0bae3c40610aee9e18a3642ec89"
   },
   "host.update": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "The Update daemon button and PoolStore recheck the managed endpoint, expected version, and missing features before Terminal runs the bundled installer. The command targets v0.7.62. All 19 installer fixtures passed, including a loaded service, running process, occupied port, unmanaged pair, staging failure, and preservation of current or newer pairs. Home offered the update on 0.6.4 and hid it on the newer prerelease. On 8ad075a9 the same 2 steps now have unique line anchors and exact result checks. Changing each result broke this claim.",
-    "fingerprint": "b22915b6e90e202f9f7235a820a91c0f9a50cd6a4494c8e1cdf18c96ef744d0f"
+    "evidence": "Traced Update daemon from the menu to the local managed host check, version comparison and explicit Terminal command. The installer tests cover a loaded service, running process, occupied port, current and newer binary pairs and an earlier unmanaged installation. Checked the offscreen 0.6.4 to 0.7.70 update prompt and the fresh setup separately.",
+    "fingerprint": "de71b8921648d878fe322fcc77f8d6f4e4aa0b55d0bef9f0ec7e8745718e26f7"
   },
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "On 424437c9 with the iPhone work through f4b1bc4 and the Forum checkpoint changes, pinned vlint 0.9.3 resolves 78 journeys, 31 replay commands and 350 source files. The 535 steps use 527 distinct images. The simulator app and tests compiled. All 34 inventory tests passed, including fresh owned screenshots in both XCTest orders, invalid frame rejection, both Mission row heights and safe dismissal of chat choices. The hosted replay on f68b48a1 showed both row sizes and the anchored popover. The revised gestures and Forum capture still need their hosted run.",
-    "fingerprint": "c389f9c11f1d174353af0ea9ee81aeff575e8aed1bff78ed659aac1b089de338"
+    "evidence": "Pinned vlint 0.9.3 mapped 80 journeys, 33 commands, 359 source files and 549 image references across 553 steps. All 44 documented names resolve. Checked the runner output directory and iOS checkpoint lists. Version 2, missing action and missing recovery failed. Adding a note kept the count and adding a step raised it to 554. Reviewed the offscreen session panels, library, setup, launch recovery, menu and older-session captures. The new review-app-tab runner covers cancel, retry and save at both widths. iPhone UI replay remains assigned to the dedicated runner.",
+    "fingerprint": "3311bca63c0e2841fb6a46cade3ef63181a58a31d738b5158df89e11691d5618"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -116,14 +116,14 @@
   "rotation.handoff": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "At v0.7.62, swap.rs verifies the replacement and rereads progress, input, and refusal on the original before retargeting. Resumed work cancels the handoff. Claude Code and Codex filter tool and private content, cap public turns at 20, and can omit the transcript path. Antigravity requires the Individual or Google AI Pro refusal, reset time, and error ID above an empty editor. A log alone cannot switch. All 25 screen and 16 mock terminal cases passed.",
-    "fingerprint": "92c3227b5d403e68a4c215ede9c38354ee72ec35a490a929d852d18ff2833924"
+    "evidence": "In Vapor 0.7.70 swap.rs waits for replacement admission and checks the original input, native progress and refusal again before changing the writer. CodexHistory and Claude public_history retain at most 20 public turns. The optional staged transcript and terminal context can contain private information. Checked the Antigravity screen matcher for both quota notices, error ID, reset and editor state. The switch path checks fresh conversation evidence and does not start from a log line alone.",
+    "fingerprint": "d4527083290977e1e40a890cd6ae9d561817cfdd608aef7d7cc2532b8c04764b"
   },
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "After integrating ba72a736 I verified that session.archive still covers the same seven passages. The journey line numbers moved. The modified OlderSessions and both archive test files are identical to 4032e95c. On that revision, Command-Delete required a selection outside an editor. SessionArchive matches the selected connection and binding. Working or launching sessions offer Stop. The Mac waits for host closure before marking. At pinned 7a51d697 state/archive.rs handles a missing pane and rejects changed ownership. Unarchive removes a local mark. The grid sorts by archive time, starts at 24 and pages automatically or through More archived sessions. I inspected both archive and Unarchive menu captures. OlderSessions keeps host, filter, cursor and exclusions. Show older survives empty groups. Marked entries offer a preview. The offscreen replay kept 25 at Retry and continued with 26 and 27. Preview 26 stayed open on return. Tests passed including 40 SessionGridAppTests, 16 OlderSessionTests and 11 ContinuousListTests with the group boundary and last preview. I verified 248 viewport states and 3,824 action targets.",
-    "fingerprint": "ccd51c88e63422ad1eedb43b6ee4135ea7d4cf3c5ba959467c31c3f244c384b9"
+    "evidence": "SessionGridAppTests and OlderSessionTests passed for Stop, host confirmation, keyboard selection and typing, already closed panes, changed connections, unarchive and paging. I checked state/archive.rs at v0.7.70 for the selected pane, updated time and outstanding questions. The local mark follows confirmation. Unarchive restores the grid without a launch. Compared timestamp order and 24-row loading with the two-cell archive, its menu, the filtered compact archive, the return to Sessions and the interrupted older preview followed by Retry and the selected report.",
+    "fingerprint": "f524d85a7a037cd581f9512c86b59bfe653bdb30a432c6ba84a090609617deb6"
   },
   "session.prompts": {
     "assessment": "supported",

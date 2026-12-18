@@ -49,6 +49,7 @@ public actor NativeAppsClient: NativeAppsServing {
             "VAPOR_MAC_STATE_PATH", "VAPOR_MAC_MENU_BAR_JOURNEY", "VAPOR_MAC_SPEECH_SERVICE_JOURNEY",
             "VAPOR_MAC_MAIN_WINDOW_SHOT", "VAPOR_MAC_MAIN_WINDOW_SCRIPT", "XCTestConfigurationFilePath",
             "XCTestBundlePath", "VAPOR_SESSION_ID", "VAPOR_SESSION_TOKEN", "VAPOR_ACCOUNT_ID", "VAPOR_TASK_ID",
+            "VAPOR_SESSION_CREDENTIAL", "VAPOR_SESSION_LINK_CREDENTIAL",
         ]
         guard arguments.first.map({ URL(fileURLWithPath: $0).lastPathComponent }) != "xctest",
               !SessionMarksFile.renderArguments.contains(where: arguments.contains),

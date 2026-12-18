@@ -80,10 +80,60 @@ final class NearbyHistoryTests: XCTestCase {
         XCTAssertThrowsError(try read(unrelated.keys(challenge: nonce).reply))
     }
 
-    @MainActor private func connect(_ binding: Data, to host: NearbyHistoryHost) async throws -> NearbyHistoryViewer {
+    // spec[verify app.panel.custom] spec[verify session.live.revocation]
+    func testDesignCodesExpireAndCannotBecomeAnOriginalOrASummary() throws {
+        let binding = random32()
+        let now = Date(timeIntervalSince1970: 333)
+        let grant = try HistoryInvitation(binding: binding, now: now, mode: .appDesign)
+        XCTAssertTrue(grant.code.hasPrefix("vapor-history-v4:"))
+        XCTAssertThrowsError(try HistoryInvitation(binding: binding, now: now.addingTimeInterval(120),
+                                                        code: grant.code, mode: .appDesign))
+        let peer = try HistoryInvitation(binding: binding, now: now, code: grant.code, mode: .appDesign)
+        XCTAssertEqual(try peer.remaining(.viewer, now: now.addingTimeInterval(119)), .seconds(1))
+        let challenge = random32()
+        let sealed = try grant.keys(challenge: challenge).reply.seal(Data([42]), sequence: 1, header: Data())
+        for mode in [HistoryInvitation.Mode.summaries, .turnPNG, .turnReply] {
+            XCTAssertThrowsError(try HistoryInvitation(binding: binding, now: now, code: grant.code, mode: mode))
+            let altered = grant.code.replacingOccurrences(of: grant.mode.prefix, with: mode.prefix)
+            let other = try HistoryInvitation(binding: binding, now: now, code: altered, mode: mode)
+            XCTAssertNotEqual(grant.transport.name, other.transport.name)
+            var frame = Reader(sealed)
+            XCTAssertThrowsError(try other.keys(challenge: challenge).reply.open(&frame, sequence: 1, header: Data(), limit: 1))
+        }
+    }
+
+    // spec[verify app.panel.custom] spec[verify session.live.revocation]
+    @MainActor func testDesignReadsOnlyOnePageAndWithdrawalPreventsFinalConfirmation() async throws {
+        let binding = random32()
+        for end in ["withdraw", "expand", "wrong owner"] {
+            var reads = 0
+            let host = try NearbyHistoryHost(binding: binding, loopback: true, mode: .appDesign) { index in
+                XCTAssertNil(index)
+                reads += 1
+                return Data([42])
+            }
+            defer { host.close() }
+            let viewer = try await connect(end == "wrong owner" ? random32() : binding, to: host, mode: .appDesign)
+            defer { viewer.close() }
+            if end != "wrong owner" {
+                let approved = try await viewer.update(expand: nil)
+                XCTAssertEqual(approved, Data([42]))
+                XCTAssertNil(host.code)
+                if end == "withdraw" { host.close() }
+            }
+            do {
+                _ = try await viewer.update(expand: end == "expand" ? 1 : nil)
+                XCTFail("An unauthorized design request succeeded")
+            } catch {}
+            XCTAssertEqual(reads, end == "wrong owner" ? 0 : 1)
+        }
+    }
+
+    @MainActor private func connect(_ binding: Data, to host: NearbyHistoryHost,
+                                    mode: HistoryInvitation.Mode = .summaries) async throws -> NearbyHistoryViewer {
         let deadline = ContinuousClock.now + .seconds(4)
         while host.port == nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
-        return try NearbyHistoryViewer(binding: binding, code: XCTUnwrap(host.code), loopback: XCTUnwrap(host.port))
+        return try NearbyHistoryViewer(binding: binding, code: XCTUnwrap(host.code), loopback: XCTUnwrap(host.port), mode: mode)
     }
 
     // spec[verify digest.sealed+2] spec[verify session.live.revocation]

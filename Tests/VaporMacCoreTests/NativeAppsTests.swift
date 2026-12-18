@@ -25,7 +25,8 @@ final class NativeAppsTests: XCTestCase {
         for flag in SessionMarksFile.renderArguments { XCTAssertNil(resolve(arguments: [flag])) }
         for key in ["VAPOR_MAC_STATE_PATH", "VAPOR_MAC_MENU_BAR_JOURNEY", "VAPOR_MAC_SPEECH_SERVICE_JOURNEY",
                     "VAPOR_MAC_MAIN_WINDOW_SHOT", "VAPOR_MAC_MAIN_WINDOW_SCRIPT", "XCTestConfigurationFilePath",
-                    "XCTestBundlePath", "VAPOR_SESSION_ID", "VAPOR_SESSION_TOKEN", "VAPOR_ACCOUNT_ID", "VAPOR_TASK_ID"] {
+                    "XCTestBundlePath", "VAPOR_SESSION_ID", "VAPOR_SESSION_TOKEN", "VAPOR_ACCOUNT_ID", "VAPOR_TASK_ID",
+                    "VAPOR_SESSION_CREDENTIAL", "VAPOR_SESSION_LINK_CREDENTIAL"] {
             XCTAssertNil(resolve(environment: [key: "/fixture/preview"]))
         }
         XCTAssertEqual(resolve(environment: ["VAPOR_MAC_MAIN_WINDOW": "1"]), resolve())

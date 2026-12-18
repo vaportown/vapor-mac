@@ -554,7 +554,9 @@ struct IOSSessionsView: View {
         let browserPin = store.browserPin(for: task)
         var panel = reader
         #if DEBUG && targetEnvironment(simulator)
-        if store.isPreview, IOSPreview.meetingStorage != nil || IOSPreview.forumImage { panel = store.client }
+        if store.isPreview, IOSPreview.meetingStorage != nil || IOSPreview.forumImage || IOSPreview.designLibrary != nil {
+            panel = store.client
+        }
         #endif
         let subject = FieldSubject(task, mode: mode, hosts: store.state.hosts)
         return VaporFieldDetail(subject: subject, client: panel,
@@ -584,6 +586,13 @@ struct IOSSessionsView: View {
             }
         }
         .phoneMusic { IOSMusicPanel(store: store, task: task, visit: store.accountVisit) }
+        .phoneAppDesign { [visit = store.accountVisit] current, install in
+            if let scope = SharedChapterScope(task) {
+                IOSAppDesign(store: store, task: task, scope: scope, subject: subject, visit: visit,
+                             current: current, pin: install)
+                    .id(IOSPairedQuestion.Identity(task, visit: visit))
+            }
+        }
         .phoneForumImage { IOSForumImage(image: $0, open: $1) }
         .phoneBrowser(browserPin) {
             if #available(iOS 26, *), !store.isPreview, let browserPin, let host = store.macChoices.host(task.hostId) {
@@ -608,6 +617,9 @@ struct IOSSessionsView: View {
             .accessibilityAction(.escape, closeDetail)
         }
         .environment(\.phoneSessionPanel, canRead || store.isPreview ? store.phonePanels.visit(task) : nil)
+        #if DEBUG && targetEnvironment(simulator)
+        .environment(\.phoneApps, store.isPreview ? IOSPreview.designLibrary : nil)
+        #endif
         .id(IOSPairedQuestion.Identity(task, visit: store.accountVisit))
     }
 

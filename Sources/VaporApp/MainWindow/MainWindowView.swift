@@ -599,6 +599,10 @@ struct MainWindowView: View {
                 }
                 .environment(\.vaporFieldRecord, store.sessionsCurrent ? .session(task) : nil)
                 .environment(\.macForumImages, forumImages(for: task))
+                .environment(\.appDesignSharing, { proposal, panel, source, current in
+                    AnyView(ShareAppDesign(store: store, model: model, task: task, proposal: proposal,
+                                           panel: panel, source: source, current: current))
+                })
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("No session selected")
@@ -706,8 +710,10 @@ struct MainWindowView: View {
               store.daemonFeatures?.features.contains("conversation-panel-v1") == true else { return nil }
         let generation = store.connectionGeneration
         return ConversationPanelSource(host: host, generation: generation) { subject, edit in
-            guard store.isMainWindowOpen, store.connectionGeneration == generation,
+            guard store.isMainWindowOpen, !store.accountPresentation.subscriptionRequired, store.connectionGeneration == generation,
                   SessionIdentity.same(store.confirmedApprovalHost, host) else { throw CancellationError() }
+            if edit?.tabs.contains(where: { $0.app == .custom }) == true { try CloudHostLinker.requirePerson() }
+            try Task.checkCancellation()
             let payload = try edit.map { try JSONEncoder().encode($0) } ?? ConversationPanel.query(subject)
             let bytes = try await CloudHostLinker.runInstalledCLI(arguments: ["panel", edit == nil ? "read" : "set", "--json-stdin"],
                 input: payload, endpoint: .defaultLocal)
