@@ -2,6 +2,25 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.79
+
+- When your Mac shares a Browser tab for a session, tap the Browser pin above that conversation on iPhone. The page stays private until you confirm access.
+- If your Mac declines a message on iPhone, tap Edit message to restore it in the same session. You choose when to send it.
+- On iPhone, New chat keeps your Mission question in the prompt if the Mac reports the previous conversation again. Check Sessions before sending again.
+- If a PNG from your Mac won’t open on iPhone, Files explains how to share another copy. A replacement stays closed until you tap it.
+- On iPhone, follow recent tools and confirmed harness switches in the open session. After a switch, choose Read summaries again to reconnect to your Mac.
+- In the menu bar, see recent tools beside the current activity while the last reply stays visible. Open the session to see their names. Waiting for the client clears the tool history.
+- Use New tab above an iPhone conversation to find apps, switch between tabs, or reopen a link or file your Mac shared. Closing the last tab brings back the app list.
+- Share one PNG from the latest completed turn on your Mac. On iPhone, scan the code within two minutes and check the turn number and summary before opening the image.
+- On iPhone, the latest summary shows its turn number. You can follow the same turn as a new chapter starts or after reconnecting to your Mac.
+- If a chapter disappears during a summary update, the grid and menu clear the old text and check once more shortly after the refresh finishes while Vapor is active.
+- See a Mission’s latest result, schedule, and fuel balance above the Forum question on Mac and iPhone. Open the result to read the full reply.
+- Keep the archive responsive as you load older sessions and open saved previews.
+- From Connected Macs on iPhone, scan a session code to reply, queue a message, or steer a working turn. Your Mac approves the actions for one live session and phone. Check delivery or cancel a queued message from the same screen.
+- Move through session cards with the arrow keys more smoothly, including when Full Keyboard Access is on.
+- Keep the session grid scrolling smoothly when a Mission asks a question.
+- Keep a running session as a Mission on a supported Mac. Start another session in the same Mission and check its progress without interrupting the first session.
+
 ## 0.14.78
 
 - Typing, moving the caret and undoing edits in long prompts take less work on Mac and iPhone, including after a large paste or a meeting transcript.

@@ -1,1 +1,0 @@
-- From Connected Macs on iPhone, scan a session code to reply, queue a message, or steer a working turn. Your Mac approves the actions for one live session and phone. Check delivery or cancel a queued message from the same screen.

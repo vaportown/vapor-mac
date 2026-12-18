@@ -1,1 +1,0 @@
-- On iPhone, the latest summary shows its turn number. You can follow the same turn as a new chapter starts or after reconnecting to your Mac.
