@@ -1,2 +1,0 @@
-- If a meeting recording is interrupted, Vapor warns you to review the transcript for gaps before saving. A meeting you resume keeps its full duration.
-- On iPhone, VoiceOver reads an open meeting, link, or file and skips the list behind it.
