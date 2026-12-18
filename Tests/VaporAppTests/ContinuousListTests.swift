@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import AppKit
+import os
 import SwiftUI
 import XCTest
 import VaporUI
@@ -29,6 +30,45 @@ private actor HistoryPages {
         }
         return SessionHistoryPage(tasks: rows, nextCursor: before == nil ? cursor : nil)
     }
+}
+
+private final class ArchivePages: URLProtocol, @unchecked Sendable {
+    static let reads = OSAllocatedUnfairLock(initialState: [String]())
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        do {
+            guard let url = request.url, url.path == "/v1/history/tasks",
+                  let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+                  items.contains(URLQueryItem(name: "host_id", value: "studio")) else {
+                throw URLError(.badURL)
+            }
+            let before = items.first { $0.name == "before_id" }?.value
+            let count = Self.reads.withLock {
+                $0.append(before ?? "start")
+                return $0.count
+            }
+            if count == 2 { throw URLError(.networkConnectionLost) }
+            let rows = (before == nil ? 1...25 : 26...50).map { index in
+                SessionHistoryRow(TaskRecord(id: "row-\(index)", prompt: "Check the sample report on the test device.",
+                                              title: "Review report \(index)", provider: .codex, cwd: "/example",
+                                              project: "Notebook", rexSession: "", state: .exited,
+                                              headline: "Checked the totals.", createdAtSecs: 1, updatedAtSecs: UInt64(100 - index)))
+            }
+            let cursor = SessionHistoryCursor(updatedAtSecs: "75", id: "row-25")
+            let page = SessionHistoryPage(tasks: rows, nextCursor: before == nil ? cursor : nil)
+            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: try JSONEncoder().encode(page))
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
 }
 
 @MainActor
@@ -160,9 +200,9 @@ final class ContinuousListTests: XCTestCase {
         XCTAssertEqual(source.cursors, ["start", "mac", "start"])
     }
 
-    private func sidebarStore(windowOpen: Bool = false) -> PoolStore {
+    private func sidebarStore(windowOpen: Bool = false, transport: URLProtocol.Type = MissionTestProtocol.self) -> PoolStore {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MissionTestProtocol.self]
+        configuration.protocolClasses = [transport]
         let session = URLSession(configuration: configuration)
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         addTeardownBlock {
@@ -293,6 +333,83 @@ final class ContinuousListTests: XCTestCase {
             XCTAssertEqual(server.seenCursors(), ["imports", "tickets", "welcome"])
             XCTAssertFalse(grid.failed)
         }
+    }
+
+    // spec[verify session.archive.list] spec[verify session.grid.layout]
+    func testOlderCardsFillAPartialLineAndKeepTheirPreviewAfterARetry() async throws {
+        VaporFonts.register()
+        ArchivePages.reads.withLock { $0 = [] }
+        let store = sidebarStore(transport: ArchivePages.self)
+        let model = MainWindowModel(defaults: nil)
+        model.showsArchive = true
+        let source = try XCTUnwrap(OlderSessionSource.targets(store, model: model).first)
+        let window = SessionRenderWindow()
+        let view = VaporSmoothScrollView {
+            OlderSessionSection(source: source, store: store, model: model, columns: 3,
+                                size: CGSize(width: 200, height: 100), renderWindow: window)
+                .padding(12)
+                .coordinateSpace(name: "summaryDocument")
+        }
+        .environment(\.accessibilityEnabled, true)
+        .background(VaporTheme.panelBg)
+        let frame = NSRect(x: 0, y: 0, width: 640, height: 460)
+        let surface = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        surface.appearance = NSAppearance(named: SnapshotRenderer.snapshotAppearance)
+        let host = NSHostingView(rootView: view)
+        host.sizingOptions = []
+        surface.contentView = host
+        host.frame = frame
+        defer { surface.contentView = nil }
+        XCTAssertFalse(surface.isVisible)
+        func press(_ title: String) throws {
+            let button = try SnapshotRenderer.element(in: host, text: title, inScroll: true, enabled: true)
+            XCTAssertTrue(button.accessibilityPerformPress?() == true)
+        }
+        try press("Show older")
+        try await wait(in: host) { (self.viewport(in: host)?.documentView?.bounds.height ?? 0) > 900 }
+        let scroll = try XCTUnwrap(viewport(in: host))
+        let clip = scroll.contentView
+        let document = try XCTUnwrap(scroll.documentView)
+        func move(_ y: CGFloat) {
+            clip.scroll(to: NSPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(clip)
+            window.updateGrid(frames: [:], clip: clip.bounds)
+            host.layoutSubtreeIfNeeded()
+        }
+        let first = document.bounds.height
+        move(first - clip.bounds.height)
+        try press("Show older")
+        try await wait(in: host) { document.bounds.height > first && ArchivePages.reads.withLock { $0.count } == 2 }
+        move(document.bounds.height - clip.bounds.height)
+        _ = try SnapshotRenderer.element(in: host, text: "Retry", inScroll: true)
+        try snapshot("archive-retry", in: host)
+        try press("Retry")
+        try await wait(in: host) { document.bounds.height > 1.5 * first }
+        let height = document.bounds.height
+        move(first - 270)
+        func card(_ index: Int, expanded: Bool) throws -> AnyObject {
+            try SnapshotRenderer.element(in: host, id: "vapor.grid.older.studio:row-\(index)",
+                                         text: expanded ? "Expanded" : "Collapsed", inScroll: true, enabled: true)
+        }
+        let row25 = try card(25, expanded: false)
+        let row26 = try card(26, expanded: false)
+        XCTAssertEqual(try XCTUnwrap(row25.accessibilityFrame?()).minY,
+                       try XCTUnwrap(row26.accessibilityFrame?()).minY, accuracy: 1)
+        try snapshot("archive-continued", in: host)
+        XCTAssertTrue(row26.accessibilityPerformPress?() == true)
+        try await wait(in: host) { document.bounds.height > height + 60 }
+        _ = try card(26, expanded: true)
+        move(document.bounds.height - clip.bounds.height)
+        _ = try card(50, expanded: false)
+        move(first - 270)
+        _ = try card(26, expanded: true)
+        try snapshot("archive-preview", in: host)
+        try press("Close preview")
+        try await wait(in: host) { abs(document.bounds.height - height) < 1 }
+        _ = try card(26, expanded: false)
+        XCTAssertTrue(scroll === viewport(in: host))
+        XCTAssertEqual(ArchivePages.reads.withLock { $0 }, ["start", "row-25", "row-25"])
+        XCTAssertFalse(surface.isVisible)
     }
 
     private func withSidebar(windowOpen: Bool, filter: String = "", pages: [[String]] = [["welcome"]],

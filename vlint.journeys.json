@@ -27,6 +27,23 @@
         "Tests/VaporAppTests/ContinuousListTests.swift"
       ]
     },
+    "older-session-previews": {
+      "title": "Read an older session after a page fails to load",
+      "start": "The archive shows three cards per line. A synthetic Mac has 50 reports and drops the second request.",
+      "steps": [
+        {"action": "Choose Show older. Scroll to report 25 and choose Show older again.", "expect": "Report 25 stays visible and the failed read offers Retry.", "image": "history-archive-retry.png"},
+        {"action": "Choose Retry and scroll to the next group of reports.", "expect": "Reports 26 and 27 fill the same line as report 25.", "image": "history-archive-continued.png"},
+        {"action": "Open report 26, scroll to report 50 and return.", "expect": "The preview stays under report 26. Close preview restores the original list height without another read.", "image": "history-archive-preview.png"}
+      ],
+      "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.ContinuousListTests/testOlderCardsFillAPartialLineAndKeepTheirPreviewAfterARetry"],
+      "sources": [
+        "Sources/VaporApp/MainWindow/OlderSessions.swift",
+        "Sources/VaporApp/SessionSummaryViewport.swift",
+        "Sources/VaporMacCore/SessionHistory.swift",
+        "Tests/VaporAppTests/ContinuousListTests.swift",
+        "Tests/VaporAppTests/OlderSessionTests.swift"
+      ]
+    },
     "scroll-beside-detail": {
       "title": "Keep scrolling through Missions beside an open detail",
       "start": "The Mac window has room for both panes. The replay shows the 360-point sidebar. The synthetic host has nine Missions.",
