@@ -66,12 +66,20 @@ final class UpdateRecordingGateTests: XCTestCase {
         XCTAssertTrue(gate.isHoldingAnUpdate)
         XCTAssertTrue(gate.isChatActive)
         XCTAssertFalse(events.contains("relaunch"))
-        let message = UpdateHoldNotices.held(forChat: true) {}
+        let message = UpdateHoldNotices.held(for: gate.heldWork) {}
         XCTAssertTrue(UpdateHoldNotices.isUpdateHoldNotice(message))
         XCTAssertFalse(message.message.contains(chat.draft))
+        gate.dictationActiveChanged(true)
+        XCTAssertEqual(gate.heldWork, .chatAndDictation)
+        let both = UpdateHoldNotices.held(for: gate.heldWork) {}
+        XCTAssertEqual(both.message, UpdateRecordingGate.combinedMessage)
+        XCTAssertTrue(UpdateHoldNotices.isUpdateHoldNotice(both))
         timers.fireLive()
         XCTAssertTrue(gate.isAskingAgain)
-        let reminder = UpdateHoldNotices.askAgain(forChat: true, relaunchNow: gate.relaunchNow, keepWaiting: gate.keepWaiting)
+        gate.dictationActiveChanged(false)
+        XCTAssertEqual(events.suffix(2), ["ask again", "ask again"])
+        XCTAssertEqual(gate.heldWork, .chat)
+        let reminder = UpdateHoldNotices.askAgain(for: gate.heldWork, relaunchNow: gate.relaunchNow, keepWaiting: gate.keepWaiting)
         XCTAssertEqual(reminder.message, UpdateRecordingGate.chatMessage)
         reminder.secondaryAction?.perform()
         XCTAssertTrue(gate.isHoldingAnUpdate)

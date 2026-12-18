@@ -22,6 +22,13 @@ final class UpdateRecordingGate {
     static let heldMessage = "Vapor will relaunch when dictation finishes."
     static let askAgainMessage = "Dictation has kept the update waiting for 30 minutes. Relaunch Vapor now to finish it?"
     static let chatMessage = "Update paused. Relaunching clears your offline chat, draft and Undo history. Saved edits stay on disk."
+    static let combinedMessage = "Relaunching stops dictation and clears your offline chat, draft and Undo history. Saved edits stay on disk."
+
+    enum Work: Equatable { case dictation, chat, chatAndDictation }
+    var heldWork: Work {
+        if !isChatActive { return .dictation }
+        return isDictationActive ? .chatAndDictation : .chat
+    }
 
     /// Runs `body` after `delay` on the main actor; the returned closure cancels it.
     typealias Schedule = (TimeInterval, @escaping @MainActor () -> Void) -> () -> Void
@@ -71,8 +78,9 @@ final class UpdateRecordingGate {
     /// The store says whether dictation holds the relaunch. It reports false only once the
     /// words are in the draft and any send they asked for has been made.
     func dictationActiveChanged(_ active: Bool) {
+        let changed = isDictationActive != active
         isDictationActive = active
-        if !active { resumeIfPossible() }
+        resumeIfPossible(dictationChanged: changed)
     }
 
     // Observe only while Sparkle has a pending relaunch. Check after the
@@ -92,13 +100,13 @@ final class UpdateRecordingGate {
         }
     }
 
-    private func resumeIfPossible() {
+    private func resumeIfPossible(dictationChanged: Bool = false) {
         guard isHoldingAnUpdate else { return }
         let wasChatActive = isChatActive
         isChatActive = localChat?.holdsRelaunch == true
         if !isDictationActive && !isChatActive {
             relaunchNow()
-        } else if wasChatActive != isChatActive {
+        } else if dictationChanged || wasChatActive != isChatActive {
             if isAskingAgain { onAskAgain() } else { onHoldChange(true) }
         }
     }
@@ -145,26 +153,34 @@ final class UpdateRecordingGate {
     }
 }
 
-/// What the panel says while an update's relaunch waits for dictation.
+/// The reminder describes everything the person would lose by relaunching now.
 @MainActor
 enum UpdateHoldNotices {
     static let relaunchNowLabel = "Relaunch Now"
     static let keepWaitingLabel = "Keep Waiting"
 
-    static func held(forChat: Bool = false, relaunchNow: @escaping @MainActor () -> Void) -> VaporNotice {
-        VaporNotice(tone: .info, message: forChat ? UpdateRecordingGate.chatMessage : UpdateRecordingGate.heldMessage,
+    private static func message(for work: UpdateRecordingGate.Work, askingAgain: Bool) -> String {
+        switch work {
+        case .dictation: askingAgain ? UpdateRecordingGate.askAgainMessage : UpdateRecordingGate.heldMessage
+        case .chat: UpdateRecordingGate.chatMessage
+        case .chatAndDictation: UpdateRecordingGate.combinedMessage
+        }
+    }
+
+    static func held(for work: UpdateRecordingGate.Work = .dictation, relaunchNow: @escaping @MainActor () -> Void) -> VaporNotice {
+        VaporNotice(tone: .info, message: message(for: work, askingAgain: false),
                     primaryAction: VaporNoticeAction(label: relaunchNowLabel, perform: relaunchNow))
     }
 
-    static func askAgain(forChat: Bool = false, relaunchNow: @escaping @MainActor () -> Void,
+    static func askAgain(for work: UpdateRecordingGate.Work = .dictation, relaunchNow: @escaping @MainActor () -> Void,
                          keepWaiting: @escaping @MainActor () -> Void) -> VaporNotice {
-        VaporNotice(tone: .info, message: forChat ? UpdateRecordingGate.chatMessage : UpdateRecordingGate.askAgainMessage,
+        VaporNotice(tone: .info, message: message(for: work, askingAgain: true),
                     primaryAction: VaporNoticeAction(label: relaunchNowLabel, perform: relaunchNow),
                     secondaryAction: VaporNoticeAction(label: keepWaitingLabel, perform: keepWaiting))
     }
 
     static func isUpdateHoldNotice(_ notice: VaporNotice?) -> Bool {
         notice?.message == UpdateRecordingGate.heldMessage || notice?.message == UpdateRecordingGate.askAgainMessage
-            || notice?.message == UpdateRecordingGate.chatMessage
+            || notice?.message == UpdateRecordingGate.chatMessage || notice?.message == UpdateRecordingGate.combinedMessage
     }
 }

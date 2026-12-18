@@ -414,7 +414,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         updateGate.onHoldChange = { [weak self] held in
             guard let self else { return }
             if held {
-                self.store.showNotice(UpdateHoldNotices.held(forChat: self.updateGate.isChatActive,
+                self.store.showNotice(UpdateHoldNotices.held(for: self.updateGate.heldWork,
                     relaunchNow: { [weak self] in self?.updateGate.relaunchNow() }))
             } else if UpdateHoldNotices.isUpdateHoldNotice(self.store.notice) {
                 self.store.dismissNotice()
@@ -423,7 +423,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         updateGate.onAskAgain = { [weak self] in
             guard let self else { return }
             self.store.showNotice(UpdateHoldNotices.askAgain(
-                forChat: self.updateGate.isChatActive,
+                for: self.updateGate.heldWork,
                 relaunchNow: { [weak self] in self?.updateGate.relaunchNow() },
                 keepWaiting: { [weak self] in self?.updateGate.keepWaiting() }))
         }

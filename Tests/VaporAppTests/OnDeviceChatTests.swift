@@ -363,7 +363,7 @@ final class OnDeviceChatTests: XCTestCase {
         try await checkpoint("local-answer", in: view)
 
         var relaunched = false
-        store.showNotice(UpdateHoldNotices.askAgain(forChat: true, relaunchNow: { relaunched = true }, keepWaiting: {}))
+        store.showNotice(UpdateHoldNotices.askAgain(for: .chat, relaunchNow: { relaunched = true }, keepWaiting: {}))
         try await checkpoint("local-update", in: view)
         try press("vapor.notice.dismiss", in: view)
         XCTAssertNil(store.notice)
