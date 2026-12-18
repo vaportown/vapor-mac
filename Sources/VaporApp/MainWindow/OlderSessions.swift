@@ -535,6 +535,9 @@ private struct OlderSessionLines<Preview: View>: View {
                     OlderSessionGroup(rows: range.map { buttons($0, false) }, last: range.upperBound == count,
                                       preview: preview)
                         .equatable()
+                        // Move each group together when a preview shifts the rows below it.
+                        // A flat list makes SwiftUI reposition thousands of individual layers.
+                        .geometryGroup()
                 }
             } else {
                 ForEach(Array(shown.enumerated()), id: \.element.id) { offset, position in
