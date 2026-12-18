@@ -738,8 +738,10 @@ private final class IOSTabStub: URLProtocol {
         try await rotate(app, landscape: true)
         XCTAssertTrue(stop.waitForExistence(timeout: 8))
         let scrollDown = app.buttons["Scroll down"]
-        assertSheetTarget(scrollDown, "Landscape Scroll down")
-        scrollDown.tap()
+        // After rotation, an element tap can hit Return to agent even
+        // after Scroll down has settled. Use its measured window position.
+        tapSheetTarget(scrollDown, in: app, "Landscape Scroll down")
+        XCTAssertFalse(confirm.exists, "Scrolling should leave the handoff review closed.")
         XCTAssertTrue(review.wait(for: \.isEnabled, toEqual: true, timeout: 5))
         capture("Shared tab landscape")
         review.tap()
