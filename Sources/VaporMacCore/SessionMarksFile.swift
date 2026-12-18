@@ -66,7 +66,7 @@ public enum SessionMarksFile {
 
     public static func encode(_ marks: SessionMarks) throws -> Data {
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
+        encoder.outputFormatting = [.prettyPrinted]
         return try encoder.encode(marks)
     }
 

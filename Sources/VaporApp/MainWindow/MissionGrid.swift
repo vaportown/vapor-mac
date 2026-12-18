@@ -518,8 +518,7 @@ final class MissionGrid {
         for (index, key) in newest.enumerated() { observed[key] = front + index }
         for (index, key) in later.enumerated() { observed[key] = back + index }
         if !nextPage { firstPages.formUnion(readHosts) }
-        let arranged = marks.arrange(combined.sorted { observed[$0.gridKey, default: 0] < observed[$1.gridKey, default: 0] })
-        rows = arranged
+        rows = marks.arrange(combined, observed: observed)
         pageDepth = loaded
         more = pending
         failedHosts = failures

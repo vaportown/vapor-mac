@@ -1,0 +1,1 @@
+- Refresh long Mission lists faster. Pinning or moving a Mission or session also takes less time when you have many saved positions.
