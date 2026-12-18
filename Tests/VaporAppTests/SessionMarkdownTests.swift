@@ -306,8 +306,8 @@ final class SessionMarkdownTests: XCTestCase {
                 window.center()
                 window.orderFrontRegardless()
             }
-            window.makeKey()
-            settle { window.isVisible && window.isKeyWindow }
+            if visible { window.makeKey() }
+            settle { window.isVisible && (!visible || window.isKeyWindow) }
             XCTAssertTrue(window.isVisible)
             let links = linkedRows(host)
             XCTAssertEqual(links.count, 2, "Both the grid and menu must preserve the link at \(width) points.")
@@ -333,6 +333,22 @@ final class SessionMarkdownTests: XCTestCase {
                 guard target === view else { return XCTFail("The row intercepted its chip") }
                 XCTAssertFalse(host.hitTest(view.convert(CGPoint(x: 6, y: point.y), to: host.superview)) === view)
                 let location = view.convert(point, to: nil)
+                let beside = view.convert(CGPoint(x: 6, y: point.y), to: nil)
+                XCTAssertTrue(view.acceptsFirstMouse(for: try event(.leftMouseDown, at: location)))
+                XCTAssertFalse(view.acceptsFirstMouse(for: try event(.leftMouseDown, at: beside)))
+                XCTAssertFalse(view.acceptsFirstMouse(for: nil))
+                // With no hover, the first click must offer the destination for review.
+                window.sendEvent(try event(.leftMouseDown, at: location))
+                window.sendEvent(try event(.leftMouseUp, at: location))
+                settle()
+                XCTAssertEqual(menus.hoverCard?.interactive, true)
+                XCTAssertTrue(opened.isEmpty)
+                XCTAssertNil(model.selection)
+                XCTAssertTrue(menuOpens.isEmpty)
+                view.stopTrackingLink()
+                // Wait for the interactive card's click catcher to leave the window.
+                settle { host.hitTest(view.convert(point, to: host.superview)) === view }
+                XCTAssertTrue(host.hitTest(view.convert(point, to: host.superview)) === view)
                 target.mouseMoved(with: try event(.mouseMoved, at: location))
                 settle()
                 XCTAssertEqual(menus.hoverCard?.interactive, false)
@@ -348,7 +364,6 @@ final class SessionMarkdownTests: XCTestCase {
                 XCTAssertTrue(menuOpens.isEmpty)
                 XCTAssertNil(menus.hoverCard)
 
-                let beside = view.convert(CGPoint(x: 6, y: point.y), to: nil)
                 window.sendEvent(try event(.leftMouseDown, at: location))
                 window.sendEvent(try event(.leftMouseDragged, at: beside))
                 window.sendEvent(try event(.leftMouseUp, at: beside))

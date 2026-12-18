@@ -222,6 +222,16 @@ final class MarkdownLinkView: NSTextView, @MainActor NSLayoutManagerDelegate {
         super.viewWillMove(toWindow: newWindow)
     }
 
+    // The menu bar panel can stay inactive throughout the click. NSTextView
+    // would otherwise discard it before either the chip or the row sees it.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        guard let window, window.styleMask.contains(.nonactivatingPanel) else {
+            return super.acceptsFirstMouse(for: event)
+        }
+        guard let event, event.type == .leftMouseDown, event.window === window else { return false }
+        return hit(convert(event.locationInWindow, from: nil)) != nil
+    }
+
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         guard let hit = hit(point) else {
