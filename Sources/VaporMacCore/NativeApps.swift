@@ -173,6 +173,14 @@ public struct NativeAppsSnapshot: Decodable, Equatable, Sendable {
     public let file: String?
 
     public func app(_ id: String?) -> NativeApp? { apps.first { $0.id == id } }
+
+    /// A panel needs the write revision and one installation, never the
+    /// contents or review state of the other apps in the library.
+    package func pinned(_ id: String) -> Self? {
+        let selected = apps.filter { SessionIdentity.same(id, $0.id) }
+        guard selected.count == 1 else { return nil }
+        return Self(revision: revision, apps: selected, focus: id, review: nil, file: nil)
+    }
 }
 
 // spec[impl app.native.local+3]
@@ -180,6 +188,7 @@ public enum NativeAppsCommand: Encodable, Equatable, Sendable {
     public typealias Change = NativeAppDesign.Change
     case list
     case create(name: String)
+    case createFromTab(PanelAppProposal)
     case edit(app: String, source: String)
     case save(app: String, id: String?, values: NativeAppValues)
     case favorite(app: String, id: String, favorite: Bool)
@@ -193,6 +202,7 @@ public enum NativeAppsCommand: Encodable, Equatable, Sendable {
 
     enum Key: String, CodingKey {
         case action, name, app, source, id, values, favorite, index, file, selection
+        case subject, tab_id, title, target
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -207,6 +217,14 @@ public enum NativeAppsCommand: Encodable, Equatable, Sendable {
         case .create(let name):
             try action("create")
             try body.encode(name, forKey: .name)
+        case .createFromTab(let proposal):
+            guard let host = proposal.subject.host else { throw CocoaError(.coderInvalidValue) }
+            try action("create_from_tab")
+            try body.encode(["host_id": host, "id": proposal.subject.id,
+                             "kind": proposal.subject.kind == .session ? "session" : "mission"], forKey: .subject)
+            try body.encode(proposal.tabID, forKey: .tab_id)
+            try body.encode(proposal.title, forKey: .title)
+            try body.encode(proposal.target, forKey: .target)
         case .edit(let app, let source):
             try action("edit", app)
             try body.encode(source, forKey: .source)

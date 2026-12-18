@@ -132,6 +132,11 @@ def prelaunch_cases(log, cmd, *, recovery=False):
     timeout = background + r"Timed out while acquiring background assertion\."
     first_launch_timeout = False
     finished = set()
+    # The Share group also runs a pure timing check. It can pass without
+    # opening any application. Only its exact, action-free trace counts.
+    row_check = "PromptShareTests/testOnlyAnUnchangedActivityRowGetsOneMoreSelection"
+    link_check = "PromptShareTests/testSystemShareAppendsOnlyAfterReviewAndSurvivesRelaunchOnce"
+    checked_row_only = False
     missing = []
     current = None
     steps = []
@@ -161,9 +166,13 @@ def prelaunch_cases(log, cmd, *, recovery=False):
             problem = re.fullmatch(r"Start Test at [^\n]+\nSet Up\nOpen town\.vapor\.ios\nLaunch town\.vapor\.ios\n"
                                    r"(?:Terminate town\.vapor\.ios:\d+\n)?" + error + r"([^\n]+)\nTear Down",
                                    "\n".join(steps))
-            if recovery or len(missing) != len(finished) or not problem:
+            if recovery or not problem:
                 return []
             reason = problem[1]
+            if len(missing) != len(finished) and not (
+                    checked_row_only and finished == {row_check} and name == link_check
+                    and requested == {row_check, link_check} and re.fullmatch(launch, reason)):
+                return []
             if not missing and re.fullmatch(launch, reason):
                 first_launch_timeout = True
             elif first_launch_timeout and len(missing) == 1 and re.fullmatch(
@@ -176,9 +185,12 @@ def prelaunch_cases(log, cmd, *, recovery=False):
             missing.append(name)
         elif any(": error:" in step for step in steps):
             return []
+        elif name == row_check:
+            checked_row_only = bool(re.fullmatch(r"Start Test at [^\n]+\nSet Up\nTear Down", "\n".join(steps)))
         finished.add(name)
         current = None
-    # Require the same runner to have gone on to launch and pass a test.
+    # Require a passing test in the same runner. The only exception to
+    # ordering is the action-free Share check before the very first launch.
     # On recovery require a pass for every missing method, and only those.
     outcome = "passed" if recovery else "failed"
     reports = re.findall(r"^Test Suite 'Selected tests' (\w+) at .+\n\s*Executed (\d+) tests?, "
@@ -371,6 +383,17 @@ elif journey == "draft-recovery":
     selected = [draft_recovery]
 elif journey == "host-access":
     selected = [journeys["access"]]
+# The extension and the system activity service can outlive the app.
+# CI gives each scenario a fresh device. A local share walk runs both.
+elif journey == "share" and os.environ.get("VAPOR_IOS_PREBUILT") == "1":
+    suite, frames = journeys["share"]
+    selected = [
+        (suite + "/testOnlyAnUnchangedActivityRowGetsOneMoreSelection", ()),
+        (suite + "/testSystemShareAppendsOnlyAfterReviewAndSurvivesRelaunchOnce", frames),
+    ]
+elif journey == "share-text":
+    selected = [("PromptShareTests/testTextShareCanBeCancelledAndThenAddedUsingTheNormalSessionsEntry",
+                 ("ios-share-note",))]
 elif journey in ("session-media", "session-details", "session-actions"):
     selected = []
 else:
@@ -444,6 +467,10 @@ if journey in ("ci", "access", "session-actions"):
     selected.append(("PhonePanelTests", (
         "ios-tabs-sized", "ios-tabs-edit", "ios-tabs-pins", "ios-tabs-empty", "ios-tabs-refilled", "ios-tabs-unpinned",
     )))
+    selected.append((
+        "SessionRowActionTests/testReviewAnAppDesignRecoverAfterWithdrawalAndReopenThePrivateItem",
+        ("ios-design-preview", "ios-design-review", "ios-design-withdrawn", "ios-design-reopened"),
+    ))
     selected.append((
         "SessionRowActionTests/testReturningFromALaterSessionKeepsTheListPosition",
         ("ios-list-start", "ios-list-end", "ios-list-back", "ios-list-swipe"),

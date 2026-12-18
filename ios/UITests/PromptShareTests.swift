@@ -5,6 +5,18 @@ import XCTest
 
 @MainActor
 final class PromptShareTests: XCTestCase {
+    // The remote activity service can stall both accessibility and XCUIScreen.
+    // Emit the phase before querying either so the original failure survives.
+    private func diagnoseShare(_ failure: String, in app: XCUIApplication) {
+        FileHandle.standardError.write(Data((failure + "\n").utf8))
+        // The activity sheet follows the entire composer in the hierarchy.
+        // Keep both ends of one snapshot if the screenshot service is stuck.
+        let hierarchy = app.debugDescription
+        let excerpt = hierarchy.count <= 16384 ? hierarchy
+            : String(hierarchy.prefix(8192)) + "\n…\n" + String(hierarchy.suffix(8192))
+        FileHandle.standardError.write(Data((excerpt + "\n").utf8))
+    }
+
     private func capture(_ name: String) {
         let image = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation,
                                   uniformTypeIdentifier: "public.png")
@@ -18,8 +30,10 @@ final class PromptShareTests: XCTestCase {
     private func newSession(in app: XCUIApplication, after phase: String) -> XCUIElement {
         let button = app.buttons["New session"]
         if !button.wait(for: \.isHittable, toEqual: true, timeout: 12) || !button.isEnabled {
+            let failure = "New session was unavailable after \(phase)."
+            diagnoseShare(failure, in: app)
             if app.state == .runningForeground { capture("failed-share-" + phase) }
-            XCTFail("New session was unavailable after \(phase).")
+            XCTFail(failure)
         }
         return button
     }
@@ -43,7 +57,7 @@ final class PromptShareTests: XCTestCase {
     // Count only consecutive observations of a unique, hittable target.
     // Tap through the window so the remote cell need not supply an activation point.
     private func activityPoint(_ elements: XCUIElementQuery, in container: XCUIElement,
-                               window: XCUIElement, timeout: TimeInterval) -> XCUICoordinate? {
+                               window: XCUIElement, timeout: TimeInterval, minimumSide: CGFloat? = nil) -> XCUICoordinate? {
         let deadline = ProcessInfo.processInfo.systemUptime + timeout
         var previous: CGRect?
         repeat {
@@ -57,7 +71,12 @@ final class PromptShareTests: XCTestCase {
             }
             let ready: CGRect?
             if candidates.count == 1, let (element, frame) = candidates.first, element.isHittable {
-                ready = frame
+                if let minimumSide {
+                    ready = visible.contains(frame) && min(frame.width, frame.height) + 1e-9 >= minimumSide
+                        && element.isEnabled ? frame : nil
+                } else {
+                    ready = frame
+                }
             } else {
                 ready = nil
             }
@@ -140,14 +159,39 @@ final class PromptShareTests: XCTestCase {
         check(stalled: true)
     }
 
+    private enum Sample: String {
+        case link = "vapor.fixture.share-link"
+        case text = "vapor.fixture.share-text"
+    }
+
+    // Resolve each source in the current composer. The system sheet and
+    // extension each get one cold launch without replaying the share.
     @discardableResult
-    private func chooseVapor(in app: XCUIApplication, phase: String) -> XCUIElement {
-        // The system sheet and the extension each start a separate process.
-        // Allow a cold launch for either without repeating the share action.
+    private func chooseVapor(_ sample: Sample, in app: XCUIApplication, phase: String) -> XCUIElement {
         let launchTimeout: TimeInterval = 40
         let window = app.windows.firstMatch
         let choices = app.collectionViews["activityCollectionView"]
-        XCTAssertTrue(choices.waitForExistence(timeout: launchTimeout), "\(phase) share sheet missing. \(app.debugDescription)")
+        let save = app.buttons["vapor.share.save"]
+        let source = app.buttons.matching(identifier: sample.rawValue)
+        guard app.state == .runningForeground,
+              let sourcePoint = activityPoint(source, in: window, window: window, timeout: 5, minimumSide: 44),
+              app.state == .runningForeground, !choices.exists else {
+            let failure = "\(phase) sample was unavailable or covered."
+            diagnoseShare(failure, in: app)
+            if app.state == .runningForeground { capture("failed-share-source-" + phase) }
+            XCTFail(failure)
+            return save
+        }
+        sourcePoint.tap()
+        guard choices.waitForExistence(timeout: launchTimeout) else {
+            let remote = app.otherElements["ShareSheet.RemoteContainerView"].exists
+            let reason = remote ? "system share sheet opened without its choices" : "system share sheet missing"
+            let failure = "\(phase) \(reason)."
+            diagnoseShare(failure, in: app)
+            if app.state == .runningForeground { capture("failed-share-sheet-" + phase) }
+            XCTFail(failure)
+            return save
+        }
         let vapor = choices.cells.matching(NSPredicate(format: "label == %@", "Vapor"))
         let route: String
         let original: CGPoint?
@@ -177,7 +221,6 @@ final class PromptShareTests: XCTestCase {
                 row?.tap()
             }
         }
-        let save = app.buttons["vapor.share.save"]
         let cancel = app.buttons["vapor.share.cancel"]
         let found = waitForExtension(
             directRow: original != nil, timeout: launchTimeout, now: { ProcessInfo.processInfo.systemUptime },
@@ -195,8 +238,13 @@ final class PromptShareTests: XCTestCase {
                 point.tap()
             }
         )
-        if !found, app.state == .runningForeground { capture("failed-share-extension") }
-        XCTAssertTrue(found, "\(phase) extension did not open from \(route). \(app.debugDescription)")
+        guard found else {
+            let failure = "\(phase) extension did not open from \(route)."
+            diagnoseShare(failure, in: app)
+            if app.state == .runningForeground { capture("failed-share-extension") }
+            XCTFail(failure)
+            return save
+        }
         XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10),
                       "\(phase) extension did not load its selection. \(app.debugDescription)")
         return save
@@ -217,13 +265,17 @@ final class PromptShareTests: XCTestCase {
         // Save returns to the editor. Cancel can leave the system share sheet
         // open, ready to choose a different app. Both actions close the extension.
         if action == .save && !prompt.wait(for: \.isHittable, toEqual: true, timeout: 20) {
+            let failure = "\(phase) did not return to the editor."
+            diagnoseShare(failure, in: app)
             capture("share-editor-blocked")
-            XCTFail("\(phase) did not return to the editor. \(app.debugDescription)")
+            XCTFail(failure)
             return
         }
         if !button.waitForNonExistence(timeout: 20) || save.exists || cancel.exists {
+            let failure = "\(phase) extension did not close."
+            diagnoseShare(failure, in: app)
             capture("share-extension-open")
-            XCTFail("\(phase) extension did not close. \(app.debugDescription)")
+            XCTFail(failure)
         }
     }
 
@@ -236,10 +288,7 @@ final class PromptShareTests: XCTestCase {
         if intro.waitForExistence(timeout: 2) { intro.buttons["Continue"].tap() }
         prompt.typeText("original writing")
         app.buttons["Hide keyboard"].tap()
-        let share = app.buttons["vapor.fixture.share-link"]
-        XCTAssertTrue(share.waitForExistence(timeout: 5))
-        share.tap()
-        let save = chooseVapor(in: app, phase: "Save link")
+        let save = chooseVapor(.link, in: app, phase: "Save link")
         capture("ios-share-extension")
         assertTapTarget(save)
         XCTAssertGreaterThan(save.frame.midY, app.frame.midY, "Save \(save.frame), screen \(app.frame)")
@@ -256,7 +305,7 @@ final class PromptShareTests: XCTestCase {
         XCTAssertTrue(disclosure.exists)
         let reviewHeight = disclosure.frame.height
         XCTAssertEqual(prompt.value as? String, "original writing")
-        XCTAssertFalse(share.exists, "The receiving composer should not show the sample source.")
+        XCTAssertFalse(app.buttons[Sample.link.rawValue].exists, "The receiving composer should not show the sample source.")
         capture("ios-share-review")
         // The period belongs to the address. Review the destination before adding it.
         let address = "https://example.test/" + id + "."
@@ -288,14 +337,11 @@ final class PromptShareTests: XCTestCase {
     // spec[verify files.compose.system-share]
     func testTextShareCanBeCancelledAndThenAddedUsingTheNormalSessionsEntry() {
         let (app, _) = compose()
-        let share = app.buttons["vapor.fixture.share-text"]
         let review = app.buttons["Review shared item"]
         let add = app.buttons["vapor.share.add"]
         let prompt = app.textViews["vapor.compose.prompt"]
         let text = "A note from the share sheet."
-        XCTAssertTrue(share.waitForExistence(timeout: 5), "The text share action was missing on the empty draft.")
-        share.tap()
-        chooseVapor(in: app, phase: "Cancel note")
+        chooseVapor(.text, in: app, phase: "Cancel note")
         finishShare(.cancel, in: app, phase: "Cancel note")
         app.terminate()
         app.launch()
@@ -304,16 +350,11 @@ final class PromptShareTests: XCTestCase {
         compose.tap()
         XCTAssertTrue(prompt.waitForExistence(timeout: 8), "The composer did not reopen after cancellation.")
         XCTAssertEqual(prompt.value as? String ?? "", "", "Cancel changed the empty draft.")
-        XCTAssertTrue(share.waitForExistence(timeout: 5), "The text share action was missing after cancellation.")
         XCTAssertFalse(add.exists, "Cancel must leave the draft without a shared item to add.")
-        share.tap()
-        chooseVapor(in: app, phase: "Save note")
+        chooseVapor(.text, in: app, phase: "Save note")
         finishShare(.save, in: app, phase: "Save note")
         // A pending selection survives cancellation of a different share.
-        let link = app.buttons["vapor.fixture.share-link"]
-        XCTAssertTrue(link.waitForExistence(timeout: 5))
-        link.tap()
-        chooseVapor(in: app, phase: "Cancel link")
+        chooseVapor(.link, in: app, phase: "Cancel link")
         finishShare(.cancel, in: app, phase: "Cancel link")
         app.terminate()
         app.launchEnvironment["VAPOR_IOS_SAMPLE_SHARE"] = "review"
@@ -321,13 +362,14 @@ final class PromptShareTests: XCTestCase {
         XCTAssertTrue(review.waitForExistence(timeout: 8), "Saved selection missing. \(app.debugDescription)")
         review.tap()
         XCTAssertTrue(add.waitForExistence(timeout: 8), "Opening the saved note did not offer Add.")
-        XCTAssertFalse(share.exists, "Review must show only the receiving composer.")
+        XCTAssertFalse(app.buttons[Sample.text.rawValue].exists, "Review must show only the receiving composer.")
         XCTAssertTrue(app.staticTexts[text].exists, "Review did not show the saved note.")
         XCTAssertTrue(prompt.waitForExistence(timeout: 8), "The prompt was missing while reviewing the note.")
         XCTAssertEqual(prompt.value as? String ?? "", "")
         add.tap()
         XCTAssertTrue(add.waitForNonExistence(timeout: 8), "Add was present after adding the note to the draft.")
         XCTAssertEqual(prompt.value as? String, text)
+        capture("ios-share-note")
         app.terminate()
         app.launch()
         _ = newSession(in: app, after: "add-note")

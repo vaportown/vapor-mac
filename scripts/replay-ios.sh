@@ -97,8 +97,8 @@ run_ios_tests() {
     python3 "$ROOT_DIR/scripts/replay-ios-share.py" "$TASK_DEVICE" "$OUT_DIR" "$1"
 }
 
-# The cold setup allowance is ten minutes, including the four minutes
-# reserved for the app's own first launch. Never renew it between actions.
+# Inventory, creation and boot share one six-minute deadline. The app's
+# first launch and the overall CI job have their own fixed limits.
 TASK_DEVICE="$(python3 - "$OUT_DIR/runner.json" <<'PY'
 import json, os, pathlib, re, subprocess, sys, time
 deadline = time.monotonic() + 360
@@ -150,12 +150,20 @@ device = sys.argv[2]
 if device != record['ownedSimulator']:
     sys.exit('Setup needs the task-owned simulator.')
 deadline = record.pop('setupDeadline')
+setup_limit = deadline + 120
 path.write_text(json.dumps(record, indent=2) + '\n')
 
 def control(action, *args):
-    remaining = deadline - time.monotonic()
-    if remaining <= 0:
+    global deadline
+    now = time.monotonic()
+    if now >= deadline:
         sys.exit(f'No simulator setup time left for {action}.')
+    # The first status override alone can take 110s after a cold migration.
+    # Both on-time setup steps can draw on the same two-minute reserve.
+    # Never extend an expired step or exceed eight minutes from inventory.
+    if action in ('status_bar', 'spawn'):
+        deadline = min(setup_limit, max(deadline, now + 120))
+    remaining = deadline - now
     print(f'Simulator setup {action} (up to {remaining:.1f}s)', flush=True)
     subprocess.run(['xcrun', 'simctl', action, device, *args], timeout=remaining, check=True)
 
@@ -165,7 +173,7 @@ control('status_bar', 'override', '--time', '9:41', '--batteryState', 'charged',
 # Mark the slide-to-type introduction seen before the first editor appears.
 control('spawn', 'defaults', 'write', 'com.apple.keyboard.preferences', 'DidShowContinuousPathIntroduction', '-bool', 'true')
 PY
-if [[ "${1:-}" == "writing" || "${1:-}" == "composer-history" || "${1:-}" == "draft-recovery" || "${1:-}" == "share" || "${1:-}" == "access" || "${1:-}" == "host-access" || "${1:-}" == "session-media" || "${1:-}" == "session-details" || "${1:-}" == "session-actions" ]]; then
+if [[ "${1:-}" == "writing" || "${1:-}" == "composer-history" || "${1:-}" == "draft-recovery" || "${1:-}" == "share" || "${1:-}" == "share-text" || "${1:-}" == "access" || "${1:-}" == "host-access" || "${1:-}" == "session-media" || "${1:-}" == "session-details" || "${1:-}" == "session-actions" ]]; then
     run_ios_tests "$1"
     exit 0
 fi

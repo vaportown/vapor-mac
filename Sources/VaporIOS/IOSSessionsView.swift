@@ -3,6 +3,9 @@
 
 import SwiftUI
 import UIKit
+#if DEBUG && targetEnvironment(simulator)
+import LinkPresentation
+#endif
 import AVFoundation
 import VaporML
 import VaporMacCore
@@ -554,7 +557,9 @@ struct IOSSessionsView: View {
         let browserPin = store.browserPin(for: task)
         var panel = reader
         #if DEBUG && targetEnvironment(simulator)
-        if store.isPreview, IOSPreview.meetingStorage != nil || IOSPreview.forumImage { panel = store.client }
+        if store.isPreview, IOSPreview.meetingStorage != nil || IOSPreview.forumImage || IOSPreview.designLibrary != nil {
+            panel = store.client
+        }
         #endif
         let subject = FieldSubject(task, mode: mode, hosts: store.state.hosts)
         return VaporFieldDetail(subject: subject, client: panel,
@@ -584,6 +589,13 @@ struct IOSSessionsView: View {
             }
         }
         .phoneMusic { IOSMusicPanel(store: store, task: task, visit: store.accountVisit) }
+        .phoneAppDesign { [visit = store.accountVisit] current, install in
+            if let scope = SharedChapterScope(task) {
+                IOSAppDesign(store: store, task: task, scope: scope, subject: subject, visit: visit,
+                             current: current, pin: install)
+                    .id(IOSPairedQuestion.Identity(task, visit: visit))
+            }
+        }
         .phoneForumImage { IOSForumImage(image: $0, open: $1) }
         .phoneBrowser(browserPin) {
             if #available(iOS 26, *), !store.isPreview, let browserPin, let host = store.macChoices.host(task.hostId) {
@@ -608,6 +620,9 @@ struct IOSSessionsView: View {
             .accessibilityAction(.escape, closeDetail)
         }
         .environment(\.phoneSessionPanel, canRead || store.isPreview ? store.phonePanels.visit(task) : nil)
+        #if DEBUG && targetEnvironment(simulator)
+        .environment(\.phoneApps, store.isPreview ? IOSPreview.designLibrary : nil)
+        #endif
         .id(IOSPairedQuestion.Identity(task, visit: store.accountVisit))
     }
 
@@ -1252,7 +1267,47 @@ extension MobileRecording.Access {
     }
 }
 
+#if DEBUG && targetEnvironment(simulator)
+// Give the real activity sheet a single URL. Its local preview is header
+// metadata only, so the extension never has to interpret a preview item.
+private struct SampleLinkSheet: UIViewControllerRepresentable {
+    let id: UUID
+
+    private final class Source: NSObject, UIActivityItemSource {
+        let address: URL
+        init(_ address: URL) { self.address = address }
+
+        func activityViewControllerPlaceholderItem(_ controller: UIActivityViewController) -> Any {
+            address as NSURL
+        }
+
+        func activityViewController(_ controller: UIActivityViewController,
+                                    itemForActivityType type: UIActivity.ActivityType?) -> Any? {
+            address as NSURL
+        }
+
+        func activityViewControllerLinkMetadata(_ controller: UIActivityViewController) -> LPLinkMetadata? {
+            let metadata = LPLinkMetadata()
+            metadata.originalURL = address
+            metadata.url = address
+            metadata.title = "Sample link"
+            return metadata
+        }
+    }
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let address = URL(string: "https://example.test/" + id.uuidString + ".")!
+        return UIActivityViewController(activityItems: [Source(address)], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+#endif
+
 private struct IOSNewTaskSheet: View {
+    #if DEBUG && targetEnvironment(simulator)
+    @State private var sharingLink = false
+    #endif
     @Environment(\.scenePhase) private var scenePhase
     let store: IOSPoolStore
     @Binding var requestPromptFocus: Bool
@@ -1534,9 +1589,12 @@ private struct IOSNewTaskSheet: View {
     @ViewBuilder private var sharedContent: some View {
         #if DEBUG && targetEnvironment(simulator)
         if store.isPreview, IOSPreviewScenario.sharePhase == .source, let id = IOSPreviewScenario.shareTestID {
-            ShareLink("Share sample link", item: URL(string: "https://example.test/" + id.uuidString + ".")!)
+            Button("Share sample link") { sharingLink = true }
+                .buttonStyle(IOSButtonStyle(variant: .ghost, minimumTouch: IOSMetric.sheetTouch))
                 .accessibilityIdentifier("vapor.fixture.share-link")
+                .sheet(isPresented: $sharingLink) { SampleLinkSheet(id: id) }
             ShareLink("Share sample text", item: "A note from the share sheet.")
+                .buttonStyle(IOSButtonStyle(variant: .ghost, minimumTouch: IOSMetric.sheetTouch))
                 .accessibilityIdentifier("vapor.fixture.share-text")
         }
         #endif

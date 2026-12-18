@@ -5,6 +5,18 @@ import Foundation
 import XCTest
 @testable import VaporMacCore
 
+/// One independent release boundary for discovery, setup and metadata.
+/// Keep prereleases of the pinned version in the upgrade cases.
+enum ManagedHostVersions {
+    static let patch = 70
+    static let pinned = "0.7.\(patch)"
+    static let currentAndNewer = [pinned, pinned + "+build.1", "0.7.\(patch + 1)"]
+    static let earlier: [String] = (24..<patch).flatMap { number in
+        ["0.7.\(number)", "0.7.\(number)+build.1",
+         "0.7.\(number + 1)-rc.1", "0.7.\(number + 1)-local.1.gabcdef"]
+    }
+}
+
 /// spec[verify naming.compat.features]
 final class DaemonFeaturesTests: XCTestCase {
     private func meta(_ json: String) throws -> DaemonFeatures {
@@ -19,7 +31,7 @@ final class DaemonFeaturesTests: XCTestCase {
          {"name":"history-auto-summaries-v1","levels":[]},{"name":"notes-v1","levels":[]},{"name":"notes-library-v1","levels":[]},{"name":"links-v1","levels":[]},
          {"name":"paired-session-input-v1","levels":[]},{"name":"paired-session-decisions-v1","levels":[]},
          {"name":"files-preview-person-v1","levels":[]}],
-         "log":{"id":"l","head":3,"lost":0},"version":"0.7.62","daemonProtocol":{"min":1,"max":1},
+         "log":{"id":"l","head":3,"lost":0},"version":"\(ManagedHostVersions.pinned)","daemonProtocol":{"min":1,"max":1},
          "updatePending":null,"liveSessions":2}
         """)
         XCTAssertEqual(features.features, ["events", "update", "history-turn-completion-v1",
@@ -37,31 +49,53 @@ final class DaemonFeaturesTests: XCTestCase {
         XCTAssertNil(set.updateMessage)
     }
 
-    func testUpdateAdviceUsesAdvertisedTurnAndFieldCapabilitiesAcrossTheManagedVersionBoundary() {
+    func testUpdateAdviceUsesAdvertisedTurnAndFieldCapabilitiesAcrossTheManagedVersionBoundary() async {
         let turn = "history-turn-completion-v1"
         let quotes = "local-forum-quotes-v1"
         let origin = "local-forum-quotes-origin-session-v1"
         var older = ["0.7.14", "0.7.18", "0.7.19", "0.7.20", "0.7.21-rc.1", "0.7.21",
                      "0.7.22-rc.1", "0.7.22", "0.7.23", "0.7.24-rc.1"]
-        for patch in 24...61 {
-            older += ["0.7.\(patch)", "0.7.\(patch)+build.1",
-                      "0.7.\(patch + 1)-rc.1", "0.7.\(patch + 1)-local.1.gabcdef"]
-        }
-        let current = ["0.7.62", "0.7.62+build.1", "0.7.63"]
-        for (version, canUpgrade) in older.map({ ($0, true) }) + current.map({ ($0, false) }) {
-            for (features, missing) in [([turn, quotes], "Field"), ([turn, origin], "Field"), ([quotes, origin], "Turn-completion"), ([turn, quotes, origin], "Reviewed Sessions")] {
-                let partial = DaemonFeatures(version: version, features: features)
-                let set = DaemonCapabilitySet(healthVersion: version, features: partial)
-                XCTAssertEqual(set.needsUpdate, canUpgrade, version)
-                XCTAssertTrue(set.updateMessage?.contains(canUpgrade ? "Update vapord" : missing) == true, version)
+        older += ManagedHostVersions.earlier
+        let current = ManagedHostVersions.currentAndNewer
+        let versions = older + current
+        let complete = [turn, quotes, origin, "sessions-list-read-v1", "view-subscriptions-v1",
+                        "local-session-input-v1", "history-auto-summaries-v1"]
+        // Every release adds four spellings. Compute each independent feature
+        // combination once across all versions and check the results in order.
+        let cases: [([String], String?)] = [
+            ([turn, quotes], "Field"), ([turn, origin], "Field"),
+            ([quotes, origin], "Turn-completion"), ([turn, quotes, origin], "Reviewed Sessions"),
+            (complete, nil)
+        ]
+        typealias Batch = (Int, [(Bool, String?)])
+        let results = await withTaskGroup(of: Batch.self) { group in
+            for (index, (features, _)) in cases.enumerated() {
+                group.addTask {
+                    (index, versions.map { version in
+                        let meta = DaemonFeatures(version: version, features: features)
+                        let set = DaemonCapabilitySet(healthVersion: version, features: meta)
+                        return (set.needsUpdate, set.updateMessage)
+                    })
+                }
             }
-            let complete = DaemonFeatures(version: version, features: [
-                turn, quotes, origin, "sessions-list-read-v1", "view-subscriptions-v1",
-                "local-session-input-v1", "history-auto-summaries-v1",
-            ])
-            let backport = DaemonCapabilitySet(healthVersion: version, features: complete)
-            XCTAssertFalse(backport.needsUpdate, version)
-            XCTAssertNil(backport.updateMessage, version)
+            var batches = [Batch]()
+            for await batch in group { batches.append(batch) }
+            return batches.sorted { $0.0 < $1.0 }
+        }
+        XCTAssertEqual(results.map(\.0), Array(cases.indices))
+        for (index, rows) in results {
+            XCTAssertEqual(rows.count, versions.count)
+            for (offset, (needsUpdate, message)) in rows.enumerated() {
+                let version = versions[offset]
+                if let missing = cases[index].1 {
+                    let canUpgrade = offset < older.count
+                    XCTAssertEqual(needsUpdate, canUpgrade, version)
+                    XCTAssertTrue(message?.contains(canUpgrade ? "Update vapord" : missing) == true, version)
+                } else {
+                    XCTAssertFalse(needsUpdate, version)
+                    XCTAssertNil(message, version)
+                }
+            }
         }
     }
 
@@ -70,7 +104,7 @@ final class DaemonFeaturesTests: XCTestCase {
                         "sessions-list-read-v1", "view-subscriptions-v1", "local-session-input-v1"]
         func host(_ version: String, managed: Bool = true, pending: Bool = false) -> DaemonCapabilitySet {
             let meta = DaemonFeatures(version: version, features: previous,
-                                      updatePending: pending ? .init(version: "0.7.62") : nil, liveSessions: 1)
+                                      updatePending: pending ? .init(version: ManagedHostVersions.pinned) : nil, liveSessions: 1)
             return DaemonCapabilitySet(healthVersion: version, features: meta, managesDefaultHost: managed)
         }
 
@@ -83,7 +117,7 @@ final class DaemonFeaturesTests: XCTestCase {
         let custom = host("0.7.40", managed: false)
         XCTAssertFalse(custom.needsUpdate)
         XCTAssertNil(custom.updateMessage)
-        for version in ["0.7.62", "0.8.0"] {
+        for version in [ManagedHostVersions.pinned, "0.8.0"] {
             let unavailable = host(version)
             XCTAssertFalse(unavailable.needsUpdate)
             XCTAssertEqual(unavailable.updateMessage, "Automatic session summaries are unavailable on this host.")

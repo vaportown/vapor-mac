@@ -164,8 +164,10 @@ for swift_file in screens:
         code = line.split("//", 1)[0]
         if stock_control.search(code):
             errors.append(f"{swift_file}:{number}: use the shared Vapor control or scroller")
-        # Navigation stays in the responsive surface. Authentication and temporary row controls use sheets.
+        # Navigation stays in the responsive surface. The Debug simulator link
+        # opens the system activity sheet, just as the text ShareLink does.
         session_actions = swift_file.name == "IOSSessionsView.swift" and code.strip() in {
+            ".sheet(isPresented: $sharingLink) { SampleLinkSheet(id: id) }",
             ".sheet(item: $restoreMenu) { entry in",
             ".sheet(item: $rowMenu, onDismiss: performArchiveAfterMenu) { target in",
             ".sheet(item: Binding(get: { archive.stopOffer(in: store) }, set: { archive.stop = $0 })) { offer in",

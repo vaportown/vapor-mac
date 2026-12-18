@@ -376,13 +376,37 @@ final class ComposerHistoryTests: XCTestCase {
         confirm.buttons["Cancel"].tap()
         XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
         XCTAssertTrue(remove.exists)
-        let mac = app.buttons["ios.target.mac"]
-        for id in ["laptop", "studio"] {
-            reveal(mac, in: app)
-            mac.tap()
+        func failed(_ message: String) {
+            if app.state == .runningForeground {
+                let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                image.name = message
+                image.lifetime = .keepAlways
+                self.add(image)
+            }
+            XCTFail(message)
+        }
+        // Removing the context changes the layout. The disappearing menu
+        // and the destination label must both settle before the return tap.
+        var previous = "Mac Studio"
+        for (id, name) in [("laptop", "MacBook"), ("studio", "Mac Studio")] {
+            let chooser = app.buttons["ios.target.mac"]
+            reveal(chooser, in: app)
+            let viewport = app.scrollViews.containing(.button, identifier: "ios.target.mac").firstMatch
+            let menu = app.buttons["ios.target.auto"]
+            guard !menu.exists, chooser.label == "Computer", chooser.value as? String == previous,
+                  chooser.isEnabled, viewport.exists, viewport.frame.intersection(app.frame).contains(chooser.frame)
+            else { return failed("Expected the full Computer control for \(previous) before choosing \(name)") }
+            tapSheetTarget(chooser, in: app, "Computer · " + previous)
             let host = app.buttons["ios.target.host." + id]
-            XCTAssertTrue(host.waitForExistence(timeout: 5))
-            host.tap()
+            guard host.waitForExistence(timeout: 5), host.isEnabled, !host.isSelected,
+                  host.wait(for: \.isHittable, toEqual: true, timeout: 5)
+            else { return failed("Expected the \(name) choice from \(previous)") }
+            tapSheetTarget(host, in: app, name)
+            let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", name), object: chooser)
+            guard host.waitForNonExistence(timeout: 5), !menu.exists,
+                  XCTWaiter.wait(for: [selected], timeout: 5) == .completed
+            else { return failed("Expected the menu to close and Computer to show \(name)") }
+            previous = name
             XCTAssertTrue(remove.waitForNonExistence(timeout: 5))
             XCTAssertFalse(app.staticTexts["Time zone UTC"].exists)
             XCTAssertEqual(editor.value as? String, "Keep my draft")

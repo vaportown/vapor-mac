@@ -304,12 +304,13 @@ printf "Test Case 'BTests.testB' passed (0.070 seconds)\\n"
 
     def test_a_hung_run_is_killed_and_reported_as_a_timeout(self):
         with tempfile.TemporaryDirectory() as tmp:
-            binary = Path(tmp) / "hang.xctest"
-            binary.write_text("#!/bin/sh\necho started\nexec sleep 30\n")
-            binary.chmod(binary.stat().st_mode | stat.S_IXUSR)
+            # Launch an installed executable. Checking a new executable on macOS
+            # can consume the whole timeout before the child emits any output.
+            script = Path(tmp) / "hang.sh"
+            script.write_text("echo started\nexec /bin/sleep 30\n")
             saved, check_budgets.RUN_TIMEOUT_S = check_budgets.RUN_TIMEOUT_S, 0.3
             try:
-                passed, wall_ms, log, timed_out = check_budgets.run_binary(str(binary), ["VaporMacCoreTests.ATests"])
+                passed, wall_ms, log, timed_out = check_budgets.run_binary("/bin/sh", [str(script)])
             finally:
                 check_budgets.RUN_TIMEOUT_S = saved
         self.assertEqual((passed, timed_out), (False, True))

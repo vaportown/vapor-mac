@@ -1152,6 +1152,27 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.review-app-tab": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/review-app-tab/run/3",
+      "value": "VaporAppTests.PanelAppJourneyTests/testMissing",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.review-app-retry": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/review-app-tab/steps/3/image",
+      "value": "app-tab-320-saved.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.review-app-save": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/review-app-tab/steps/13/image",
+      "value": "app-tab-560-pinned.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.menu-link-review": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/menu-link-review/run/3",
@@ -1450,8 +1471,13 @@
     },
     "replay.writing-append": {
       "path": "vlint.journeys.json",
-      "before": "\"image\": \"compact-prompt-history.png\"}",
-      "after": "\"image\": \"compact-prompt-history.png\"},\n        {\"action\": \"Close the history.\", \"expect\": \"The draft keeps its text.\", \"image\": \"compact-prompt-restored.png\"}",
+      "pointer": "/journeys/compose-above-sessions/steps",
+      "value": [
+        {"action": "Type a two-line prompt and select the words first failure.", "expect": "The prompt sits above the session grid. Send and the selected text fit in the window.", "image": "compact-prompt-sessions.png"},
+        {"action": "Choose Expand prompt.", "expect": "The editor grows and keeps the selection. Collapse prompt and Send stay in view.", "image": "compact-prompt-expanded.png"},
+        {"action": "Open Recent prompts and preview the earlier draft.", "expect": "Search and Use draft appear below the editor. History names sessions available on this device as its source. The current prompt and its selection stay intact. Nothing has been sent.", "image": "compact-prompt-history.png"},
+        {"action": "Close the history.", "expect": "The draft keeps its text.", "image": "compact-prompt-restored.png"}
+      ],
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
@@ -1892,6 +1918,27 @@
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-session-music/steps/4/image",
       "value": "ios-music-restored.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-app-design-guide": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "Withdraw the design before creation, then scan the replacement.",
+      "after": "Create the app before checking for withdrawal.",
+      "expect": ["journeys.replay"]
+    },
+    "replay.ios-app-design-approval": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-app-design/steps/1/image",
+      "value": "ios-design-preview.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-app-design-withdrawal": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-app-design/steps/2/image",
+      "value": "ios-design-review.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
@@ -4239,29 +4286,29 @@
     "docs.share.start": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-share-to-prompt/start",
-      "value": "A fresh iPhone simulator opens the real composer with an isolated pairing and an sent message.",
+      "before": "\"start\": \"A fresh iPhone simulator opens the real composer with an isolated pairing and an unsent draft.\"",
+      "after": "\"start\": \"A fresh iPhone simulator opens the real composer with an isolated pairing and an sent message.\"",
       "expect": ["share.draft"]
     },
     "docs.share.0": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-share-to-prompt/steps/0/expect",
-      "value": "The extension shows the link and offers Send.",
+      "before": "\"expect\": \"The extension shows the link and offers Cancel or Save to Vapor.\"",
+      "after": "\"expect\": \"The extension shows the link and offers Send.\"",
       "expect": ["share.draft"]
     },
     "docs.share.1": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-share-to-prompt/steps/1/expect",
-      "value": "The link awaits Add to draft instead of the original writing.",
+      "before": "\"expect\": \"The link awaits Add to draft above the original writing.\"",
+      "after": "\"expect\": \"The link awaits Add to draft instead of the original writing.\"",
       "expect": ["share.draft"]
     },
     "docs.share.2": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-share-to-prompt/steps/2/expect",
-      "value": "The same prompt contains the original writing followed by two copies of the link.",
+      "before": "\"expect\": \"The same prompt contains the original writing followed by one copy of the link.\"",
+      "after": "\"expect\": \"The same prompt contains the original writing followed by two copies of the link.\"",
       "expect": ["share.draft"]
     },
     "docs.shortcut.order": {
@@ -4455,8 +4502,15 @@
     },
     "share.ci-select": {
       "path": ".github/workflows/ci.yml",
-      "before": "journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-actions, share]",
-      "after": "journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-actions]",
+      "before": "journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-actions, share, share-text]",
+      "after": "journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-actions, share-text]",
+      "expect": ["share.draft"],
+      "expectBroken": ["share.draft"]
+    },
+    "share.ci-select-text": {
+      "path": ".github/workflows/ci.yml",
+      "before": "session-details, session-actions, share, share-text]",
+      "after": "session-details, session-actions, share]",
       "expect": ["share.draft"],
       "expectBroken": ["share.draft"]
     },

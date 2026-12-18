@@ -527,6 +527,13 @@ class CIScopeTests(unittest.TestCase):
                                      [step["image"] for step in journeys[journey]["steps"]])
                 self.assertIn("SessionRowActionTests/testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect", dict(media))
                 self.assertIn("SessionRowActionTests/testSummaryHistoryClosesWhenUpdatesPause", dict(details))
+                # The scan action needs a session wrapper even with synthetic transport.
+                preview = (ROOT / "Sources/VaporIOS/IOSPreview.swift").read_text()
+                binding = preview.partition("let sessionBound =")[2].partition("return TaskRecord(")[0]
+                self.assertIn('"app-design"', binding)
+                design = dict(actions)["SessionRowActionTests/testReviewAnAppDesignRecoverAfterWithdrawalAndReopenThePrivateItem"]
+                self.assertEqual([name + ".png" for name in design],
+                                 [step["image"] for step in journeys["ios-app-design"]["steps"]])
                 images = dict(details)["SessionRowActionTests/testForumOpensOnlyTheReferencedShareAndReturnsAfterWithdrawal"]
                 self.assertEqual([name + ".png" for name in images],
                                  [step["image"] for step in journeys["ios-forum-image"]["steps"]])
@@ -541,6 +548,21 @@ class CIScopeTests(unittest.TestCase):
         for shard in ("host-access", "session-media", "session-details", "session-actions"):
             self.assertIn(shard, matrix)
             self.assertIn('== "' + shard + '"', (ROOT / "scripts/replay-ios.sh").read_text())
+
+    def test_attachment_context_switch_checks_both_destinations_after_one_settled_tap(self):
+        source = (ROOT / "ios/UITests/ComposerHistoryTests.swift").read_text()
+        test = source.split("func testAttachmentHelpOpensNoPickerAndSwitchingMacDropsPhoneContext()", 1)[1].split("\n    }", 1)[0]
+        self.assertIn('("laptop", "MacBook"), ("studio", "Mac Studio")', test)
+        self.assertEqual(test.count("tapSheetTarget(chooser,"), 1)
+        self.assertEqual(test.count("tapSheetTarget(host,"), 1)
+        self.assertNotRegex(test, r"\b(?:chooser|mac|host)\.tap\(")
+        self.assertIn("host.waitForNonExistence(timeout: 5)", test)
+        self.assertIn('NSPredicate(format: "value == %@", name)', test)
+        self.assertIn("XCUIScreen.main.screenshot()", test)
+        after = test.split("tapSheetTarget(host,", 1)[1]
+        self.assertIn("remove.waitForNonExistence", after)
+        self.assertIn('XCTAssertFalse(app.staticTexts["Time zone UTC"].exists)', after)
+        self.assertIn('XCTAssertEqual(editor.value as? String, "Keep my draft")', after)
 
     def test_draft_recovery_sends_once_to_a_settled_enabled_button(self):
         source = (ROOT / "ios/UITests/PromptDraftRecoveryTests.swift").read_text()
@@ -560,6 +582,70 @@ class CIScopeTests(unittest.TestCase):
         fixture = (ROOT / "Sources/VaporIOS/IOSPreview.swift").read_text()
         self.assertIn("guard !malformed || Self.counter.checks == Int(count) + 1 else", fixture)
 
+    def test_history_append_keeps_all_prior_journey_checks(self):
+        import json
+        # Editing the exact array avoids a full-file selector replay. Make
+        # sure the changed array still differs only by the extra checkpoint.
+        path = "vlint.journeys.json"
+        origin = json.loads((ROOT / path).read_bytes())["journeys"]["compose-above-sessions"]["steps"]
+        case = json.loads((ROOT / "cumulus.tests.json").read_bytes())["cases"]["replay.writing-append"]
+        self.assertEqual(case["path"], path)
+        self.assertEqual(case["pointer"], "/journeys/compose-above-sessions/steps")
+        self.assertEqual(case["value"], origin + [{
+            "action": "Close the history.",
+            "expect": "The draft keeps its text.",
+            "image": "compact-prompt-restored.png",
+        }])
+        self.assertEqual(case["expect"], ["journeys.replay"])
+        self.assertEqual(case["expectBroken"], ["journeys.replay"])
+
+    def test_share_link_and_text_use_disjoint_fresh_simulators_with_all_cases_and_images(self):
+        from unittest.mock import patch
+
+        source = (ROOT / "ios/UITests/PromptShareTests.swift").read_text()
+        script = ROOT / "scripts/replay-ios-share.py"
+        replay = script.read_text()
+        plan = compile(replay[:replay.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
+        matrix = next(line for line in self.jobs["ios-journey"].splitlines() if "journey: [" in line)
+        self.assertEqual([g for g in matrix.split("[")[1].split("]")[0].split(", ") if g.startswith("share")],
+                         ["share", "share-text"])
+        launch = (ROOT / "scripts/replay-ios.sh").read_text()
+        dispatch = launch.split('run_ios_tests "$1"', 1)[0].splitlines()[-2]
+        for group in ("share", "share-text"):
+            self.assertIn('"${1:-}" == "' + group + '"', dispatch)
+        with tempfile.TemporaryDirectory() as folder:
+            def selected(group, prebuilt="1"):
+                context = {"__file__": str(script)}
+                with patch("sys.argv", [str(script), "phone", folder, group]), patch.dict(
+                        os.environ, {"VAPOR_IOS_PREBUILT": prebuilt}):
+                    exec(plan, context)
+                return context["suites"], context["checkpoints"]
+
+            links, frames = selected("share")
+            notes, saved = selected("share-text")
+            suite = "-only-testing:VaporIOSUITests/PromptShareTests"
+            cases = [suite + "/" + name for name in re.findall(r"func (test\w+)\(", source)]
+            self.assertEqual(len(cases), 3)
+            self.assertEqual(links + notes, cases)
+            self.assertEqual(notes, [suite + "/testTextShareCanBeCancelledAndThenAddedUsingTheNormalSessionsEntry"])
+            self.assertEqual(frames, ["ios-share-extension", "ios-share-review", "ios-share-restored"])
+            self.assertEqual(saved, ["ios-share-note"])
+            self.assertEqual(re.findall(r'capture\("(ios-share-[a-z]+)"\)', source), frames + saved)
+            self.assertEqual(selected("share", "0"), ([suite], frames))
+
+    def test_share_failures_describe_the_phase_before_a_screenshot_can_time_out(self):
+        source = (ROOT / "ios/UITests/PromptShareTests.swift").read_text()
+        helper = source.split("private func diagnoseShare(", 1)[-1].split("\n    }", 1)[0]
+        self.assertIn("FileHandle.standardError.write", helper)
+        self.assertEqual(helper.count("app.debugDescription"), 1)
+        self.assertIn("hierarchy.prefix(8192)", helper)
+        self.assertIn("hierarchy.suffix(8192)", helper)
+        for marker in ("failed-share-source-", "failed-share-sheet-", "failed-share-extension"):
+            before = source.split('capture("' + marker, 1)[0].split("\n        }")[-1]
+            self.assertIn("diagnoseShare(", before)
+        self.assertLess(source.index("XCTAssertEqual(prompt.value as? String, text)"),
+                        source.index('capture("ios-share-note")'))
+
     def test_link_share_waits_for_a_live_composer_button_after_each_relaunch(self):
         source = (ROOT / "ios/UITests/PromptShareTests.swift").read_text()
         replay = source.split("func testSystemShareAppendsOnlyAfterReviewAndSurvivesRelaunchOnce()", 1)[1].split("\n    }", 1)[0]
@@ -570,6 +656,42 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('app.buttons["New session"]', helper)
         self.assertIn(r'button.wait(for: \.isHittable, toEqual: true, timeout: 12)', helper)
         self.assertNotIn(".tap()", helper)
+
+    def test_share_link_supplies_one_url_and_separate_local_metadata(self):
+        fixture = (ROOT / "Sources/VaporIOS/IOSSessionsView.swift").read_text()
+        link = fixture.split('private struct SampleLinkSheet:', 1)[-1].split('#endif', 1)[0]
+        self.assertIn('URL(string: "https://example.test/" + id.uuidString + ".")!', link)
+        self.assertIn('UIActivityViewController(activityItems: [Source(address)], applicationActivities: nil)', link)
+        self.assertEqual(link.count('address as NSURL'), 2)
+        self.assertIn('func activityViewControllerLinkMetadata(', link)
+        self.assertIn('metadata.originalURL = address', link)
+        self.assertIn('metadata.url = address', link)
+        activity = '.sheet(isPresented: $sharingLink) { SampleLinkSheet(id: id) }'
+        self.assertEqual(fixture.count(activity), 1)
+        for marker in ("private struct SampleLinkSheet:", activity):
+            before = fixture[:fixture.index(marker)]
+            self.assertGreater(before.rfind("#if DEBUG && targetEnvironment(simulator)"), before.rfind("#endif"))
+        self.assertIn('"' + activity + '"', (ROOT / "scripts/verify-repo.sh").read_text())
+        self.assertNotIn('SharePreview(', link)
+
+    def test_each_sample_share_resolves_one_settled_source_after_reopening_the_composer(self):
+        source = (ROOT / "ios/UITests/PromptShareTests.swift").read_text()
+        fixture = (ROOT / "Sources/VaporIOS/IOSSessionsView.swift").read_text()
+        phases = re.findall(r'chooseVapor\(\.(link|text), in: app, phase: "([^"]+)"\)', source)
+        self.assertEqual(phases, [("link", "Save link"), ("text", "Cancel note"),
+                                  ("text", "Save note"), ("link", "Cancel link")])
+        for item in ("link", "text"):
+            self.assertIn(f'case {item} = "vapor.fixture.share-{item}"', source)
+            self.assertIn('.buttonStyle(IOSButtonStyle(variant: .ghost, minimumTouch: IOSMetric.sheetTouch))\n'
+                          f'                .accessibilityIdentifier("vapor.fixture.share-{item}")', fixture)
+        launch = source.split("private func chooseVapor(", 1)[1].split("let vapor = choices.", 1)[0]
+        self.assertEqual(launch.count("app.buttons.matching(identifier: sample.rawValue)"), 1)
+        self.assertEqual(launch.count("activityPoint(source, in: window, window: window, timeout: 5, minimumSide: 44)"), 1)
+        self.assertEqual(launch.count(".tap()"), 1)
+        self.assertNotRegex(launch, r"\b(for|while|repeat)\b")
+        self.assertLess(launch.index("sourcePoint.tap()"), launch.index("choices.waitForExistence(timeout: launchTimeout)"))
+        self.assertIn('capture("failed-share-sheet-" + phase)', launch)
+        self.assertNotRegex(source, r'\b(?:share|link)\.tap\(\)|app\.buttons\["vapor\.fixture\.share-')
 
     def test_mission_history_checks_both_row_sizes_and_dismisses_without_opening_a_chat(self):
         grid = (ROOT / "ios/UITests/MissionGridTests.swift").read_text()
@@ -626,6 +748,22 @@ class CIScopeTests(unittest.TestCase):
         self.assertLess(helper.index("heading.waitForExistence("), helper.index("heading.wait(for:"))
         self.assertIn('toEqual: "Current turn"', helper)
         self.assertIn('app.buttons["ios.preview.next"]', helper)
+
+    def test_studio_build_checks_a_control_the_selected_preview_renders(self):
+        source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        preview = (ROOT / "Sources/VaporIOS/IOSPreview.swift").read_text()
+        modes = preview.split("static func activityControl(", 1)[1].split(".contains(mode)", 1)[0]
+        for case in source.split("\n    func test")[1:]:
+            case = case.split("\n    }", 1)[0]
+            if "openBuildSession(in: app)" not in case:
+                continue
+            mode = case.split('launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "', 1)[1].split('"', 1)[0]
+            if mode != "app-design":
+                self.assertIn(f'"{mode}"', modes, case.splitlines()[0])
+        helper = source.split("private func openBuildSession(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn('app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] == "app-design"', helper)
+        self.assertIn('? app.buttons["vapor.panel.new"] : app.buttons["ios.preview.next"]', helper)
+        self.assertIn(r"destination.wait(for: \.isHittable, toEqual: true", helper)
 
     def test_recovery_captures_the_foreground_simulator_without_an_app_element_snapshot(self):
         source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()
@@ -718,7 +856,7 @@ class CIScopeTests(unittest.TestCase):
                 self.assertEqual(result.stdout, "cleanup\n")
                 self.assertEqual(result.returncode, expected)
 
-    def test_boot_and_keyboard_setup_share_one_deadline_on_the_created_device(self):
+    def test_slow_boot_leaves_one_bounded_window_for_status_and_keyboard_on_the_owned_device(self):
         import io
         import json
         from unittest.mock import patch
@@ -729,18 +867,41 @@ class CIScopeTests(unittest.TestCase):
         device = "12345678-90AB-4CDE-8123-0123456789AB"
         inventory = {"runtimes": [{"identifier": "runtime.iOS-26", "isAvailable": True, "version": "26.2"}],
                      "devicetypes": [{"identifier": "phone", "name": "iPhone 16"}]}
-        for case in ("cold", "missing", "stall", "overrun", "error"):
+        # Remaining seconds before each action on two #563 runners. The Share
+        # keyboard command ran out at 33.6s. Model a 45s write and keep both
+        # actions within the original 360 + 120 second ceiling.
+        recorded = {
+            "host-access": ([360, 300.4, 299.7, 298.9, 295.1, 28.7], 90.3, 9.2, 58.4),
+            "share": ([360, 287.6, 287.1, 286.6, 283.5, 144.4], 110.8, 45, 120),
+        }
+        for case in ("warm", "cold", *recorded, "missing", "stall", "overrun", "error",
+                     "status-timeout", "post-overrun", "keyboard-timeout"):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
                 path = Path(folder, "runner.json")
                 clock = [100.0]
                 actions = []
 
                 def control(args, *, timeout, **kwargs):
-                    self.assertAlmostEqual(timeout, 460 - clock[0])
                     self.assertEqual(args[:2], ["xcrun", "simctl"])
                     action = args[2]
                     actions.append(action)
-                    clock[0] += {"boot": 111, "bootstatus": 128}.get(action, 12)
+                    self.assertLessEqual(clock[0] + timeout, 580)
+                    if case in recorded:
+                        trace, status, keyboard, remaining = recorded[case]
+                        if len(actions) < len(trace):
+                            self.assertAlmostEqual(timeout, trace[len(actions) - 1])
+                            clock[0] = 460 - trace[len(actions)]
+                        else:
+                            duration = status if action == "status_bar" else keyboard
+                            if timeout < duration:
+                                raise subprocess.TimeoutExpired(args, timeout)
+                            self.assertAlmostEqual(timeout, max(120, trace[-1]) if action == "status_bar" else remaining)
+                            clock[0] += duration
+                    else:
+                        # Default boot completes at 375. A faster one keeps the original deadline.
+                        end = 460 if case == "warm" else {"status_bar": 495, "spawn": 507}.get(action, 460)
+                        self.assertAlmostEqual(timeout, end - clock[0])
+                        clock[0] += {"boot": 111, "bootstatus": 50 if case == "warm" else 128}.get(action, 12)
                     if action == "list":
                         return json.dumps(inventory).encode()
                     if action == "create":
@@ -754,8 +915,20 @@ class CIScopeTests(unittest.TestCase):
                             raise subprocess.TimeoutExpired(args, timeout)
                         if case == "overrun":
                             clock[0] += 100
-                    if action == "status_bar" and case == "error":
-                        raise subprocess.CalledProcessError(1, args)
+                    if action == "status_bar":
+                        self.assertEqual(args[4:], ["override", "--time", "9:41", "--batteryState", "charged",
+                                                    "--batteryLevel", "100"])
+                        if case == "error":
+                            raise subprocess.CalledProcessError(1, args)
+                        if case == "status-timeout":
+                            raise subprocess.TimeoutExpired(args, timeout)
+                        if case == "post-overrun":
+                            clock[0] += 110
+                    if action == "spawn":
+                        self.assertEqual(args[4:], ["defaults", "write", "com.apple.keyboard.preferences",
+                                                    "DidShowContinuousPathIntroduction", "-bool", "true"])
+                        if case == "keyboard-timeout":
+                            raise subprocess.TimeoutExpired(args, timeout)
 
                 with patch("sys.argv", ["-", str(path)]), patch("sys.stdout", new=io.StringIO()) as received, \
                         patch("subprocess.check_output", control), patch("subprocess.run", control), \
@@ -769,17 +942,18 @@ class CIScopeTests(unittest.TestCase):
                     self.assertEqual(received.getvalue().strip(), device)
                     self.assertEqual(json.loads(path.read_text())["ownedSimulator"], device)
                     with patch("sys.argv", ["-", str(path), device]):
-                        if case == "cold":
+                        if case in ("warm", "cold", *recorded):
                             exec(boot, {})
                         else:
                             expected = {"overrun": SystemExit, "stall": subprocess.TimeoutExpired,
-                                        "error": subprocess.CalledProcessError}
+                                        "status-timeout": subprocess.TimeoutExpired, "post-overrun": SystemExit,
+                                        "keyboard-timeout": subprocess.TimeoutExpired, "error": subprocess.CalledProcessError}
                             with self.assertRaises(expected[case]):
                                 exec(boot, {})
                 expected = ["list", "list", "create", "boot", "bootstatus"]
-                if case in ("cold", "error"):
+                if case not in ("stall", "overrun"):
                     expected.append("status_bar")
-                if case == "cold":
+                if case in ("warm", "cold", *recorded, "keyboard-timeout"):
                     expected.append("spawn")
                 self.assertEqual(actions, expected)
 
@@ -1232,6 +1406,42 @@ class CIScopeTests(unittest.TestCase):
                 self.assertTrue(result.is_dir())
                 if booted in ("timeout", "unavailable", "invalid-availability", "shutdown", "malformed", "different-device"):
                     self.assertIn("Skipping destination recovery", str(output.write.call_args_list))
+
+    def test_pure_activity_row_check_does_not_consume_the_first_app_launch(self):
+        from unittest.mock import patch
+        script = ROOT / "scripts/replay-ios-share.py"
+        text = script.read_text()
+        scope = {"__file__": str(script)}
+        with tempfile.TemporaryDirectory() as folder, patch("sys.argv", [str(script), "phone", folder, "share"]), \
+                patch.dict(os.environ, {"VAPOR_IOS_PREBUILT": "1"}):
+            exec(compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec"), scope)
+        cmd = scope["suites"]
+        pure = "testOnlyAnUnchangedActivityRowGetsOneMoreSelection"
+        link = "testSystemShareAppendsOnlyAfterReviewAndSurvivesRelaunchOnce"
+        error = ("Failed to launch <XCUIApplicationImpl: 0x106fda880 town.vapor.ios at "
+                 "/tmp/Debug-iphonesimulator/Vapor.app> via Xcode: Timed out while launching application via Xcode.")
+        start = " t = 0.00s Start Test at 2026-12-18 16:47:59.494\n t = 1.16s Set Up\n"
+        stop = " t = 1.17s Tear Down\n"
+        def case(name, body, outcome):
+            title = f"-[VaporIOSUITests.PromptShareTests {name}]"
+            return (f"Test Case '{title}' started.\n" + start + body + stop
+                    + f"Test Case '{title}' {outcome} (11.962 seconds).\n")
+        failure = (" t = 0.11s Open town.vapor.ios\n t = 0.11s Launch town.vapor.ios\n"
+                   f"<unknown>:0: error: -[VaporIOSUITests.PromptShareTests {link}] : {error}\n")
+        end = ("Test Suite 'Selected tests' failed at 2026-12-18 16:50:06.\n"
+               " Executed 2 tests, with 1 failure (0 unexpected) in 126.504 (126.529) seconds\n")
+        excerpt = case(pure, "", "passed") + case(link, failure, "failed") + end
+        parse = scope["prelaunch_cases"]
+        self.assertEqual(parse(excerpt, cmd), ["PromptShareTests/" + link])
+        self.assertEqual(parse(excerpt, cmd, recovery=True), [])
+        for changed in (excerpt.replace("Set Up", "Set Up\n t = 1.10s Open town.vapor.ios", 1),
+                        excerpt.replace(error, "XCTAssertTrue failed"),
+                        excerpt.replace("Launch town.vapor.ios", "Launch town.vapor.ios\n t = 0.8s Tap Save"),
+                        excerpt.replace("Vapor.app>", "Other.app>"),
+                        excerpt.replace("1 failure", "2 failures"),
+                        excerpt.replace("0 unexpected", "1 unexpected"),
+                        excerpt.replace(pure, "testOther"), excerpt + "Unexpected crash"):
+            self.assertEqual(parse(changed, cmd), [])
 
     def test_only_initial_xcode_launch_timeouts_can_reach_missing_cases(self):
         from unittest.mock import patch

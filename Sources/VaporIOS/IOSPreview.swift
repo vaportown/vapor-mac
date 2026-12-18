@@ -312,6 +312,17 @@ enum IOSPreview {
             ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "music"
     }
 
+    static let designLibrary: NativeAppsClient? = {
+        guard IOSPreviewScenario.current == .sessionRowActions, let id = IOSPreviewScenario.draftTestID,
+              ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "app-design" else { return nil }
+        return NativeAppsClient(directory: FileManager.default.temporaryDirectory
+            .appendingPathComponent("design-" + id.uuidString, isDirectory: true))
+    }()
+
+    static let appSuggestion = Data("""
+    {"app":"custom","id":"a5e551264f542684924f4b61a35860af26a67f1ab935652aa0acaea43ad7dfb1","target":"draft-v1.00112233445566778899aabbccddeeff.tag.note-url-tag","title":"Listening log"}
+    """.utf8)
+
     nonisolated static var forumImage: Bool {
         IOSPreviewScenario.current == .sessionRowActions &&
             ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "forum-image"
@@ -994,7 +1005,8 @@ enum IOSPreview {
     private static func task(id: String, host: String, title: String, state: TaskState, headline: String,
                              prompt: String? = nil, question: Bool = false, terminal: Bool = false) -> TaskRecord {
         let sessionBound = id == "studio-build" &&
-            ["handoff", "turn-image", "turn-reply"].contains(ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? "")
+            ["handoff", "turn-image", "turn-reply", "app-design"]
+                .contains(ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? "")
         return TaskRecord(id: id, prompt: prompt ?? title, title: title, provider: .codex, cwd: "/home/dev/src/vapor", project: "vapor",
             rexSession: terminal ? "" : "vapor", rexWindow: terminal ? nil : "review",
             accountId: sessionBound ? "codex:work" : nil, sessionId: sessionBound ? "build-wrapper" : nil, state: state, headline: headline,

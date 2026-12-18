@@ -11,7 +11,7 @@ import XCTest
 @testable import VaporApp
 
 /// Local replies only. Even an unexpected request cannot reach a daemon.
-private final class PanelLayoutHost: URLProtocol, @unchecked Sendable {
+final class PanelLayoutHost: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}

@@ -74,9 +74,16 @@ struct PhonePanelGuide: View {
     }
 }
 
+public extension EnvironmentValues {
+    /// The simulator supplies a disposable folder for the complete workflow,
+    /// including the installed list, editor and subsequent visits to the tab.
+    @Entry var phoneApps: NativeAppsClient?
+}
+
 /// The local library is read only after the person asks to see installed
 /// apps. Opening an item pins a reference for this visit without copying it.
 struct PhoneInstalledApps: View {
+    @Environment(\.phoneApps) private var library
     let choose: (NativeApp) -> Void
     @State private var requested = false
     @State private var apps: [NativeApp]?
@@ -96,11 +103,14 @@ struct PhoneInstalledApps: View {
                 ForEach(apps.prefix(limit)) { app in
                     FieldPageButton { choose(app) } label: {
                         HStack(spacing: 8) {
-                            VaporGlyphIcon(glyph: .apps, size: 15)
+                            VaporGlyphIcon(glyph: .apps, size: 15).accessibilityHidden(true)
                             Text(verbatim: app.view.name).lineLimit(2)
                             Spacer()
                         }.frame(minHeight: 44).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(verbatim: app.view.name))
+                    .accessibilityIdentifier("vapor.panel.installed.item")
                 }
                 if apps.count > limit { VaporPageFooter("More apps", limit: $limit, step: 16) }
             } else {
@@ -110,7 +120,7 @@ struct PhoneInstalledApps: View {
         .privacySensitive()
         .task(id: requested) {
             guard requested, apps == nil else { return }
-            let result = try? await NativeAppsClient().perform(.list, revision: nil)
+            let result = try? await (library ?? NativeAppsClient()).perform(.list, revision: nil)
             guard !Task.isCancelled else { return }
             if let result { apps = result.apps }
             else { failed = true; requested = false }
