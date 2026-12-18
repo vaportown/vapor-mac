@@ -97,9 +97,22 @@ run_ios_tests() {
     python3 "$ROOT_DIR/scripts/replay-ios-share.py" "$TASK_DEVICE" "$OUT_DIR" "$1"
 }
 
-python3 - "$OUT_DIR/runner.json" <<'PY'
-import json, pathlib, re, subprocess, sys
-inventory = lambda kind: json.loads(subprocess.check_output(['xcrun', 'simctl', 'list', kind, '-j']))[kind]
+# The cold setup allowance is ten minutes, including the four minutes
+# reserved for the app's own first launch. Never renew it between actions.
+TASK_DEVICE="$(python3 - "$OUT_DIR/runner.json" <<'PY'
+import json, os, pathlib, re, subprocess, sys, time
+deadline = time.monotonic() + 360
+
+def capture(action, *args):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        sys.exit(f'No simulator setup time left for {action}.')
+    print(f'Simulator setup {action} {args[0]} (up to {remaining:.1f}s)', file=sys.stderr)
+    return subprocess.check_output(['xcrun', 'simctl', action, *args], timeout=remaining)
+
+def inventory(kind):
+    return json.loads(capture('list', kind, '-j'))[kind]
+
 runtimes = [r for r in inventory('runtimes') if r.get('isAvailable') and '.iOS-' in r['identifier']]
 if not runtimes:
     sys.exit('No available iOS simulator runtime; provision one on the dedicated runner.')
@@ -119,24 +132,39 @@ if device_type is None:
 record = {'runtime': runtime['identifier'], 'runtimeVersion': runtime['version'],
           'deviceType': device_type['identifier'], 'deviceName': device_type['name'], 'previewBuild': 'Debug',
           'liveAPNsQualified': False}
-pathlib.Path(sys.argv[1]).write_text(json.dumps(record, indent=2) + '\n')
-PY
-RUNTIME_ID="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["runtime"])' "$OUT_DIR/runner.json")"
-DEVICE_TYPE="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["deviceType"])' "$OUT_DIR/runner.json")"
-TASK_DEVICE="$(xcrun simctl create "Vapor visual $(date +%s)-$$" "$DEVICE_TYPE" "$RUNTIME_ID")"
-python3 - "$OUT_DIR/runner.json" "$TASK_DEVICE" <<'PY'
-import json, pathlib, re, sys
-if not re.fullmatch(r'[A-Fa-f0-9]{8}(?:-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}', sys.argv[2]):
+name = f'Vapor visual {int(time.time())}-{os.getpid()}'
+device = capture('create', name, record['deviceType'], record['runtime']).decode().strip()
+if not re.fullmatch(r'[A-Fa-f0-9]{8}(?:-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}', device):
     sys.exit('simctl did not return an owned simulator UUID.')
-p = pathlib.Path(sys.argv[1]); d = json.loads(p.read_text()); d['ownedSimulator'] = sys.argv[2]
-p.write_text(json.dumps(d, indent=2) + '\n')
+record.update(ownedSimulator=device, setupDeadline=deadline)
+pathlib.Path(sys.argv[1]).write_text(json.dumps(record, indent=2) + '\n')
+print(device)
 PY
-xcrun simctl boot "$TASK_DEVICE"
-xcrun simctl bootstatus "$TASK_DEVICE" -b
-xcrun simctl status_bar "$TASK_DEVICE" override --time '9:41' --batteryState charged --batteryLevel 100
-# The first-use slide-to-type sheet can cover a visible keyboard accessory.
-# Mark it seen on this disposable simulator before the first editor appears.
-xcrun simctl spawn "$TASK_DEVICE" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+)"
+# Publish the UUID to the EXIT trap before booting.
+python3 - "$OUT_DIR/runner.json" "$TASK_DEVICE" <<'PY'
+import json, pathlib, subprocess, sys, time
+path = pathlib.Path(sys.argv[1])
+record = json.loads(path.read_text())
+device = sys.argv[2]
+if device != record['ownedSimulator']:
+    sys.exit('Setup needs the task-owned simulator.')
+deadline = record.pop('setupDeadline')
+path.write_text(json.dumps(record, indent=2) + '\n')
+
+def control(action, *args):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        sys.exit(f'No simulator setup time left for {action}.')
+    print(f'Simulator setup {action} (up to {remaining:.1f}s)', flush=True)
+    subprocess.run(['xcrun', 'simctl', action, device, *args], timeout=remaining, check=True)
+
+control('boot')
+control('bootstatus', '-b')
+control('status_bar', 'override', '--time', '9:41', '--batteryState', 'charged', '--batteryLevel', '100')
+# Mark the slide-to-type introduction seen before the first editor appears.
+control('spawn', 'defaults', 'write', 'com.apple.keyboard.preferences', 'DidShowContinuousPathIntroduction', '-bool', 'true')
+PY
 if [[ "${1:-}" == "writing" || "${1:-}" == "composer-history" || "${1:-}" == "draft-recovery" || "${1:-}" == "share" || "${1:-}" == "access" || "${1:-}" == "host-access" || "${1:-}" == "session-media" || "${1:-}" == "session-details" || "${1:-}" == "session-actions" ]]; then
     run_ios_tests "$1"
     exit 0

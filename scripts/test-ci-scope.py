@@ -572,13 +572,78 @@ class CIScopeTests(unittest.TestCase):
                 self.assertEqual(result.stdout, "cleanup\n")
                 self.assertEqual(result.returncode, expected)
 
+    def test_boot_and_keyboard_setup_share_one_deadline_on_the_created_device(self):
+        import io
+        import json
+        from unittest.mock import patch
+        replay = (ROOT / "scripts/replay-ios.sh").read_text()
+        setup = replay.split('python3 - "$OUT_DIR/runner.json" <<', 1)[1].split('run_ios_tests "$1"', 1)[0]
+        create, boot = [compile(block.split("\nPY\n", 1)[0], "setup", "exec")
+                        for block in setup.split("'PY'\n")[1:]]
+        device = "12345678-90AB-4CDE-8123-0123456789AB"
+        inventory = {"runtimes": [{"identifier": "runtime.iOS-26", "isAvailable": True, "version": "26.2"}],
+                     "devicetypes": [{"identifier": "phone", "name": "iPhone 16"}]}
+        for case in ("cold", "missing", "stall", "overrun", "error"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                path = Path(folder, "runner.json")
+                clock = [100.0]
+                actions = []
+
+                def control(args, *, timeout, **kwargs):
+                    self.assertAlmostEqual(timeout, 460 - clock[0])
+                    self.assertEqual(args[:2], ["xcrun", "simctl"])
+                    action = args[2]
+                    actions.append(action)
+                    clock[0] += {"boot": 111, "bootstatus": 128}.get(action, 12)
+                    if action == "list":
+                        return json.dumps(inventory).encode()
+                    if action == "create":
+                        self.assertEqual(args[-2:], ["phone", "runtime.iOS-26"])
+                        return ("booted" if case == "missing" else device).encode()
+                    self.assertEqual(args[3], device)
+                    self.assertTrue(kwargs["check"])
+                    if action == "bootstatus":
+                        self.assertEqual(args[-1], "-b")
+                        if case == "stall":
+                            raise subprocess.TimeoutExpired(args, timeout)
+                        if case == "overrun":
+                            clock[0] += 100
+                    if action == "status_bar" and case == "error":
+                        raise subprocess.CalledProcessError(1, args)
+
+                with patch("sys.argv", ["-", str(path)]), patch("sys.stdout", new=io.StringIO()) as received, \
+                        patch("subprocess.check_output", control), patch("subprocess.run", control), \
+                        patch("time.monotonic", lambda: clock[0]):
+                    if case == "missing":
+                        with self.assertRaises(SystemExit):
+                            exec(create, {})
+                        self.assertEqual(received.getvalue(), "")
+                        continue
+                    exec(create, {})
+                    self.assertEqual(received.getvalue().strip(), device)
+                    self.assertEqual(json.loads(path.read_text())["ownedSimulator"], device)
+                    with patch("sys.argv", ["-", str(path), device]):
+                        if case == "cold":
+                            exec(boot, {})
+                        else:
+                            expected = {"overrun": SystemExit, "stall": subprocess.TimeoutExpired,
+                                        "error": subprocess.CalledProcessError}
+                            with self.assertRaises(expected[case]):
+                                exec(boot, {})
+                expected = ["list", "list", "create", "boot", "bootstatus"]
+                if case in ("cold", "error"):
+                    expected.append("status_bar")
+                if case == "cold":
+                    expected.append("spawn")
+                self.assertEqual(actions, expected)
+
     def test_prebuilt_journeys_require_the_archived_frame_checker_without_compiling(self):
         build = step_run_script(self.jobs["ios-compile"], "Build iOS companion and UI test runner once")
         self.assertIn("ios/Journeys/CheckFrame.swift -o dist/ios-Debug/Build/check-frame", build)
         self.assertIn('ios-simulator-products.tar" Products check-frame', build)
         replay = (ROOT / "scripts/replay-ios.sh").read_text(encoding="utf-8")
         start = replay.index('if [[ "${VAPOR_IOS_PREBUILT:-0}" == "1" ]]')
-        setup = replay[start:replay.index('python3 - "$OUT_DIR/runner.json" <<', start)]
+        setup = replay[start:replay.index('TASK_DEVICE="$(python3 - "$OUT_DIR/runner.json" <<', start)]
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             checker = root / "dist/ios-Debug/Build/check-frame"
