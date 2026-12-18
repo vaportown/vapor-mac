@@ -1,1 +1,0 @@
-- Click a link in the menu bar panel to review its destination even while another app has focus. Clicking the link after seeing its preview opens it without opening the session.
