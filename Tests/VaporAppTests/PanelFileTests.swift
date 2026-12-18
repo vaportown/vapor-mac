@@ -364,6 +364,34 @@ func checkPanelBack<Panel: View>(_ panel: Panel, width: CGFloat, prefix: String,
         XCTAssertEqual(next.pinningFile(id), next)
     }
 
+    func testFileChipsKeepTheReadersTokenBoundaries() {
+        let next = "f_" + String(repeating: "2", count: 26)
+        let examples = [
+            "f_bad [\(id)] ‘\(next)’",
+            "🧑🏾‍💻\u{2003}\(id).\r\n\(next)",
+            "\(id),\(id);(\(next))",
+            "f_f_ \(id)\u{00a0}\"\(next).\"",
+        ]
+        for text in examples {
+            XCTAssertEqual(PanelFileChips.ids(in: text), [id, next], text)
+        }
+        for token in ["\(id)..", "\(id).md", "./\(id)", "é\(id)", "\(id)é",
+                      "\(id)\u{301}", "\u{600}\(id)", "\(id).\u{301}", "(\u{301}\(id)",
+                      String(id.dropLast()) + "📝", String(id.dropLast()) + "u"] {
+            XCTAssertEqual(PanelFileChips.ids(in: token + " " + next), [next], token)
+        }
+    }
+
+    func testFileChipsLimitTheReplyBytesAndReturnTheFirstEightDistinctIDsInOrder() {
+        let ids = (0..<10).map { "f_" + String(repeating: String($0), count: 26) }
+        let many = ([id, id] + ids).joined(separator: " ")
+        XCTAssertEqual(PanelFileChips.ids(in: many), [id, ids[0]] + Array(ids[2...7]))
+        let tail = " " + id
+        let reply = "é" + String(repeating: "x", count: 1_048_576 - 2 - tail.utf8.count) + tail
+        XCTAssertEqual(PanelFileChips.ids(in: reply), [id])
+        XCTAssertEqual(PanelFileChips.ids(in: reply + " "), [])
+    }
+
     func testInspectFileNeedsAnExplicitSecondPressToPinIt() throws {
         @MainActor final class History {
             var actions = [String]()
