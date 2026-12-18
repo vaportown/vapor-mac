@@ -1,0 +1,1 @@
+- Open and close previews faster in long archives when you use Full Keyboard Access or assistive navigation.

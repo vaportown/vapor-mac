@@ -78,7 +78,10 @@ import XCTest
         let frame = CGRect(x: 0, y: 0, width: 480, height: 10_000)
         window.updateGrid(frames: [:], clip: first)
         window.attach(history, section: .init(frame: frame, count: 100, step: 100, detail: nil))
-        func lines() -> [Int] { history.lines(count: 100, detail: 40, accessible: false) }
+        func lines() -> [Int] {
+            if let groups = history.documentGroups(count: 100, accessible: false) { return groups.flatMap { $0 } }
+            return history.lines(count: 100, detail: 40)
+        }
         let start = lines()
         XCTAssertEqual(start.first, 0)
         XCTAssertEqual(start.last, 40)
@@ -94,7 +97,7 @@ import XCTest
         window.finishDrag()
         XCTAssertEqual(lines().first, 40)
         XCTAssertEqual(lines().last, 99)
-        XCTAssertEqual(history.lines(count: 100, detail: nil, accessible: true), Array(0..<100))
+        XCTAssertEqual(history.documentGroups(count: 100, accessible: true)?.flatMap { $0 }, Array(0..<100))
         keyboard.enabled = true
         window.updateGrid(frames: [:], clip: end)
         XCTAssertEqual(lines(), Array(0..<100))
@@ -115,7 +118,7 @@ import XCTest
             let frame = CGRect(x: 0, y: 0, width: 480, height: CGFloat(count * 100 - 8))
             band.section = .init(frame: frame, count: count, step: 100, detail: nil)
             band.update(clip: CGRect(x: 0, y: top, width: 480, height: 300), keyboard: false, pressed: false)
-            let rows = band.positions(count: count, detail: nil, accessible: false, layout: layout)
+            let rows = band.positions(count: count, detail: nil, layout: layout)
             XCTAssertEqual(Set(rows.map(\.id)).count, rows.count)
             XCTAssertTrue(rows.allSatisfy(\.reuse))
             return rows
@@ -134,7 +137,7 @@ import XCTest
         // A session moving into the tracked list or changing the number of
         // columns must not redirect a press to a new record in that position.
         for changed in [OlderSessionBand.Layout(columns: 2, hidden: []), .init(columns: 3, hidden: ["tracked"])] {
-            let shifted = band.positions(count: 34, detail: nil, accessible: false, layout: changed)
+            let shifted = band.positions(count: 34, detail: nil, layout: changed)
             XCTAssertTrue(Set(shifted.map(\.id)).isDisjoint(with: appended.map(\.id)))
         }
     }
@@ -144,9 +147,8 @@ import XCTest
         band.section = .init(frame: CGRect(x: 0, y: 0, width: 480, height: 10_192), count: 100, step: 100, detail: 2)
         let first = CGRect(x: 0, y: 0, width: 480, height: 300)
         let end = first.offsetBy(dx: 0, dy: 9_892)
-        func positions(accessible: Bool = false) -> [OlderSessionBand.Line] {
-            let rows = band.positions(count: 100, detail: 2, accessible: accessible,
-                                      layout: .init(columns: 3, hidden: []))
+        func positions() -> [OlderSessionBand.Line] {
+            let rows = band.positions(count: 100, detail: 2, layout: .init(columns: 3, hidden: []))
             XCTAssertEqual(Set(rows.map(\.id)).count, rows.count)
             return rows
         }
@@ -165,28 +167,45 @@ import XCTest
         XCTAssertEqual(released.first?.id, start[2].id)
         XCTAssertEqual(released.first { $0.index == 98 }?.id, .row(98))
 
-        let all = (0..<100).map(OlderSessionBand.Line.ID.row)
-        XCTAssertEqual(positions(accessible: true).map(\.id), all)
+        let all = Array(0..<100)
+        XCTAssertEqual(band.documentGroups(count: 100, accessible: true)?.flatMap { $0 }, all)
         band.update(clip: end, keyboard: true, pressed: false)
-        XCTAssertEqual(positions().map(\.id), all)
+        XCTAssertEqual(band.documentGroups(count: 100, accessible: false)?.flatMap { $0 }, all)
         band.update(clip: first, keyboard: false, pressed: false)
+        XCTAssertNil(band.documentGroups(count: 100, accessible: false))
         XCTAssertEqual(positions().map(\.id), start.map(\.id))
     }
 
     func testHistoryUsesDocumentOrderOnTheFirstKeyboardFrame() {
         let band = OlderSessionBand()
         let layout = OlderSessionBand.Layout(columns: 3, hidden: [])
-        func positions() -> [OlderSessionBand.Line.ID] {
-            band.positions(count: 100, detail: nil, accessible: false, layout: layout, initialKeyboard: true).map(\.id)
+        func groups() -> [Range<Int>]? {
+            band.documentGroups(count: 100, accessible: false, initialKeyboard: true)
         }
-        let all = (0..<100).map(OlderSessionBand.Line.ID.row)
-        XCTAssertEqual(positions(), all)
+        XCTAssertEqual(groups()?.flatMap { $0 }, Array(0..<100))
         let clip = CGRect(x: 0, y: 0, width: 480, height: 300)
         band.section = .init(frame: CGRect(x: 0, y: 0, width: 480, height: 9_992), count: 100, step: 100, detail: nil)
         band.update(clip: clip, keyboard: true, pressed: false)
-        XCTAssertEqual(positions(), all)
+        XCTAssertEqual(groups()?.flatMap { $0 }, Array(0..<100))
         band.update(clip: clip, keyboard: false, pressed: false)
-        XCTAssertEqual(positions(), (0..<6).map { .position($0, layout) })
+        XCTAssertNil(groups())
+        XCTAssertEqual(band.positions(count: 100, detail: nil, layout: layout).map(\.id),
+                       (0..<6).map { .position($0, layout) })
+    }
+
+    // spec[verify session.archive.list] spec[verify session.grid.layout]
+    func testDocumentGroupsKeepEveryLineInOrderAsTheLastGroupFills() throws {
+        let band = OlderSessionBand()
+        var previous: [Range<Int>] = []
+        for count in [0, 1, 15, 16, 17, 31, 32, 33, 667, 675] {
+            let groups = try XCTUnwrap(band.documentGroups(count: count, accessible: true))
+            XCTAssertEqual(groups.flatMap { $0 }, Array(0..<count))
+            XCTAssertTrue(groups.allSatisfy { !$0.isEmpty && $0.count <= 16 })
+            XCTAssertEqual(Array(groups.prefix(previous.count)).map(\.lowerBound), previous.map(\.lowerBound))
+            XCTAssertTrue(groups.starts(with: previous.dropLast()))
+            XCTAssertNil(band.documentGroups(count: count, accessible: false))
+            previous = groups
+        }
     }
 
     func testHistoryReleasesTheOldPositionsAfterResizingDuringAPress() {
@@ -195,7 +214,7 @@ import XCTest
         let short = CGRect(x: 0, y: 1_100, width: 480, height: 300)
         let tall = CGRect(x: 0, y: 1_100, width: 480, height: 500)
         func positions() -> [OlderSessionBand.Line] {
-            band.positions(count: 100, detail: nil, accessible: false, layout: .init(columns: 3, hidden: []))
+            band.positions(count: 100, detail: nil, layout: .init(columns: 3, hidden: []))
         }
         band.update(clip: short, keyboard: false, pressed: false)
         band.update(clip: tall, keyboard: false, pressed: true)
