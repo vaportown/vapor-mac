@@ -3,10 +3,60 @@
 
 import Foundation
 
-/// Safe, deterministic account slug generator (`[a-z0-9-]`, max 32 chars, collision-deduped).
+/// Login IDs share the daemon’s email rules. Profile folder slugs have a 32-character limit.
 public enum AccountSlug {
     public static let maxLength = 32
     public static let fallbackSlug = "account"
+
+    /// Short prefix used for default harness IDs (`claude`, `codex`, `agy`).
+    public static func providerIdPrefix(_ provider: ProviderKind) -> String {
+        switch provider {
+        case .claude: "claude"
+        case .codex: "codex"
+        case .antigravity: "agy"
+        case .unknown(let raw): raw
+        }
+    }
+
+    /// Deterministically turns an email address into a short, readable slug
+    /// (for example `alice@example.com` -> `alice-example`, `ops@mail.example` -> `ops-mail`).
+    /// Drops the final top-level domain label when a dot is present. Returns `nil` for non-email input.
+    public static func slugifyEmail(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.utf8.count <= 254, trimmed.utf8.allSatisfy({ (33...126).contains($0) }) else { return nil }
+        let parts = trimmed.split(separator: "@", omittingEmptySubsequences: false)
+        guard parts.count == 2 else { return nil }
+        let local = String(parts[0])
+        let domain = String(parts[1])
+        guard !local.isEmpty, !domain.isEmpty,
+              !domain.hasPrefix("."), !domain.hasSuffix("."), !domain.contains("..") else {
+            return nil
+        }
+        let host: String
+        if let dot = domain.lastIndex(of: "."), dot > domain.startIndex {
+            host = String(domain[..<dot])
+        } else {
+            host = domain
+        }
+        func hasAsciiAlnum(_ s: String) -> Bool {
+            s.unicodeScalars.contains { ($0.value >= 48 && $0.value <= 57) || ($0.value >= 65 && $0.value <= 90) || ($0.value >= 97 && $0.value <= 122) }
+        }
+        guard hasAsciiAlnum(local), hasAsciiAlnum(host) else { return nil }
+        return sanitize("\(local)-\(host)", limit: 254)
+    }
+
+    /// Builds a collision-free default harness ID from `email` (e.g. `agy:alice-example`).
+    public static func defaultHarnessId(provider: ProviderKind, email: String, existingIds: Set<String> = []) -> String? {
+        guard let slug = slugifyEmail(email) else { return nil }
+        let base = "\(providerIdPrefix(provider)):\(slug)"
+        var id = base
+        var suffix = 2
+        while existingIds.contains(id) {
+            id = "\(base)-\(suffix)"
+            suffix += 1
+        }
+        return id
+    }
 
     /// Converts an arbitrary label (e.g., email or display name) into a safe `[a-z0-9-]` slug
     /// of at most 32 characters, deduplicating against `existingIds` with `-2`, `-3`, etc.
@@ -35,7 +85,7 @@ public enum AccountSlug {
         }
     }
 
-    private static func sanitize(_ raw: String) -> String {
+    private static func sanitize(_ raw: String, limit: Int = maxLength) -> String {
         let lower = raw.lowercased()
         var out = ""
         out.reserveCapacity(min(lower.count, maxLength))
@@ -57,8 +107,8 @@ public enum AccountSlug {
             out.removeLast()
         }
 
-        if out.count > maxLength {
-            out = String(out.prefix(maxLength))
+        if out.count > limit {
+            out = String(out.prefix(limit))
             while out.hasSuffix("-") {
                 out.removeLast()
             }

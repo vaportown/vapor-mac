@@ -125,6 +125,8 @@ enum HarnessMenu {
         case compose
         case signIn
         case browserSettings
+        case activateSlot
+        case renewSignIn
         case reset(via: AccountActionTarget?)
         case routing(hold: Bool)
         case remove
@@ -168,18 +170,33 @@ enum HarnessMenu {
                     perform(.reset(via: nil))
                 }))
         }
+        if available, account.provider == .antigravity, target.isLocal,
+           account.exclusiveSlot?.state == .parked, !store.isBusy {
+            items.append(VaporMenuItem(
+                id: "activate.\(account.id)", title: "Switch active login",
+                glyph: .play, action: { perform(.activateSlot) }
+            ))
+        }
         // With no reading, Settings keeps the setup step in the row.
+        let isAntigravity = account.provider == .antigravity
         if available, store.offersBrowserSetup(for: account), !showsBrowserSettings || account.usage != nil {
             if showsBrowserSettings && !browserRunning(store) {
                 items.append(VaporMenuItem(
-                    id: "browser-reset.\(account.id)", title: "Set up Vapor Browser", detail: "For Claude resets",
+                    id: "browser-reset.\(account.id)", title: "Set up Vapor Browser",
+                    detail: isAntigravity ? "For Antigravity switching" : "For Claude resets and renewals",
                     glyph: .gear, action: { perform(.browserSettings) }
                 ))
             } else if store.localBrowserPath != nil {
                 items.append(VaporMenuItem(
-                    id: "signin-reset.\(account.id)", title: "Sign in to claude.ai…", glyph: .key, action: { perform(.signIn) }
+                    id: "signin-reset.\(account.id)", title: isAntigravity ? "Sign in to Google…" : "Sign in to claude.ai…", glyph: .key, action: { perform(.signIn) }
                 ))
             }
+        }
+        if available, target.isLocal, account.needsClaudeRenewal(at: store.nowSecs), !store.isBusy {
+            items.append(VaporMenuItem(
+                id: "renew.\(account.id)", title: "Renew sign-in",
+                glyph: .refresh, action: { perform(.renewSignIn) }
+            ))
         }
 
         let checkReset = needsResetCheck(account)
@@ -331,6 +348,10 @@ private struct ProviderLoginRows: View {
             store.openBrowserSignIn(for: current, hostId: target.hostID)
         case .browserSettings:
             openBrowserSettings?()
+        case .activateSlot:
+            Task { await store.activateAccountSlot(target) }
+        case .renewSignIn:
+            Task { await store.renewClaudeSignIn(target) }
         case .reset(let peer):
             Task { await store.claimReset(target, via: peer) }
         case .routing(let hold):
@@ -386,7 +407,21 @@ private struct ProviderLoginRows: View {
 
             let groups = account.isPreviousLogin ? 0 : account.usage?.groups.count ?? 0
             let groupLabel = detailed && groups > 0 ? "\(groups) quota group\(groups == 1 ? "" : "s")" : nil
-            let origin = [login?.plan, groupLabel, target.isLocal ? nil : host,
+            let slotLabel: String? = switch account.exclusiveSlot?.state {
+            case .active: "Active slot"
+            case .parked: "Parked"
+            case .switching: "Switching"
+            case nil: nil
+            }
+            let expiryLabel: String? = {
+                guard account.provider == .claude, let expires = account.claudeLoginExpiresAtSecs else { return nil }
+                if expires <= now { return "Sign-in expired" }
+                let remaining = expires - now
+                guard account.needsClaudeRenewal(at: now) else { return nil }
+                let days = 1 + (remaining - 1) / 86_400
+                return "Sign-in expires in \(days)d"
+            }()
+            let origin = [slotLabel, expiryLabel, login?.plan, groupLabel, target.isLocal ? nil : host,
                           detailed || !reading.fresh ? reading.age : nil].compactMap { $0 }.joined(separator: " · ")
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 6) {
@@ -454,10 +489,17 @@ private struct ProviderLoginRows: View {
                     .disabled(store.isBusy)
                     .help("Ask \(account.provider.displayName) to apply the earned reset for this login.")
             }
+            if detailed, !account.isPreviousLogin {
+                Text(account.id)
+                    .font(VaporFont.code(10.5))
+                    .foregroundStyle(VaporTheme.inkMuted)
+                    .textSelection(.enabled)
+            }
             if available, detailed, account.usage == nil, let openBrowserSettings, store.offersBrowserSetup(for: account) {
+                let isAntigravity = account.provider == .antigravity
                 VStack(alignment: .leading, spacing: 4) {
                     if HarnessMenu.browserRunning(store) {
-                        Button("Sign in to claude.ai") {
+                        Button(isAntigravity ? "Sign in to Google" : "Sign in to claude.ai") {
                             guard let current = target.current(in: store.state, mode: store.connectionMode) else { return }
                             store.openBrowserSignIn(for: current, hostId: target.hostID)
                         }
@@ -466,7 +508,8 @@ private struct ProviderLoginRows: View {
                         Button("Set up Vapor Browser", action: openBrowserSettings)
                             .accessibilityIdentifier("vapor.account.browserSetup." + account.id)
                     }
-                    Text("Optional for Claude reset checks.").font(VaporFont.reading(11.5))
+                    Text(isAntigravity ? "Required for switching Antigravity logins." : "Optional for Claude reset checks and sign-in renewal.")
+                        .font(VaporFont.reading(11.5))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .buttonStyle(VaporActionButtonStyle())

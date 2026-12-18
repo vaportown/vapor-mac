@@ -98,14 +98,14 @@
   "reset.request": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "With the login changes on aa4893e2, Check for reset can appear at 98% weekly Claude usage without a recorded offer. Claim reset uses the offer flag. Both use the selected host’s claim-reset POST with by=person. Submitted and restored trigger success. The 20 request and host safety tests passed. Settings showed Claim reset, allowances, reset times, and all three Trail estimate cases. On 8ad075a9 the same journey step now has a unique line anchor and an exact result check. Changing the result broke this claim.",
-    "fingerprint": "0781813b0977c03e1b00575a4747369b59202294e3fe60c72274f1b1db250006"
+    "evidence": "ClaimResetHostSafetyTests passed for host selection, stale replies, and local sign-in. LoginReadingTests confirmed Claim reset appears once and Settings routes to browser setup. The manager offers Check for reset at 98 percent without an earned offer. Both reset paths call claimReset with the selected host and person as requester. The renewal and slot actions use separate endpoints.",
+    "fingerprint": "e0c38a6e5e7c90bf0816ff463b65ab96bb1fbd3f92c0f6a8f94da42a05b7ceb0"
   },
   "reset.sign-in": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "On b796fdbc with the menu patch, replay 14 showed five aligned actions. The README capture showed four without a reset offer. Both showed a pencil beside Use any Claude login. ProviderLoginsSection and PoolStore require a current local login, a connected host, and a local browser. The arguments select that login, the Claude usage page, and the Return to agent prompt. Verified without signing in. On 8ad075a9 the same journey step now has a unique line anchor and an exact result check. Changing the result broke this claim.",
-    "fingerprint": "18bf64a7ffd8a121b26b1fc013fef4b52219a4cf8d320670c5adb4247c521b69"
+    "evidence": "LoginReadingTests.testClaimAndOptionalBrowserSetupRemainAvailableThroughManage and the local sign-in host revalidation test in ClaimResetHostSafetyTests passed. The managed host and loopback browser gates remain. The Claude branch uses its harness ID and claude.ai/settings/usage with Return to agent. The Google branch applies only to Antigravity.",
+    "fingerprint": "55442947dc2f48188fe1abad3a007af8240b8cdf6f1afa986cb9a4a549ee55a1"
   },
   "review.scope": {
     "assessment": "supported",

@@ -169,12 +169,21 @@ final class HarnessReplyTests: XCTestCase {
             return XCTFail("A local reset must stay on this Mac.")
         }
 
-        for (provider, session) in [(ProviderKind.codex, "Use any Codex login"), (.antigravity, "Use any Antigravity login")] {
-            row = AccountRecord(id: "other", label: "Other (local)", provider: provider, readiness: .ready)
-            let other = commands()
-            XCTAssertEqual(other.map(\.title), [session, "Pause routing", "Remove login"])
-            XCTAssertEqual(other.map(\.subtitle), [nil, nil, "CLI"])
-            XCTAssertEqual(other.map(\.detail), [nil, nil, nil])
+        row = AccountRecord(id: "other", label: "Other (local)", provider: .codex, readiness: .ready)
+        let codex = commands()
+        XCTAssertEqual(codex.map(\.title), ["Use any Codex login", "Pause routing", "Remove login"])
+        XCTAssertEqual(codex.map(\.subtitle), [nil, nil, "CLI"])
+        XCTAssertEqual(codex.map(\.detail), [nil, nil, nil])
+
+        row = AccountRecord(id: "other", label: "Other (local)", provider: .antigravity, readiness: .ready)
+        actions = []
+        let agy = commands()
+        XCTAssertEqual(agy.map(\.title), ["Use any Antigravity login", "Sign in to Google…", "Pause routing", "Remove login"])
+        XCTAssertEqual(agy.map(\.subtitle), [nil, nil, nil, "CLI"])
+        XCTAssertEqual(agy.map(\.detail), [nil, nil, nil, nil])
+        agy.first { $0.title == "Sign in to Google…" }?.action()
+        guard actions.count == 1, case .signIn = actions.first else {
+            return XCTFail("Google sign-in must open the selected login.")
         }
         row = AccountRecord(id: "custom", label: "Custom", provider: .unknown("custom"), readiness: .ready)
         XCTAssertEqual(commands().map(\.title), ["Pause routing", "Remove login"])

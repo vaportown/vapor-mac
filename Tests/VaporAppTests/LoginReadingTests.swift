@@ -289,6 +289,43 @@ final class LoginReadingTests: XCTestCase {
         XCTAssertFalse(text.contains("Claim reset"))
     }
 
+    // spec[verify harness.identity.not-fungible]
+    func testParkedLoginAndClaudeRenewalStayWithTheSelectedHarness() async {
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [])
+        store.localBrowserPath = "/fixture/browser"
+        let parked = AccountRecord(id: "agy:second", label: "second@example.com", provider: .antigravity, readiness: .ready)
+            .withExclusiveSlot(.init(state: .parked, email: "second@example.com", browserProfile: "agy:second"))
+        var claude = AccountRecord(id: "claude:one", label: "One", provider: .claude, readiness: .signedOut)
+        func titles(_ row: AccountRecord) -> [String] {
+            let target = AccountActionTarget(row: row, origin: store.connectionMode, hosts: store.state.hosts)
+            return HarnessMenu.items(for: target, in: store) { _ in
+                XCTFail("Viewing the menu must not sign in.")
+            }.map(\.title)
+        }
+        store.state.accounts = [parked, claude]
+        XCTAssertTrue(titles(parked).contains("Sign in to Google…"))
+        XCTAssertTrue(titles(parked).contains("Switch active login"))
+        XCTAssertFalse(titles(parked).contains("Renew sign-in"))
+        XCTAssertTrue(titles(claude).contains("Renew sign-in"))
+        XCTAssertFalse(titles(claude).contains("Switch active login"))
+        XCTAssertNotNil(store.antigravityEnrollmentTarget)
+        let duplicate = await store.addParkedAntigravity(email: " SECOND@example.com ")
+        XCTAssertFalse(duplicate)
+        XCTAssertEqual(store.state.accounts.count, 2)
+        let active = parked.withExclusiveSlot(.init(state: .active))
+        claude.readiness = .ready
+        store.state.accounts = [active, claude]
+        XCTAssertFalse(titles(parked).contains("Switch active login"))
+        XCTAssertFalse(titles(claude).contains("Renew sign-in"))
+        for width: CGFloat in [320, 540] {
+            let text = screen(store, width: width, detailed: true)
+            XCTAssertTrue(text.contains("Active slot"))
+            XCTAssertTrue(text.contains(parked.id))
+        }
+        store.state.selectedHostId = "another-mac"
+        XCTAssertNil(store.antigravityEnrollmentTarget)
+    }
+
     func testClaimAndOptionalBrowserSetupRemainAvailableThroughManage() {
         let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [])
         let target = AccountActionTarget(row: store.state.accounts[0], origin: store.connectionMode, hosts: [])

@@ -25,6 +25,9 @@ private final class ClaimResetProtocol: URLProtocol, @unchecked Sendable {
         func response(for request: URLRequest) throws -> (Int, Data) {
             try lock.withLock {
                 requests.append(request)
+                if request.url?.path == "/v1/accounts/new" {
+                    return (405, Data())
+                }
                 if request.httpMethod == "DELETE" {
                     if request.url?.query?.contains("force=true") == true {
                         return (200, try JSONEncoder().encode(DeleteAccountResponse(removed: true, revokedLeases: 2)))
@@ -320,6 +323,27 @@ final class ClaimResetHostSafetyTests: XCTestCase {
         XCTAssertTrue(requests.allSatisfy {
             URLComponents(url: $0.url!, resolvingAgainstBaseURL: false)?.queryItems == [URLQueryItem(name: "host_id", value: "original-host"), URLQueryItem(name: "by", value: "person")]
         })
+    }
+
+    @MainActor
+    func testOlderHostCannotReplaceAnAntigravityLoginDuringEnrollment() async {
+        ClaimResetProtocol.fixture.reset([])
+        let actions = PoolStore.LocalResetActions(configure: { true }, restart: { 0 }, signIn: { _ in
+            XCTFail("Failed enrollment opened a browser.")
+        })
+        let (store, session) = makeStore(mode: .local(.defaultLocal), actions: actions)
+        defer { session.invalidateAndCancel() }
+        let legacy = AccountRecord(id: "agy:local", label: "Work", provider: .antigravity, readiness: .ready)
+        let host = HostSummary(hostId: "original-host", name: "Laptop", online: true,
+                               lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
+        store.state = PoolState(connection: .connected(hasInitialSnapshot: true), accounts: [legacy], hosts: [host])
+        let added = await store.addParkedAntigravity(email: "second@example.com")
+        XCTAssertFalse(added)
+        XCTAssertEqual(store.state.accounts, [legacy])
+        XCTAssertTrue(store.errorMessage?.contains("Update Vapor") == true)
+        let requests = ClaimResetProtocol.fixture.recordedRequests()
+        XCTAssertEqual(requests.map { $0.url?.path }, ["/v1/accounts/new"])
+        XCTAssertEqual(requests.first?.httpMethod, "POST")
     }
 
     @MainActor

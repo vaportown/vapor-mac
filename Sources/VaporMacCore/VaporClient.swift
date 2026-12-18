@@ -736,6 +736,12 @@ public struct VaporClient: Sendable {
         _ = try await sendRaw(method: "POST", path: "/v1/accounts", body: body)
     }
 
+    /// The host allocates the final ID and browser profile under its enrollment lock.
+    public func createHarness(_ record: AccountRecord) async throws -> AccountRecord {
+        guard mode.isLocalLoopback else { throw VaporClientError.invalidURL }
+        return try await sendDecoded(method: "POST", path: "/v1/accounts/new", body: JSONEncoder().encode(record))
+    }
+
     public func activateAccount(id: String) async throws -> SwitchSlotResponse {
         guard mode.isLocalLoopback else { throw VaporClientError.invalidURL }
         let encoded = Self.encodePathSegment(id)

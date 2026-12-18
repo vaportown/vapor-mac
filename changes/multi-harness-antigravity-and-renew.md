@@ -1,0 +1,2 @@
+- Add another Antigravity login by email, sign in to Google through Vapor Browser, and switch logins from Manage.
+- Settings shows each harness ID, the active Antigravity login, and Claude sign-ins that expire within seven days. Choose Renew sign-in for an expiring or signed-out Claude harness.

@@ -233,6 +233,15 @@ final class PoolReducerAndHelpersTests: XCTestCase {
 
     // MARK: - AccountSlug
 
+    func testClaudeSignInRenewalBoundary() {
+        var login = AccountRecord(id: "claude:one", label: "One", provider: .claude, readiness: .ready)
+        let week: UInt64 = 7 * 86_400
+        login.facets["vapor-claude-login"] = .object(["expires_at_secs": .int(Int64(week + 100))])
+        XCTAssertFalse(login.needsClaudeRenewal(at: 99))
+        XCTAssertTrue(login.needsClaudeRenewal(at: 100))
+        XCTAssertTrue(login.needsClaudeRenewal(at: .max))
+    }
+
     func testAccountSlugSanitizationCollisionAndTraversalSafety() {
         XCTAssertEqual(AccountSlug.slugify("Work@Example.COM"), "work-example-com")
         XCTAssertEqual(AccountSlug.slugify("  ../../etc/passwd  "), "etc-passwd")
@@ -334,6 +343,24 @@ final class PoolReducerAndHelpersTests: XCTestCase {
             facets: ["vapor-native-login": .object(["email": .string("  Alice@Example.COM ")])]
         )
         XCTAssertEqual(withNative.nativeLoginEmail, "alice@example.com")
+
+        // spec[verify harness.identity.not-fungible]
+        XCTAssertEqual(AccountSlug.slugifyEmail("alice@example.com"), "alice-example")
+        XCTAssertEqual(AccountSlug.slugifyEmail("bob@mail.example"), "bob-mail")
+        XCTAssertEqual(AccountSlug.slugifyEmail("  Dev+Tag@Sub.Example.ORG "), "dev-tag-sub-example")
+        XCTAssertEqual(AccountSlug.slugifyEmail("user@localhost"), "user-localhost")
+        XCTAssertEqual(AccountSlug.slugifyEmail(String(repeating: "a", count: 40) + "@example.com"),
+                       String(repeating: "a", count: 40) + "-example")
+        for invalid in ["üser@example.com", String(repeating: "a", count: 255) + "@b", "not-an-email", "@example.com", "user@", "a@b@c.com", "user@.com", "user@example.com.", "user@a..b.com"] {
+            XCTAssertNil(AccountSlug.slugifyEmail(invalid), "expected nil for \(invalid)")
+        }
+        XCTAssertEqual(
+            AccountSlug.defaultHarnessId(provider: .antigravity, email: "alice@example.com", existingIds: ["agy:alice-example"]),
+            "agy:alice-example-2"
+        )
+        let parked = AccountRecord(id: "agy:alice-example", label: "alice@example.com", provider: .antigravity, readiness: .ready)
+            .withExclusiveSlot(ExclusiveSlotMeta(state: .parked, email: "alice@example.com", browserProfile: "agy:alice-example"))
+        XCTAssertEqual(parked.exclusiveSlot?.state, .parked)
 
         XCTAssertThrowsError(
             try ProfileLoginPlan.build(provider: .antigravity, label: "local", homeDirectory: "/Users/dev")
