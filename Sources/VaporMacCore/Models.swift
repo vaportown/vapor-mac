@@ -547,7 +547,7 @@ public struct AccountRecord: Codable, Equatable, Hashable, Identifiable, Sendabl
         activeSessions = try container.decode(UInt32.self, forKey: .activeSessions)
         activeFrontierSessions = try container.decode(UInt32.self, forKey: .activeFrontierSessions)
         supportsImages = try container.decode(Bool.self, forKey: .supportsImages)
-        facets = try container.decodeIfPresent([String: JSONValue].self, forKey: .facets) ?? [:]
+        facets = (try? container.decodeIfPresent([String: JSONValue].self, forKey: .facets)) ?? [:]
     }
 
     public func encode(to encoder: any Encoder) throws {
