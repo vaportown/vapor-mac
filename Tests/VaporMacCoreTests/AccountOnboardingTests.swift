@@ -123,17 +123,17 @@ final class HostInstallationTests: XCTestCase {
             "0.7.18+build.1", "0.7.19", "0.7.20-rc.1", "0.7.20", "0.7.20+build.1", "0.7.21-rc.1", "0.7.21",
             "0.7.21+build.1", "0.7.22-rc.1", "0.7.22", "0.7.22+build.1", "0.7.23", "0.7.24-rc.1",
         ]
-        for patch in 24...53 {
+        for patch in 24...61 {
             older += ["0.7.\(patch)", "0.7.\(patch)+build.1",
                       "0.7.\(patch + 1)-rc.1", "0.7.\(patch + 1)-local.1.gabcdef"]
         }
         for version in older {
             XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
             let advice = LocalDaemonDiscovery.updateMessage(for: version)
-            XCTAssertTrue(advice?.contains("from \(version) to v0.7.54") == true, version)
+            XCTAssertTrue(advice?.contains("from \(version) to v0.7.62") == true, version)
             XCTAssertTrue(advice?.contains("Finish active sessions and jobs") == true, version)
         }
-        for version in ["0.7.54", "0.7.54+build.1", "0.7.55"] {
+        for version in ["0.7.62", "0.7.62+build.1", "0.7.63"] {
             XCTAssertFalse(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
             XCTAssertNil(LocalDaemonDiscovery.updateMessage(for: version), version)
         }
@@ -153,12 +153,12 @@ final class HostInstallationTests: XCTestCase {
         process.standardOutput = output
         XCTAssertEqual(try runToExit(process), 0)
         XCTAssertEqual(String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self),
-                       "--host-only\n--vapor-version\nv0.7.54\n")
+                       "--host-only\n--vapor-version\nv0.7.62\n")
         let fresh = LocalDaemonDiscovery.hostInstallCommand(resourceDirectory: directory, startNewHost: true)
-        XCTAssertTrue(fresh.hasSuffix("--host-only --vapor-version v0.7.54 --start-new-host"))
+        XCTAssertTrue(fresh.hasSuffix("--host-only --vapor-version v0.7.62 --start-new-host"))
         let fallback = LocalDaemonDiscovery.hostInstallCommand(resourceDirectory: nil)
         XCTAssertTrue(fallback.contains("vapor-mac/v\(VaporMacVersion.current)/scripts/install.sh"))
-        XCTAssertTrue(fallback.contains("--host-only --vapor-version v0.7.54"))
+        XCTAssertTrue(fallback.contains("--host-only --vapor-version v0.7.62"))
         let update = LocalDaemonDiscovery.installScript(updating: true)
         XCTAssertTrue(update.contains(LocalDaemonDiscovery.installCommand))
         XCTAssertTrue(update.contains("After stopping the local host"))

@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 INSTALL = Path(__file__).with_name("install.sh").resolve()
-HOST = "0.7.54"
+HOST = "0.7.62"
 
 
 class NativeHostRestarts(unittest.TestCase):
@@ -19,11 +19,12 @@ class NativeHostRestarts(unittest.TestCase):
         # and Links. v0.7.45 added the Notes library used to recover a meeting.
         # v0.7.49 lets automatic summaries continue after an oversized turn.
         # v0.7.54 advertises reviewed one-time decisions for a paired phone.
+        # v0.7.62 selects the vector candidates before sorting a large index.
         # This checks our default installer only. Connected hosts advertise
         # their own capabilities in /v2/meta, including on older backports.
         pin, = re.findall(r'^VAPOR_PINNED_RELEASE="v([^"]+)"$', INSTALL.read_text(), re.MULTILINE)
         self.assertRegex(pin, r"^(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}$")
-        self.assertGreaterEqual(tuple(map(int, pin.split("."))), (0, 7, 54))
+        self.assertGreaterEqual(tuple(map(int, pin.split("."))), (0, 7, 62))
         self.assertEqual(pin, HOST)
 
     def test_only_the_explicit_local_reset_can_request_a_service_restart(self):
@@ -160,7 +161,7 @@ esac""")
         plist.parent.mkdir(parents=True)
         plist.touch()
         older = ["0.7.14", "0.7.17", "0.7.18", "0.7.19", "0.7.20", "0.7.21", "0.7.22", "0.7.23", "0.7.24-rc.1"]
-        for patch in range(24, 54):
+        for patch in range(24, 62):
             older.extend([f"0.7.{patch}", f"0.7.{patch}+build.1",
                           f"0.7.{patch + 1}-rc.1", f"0.7.{patch + 1}-local.1.gabcdef"])
         for version in older:
@@ -174,9 +175,8 @@ esac""")
         for version in ["0.7.29", "0.7.30", "0.7.31", "0.7.32", "0.7.33", "0.7.33-local.1.gabcdef",
                         "0.7.34", "0.7.34-local.1.gabcdef", "0.7.35-local.1.gabcdef", "0.7.35",
                         "0.7.36", "0.7.37", "0.7.38", "0.7.39-local.1.gabcdef",
-                        "0.7.39", "0.7.40-local.1.gabcdef", "0.7.40", "0.7.45",
-                        "0.7.46", "0.7.47", "0.7.48", "0.7.49", "0.7.50", "0.7.51", "0.7.52", "0.7.53",
-                        HOST + "-local.1.gabcdef"]:
+                        "0.7.39", "0.7.40-local.1.gabcdef", "0.7.40",
+                        *(f"0.7.{patch}" for patch in range(45, 62)), HOST + "-local.1.gabcdef"]:
             self.binaries(version, version, update=True)
             for environment in [dict(SERVICE_STATUS="0"), dict(SERVICE_STATUS="1"), dict(RUNNING="0"),
                                 dict(RUNNING="2"), dict(PROBE="0"), dict(PROBE="28")]:
@@ -211,7 +211,7 @@ esac""")
         self.assertIn(str(default / "vapord"), self.install(False))
 
     def test_matching_current_and_newer_pairs_are_preserved(self):
-        for version in [HOST, HOST + "+build.1", "0.7.55", "0.8.0-rc.1"]:
+        for version in [HOST, HOST + "+build.1", "0.7.63", "0.8.0-rc.1"]:
             self.binaries(version, version, update=True)
             self.install(True, RUNNING="0", SERVICE_STATUS="0", PROBE="0")
         self.assertFalse((self.root / "updated").exists())

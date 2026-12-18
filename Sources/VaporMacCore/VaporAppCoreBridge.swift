@@ -206,11 +206,36 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
 
     /// Drop the Swift results and the SDK's last live list and search together.
     public func discardSessionProjections() {
-        surfaceLock.withLock {
-            sessionCache = SessionProjectionCache()
-            projectLabelCache.removeAll()
-            clearNativeSessions()
+        surfaceLock.withLock { resetSessionProjections() }
+    }
+
+    // spec[impl session.grid.identity]
+    // An edit to a known row can reuse this projection. A new identity can
+    // evict a row at the tracking limit, even while the grid is closed.
+    public func reconcileSessionProjections(_ change: SurfaceFrame.Change, update: SurfaceUpdate) {
+        if update.needsBaseline || update.loadedSessionList {
+            discardSessionProjections()
+            return
         }
+        switch change {
+        case .connecting, .connected, .reconnecting, .stopped, .event(.taskRemoved, _):
+            discardSessionProjections()
+        case .event(.taskUpdated(let row), let host) where update.confirmedTasks:
+            surfaceLock.withLock {
+                #if canImport(VaporCoreBindings)
+                let key = SessionIdentity.key(host: row.hostId ?? host, id: row.id)
+                if sessionCache.contains(key) { return }
+                #endif
+                resetSessionProjections()
+            }
+        default: break
+        }
+    }
+
+    private func resetSessionProjections() {
+        sessionCache = SessionProjectionCache()
+        projectLabelCache.removeAll()
+        clearNativeSessions()
     }
 
     private func clearNativeSessions() {
@@ -226,6 +251,17 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
     /// Caller holds surfaceLock through cache lookup, SDK mutation, and publication.
     private func projectedGroups(_ tasks: [TaskRecord], query: String, width: Float, revision: SessionListRevision? = nil) -> TaskGroups? {
         guard isNativeRustCoreLoaded else { return nil }
+        #if canImport(VaporCoreBindings)
+        if let surface {
+            let result = sessionCache.compactGroups(tasks, query: query, width: width, revision: revision) { request in
+                let projected = try request.project(surface, query: query, width: width)
+                hasSessionInput = true
+                return projected
+            }
+            if let result { return result }
+            resetSessionProjections()
+        }
+        #endif
         let result = sessionCache.groups(tasks, query: query, width: width, revision: revision) { bytes, changed in
             #if canImport(VaporCoreBindings)
             if let surface {
