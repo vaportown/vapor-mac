@@ -2,6 +2,14 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.94
+
+- Archived opens and filters large session lists faster. Sessions with the same archive time keep their order, including sessions from different Macs.
+- Add another Antigravity login by email, sign in to Google through Vapor Browser, and switch logins from Manage.
+- Settings shows each harness ID, the active Antigravity login, and Claude sign-ins that expire within seven days. Choose Renew sign-in for an expiring or signed-out Claude harness.
+- Ask about a file right after saving or undoing an edit in offline chat. Vapor reads it again and shows the changes you saved, discarded, or undid.
+- Choose **New file…** with **Suggest edits** on to draft and review a source file. Confirm the path before undoing its creation.
+
 ## 0.14.93
 
 - If a meeting recording is interrupted, Vapor warns you to review the transcript for gaps before saving. A meeting you resume keeps its full duration.

@@ -1,1 +1,0 @@
-- Archived opens and filters large session lists faster. Sessions with the same archive time keep their order, including sessions from different Macs.

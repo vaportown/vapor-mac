@@ -1,2 +1,0 @@
-- Ask about a file right after saving or undoing an edit in offline chat. Vapor reads it again and shows the changes you saved, discarded, or undid.
-- Choose **New file…** with **Suggest edits** on to draft and review a source file. Confirm the path before undoing its creation.
