@@ -824,6 +824,35 @@ final class SessionSummaryCacheTests: XCTestCase {
     }
 
     // spec[verify session.grid.activity] spec[verify session.summary.one]
+    func testDuplicateAcrossBatchesWithdrawsTheWholeReadUntilResolved() async {
+        let tasks = (0...SessionSummaryRequest.limit).map { task("row-\($0)") }
+        var state = PoolState(tasks: tasks)
+        var counts: [Int] = []
+        let cache = SessionSummaryCache(read: { request in
+            counts.append(request.tasks.count)
+            return try self.data(request)
+        }, wait: { _ in })
+        cache.setVisible(Set(tasks.map(\.hostIdentity)), in: UUID())
+        cache.update(local: true, features: features, state: state)
+        await cache.refresh?.value
+        XCTAssertEqual(counts, [32, 1])
+        XCTAssertNotNil(cache.summary(tasks[0]))
+
+        state.tasks.append(task(tasks[0].id, session: "other"))
+        cache.update(local: true, features: features, state: state)
+        XCTAssertNil(cache.refresh)
+        XCTAssertNil(cache.summary(tasks[0]))
+        XCTAssertNil(cache.summary(tasks[32]))
+
+        state.tasks[state.tasks.count - 1].hostId = "away"
+        cache.update(local: true, features: features, state: state)
+        await cache.refresh?.value
+        XCTAssertEqual(counts, [32, 1, 32, 1])
+        XCTAssertNotNil(cache.summary(tasks[0]))
+        XCTAssertNotNil(cache.summary(tasks[32]))
+    }
+
+    // spec[verify session.grid.activity] spec[verify session.summary.one]
     func testVisibleSurfacesShareBatchesWithoutPollingEachSession() async throws {
         var reads: [SessionSummaryRequest] = []
         let cache = SessionSummaryCache(read: { request in
@@ -852,6 +881,27 @@ final class SessionSummaryCacheTests: XCTestCase {
         cache.update(local: true, features: features, tasks: tasks)
         XCTAssertNil(cache.summary(tasks[32]))
         XCTAssertNil(cache.refresh)
+    }
+
+    // spec[verify session.grid.activity] spec[verify session.grid.private]
+    func testSearchBeforeTheFirstTitleArrivesOnlyRequestsTheRemainingMatch() async {
+        let grid = UUID()
+        let tasks = (0...SessionSummaryRequest.limit).map { task("row-\($0)") }
+        let state = PoolState(tasks: tasks)
+        var reads: [[String]] = []
+        let cache = SessionSummaryCache(read: { request in
+            reads.append(request.tasks.map(\.taskID))
+            return try self.data(request)
+        }, wait: { _ in })
+        cache.setVisible(Set(tasks.dropFirst().map(\.hostIdentity)), in: grid, grid: .init(archived: false, filtering: false))
+        cache.update(local: true, features: features, state: state)
+        // The filter changes before the previous read can start.
+        cache.setVisible([tasks[0].hostIdentity], in: grid, grid: .init(archived: false, filtering: true))
+        cache.update(local: true, features: features, state: state)
+        await cache.refresh?.value
+        XCTAssertEqual(reads, [[tasks[0].id]])
+        XCTAssertNotNil(cache.summary(tasks[0]))
+        XCTAssertTrue(tasks.dropFirst().allSatisfy { cache.chapterTitle($0) == nil })
     }
 
     // spec[verify session.grid.activity]
