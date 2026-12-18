@@ -3550,13 +3550,18 @@ final class PoolStore {
         }
     }
 
+    var antigravityEnrollmentTarget: AccountActionTarget? {
+        guard state.hasCurrentHosts, let first = localAntigravityLogins.first,
+              offersBrowserSetup(for: first) else { return nil }
+        let target = AccountActionTarget(row: first, origin: connectionMode, hosts: state.hosts)
+        return target.current(in: state, mode: connectionMode) == nil ? nil : target
+    }
+
     // spec[impl harness.identity.not-fungible]
     @discardableResult
     func addParkedAntigravity(email rawEmail: String) async -> Bool {
+        guard !isBusy, !Task.isCancelled, let target = antigravityEnrollmentTarget else { return false }
         let localAgy = localAntigravityLogins
-        guard !isBusy, !Task.isCancelled, usesManagedHostEndpoint, state.hasCurrentHosts,
-              let first = localAgy.first, offersBrowserSetup(for: first) else { return false }
-        let target = AccountActionTarget(row: first, origin: connectionMode, hosts: state.hosts)
         let generation = connectionGeneration
         func currentHost() -> Bool {
             !Task.isCancelled && generation == connectionGeneration &&

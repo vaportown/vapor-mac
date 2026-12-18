@@ -308,6 +308,7 @@ final class LoginReadingTests: XCTestCase {
         XCTAssertFalse(titles(parked).contains("Renew sign-in"))
         XCTAssertTrue(titles(claude).contains("Renew sign-in"))
         XCTAssertFalse(titles(claude).contains("Switch active login"))
+        XCTAssertNotNil(store.antigravityEnrollmentTarget)
         let duplicate = await store.addParkedAntigravity(email: " SECOND@example.com ")
         XCTAssertFalse(duplicate)
         XCTAssertEqual(store.state.accounts.count, 2)
@@ -321,6 +322,8 @@ final class LoginReadingTests: XCTestCase {
             XCTAssertTrue(text.contains("Active slot"))
             XCTAssertTrue(text.contains(parked.id))
         }
+        store.state.selectedHostId = "another-mac"
+        XCTAssertNil(store.antigravityEnrollmentTarget)
     }
 
     func testClaimAndOptionalBrowserSetupRemainAvailableThroughManage() {

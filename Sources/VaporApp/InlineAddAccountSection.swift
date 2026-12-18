@@ -245,7 +245,8 @@ struct InlineAddAccountSection: View {
                             addParkedAntigravity()
                         }
                         .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-                        .disabled(AccountSlug.slugifyEmail(emailDraft) == nil || store.isBusy)
+                        .disabled(AccountSlug.slugifyEmail(emailDraft) == nil || store.isBusy
+                                  || store.antigravityEnrollmentTarget == nil)
                         .accessibilityIdentifier("vapor.inlineAdd.addAgy")
                     }
                 }
