@@ -305,6 +305,8 @@ struct SessionProjectionCache {
         }
         guard !query.isEmpty || view.rows.count == tasks.count else { return nil }
         if case .update = request { entries.removeAll(keepingCapacity: true) }
+        // A full-list fallback may have retained prompts from a different list.
+        input = nil
         self.revision = revision
         live = Live(base: view.revision, rows: tasks, indices: indices, hosts: hosts)
         entries[slot] = Entry(width: width, query: query, order: order)

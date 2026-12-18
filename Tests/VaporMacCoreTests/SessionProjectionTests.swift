@@ -140,6 +140,30 @@ final class SessionProjectionTests: XCTestCase {
 
     #if canImport(VaporCoreBindings)
     // spec[verify session.grid.identity] spec[verify ui.app.shared-contracts]
+    func testCompactRefreshReleasesThePreviousFullInputAfterZeroWidthLayout() throws {
+        let core = try SurfaceCore.open(deviceId: "test", path: nil)
+        var cache = SessionProjectionCache()
+        let first = SessionProjectionSource(rows: [row("first prompt")])
+        XCTAssertNil(cache.compactGroups(first.rows, query: "", width: 0, revision: first.revision) {
+            try $0.project(core, query: "", width: 0)
+        })
+        let fallback = cache.groups(first.rows, query: "", width: 0, revision: first.revision) { bytes, _ in
+            try core.updateTasks(json: String(decoding: bytes, as: UTF8.self))
+            return try Data(core.sessions(width: 0).utf8)
+        }
+        XCTAssertEqual(fallback?.working, first.rows)
+        XCTAssertTrue(cache.retainsInput)
+
+        let second = SessionProjectionSource(rows: [row("next prompt", id: "two")])
+        let refreshed = cache.compactGroups(second.rows, query: "", width: 800, revision: second.revision) {
+            try $0.project(core, query: "", width: 800)
+        }
+        XCTAssertEqual(refreshed?.working, second.rows)
+        XCTAssertFalse(cache.contains(first.rows[0].hostIdentity))
+        XCTAssertFalse(cache.retainsInput)
+    }
+
+    // spec[verify session.grid.identity] spec[verify ui.app.shared-contracts]
     func testCompactProjectionSendsOnlyChangedRecordsAndRecoversFromALostBase() throws {
         let core = try SurfaceCore.open(deviceId: "test", path: nil)
         var cache = SessionProjectionCache()
