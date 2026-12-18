@@ -649,6 +649,22 @@
       "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.MacForumImageJourneyTests/testReviewImageRecoverAndLeaveThePost"],
       "sources": ["Sources/VaporMacCore/ForumImage.swift", "Sources/VaporMacCore/NearbyFilePreview.swift", "Sources/VaporUI/ForumImagePreview.swift", "Sources/VaporUI/MacForumImage.swift", "Sources/VaporUI/VaporFieldDetail.swift", "Sources/VaporUI/ForumThreadReader.swift", "Sources/VaporUI/PanelFile.swift", "Sources/VaporApp/MainWindow/MainWindowModel.swift", "Sources/VaporApp/MainWindow/MainWindowView.swift", "Sources/VaporApp/MainWindow/ForumImages.swift", "Tests/VaporAppTests/MacForumImageJourneyTests.swift"]
     },
+    "menu-link-review": {
+      "title": "Review a link in the menu without opening its session",
+      "start": "Compare a synthetic session in the grid and menu in an offscreen Mac panel. A test handler records destinations without contacting a server.",
+      "steps": [
+        {"action": "Read the grid cell and menu row at 296 points.", "expect": "Both show a compact link to pull request 453. The clipped second link has no hit area.", "image": "menu-link-296-rows.png"},
+        {"action": "Click the menu link without hovering first.", "expect": "A card shows the full GitHub destination with Open pull request and Dismiss. The session stays closed.", "image": "menu-link-296-review.png"},
+        {"action": "Choose Dismiss and hover over the same link.", "expect": "The destination returns as a preview without buttons. No link has opened.", "image": "menu-link-296-hover.png"},
+        {"action": "Click the previewed link. Then drag off the chip and let go. During the next press in the grid, replace the summary before releasing.", "expect": "Only the previewed GitHub URL reached the test handler. Both rows now show the guide link. Neither the replacement nor the session opened.", "image": "menu-link-296-changed.png"},
+        {"action": "Read the grid cell and menu row at 492 points.", "expect": "Both show a compact link to pull request 453. The clipped second link has no hit area.", "image": "menu-link-492-rows.png"},
+        {"action": "Click the menu link without hovering first.", "expect": "A card shows the full GitHub destination with Open pull request and Dismiss. The session stays closed.", "image": "menu-link-492-review.png"},
+        {"action": "Choose Dismiss and hover over the same link.", "expect": "The destination returns as a preview without buttons. No link has opened.", "image": "menu-link-492-hover.png"},
+        {"action": "Click the previewed link. Then drag off the chip and let go. During the next press in the grid, replace the summary before releasing.", "expect": "Only the previewed GitHub URL reached the test handler. Both rows now show the guide link. Neither the replacement nor the session opened.", "image": "menu-link-492-changed.png"}
+      ],
+      "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.SessionMarkdownTests/testMenuAndGridUseTheSameChipWithoutOpeningTheSession"],
+      "sources": ["Sources/VaporApp/AppDelegate.swift", "Sources/VaporApp/MenuSessionsView.swift", "Sources/VaporApp/MainWindow/SessionGridView.swift", "Sources/VaporUI/MarkdownLinkView.swift", "Sources/VaporUI/MarkdownWebLink.swift", "Sources/VaporUI/VaporCustomMenu.swift", "Tests/VaporAppTests/SessionMarkdownTests.swift"]
+    },
     "panel-layout": {
       "title": "Keep different panel sizes for two sessions",
       "start": "Open two synthetic sessions on Studio. Each starts with a pinned Forum tab. A private preferences suite starts empty and each step uses the real Mac panel offscreen.",

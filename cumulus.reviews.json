@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "With pinned vlint 0.9.3, all 43 guide names resolve in 75 journeys and 512 steps. All 339 source paths exist. The map rejects a bad version or missing action or recovery. On an activation-prohibited Mac, forum-images, mission-notes, panel-layout and panel-library passed all 43 steps. The 360- and 560-point Forum images show the caption first and after denial. A new read and post-decode check let the tide chart appear. Hiding or folding it removes the actual curve. Reopening shows only the caption. The 320- and 560-point Mission views wait for a session choice and recover after its removal. All 78 focused tests passed and the iPhone simulator build compiled without opening a device.",
-    "fingerprint": "e32c009441166e155eec21c437c0337ddfafc0049fd1b771ecd17c793d43c321"
+    "evidence": "Pinned vlint 0.9.3 finds 76 journeys, 520 steps and all 343 source files. All 43 explicit guide commands resolve. A bad version, missing action or missing recovery expectation fails. With Mac activation prohibited, menu-link-review, forum-images, mission-notes, panel-layout and panel-library passed all 51 steps. At 296 and 492 points the first click shows the full URL. Dismiss clears it, hover restores the preview and a changed link cancels the press. At 360 and 560 points the tide chart stays hidden until a fresh read and post-decode check. Hiding or folding clears the curve and a new visit starts with the caption. The Mission at 320 and 560 points waits for a session and recovers after its removal. The menu fixture also checked both enclosing buttons and a drag outside the chip. The optional installed model comparison was skipped.",
+    "fingerprint": "3442c20733016a48826617827ebe3f4b88517e1eb252c59e4104a1b43c7905c2"
   },
   "mac.minimum": {
     "assessment": "supported",

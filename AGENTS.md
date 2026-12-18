@@ -219,6 +219,8 @@ Run `vlint walk mission-notes` with Xcode and Metal on a Mac. The offscreen test
 
 Run `vlint walk forum-images` with Xcode and Metal on the dedicated Mac runner. This journey prohibits activation. It opens a synthetic session’s saved post at two widths, checks that the first visit reads no file, recovers from a denied preview and verifies that collapse clears the image.
 
+Run `vlint walk menu-link-review` with Xcode and Metal on the dedicated Mac runner. The transparent panel stays offscreen and prohibits activation. Check the first click, Dismiss and the hover preview at both widths. A test handler records the one intended open. Replacing the summary during a press must leave the new link and session closed.
+
 Replay `vlint walk panel-layout` on a Mac with Xcode and Metal. This offscreen test prohibits activation and uses a temporary preferences suite. Resize Forum, collapse it with Command-J, and switch sessions. The saved height belongs to the original session. A failed removal keeps its pin until the host confirms a retry.
 
 Run `bunx --package "$vlint_package" vlint walk session-linked-cards` with full Xcode to check link targets and gaps in Recent. For a local comparison of scroll work, run `VAPOR_GRID_WORK=1 bash scripts/check-apple.sh debug VaporAppTests.SessionScrollWorkTests`. Both run offscreen. The timings include layout and layer submission. Only the dedicated display runner can measure frame cadence.
