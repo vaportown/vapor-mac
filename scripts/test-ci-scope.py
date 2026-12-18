@@ -148,6 +148,107 @@ class CIScopeTests(unittest.TestCase):
                 self.assertEqual(db.execute("SELECT key, value FROM _vapor_meta").fetchall(),
                                  [("paired_last_sync", "1765000600")])
 
+    def test_static_simulator_commands_are_timeboxed(self):
+        from unittest.mock import patch
+        fixture = (ROOT / "scripts/replay-ios.sh").read_text()
+        start = fixture.index("import subprocess, sys", fixture.index("preview_control()"))
+        script = compile(fixture[start:fixture.index("\nPY\n", start)], "preview-control", "exec")
+        commands = re.findall(r'preview_control (\d+) ([a-z_]+) "\$TASK_DEVICE"', fixture)
+        self.assertEqual(commands, [("120", "install"), ("60", "get_app_container"),
+                                    ("30", "terminate"), ("120", "launch")])
+        for limit, action in commands:
+            args = ["-", limit, action, "device", "town.vapor.ios"]
+            with self.subTest(action=action), patch("sys.argv", args), patch("subprocess.run") as run:
+                run.side_effect = subprocess.TimeoutExpired(action, int(limit))
+                with self.assertRaisesRegex(SystemExit, f"{action} timed out"):
+                    exec(script, {})
+                run.assert_called_once_with(["xcrun", "simctl", action, "device", "town.vapor.ios"],
+                                            timeout=int(limit), check=True)
+
+    def test_slow_static_preview_requires_the_original_live_application(self):
+        import json
+        from unittest.mock import patch
+        replay = self.checkpoint_script()
+        for fault in ("", "missing", "exited", "start", "late start", "path", "container", "other device",
+                      "bad PID", "misdirected", "invalid", "network", "timeout", "stale", "changed receipt"):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                data = root / "Data"
+                (data / "Documents").mkdir(parents=True)
+                source = data / "Documents/preview-checkpoint.json"
+                dest = root / "empty-pool.json"
+                installed = root / "Vapor.app"
+                installed.mkdir()
+                (installed / "Vapor").touch()
+                device = "7B503864-C080-45A9-8C92-140258C35135"
+                (root / "runner.json").write_text(json.dumps({
+                    "ownedSimulator": "other" if fault == "other device" else device,
+                    "previewBuild": "Debug"
+                }))
+                args = ["-", str(source), str(dest), "empty-pool", device, "town.vapor.ios", "town.vapor.ios: 7230"]
+                now = 0
+                calls = []
+
+                def delay(seconds):
+                    nonlocal now
+                    now += seconds
+                    if now >= 77 and fault != "missing" and not source.exists():
+                        source.write_text(json.dumps({
+                            "scenario": "pool" if fault == "misdirected" else "empty-pool",
+                            "processIdentifier": 88 if fault == "bad PID" else 7230,
+                            "passed": fault != "invalid", "networkAttempts": int(fault == "network"),
+                            "keychainLoaded": False, "pushRegistrationRequested": False,
+                        }))
+                        if fault == "stale":
+                            os.utime(source, (1, 1))
+
+                def run(command, *, timeout, **options):
+                    self.assertGreater(timeout, 0)
+                    if command == ["check-frame"]:
+                        return subprocess.CompletedProcess(command, 0)
+                    if command[0] == "/bin/ps":
+                        if fault == "changed receipt" and now >= 77:
+                            source.write_text("{}")
+                        self.assertIn("7230", command)
+                        self.assertIn("lstart=", command)
+                        calls.append("pid")
+                        if fault == "exited" and now >= 60:
+                            raise subprocess.CalledProcessError(1, command)
+                        replaced = fault == "start" and now >= 60 or fault == "late start" and now >= 77
+                        stamp = "Fri Dec 18 11:13:30 2026" if replaced else "Fri Dec 18 11:13:29 2026"
+                        path = root / "Other.app/Vapor" if fault == "path" else installed / "Vapor"
+                        return subprocess.CompletedProcess(command, 0, f"{stamp} {path}\n")
+                    self.assertEqual(command[:2], ["xcrun", "simctl"])
+                    self.assertEqual(command[3], device)
+                    action = command[2]
+                    calls.append(action)
+                    if action == "get_app_container":
+                        if fault == "timeout":
+                            raise subprocess.TimeoutExpired(command, timeout)
+                        home = root / "unrelated" if fault == "container" else data
+                        return subprocess.CompletedProcess(command, 0, str(home if command[-1] == "data" else installed))
+                    if action == "io":
+                        command[-1].write_bytes(b"verified")
+                        return subprocess.CompletedProcess(command, 0)
+                    self.fail(command)
+
+                with patch("sys.argv", args), patch.dict(os.environ, VAPOR_IOS_FRAME_CHECK="check-frame"), \
+                        patch("builtins.print"), patch("subprocess.run", run), \
+                        patch("time.monotonic", lambda: now), patch("time.sleep", delay):
+                    if fault:
+                        failure = {"invalid": AssertionError, "network": AssertionError, "misdirected": AssertionError,
+                                   "timeout": subprocess.TimeoutExpired}.get(fault, SystemExit)
+                        with self.assertRaises(failure):
+                            exec(replay, {})
+                        self.assertFalse(dest.with_suffix(".png").exists())
+                        self.assertNotIn("io", calls)
+                    else:
+                        exec(replay, {})
+                        self.assertEqual(dest.with_suffix(".png").read_bytes(), b"verified")
+                        self.assertGreaterEqual(calls.count("pid"), 3)
+                    self.assertLessEqual(now, 120.01)
+                    self.assertNotIn("launch", calls)
+
     def test_only_a_missing_live_apps_checkpoint_can_relaunch_once(self):
         from unittest.mock import patch
         replay = self.checkpoint_script()
