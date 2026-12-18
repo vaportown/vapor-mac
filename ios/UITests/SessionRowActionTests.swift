@@ -789,8 +789,12 @@ final class SessionRowActionTests: XCTestCase {
         reveal(prompt)
         XCTAssertEqual(prompt.label, "Show original")
         assertTapTarget(prompt)
+        let copy = app.buttons["vapor.main.detail.copyPrompt"]
+        XCTAssertTrue(copy.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        assertTapTarget(copy)
         prompt.tap()
         XCTAssertTrue(prompt.wait(for: \.label, toEqual: "Show formatted", timeout: 5))
+        assertTapTarget(prompt)
         tap("read")
         XCTAssertTrue(app.staticTexts["Started release checks."].waitForExistence(timeout: 8))
         XCTAssertTrue(signature.waitForExistence(timeout: 8))

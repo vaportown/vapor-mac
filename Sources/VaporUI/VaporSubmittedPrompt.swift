@@ -152,7 +152,8 @@ private struct PromptBody: View {
                 original.toggle()
                 expanded = true
             } label: {
-                Text(original ? "Show formatted" : "Show original").frame(minHeight: touch)
+                Text(original ? "Show formatted" : "Show original")
+                    .frame(minWidth: touch, minHeight: touch).contentShape(Rectangle())
             }
             .accessibilityIdentifier("vapor.prompt.original")
             Button {
