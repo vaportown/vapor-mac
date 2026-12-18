@@ -103,11 +103,14 @@ struct PhoneInstalledApps: View {
                 ForEach(apps.prefix(limit)) { app in
                     FieldPageButton { choose(app) } label: {
                         HStack(spacing: 8) {
-                            VaporGlyphIcon(glyph: .apps, size: 15)
+                            VaporGlyphIcon(glyph: .apps, size: 15).accessibilityHidden(true)
                             Text(verbatim: app.view.name).lineLimit(2)
                             Spacer()
                         }.frame(minHeight: 44).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(verbatim: app.view.name))
+                    .accessibilityIdentifier("vapor.panel.installed.item")
                 }
                 if apps.count > limit { VaporPageFooter("More apps", limit: $limit, step: 16) }
             } else {

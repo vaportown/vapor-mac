@@ -702,7 +702,11 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertTrue(tab.waitForNonExistence(timeout: 6))
         tap("vapor.panel.new")
         tap("vapor.panel.installed")
-        tap(name)
+        let installed = app.buttons["vapor.panel.installed.item"]
+        XCTAssertTrue(installed.waitForExistence(timeout: 10))
+        XCTAssertEqual(installed.label, name)
+        tap("vapor.panel.installed.item")
+        XCTAssertTrue(installed.waitForNonExistence(timeout: 8))
         XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 8))
         XCTAssertTrue(tab.isSelected)
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", name)).count, 1)
