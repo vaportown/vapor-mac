@@ -159,8 +159,8 @@ def control(action, *args):
     if now >= deadline:
         sys.exit(f'No simulator setup time left for {action}.')
     # The first status override alone can take 110s after a cold migration.
-    # Both on-time setup steps can draw on the same two-minute reserve.
-    # Never extend an expired step or exceed eight minutes from inventory.
+    # Both overrides share the remaining reserve with a boot status recheck.
+    # No setup step can exceed eight minutes from inventory.
     if action in ('status_bar', 'spawn'):
         deadline = min(setup_limit, max(deadline, now + 120))
     remaining = deadline - now
@@ -168,7 +168,26 @@ def control(action, *args):
     subprocess.run(['xcrun', 'simctl', action, device, *args], timeout=remaining, check=True)
 
 control('boot')
-control('bootstatus', '-b')
+try:
+    control('bootstatus', '-b')
+except subprocess.TimeoutExpired:
+    # A cold simulator can finish booting while its status client stalls.
+    # Reattach without -b only after the full wait and a fresh inventory.
+    # Never create or reboot a device, or borrow the last minute of setup.
+    now = time.monotonic()
+    cutoff = setup_limit - 60
+    if now < deadline or now >= cutoff:
+        raise
+    inventory = subprocess.check_output(['xcrun', 'simctl', 'list', 'devices', '-j'],
+                                        timeout=min(15, cutoff - now))
+    devices = json.loads(inventory)['devices'].get(record['runtime'], [])
+    matches = [d for d in devices if d.get('udid') == device]
+    if (len(matches) != 1 or matches[0].get('isAvailable') is not True
+            or matches[0].get('state') != 'Booted' or time.monotonic() >= cutoff):
+        raise
+    print('::warning::The owned simulator is booted. Rechecking readiness once.', flush=True)
+    deadline = cutoff
+    control('bootstatus')
 control('status_bar', 'override', '--time', '9:41', '--batteryState', 'charged', '--batteryLevel', '100')
 # Mark the slide-to-type introduction seen before the first editor appears.
 control('spawn', 'defaults', 'write', 'com.apple.keyboard.preferences', 'DidShowContinuousPathIntroduction', '-bool', 'true')

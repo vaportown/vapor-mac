@@ -80,7 +80,7 @@ final class PoolStore {
     private static let allowsCustomRelay = false
     #endif
 
-    let summaries = SessionSummaryCache()
+    let summaries: SessionSummaryCache
     let nearbyReading = NearbyReading.Publisher()
     let nearbyFiles = NearbyFilePreview.Publisher()
     @ObservationIgnored weak var chapterAccess: SharedChapterAccess?
@@ -974,8 +974,10 @@ final class PoolStore {
          rexPresenter: RexPresenter = .live,
          sessionInputs: SessionInputs? = nil,
          localChat: OnDeviceChat = OnDeviceChat(),
+         summaryRead: @escaping SessionSummaryCache.Read = SessionSummaryCache.readBatch,
          runModelCLI: @escaping ForumSessionTarget.CLIRunner = CloudHostLinker.runModelCLI) {
         self.localChat = localChat
+        self.summaries = SessionSummaryCache(read: summaryRead)
         self.sessionInputs = sessionInputs ?? SessionInputs(
             file: marksURL?.deletingLastPathComponent().appendingPathComponent("session-replies.json"))
         self.runModelCLI = runModelCLI

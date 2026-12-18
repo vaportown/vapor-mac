@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "vlint 0.9.3 resolved 89 journeys, 39 commands, 391 sources and 612 image steps out of 616. All 54 directly named walks resolve. A bad version and missing action failed. The extra step gave 613 images. At 320 and 720 points the Mac review distinguished both Files pins, unpinned Notes, selection and cancellation. A signed 0.7.70 host rejected a stale list and preserved personal edits. The meeting replay checks duration and transcript after the last session closes, then withdrawal on Auto. All 50 scope tests passed, including the isolated simulator PID, both Share groups and the controlled sheet. The dedicated simulator still needs to run the new screens.",
-    "fingerprint": "9143f9e6f8dc037eb0039f6b1015a25234bcbb228f2e99998bac1d7e2f639be3"
+    "evidence": "On the staged reader change, vlint 0.9.3 resolved 90 journeys, 40 commands, 396 sources and 622 image steps out of 628. The Tests map resolved reply-and-reconnect with 4 image steps. Offscreen Mac walks of read-session-chapters, session-work-windows and reply-and-reconnect each exited 0 and wrote their checkpoints to the directory vlint supplied. connected-withdrawn.png showed Disconnected with no chapter or draft. connected-restored.png showed the latest result above the unsent draft with Reply available. session-original-withdrawn.png kept both labels hidden beside Try again with the draft intact. Eight focused Mac suites passed 121 tests on the same build. All 51 scope tests and 654 Cumulus cases passed. The iPhone simulator groups, including ios-history-restored and the boot recheck in replay-ios.sh, have not run on this change and wait for CI.",
+    "fingerprint": "7d1ebb818812003af125dea0fc84dbf1e182b3aa07fae252f2c0a544c6730862"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -92,8 +92,8 @@
   "reset.recovery": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "On Mac ac931e9c, PoolStore and SnapshotRenderer use the same resetSignInMessage. The recovery-actionable-errors replay showed the warning, Open Sign-In and Retry in 12-recovery-claim-reset-signin.png. Traced the local sign-in handler to the provider usage page. Both reset menu commands request redemption. HarnessReply menu fixtures and ClaimResetRequestTests passed without a real sign-in or reset.",
-    "fingerprint": "99eb9e40b24d2fe6fc821cce73a42dca7a407e5c85b5d7411a74ed05ac5c9c4f"
+    "evidence": "On the staged reader change, PoolStore and SnapshotRenderer use the same resetSignInMessage. The PoolStore change only passes a summary reader into SessionSummaryCache. The offscreen Home replay drew the warning with Open Sign-In and Retry in 12-recovery-claim-reset-signin.png without a host, a sign-in or a reset.",
+    "fingerprint": "bd51d5bcfe81f974aeb1ae7cbbd11d9981896ed270ee32e0e01acd76b3315e10"
   },
   "reset.request": {
     "assessment": "supported",

@@ -1356,28 +1356,28 @@
     },
     "replay.windows-checkpoints": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/session-work-windows/steps/1/image",
+      "pointer": "/journeys/session-work-windows/steps/7/image",
       "value": "sessions-4.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
     "replay.windows-action": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/session-work-windows/steps/4/action",
+      "pointer": "/journeys/session-work-windows/steps/10/action",
       "value": "Make the window wider.",
       "expect": ["journeys.replay"],
       "expectBroken": []
     },
     "replay.windows-outcome": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/session-work-windows/steps/6/expect",
+      "pointer": "/journeys/session-work-windows/steps/12/expect",
       "value": "The same session shows the question in its reader and a waiting mark in its original Map position. The draft has disappeared.",
       "expect": ["journeys.replay"],
       "expectBroken": []
     },
     "replay.zoom-checkpoint": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/session-work-windows/steps/7/image",
+      "pointer": "/journeys/session-work-windows/steps/13/image",
       "value": "follow-map-question.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]

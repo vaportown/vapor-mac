@@ -2391,6 +2391,7 @@ private struct IOSSessionDetail: View {
 
     @State private var copiedSession: String?
     @State private var revealRequest = 0
+    @State private var historyShowsHeadline = false
     @State private var input: IOSPairedInput.Invitation?
     @State private var reading = NearbyReading.Reader()
     @State private var files = NearbyFilePreview.Reader()
@@ -2454,7 +2455,8 @@ private struct IOSSessionDetail: View {
     private func conversation(selected: @escaping @MainActor @Sendable () -> Bool) -> some View {
         let display = SessionDisplay(task)
         let current = store.sessionActivity.isCurrent(task)
-        let activity = IOSSessionActivity(task, display: display, current: current, mac: mac)
+        let activity = IOSSessionActivity(task, display: display, current: current, mac: mac,
+                                          historyShowsHeadline: historyShowsHeadline)
         let hasPrompt = SessionFacts.hasPrompt(task)
         let promptIsTitle = hasPrompt && SessionFacts.distinctPrompt(task, title: display.title) == nil
         let requestFirst = activity.needsYou || !current
@@ -2558,6 +2560,7 @@ private struct IOSSessionDetail: View {
                 .buttonStyle(.ios(.ghost))
             }
             .padding(IOSMetric.gutter)
+            .onPreferenceChange(IOSHistoryShowsHeadline.self) { historyShowsHeadline = $0 }
         }
         .background(VaporTheme.panelBg)
         .onChange(of: sample, initial: true) { _, next in tools.observe(next) }

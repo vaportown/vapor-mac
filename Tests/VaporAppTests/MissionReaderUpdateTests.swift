@@ -8,9 +8,56 @@ import SwiftUI
 import XCTest
 import VaporMacCore
 @testable import VaporUI
+#if DEBUG
+@testable import VaporApp
+#endif
 
 @MainActor
 final class MissionReaderUpdateTests: XCTestCase {
+    #if DEBUG
+    // spec[verify ui.stats.compact]
+    func testMissionGaugesKeepTheirAmountAndRankAtBothWindowWidths() throws {
+        _ = NSApplication.shared
+        MarkdownLinkTests.registerCaptureFonts()
+        for width in [320, 420] {
+            let frame = NSRect(x: 0, y: 0, width: CGFloat(width), height: 680)
+            let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            let host = NSHostingView(rootView: MissionJourneyView(.passFuel)
+                .environment(\.accessibilityEnabled, true))
+            host.sizingOptions = []
+            window.contentView = host
+            host.frame = frame
+            let ranks = [5: (6, 100), 2: (2, 30), 0: (1, 0)]
+            var previous: NSRect?
+            for index in [5, 2, 0, 6, 7, 8] {
+                let id = "vapor.mission.pass-fuel.fuel-\(index)"
+                let gauge = try SnapshotRenderer.element(in: host, id: id)
+                let rect = try XCTUnwrap(gauge.accessibilityFrame?())
+                // The accessibility frame may include both edges of the 2.5 pt stroke.
+                XCTAssertGreaterThanOrEqual(rect.width, 18 - 0.5)
+                XCTAssertLessThanOrEqual(rect.width, 18 + 2.5 + 0.5)
+                XCTAssertEqual(rect.height, 18, accuracy: 1)
+                if let previous {
+                    XCTAssertEqual(rect.midX, previous.midX, accuracy: 1)
+                    XCTAssertLessThan(rect.maxY, previous.minY)
+                }
+                previous = rect
+                let label = try XCTUnwrap(gauge.accessibilityLabel?())
+                if let (amount, rank) = ranks[index] {
+                    XCTAssertTrue(label.hasPrefix("\(amount) Fuel. Percentile \(rank) among 5 "), label)
+                    XCTAssertTrue(label.contains("price basis journey-v1"), label)
+                } else if index == 6 {
+                    XCTAssertEqual(label, "5 Fuel. Price basis unavailable for this pass.")
+                } else {
+                    XCTAssertEqual(label, "Measured Fuel unavailable for this pass.")
+                }
+            }
+        }
+    }
+    #endif
+
     private func withReader(_ run: (MissionWorkspaceModel, MissionTestProtocol.Host) async throws -> Void) async throws {
         let host = MissionTestProtocol.host
         host.reset()

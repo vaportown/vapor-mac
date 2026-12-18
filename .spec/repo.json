@@ -4,6 +4,9 @@
     "exclude": ["STYLE.md", "WRITING.md", "Vendor/**"]
   },
   "evidence": {
+    "ui.terminal.parity": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "session-work-windows"}
+    ],
     "platform.launch.mvp": [
       {"kind": "journey", "file": "vlint.journeys.json", "key": "menu-bar-click-recovery"},
       {"kind": "journey", "file": "vlint.journeys.json", "key": "menu-bar-opens-app"},

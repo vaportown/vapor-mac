@@ -117,7 +117,7 @@ final class SessionMarkdownTests: XCTestCase {
         """.utf8))
         let address = "https://github.com/team/demo/actions/runs/42"
         let reader = OriginalReplyView(request: request, label: "Turn 1",
-            summary: "Summary unavailable. Open the original reply.") { query in
+            summary: "Summary unavailable. Open the original reply.") { query, _ in
                 try query.read(Data("""
                 {"host_id":"demo","task_id":"a","session_id":"s","trail_session_id":"t","turn":1,"exchange_id":"e",
                  "state":"ready","source_revision":"\(String(repeating: "a", count: 64))",

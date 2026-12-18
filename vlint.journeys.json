@@ -161,6 +161,8 @@
         {"action": "Restore the pending preview, then switch conversations in the same session row.", "expect": "The new conversation shows its outcome and activity counts once. No text from the previous conversation remains.", "image": "session-chapters-rebound.png"},
         {"action": "Expand the summary of turn 4.", "expect": "The original reply appears below the marked summary. Media opens separately. Reply stays at the bottom of the session.", "image": "session-original-expanded.png"},
         {"action": "Collapse the original and open Media.", "expect": "The attachment label appears while the original stays folded. The summary and reply field remain available.", "image": "session-original-folded.png"},
+        {"action": "Draft a reply and change the open attachment label on the host without changing its revision.", "expect": "Both labels stay hidden. Try again appears beside the summary, with the draft still at the bottom.", "image": "session-original-withdrawn.png"},
+        {"action": "Let another refresh pass, then choose Try again.", "expect": "Only the explicit retry reveals the corrected label. The original text stays folded and the draft is intact.", "image": "session-original-recovered.png"},
         {"action": "Type a correction in the 320-point reply editor during a supported turn.", "expect": "Steer now and Queue are separate. Return still queues the next turn.", "image": "session-steer-320.png"},
         {"action": "Choose Steer now. The turn ends before delivery. Choose Check session.", "expect": "The host refuses the correction. The draft remains editable, Queue stays available, and the old turn disappears.", "image": "session-steer-retry-320.png"},
         {"action": "Open the same running turn in the wider session footer.", "expect": "Both actions appear beside the draft.", "image": "session-steer-560.png"},
@@ -183,6 +185,8 @@
         "Sources/VaporApp/MenuSessionsView.swift",
         "Sources/VaporMacCore/PublicSessionActivity.swift",
         "Sources/VaporApp/MainWindow/OriginalReplyView.swift",
+        "Sources/VaporMacCore/OriginalTurnRequest.swift",
+        "Sources/VaporApp/MainWindow/ShareTurn.swift",
         "Sources/VaporApp/MainWindow/SessionDetailView.swift",
         "Sources/VaporApp/MainWindow/SessionInputControl.swift",
         "Sources/VaporApp/MainWindow/SessionInput.swift",
@@ -765,7 +769,7 @@
         {"action": "Open the Weather session.", "expect": "Its own Forum panel starts at 304 points.", "image": "panel-other.png"},
         {"action": "Reopen Orchard plan in a new window.", "expect": "Its panel returns to 368 points.", "image": "panel-restored.png"},
         {"action": "Close Forum while the host fails to confirm the change.", "expect": "Forum remains pinned and a message offers a retry.", "image": "panel-retry.png"},
-        {"action": "Close Forum again when the host responds.", "expect": "The last pin disappears and the empty panel offers apps.", "image": "panel-empty.png"}
+        {"action": "Close Forum again when the host responds. Collapse Apps and expand it again.", "expect": "The empty panel offers apps. The toggle names Apps in both states and leaves the pin list untouched.", "image": "panel-empty.png"}
       ],
       "run": ["scripts/check-apple.sh", "debug", "VaporAppTests.PanelLayoutJourneyTests/testResizeCollapseRestoreAndRemoveTheLastPin"],
       "sources": ["Sources/VaporUI/PanelSizes.swift", "Sources/VaporUI/VaporFieldDetail.swift", "Sources/VaporApp/MainWindow/PaneDivider.swift", "Sources/VaporApp/MainWindow/MainWindowView.swift", "Sources/VaporApp/MainWindow/MainWindowModel.swift", "Tests/VaporAppTests/PanelLayoutJourneyTests.swift", "Tests/VaporAppTests/PanelSizeTests.swift"]
@@ -934,6 +938,12 @@
       "title": "Return to the same session by subject or time",
       "start": "Full Xcode on macOS. The app draws hidden windows from synthetic observations. Map uses project and title groups without a model. Both views receive the same updates. The replay runs without a daemon, login, or visible window.",
       "steps": [
+        {"action": "Open the spreadsheet export in Latest, pin it and leave a draft.", "expect": "The selected spreadsheet reports totals in euros. The unsent reply belongs to this session.", "image": "invoice-0.png"},
+        {"action": "Find the second export by searching for printing, then clear the search.", "expect": "The print result fits on one page and the music question remains visible. The spreadsheet stays pinned.", "image": "invoice-15.png"},
+        {"action": "Return to the spreadsheet in a narrower window after a close request goes unanswered.", "expect": "The reader shows the yen result. The unsent draft survives. The print job remains in the grid and the music session moves to Recent.", "image": "invoice-45.png"},
+        {"action": "Check the reply field below the spreadsheet result at 360 points.", "expect": "The field still contains Use full precision. Reply is available and nothing has been sent.", "image": "invoice-reply.png"},
+        {"action": "Receive the confirmed print closure and the music archive mark. Open Archive.", "expect": "Only the music session appears in Archive. Its result is unchanged and the spreadsheet keeps its draft.", "image": "invoice-60.png"},
+        {"action": "Unarchive the music session and reopen its result.", "expect": "The music loop plays without a click. Reopening its result has left the session ended.", "image": "invoice-75.png"},
         {"action": "Open four sessions at 1180 by 780 points.", "expect": "Cards show the project, current activity and latest report. A question stands out without moving to another section.", "image": "sessions-4.png"},
         {"action": "Grow the same window to 17 open sessions.", "expect": "Fit shows all 17 sessions in five columns. Long titles wrap to a second line above the project and result.", "image": "sessions-17.png"},
         {"action": "Open 75 sessions without setting a filter.", "expect": "Projects identifies the project and title groups. All 75 sessions fit in Overview. Each tile keeps its avatar, activity, title, and latest report when available.", "image": "sessions-75.png"},
@@ -949,6 +959,11 @@
       ],
       "run": ["scripts/replay-session-windows.sh"],
       "sources": [
+        "Tests/VaporAppTests/SessionWindowInvoices.swift",
+        "scripts/fixtures/session-windows.json",
+        "Sources/VaporApp/MainWindow/SessionDetailView.swift",
+        "Sources/VaporApp/MainWindow/SessionInputControl.swift",
+        "Sources/VaporApp/SnapshotRenderer.swift",
         "Sources/VaporApp/MainWindow/SessionGridView.swift",
         "Sources/VaporApp/MainWindow/SessionMapControls.swift",
         "Sources/VaporApp/MainWindow/SessionMapController.swift",
@@ -1572,7 +1587,7 @@
         {"action": "Advance into a new chapter while leaving the earlier turns open.", "expect": "The latest summary moves to turn 5. Turn 4 remains in the previous chapter alongside Checked the icons.", "image": "ios-history-rollover.png"},
         {"action": "Choose Share test PNG, open the file, then tap Done.", "expect": "The Files tab says Shared PNG without a turn number. The latest summary still says Latest turn 5.", "image": "ios-history-file.png"},
         {"action": "Disconnect and reconnect the Mac.", "expect": "The previous summaries and file disappear. The phone offers Read summaries again.", "image": "ios-history-reconnect.png"},
-        {"action": "Choose Read summaries again.", "expect": "Latest turn 5 returns with Uploaded the release. The earlier turns stay closed and the PNG stays unavailable.", "image": "ios-history-restored.png"}
+        {"action": "Choose Read summaries again. Advance to Idle when the status, chapter and last turn all report the same result.", "expect": "The current chapter and latest turn 5 share one copy of Uploaded the release. The original prompt controls remain. Earlier turns stay closed and the PNG stays unavailable.", "image": "ios-history-restored.png"}
       ],
       "run": ["scripts/replay-ios.sh", "session-media"],
       "sources": ["Sources/VaporIOS/IOSChapterHistory.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSReadingTab.swift", "Sources/VaporIOS/IOSFilePreview.swift", "Sources/VaporIOS/IOSSessionActivity.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporUI/SummaryShimmer.swift", "Sources/VaporUI/VaporSubmittedPrompt.swift", "Sources/VaporMacCore/SharedChapterHistory.swift", "Tests/VaporMacCoreTests/SharedChapterHistoryTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
@@ -1786,7 +1801,7 @@
         {"action": "Return to the same Mission after the host disconnects before acknowledging Pause.", "expect": "The pending change offers Retry the same change. The last confirmed ledger revision stays visible.", "image": "51-mission-retry.png"},
         {"action": "Choose View shares on a paired Mac Studio that runs Vapor 0.7.0.", "expect": "The Mission stays open. The notice names the required host update and both commands you can run on Mac Studio. Earlier allocation weights are cleared.", "image": "53-mission-pool-update.png"},
         {"action": "Reopen the synth guide Mission after answering its Forum question on another device.", "expect": "The Mac shows Forum answer received, the preset Lantern and the negative fuel balance returned by the older host.", "image": "55-mission-answer-received.png"},
-        {"action": "Read the Fuel gauges beside the six Mission passes.", "expect": "The high, tied, and low measurements draw different arcs. The legacy measurement retains its amount. A dash marks missing comparisons for that measurement, the estimate, and the reservation.", "image": "56-mission-pass-fuel.png"},
+        {"action": "Read the Fuel gauges beside the six Mission passes.", "expect": "The high, tied and low measurements share a compact column. Their named gauges report percentiles 100, 30 and 0. A dash marks the older measurement, the estimate and the reservation.", "image": "56-mission-pass-fuel.png"},
         {"action": "Read the brief for the weekly build log.", "expect": "The last result opens as an excerpt. The Mission names the trigger and offers Wake, Pause, and Edit brief above the Markdown instructions.", "image": "57-mission-brief.png"},
         {"action": "Open the scheduled build check at 320 points.", "expect": "The two-hour schedule, next run, and latest summary fit above the controls. The meter shows 30 of 80 fuel with Budget closed.", "image": "mission-schedule.png"},
         {"action": "Open the local Mission’s latest summary at 320 points.", "expect": "The summary marker and the release question appear together with the original folded.", "image": "mission-summary.png"},
@@ -1807,6 +1822,8 @@
         "Sources/VaporUI/VaporAdvancedSettings.swift",
         "Sources/VaporUI/MissionWorkspaceModel.swift",
         "Sources/VaporUI/MissionJourneyView.swift",
+        "Sources/VaporUI/VaporFuelGauge.swift",
+        "Tests/VaporAppTests/MissionReaderUpdateTests.swift",
         "Sources/VaporUI/MissionQuestion.swift",
         "Sources/VaporIOS/IOSSessionsView.swift",
         "Sources/VaporMacCore/Missions.swift",

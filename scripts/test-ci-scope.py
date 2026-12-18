@@ -1065,6 +1065,89 @@ class CIScopeTests(unittest.TestCase):
                     expected.append("spawn")
                 self.assertEqual(actions, expected)
 
+    def test_reattach_only_to_the_owned_booted_simulator_after_a_full_bootstatus_timeout(self):
+        import io
+        import json
+        from unittest.mock import patch
+        replay = (ROOT / "scripts/replay-ios.sh").read_text()
+        setup = replay.split('python3 - "$OUT_DIR/runner.json" "$TASK_DEVICE" <<\'PY\'\n', 1)[1].split("\nPY\n", 1)[0]
+        # The session-actions runner had 327.8s left at boot and waited 325.1s
+        # for bootstatus. Recheck once, leaving at least a minute for setup.
+        device = "12345678-90AB-4CDE-8123-0123456789AB"
+        runtime = "runtime.iOS-26"
+        for case in ("ready", "unavailable", "absent", "stopped", "wrong-runtime", "other-device",
+                     "ambiguous", "inventory-timeout", "inventory-error", "second-timeout",
+                     "expired", "late-inventory", "boot-error"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                path = Path(folder, "runner.json")
+                path.write_text(json.dumps(dict(ownedSimulator=device, runtime=runtime, setupDeadline=360)))
+                clock = [32.2]
+                actions = []
+
+                def control(args, *, timeout, **kwargs):
+                    self.assertEqual(args[:2], ["xcrun", "simctl"])
+                    action = args[2]
+                    actions.append(action)
+                    self.assertGreater(timeout, 0)
+                    self.assertLessEqual(clock[0] + timeout, 480)
+                    if action == "list":
+                        self.assertEqual(args[3:], ["devices", "-j"])
+                        self.assertLessEqual(timeout, 15)
+                        if case == "inventory-timeout":
+                            raise subprocess.TimeoutExpired(args, timeout)
+                        if case == "inventory-error":
+                            raise subprocess.CalledProcessError(1, args)
+                        clock[0] += 18 if case == "late-inventory" else 2
+                        entry = dict(udid="other" if case == "other-device" else device,
+                                     state="Shutdown" if case == "stopped" else "Booted",
+                                     isAvailable=case != "unavailable")
+                        group = "other" if case == "wrong-runtime" else runtime
+                        entries = [] if case == "absent" else [entry] * (2 if case == "ambiguous" else 1)
+                        return json.dumps({"devices": {group: entries}}).encode()
+                    self.assertEqual(args[3], device)
+                    self.assertTrue(kwargs["check"])
+                    if action == "boot":
+                        self.assertAlmostEqual(timeout, 327.8)
+                        clock[0] += 2.7
+                    if action == "bootstatus":
+                        if len(actions) == 2:
+                            self.assertAlmostEqual(timeout, 325.1)
+                            self.assertEqual(args[4:], ["-b"])
+                            if case == "boot-error":
+                                raise subprocess.CalledProcessError(1, args)
+                            clock[0] += timeout + {"expired": 61, "late-inventory": 50}.get(case, 1)
+                            raise subprocess.TimeoutExpired(args, timeout)
+                        self.assertEqual(args[4:], [])
+                        self.assertAlmostEqual(clock[0] + timeout, 420)
+                        if case == "second-timeout":
+                            raise subprocess.TimeoutExpired(args, timeout)
+                        clock[0] = 419
+                    if action == "status_bar":
+                        self.assertAlmostEqual(timeout, 61)
+                        clock[0] += 50
+                    if action == "spawn":
+                        self.assertAlmostEqual(timeout, 11)
+
+                with patch("sys.argv", ["-", str(path), device]), patch("sys.stdout", new=io.StringIO()), \
+                        patch("subprocess.check_output", control), patch("subprocess.run", control), \
+                        patch("time.monotonic", lambda: clock[0]):
+                    if case == "ready":
+                        exec(setup, {})
+                    else:
+                        failure = (subprocess.CalledProcessError if case in ("inventory-error", "boot-error")
+                                   else subprocess.TimeoutExpired)
+                        with self.assertRaises(failure):
+                            exec(setup, {})
+                expected = ["boot", "bootstatus"]
+                if case not in ("expired", "boot-error"):
+                    expected.append("list")
+                if case in ("ready", "second-timeout"):
+                    expected.append("bootstatus")
+                if case == "ready":
+                    expected.extend(["status_bar", "spawn"])
+                self.assertEqual(actions, expected)
+                self.assertEqual(json.loads(path.read_text()), dict(ownedSimulator=device, runtime=runtime))
+
     def test_prebuilt_journeys_require_the_archived_frame_checker_without_compiling(self):
         build = step_run_script(self.jobs["ios-compile"], "Build iOS companion and UI test runner once")
         self.assertIn("ios/Journeys/CheckFrame.swift -o dist/ios-Debug/Build/check-frame", build)

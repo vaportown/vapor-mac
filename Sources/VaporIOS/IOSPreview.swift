@@ -510,7 +510,7 @@ enum IOSPreview {
             if mode == "history" { SummaryPreview(store: store, input: input) }
             if mode == "live-history" {
                 SummaryPreview(store: store, input: input, step: task.updatedAtSecs > now ? task.updatedAtSecs - now : 0,
-                               offerInput: false, files: files)
+                               offerInput: false, files: files, headline: task.headline)
             }
             if mode == "handoff" {
                 SummaryPreview(store: store, input: input, step: task.provider == .codex ? 0 : 2, offerInput: false)
@@ -766,6 +766,7 @@ enum IOSPreview {
         var step: UInt64?
         var offerInput = true
         var files: NearbyFilePreview.Reader?
+        var headline: String?
         @State private var expand: Int?
         @State private var opened = false
 
@@ -776,8 +777,9 @@ enum IOSPreview {
                 let active = expand != 3 ? "" : advanced
                     ? #","turns":["Checked the icons.","Verified the signature."]"#
                     : #","turns":["Checked the icons."]"#
-                let next = advanced ? #",{"first":5,"last":5,"summary":"Published the build."}"# : ""
                 let latest = advanced ? "Uploaded the release." : "Verified the signature."
+                let chapter = step == 5 ? latest : "Published the build."
+                let next = advanced ? #",{"first":5,"last":5,"summary":"\#(chapter)"}"# : ""
                 let data = Data("""
                 {"chapters":[{"first":1,"last":2,"summary":"Prepared the build."\(turns)},
                   {"first":3,"last":\(step == nil ? 3 : 4),"summary":"Started release checks."\(active)}\(next)],
@@ -785,7 +787,7 @@ enum IOSPreview {
                 """.utf8)
                 if let page = try? SharedChapterHistory.read(data, expand: expand) {
                     if let files { FilePreviewFixture(reader: files, startWithText: false) }
-                    IOSChapterHistoryCard(page: page, expand: $expand)
+                    IOSChapterHistoryCard(page: page, expand: $expand, headline: headline)
                         .onAppear {
                             guard offerInput, let host = store.macChoices.host("studio"),
                                   let match = try? SharedChapterInput(PairedInputLocator(code: PairedInputSession.syntheticCode()))
@@ -862,9 +864,11 @@ enum IOSPreview {
             attention = nil
         }
         // Older clients can resume with the prior question or request as their headline.
-        let headline = live && step == 2 ? "Running commands"
+        let sameResult = mode == "live-history" && step == 5
+        let headline = sameResult ? "Uploaded the release." : live && step == 2 ? "Running commands"
             : step == 5 || (live && step == 1) ? "Editing files" : attention?.message ?? row.headline
         let phase: TaskState = switch step {
+        case 5 where sameResult: .idle
         case 6: .waiting
         case 7: .idle
         default: attention == nil ? .working : .waiting
