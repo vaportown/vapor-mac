@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.91
+
+- Move between session cards with the arrow keys without refreshing the rest of the grid.
+
 ## 0.14.90
 
 - Click a session as soon as you dismiss a menu, even while the menu fades out.
