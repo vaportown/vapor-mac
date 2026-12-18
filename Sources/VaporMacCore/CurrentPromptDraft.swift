@@ -291,6 +291,11 @@ public final class CurrentPromptDraft {
         appendSpeech(words, id: id)
     }
 
+    fileprivate func beginMeetingTake() {
+        entries.writing.meetingInterrupted = true
+        save()
+    }
+
     fileprivate func finishMeeting(_ time: MeetingNote.Timing?, interrupted: Bool) {
         entries.writing.meetingTime = time
         entries.writing.meetingInterrupted = interrupted ? true : nil
@@ -1106,6 +1111,8 @@ public final class MeetingRecording {
         progress = ConfirmedSpeechDraft(id: draft.transcripts.first?.id ?? UUID())
         previousTime = draft.meetingTime
         previousInterruption = draft.meetingInterrupted
+        // A take that ends before its first confirmed words leaves a gap as well.
+        if hasWords { draft.beginMeetingTake() }
         active = true
         start = now
     }

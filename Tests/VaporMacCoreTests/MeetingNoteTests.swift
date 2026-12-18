@@ -213,6 +213,31 @@ final class MeetingNoteTests: XCTestCase, @unchecked Sendable {
         XCTAssertFalse(final.meeting.hasWords)
     }
 
+    @MainActor func testResumedTakeThatEndsBeforeItsFirstWordsIsMarkedInterrupted() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("prompt")
+        let owner = CurrentPromptDraft(file: file)
+        let meeting = owner.meeting
+        meeting.begin(Date(timeIntervalSince1970: 500))
+        meeting.receive("First plan", at: Date(timeIntervalSince1970: 800))
+        XCTAssertTrue(meeting.finish(Date(timeIntervalSince1970: 800)))
+        meeting.begin(Date(timeIntervalSince1970: 900))
+        meeting.receive("Second plan", at: Date(timeIntervalSince1970: 1000))
+        XCTAssertTrue(meeting.finish(Date(timeIntervalSince1970: 1000)))
+        XCTAssertFalse(meeting.interrupted, "A clean resumed take leaves no warning.")
+        // The app ends during the next take, before any words are confirmed.
+        meeting.begin(Date(timeIntervalSince1970: 1100))
+        XCTAssertTrue(meeting.draft.flush())
+        let reopened = CurrentPromptDraft(file: file).meeting
+        XCTAssertTrue(reopened.interrupted)
+        XCTAssertEqual(reopened.draft.body.text, meeting.draft.body.text)
+        reopened.begin(Date(timeIntervalSince1970: 1200))
+        reopened.receive("Third plan", at: Date(timeIntervalSince1970: 1300))
+        XCTAssertTrue(reopened.finish(Date(timeIntervalSince1970: 1300)))
+        XCTAssertTrue(reopened.interrupted, "A later clean take keeps the earlier warning.")
+    }
+
     func testInvalidInputsNeverSave() throws {
         XCTAssertThrowsError(try MeetingNote.Subject(.init(kind: .mission, id: "s", host: "east", project: "app")))
         XCTAssertThrowsError(try MeetingNote.Subject(.init(kind: .session, id: "s", host: nil, project: "app")))
