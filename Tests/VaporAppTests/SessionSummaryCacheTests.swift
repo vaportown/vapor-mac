@@ -754,6 +754,76 @@ final class SessionSummaryCacheTests: XCTestCase {
     }
 
     // spec[verify session.grid.activity] spec[verify session.summary.one]
+    func testUsageUpdatesReuseThePlanUntilTheViewportOrConversationChanges() async {
+        let grid = UUID()
+        var state = PoolState(tasks: [task("one"), task("two", session: "old")])
+        var reads: [SessionSummaryRequest] = []
+        let cache = SessionSummaryCache(read: { request in
+            reads.append(request)
+            return try self.data(request)
+        }, wait: { _ in })
+        cache.setVisible(["one"], in: grid)
+        XCTAssertTrue(cache.update(local: true, features: features, state: state))
+        await cache.refresh?.value
+        for tick in 1...10 {
+            state.metadata["meter"] = String(tick)
+            XCTAssertFalse(cache.update(local: true, features: features, state: state))
+        }
+        XCTAssertNotNil(cache.summary(state.tasks[0]))
+        cache.setVisible(["two"], in: grid)
+        cache.update(local: true, features: features, state: state)
+        XCTAssertNil(cache.summary(state.tasks[0]))
+        await cache.refresh?.value
+        let old = state.tasks[1]
+        XCTAssertNotNil(cache.summary(old))
+        state.tasks[1] = task("two", session: "new")
+        cache.update(local: true, features: features, state: state)
+        XCTAssertNil(cache.summary(old))
+        await cache.refresh?.value
+        XCTAssertNotNil(cache.summary(state.tasks[1]))
+        cache.update(local: true, features: features, state: state, force: true)
+        await cache.refresh?.value
+        XCTAssertEqual(reads.flatMap { $0.tasks.map(\.taskID) }, ["one", "two", "two", "two"])
+        XCTAssertEqual(reads.flatMap { $0.tasks.compactMap(\.sessionID) }, ["old", "new", "new"])
+    }
+
+    // spec[verify session.grid.private] spec[verify summary.final.fallback]
+    func testAccessChangesWithdrawSummariesEvenWhenTheListHasNotChanged() async {
+        var row = task("work", session: "pane")
+        row.hostId = "studio"
+        var state = PoolState(tasks: [row])
+        let replies = DaemonFeatures(version: nil, features: features.features + ["history-reply-excerpt-v1"], host: "studio")
+        let other = DaemonFeatures(version: nil, features: replies.features, host: "other")
+        let cache = SessionSummaryCache(read: { request in
+            try self.data(request, replies: request.replyIDs)
+        }, wait: { _ in })
+        cache.setVisible([row.hostIdentity], in: UUID())
+        func restore() async {
+            cache.update(local: true, features: replies, state: state)
+            await cache.refresh?.value
+            XCTAssertEqual(cache.summary(row)?.replyExcerpt, "The package passed.")
+        }
+        await restore()
+        cache.update(local: true, features: features, state: state)
+        XCTAssertNil(cache.summary(row)?.replyExcerpt)
+        await cache.refresh?.value
+        XCTAssertNotNil(cache.summary(row))
+        await restore()
+        state.selectedHostId = "other"
+        cache.update(local: true, features: replies, state: state)
+        XCTAssertNil(cache.summary(row))
+        state.selectedHostId = nil
+        await restore()
+        cache.update(local: true, features: other, state: state)
+        XCTAssertNil(cache.summary(row))
+        await restore()
+        cache.update(local: false, features: replies, state: state)
+        XCTAssertNil(cache.summary(row))
+        XCTAssertNil(cache.refresh)
+        await restore()
+    }
+
+    // spec[verify session.grid.activity] spec[verify session.summary.one]
     func testVisibleSurfacesShareBatchesWithoutPollingEachSession() async throws {
         var reads: [SessionSummaryRequest] = []
         let cache = SessionSummaryCache(read: { request in
@@ -788,6 +858,7 @@ final class SessionSummaryCacheTests: XCTestCase {
     func testCorrectingATypoFindsOnlyTitlesAdmittedInThisGrid() async throws {
         let row = task("build", session: "native")
         let other = task("other")
+        let state = PoolState(tasks: [row, other])
         let grid = UUID()
         let menu = UUID()
         var reads = 0
@@ -799,7 +870,7 @@ final class SessionSummaryCacheTests: XCTestCase {
         }, wait: { _ in })
         func show(_ visible: Set<String>, searching: Bool, archived: Bool = false) async {
             cache.setVisible(visible, in: grid, grid: .init(archived: archived, filtering: searching))
-            cache.update(local: true, features: features, tasks: [row, other])
+            cache.update(local: true, features: features, state: state)
             await cache.refresh?.value
         }
         cache.setVisible([other.id], in: menu)

@@ -1,0 +1,1 @@
+- Vapor does less work to keep session summaries up to date when your usage changes.

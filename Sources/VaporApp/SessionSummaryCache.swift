@@ -84,7 +84,17 @@ final class SessionSummaryCache {
         }
     }
 
+    // A lease or usage update can publish the same session list many times.
+    // Keep only the revision and access inputs, never a second copy of the rows.
+    private struct Inputs: Equatable {
+        let sessions: SessionListRevision
+        let selected: Data?
+        let host: Data?
+        let features: [String]?
+    }
+
     @ObservationIgnored private var surfaces: [UUID: Surface] = [:]
+    @ObservationIgnored private var planned: Inputs?
     @ObservationIgnored private var plan: Plan?
     @ObservationIgnored private var recheck: (at: Instant, early: Bool)?
     @ObservationIgnored private var readerCheckAt: Instant?
@@ -207,6 +217,7 @@ final class SessionSummaryCache {
     }
 
     func setVisible(_ ids: Set<String>, in surface: UUID, grid: Grid? = nil) {
+        planned = nil
         var candidates: Set<String> = []
         if let grid, grid.filtering, let previous = surfaces[surface], previous.grid?.archived == grid.archived {
             candidates = previous.candidates
@@ -243,8 +254,19 @@ final class SessionSummaryCache {
             mapAccessRevision &+= 1
         }
         guard !surfaces.isEmpty || plan != nil || readerCheckAt != nil else { return }
-        update(local: store.canReadLocalChapters, features: store.daemonFeatures,
-               tasks: store.state.filteredTasks, force: force)
+        update(local: store.canReadLocalChapters, features: store.daemonFeatures, state: store.state, force: force)
+    }
+
+    /// Returns true when we reconsidered the requests, even if the same read can continue.
+    @discardableResult
+    func update(local: Bool, features: DaemonFeatures?, state: PoolState, force: Bool = false) -> Bool {
+        let inputs = Inputs(sessions: state.sessionListRevision, selected: state.selectedHostId.map { Data($0.utf8) },
+                            host: features?.host.map { Data($0.utf8) }, features: features?.features)
+        guard force || !local || inputs != planned else { return false }
+        update(local: local, features: features, tasks: local ? state.filteredTasks : [], force: force)
+        // A search can admit a new candidate when a chapter title arrives.
+        if local, plan?.filtering != true { planned = inputs }
+        return true
     }
 
     /// An open reader can recover after a timeout even when its compact
@@ -273,6 +295,7 @@ final class SessionSummaryCache {
 
     /// Recheck on connection, visibility, or session changes.
     func update(local: Bool, features: DaemonFeatures?, tasks: [TaskRecord], force: Bool = false) {
+        planned = nil
         let visible = Set(surfaces.values.flatMap(\.visible))
         let candidates = Set(surfaces.values.flatMap(\.candidates))
         if local, !visible.isEmpty, let features, features.features.contains("history-chapters-v1") {
@@ -283,11 +306,12 @@ final class SessionSummaryCache {
         let next: Plan? = {
             guard local, let features, let host = features.host else { return nil }
             let selected = tasks.filter { task in
-                if visible.contains(task.hostIdentity) {
+                let identity = task.hostIdentity
+                if visible.contains(identity) {
                     return SessionSummaryRequest.Selection(task, host: host)?.canReadBatch(on: features) == true
                 }
                 // A reference cannot grant access to a new host, wrapper, or conversation.
-                guard candidates.contains(task.hostIdentity), let title = titles[task.id] else { return false }
+                guard candidates.contains(identity), let title = titles[task.id] else { return false }
                 return title.host == host && title.text != nil && title.selection.canReadBatch(on: features) && title.matches(task)
             }
             guard !selected.isEmpty, Set(selected.map(\.id)).count == selected.count else { return nil }
