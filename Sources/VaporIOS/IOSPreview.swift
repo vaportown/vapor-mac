@@ -305,6 +305,11 @@ enum IOSPreview {
             ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "mixed-grid"
     }
 
+    static var musicFiles: Bool {
+        IOSPreviewScenario.current == .sessionRowActions &&
+            ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "music"
+    }
+
     // The disposable simulator delivers this locally without a prompt or APNs registration.
     private static func postSessionNotification() async throws {
         let center = UNUserNotificationCenter.current()
@@ -466,7 +471,7 @@ enum IOSPreview {
     }
 
     @ViewBuilder static func summaryHistory(for task: TaskRecord, store: IOSPoolStore, input: Binding<IOSPairedInput.Invitation?>, reading: NearbyReading.Reader, files: NearbyFilePreview.Reader) -> some View {
-        if IOSPreviewScenario.current == .sessionRowActions, task.id == "studio-build",
+        if IOSPreviewScenario.current == .sessionRowActions, task.hostId == "studio", task.id == "studio-build",
            let mode = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] {
             if mode == "history" { SummaryPreview(store: store, input: input) }
             if mode == "live-history" {
@@ -477,7 +482,8 @@ enum IOSPreview {
                 SummaryPreview(store: store, input: input, step: task.provider == .codex ? 0 : 2, offerInput: false)
             }
             if mode == "reading" {
-                ReadingPreview(reader: reading, step: task.updatedAtSecs > now ? task.updatedAtSecs - now : 0)
+                ReadingPreview(store: store, input: input, reader: reading,
+                               step: task.updatedAtSecs > now ? task.updatedAtSecs - now : 0)
             }
             if mode == "files" { FilePreviewFixture(reader: files) }
             if mode == "folder" {
@@ -571,8 +577,8 @@ enum IOSPreview {
                     // The Mac explicitly approves again before disconnection.
                     // Reconnecting the session alone must never recreate a tab.
                     if step == 0 || step == 2 {
-                        let subject = FieldSubject(kind: .session, id: "studio-build", host: "studio", project: "demo")
-                        _ = try? await NearbyFolder.example(publisher, visit: visit, subject: subject)
+                        let subject = FieldSubject(kind: .session, id: "studio-build", host: "studio", project: "vapor")
+                        _ = try? await NearbyFolder.example(publisher, visit: visit, subject: subject, image: IOSPreview.chartPNG())
                     }
                     let grant = await publisher.confirmedFolder(visit: visit)
                     guard !Task.isCancelled else { return }
@@ -597,7 +603,7 @@ enum IOSPreview {
         @State private var publisher = NearbyFilePreview.Publisher()
         @State private var visit = UUID()
         @State private var sample: Sample
-        private let subject = FieldSubject(kind: .session, id: "studio-build", host: "studio", project: "demo")
+        private let subject = FieldSubject(kind: .session, id: "studio-build", host: "studio", project: "vapor")
 
         init(reader: NearbyFilePreview.Reader, startWithText: Bool = true) {
             self.reader = reader
@@ -645,6 +651,8 @@ enum IOSPreview {
     /// review is required before the revised copy can become a tab.
     private struct ReadingPreview: View {
         @MainActor private final class Saved { var revision = 1 }
+        let store: IOSPoolStore
+        @Binding var input: IOSPairedInput.Invitation?
         let reader: NearbyReading.Reader
         let step: UInt64
         @State private var publisher = NearbyReading.Publisher()
@@ -652,7 +660,7 @@ enum IOSPreview {
         @State private var saved = Saved()
 
         var body: some View {
-            let subject = FieldSubject(kind: .session, id: "studio-build", host: "studio", project: "demo")
+            let subject = FieldSubject(kind: .session, id: "studio-build", host: "studio", project: "vapor")
             Text("Reading summaries").font(IOSType.caption)
                 .task(id: step) { [step] in
                     guard !Task.isCancelled else { return }
@@ -661,7 +669,8 @@ enum IOSPreview {
                         publisher.attach(visit, subject: subject)
                         let revision = saved.revision
                         let original = "## Preparation\n\nPrepare the build.\u{c}## Release\n\nPublish the archive."
-                        let revised = "## Review\n\nCheck the signed archive.\u{c}" + original
+                        let revised = "## Review\n\nCheck the signed archive.\u{c}## Preparation\n\nPrepare the build."
+                            + "\n\n## Release\n\nPublish the archive.\u{c}"
                         _ = try? publisher.share(visit: visit, subject: subject, title: "Test flight",
                             site: "example.org", pdf: true, summary: step == 0 ? "Two stages." : "Three stages.",
                             markdown: step == 0 ? original : revised) { [saved] in
@@ -671,6 +680,10 @@ enum IOSPreview {
                     let current = await publisher.confirmed(visit: visit)
                     guard !Task.isCancelled else { return }
                     reader.update(current)
+                    if step == 2, current != nil, let host = store.macChoices.host("studio"),
+                       let match = try? SharedChapterInput(PairedInputLocator(code: PairedInputSession.syntheticCode())) {
+                        input = IOSPairedInput.Invitation(match: match, host: host) { store.isPreview }
+                    } else { input = nil }
                 }
                 .task(id: reader.pending) { [request = reader.pending] in
                     guard let request, reader.pending == request, !Task.isCancelled else { return }
@@ -678,7 +691,7 @@ enum IOSPreview {
                     guard !Task.isCancelled else { return }
                     try? reader.receive(block, for: request)
                 }
-                .onDisappear { publisher.detach(visit); reader.update(nil) }
+                .onDisappear { publisher.detach(visit); reader.update(nil); input = nil }
         }
     }
 
@@ -729,7 +742,7 @@ enum IOSPreview {
         let mode = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? ""
         let limit: UInt64 = mode == "1" ? 7 : 5
         if store.isPreview, IOSPreviewScenario.current == .sessionRowActions,
-           ["1", "scrolled", "browser", "history", "live-history", "handoff", "reading", "files", "folder",
+           ["1", "scrolled", "browser", "history", "live-history", "handoff", "reading", "files", "folder", "music",
             "turn-image", "turn-reply"].contains(mode),
            task.hostId == "studio", task.id == "studio-build", (now..<(now + limit)).contains(store.nowSecs) {
             let tick = store.nowSecs
@@ -745,6 +758,10 @@ enum IOSPreview {
 
     private static func advanceActivity(_ state: inout PoolState, step: Int) {
         guard let row = state.tasks.first(where: { $0.hostId == "studio" && $0.id == "studio-build" }) else { return }
+        if musicFiles {
+            state.projects = step == 1 ? [] : workspace(.sessionRowActions).projects
+            return
+        }
         if ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "handoff" {
             advanceHandoff(&state, row: row, step: step)
             return

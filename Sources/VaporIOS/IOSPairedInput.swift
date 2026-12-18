@@ -56,17 +56,21 @@ struct IOSPairedInput: View {
     struct Inline: View {
         let store: IOSPoolStore
         let invitation: Invitation
+        let reading: NearbyReading.Reader
+        let current: @MainActor () -> Bool
         @State private var open = false
 
         var body: some View {
             if invitation.current() {
                 if open {
-                    InputSheet(host: invitation.host, fixture: store.isPreview, current: invitation.current,
-                               credential: { store.cloudToken }, close: { open = false }, match: invitation.match)
+                    InputSheet(host: invitation.host, fixture: store.isPreview, current: current,
+                               credential: { store.cloudToken }, close: { reading.discardEdit(); open = false },
+                               match: invitation.match, reading: reading, invitation: invitation.id)
                         .frame(maxHeight: 256)
                         .layoutPriority(1)
                 } else {
-                    Button("Scan session code") { open = true }
+                    let pending = reading.pendingEdit?.invitation == invitation.id
+                    Button(pending ? "Scan session code for edit request" : "Scan session code") { open = true }
                         .buttonStyle(.ios(.secondary, fill: true))
                         .accessibilityIdentifier("ios.history.scanInput")
                         .accessibilityHint("Use the separate input code from Continue on iPhone on your Mac.")
@@ -83,6 +87,8 @@ struct IOSPairedInput: View {
         let credential: @MainActor () -> String?
         let close: () -> Void
         var match: SharedChapterInput?
+        var reading: NearbyReading.Reader?
+        var invitation: UUID?
         @Environment(\.scenePhase) private var scene
         @State private var session: PairedInputSession?
         @State private var problem: String?
@@ -109,7 +115,8 @@ struct IOSPairedInput: View {
                                 Text(verbatim: name).font(IOSType.title).accessibilityAddTraits(.isHeader)
                                 if let project = session.project { Text(verbatim: project).foregroundStyle(VaporTheme.inkMuted) }
                             }
-                            InputControls(editor: editor, compact: match != nil)
+                            InputControls(editor: editor, compact: match != nil, reading: reading,
+                                          invitation: invitation, current: current)
                         } else { Text("Checking session access…") }
                     }
                     .font(IOSType.reading)
@@ -185,6 +192,9 @@ struct IOSPairedInput: View {
     private struct InputControls: View {
         @Bindable var editor: PairedInputEditor
         let compact: Bool
+        let reading: NearbyReading.Reader?
+        let invitation: UUID?
+        let current: @MainActor () -> Bool
         @Environment(\.dynamicTypeSize) private var typeSize
         @Environment(\.scenePhase) private var scene
         @FocusState private var writing: Bool
@@ -222,6 +232,15 @@ struct IOSPairedInput: View {
                             .font(IOSType.caption).foregroundStyle(VaporTheme.warn)
                     }
                     if !editor.timings.isEmpty || !editor.draft.isEmpty {
+                        if let reading, let request = reading.pendingEdit, invitation == request.invitation {
+                            Button(editor.draft.isEmpty ? "Insert edit request" : "Clear your draft to insert the edit request") {
+                                guard scene == .active, let invitation, current() else { return }
+                                reading.insert(request, invitation: invitation, into: editor, current: current)
+                            }
+                            .disabled(!editor.draft.isEmpty || editor.busy || editor.timings.isEmpty)
+                            .accessibilityHint("Load the request for review without sending it.")
+                            .accessibilityIdentifier("ios.links.insert")
+                        }
                         TextField("Message this session", text: $editor.draft)
                             .font(IOSType.reading).focused($writing).submitLabel(.done)
                             .onSubmit { writing = false }

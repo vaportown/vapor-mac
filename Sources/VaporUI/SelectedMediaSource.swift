@@ -102,9 +102,10 @@ package final class SelectedMediaSource: NSObject, AVAssetResourceLoaderDelegate
         guard data.count <= PanelFile.mediaLimit else { return nil }
         return snapshot(data, ext: ext)
     }
+    #endif
 
     static func openMusic(_ data: Data) -> SelectedMediaSource? {
-        guard MusicTake.isWAV(data) else { return nil }
+        guard MusicProject.isWAV(data) else { return nil }
         return snapshot(data, ext: "wav")
     }
 
@@ -127,7 +128,6 @@ package final class SelectedMediaSource: NSObject, AVAssetResourceLoaderDelegate
             return open(handle: handle, path: nil, revision: revision, type: type, ext: ext)
         } catch { return nil }
     }
-    #endif
 
     private static func isSupportedContainer(_ header: Data, ext: String) -> Bool {
         switch ext {

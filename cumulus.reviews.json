@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "Pinned vlint 0.9.3 mapped 71 journeys across 26 replay commands with 472 steps and 464 distinct checkpoint images. Verified the source paths, version, missing-action and missing-recovery probes. On the integrated 0.7.62 SDK, 483 Mac tests passed. Eighteen fresh offscreen processes each resized the mounted Forum panel, folded it with Command-J, reopened the same pin and folded it again. The failed removal retained the tab and an explicit retry cleared it. The iOS simulator app and tests compiled with the title-band gesture. The dedicated simulator replay is part of CI.",
-    "fingerprint": "cb4c70c987eb6743a27300f41ec712abaf8cb38c1bfca62749fef4155b74c0b0"
+    "evidence": "The pinned vlint 0.9.3 map resolves move-missions to the real mixed-grid test. Its four images use VLINT_WALK_DIR in the mapped order. The hidden window prohibits activation and checks the removed target, a fresh drop at the same point and the resulting order. The Cumulus cases reject an incorrect runner or recovery image.",
+    "fingerprint": "71cf8998f45488554cf9c6f38ad4fc1c190187f3c81cadaa8808336ead0f66da"
   },
   "mac.minimum": {
     "assessment": "supported",

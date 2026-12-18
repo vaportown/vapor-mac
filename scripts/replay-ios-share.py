@@ -310,14 +310,15 @@ if journey in ("ci", "access", "host-access"):
     ))
 if journey in ("ci", "access", "session-media"):
     selected.append(("SessionRowActionTests/testNearbyFolderReturnsToTheSameListAndClosesOnDisconnect",
-                     ("ios-folder-list", "ios-folder-text", "ios-folder-empty", "ios-folder-withdrawn",
-                      "ios-folder-reconnected")))
+                     ("ios-folder-list", "ios-folder-text", "ios-folder-image", "ios-folder-empty",
+                      "ios-folder-switched", "ios-folder-withdrawn", "ios-folder-reconnected")))
     selected.append(("SessionRowActionTests/testNearbyFilePreviewReplacesTextWithPNGAndDisconnects",
                      ("ios-files-text", "ios-files-unreadable", "ios-files-image", "ios-files-withdrawn")))
     selected.append(("SessionRowActionTests/testNewTabFindsAppsAndTheExactSharedItemAfterClosingEveryTab",
                      ("ios-panel-apps", "ios-panel-tabs", "ios-panel-reading")))
     selected.append(("SessionRowActionTests/testReadOneSharedPDFAndClearItOnDisconnect",
-                     ("ios-links-page", "ios-links-changed", "ios-links-reviewed", "ios-links-cleared")))
+                     ("ios-links-page", "ios-links-find", "ios-links-changed", "ios-links-reviewed",
+                      "ios-links-blank", "ios-links-request", "ios-links-draft", "ios-links-cleared")))
     selected.append(("SessionRowActionTests/testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect",
                      ("ios-history-pending", "ios-history-rollover", "ios-history-file",
                       "ios-history-reconnect", "ios-history-restored")))
@@ -329,6 +330,9 @@ if journey in ("ci", "access", "session-media"):
                      ("ios-turn-reply-confirm", "ios-turn-reply-open", "ios-turn-reply-end", "ios-turn-reply-folded",
                       "ios-turn-reply-withdrawn", "ios-turn-reply-unavailable", "ios-turn-reply-recovered")))
 if journey in ("ci", "access", "session-details"):
+    selected.append(("SessionRowActionTests/testMusicRestoresTwoTakesAndLinksOnlyTheChosenScore",
+                     ("ios-music-playing", "ios-music-interrupted", "ios-music-link", "ios-music-separate",
+                      "ios-music-withdrawn", "ios-music-restored")))
     selected.append(("SessionRowActionTests/testSummaryHistoryClosesWhenUpdatesPause", ("ios-summary-turns", "ios-history-reply")))
     selected.append(("SessionRowActionTests/testHarnessSwitchRetainsOneSessionButRequiresFreshSummaryAccess",
                      ("ios-activity-thinking", "ios-activity-switched", "ios-activity-continued")))

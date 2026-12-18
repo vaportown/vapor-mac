@@ -145,28 +145,32 @@ final class PhoneConversationPanelTests: XCTestCase, @unchecked Sendable {
     @MainActor func testAnOldTapCannotFetchAnIdenticalOfferAfterReconnect() async throws {
         let links = NearbyReading.Reader()
         let files = NearbyFilePreview.Reader()
-        XCTAssertNil(PhonePanelOffer(links: links, files: files))
+        XCTAssertNil(PhonePanelOffer(links: links, files: files, subject: subject, current: { true }))
         let host = NearbyReading.Publisher()
         let visit = UUID()
         host.attach(visit, subject: subject)
         let pdf = try host.share(visit: visit, subject: subject, title: "Build", site: "example.org",
                                  pdf: true, summary: "", markdown: "Page one", recheck: {})
         links.update(pdf)
-        let previous = try XCTUnwrap(PhonePanelOffer(links: links, files: files))
+        let previous = try XCTUnwrap(PhonePanelOffer(links: links, files: files, subject: subject, current: { true }))
         XCTAssertEqual(previous.app, .links)
         XCTAssertEqual(previous.title, "Build")
         XCTAssertEqual(previous.detail, "example.org")
+        let elsewhere = FieldSubject(kind: .session, id: "fixture", host: "another", project: "build")
+        XCTAssertNil(previous.visible(in: elsewhere))
+        XCTAssertFalse(previous.open(in: elsewhere))
         XCTAssertNil(links.pending)
         links.update(pdf)
-        XCTAssertEqual(previous, PhonePanelOffer(links: links, files: files))
+        XCTAssertEqual(previous, PhonePanelOffer(links: links, files: files, subject: subject, current: { true }))
         links.update(nil)
-        XCTAssertFalse(previous.open())
+        XCTAssertNil(previous.visible(in: subject))
+        XCTAssertFalse(previous.open(in: subject))
         links.update(pdf)
-        XCTAssertFalse(previous.open())
+        XCTAssertFalse(previous.open(in: subject))
         XCTAssertNil(links.pending)
-        let current = try XCTUnwrap(PhonePanelOffer(links: links, files: files))
+        let current = try XCTUnwrap(PhonePanelOffer(links: links, files: files, subject: subject, current: { true }))
         XCTAssertNotEqual(previous, current)
-        XCTAssertTrue(current.open())
+        XCTAssertTrue(current.open(in: subject))
         let frame = try XCTUnwrap(links.pending)
         try links.receive(await host.frame(frame.index, visit: visit), for: frame)
         XCTAssertEqual(links.article?.markdown, "Page one")
@@ -174,6 +178,7 @@ final class PhoneConversationPanelTests: XCTestCase, @unchecked Sendable {
         XCTAssertNil(links.article)
     }
 
+    // spec[verify files.preview.directory] spec[verify session.live.revocation]
     @MainActor func testAFileTabRequiresOneCurrentOfferAndDoesNotRequestBytesUntilTapped() async throws {
         let links = NearbyReading.Reader()
         let files = NearbyFilePreview.Reader()
@@ -186,24 +191,39 @@ final class PhoneConversationPanelTests: XCTestCase, @unchecked Sendable {
         host.attach(visit, subject: subject) { _, index in index == nil ? Data() : data }
         let file = try await host.approve(record, subject: subject, visit: visit)
         files.update(file)
-        let tab = try XCTUnwrap(PhonePanelOffer(links: links, files: files))
+        @MainActor final class Access { var current = true }
+        let access = Access()
+        let tab = try XCTUnwrap(PhonePanelOffer(links: links, files: files, subject: subject, current: { access.current }))
         XCTAssertEqual(tab.app, .files)
         XCTAssertEqual(tab.title, "Shared text")
         XCTAssertFalse(tab.detail.isEmpty)
+        for other in [FieldSubject(kind: .mission, id: "fixture", host: "studio", project: "build"),
+                      FieldSubject(kind: .session, id: "other", host: "studio", project: "build"),
+                      FieldSubject(kind: .session, id: "fixture", host: "elsewhere", project: "build"),
+                      FieldSubject(kind: .session, id: "fixture", host: "studio", project: "other")] {
+            XCTAssertNil(tab.visible(in: other))
+            XCTAssertFalse(tab.open(in: other))
+        }
+        access.current = false
+        XCTAssertNil(tab.visible(in: subject))
+        XCTAssertFalse(tab.open(in: subject))
+        XCTAssertNil(PhonePanelOffer(links: links, files: files, subject: subject, current: { access.current }))
         XCTAssertNil(files.request)
+        access.current = true
         let other = NearbyReading.Publisher()
         other.attach(visit, subject: subject)
         links.update(try other.share(visit: visit, subject: subject, title: "Build", site: "example.org",
                                      pdf: false, summary: "", markdown: "Unrelated", recheck: {}))
-        XCTAssertNil(PhonePanelOffer(links: links, files: files))
-        XCTAssertFalse(tab.open())
+        XCTAssertNil(PhonePanelOffer(links: links, files: files, subject: subject, current: { true }))
+        XCTAssertNil(tab.visible(in: subject))
+        XCTAssertFalse(tab.open(in: subject))
         XCTAssertNil(files.request)
         links.update(nil)
         files.update(nil)
         files.update(file)
-        XCTAssertFalse(tab.open())
-        let reissued = try XCTUnwrap(PhonePanelOffer(links: links, files: files))
-        XCTAssertTrue(reissued.open())
+        XCTAssertFalse(tab.open(in: subject))
+        let reissued = try XCTUnwrap(PhonePanelOffer(links: links, files: files, subject: subject, current: { true }))
+        XCTAssertTrue(reissued.open(in: subject))
         let request = try XCTUnwrap(files.request)
         try files.receive(await host.frame(request, visit: visit), for: request)
         XCTAssertEqual(files.content, data)

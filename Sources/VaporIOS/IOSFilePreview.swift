@@ -78,6 +78,7 @@ struct IOSFilePreview: View {
     }
 }
 
+// spec[impl files.preview.directory]
 struct IOSFolderPreview: View {
     let reader: NearbyFilePreview.Reader
     @Binding var full: Bool

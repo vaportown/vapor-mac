@@ -1,0 +1,1 @@
+- Search a shared article or PDF on iPhone, filter pages without text, and return to your place. With a separate session code, you can review a request for your agent to add the summary to the saved Markdown.

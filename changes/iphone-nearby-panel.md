@@ -1,0 +1,1 @@
+- Shared Files and Links on iPhone stay with the session and Mac that shared them. Return to a folder after reading a document or viewing a PNG. Switching Macs or losing access closes the preview.

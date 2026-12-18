@@ -225,7 +225,9 @@ final class SessionRenderTests: XCTestCase {
 
     // spec[verify mission.grid.section] spec[verify session.grid.layout] spec[verify ui.grid.assistive]
     func testMixedGridAlignsBothSectionsAndRevealsTheSelectedSession() async throws {
-        _ = NSApplication.shared
+        let app = NSApplication.shared
+        _ = app.setActivationPolicy(.prohibited)
+        XCTAssertEqual(app.activationPolicy(), .prohibited)
         let now: UInt64 = 1_799_222_400
         // Seven managers appear in the Mission cards. Exercise recycling
         // with more than a full page of independent sessions below them.
@@ -275,6 +277,14 @@ final class SessionRenderTests: XCTestCase {
         func dropTargets(_ view: NSView) -> Int {
             view.subviews.reduce(view.registeredDraggedTypes.isEmpty ? 0 : 1) { $0 + dropTargets($1) }
         }
+        func capture(_ step: String) throws {
+            guard let folder = ProcessInfo.processInfo.environment["VLINT_WALK_DIR"] else { return }
+            XCTAssertFalse(window.isVisible)
+            host.layoutSubtreeIfNeeded()
+            host.displayIfNeeded()
+            let file = URL(fileURLWithPath: folder).appendingPathComponent("mission-drop-\(step).png")
+            try SnapshotRenderer.writePNG(host, to: file, size: host.bounds.size)
+        }
         let missionIDs = missions.map { "vapor.grid.mission." + $0.host + "." + $0.id }
         let sessionIDs = sessions.map { "vapor.grid.cell." + $0.hostIdentity }
         let targetID = try XCTUnwrap(sessionIDs.last)
@@ -306,6 +316,7 @@ final class SessionRenderTests: XCTestCase {
             }
             let top = gridButtons(in: host)
             try checkRows(missionIDs, in: top)
+            try capture(columns == 1 ? "narrow" : "wide")
             let target = try XCTUnwrap(top[targetID])
             XCTAssertEqual((target as AnyObject).accessibilityPerformPress?(), true)
             await layout()
@@ -348,7 +359,6 @@ final class SessionRenderTests: XCTestCase {
         // Removing the hovered Mission cannot move the source onto the card that takes its place.
         // A fresh drag to the same point can target that card.
         let section = model.missionGrid
-        let source = MissionGridDrag(window: section.dragScope, subject: missions[2].gridKey.subject)
         let replacement = try missionPage("desk", ids: missions.dropFirst().map(\.id), running: true)
         let node = try XCTUnwrap(gridButtons(in: host)[missionIDs[0]])
         let rect = window.convertFromScreen(try XCTUnwrap((node as AnyObject).accessibilityFrame?()))
@@ -362,6 +372,7 @@ final class SessionRenderTests: XCTestCase {
         }
         for attempt in 1...2 {
             let target = try XCTUnwrap(receiver(host))
+            let source = MissionGridDrag(window: section.dragScope, subject: missions[attempt == 1 ? 3 : 2].gridKey.subject)
             let drag = try MissionDragFixture(window, at: point, source: source, serial: attempt)
             defer { drag.draggingPasteboard.releaseGlobally() }
             XCTAssertFalse(target.draggingEntered(drag).isEmpty)
@@ -372,12 +383,21 @@ final class SessionRenderTests: XCTestCase {
                 XCTAssertEqual(section.rows.first?.id, missions[1].id)
             }
             _ = target.draggingUpdated(drag)
-            XCTAssertTrue(target.prepareForDragOperation(drag))
-            XCTAssertTrue(target.performDragOperation(drag))
-            target.concludeDragOperation(drag)
-            await layout()
+            let accepted = target.prepareForDragOperation(drag) && target.performDragOperation(drag)
+            if accepted { target.concludeDragOperation(drag) }
+            XCTAssertEqual(accepted, attempt == 2)
+            // Layout passes do not wait for AppKit to decode the transfer.
+            if attempt == 2 {
+                let deadline = ContinuousClock.now + .seconds(5)
+                while section.rows.first?.id == missions[1].id, ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(5))
+                }
+            }
             XCTAssertEqual(section.rows.first?.id, missions[attempt].id)
+            await layout()
+            try capture(attempt == 1 ? "removed" : "moved")
         }
+        XCTAssertEqual(section.rows.map(\.id), [missions[2].id, missions[1].id] + missions.dropFirst(3).map(\.id))
 
         XCTAssertFalse(window.isVisible)
         XCTAssertFalse(store.allowConnections)

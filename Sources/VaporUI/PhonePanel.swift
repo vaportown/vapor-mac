@@ -47,7 +47,7 @@ struct PhonePanelGuide: View {
                          ? "Open a tab shared for this session. Pair Vapor Browser in Connected Macs first."
                          : "Open a session in this Mission to view its shared browser tab.")
                 case .music:
-                    Text("Play a score in Vapor Music. Your Mac’s library stays on the Mac.")
+                    Text("Open a session to choose a Music project from Files.")
                     if let page = URL(string: "https://vapor.town/music") {
                         Link("Open Vapor Music on the web", destination: page)
                             .buttonStyle(VaporActionButtonStyle())

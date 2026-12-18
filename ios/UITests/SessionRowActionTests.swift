@@ -218,7 +218,7 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 5))
     }
 
-    // spec[verify session.live.revocation] spec[verify files.preview.from-paired-host]
+    // spec[verify session.live.revocation] spec[verify files.preview.from-paired-host] spec[verify files.preview.directory]
     func testNearbyFolderReturnsToTheSameListAndClosesOnDisconnect() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -227,12 +227,11 @@ final class SessionRowActionTests: XCTestCase {
         app.launch()
         openBuildSession(in: app)
         func control(_ id: String, named: String? = nil) -> XCUIElement {
-            let button = app.buttons["ios." + id]
+            let buttons = app.buttons.matching(identifier: "ios." + id)
+            let matches = named.map { buttons.matching(NSPredicate(format: "label CONTAINS %@", $0)) } ?? buttons
+            let button = matches.firstMatch
             XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8), id)
-            if let named {
-                let match = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", named), object: button)
-                XCTAssertEqual(XCTWaiter.wait(for: [match], timeout: 5), .completed, id)
-            }
+            XCTAssertEqual(matches.count, 1, id)
             return button
         }
         func tap(_ id: String, named: String? = nil) {
@@ -246,9 +245,11 @@ final class SessionRowActionTests: XCTestCase {
             add(image)
         }
         let text = app.staticTexts["ios.files.text"]
+        let png = app.images["ios.files.image"]
         let tab = control("files.open", named: "Shared folder")
         func checkClosed() {
             XCTAssertTrue(text.waitForNonExistence(timeout: 6))
+            XCTAssertTrue(png.waitForNonExistence(timeout: 6))
             XCTAssertFalse(app.buttons["ios.folder.back"].exists)
             XCTAssertFalse(app.buttons["ios.folder.child"].exists)
             XCTAssertFalse(app.buttons["ios.folder.file"].exists)
@@ -259,6 +260,12 @@ final class SessionRowActionTests: XCTestCase {
             tap("folder.child", named: "Drafts")
             tap("folder.file", named: "Review.txt")
             XCTAssertTrue(text.wait(for: \.label, toEqual: "Ready for the second review.", timeout: 8))
+        }
+        func openImage() {
+            tap("folder.file", named: "Review.png")
+            XCTAssertTrue(png.waitForExistence(timeout: 8))
+            XCTAssertEqual(png.label, "Shared PNG preview")
+            XCTAssertFalse(text.exists)
         }
         XCTAssertFalse(tab.label.contains("Drafts"))
         XCTAssertFalse(app.buttons["ios.folder.child"].exists)
@@ -271,6 +278,15 @@ final class SessionRowActionTests: XCTestCase {
         tap("folder.back")
         XCTAssertTrue(text.waitForNonExistence(timeout: 5))
         _ = control("folder.file", named: "Review.txt")
+        openImage()
+        tap("files.expand", named: "Expand")
+        _ = control("files.expand", named: "Restore")
+        XCTAssertTrue(png.isHittable)
+        capture("ios-folder-image")
+        tap("files.expand", named: "Restore")
+        tap("folder.back")
+        XCTAssertTrue(png.waitForNonExistence(timeout: 5))
+        _ = control("folder.file", named: "Review.png")
         tap("folder.up")
         tap("folder.next")
         tap("folder.child", named: "Archives")
@@ -278,7 +294,26 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertFalse(text.exists)
         capture("ios-folder-empty")
         tap("folder.up")
-        openReview()
+        tap("folder.child", named: "Drafts")
+        openImage()
+        func navigate(_ label: String) {
+            let button = app.buttons[label]
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8), label)
+            tapSheetTarget(button, in: app, label)
+        }
+        navigate("Back")
+        navigate("MacBook")
+        XCTAssertTrue(app.buttons["vapor.sessions.row.laptop:laptop-docs"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["vapor.sessions.row.studio:studio-build"].exists)
+        checkClosed()
+        capture("ios-folder-switched")
+        navigate("Mac Studio")
+        openBuildSession(in: app)
+        _ = control("files.open", named: "Shared folder")
+        XCTAssertFalse(png.exists || text.exists)
+        tap("files.open")
+        tap("folder.child", named: "Drafts")
+        openImage()
         let activity = app.staticTexts["ios.activity.message"]
         tap("preview.next")
         XCTAssertTrue(activity.wait(for: \.label, toEqual: "Editing files", timeout: 6))
@@ -373,6 +408,129 @@ final class SessionRowActionTests: XCTestCase {
         capture("ios-files-withdrawn")
     }
 
+    // spec[verify app.music.project] spec[verify session.live.revocation]
+    func testMusicRestoresTwoTakesAndLinksOnlyTheChosenScore() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "music"
+        app.launch()
+        let original = "v19.Spring/tempo=165/keys:ep/A=chords:Am;keys:1-3-5-3-"
+        let edit = "v19.Spring-Edit/tempo=165/keys:ep/A=chords:Am;keys:5-3-1-3-"
+        let first = app.buttons["ios.music.take.0"]
+        let second = app.buttons["ios.music.take.1"]
+        let notice = app.staticTexts["ios.music.notice"]
+        let score = app.staticTexts["ios.music.score"]
+        let music = app.buttons["vapor.panel.tab.music"]
+        let forum = app.buttons["vapor.panel.tab.forum"]
+        func capture(_ name: String) {
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = "ios-music-" + name
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        func tap(_ id: String, title: Bool = false) {
+            let control = app.buttons[id]
+            guard control.wait(for: \.isHittable, toEqual: true, timeout: 10),
+                  control.wait(for: \.isEnabled, toEqual: true, timeout: 5) else {
+                capture("missing-" + id)
+                return XCTFail("The Music replay could not use " + id)
+            }
+            tapSheetTarget(control, in: app, id, titleBand: title)
+        }
+        func openMusic() {
+            tap("vapor.panel.new")
+            tap("vapor.panel.expand")
+            tap("vapor.panel.app.music")
+            XCTAssertTrue(music.wait(for: \.isSelected, toEqual: true, timeout: 6))
+            XCTAssertTrue(forum.exists)
+            XCTAssertEqual(app.buttons.matching(identifier: music.identifier).count, 1)
+        }
+        func choose(_ sample: String) {
+            tap("ios.music.import")
+            tap("ios.music.sample." + sample)
+        }
+        func checkEdit() {
+            XCTAssertTrue(score.wait(for: \.label, toEqual: edit, timeout: 8))
+            XCTAssertTrue(second.isSelected)
+            XCTAssertFalse(first.isSelected)
+            XCTAssertTrue(first.label.contains("Studio"))
+            XCTAssertTrue(second.label.contains("No clip credits"))
+            XCTAssertLessThan(first.frame.maxY, second.frame.minY)
+            XCTAssertFalse(app.buttons["ios.music.take.2"].exists)
+            XCTAssertFalse(app.buttons["ios.music.play"].exists)
+        }
+        openBuildSession(in: app)
+        openMusic()
+        choose("Original")
+        XCTAssertTrue(score.wait(for: \.label, toEqual: original, timeout: 8))
+        XCTAssertTrue(first.isSelected)
+        tap("ios.music.wav")
+        tap("ios.music.sample.wav")
+        tap("ios.music.play")
+        XCTAssertTrue(app.staticTexts["ios.music.playing"].wait(for: \.label, toEqual: "Playing audio", timeout: 10))
+        capture("playing")
+        tap("ios.music.play")
+        XCTAssertTrue(app.staticTexts["ios.music.playing"].waitForNonExistence(timeout: 6))
+        tap("ios.music.export")
+        XCTAssertTrue(notice.wait(for: \.label, toEqual: original, timeout: 6))
+        choose("Edit")
+        checkEdit()
+        for duplicate in ["Original", "Edit"] {
+            choose(duplicate)
+            XCTAssertTrue(notice.wait(for: \.label, toEqual: "This take is already open.", timeout: 6))
+            checkEdit()
+        }
+        choose("Incomplete")
+        XCTAssertTrue(notice.wait(for: \.label, toEqual: "Couldn’t open the project. Choose a complete .vmusic file.", timeout: 6))
+        checkEdit()
+        capture("interrupted")
+        tap("vapor.panel.tab.forum")
+        XCTAssertTrue(forum.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        tap("vapor.panel.tab.music")
+        checkEdit()
+        for (index, source) in [original, edit].enumerated() {
+            let link = "https://vapor.town/music/" + source
+            tap("ios.music.link.\(index)")
+            XCTAssertTrue(app.staticTexts["ios.music.url"].wait(for: \.label, toEqual: link, timeout: 6))
+            XCTAssertFalse(notice.exists)
+            if index == 0 { capture("link") }
+            tap("ios.music.copy")
+            XCTAssertTrue(notice.wait(for: \.label, toEqual: link, timeout: 6))
+            tap("ios.music.back")
+            checkEdit()
+        }
+        tap("Return to conversation")
+        tap("Back")
+        tap("vapor.sessions.row.studio:studio-review", title: true)
+        openMusic()
+        XCTAssertTrue(app.buttons["ios.music.import"].waitForExistence(timeout: 6))
+        XCTAssertFalse(first.exists || second.exists || score.exists)
+        capture("separate")
+        tap("Return to conversation")
+        tap("Back")
+        openBuildSession(in: app)
+        openMusic()
+        checkEdit()
+        tap("ios.music.take.0")
+        XCTAssertTrue(score.wait(for: \.label, toEqual: original, timeout: 6))
+        XCTAssertTrue(app.buttons["ios.music.play"].exists)
+        XCTAssertFalse(app.staticTexts["ios.music.playing"].exists)
+        tap("Return to conversation")
+        tap("ios.preview.next")
+        XCTAssertTrue(app.staticTexts["ios.music.unavailable"].waitForExistence(timeout: 6))
+        XCTAssertFalse(first.exists || second.exists || score.exists || app.buttons["ios.music.copy"].exists)
+        capture("withdrawn")
+        tap("ios.preview.next")
+        tap("vapor.panel.expand")
+        XCTAssertTrue(score.wait(for: \.label, toEqual: original, timeout: 8))
+        XCTAssertTrue(first.isSelected)
+        XCTAssertFalse(second.isSelected)
+        XCTAssertTrue(app.buttons["ios.music.play"].exists)
+        XCTAssertFalse(app.staticTexts["ios.music.playing"].exists)
+        capture("restored")
+    }
+
     // spec[verify app.panel.discovery] spec[verify app.panel.vocabulary]
     // spec[verify app.panel.built-ins+2] spec[verify field.tab.several]
     func testNewTabFindsAppsAndTheExactSharedItemAfterClosingEveryTab() {
@@ -442,6 +600,7 @@ final class SessionRowActionTests: XCTestCase {
     }
 
     // spec[verify library.reader.chip] spec[verify library.reader.markdown] spec[verify session.live.revocation]
+    // spec[verify library.reader.search] spec[verify library.reader.open] spec[verify library.reader.summary]
     func testReadOneSharedPDFAndClearItOnDisconnect() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -452,8 +611,7 @@ final class SessionRowActionTests: XCTestCase {
         func tap(_ id: String) {
             let control = app.buttons["ios.links." + id]
             XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 6), id)
-            assertTapTarget(control)
-            control.tap()
+            tapSheetTarget(control, in: app, id)
         }
         let page = app.staticTexts["ios.links.page"]
         let tab = app.buttons["ios.links.open"]
@@ -479,6 +637,18 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertFalse(app.buttons["vapor.links.back"].exists)
         tap("summary")
         XCTAssertTrue(app.staticTexts[summary].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["ios.links.edit"].exists)
+        let help = app.buttons["ios.links.editHelp"]
+        let steps = app.staticTexts["ios.links.editSteps"]
+        XCTAssertTrue(help.wait(for: \.label, toEqual: "How to edit", timeout: 5))
+        tap("editHelp")
+        XCTAssertTrue(steps.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(steps.label.contains("Continue on iPhone"))
+        XCTAssertTrue(steps.label.contains("show the session code"))
+        XCTAssertLessThanOrEqual(steps.frame.maxY, app.buttons["ios.links.next"].frame.minY)
+        XCTAssertFalse(app.buttons["ios.links.edit"].exists || app.buttons["ios.links.prepare"].exists)
+        tap("editHelp")
+        XCTAssertTrue(steps.waitForNonExistence(timeout: 5))
         tap("next")
         XCTAssertTrue(page.wait(for: \.label, toEqual: "Page 2 of 2", timeout: 5))
         XCTAssertTrue(app.staticTexts[second].waitForExistence(timeout: 5))
@@ -486,12 +656,51 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertFalse(app.staticTexts[first].exists)
         XCTAssertFalse(app.staticTexts[revised].exists)
         func capture(_ name: String) {
-            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            XCTAssertEqual(app.state, .runningForeground)
+            let image = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation,
+                                      uniformTypeIdentifier: "public.png")
+            XCTAssertEqual(app.state, .runningForeground)
             image.name = name
             image.lifetime = .keepAlways
             add(image)
         }
         capture("ios-links-page")
+        tap("find")
+        let search = app.textFields["ios.links.search"]
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        search.tap()
+        let introduction = app.otherElements["UIContinuousPathIntroductionView"]
+        if introduction.waitForExistence(timeout: 2) { introduction.buttons["Continue"].tap() }
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
+        search.typeText("build")
+        tap("results")
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 6))
+        XCTAssertEqual(search.value as? String, "build")
+        tap("withText")
+        tap("meaning")
+        let mode = app.staticTexts["ios.links.mode"]
+        let meaning = NSPredicate(format: "label IN %@", [
+            "Closest passages by meaning", "Meaning search unavailable for this text. Showing text matches."
+        ])
+        let outcome = XCTNSPredicateExpectation(predicate: meaning, object: mode)
+        XCTAssertEqual(XCTWaiter.wait(for: [outcome], timeout: 10), .completed)
+        XCTAssertTrue(app.buttons["ios.links.hit.1"].exists)
+        XCTAssertFalse(app.buttons["vapor.links.back"].exists)
+        capture("ios-links-find")
+        tap("text")
+        XCTAssertTrue(mode.wait(for: \.label, toEqual: "Text matches", timeout: 6))
+        XCTAssertFalse(app.buttons["ios.links.hit.2"].exists)
+        tap("hit.1")
+        XCTAssertTrue(app.staticTexts[first].waitForExistence(timeout: 6))
+        tap("backToResults")
+        XCTAssertTrue(app.buttons["ios.links.hit.1"].waitForExistence(timeout: 6))
+        XCTAssertEqual(search.value as? String, "build")
+        XCTAssertTrue(app.buttons["ios.links.withText"].isSelected)
+        tap("closeSearch")
+        XCTAssertTrue(page.wait(for: \.label, toEqual: "Page 2 of 2", timeout: 5))
+        XCTAssertTrue(app.staticTexts[summary].exists)
+        XCTAssertTrue(app.staticTexts[second].exists)
         tap("done")
         XCTAssertTrue(page.waitForNonExistence(timeout: 5))
         XCTAssertTrue(tab.waitForExistence(timeout: 5))
@@ -520,14 +729,70 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Review"].exists)
         tap("summary")
         XCTAssertTrue(app.staticTexts[replacement].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["ios.links.edit"].waitForExistence(timeout: 5))
+        XCTAssertFalse(help.exists || steps.exists)
         XCTAssertFalse(app.staticTexts[summary].exists)
         XCTAssertFalse(app.staticTexts[first].exists)
         XCTAssertFalse(app.staticTexts[second].exists)
         capture("ios-links-reviewed")
+        tap("find")
+        tap("blank")
+        XCTAssertTrue(app.buttons["ios.links.hit.3"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["ios.links.hit.1"].exists)
+        tap("hit.3")
+        XCTAssertTrue(app.staticTexts["No text on this page."].waitForExistence(timeout: 5))
+        capture("ios-links-blank")
+        tap("backToResults")
+        tap("closeSearch")
+        XCTAssertTrue(page.wait(for: \.label, toEqual: "Page 1 of 3", timeout: 5))
+        tap("edit")
+        let request = app.staticTexts["ios.links.request"]
+        XCTAssertTrue(request.waitForExistence(timeout: 6))
+        let draft = request.label
+        XCTAssertTrue(draft.contains("085b45263ded1f86c0f180a2cf6b30b9c321aa2763ce28033ec2aa4385ef04c6"))
+        XCTAssertTrue(draft.contains("c654269a08adf376be54f7a729ca4e075ef5b558ec873fe432d96c0af51004e1"))
+        XCTAssertFalse(draft.contains(revised) || draft.contains(replacement))
+        capture("ios-links-request")
+        tap("prepare")
+        let prompt = app.textFields["ios.input.text"]
+        XCTAssertTrue(page.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(prompt.exists || app.buttons["ios.links.insert"].exists)
+        let scan = app.buttons["ios.history.scanInput"]
+        XCTAssertTrue(scan.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        tapSheetTarget(scan, in: app, "Scan a separate session code")
+        // Scanning replaces the footer with a scrolling composer. Asking XCTest for
+        // hittability before layout can fail outright on an invalid activation point.
+        let insert = app.buttons["ios.links.insert"]
+        let bounds = app.windows.firstMatch.frame
+        let target = measureSheetTarget(
+            now: { ProcessInfo.processInfo.systemUptime },
+            pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) }
+        ) {
+            guard prompt.exists, insert.exists, insert.isEnabled, insert.label == "Insert edit request" else { return nil }
+            let frame = insert.frame
+            guard bounds.contains(frame), min(frame.width, frame.height) + 1e-9 >= 44 else { return nil }
+            return frame
+        }
+        guard target.stable else {
+            capture("ios-links-invitation-missing")
+            return XCTFail("The approved edit request never settled in the composer. Last frame \(String(describing: target.frame)).")
+        }
+        let queue = app.buttons["ios.input.queue"]
+        XCTAssertFalse(queue.isEnabled)
+        tapSheetTarget(insert, in: app, "Insert the approved edit request")
+        XCTAssertTrue(queue.wait(for: \.isEnabled, toEqual: true, timeout: 6))
+        XCTAssertEqual(prompt.value as? String, draft)
+        XCTAssertFalse(app.staticTexts["ios.input.queued"].exists)
+        XCTAssertFalse(app.buttons["ios.links.insert"].exists)
+        capture("ios-links-draft")
+        tap("open")
+        XCTAssertTrue(page.wait(for: \.label, toEqual: "Page 1 of 3", timeout: 5))
         tapSheetTarget(next, in: app, "Disconnect the Mac")
         XCTAssertTrue(app.staticTexts["ios.activity.heading"].wait(for: \.label, toEqual: "Updates paused", timeout: 6))
         XCTAssertTrue(page.waitForNonExistence(timeout: 5))
         XCTAssertTrue(tab.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(prompt.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(search.exists)
         checkClosed()
         capture("ios-links-cleared")
     }
