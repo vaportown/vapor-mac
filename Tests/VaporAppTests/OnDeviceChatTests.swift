@@ -280,7 +280,8 @@ final class OnDeviceChatTests: XCTestCase {
     private func checkpoint(_ name: String, in host: NSView) async throws {
         XCTAssertFalse(try XCTUnwrap(host.window).isVisible)
         guard let directory = ProcessInfo.processInfo.environment["VLINT_WALK_DIR"] else { return }
-        try await Task.sleep(for: .milliseconds(80))
+        // The progress fill animates for 120 ms. Wait for it to reach the displayed percentage.
+        try await Task.sleep(for: .milliseconds(name == "local-progress" ? 220 : 80))
         host.layoutSubtreeIfNeeded()
         host.displayIfNeeded()
         let output = URL(fileURLWithPath: directory).appendingPathComponent(name + ".png")
