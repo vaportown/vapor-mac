@@ -14,7 +14,14 @@ final class OnDeviceFolder {
     var suggestEdits = false
     var proposals: [LocalCodingProposal] = []
     var showsReview = false
-    var undoPath: String?
+    var undoEntry: LocalCodingAction?
+    var undoPath: String? { undoEntry?.path }
+    // Only the next message can refer back to a successful Apply or Undo.
+    // The workspace authenticates the receipt and reads the current file again.
+    var following: LocalCodingAction?
+    var newFile = OnDeviceFileDraft()
+    var composing = false
+    var removal: LocalCodingAction?
     var proposal: LocalCodingProposal? { proposals.first }
     var location: URL { workspace.root }
     var mode: LocalCodingMode { suggestEdits ? .propose : .readOnly }
@@ -50,6 +57,33 @@ final class OnDeviceFolder {
 }
 
 extension OnDeviceChat {
+    enum FileDecision: Sendable, Equatable {
+        case saved(String)
+        case created(String)
+        case removed(String)
+        case discarded(String)
+        case undone(String)
+
+        var text: String {
+            switch self {
+            case .saved(let path): "Saved \(path)"
+            case .created(let path): "Created \(path)"
+            case .removed(let path): "Removed \(path)"
+            case .discarded(let path): "Discarded the suggestion for \(path)"
+            case .undone(let path): "Undid the edit to \(path)"
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .saved, .created: "checkmark.circle"
+            case .removed: "trash"
+            case .discarded: "xmark.circle"
+            case .undone: "arrow.uturn.backward"
+            }
+        }
+    }
+
     var canChooseFolder: Bool {
         isReady && activity == .idle && chooser == nil && folder == nil && turns.isEmpty && !confirmsClear
     }
@@ -75,39 +109,54 @@ extension OnDeviceChat {
     }
 
     func apply(_ id: String) {
-        guard let folder, folder.proposal?.id == id, folder.showsReview,
+        guard let folder, let proposal = folder.proposal, proposal.id == id, folder.showsReview,
               !confirmsClear else { return }
         run(.editing) { chat in
+            folder.following = nil
             defer {
                 folder.reviewed(id)
                 chat.focusEditor()
             }
             try await folder.workspace.apply(id)
-            folder.undoPath = await folder.workspace.undoPaths.last
+            folder.following = await folder.workspace.lastAction
+            folder.undoEntry = await folder.workspace.undoEntries.last
+            chat.record(proposal.kind == .created ? .created(proposal.path) : .saved(proposal.path))
             if folder.proposals.count > 1 { chat.feedback = "Saved one file. Review the next change when you’re ready." }
         }
     }
 
     func discard(_ id: String) {
-        guard let folder, folder.proposal?.id == id, !confirmsClear else { return }
+        guard let folder, let proposal = folder.proposal, proposal.id == id, !confirmsClear else { return }
         run(.editing) { chat in
             await folder.workspace.discard(id)
+            // A sibling proposal can be declined after saving another file.
+            // Keep that save available for the first question after review.
+            folder.following = await folder.workspace.lastAction
+            chat.record(.discarded(proposal.path))
             folder.reviewed(id)
             chat.focusEditor()
         }
     }
 
     func undo() {
-        guard let folder, folder.undoPath != nil, folder.proposal == nil, !confirmsClear else { return }
+        guard let folder, let entry = folder.undoEntry, folder.proposal == nil, !confirmsClear,
+              !folder.composing, activity == .idle else { return }
+        if entry.kind == .created {
+            folder.removal = entry
+            feedback = nil
+            return
+        }
         run(.editing) { chat in
+            folder.following = nil
             do { try await folder.workspace.undo() }
             catch LocalCodingError.staleFile {
                 await folder.workspace.discardUndo()
-                folder.undoPath = await folder.workspace.undoPaths.last
+                folder.undoEntry = await folder.workspace.undoEntries.last
                 throw LocalCodingError.staleFile
             }
-            folder.undoPath = await folder.workspace.undoPaths.last
-            chat.feedback = "Undid the last edit."
+            folder.undoEntry = await folder.workspace.undoEntries.last
+            folder.following = await folder.workspace.lastAction
+            chat.record(.undone(entry.path))
             chat.focusEditor()
         }
     }

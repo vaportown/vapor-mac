@@ -17,17 +17,27 @@ struct OnDeviceChatView: View {
     @State private var height: CGFloat = 0
     private var compact: Bool { back != nil }
     private var reviewing: Bool { chat.folder?.showsReview == true && chat.folder?.proposal != nil }
+    private var choosingFile: Bool { chat.folder?.composing == true || chat.folder?.removal != nil }
+    private var showsControls: Bool {
+        guard !reviewing, !choosingFile else { return false }
+        // Reviewing a proposal and undoing a save only need the selected folder.
+        return chat.isReady || chat.folder?.proposal != nil || chat.folder?.undoEntry != nil
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            if compact, chat.isReady, !reviewing { editor }
+            if compact, showsControls { controls }
             header
             VaporHairline()
             if chat.confirmsClear {
                 confirmation
                 VaporHairline()
             }
-            if let folder = chat.folder, folder.showsReview, let proposal = folder.proposal {
+            if let folder = chat.folder, folder.composing {
+                OnDeviceFileForm(chat: chat, folder: folder, draft: folder.newFile, compact: compact)
+            } else if let folder = chat.folder, let entry = folder.removal {
+                OnDeviceRemoveFile(chat: chat, folder: folder, entry: entry, compact: compact)
+            } else if let folder = chat.folder, folder.showsReview, let proposal = folder.proposal {
                 OnDeviceReview(chat: chat, folder: folder, proposal: proposal, compact: compact, menus: menus)
                     .id(proposal.id)
             } else {
@@ -44,7 +54,7 @@ struct OnDeviceChatView: View {
                     .background(VaporTheme.fieldBg)
                     .accessibilityIdentifier("vapor.local.feedback")
             }
-            if !compact, chat.isReady, !reviewing { editor }
+            if !compact, showsControls { controls }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(VaporTheme.panelBg)
@@ -94,7 +104,14 @@ struct OnDeviceChatView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            if reviewing {
+            if choosingFile {
+                Button("Back", action: chat.leaveFile)
+                    .buttonStyle(VaporActionButtonStyle(compact: true))
+                    .disabled(chat.activity != .idle)
+                    .accessibilityLabel("Back to chat")
+                    .accessibilityIdentifier("vapor.local.fileBack")
+                    .vaporActionHint(VaporShortcut.escape.labelling("Back to chat"), id: "vapor.local.fileBackHint", in: menus)
+            } else if reviewing {
                 Button("Back") { chat.folder?.showsReview = false }
                     .buttonStyle(VaporActionButtonStyle(compact: true))
                     .disabled(chat.activity != .idle)
@@ -109,8 +126,12 @@ struct OnDeviceChatView: View {
                     .accessibilityIdentifier("vapor.local.back")
             }
             VStack(alignment: .leading, spacing: 3) {
-                if reviewing {
-                    Text("Review edit").font(VaporFont.bold(14))
+                if choosingFile {
+                    Text(chat.folder?.composing == true ? "New file" : "Undo new file")
+                        .font(VaporFont.bold(14))
+                } else if reviewing {
+                    Text(chat.folder?.proposal?.kind == .created ? "Review new file" : "Review edit")
+                        .font(VaporFont.bold(14))
                 } else if !compact, let status = chat.status, chat.isReady {
                     LocalModelLabel(modelID: status.modelID, displayName: status.displayName)
                 } else {
@@ -119,6 +140,10 @@ struct OnDeviceChatView: View {
                 if reviewing {
                     Text((chat.folder?.proposals.count ?? 0) > 1 ? "\(chat.folder?.proposals.count ?? 0) unsaved files" : "Unsaved")
                         .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                } else if choosingFile, let folder = chat.folder {
+                    Text(verbatim: folder.location.lastPathComponent)
+                        .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                        .lineLimit(1).truncationMode(.middle)
                 } else if chat.activity == .testing {
                     Text("Testing offline…").font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
                 } else if chat.isReady, chat.tested || !chat.turns.isEmpty {
@@ -140,7 +165,7 @@ struct OnDeviceChatView: View {
                 }
             }
             Spacer(minLength: 0)
-            if !reviewing, !chat.turns.isEmpty || !chat.draft.isEmpty || chat.folder != nil {
+            if !reviewing, !choosingFile, !chat.turns.isEmpty || !chat.draft.isEmpty || chat.folder != nil {
                 Button("New chat") { chat.confirmsClear = true }
                     .buttonStyle(VaporActionButtonStyle(compact: true))
                     .disabled(chat.activity != .idle || chat.confirmsClear || chat.chooser != nil)
@@ -162,7 +187,7 @@ struct OnDeviceChatView: View {
     private var confirmation: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(chat.folder == nil ? "Remove this chat and draft from the menu bar and the window?"
-                 : "Remove this chat and end folder access? Saved edits stay on disk. This chat’s Undo goes away.")
+                 : "End folder access and remove this chat and its drafts? Saved files stay on disk. This chat’s Undo goes away.")
                 .font(VaporFont.reading(13)).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Keep chat") { chat.confirmsClear = false }
@@ -177,11 +202,22 @@ struct OnDeviceChatView: View {
         .padding(.vertical, 10)
     }
 
-    private var editor: some View {
+    private var controls: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let folder = chat.folder {
                 OnDeviceFolderTools(chat: chat, folder: folder, menus: menus)
             }
+            if chat.isReady { editor }
+        }
+        // A multi-line notice shortens the scrollable transcript, never the buttons.
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 10)
+        .vaporPageMargin(compact ? .compact : .regular)
+        .background(VaporTheme.fieldBg)
+    }
+
+    private var editor: some View {
+        Group {
             VaporComposerTextArea(
                 text: $chat.draft, placeholder: chat.folder == nil ? "Message on this Mac" : "Ask about this folder",
                 isEnabled: !chat.confirmsClear && chat.chooser == nil,
@@ -198,7 +234,12 @@ struct OnDeviceChatView: View {
                     VaporShortcutHint(VaporShortcut.dispatch, label: "Send")
                 }
                 Spacer(minLength: 4)
-                if chat.canChooseFolder {
+                if chat.canStartFile {
+                    Button("New file…", action: chat.startFile)
+                        .buttonStyle(VaporActionButtonStyle(compact: true))
+                        .accessibilityHint("Name one file and review its contents before saving.")
+                        .accessibilityIdentifier("vapor.local.newFile")
+                } else if chat.canChooseFolder {
                     Button("Folder…", action: chat.chooseFolder)
                         .buttonStyle(VaporActionButtonStyle(compact: true))
                         .accessibilityLabel("Choose a folder")
@@ -217,9 +258,6 @@ struct OnDeviceChatView: View {
                 }
             }
         }
-        .padding(.vertical, 10)
-        .vaporPageMargin(compact ? .compact : .regular)
-        .background(VaporTheme.fieldBg)
     }
 }
 
@@ -246,27 +284,15 @@ private struct OnDeviceTurn: View {
             Text(verbatim: turn.question).font(VaporFont.reading(14)).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
             OnDeviceActions(actions: turn.actions)
-            HStack(spacing: 8) {
-                Text(turn.complete ? (model ?? "On this Mac") : "Incomplete reply")
-                    .font(VaporFont.bold(12)).foregroundStyle(VaporTheme.inkMuted)
-                Spacer(minLength: 4)
-                if !turn.answer.isEmpty {
-                    Button(copied ? "Copied" : "Copy") {
-                        let board = NSPasteboard.general
-                        board.prepareForNewContents(with: .currentHostOnly)
-                        copied = board.setString(turn.answer, forType: .string)
-                    }
-                    .buttonStyle(VaporActionButtonStyle(compact: true))
-                    .accessibilityLabel("Copy reply")
-                    .accessibilityIdentifier("vapor.local.copy")
-                    .task(id: copied) {
-                        guard copied else { return }
-                        do { try await Task.sleep(for: .seconds(2)) } catch { return }
-                        copied = false
-                    }
-                }
+            if let path = turn.newFile {
+                Text(verbatim: "Proposed \(path)")
+                    .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                replyHeader
             }
             if !turn.answer.isEmpty { VaporMarkdown(turn.answer) }
+            decisions
             if !turn.complete {
                 Button("Edit question") { chat.draft = turn.question; chat.focusEditor() }
                     .buttonStyle(VaporActionButtonStyle(compact: true))
@@ -274,6 +300,45 @@ private struct OnDeviceTurn: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var replyHeader: some View {
+        HStack(spacing: 8) {
+            Text(turn.complete ? (model ?? "On this Mac") : "Incomplete reply")
+                .font(VaporFont.bold(12)).foregroundStyle(VaporTheme.inkMuted)
+            Spacer(minLength: 4)
+            if !turn.answer.isEmpty {
+                Button(copied ? "Copied" : "Copy") {
+                    let board = NSPasteboard.general
+                    board.prepareForNewContents(with: .currentHostOnly)
+                    copied = board.setString(turn.answer, forType: .string)
+                }
+                .buttonStyle(VaporActionButtonStyle(compact: true))
+                .accessibilityLabel("Copy reply")
+                .accessibilityIdentifier("vapor.local.copy")
+                .task(id: copied) {
+                    guard copied else { return }
+                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                    copied = false
+                }
+            }
+        }
+    }
+
+    private var decisions: some View {
+        ForEach(turn.decisions.indices, id: \.self) { index in
+            let decision = turn.decisions[index]
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: decision.symbol).accessibilityHidden(true)
+                Text(verbatim: decision.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            .font(VaporFont.regular(11))
+            .foregroundStyle(VaporTheme.inkMuted)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("vapor.local.decision")
+        }
     }
 }
 

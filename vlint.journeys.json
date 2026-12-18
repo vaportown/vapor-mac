@@ -283,6 +283,22 @@
         "Sources/VaporApp/MenuSessionsView.swift"
       ]
     },
+    "on-device-new-file": {
+      "title": "Review a new source file and protect it if another app changes it",
+      "start": "Choose the temporary MovieKit folder in an offline chat. Keep a draft in the chat. A synthetic model can suggest the contents of one Swift file.",
+      "steps": [
+        {"action": "Turn on Suggest edits, choose New file, enter Sources/Playback.swift, and describe a Playback struct.", "expect": "The form names the file and keeps the instructions separate from the chat draft.", "image": "create-instructions.png"},
+        {"action": "Go back, reopen the form, press Command and Return, and stop the suggestion. Choose Suggest file and select After.", "expect": "Stopping keeps both fields. The review shows the proposed contents at 320 points. Nothing has been written.", "image": "create-review.png"},
+        {"action": "Choose Create file.", "expect": "Playback.swift now contains the reviewed source. The chat draft returns and Undo appears beside the file.", "image": "create-saved.png"},
+        {"action": "Choose Ready offline to test again after the model runs low on memory.", "expect": "Undo stays available in the menu and window. The message editor closes and the draft stays in memory.", "image": "create-unavailable.png"},
+        {"action": "Choose Undo.", "expect": "Vapor asks whether to remove the file and shows the folder and relative path. The file still exists.", "image": "create-confirm.png"},
+        {"action": "Choose Keep file, then choose Undo again and confirm Remove file.", "expect": "Only the confirmed removal deletes the file. The chat records both actions.", "image": "create-undone.png"},
+        {"action": "When memory is available, choose Check again. Create the file again and choose Undo. Replace it outside Vapor before confirming removal.", "expect": "The newer file survives. Vapor explains why the operation stopped.", "image": "create-changed.png"},
+        {"action": "Ask for a new file using the name of the surviving file.", "expect": "The occupied name is refused before inference. The instructions and existing file stay intact.", "image": "create-occupied.png"}
+      ],
+      "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.OnDeviceChatTests/testReviewANewFileAndConfirmItsRemoval"],
+      "sources": ["Sources/VaporApp/OnDeviceChat.swift", "Sources/VaporApp/OnDeviceChatView.swift", "Sources/VaporApp/OnDeviceFileDraft.swift", "Sources/VaporApp/OnDeviceFileForm.swift", "Sources/VaporApp/OnDeviceFolder.swift", "Sources/VaporApp/OnDeviceFolderView.swift", "Sources/VaporApp/VaporComposer.swift", "Tests/VaporAppTests/OnDeviceChatTests.swift"]
+    },
     "on-device-folder": {
       "title": "Review a local change, undo it, and protect a newer edit",
       "start": "Open an empty offline chat in the menu bar. A synthetic chooser returns a temporary project containing Playback.swift. A simulated model drives the same local file tools as the app.",
@@ -293,9 +309,13 @@
         {"action": "Select Before in a 320-point window.", "expect": "The original file shows a playback rate of 2. Apply edit stays available.", "image": "folder-before.png"},
         {"action": "Select After at the same width.", "expect": "The full proposed file fits and the review actions stay available.", "image": "folder-after.png"},
         {"action": "Go back, save a follow-up draft, reopen the review, and choose Apply edit.", "expect": "Only the approved file changes. Undo appears beside its name.", "image": "folder-saved.png"},
-        {"action": "Undo that edit. Discard another proposal. Change the file outside Vapor before accepting the next one.", "expect": "Undo restores the original bytes. Discard and a stale approval leave the file alone. Vapor advises asking for a new edit.", "image": "folder-stale.png"},
+        {"action": "Ask Vapor to run the tests in a 320-point window.", "expect": "The draft stays in the editor. Vapor offers to inspect a file or a pasted failure without asking the model to run tests.", "image": "folder-tests.png"},
+        {"action": "Ask for the current rate without naming a file.", "expect": "Vapor reads the saved file again. The reply says 1 and there is no pending edit.", "image": "folder-current.png"},
+        {"action": "Choose Undo, turn off Suggest edits, and ask if the change was undone.", "expect": "The original bytes return. The reply uses the restored file and says the rate is 2.", "image": "folder-restored.png"},
+        {"action": "Turn on Suggest edits. Discard another proposal. Change the file outside Vapor before accepting the next one.", "expect": "Discard and a stale approval leave the file alone. Vapor advises asking for a new edit.", "image": "folder-stale.png"},
         {"action": "Add Intro.swift and Outro.swift. Ask for edits to both files. Choose Next file. Expand the folder path, go Back, then reopen the review.", "expect": "The second file shows its own changes. Back and Next file both fit at 320 points. Both edits remain unsaved.", "image": "folder-pair.png"},
-        {"action": "Apply the second edit. Review and discard the remaining edit. Undo the saved edit.", "expect": "Saving one file returns to chat. The other file requires a new review. Discard and Undo restore the two original files.", "image": "folder-pending.png"}
+        {"action": "Apply the second edit.", "expect": "Saving one file returns to chat. The other file requires a new review.", "image": "folder-pending.png"},
+        {"action": "Review and discard the other edit. Ask for the saved rate without naming a file. Undo the edit.", "expect": "The reply uses the file you saved and says the rate is 1. Undo restores the file and leaves the discarded edit untouched.", "image": "folder-kept.png"}
       ],
       "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.OnDeviceChatTests/testReadReviewApplyUndoAndRejectStaleEdits"],
       "sources": [

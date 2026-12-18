@@ -44,6 +44,7 @@ private actor ChatFixture: LocalAgentBackend {
     func pauseTest() { holdNextTest = true }
     func releaseTest() { holdNextTest = false }
     func makeReady() { state = .ready }
+    func reportMemoryPressure() { state = .insufficientMemory }
     func stage(_ responses: [String]) { replies = responses }
     func fail() { failNextAnswer = true }
 
@@ -203,6 +204,32 @@ final class OnDeviceChatTests: XCTestCase {
         let prompts = await backend.prompts
         XCTAssertEqual(downloads, 0)
         XCTAssertTrue(prompts.isEmpty)
+    }
+
+    func testMemoryPressureInTheFileFormKeepsTheInstructionsAndExplainsTheFailure() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let backend = ChatFixture()
+        let chat = OnDeviceChat(host: OnDeviceHost(backend: backend))
+        chat.refresh()
+        try await finish(chat)
+        chat.attach(root)
+        try await finish(chat)
+        let folder = try XCTUnwrap(chat.folder)
+        folder.suggestEdits = true
+        chat.startFile()
+        folder.newFile.path = "Playback.swift"
+        folder.newFile.instruction = "Write a Playback struct."
+        await backend.reportMemoryPressure()
+        chat.proposeFile()
+        try await finish(chat)
+        XCTAssertTrue(folder.composing && folder.proposals.isEmpty)
+        XCTAssertEqual(chat.status?.state, .insufficientMemory)
+        XCTAssertEqual(chat.feedback, AgentError.insufficientMemory.errorDescription)
+        XCTAssertEqual(folder.newFile.path, "Playback.swift")
+        XCTAssertEqual(folder.newFile.instruction, "Write a Playback struct.")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("Playback.swift").path))
     }
 
     func testCancelDuringProbeKeepsTheInstallAndOversizedQuestionsStayInTheEditor() async throws {
@@ -445,6 +472,30 @@ final class OnDeviceChatTests: XCTestCase {
         XCTAssertFalse(chat.holdsRelaunch)
     }
 
+    func testExecutionRequestsKeepTheDraftWhileQuestionsAndPastedFailuresReachTheModel() async throws {
+        let backend = ChatFixture()
+        let chat = OnDeviceChat(host: OnDeviceHost(backend: backend))
+        chat.refresh()
+        try await finish(chat)
+        for draft in ["Run tests", "Could you run all the unit tests?", "Please run `swift test` and report the exit code."] {
+            chat.draft = draft
+            chat.send()
+            XCTAssertEqual(chat.activity, .idle)
+            XCTAssertEqual(chat.draft, draft)
+            XCTAssertEqual(chat.feedback, "Offline chat can’t run tests. Paste the failure here, or choose Folder… in a new chat to inspect a file.")
+        }
+        let skipped = await backend.prompts
+        XCTAssertTrue(skipped.isEmpty)
+        XCTAssertTrue(chat.turns.isEmpty)
+        for draft in ["How do I run the tests?", "swift test failed at Tests.swift:12. Why?"] {
+            chat.draft = draft
+            chat.send()
+            try await finish(chat)
+            XCTAssertEqual(chat.turns.last?.question, draft)
+            XCTAssertNil(chat.feedback)
+        }
+    }
+
     func testRejectedToolCallPreservesTheEarlierReadAndLeavesTheProjectAlone() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -470,6 +521,7 @@ final class OnDeviceChatTests: XCTestCase {
         XCTAssertFalse(turn.complete)
         XCTAssertTrue(turn.actions.contains { $0.contains("Engine.swift") })
         XCTAssertFalse(turn.answer.contains("propose_edit"))
+        XCTAssertEqual(chat.feedback, "Vapor couldn’t use that reply. Name a source file or paste the failure here. Offline chat can’t run commands.")
         XCTAssertEqual(chat.draft, question)
         XCTAssertNil(chat.folder?.proposal)
         XCTAssertEqual(try Data(contentsOf: source), original)
@@ -522,6 +574,47 @@ final class OnDeviceChatTests: XCTestCase {
         try await finish(chat)
         XCTAssertEqual(try read(second.path), initial)
         XCTAssertNil(folder.undoPath)
+    }
+
+    func testAChangedFileCannotEnterTheFollowUpOrBeUndone() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("Playback.swift")
+        try Data("let rate = 2\n".utf8).write(to: file)
+        let backend = ChatFixture()
+        let chat = OnDeviceChat(host: OnDeviceHost(backend: backend))
+        chat.refresh()
+        try await finish(chat)
+        chat.attach(root)
+        try await finish(chat)
+        let folder = try XCTUnwrap(chat.folder)
+        folder.suggestEdits = true
+        await backend.stage([#"{"old":"rate = 2","new":"rate = 1"}"#])
+        chat.draft = "Set the rate in Playback.swift to 1."
+        chat.send()
+        try await finish(chat)
+        let proposal = try XCTUnwrap(folder.proposal)
+        chat.apply(proposal.id)
+        try await finish(chat)
+        XCTAssertNotNil(folder.following)
+        let before = await backend.prompts.count
+        let changed = Data("let rate = otherEditor()\n".utf8)
+        try changed.write(to: file, options: .atomic)
+        let question = "What is the rate now?"
+        chat.draft = question
+        chat.send()
+        try await finish(chat)
+        let after = await backend.prompts.count
+        XCTAssertEqual(after, before)
+        XCTAssertEqual(chat.draft, question)
+        XCTAssertEqual(chat.feedback, LocalCodingError.staleFile.errorDescription)
+        XCTAssertNil(folder.following)
+        chat.undo()
+        try await finish(chat)
+        XCTAssertNil(folder.undoEntry)
+        XCTAssertEqual(try Data(contentsOf: file), changed)
+        XCTAssertEqual(chat.turns.last?.decisions, [.saved("Playback.swift")])
     }
 
     func testReadReviewApplyUndoAndRejectStaleEdits() async throws {
@@ -606,18 +699,77 @@ final class OnDeviceChatTests: XCTestCase {
         try await finish(chat)
         XCTAssertEqual(try read(), edited)
         XCTAssertEqual(folder.undoPath, "Playback.swift")
+        XCTAssertEqual(chat.turns.last?.decisions, [.saved("Playback.swift")])
+        XCTAssertEqual(chat.turns.last?.answer, "Use normal playback speed.")
+        let saved = try XCTUnwrap(folder.following)
+        XCTAssertEqual(folder.undoEntry, saved)
+        XCTAssertFalse(saved.isUndo)
+        XCTAssertEqual(chat.draft, "Queued question")
         try await checkpoint("folder-saved", in: view)
+
+        let countBeforeTests = await backend.prompts.count
+        chat.draft = "Run the tests."
+        chat.send()
+        XCTAssertEqual(chat.activity, .idle)
+        XCTAssertEqual(chat.draft, "Run the tests.")
+        XCTAssertEqual(chat.feedback, "Offline chat can’t run tests. Name a source file to inspect or paste the failure here.")
+        XCTAssertEqual(folder.following, saved)
+        let countAfterTests = await backend.prompts.count
+        XCTAssertEqual(countAfterTests, countBeforeTests)
+        _ = try SnapshotRenderer.element(in: content, id: "vapor.local.feedback")
+        for id in ["vapor.local.undo", "vapor.local.newFile", "vapor.local.send"] {
+            let control = try SnapshotRenderer.element(in: content, id: id, enabled: true)
+            let frame = try XCTUnwrap(control.accessibilityFrame?(), id)
+            XCTAssertGreaterThanOrEqual(frame.height, 18, id)
+        }
+        try await checkpoint("folder-tests", in: content)
+
+        await backend.stage([#"{"answer":"The saved rate is 1."}"#])
+        chat.draft = "What is the rate now?"
+        chat.send()
+        try await finish(chat)
+        XCTAssertEqual(chat.turns.last?.answer, "The saved rate is 1.")
+        XCTAssertNil(folder.proposal)
+        XCTAssertNil(chat.feedback)
+        XCTAssertNil(folder.following)
+        let checked = await backend.prompts.last
+        XCTAssertTrue(try XCTUnwrap(checked).user.contains(edited))
+        XCTAssertFalse(try XCTUnwrap(checked).user.contains(saved.id))
+        XCTAssertFalse(try XCTUnwrap(checked).user.contains(root.path))
+        try await checkpoint("folder-current", in: view)
+
+        chat.draft = "Queued question"
         try press("vapor.local.undo", in: view)
         try await finish(chat)
         XCTAssertEqual(try read(), initial)
         XCTAssertNil(folder.undoPath)
         XCTAssertEqual(chat.draft, "Queued question")
+        XCTAssertEqual(chat.turns.last?.decisions, [.undone("Playback.swift")])
+        let restored = try XCTUnwrap(folder.following)
+        XCTAssertTrue(restored.isUndo)
+        XCTAssertNotEqual(saved.id, restored.id)
+        try press("vapor.local.suggestions", in: view)
+        try await waitFor { !folder.suggestEdits }
+        await backend.stage(["The rate is back to 2."])
+        chat.draft = "Was it undone?"
+        chat.send()
+        try await finish(chat)
+        XCTAssertEqual(chat.turns.last?.answer, "The rate is back to 2.")
+        XCTAssertNil(folder.following)
+        let readBack = await backend.prompts.last
+        XCTAssertTrue(try XCTUnwrap(readBack).user.contains(initial))
+        XCTAssertFalse(try XCTUnwrap(readBack).user.contains(edited))
+        try await checkpoint("folder-restored", in: view)
+        try press("vapor.local.suggestions", in: view)
+        try await waitFor { folder.suggestEdits }
         try await request()
         chat.apply(first.id)
         XCTAssertEqual(try read(), initial)
         try press("vapor.local.discard", in: view)
         try await finish(chat)
         XCTAssertNil(folder.proposal)
+        XCTAssertNil(folder.following)
+        XCTAssertEqual(chat.turns.last?.decisions, [.discarded("Playback.swift")])
         try await request()
         try Data("My newer edit".utf8).write(to: file)
         try press("vapor.local.apply", in: view)
@@ -665,6 +817,19 @@ final class OnDeviceChatTests: XCTestCase {
         try await waitFor { folder.showsReview }
         try press("vapor.local.discard", in: view)
         try await finish(chat)
+        XCTAssertEqual(folder.following?.path, chosen.path)
+        XCTAssertEqual(folder.following, folder.undoEntry)
+        XCTAssertEqual(try readSource(untouched.path), initial)
+        await backend.stage([#"{"answer":"The saved rate is 1."}"#])
+        chat.draft = "What is the saved rate?"
+        chat.send()
+        try await finish(chat)
+        XCTAssertEqual(chat.turns.last?.answer, "The saved rate is 1.")
+        XCTAssertNil(folder.following)
+        let kept = await backend.prompts.last
+        XCTAssertTrue(try XCTUnwrap(kept).user.contains("File \(chosen.path)\n\(edited)"))
+        XCTAssertFalse(try XCTUnwrap(kept).user.contains("File \(untouched.path)\n"))
+        try await checkpoint("folder-kept", in: view)
         try press("vapor.local.undo", in: view)
         try await finish(chat)
         for name in files { XCTAssertEqual(try readSource(name), initial) }
@@ -672,6 +837,176 @@ final class OnDeviceChatTests: XCTestCase {
         chat.startOver()
         XCTAssertNil(chat.folder)
         XCTAssertTrue(chat.turns.isEmpty)
+    }
+}
+
+extension OnDeviceChatTests {
+    func testReviewANewFileAndConfirmItsRemoval() async throws {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        XCTAssertEqual(NSApplication.shared.activationPolicy(), .prohibited)
+        VaporFonts.register()
+        let parent = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = parent.appendingPathComponent("MovieKit")
+        let directory = root.appendingPathComponent("Sources")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let path = "Sources/Playback.swift"
+        let target = root.appendingPathComponent(path)
+        let source = "struct Playback {\n    let rate = 1\n}\n"
+        let reply = #"{"content":"struct Playback {\n    let rate = 1\n}\n"}"#
+        let instruction = "Write a Playback struct with a default rate of 1."
+        let backend = ChatFixture()
+        let chat = OnDeviceChat(host: OnDeviceHost(backend: backend))
+        chat.refresh()
+        try await finish(chat)
+        chat.attach(root)
+        try await finish(chat)
+        let folder = try XCTUnwrap(chat.folder)
+        chat.draft = "Keep my question"
+        chat.startFile()
+        XCTAssertFalse(folder.composing, "Read-only access cannot start a file.")
+        let store = pool(chat)
+        store.localChat.showsPanel = true
+        let panel = offscreen(SnapshotRenderer.makeRoot(store: store, overlayCoordinator: VaporOverlayCoordinator()),
+                              CGSize(width: VaporTheme.panelWidth, height: VaporTheme.panelHeight))
+        let narrow = offscreen(OnDeviceWindowContent(chat: chat, menus: VaporOverlayCoordinator()),
+                               CGSize(width: 320, height: 400))
+        defer { panel.close(); narrow.close() }
+        let view = try XCTUnwrap(panel.contentView)
+        let small = try XCTUnwrap(narrow.contentView)
+        try press("vapor.local.suggestions", in: view)
+        try await waitFor { folder.suggestEdits }
+        try press("vapor.local.newFile", in: view)
+        try await waitFor { folder.composing }
+        XCTAssertFalse(chat.canSend)
+        XCTAssertTrue(chat.holdsRelaunch)
+        folder.newFile.path = path
+        try await waitFor { self.editor(in: view)?.string == "" }
+        let instructions = try XCTUnwrap(editor(in: view))
+        instructions.insertText(instruction, replacementRange: NSRange(location: 0, length: 0))
+        try await waitFor { folder.newFile.instruction == instruction }
+        try await checkpoint("create-instructions", in: view)
+        XCTAssertTrue(chat.escape())
+        XCTAssertEqual(chat.draft, "Keep my question")
+        try press("vapor.local.newFile", in: view)
+        try await waitFor { folder.composing && self.editor(in: view)?.string == instruction }
+        await backend.pause()
+        VaporComposerTextView.submit(in: panel, onDevice: true)
+        try await waitFor { chat.canStop }
+        try press("vapor.local.stop", in: view)
+        try await finish(chat)
+        XCTAssertTrue(folder.composing && folder.proposals.isEmpty)
+        XCTAssertEqual(folder.newFile.path, path)
+        XCTAssertEqual(folder.newFile.instruction, instruction)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
+
+        func propose() async throws {
+            await backend.stage([reply])
+            try press("vapor.local.suggestFile", in: view)
+            try await finish(chat)
+            let proposal = try XCTUnwrap(folder.proposal)
+            XCTAssertEqual(proposal.kind, .created)
+            XCTAssertEqual(proposal.path, path)
+            XCTAssertEqual(proposal.after, source)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
+            XCTAssertTrue(folder.showsReview && !folder.composing)
+            let prompt = await backend.prompts.last
+            XCTAssertEqual(prompt?.user, instruction)
+            XCTAssertFalse(try XCTUnwrap(prompt).system.contains(path))
+            XCTAssertFalse(try XCTUnwrap(prompt).system.contains(root.path))
+        }
+
+        try await propose()
+        try press("vapor.local.version.after", in: small)
+        try await checkpoint("create-review", in: small)
+        try press("vapor.local.apply", in: small)
+        try await finish(chat)
+        XCTAssertEqual(try String(contentsOf: target, encoding: .utf8), source)
+        XCTAssertEqual(chat.draft, "Keep my question")
+        XCTAssertEqual(chat.turns.last?.decisions, [.created(path)])
+        let first = try XCTUnwrap(folder.undoEntry)
+        XCTAssertEqual(first.kind, .created)
+        try await checkpoint("create-saved", in: view)
+
+        // A failed readiness check hides the message editor. The saved file
+        // must remain recoverable in both surfaces without reloading the model.
+        let promptsBeforeUndo = await backend.prompts.count
+        await backend.reportMemoryPressure()
+        try press("vapor.local.verified", in: view)
+        try await finish(chat)
+        XCTAssertEqual(chat.status?.state, .insufficientMemory)
+        XCTAssertNil(chat.feedback)
+        XCTAssertFalse(chat.canSend || chat.canStartFile)
+        for host in [view, small] {
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.local.undo", enabled: true, excluding: "vapor.local.send")
+        }
+        _ = try SnapshotRenderer.element(in: small, id: "vapor.local.check", inScroll: true, enabled: true)
+        try await checkpoint("create-unavailable", in: small)
+        chat.removeCreatedFile(first.id)
+        XCTAssertNil(chat.operation, "An undo entry alone never authorizes removal.")
+        try press("vapor.local.undo", in: view)
+        try await waitFor { folder.removal == first }
+        try await checkpoint("create-confirm", in: small)
+        try press("vapor.local.keepFile", in: small)
+        XCTAssertNil(folder.removal)
+        XCTAssertEqual(try String(contentsOf: target, encoding: .utf8), source)
+        try press("vapor.local.undo", in: small)
+        try press("vapor.local.removeFile", in: small)
+        try await finish(chat)
+        XCTAssertNil(folder.undoEntry)
+        XCTAssertNil(folder.following)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
+        XCTAssertEqual(chat.turns.last?.decisions, [.created(path), .removed(path)])
+        let promptsAfterUndo = await backend.prompts.count
+        let downloads = await backend.downloads
+        XCTAssertEqual(promptsAfterUndo, promptsBeforeUndo)
+        XCTAssertEqual(downloads, 0)
+        XCTAssertEqual(chat.draft, "Keep my question")
+        try await checkpoint("create-undone", in: view)
+
+        await backend.makeReady()
+        try press("vapor.local.check", in: view)
+        try await finish(chat)
+        try press("vapor.local.newFile", in: view)
+        folder.newFile.path = path
+        folder.newFile.instruction = instruction
+        try await propose()
+        try press("vapor.local.apply", in: view)
+        try await finish(chat)
+        try press("vapor.local.undo", in: view)
+        let current = try XCTUnwrap(folder.removal)
+        XCTAssertNotEqual(first.id, current.id)
+        chat.removeCreatedFile(first.id)
+        XCTAssertNil(chat.operation)
+        let changed = Data("let rate = 4\n".utf8)
+        try changed.write(to: target, options: .atomic)
+        try press("vapor.local.removeFile", in: small)
+        try await finish(chat)
+        XCTAssertNil(folder.removal)
+        XCTAssertNil(folder.undoEntry)
+        XCTAssertEqual(try Data(contentsOf: target), changed)
+        XCTAssertEqual(chat.turns.last?.decisions, [.created(path)])
+        XCTAssertTrue(try XCTUnwrap(chat.feedback).contains("remove"))
+        try await checkpoint("create-changed", in: view)
+
+        try press("vapor.local.newFile", in: view)
+        folder.newFile.path = path
+        folder.newFile.instruction = instruction
+        let count = await backend.prompts.count
+        try press("vapor.local.suggestFile", in: view)
+        try await finish(chat)
+        let afterCollision = await backend.prompts.count
+        XCTAssertEqual(afterCollision, count)
+        XCTAssertEqual(chat.feedback, LocalCodingError.fileExists.errorDescription)
+        XCTAssertTrue(folder.composing)
+        XCTAssertEqual(folder.newFile.instruction, instruction)
+        XCTAssertEqual(try Data(contentsOf: target), changed)
+        try await checkpoint("create-occupied", in: view)
+        chat.leaveFile()
+        XCTAssertEqual(chat.draft, "Keep my question")
+        chat.startOver()
+        XCTAssertNil(chat.folder)
+        XCTAssertFalse(chat.holdsRelaunch)
     }
 }
 #endif

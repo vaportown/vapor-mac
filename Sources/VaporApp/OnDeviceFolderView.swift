@@ -24,7 +24,7 @@ struct OnDeviceFolderTools: View {
                 }
                     .toggleStyle(VaporToggleStyle(expands: false))
                     .accessibilityRepresentation { Toggle("Suggest edits", isOn: $folder.suggestEdits) }
-                    .disabled(folder.proposal != nil)
+                    .disabled(folder.proposal != nil || !chat.isReady)
                     .accessibilityLabel("Suggest edits")
                     .accessibilityHint("Review every change before Vapor can save it.")
                     .accessibilityIdentifier("vapor.local.suggestions")
@@ -33,20 +33,23 @@ struct OnDeviceFolderTools: View {
                 HStack(spacing: 6) {
                     Text(verbatim: proposal.path).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 4)
-                    Button(folder.proposals.count == 1 ? "Review edit" : "Review \(folder.proposals.count) edits") {
+                    Button(proposal.kind == .created ? "Review file" :
+                            folder.proposals.count == 1 ? "Review edit" : "Review \(folder.proposals.count) edits") {
                         folder.showsReview = true
                         chat.feedback = nil
                     }
                         .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
                         .accessibilityIdentifier("vapor.local.review")
                 }
-            } else if let path = folder.undoPath {
+            } else if let entry = folder.undoEntry {
                 HStack(spacing: 6) {
-                    Text("Edited \(path)").lineLimit(1).truncationMode(.middle)
+                    Text(verbatim: entry.kind == .created ? "Created \(entry.path)" : "Edited \(entry.path)")
+                        .lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 4)
                     Button("Undo", action: chat.undo)
                         .buttonStyle(VaporActionButtonStyle(compact: true))
-                        .accessibilityLabel("Undo edit to \(path)")
+                        .accessibilityLabel(entry.kind == .created ? "Undo creation of \(entry.path)" : "Undo edit to \(entry.path)")
+                        .accessibilityHint(entry.kind == .created ? "Review before removing this file." : "Restore the previous file.")
                         .accessibilityIdentifier("vapor.local.undo")
                 }
             }
@@ -71,7 +74,7 @@ struct OnDeviceReview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
-                ForEach(Version.allCases, id: \.self) { choice in
+                ForEach(versions, id: \.self) { choice in
                     Button(choice.rawValue) { version = choice }
                         .buttonStyle(VaporActionButtonStyle(variant: choice == version ? .inverted : .secondary, compact: true))
                         .accessibilityAddTraits(choice == version ? .isSelected : [])
@@ -125,17 +128,18 @@ struct OnDeviceReview: View {
                         .buttonStyle(VaporActionButtonStyle(compact: true))
                         .accessibilityIdentifier("vapor.local.next")
                 } else {
-                    Text("Line \(proposal.firstChangedLine)")
+                    Text(proposal.kind == .created ? "New file" : "Line \(proposal.firstChangedLine)")
                         .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
-                        .accessibilityLabel("First change on line \(proposal.firstChangedLine)")
+                        .accessibilityLabel(proposal.kind == .created ? "New file" : "First change on line \(proposal.firstChangedLine)")
                 }
                 Spacer(minLength: 0)
                 Button("Discard") { chat.discard(proposal.id) }
                     .buttonStyle(VaporActionButtonStyle(compact: true))
                     .accessibilityIdentifier("vapor.local.discard")
-                Button("Apply edit") { chat.apply(proposal.id) }
+                Button(proposal.kind == .created ? "Create file" : "Apply edit") { chat.apply(proposal.id) }
                     .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-                    .accessibilityHint("Save the proposed change to \(proposal.path). You can undo the last edit in this chat.")
+                    .accessibilityHint(proposal.kind == .created ? "Create \(proposal.path) only if the name is available."
+                                       : "Save the proposed change to \(proposal.path). You can undo the last edit in this chat.")
                     .accessibilityIdentifier("vapor.local.apply")
             }
             .disabled(chat.activity != .idle || chat.confirmsClear)
@@ -144,6 +148,10 @@ struct OnDeviceReview: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("vapor.local.proposal")
+    }
+
+    private var versions: [Version] {
+        proposal.kind == .created ? [.changes, .after] : Version.allCases
     }
 
     @ViewBuilder

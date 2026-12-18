@@ -93,7 +93,13 @@ Before a trip, check the model name and size and choose **Download model** while
 Type a question or paste text and press `⌘↩`. Press Escape to stop a reply. This chat needs no provider login and sends no prompts to a hosted model. The menu and window share a draft and conversation in memory until you quit or choose **New chat**. Your session draft stays separate. Updates wait for you to clear the chat or choose **Relaunch Now**.
 
 <!-- watch[chat.local] -->
-To work on code, choose **Folder…** in a new chat. Vapor can list, search, and read supported source files up to 16 KiB in that folder. Turn on **Suggest edits** and name up to four files. Review **Changes**, **Before**, and **After**, then choose **Apply edit** or **Discard** for each file. **Undo** restores the last edit in this chat. If the file changed elsewhere, ask for a new edit. Starting a new chat ends folder access and clears Undo. The local model cannot run commands.
+To work on code, choose **Folder…** in a new chat. Vapor can list, search, and read supported source files up to 16 KiB in that folder. Turn on **Suggest edits** and name up to four files. Review **Changes**, **Before**, and **After**, then choose **Apply edit** or **Discard** for each file. **Undo** restores the last edit in this chat.
+
+<!-- watch[chat.local] -->
+After saving or undoing an edit, ask “What’s the value now?” Vapor reads the file again for that follow-up. If another app changed it, name the file in your next question to review the latest version. Offline chat can’t run commands or tests. Ask about a source file or paste a failure for help.
+
+<!-- watch[chat.local] -->
+With **Suggest edits** on, choose **New file…** to draft a source file. Enter a path such as `Sources/Playback.swift` in an existing folder. The model gets the file type and your instructions. Choose **Suggest file** to inspect the contents, then **Create file** to save them. Vapor refuses an occupied name. To undo a creation, review the path and choose **Remove file**. Vapor keeps the file if it changed. Starting a new chat ends folder access and clears Undo.
 
 ### Local search model
 

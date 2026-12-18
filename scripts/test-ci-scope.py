@@ -614,17 +614,32 @@ class CIScopeTests(unittest.TestCase):
         script = runpy.run_path(str(ROOT / "scripts/check-cumulus.py"))
         cases = json.loads(script["CASES"].read_bytes())
         self.assertEqual(len(cases), 10)
+        documents = json.loads(script["DOCUMENT_CASES"].read_bytes())
+        self.assertEqual(len(documents), 7)
+        self.assertEqual(sum(not edit["expect"] for edit in documents.values()), 2)
         standard = json.loads((ROOT / "cumulus.tests.json").read_bytes())["cases"]
         self.assertTrue(cases.keys().isdisjoint(standard))
+        self.assertTrue(documents.keys().isdisjoint(cases.keys() | standard.keys()))
         calls = []
 
         def probe(args, **options):
             calls.append(args)
-            self.assertTrue(options["check"])
             self.assertGreater(options["timeout"], 0)
             if len(calls) == 1:
+                self.assertTrue(options["check"])
                 self.assertEqual(args, ["cumulus", "test"])
                 return
+            if args[3] == "--before":
+                self.assertEqual(args[:3], ["cumulus", "probe", "vlint.journeys.json"])
+                self.assertEqual(args[5::2], ["--after", "--json"])
+                case = next(edit for edit in documents.values() if edit["before"] == args[4])
+                expected = case["expect"]
+                status = 0 if expected else quiet_status
+                return subprocess.CompletedProcess(args, status, json.dumps({
+                    "path": args[2], "source": case.get("expectSource", []), "affected": expected,
+                    "document": [] if omit_document else expected, "broken": [],
+                }))
+            self.assertTrue(options["check"])
             self.assertEqual(args[:4], ["cumulus", "probe", "vlint.journeys.json", "--pointer"])
             image = args[4].endswith("/image")
             expected = ["journeys.replay"]
@@ -634,13 +649,25 @@ class CIScopeTests(unittest.TestCase):
             }))
 
         with patch("subprocess.run", side_effect=probe):
-            omit_failure = False
+            quiet_status = 1
+            omit_failure = omit_document = False
             script["main"]()
-            self.assertEqual([call[4] for call in calls[1:]], [case["pointer"] for case in cases.values()])
-            self.assertEqual([json.loads(call[6]) for call in calls[1:]], [case["value"] for case in cases.values()])
+            pointers = calls[1:1 + len(cases)]
+            self.assertEqual([call[4] for call in pointers], [case["pointer"] for case in cases.values()])
+            self.assertEqual([json.loads(call[6]) for call in pointers], [case["value"] for case in cases.values()])
+            self.assertEqual([call[4:7:2] for call in calls[1 + len(cases):]],
+                             [[edit["before"], edit["after"]] for edit in documents.values()])
             calls.clear()
             omit_failure = True
             with self.assertRaisesRegex(ValueError, "changed the wrong claims"):
+                script["main"]()
+            calls.clear()
+            omit_failure, omit_document = False, True
+            with self.assertRaisesRegex(ValueError, "changed the wrong claims"):
+                script["main"]()
+            calls.clear()
+            omit_document, quiet_status = False, 2
+            with self.assertRaisesRegex(ValueError, "unexpected probe status"):
                 script["main"]()
 
     def test_history_append_keeps_all_prior_journey_checks(self):
