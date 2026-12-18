@@ -362,7 +362,9 @@ final class OlderSessionBand {
     }
 
     @ObservationIgnored var section: Section?
-    @ObservationIgnored private var held: IndexSet?
+    // A resize during a press can change the positions without changing
+    // the visible lines on release. Observe both sets.
+    private var held: IndexSet?
     // Seed the first screen before the layout reports its clip.
     private static let firstScreen = 12
     private var visible = IndexSet(integersIn: 0..<OlderSessionBand.firstScreen)
@@ -419,7 +421,7 @@ final class OlderSessionBand {
 
     func update(clip: CGRect, keyboard: Bool, pressed: Bool) {
         if self.keyboard != keyboard { self.keyboard = keyboard }
-        if !pressed { held = nil }
+        if !pressed, held != nil { held = nil }
         guard let section, !clip.isEmpty else { return }
         // Preserve the mouse-down target through a scroll until mouse-up.
         if pressed && held == nil { held = visible }

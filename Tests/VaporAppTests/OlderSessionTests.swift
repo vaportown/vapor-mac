@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import Foundation
+import Observation
 import XCTest
 @testable import VaporMacCore
 @testable import VaporApp
@@ -186,6 +187,31 @@ import XCTest
         XCTAssertEqual(positions(), all)
         band.update(clip: clip, keyboard: false, pressed: false)
         XCTAssertEqual(positions(), (0..<6).map { .position($0, layout) })
+    }
+
+    func testHistoryReleasesTheOldPositionsAfterResizingDuringAPress() {
+        let band = OlderSessionBand()
+        band.section = .init(frame: CGRect(x: 0, y: 0, width: 480, height: 9_992), count: 100, step: 100, detail: nil)
+        let short = CGRect(x: 0, y: 1_100, width: 480, height: 300)
+        let tall = CGRect(x: 0, y: 1_100, width: 480, height: 500)
+        func positions() -> [OlderSessionBand.Line] {
+            band.positions(count: 100, detail: nil, accessible: false, layout: .init(columns: 3, hidden: []))
+        }
+        band.update(clip: short, keyboard: false, pressed: false)
+        band.update(clip: tall, keyboard: false, pressed: true)
+        nonisolated(unsafe) var changes = 0
+        let held = withObservationTracking { positions() } onChange: { changes += 1 }
+        XCTAssertEqual(held.map(\.index), Array(10..<18))
+        XCTAssertEqual(held.filter(\.reuse).count, 6)
+        band.update(clip: tall, keyboard: false, pressed: false)
+        XCTAssertEqual(changes, 1)
+        let released = withObservationTracking { positions() } onChange: { changes += 1 }
+        XCTAssertEqual(released.map(\.index), held.map(\.index))
+        XCTAssertTrue(released.allSatisfy(\.reuse))
+        band.update(clip: tall, keyboard: false, pressed: false)
+        XCTAssertEqual(changes, 1)
+        band.update(clip: tall.offsetBy(dx: 0, dy: 4_000), keyboard: false, pressed: true)
+        XCTAssertEqual(positions().prefix(8).map(\.id), released.map(\.id))
     }
 
     func testOlderPreviewUsesTheCurrentPageAndExactIdentityAfterAppendingOrSearching() {
