@@ -1,0 +1,1 @@
+- Catch up on notifications faster after reconnecting to a Mac with a long session history.
