@@ -331,8 +331,10 @@ final class OlderSessionBand {
         let detail: Int?
 
         func range(for clip: CGRect) -> Range<Int> {
-            // Allow for a partially visible line and two spare lines on either side.
-            let length = min(count, Int(ceil(clip.height / step)) + 5)
+            // Include a partial line and a spare line on either side. Keep
+            // a short list intact when the two end buffers nearly meet.
+            let length = Int(ceil(clip.height / step)) + 3
+            if count <= 2 * length + 1 { return 0..<count }
             let top = clip.minY - frame.minY
             var y = top
             if let detail {
@@ -341,7 +343,7 @@ final class OlderSessionBand {
                 let extra = max(0, frame.height - CGFloat(count) * step + CGFloat(GridDensity.gap))
                 y -= min(extra, max(0, top - edge))
             }
-            let start = min(count - length, max(0, Int(floor(y / step)) - 2))
+            let start = min(count - length, max(0, Int(floor(y / step)) - 1))
             return start..<(start + length)
         }
     }

@@ -56,10 +56,23 @@ import XCTest
         }
     }
 
+    func testShortArchivesStayMountedAndLongArchivesKeepBothEdgesReachable() {
+        let clip = CGRect(x: 0, y: 0, width: 480, height: 450)
+        let short = OlderSessionBand.Section(frame: CGRect(x: 0, y: 0, width: 480, height: 1_692),
+                                             count: 17, step: 100, detail: nil)
+        XCTAssertEqual(short.range(for: clip), 0..<17)
+        XCTAssertEqual(short.range(for: clip.offsetBy(dx: 0, dy: 1_242)), 0..<17)
+        let long = OlderSessionBand.Section(frame: CGRect(x: 0, y: 0, width: 480, height: 1_792),
+                                            count: 18, step: 100, detail: nil)
+        XCTAssertEqual(long.range(for: clip), 0..<8)
+        XCTAssertEqual(long.range(for: clip.offsetBy(dx: 0, dy: 1_342)), 10..<18)
+    }
+
     func testHistoryKeepsThePressedLinesUntilReleaseAndExposesAllLinesForNavigation() {
         let history = OlderSessionBand()
-        var keyboard = false
-        let window = SessionRenderWindow(keyboardNavigation: { keyboard })
+        @MainActor final class Keyboard { var enabled = false }
+        let keyboard = Keyboard()
+        let window = SessionRenderWindow(keyboardNavigation: { keyboard.enabled })
         let first = CGRect(x: 0, y: 0, width: 480, height: 300)
         let frame = CGRect(x: 0, y: 0, width: 480, height: 10_000)
         window.updateGrid(frames: [:], clip: first)
@@ -81,10 +94,10 @@ import XCTest
         XCTAssertEqual(lines().first, 40)
         XCTAssertEqual(lines().last, 99)
         XCTAssertEqual(history.lines(count: 100, detail: nil, accessible: true), Array(0..<100))
-        keyboard = true
+        keyboard.enabled = true
         window.updateGrid(frames: [:], clip: end)
         XCTAssertEqual(lines(), Array(0..<100))
-        keyboard = false
+        keyboard.enabled = false
         window.updateGrid(frames: [:], clip: first)
         window.finishDrag()
         XCTAssertEqual(lines(), start)
