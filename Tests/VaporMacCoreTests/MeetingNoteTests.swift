@@ -153,6 +153,66 @@ final class MeetingNoteTests: XCTestCase, @unchecked Sendable {
     }
 
     #if canImport(CryptoKit)
+    // spec[verify app.notes.transcribe] spec[verify app.notes.save] spec[verify writing.meeting.recovery]
+    @MainActor func testLongPhoneMeetingSurvivesRelaunchResumeAndLostSaveReceipt() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let mode = RelayConnectionMode.cloudRelay(baseURL: URL(string: "https://relay.example")!, token: "fixture")
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let opening = "Pat opened the call."
+        let middle = "Ana reviewed the build."
+        let closing = "Jae closed the call."
+        func report(_ range: ClosedRange<Int>) -> String {
+            range.map { "We reviewed the results for case \($0)." }.joined(separator: " ")
+        }
+        let first = [opening, report(1...650), middle].joined(separator: " ")
+        let second = [report(651...1300), closing].joined(separator: " ")
+        let id: UUID
+        do {
+            let owner = CurrentPromptDraft(paired: mode, root: folder)
+            owner.edit(text: "Private unsent prompt")
+            XCTAssertTrue(owner.flush())
+            let meeting = owner.meeting
+            meeting.begin(start)
+            meeting.receive(opening)
+            meeting.receive(first)
+            meeting.receive(first)
+            XCTAssertTrue(meeting.finish(start.addingTimeInterval(1800)))
+            meeting.receive("Late words from the stopped microphone")
+            id = try XCTUnwrap(meeting.draft.transcripts.first?.id)
+        }
+
+        let owner = CurrentPromptDraft(paired: mode, root: folder)
+        XCTAssertEqual(owner.body.text, "Private unsent prompt")
+        let resumed = owner.meeting
+        XCTAssertFalse(resumed.active)
+        XCTAssertTrue(resumed.draft.body.text.utf8.elementsEqual(first.utf8))
+        resumed.begin(start.addingTimeInterval(2100))
+        resumed.receive(second)
+        XCTAssertTrue(resumed.finish(start.addingTimeInterval(4050)))
+        let draft = resumed.draft
+        XCTAssertEqual(draft.transcripts.map(\.id), [id])
+        let words = try XCTUnwrap(draft.transcripts.first?.text(in: draft.body.text))
+        let saved = MeetingNote(subject: try .init(scope), id: id, title: "Release review",
+                                transcript: words, source: .ios, timing: draft.timing(for: id))
+        let storage = DeviceMeetingNotes(root: folder)
+        try await storage.save(saved, mode: mode)
+        try await storage.save(note("A later meeting"), mode: mode)
+        let reopened = DeviceMeetingNotes(root: folder)
+        try await reopened.save(saved, mode: mode)
+        let rows = try await reopened.list(saved.subject, mode: mode)
+        XCTAssertEqual(rows.count, 2)
+        let original = try await reopened.read(saved.subject, id: saved.id, mode: mode)
+        XCTAssertEqual(original.started_at, 1_700_000_000)
+        XCTAssertEqual(original.duration_secs, 3750, "Recording time excludes the five-minute break.")
+        let text = try XCTUnwrap(original.transcript)
+        XCTAssertTrue(text.hasPrefix(opening))
+        XCTAssertTrue(text.contains("case 650. \(middle) We reviewed the results for case 651."))
+        XCTAssertTrue(text.hasSuffix(closing))
+        XCTAssertTrue(text.utf8.elementsEqual((first + " " + second).utf8))
+        XCTAssertEqual(owner.body.text, "Private unsent prompt")
+    }
+
     @MainActor func testOpeningAnInterruptedSaveNeverSelectsANewerMeeting() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

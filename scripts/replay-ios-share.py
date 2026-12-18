@@ -127,7 +127,7 @@ journeys = {
 draft_recovery = (
     "PromptDraftRecoveryTests",
     ("ios-send-failure", "ios-send-unconfirmed", "ios-send-repeat", "ios-link-draft", "ios-mission-action", "ios-prompt-brief",
-     "ios-notes-interrupted", "ios-notes-opened"),
+     "ios-notes-recovered", "ios-notes-interrupted", "ios-notes-opened"),
 )
 if journey == "composer-history":
     selected = [journeys["writing"]]
@@ -166,6 +166,9 @@ if journey in ("ci", "access", "session-media"):
     selected.append(("SessionRowActionTests/testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage",
                      ("ios-turn-image-confirm", "ios-turn-image-open", "ios-turn-image-wide",
                       "ios-turn-image-withdrawn", "ios-turn-image-unavailable", "ios-turn-image-recovered")))
+    selected.append(("SessionRowActionTests/testReadOneOriginalReplyFoldAndRecoverAfterWithdrawal",
+                     ("ios-turn-reply-confirm", "ios-turn-reply-open", "ios-turn-reply-end", "ios-turn-reply-folded",
+                      "ios-turn-reply-withdrawn", "ios-turn-reply-unavailable", "ios-turn-reply-recovered")))
 if journey in ("ci", "access", "session-details"):
     selected.append(("SessionRowActionTests/testSummaryHistoryClosesWhenUpdatesPause", ("ios-summary-turns", "ios-history-reply")))
     selected.append(("SessionRowActionTests/testHarnessSwitchRetainsOneSessionButRequiresFreshSummaryAccess",

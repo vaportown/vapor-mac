@@ -108,9 +108,12 @@ final class PromptDraftRecoveryTests: XCTestCase {
 
     // The disposable simulator supplies recognized words and advances the
     // clock. It never opens the microphone or reaches the paired service.
-    // spec[verify app.notes.save] spec[verify app.notes.open]
+    // spec[verify app.notes.transcribe] spec[verify app.notes.save] spec[verify app.notes.open]
     func testInterruptedMeetingSaveOpensTheReviewedTranscriptAndPreservesPrompt() {
         let app = newSession(meeting: true)
+        let first = "Pat opened the call. Ana reviewed the build."
+        let full = first + " Jae closed the call."
+        let prompt = app.textViews["vapor.compose.prompt"]
         app.buttons["Hide keyboard"].tap()
         func tap(_ id: String) {
             let button = app.buttons[id]
@@ -127,14 +130,33 @@ final class PromptDraftRecoveryTests: XCTestCase {
         tap("vapor.meeting.review")
         XCTAssertFalse(app.buttons["vapor.meeting.stop"].exists)
         tap("vapor.meeting.start")
-        XCTAssertTrue(app.staticTexts["vapor.meeting.status"].waitForExistence(timeout: 5))
+        let status = app.staticTexts["vapor.meeting.status"]
+        XCTAssertTrue(status.wait(for: \.label, toEqual: "Meeting · microphone", timeout: 5))
+        XCTAssertTrue(app.staticTexts[first].waitForExistence(timeout: 5))
+        tap("vapor.meeting.stop")
+        XCTAssertTrue(app.buttons["vapor.meeting.resume"].waitForExistence(timeout: 6))
+        app.terminate()
+        app.launch()
+        openDraftAfterLaunch(in: app)
+        XCTAssertEqual(prompt.value as? String, "sample")
+        let hide = app.buttons["Hide keyboard"]
+        if hide.waitForExistence(timeout: 2) { hide.tap() }
+        XCTAssertFalse(status.exists)
+        tap("Review unsaved meeting")
+        XCTAssertTrue(app.staticTexts[first].waitForExistence(timeout: 5))
+        capture("ios-notes-recovered", in: app)
+        tap("vapor.meeting.resume")
+        XCTAssertFalse(status.exists)
+        tap("vapor.meeting.start")
+        XCTAssertTrue(status.wait(for: \.label, toEqual: "Meeting · microphone", timeout: 5))
+        XCTAssertTrue(app.staticTexts[full].waitForExistence(timeout: 5))
         tap("vapor.meeting.stop")
         tap("vapor.meeting.save")
         tap("vapor.notes.session.studio-build")
         tap("vapor.notes.save")
         let retry = app.buttons["vapor.notes.save"]
         XCTAssertTrue(retry.wait(for: \.label, toEqual: "Retry save and open", timeout: 6))
-        XCTAssertEqual(app.textViews["vapor.compose.prompt"].value as? String, "sample")
+        XCTAssertEqual(prompt.value as? String, "sample")
         capture("ios-notes-interrupted", in: app)
         tap("vapor.notes.save")
         let duration = app.staticTexts["Duration"]
@@ -142,15 +164,17 @@ final class PromptDraftRecoveryTests: XCTestCase {
         XCTAssertEqual(duration.value as? String, "1:02:30")
         XCTAssertEqual(app.staticTexts["Recorded in"].value as? String, "iPhone")
         XCTAssertTrue(app.buttons["vapor.notes.back"].exists)
+        XCTAssertTrue(app.staticTexts[full].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["A different meeting."].exists)
         capture("ios-notes-opened", in: app)
         tap("vapor.notes.back")
         let notes = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "vapor.notes.open.studio-build."))
         XCTAssertTrue(notes.element(boundBy: 1).waitForExistence(timeout: 6))
         XCTAssertEqual(notes.count, 2, "Retry must not create a third meeting.")
         app.buttons["Back"].tap()
-        XCTAssertTrue(app.buttons["New session"].waitForExistence(timeout: 6))
-        app.buttons["New session"].tap()
-        let prompt = app.textViews["vapor.compose.prompt"]
+        let compose = app.buttons["New session"]
+        XCTAssertTrue(compose.waitForExistence(timeout: 6))
+        tapSheetTarget(compose, in: app, "New session")
         XCTAssertTrue(prompt.waitForExistence(timeout: 6))
         XCTAssertEqual(prompt.value as? String, "sample")
         XCTAssertFalse(app.buttons["vapor.meeting.save"].exists)
@@ -257,12 +281,13 @@ final class PromptDraftRecoveryTests: XCTestCase {
         let app = newSession(malformedReply: true, writing: link)
         let prompt = app.textViews["vapor.compose.prompt"]
         // Losing the capability GET does not start work. The next tap can make the first POST.
-        _ = send(in: app, expecting: URLError(.cannotParseResponse).localizedDescription,
-                 retaining: link, capture: "ios-link-draft")
+        let check = send(in: app, expecting: "Vapor couldn’t read your Mac’s response. Tap Send to try again.",
+                         retaining: link, capture: "ios-link-draft")
         let review = app.buttons["vapor.session.draftBrief"]
         XCTAssertTrue(review.waitForExistence(timeout: 5))
         let warning = send(in: app, expecting: "Launch unconfirmed. Check Sessions before sending again.",
                            retaining: link)
+        XCTAssertFalse(check.exists)
         XCTAssertTrue(review.waitForNonExistence(timeout: 5))
         app.buttons["ios.prompt.send"].tap()
         let cancel = app.alerts.firstMatch.buttons["Cancel"]

@@ -7,6 +7,27 @@ import XCTest
 @testable import VaporTabLink
 
 final class NearbyHistoryTests: XCTestCase {
+    // spec[verify digest.sealed+2] spec[verify session.content.relay-opt-in]
+    func testOriginalReplyNeverSharesAnImageOrSummaryKey() throws {
+        let binding = random32()
+        let now = Date(timeIntervalSince1970: 333)
+        let reply = try HistoryInvitation(binding: binding, now: now, mode: .turnReply)
+        XCTAssertTrue(reply.code.hasPrefix("vapor-history-v3:"))
+        let phone = try HistoryInvitation(binding: binding, now: now, code: reply.code, mode: .turnReply)
+        XCTAssertEqual(try phone.remaining(.viewer, now: now.addingTimeInterval(119)), .seconds(1))
+        XCTAssertThrowsError(try phone.remaining(.viewer, now: now.addingTimeInterval(120)))
+        let challenge = random32()
+        let sealed = try reply.keys(challenge: challenge).reply.seal(Data([42]), sequence: 1, header: Data())
+        for mode in [HistoryInvitation.Mode.summaries, .turnPNG] {
+            XCTAssertThrowsError(try HistoryInvitation(binding: binding, now: now, code: reply.code, mode: mode))
+            let altered = reply.code.replacingOccurrences(of: reply.mode.prefix, with: mode.prefix)
+            let other = try HistoryInvitation(binding: binding, now: now, code: altered, mode: mode)
+            XCTAssertNotEqual(reply.transport.name, other.transport.name)
+            var frame = Reader(sealed)
+            XCTAssertThrowsError(try other.keys(challenge: challenge).reply.open(&frame, sequence: 1, header: Data(), limit: 1))
+        }
+    }
+
     // spec[verify digest.sealed+2] spec[verify session.live.revocation]
     func testTurnImageRequiresBothPeersToOptInAndRejectsRelabelledCodes() throws {
         let binding = random32()

@@ -172,7 +172,7 @@
         "Sources/VaporApp/SessionSummaryCache.swift",
         "Sources/VaporApp/SessionSummaryViewport.swift",
         "Sources/VaporMacCore/TaskPresentation.swift",
-        "Sources/VaporApp/SummaryShimmer.swift",
+        "Sources/VaporUI/SummaryShimmer.swift",
         "Sources/VaporMacCore/SessionSummary.swift",
         "Tests/VaporAppTests/SessionSummaryCacheTests.swift",
         "Tests/VaporMacCoreTests/SessionSummaryTests.swift",
@@ -827,7 +827,21 @@
         {"action": "Cancel, reopen and approve after access changes again.", "expect": "The original chart stays visible with a retry action and no code.", "image": "turn-image-withdrawn-480.png"}
       ],
       "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.TurnImageSharingTests/testReviewCancelAndRecoverOnNarrowAndWideMac"],
-      "sources": ["Sources/VaporApp/MainWindow/ShareTurnImage.swift", "Sources/VaporApp/MainWindow/OriginalReplyView.swift", "Sources/VaporApp/MainWindow/ShareChapterHistory.swift", "Sources/VaporUI/NearbyTurnImage.swift", "Sources/VaporTabLink/NearbyHistory.swift", "Tests/VaporAppTests/TurnImageSharingTests.swift", "Tests/VaporAppTests/NearbyTurnImageTests.swift", "Tests/VaporTabLinkTests/NearbyHistoryTests.swift"]
+      "sources": ["Sources/VaporApp/MainWindow/ShareTurn.swift", "Sources/VaporApp/MainWindow/OriginalReplyView.swift", "Sources/VaporApp/MainWindow/ShareChapterHistory.swift", "Sources/VaporUI/NearbyTurn.swift", "Sources/VaporTabLink/NearbyHistory.swift", "Tests/VaporAppTests/TurnImageSharingTests.swift", "Tests/VaporAppTests/NearbyTurnImageTests.swift", "Tests/VaporTabLinkTests/NearbyHistoryTests.swift"]
+    },
+    "mac-turn-reply": {
+      "title": "Review one original reply before sharing it with an iPhone",
+      "start": "Use full Xcode on macOS. The offscreen fixture shows a synthetic reply with a link and simulates access changing before approval.",
+      "steps": [
+        {"action": "Read the reply at 320 points.", "expect": "The rendered link and Share original reply with iPhone appear without a code.", "image": "turn-reply-preview-320.png"},
+        {"action": "Choose Share original reply with iPhone.", "expect": "The turn 5 summary and literal link destination are visible above Allow and Cancel. The review explains the time limit and what will be shared.", "image": "turn-reply-review-320.png"},
+        {"action": "Cancel, reopen the review and allow after access changes.", "expect": "The Mac offers a fresh review and withholds the code.", "image": "turn-reply-withdrawn-320.png"},
+        {"action": "Read the reply again at 480 points.", "expect": "The original reply needs a separate review.", "image": "turn-reply-preview-480.png"},
+        {"action": "Review the text at the wider size.", "expect": "The full link destination, summary and both choices remain visible.", "image": "turn-reply-review-480.png"},
+        {"action": "Cancel, reopen and approve after access changes again.", "expect": "The original stays visible with a retry action. Dismissing the retry keeps the reply private.", "image": "turn-reply-withdrawn-480.png"}
+      ],
+      "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.TurnImageSharingTests/testReviewLiteralReplyAndCancelBeforeAllowingOnMac"],
+      "sources": ["Sources/VaporApp/MainWindow/ShareTurn.swift", "Sources/VaporApp/MainWindow/OriginalReplyView.swift", "Sources/VaporApp/MainWindow/SessionChapterPanel.swift", "Sources/VaporUI/NearbyTurn.swift", "Sources/VaporUI/VaporMarkdown.swift", "Sources/VaporMacCore/OriginalTurnRequest.swift", "Sources/VaporTabLink/NearbyHistory.swift", "Tests/VaporAppTests/TurnImageSharingTests.swift", "Tests/VaporAppTests/NearbyTurnImageTests.swift"]
     },
     "send-from-menu": {
       "title": "Send from the menu bar and check a launch after a lost reply",
@@ -1006,11 +1020,12 @@
       "title": "Save a meeting separately from a prompt on iPhone",
       "start": "The dedicated simulator supplies recognized speech, a clock and a fresh encrypted store. Leave an unsent prompt in the composer.",
       "steps": [
-        {"action": "Confirm Transcribe a meeting, stop, save to Build iOS companion and lose the handoff.", "expect": "The original prompt remains. A message confirms the local save and offers a retry.", "image": "ios-notes-interrupted.png"},
-        {"action": "Retry after another meeting arrived. Open All notes, then return to the composer.", "expect": "The selected session shows the original iPhone meeting lasting 1 hour, 2 minutes and 30 seconds. All notes lists two meetings. The prompt is unchanged.", "image": "ios-notes-opened.png"}
+        {"action": "Confirm Transcribe a meeting, stop, relaunch Vapor and review the unsaved meeting.", "expect": "The prompt remains separate. The transcript starts with Pat opening the call and ends with Ana reviewing the build. Recording stays stopped.", "image": "ios-notes-recovered.png"},
+        {"action": "Resume after five minutes. Stop when Jae closes the call. Save to Build iOS companion and lose the handoff.", "expect": "The original prompt remains. A message confirms the local save and offers a retry.", "image": "ios-notes-interrupted.png"},
+        {"action": "Retry after another meeting arrives. Open All notes, then return to the composer.", "expect": "The selected iPhone note contains all three sentences in order. Its duration of 1 hour, 2 minutes and 30 seconds excludes the break. All notes lists two meetings. The prompt is unchanged.", "image": "ios-notes-opened.png"}
       ],
       "run": ["bash", "scripts/replay-ios.sh", "writing"],
-      "sources": ["Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporUI/MeetingNotes.swift", "Sources/VaporUI/VaporFieldDetail.swift", "Sources/VaporMacCore/MeetingNote.swift", "Tests/VaporMacCoreTests/MeetingNoteTests.swift", "ios/UITests/PromptDraftRecoveryTests.swift", "scripts/replay-ios-share.py"]
+      "sources": ["Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporUI/MeetingNotes.swift", "Sources/VaporUI/VaporFieldDetail.swift", "Sources/VaporMacCore/CurrentPromptDraft.swift", "Sources/VaporMacCore/MeetingNote.swift", "Tests/VaporMacCoreTests/MeetingNoteTests.swift", "ios/UITests/PromptDraftRecoveryTests.swift", "scripts/replay-ios-share.py"]
     },
     "ios-prompt-history": {
       "title": "Find earlier writing and recover from a failed send on iPhone",
@@ -1024,7 +1039,7 @@
         {"action": "Press Send while the keyboard is open and the connection fails.", "expect": "The error appears above the keyboard. Cancel and reopen the composer to see the same draft without the old error.", "image": "ios-send-failure.png"},
         {"action": "Choose Auto for the Mac, send a prompt, and lose the launch reply.", "expect": "Vapor asks you to check Sessions before sending again. Editing the draft clears the warning.", "image": "ios-send-unconfirmed.png"},
         {"action": "After a lost reply, tap Send again without changing the draft.", "expect": "Check Sessions keeps the draft. Only Send again starts a second request.", "image": "ios-send-repeat.png"},
-        {"action": "Enter https://example.org/reading for Studio and lose the connection before launch.", "expect": "The link stays in the draft. Retry sends the exact link as the person’s writing to Studio. Cancel after a lost reply sends nothing. Only an explicit repeat opens the confirmed session.", "image": "ios-link-draft.png"},
+        {"action": "Send https://example.org/reading to Studio and get an unreadable response while Vapor checks the Mac.", "expect": "The link stays in the draft. Vapor says to tap Send to retry. The retry sends the exact link as the person’s writing to Studio. After a lost launch reply, Cancel sends nothing. Only Send again opens the confirmed session.", "image": "ios-link-draft.png"},
         {"action": "Write a prompt and choose an online Mac.", "expect": "Draft Mission brief… appears for the chosen Mac.", "image": "ios-mission-action.png"},
         {"action": "Tap Draft Mission brief… and edit the title. Go back and discard the edit.", "expect": "New Mission opens with the prompt as its brief. Back returns to the same unsent draft.", "image": "ios-prompt-brief.png"}
       ],
@@ -1115,9 +1130,9 @@
       "title": "Read a saved PDF from a nearby Mac on iPhone",
       "start": "The Mac shares a single reviewed PDF on the foreground session connection. Use the synthetic Mac Studio and iPhone.",
       "steps": [
-        {"action": "Tap the Test flight tab, expand the summary and read the second page.", "expect": "The tab names example.org. The reader shows page 2 of 2 from the saved PDF.", "image": "ios-links-page.png"},
+        {"action": "Tap the Test flight tab, expand the summary and read the second page.", "expect": "The tab names example.org. Preparation says “Prepare the build.” The summary says “Two stages.” Page 2 of 2 shows Release and “Publish the archive.”", "image": "ios-links-page.png"},
         {"action": "Choose Done. Reopen the PDF and change the saved copy on the Mac.", "expect": "Editing files appears in the active session. The previous title, summary, and pages disappear.", "image": "ios-links-changed.png"},
-        {"action": "Review and share the revised PDF on the Mac, then tap Test flight again.", "expect": "The new tab waits for a tap and opens page 1 of 3.", "image": "ios-links-reviewed.png"},
+        {"action": "Review and share the revised PDF on the Mac. Tap Test flight again and expand its summary.", "expect": "The new tab waits for a tap. Page 1 of 3 shows Review and “Check the signed archive.” The summary says “Three stages.”", "image": "ios-links-reviewed.png"},
         {"action": "Disconnect the Mac with the revised PDF open.", "expect": "The reader closes and the shared tab disappears. No saved reading list becomes available.", "image": "ios-links-cleared.png"}
       ],
       "run": ["bash", "scripts/replay-ios.sh", "session-media"],
@@ -1135,20 +1150,35 @@
         {"action": "Scan a new test code and confirm Open image again.", "expect": "The chart returns under PNG from turn 5 after a fresh confirmation.", "image": "ios-turn-image-recovered.png"}
       ],
       "run": ["bash", "scripts/replay-ios.sh", "session-media"],
-      "sources": ["Sources/VaporIOS/IOSTurnImage.swift", "Sources/VaporIOS/IOSChapterHistory.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/Tab/IOSTabScanner.swift", "Sources/VaporUI/NearbyTurnImage.swift", "Sources/VaporTabLink/NearbyHistory.swift", "Tests/VaporAppTests/NearbyTurnImageTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
+      "sources": ["Sources/VaporIOS/IOSSharedTurn.swift", "Sources/VaporIOS/IOSChapterHistory.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/Tab/IOSTabScanner.swift", "Sources/VaporUI/NearbyTurn.swift", "Sources/VaporTabLink/NearbyHistory.swift", "Tests/VaporAppTests/NearbyTurnImageTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
+    },
+    "ios-turn-reply": {
+      "title": "Read one original reply and recover when the Mac stops sharing",
+      "start": "Open Build iOS companion on the synthetic Mac Studio in the dedicated simulator.",
+      "steps": [
+        {"action": "Choose Scan original reply and use the test reply code.", "expect": "Turn 5 and its generated summary appear. The original stays closed until confirmation.", "image": "ios-turn-reply-confirm.png"},
+        {"action": "Tap Open original.", "expect": "The first paragraph describes an empty frame. The turn summary and Hide original remain above it.", "image": "ios-turn-reply-open.png"},
+        {"action": "Scroll through the third check to the last paragraph.", "expect": "The reply describes a scroll jump and ends with all six checks passing.", "image": "ios-turn-reply-end.png"},
+        {"action": "Tap Collapse reply.", "expect": "The original disappears. The same turn summary and Show original remain.", "image": "ios-turn-reply-folded.png"},
+        {"action": "Reopen the original, then choose Stop test share.", "expect": "The original, summary and turn label disappear. The phone offers a new scan.", "image": "ios-turn-reply-withdrawn.png"},
+        {"action": "Scan again, use the damaged reply and tap Open original.", "expect": "The phone explains how to recover. No original or summary remains.", "image": "ios-turn-reply-unavailable.png"},
+        {"action": "Scan a fresh test code and confirm Open original again.", "expect": "The original returns under the same turn after a fresh confirmation. Close clears it.", "image": "ios-turn-reply-recovered.png"}
+      ],
+      "run": ["bash", "scripts/replay-ios.sh", "session-media"],
+      "sources": ["Sources/VaporIOS/IOSSharedTurn.swift", "Sources/VaporIOS/IOSChapterHistory.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/Tab/IOSTabScanner.swift", "Sources/VaporUI/NearbyTurn.swift", "Sources/VaporUI/VaporMarkdown.swift", "Sources/VaporTabLink/NearbyHistory.swift", "Sources/VaporMacCore/NearbyFilePreview.swift", "Tests/VaporAppTests/NearbyTurnImageTests.swift", "Tests/VaporTabLinkTests/NearbyHistoryTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
     },
     "ios-live-summaries": {
       "title": "Follow a new chapter while reading earlier turns on iPhone",
       "start": "Open Build iOS companion on the synthetic Mac Studio and choose Read summaries.",
       "steps": [
-        {"action": "Expand the current chapter and advance the live session while its next summary is pending.", "expect": "Editing files replaces Running commands. The latest completed turn stays at 4, and the expanded turn stays readable.", "image": "ios-history-pending.png"},
+        {"action": "Show the original submitted prompt. Expand the current chapter and advance while its next summary is pending.", "expect": "The submitted prompt stays open. Editing files replaces Running commands. Turns 3 and 4 remain readable. Reduce Motion keeps the progress label still.", "image": "ios-history-pending.png"},
         {"action": "Advance into a new chapter while leaving the earlier turns open.", "expect": "The latest summary moves to turn 5. Turn 4 remains in the previous chapter alongside Checked the icons.", "image": "ios-history-rollover.png"},
         {"action": "Choose Share test PNG, open the file, then tap Done.", "expect": "The Files tab says Shared PNG without a turn number. The latest summary still says Latest turn 5.", "image": "ios-history-file.png"},
         {"action": "Disconnect and reconnect the Mac.", "expect": "The previous summaries and file disappear. The phone offers Read summaries again.", "image": "ios-history-reconnect.png"},
         {"action": "Choose Read summaries again.", "expect": "Latest turn 5 returns with Uploaded the release. The earlier turns stay closed and the PNG stays unavailable.", "image": "ios-history-restored.png"}
       ],
       "run": ["bash", "scripts/replay-ios.sh", "session-media"],
-      "sources": ["Sources/VaporIOS/IOSChapterHistory.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSReadingTab.swift", "Sources/VaporIOS/IOSFilePreview.swift", "Sources/VaporIOS/IOSSessionActivity.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporMacCore/SharedChapterHistory.swift", "Tests/VaporMacCoreTests/SharedChapterHistoryTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
+      "sources": ["Sources/VaporIOS/IOSChapterHistory.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSReadingTab.swift", "Sources/VaporIOS/IOSFilePreview.swift", "Sources/VaporIOS/IOSSessionActivity.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporUI/SummaryShimmer.swift", "Sources/VaporUI/VaporSubmittedPrompt.swift", "Sources/VaporMacCore/SharedChapterHistory.swift", "Tests/VaporMacCoreTests/SharedChapterHistoryTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
     },
     "ios-session-activity": {
       "title": "Follow an iPhone session through a reconnect and a harness switch",

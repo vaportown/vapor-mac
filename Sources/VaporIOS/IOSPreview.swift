@@ -364,14 +364,31 @@ enum IOSPreview {
     }()
 
     static func meetingControls(_ meeting: MeetingRecording) -> some View {
-        let start = Date(timeIntervalSince1970: TimeInterval(now) - 3750)
-        return MeetingControls(meeting: meeting, busy: meeting.active, recording: meeting.active, start: {
-            meeting.begin(start)
-            meeting.receive("Launch review")
-            meeting.receive("Launch review confirmed for Friday.")
-        }, stop: {
-            meeting.finish(start.addingTimeInterval(3750))
-        })
+        MeetingPreview(meeting: meeting)
+    }
+
+    private struct MeetingPreview: View {
+        let meeting: MeetingRecording
+        @State private var end = Date.distantPast
+
+        var body: some View {
+            let start = Date(timeIntervalSince1970: TimeInterval(IOSPreview.now) - 4050)
+            MeetingControls(meeting: meeting, busy: meeting.active, recording: meeting.active, start: {
+                if meeting.hasWords {
+                    // The five minutes between recordings should not count toward duration.
+                    end = start.addingTimeInterval(4050)
+                    meeting.begin(start.addingTimeInterval(2100))
+                    meeting.receive("Jae closed the call.")
+                } else {
+                    end = start.addingTimeInterval(1800)
+                    meeting.begin(start)
+                    meeting.receive("Pat opened the call.")
+                    meeting.receive("Pat opened the call. Ana reviewed the build.")
+                }
+            }, stop: {
+                meeting.finish(end)
+            })
+        }
     }
 
     static func interruptMeetingSave(_ storage: DeviceMeetingNotes, note: MeetingNote, mode: RelayConnectionMode) async throws {
@@ -431,27 +448,30 @@ enum IOSPreview {
             if mode == "folder" {
                 FolderPreviewFixture(reader: files, step: task.updatedAtSecs > now ? task.updatedAtSecs - now : 0)
             }
-            if mode == "turn-image", let scope = SharedChapterScope(task) {
-                IOSTurnImage(store: store, task: task, scope: scope, visit: store.accountVisit)
+            if ["turn-image", "turn-reply"].contains(mode), let scope = SharedChapterScope(task) {
+                IOSSharedTurn(store: store, task: task, scope: scope, visit: store.accountVisit,
+                              kind: mode == "turn-image" ? .png : .reply)
             }
         }
     }
 
-    static var isTurnImageFixture: Bool {
+    static func isTurnFixture(_ kind: NearbyTurn.Kind) -> Bool {
         IOSPreviewScenario.current == .sessionRowActions &&
-            ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "turn-image"
+            ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == (kind == .png ? "turn-image" : "turn-reply")
     }
 
-    /// The simulator supplies only a generated page and one image block.
+    /// The simulator supplies only a generated page and one reviewed block.
     /// Exercise the typed reader and decoder without opening a live connection.
-    static func connectImage(_ reader: NearbyTurnImage.Reader, code: String) async throws {
-        guard isTurnImageFixture, code == "sample" || code == "damaged" else { throw CancellationError() }
-        let bytes = chartPNG()
+    static func connectTurn(_ reader: NearbyTurn.Reader, code: String) async throws {
+        guard isTurnFixture(reader.kind), code == "sample" || code == "damaged" else { throw CancellationError() }
+        let image = reader.kind == .png
+        let bytes = image ? chartPNG() : Data(originalReply.utf8)
         let first = 3 << 30
         let hash = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
         let page = try JSONSerialization.data(withJSONObject: [
-            "turn": 5, "kind": "png", "summary": "The chart shows all six build checks.",
-            "offer": ["first": first, "sha256": hash, "bytes": bytes.count, "format": "image/png"]
+            "turn": 5, "kind": reader.kind.rawValue,
+            "summary": image ? "The chart shows all six build checks." : "The launch fix passed all six checks.",
+            "offer": ["first": first, "sha256": hash, "bytes": bytes.count, "format": image ? "image/png" : "text/markdown"]
         ], options: [.sortedKeys])
         try await reader.connect(using: { request in
             guard let request else { return page }
@@ -459,6 +479,30 @@ enum IOSPreview {
             return code == "sample" ? bytes : Data(bytes.dropLast())
         }, onClose: {})
     }
+
+    private static let originalReply = """
+    ## First launch
+
+    The first build showed an empty frame.
+
+    I opened a fresh session and watched the screen while the Mac prepared its first update. The phone received the title before the first line of activity.
+
+    I repeated the check on a slower connection. The title stayed in place when the next update arrived. The new text briefly appeared below the keyboard, leaving the visible area blank.
+
+    ## Reading position
+
+    The third check caught a scroll jump.
+
+    I changed the reader to keep the selected turn visible while the updates arrived. Then I opened a long reply and scrolled halfway down the screen before switching the network off.
+
+    The last visible paragraph stayed in place. The draft below the conversation kept the same text. I disconnected a second time during a fresh launch to check what someone would see before any content arrived.
+
+    ## Final pass
+
+    The phone displays a short message as it waits for the first update. When the Mac reconnects, activity returns to the same turn. I reopened the session with the keyboard up and repeated the interrupted launch on a narrow screen.
+
+    All six checks passed on the last build.
+    """
 
     private static func chartPNG() -> Data {
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 240, height: 104))
@@ -646,7 +690,8 @@ enum IOSPreview {
         let mode = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? ""
         let limit: UInt64 = mode == "1" ? 7 : 5
         if store.isPreview, IOSPreviewScenario.current == .sessionRowActions,
-           ["1", "scrolled", "browser", "history", "live-history", "handoff", "reading", "files", "folder", "turn-image"].contains(mode),
+           ["1", "scrolled", "browser", "history", "live-history", "handoff", "reading", "files", "folder",
+            "turn-image", "turn-reply"].contains(mode),
            task.hostId == "studio", task.id == "studio-build", (now..<(now + limit)).contains(store.nowSecs) {
             let tick = store.nowSecs
             Button("Next") {
@@ -854,7 +899,7 @@ enum IOSPreview {
     private static func task(id: String, host: String, title: String, state: TaskState, headline: String,
                              prompt: String? = nil, question: Bool = false, terminal: Bool = false) -> TaskRecord {
         let sessionBound = id == "studio-build" &&
-            ["handoff", "turn-image"].contains(ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? "")
+            ["handoff", "turn-image", "turn-reply"].contains(ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? "")
         return TaskRecord(id: id, prompt: prompt ?? title, title: title, provider: .codex, cwd: "/home/dev/src/vapor", project: "vapor",
             rexSession: terminal ? "" : "vapor", rexWindow: terminal ? nil : "review",
             accountId: sessionBound ? "codex:work" : nil, sessionId: sessionBound ? "build-wrapper" : nil, state: state, headline: headline,

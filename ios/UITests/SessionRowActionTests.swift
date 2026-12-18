@@ -430,7 +430,7 @@ final class SessionRowActionTests: XCTestCase {
         capture("ios-panel-reading")
     }
 
-    // spec[verify library.reader.chip] spec[verify session.live.revocation]
+    // spec[verify library.reader.chip] spec[verify library.reader.markdown] spec[verify session.live.revocation]
     func testReadOneSharedPDFAndClearItOnDisconnect() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -446,14 +446,34 @@ final class SessionRowActionTests: XCTestCase {
         }
         let page = app.staticTexts["ios.links.page"]
         let tab = app.buttons["ios.links.open"]
+        let first = "Prepare the build."
+        let second = "Publish the archive."
+        let revised = "Check the signed archive."
+        let summary = "Two stages."
+        let replacement = "Three stages."
+        func checkClosed() {
+            let hidden = [first, second, revised, summary, replacement, "Search links"] as NSArray
+            let matches = NSPredicate(format: "label IN %@ OR identifier == %@", hidden, "vapor.links.back")
+            XCTAssertFalse(app.descendants(matching: .any).matching(matches).firstMatch.exists)
+        }
         XCTAssertTrue(tab.waitForExistence(timeout: 6))
         XCTAssertEqual(tab.label, "Test flight, example.org")
         XCTAssertFalse(page.exists)
+        checkClosed()
         tap("open")
         XCTAssertTrue(page.wait(for: \.label, toEqual: "Page 1 of 2", timeout: 5))
+        XCTAssertTrue(app.staticTexts[first].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Preparation"].exists)
+        XCTAssertFalse(app.staticTexts[summary].exists)
+        XCTAssertFalse(app.buttons["vapor.links.back"].exists)
         tap("summary")
+        XCTAssertTrue(app.staticTexts[summary].waitForExistence(timeout: 5))
         tap("next")
         XCTAssertTrue(page.wait(for: \.label, toEqual: "Page 2 of 2", timeout: 5))
+        XCTAssertTrue(app.staticTexts[second].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Release"].exists)
+        XCTAssertFalse(app.staticTexts[first].exists)
+        XCTAssertFalse(app.staticTexts[revised].exists)
         func capture(_ name: String) {
             let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             image.name = name
@@ -463,8 +483,13 @@ final class SessionRowActionTests: XCTestCase {
         capture("ios-links-page")
         tap("done")
         XCTAssertTrue(page.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(tab.waitForExistence(timeout: 5))
+        checkClosed()
         tap("open")
         XCTAssertTrue(page.wait(for: \.label, toEqual: "Page 1 of 2", timeout: 5))
+        XCTAssertTrue(app.staticTexts[first].waitForExistence(timeout: 5))
+        tap("summary")
+        XCTAssertTrue(app.staticTexts[summary].waitForExistence(timeout: 5))
         let next = app.buttons["ios.preview.next"]
         let activity = app.staticTexts["ios.activity.message"]
         tapSheetTarget(next, in: app, "Change the PDF on the Mac")
@@ -472,21 +497,133 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertTrue(page.waitForNonExistence(timeout: 5))
         XCTAssertFalse(tab.exists)
         XCTAssertFalse(app.buttons["ios.links.summary"].exists)
+        checkClosed()
         capture("ios-links-changed")
         tapSheetTarget(next, in: app, "Review the revised PDF on the Mac")
         XCTAssertTrue(tab.waitForExistence(timeout: 6))
         XCTAssertFalse(page.exists)
+        checkClosed()
         tap("open")
         XCTAssertTrue(page.wait(for: \.label, toEqual: "Page 1 of 3", timeout: 5))
+        XCTAssertTrue(app.staticTexts[revised].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Review"].exists)
+        tap("summary")
+        XCTAssertTrue(app.staticTexts[replacement].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts[summary].exists)
+        XCTAssertFalse(app.staticTexts[first].exists)
+        XCTAssertFalse(app.staticTexts[second].exists)
         capture("ios-links-reviewed")
         tapSheetTarget(next, in: app, "Disconnect the Mac")
         XCTAssertTrue(app.staticTexts["ios.activity.heading"].wait(for: \.label, toEqual: "Updates paused", timeout: 6))
         XCTAssertTrue(page.waitForNonExistence(timeout: 5))
         XCTAssertTrue(tab.waitForNonExistence(timeout: 5))
+        checkClosed()
         capture("ios-links-cleared")
     }
 
     // spec[verify summary.media.context] spec[verify session.attachment.verified]
+    // spec[verify summary.reader.disclosure] spec[verify session.turn.fold+4]
+    // spec[verify session.live.revocation] spec[verify session.content.relay-opt-in]
+    func testReadOneOriginalReplyFoldAndRecoverAfterWithdrawal() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "turn-reply"
+        app.launch()
+        openBuildSession(in: app)
+        let title = app.staticTexts["ios.turnReply.label"]
+        let summary = app.staticTexts["The launch fix passed all six checks."]
+        let confirm = app.buttons["ios.turnReply.confirm"]
+        let toggle = app.buttons["ios.turnReply.toggle"]
+        let problem = app.staticTexts["ios.turnReply.problem"]
+        let first = app.staticTexts["The first build showed an empty frame."]
+        let middle = app.staticTexts["The third check caught a scroll jump."]
+        let last = app.staticTexts["All six checks passed on the last build."]
+        func reveal(_ element: XCUIElement, in viewport: XCUIElement) {
+            XCTAssertTrue(element.waitForExistence(timeout: 8))
+            XCTAssertTrue(viewport.waitForExistence(timeout: 6))
+            for _ in 0..<6 where !element.isHittable {
+                let above = element.frame.midY < viewport.frame.midY
+                let start = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: above ? 0.28 : 0.72))
+                let end = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: above ? 0.72 : 0.28))
+                start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+            }
+            XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 6),
+                          "\(element.label) at \(element.frame) outside \(viewport.frame)")
+        }
+        func tap(_ id: String) {
+            let identifier = "ios.turnReply." + id
+            let button = app.buttons[identifier]
+            reveal(button, in: app.scrollViews.containing(.button, identifier: identifier).firstMatch)
+            tapSheetTarget(button, in: app, identifier)
+        }
+        func capture(_ name: String) {
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = "ios-turn-reply-" + name
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        func checkFolded() {
+            XCTAssertTrue(first.waitForNonExistence(timeout: 6))
+            XCTAssertFalse(middle.exists)
+            XCTAssertFalse(last.exists)
+            XCTAssertFalse(app.buttons["ios.turnReply.collapse"].exists)
+        }
+        func review(_ sample: String) {
+            tap(sample)
+            XCTAssertTrue(confirm.wait(for: \.isHittable, toEqual: true, timeout: 8))
+            XCTAssertEqual(title.label, "Original reply from turn 5")
+            XCTAssertTrue(summary.exists)
+            XCTAssertFalse(toggle.exists)
+            XCTAssertFalse(problem.exists)
+            checkFolded()
+        }
+        func checkRetired(_ message: String) {
+            XCTAssertTrue(problem.wait(for: \.label, toEqual: message, timeout: 8))
+            XCTAssertFalse(title.exists)
+            XCTAssertFalse(summary.exists)
+            XCTAssertFalse(confirm.exists)
+            XCTAssertFalse(toggle.exists)
+            checkFolded()
+        }
+        tap("scan")
+        XCTAssertTrue(app.staticTexts["ios.turnReply.instructions"].waitForExistence(timeout: 6))
+        review("sample")
+        capture("confirm")
+        tap("confirm")
+        let viewport = app.scrollViews.containing(.button, identifier: "ios.turnReply.toggle").firstMatch
+        reveal(first, in: viewport)
+        XCTAssertTrue(summary.exists)
+        XCTAssertFalse(confirm.exists)
+        capture("open")
+        reveal(middle, in: viewport)
+        reveal(last, in: viewport)
+        capture("end")
+        tap("collapse")
+        checkFolded()
+        XCTAssertTrue(summary.exists)
+        XCTAssertEqual(toggle.label, "Show original")
+        capture("folded")
+        tap("toggle")
+        reveal(first, in: viewport)
+        tap("withdraw")
+        checkRetired("Reply sharing ended. Share the reply again on your Mac to get a new code.")
+        capture("withdrawn")
+        tap("retry")
+        review("damaged")
+        tap("confirm")
+        checkRetired("This reply couldn’t be opened. Check the latest turn and share it again on your Mac.")
+        capture("unavailable")
+        tap("retry")
+        review("sample")
+        tap("confirm")
+        reveal(first, in: viewport)
+        capture("recovered")
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["ios.turnReply.scan"].waitForExistence(timeout: 6))
+        checkFolded()
+    }
+
     // spec[verify session.live.revocation] spec[verify session.content.relay-opt-in]
     func testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage() async throws {
         continueAfterFailure = false
@@ -599,6 +736,7 @@ final class SessionRowActionTests: XCTestCase {
 
     // spec[verify session.summary.generated+2] spec[verify session.timeline.live-history]
     // spec[verify session.timeline.chapter-reader] spec[verify session.live.revocation]
+    // spec[verify summary.pending.original]
     func testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -606,11 +744,12 @@ final class SessionRowActionTests: XCTestCase {
         app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "live-history"
         app.launch()
         openBuildSession(in: app)
-        func reveal(_ element: XCUIElement) {
+        let conversation = app.scrollViews.containing(.staticText, identifier: "ios.activity.heading").firstMatch
+        func reveal(_ element: XCUIElement, above bottom: CGFloat = .infinity) {
             XCTAssertTrue(element.waitForExistence(timeout: 8))
-            for _ in 0..<3 where !element.isHittable {
-                if element.frame.midY < app.frame.midY { app.swipeDown() }
-                else { app.swipeUp() }
+            for _ in 0..<3 where !element.isHittable || element.frame.maxY > bottom {
+                if element.frame.midY < conversation.frame.midY { conversation.swipeDown() }
+                else { conversation.swipeUp() }
             }
             XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 6))
         }
@@ -632,11 +771,18 @@ final class SessionRowActionTests: XCTestCase {
         let latest = app.staticTexts["ios.history.latest"]
         let pending = app.staticTexts["ios.history.pending"]
         let first = app.staticTexts["ios.history.turn.3"]
+        let signature = app.staticTexts["Verified the signature."]
         let tab = app.buttons["ios.files.open"]
         let image = app.images["ios.files.image"]
+        let prompt = app.buttons["vapor.prompt.original"]
+        reveal(prompt)
+        XCTAssertEqual(prompt.label, "Show original")
+        assertTapTarget(prompt)
+        prompt.tap()
+        XCTAssertTrue(prompt.wait(for: \.label, toEqual: "Show formatted", timeout: 5))
         tap("read")
         XCTAssertTrue(app.staticTexts["Started release checks."].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["Verified the signature."].waitForExistence(timeout: 8))
+        XCTAssertTrue(signature.waitForExistence(timeout: 8))
         XCTAssertEqual(latest.label, "Latest turn 4 summary")
         XCTAssertFalse(tab.exists)
         XCTAssertEqual(status.label, "Running commands")
@@ -648,9 +794,12 @@ final class SessionRowActionTests: XCTestCase {
         next.tap()
         XCTAssertTrue(status.wait(for: \.label, toEqual: "Editing files", timeout: 6))
         reveal(pending)
+        XCTAssertEqual(pending.label, "Summarizing the next turn…")
+        XCTAssertEqual(prompt.label, "Show formatted")
+        XCTAssertTrue(conversation.staticTexts["Build iOS companion"].exists)
         XCTAssertTrue(first.exists)
         XCTAssertEqual(latest.label, "Latest turn 4 summary")
-        XCTAssertTrue(app.staticTexts["Verified the signature."].exists)
+        XCTAssertTrue(signature.exists)
         capture("ios-history-pending")
         next.tap()
         let newChapter = app.staticTexts["ios.history.chapter.5"]
@@ -659,13 +808,22 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Uploaded the release."].waitForExistence(timeout: 6))
         XCTAssertEqual(status.label, "Running commands")
         XCTAssertFalse(pending.exists)
+        XCTAssertEqual(prompt.label, "Show formatted")
         XCTAssertEqual(latest.label, "Latest turn 5 summary")
         XCTAssertLessThan(newChapter.frame.midY, latest.frame.midY)
         XCTAssertTrue(current.waitForExistence(timeout: 6))
         XCTAssertLessThan(latest.frame.midY, current.frame.midY)
-        reveal(first)
+        XCTAssertTrue(first.waitForExistence(timeout: 6))
         XCTAssertTrue(app.staticTexts["ios.history.turn.4"].wait(for: \.label, toEqual: "Turn 4 summary", timeout: 6))
-        XCTAssertTrue(app.staticTexts["Checked the icons."].exists)
+        // The turn 3 heading alone can fit while turn 4 is below the tab bar.
+        // Show both answers in the rollover checkpoint.
+        let tabs = app.buttons["vapor.compact.tab.sessions"]
+        XCTAssertTrue(tabs.waitForExistence(timeout: 5))
+        reveal(signature, above: tabs.frame.minY)
+        let icons = app.staticTexts["Checked the icons."]
+        XCTAssertTrue(icons.isHittable)
+        XCTAssertLessThanOrEqual(icons.frame.maxY, tabs.frame.minY)
+        XCTAssertLessThanOrEqual(signature.frame.maxY, tabs.frame.minY)
         XCTAssertTrue(app.staticTexts["Prepared the build."].waitForExistence(timeout: 6))
         capture("ios-history-rollover")
         tap("offerImage", group: "files")

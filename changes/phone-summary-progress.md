@@ -1,0 +1,1 @@
+- On iPhone, a subtle highlight appears while the next turn summary is pending. Reduce Motion keeps the progress label still.

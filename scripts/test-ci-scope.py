@@ -357,9 +357,14 @@ class CIScopeTests(unittest.TestCase):
                 self.assertEqual(len(set(frames)), len(frames))
                 self.assertEqual("IOSTabTests" in dict(actions), runtime >= 26)
                 self.assertIn("CompanionRecoveryTests", dict(access))
+                for group in ("draft-recovery", "writing"):
+                    frames = dict(selected(group))["PromptDraftRecoveryTests"]
+                    self.assertEqual([name + ".png" for name in frames if name.startswith("ios-notes-")],
+                                     [step["image"] for step in journeys["ios-meeting-notes"]["steps"]])
                 for journey, test in [
                     ("ios-nearby-folder", "testNearbyFolderReturnsToTheSameListAndClosesOnDisconnect"),
                     ("ios-nearby-reading", "testReadOneSharedPDFAndClearItOnDisconnect"),
+                    ("ios-turn-reply", "testReadOneOriginalReplyFoldAndRecoverAfterWithdrawal"),
                 ]:
                     checkpoints = dict(media)["SessionRowActionTests/" + test]
                     self.assertEqual([name + ".png" for name in checkpoints],

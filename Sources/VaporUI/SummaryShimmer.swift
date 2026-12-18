@@ -2,18 +2,30 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import SwiftUI
-import VaporUI
 
 /// spec[impl summary.pending.original] spec[impl summary.pending.accessible] spec[impl ui.motion.reduced]
 /// The words stay still and retain their original contrast. Only the highlight
 /// moves. Its lifetime ends immediately if the motion setting changes.
-struct SummaryShimmer: ViewModifier {
-    let active: Bool
+public struct SummaryShimmer: ViewModifier {
+    private let active: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if os(iOS)
+    @Environment(\.scenePhase) private var scene
+    #endif
 
-    func body(content: Content) -> some View {
+    public init(active: Bool) { self.active = active }
+
+    private var interactive: Bool {
+        #if os(macOS)
+        NSApp?.activationPolicy() != .prohibited
+        #else
+        scene == .active
+        #endif
+    }
+
+    public func body(content: Content) -> some View {
         content.overlay(alignment: .bottom) {
-            if active && !reduceMotion && NSApp?.activationPolicy() != .prohibited {
+            if active && !reduceMotion && interactive {
                 Highlight()
                     .frame(height: 1)
                     .offset(y: 1)

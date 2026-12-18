@@ -7,19 +7,24 @@ import VaporTabLink
 import VaporUI
 import VisionKit
 
-/// A turn image has its own code and confirmation. It cannot open history,
+private extension NearbyTurn.Kind {
+    func control(_ name: String) -> String { (self == .png ? "ios.turnImage." : "ios.turnReply.") + name }
+}
+
+/// Each reply or image has its own code and confirmation. It cannot open history,
 /// select a library file or authorize any action on the Mac.
 // spec[impl session.content.relay-opt-in] spec[impl session.live.revocation]
-struct IOSTurnImage: View {
+struct IOSSharedTurn: View {
     let store: IOSPoolStore
     let task: TaskRecord
     let scope: SharedChapterScope
     let visit: UUID
+    let kind: NearbyTurn.Kind
     @State private var presented = false
 
     private var fixture: Bool {
         #if DEBUG && targetEnvironment(simulator)
-        return store.isPreview && IOSPreview.isTurnImageFixture
+        return store.isPreview && IOSPreview.isTurnFixture(kind)
         #else
         return false
         #endif
@@ -39,12 +44,14 @@ struct IOSTurnImage: View {
 
     var body: some View {
         if current {
-            Button("Scan turn image") { if current { presented = true } }
+            Button(kind == .reply ? "Scan original reply" : "Scan turn image") { if current { presented = true } }
                 .buttonStyle(.ios(.secondary, fill: true))
-                .accessibilityIdentifier("ios.turnImage.scan")
-                .accessibilityHint("Scan an image code from this session on your Mac.")
+                .accessibilityIdentifier(kind.control("scan"))
+                .accessibilityHint(kind == .reply ? "Scan a reply code from this session on your Mac." :
+                    "Scan an image code from this session on your Mac.")
                 .fullScreenCover(isPresented: $presented) {
-                    Sheet(store: store, scope: scope, fixture: fixture, current: { current }, dismiss: { presented = false })
+                    Sheet(store: store, scope: scope, kind: kind, fixture: fixture,
+                          current: { current }, dismiss: { presented = false })
                 }
                 .id(IOSPairedQuestion.Identity(task, visit: visit))
         }
@@ -53,6 +60,7 @@ struct IOSTurnImage: View {
     private struct Sheet: View {
         let store: IOSPoolStore
         let scope: SharedChapterScope
+        let kind: NearbyTurn.Kind
         let fixture: Bool
         let current: @MainActor () -> Bool
         let dismiss: () -> Void
@@ -62,37 +70,46 @@ struct IOSTurnImage: View {
         @State private var attempt: UUID?
         @State private var code: String?
         @State private var access: SharedChapterAccess?
-        @State private var reader: NearbyTurnImage.Reader?
-        @State private var selected: NearbyTurnImage.Reader.Preview?
+        @State private var reader: NearbyTurn.Reader?
+        @State private var selected: NearbyTurn.Reader.Preview?
         @State private var problem: String?
         @State private var finished = false
+        @State private var expanded = true
 
         private var scanning: Bool { !finished && attempt == nil && problem == nil }
-        private let ended = "Image sharing ended. Share the image again on your Mac to get a new code."
-        private let unreadable = "This PNG couldn’t be opened. Share the image again on your Mac."
+        private var isReply: Bool { kind == .reply }
+        private var ended: String {
+            isReply ? "Reply sharing ended. Share the reply again on your Mac to get a new code." :
+                "Image sharing ended. Share the image again on your Mac to get a new code."
+        }
+        private var unreadable: String {
+            isReply ? "This reply couldn’t be opened. Check the latest turn and share it again on your Mac." :
+                "This PNG couldn’t be opened. Share the image again on your Mac."
+        }
 
         var body: some View {
             VStack(spacing: 0) {
-                IOSSheetHeader(title: "Turn image", cancelTitle: "Close", onCancel: { stop(); dismiss() }) { EmptyView() }
+                IOSSheetHeader(title: isReply ? "Original reply" : "Turn image", cancelTitle: "Close",
+                               onCancel: { stop(); dismiss() }) { EmptyView() }
                 VaporSmoothScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         if !current() {
                             Text("This session is unavailable. Check your Mac and reopen the session.")
                         } else if let problem {
-                            Text(problem).accessibilityIdentifier("ios.turnImage.problem")
-                            Button("Scan a new image code") {
+                            Text(problem).accessibilityIdentifier(kind.control("problem"))
+                            Button(isReply ? "Scan a new reply code" : "Scan a new image code") {
                                 guard scene == .active, current() else { return }
                                 scanner = UUID()
                                 self.problem = nil
                             }
                             .buttonStyle(.ios(.secondary, fill: true))
-                            .accessibilityIdentifier("ios.turnImage.retry")
+                            .accessibilityIdentifier(kind.control("retry"))
                         } else if scanning {
                             scan
                         } else if let reader, let preview = reader.preview, scene == .active {
                             content(reader, preview: preview)
                         } else {
-                            Text("Checking image access…")
+                            Text(isReply ? "Checking reply access…" : "Checking image access…")
                         }
                     }
                     .fixedSize(horizontal: false, vertical: true)
@@ -118,16 +135,17 @@ struct IOSTurnImage: View {
         }
 
         @ViewBuilder private var scan: some View {
-            Text("On your Mac, share one image from this turn. Tap its code in the viewfinder. Use the same vapor.town sign-in and Wi-Fi on both devices.")
-                .accessibilityIdentifier("ios.turnImage.instructions")
+            Text(isReply ? "On your Mac, expand the latest turn and choose Share original reply with iPhone. Review the text and allow sharing. Tap its code here using the same vapor.town sign-in and Wi-Fi." :
+                    "On your Mac, share one image from this turn. Tap its code in the viewfinder. Use the same vapor.town sign-in and Wi-Fi on both devices.")
+                .accessibilityIdentifier(kind.control("instructions"))
             #if DEBUG && targetEnvironment(simulator)
             if fixture {
-                Button("Use test image code") { scanned("sample", scanner: scanner) }
+                Button(isReply ? "Use test reply code" : "Use test image code") { [scanner] in scanned("sample", scanner: scanner) }
                     .buttonStyle(.ios(.secondary, fill: true))
-                    .accessibilityIdentifier("ios.turnImage.sample")
-                Button("Use damaged image") { scanned("damaged", scanner: scanner) }
+                    .accessibilityIdentifier(kind.control("sample"))
+                Button(isReply ? "Use damaged reply" : "Use damaged image") { [scanner] in scanned("damaged", scanner: scanner) }
                     .buttonStyle(.ios(.secondary, fill: true))
-                    .accessibilityIdentifier("ios.turnImage.damaged")
+                    .accessibilityIdentifier(kind.control("damaged"))
             } else { camera }
             #else
             camera
@@ -142,21 +160,24 @@ struct IOSTurnImage: View {
                     .id(scanner)
                     .frame(height: vertical == .compact ? 168 : 300)
                     .clipShape(RoundedRectangle(cornerRadius: IOSMetric.groupRadius))
-                    .accessibilityLabel("Scan the image code on your Mac")
+                    .accessibilityLabel(isReply ? "Scan the reply code on your Mac" : "Scan the image code on your Mac")
             } else {
                 Text(failure)
             }
         }
 
         // spec[impl summary.media.context] spec[impl session.attachment.verified]
-        @ViewBuilder private func content(_ reader: NearbyTurnImage.Reader, preview: NearbyTurnImage.Reader.Preview) -> some View {
-            let layout = vertical == .compact
+        @ViewBuilder private func content(_ reader: NearbyTurn.Reader, preview: NearbyTurn.Reader.Preview) -> some View {
+            let layout = vertical == .compact && !isReply
                 ? AnyLayout(HStackLayout(alignment: .top, spacing: 18))
                 : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
             layout {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(verbatim: preview.label).font(IOSType.title).accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("ios.turnImage.label")
+                        .accessibilityIdentifier(kind.control("label"))
+                    if isReply {
+                        Text("Turn summary").font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
+                    }
                     VaporMarkdown(preview.summary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -165,19 +186,22 @@ struct IOSTurnImage: View {
                         .resizable().scaledToFit()
                         .frame(maxWidth: .infinity)
                         .accessibilityIdentifier("ios.turnImage.image")
+                } else if let response = reader.response {
+                    original(response)
                 } else if selected != nil {
-                    Text("Opening image…")
+                    Text(isReply ? "Opening reply…" : "Opening image…")
                 } else {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Open this image from your Mac? Closing this view ends sharing.")
+                        Text(isReply ? "Read this reply from your Mac? This code shares text only. Closing this view ends sharing." :
+                                "Open this image from your Mac? Closing this view ends sharing.")
                             .foregroundStyle(VaporTheme.inkMuted)
-                        Button("Open image") {
+                        Button(isReply ? "Open original" : "Open image") {
                             guard scene == .active, current(), selected == nil, self.reader === reader,
                                   reader.preview == preview else { return }
                             selected = preview
                         }
                         .buttonStyle(.ios(.primary, fill: true))
-                        .accessibilityIdentifier("ios.turnImage.confirm")
+                        .accessibilityIdentifier(kind.control("confirm"))
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -186,9 +210,26 @@ struct IOSTurnImage: View {
             if fixture {
                 Button("Stop test share") { access?.revoke() }
                     .buttonStyle(.ios(.secondary, fill: true))
-                    .accessibilityIdentifier("ios.turnImage.withdraw")
+                    .accessibilityIdentifier(kind.control("withdraw"))
             }
             #endif
+        }
+
+        // spec[impl summary.reader.disclosure] spec[impl markdown.remote.no-fetch]
+        @ViewBuilder private func original(_ response: String) -> some View {
+            VStack(alignment: .leading, spacing: 12) {
+                Button(expanded ? "Hide original" : "Show original") { expanded.toggle() }
+                    .buttonStyle(.ios(.secondary, fill: true))
+                    .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                    .accessibilityIdentifier("ios.turnReply.toggle")
+                if expanded {
+                    VaporMarkdown(response).fixedSize(horizontal: false, vertical: true)
+                    Button("Collapse reply") { expanded = false }
+                        .buttonStyle(.ios(.secondary, fill: true))
+                        .accessibilityIdentifier("ios.turnReply.collapse")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
 
         private func scanned(_ value: String, scanner: UUID) {
@@ -203,6 +244,7 @@ struct IOSTurnImage: View {
             attempt = nil
             code = nil
             selected = nil
+            expanded = true
             problem = reason
             reader?.close()
             reader = nil
@@ -215,14 +257,14 @@ struct IOSTurnImage: View {
             guard live() else { return }
             store.chapterAccess?.revoke()
             let grant = SharedChapterAccess(scope: scope) { if attempt == id { stop(ended) } }
-            let reader = NearbyTurnImage.Reader()
+            let reader = NearbyTurn.Reader(kind: kind)
             access = grant
             store.chapterAccess = grant
             self.reader = reader
             do {
                 if fixture {
                     #if DEBUG && targetEnvironment(simulator)
-                    try await IOSPreview.connectImage(reader, code: code)
+                    try await IOSPreview.connectTurn(reader, code: code)
                     #else
                     throw CancellationError()
                     #endif
@@ -230,9 +272,13 @@ struct IOSTurnImage: View {
                     guard !store.isPreview, let token = store.cloudToken else { throw CancellationError() }
                     let binding = try await scope.binding(owner: store.client.fetchCurrentDeviceUserId(token: token))
                     guard live(), store.chapterAccess === grant else { throw CancellationError() }
-                    let viewer = try NearbyHistoryViewer(turnPNGBinding: binding, code: code, onClose: {
+                    let close = {
                         if attempt == id { stop(selected == nil ? ended : unreadable) }
-                    })
+                    }
+                    let viewer = switch kind {
+                    case .png: try NearbyHistoryViewer(turnPNGBinding: binding, code: code, onClose: close)
+                    case .reply: try NearbyHistoryViewer(turnReplyBinding: binding, code: code, onClose: close)
+                    }
                     try await reader.connect(using: viewer.update, onClose: viewer.close)
                 }
                 while live(), store.chapterAccess === grant {

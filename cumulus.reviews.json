@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "Pinned vlint 0.9.3 mapped 62 journeys, 399 steps and 395 image references. All 39 documented command names resolve. All eight replay groups require the same executable checker from the simulator products archive. Each checkpoint on the prebuilt path still uses the selected device, output directory and journey. Redirecting that output breaks both exact checks. Omitting the checker from the archive also breaks the replay check. All 16 scope tests and 577 mutations passed. The iPhone question and permission checkpoints still match the runner after the observer fix.",
-    "fingerprint": "fa835067ff2ecc6b86a0b7243c178feb1d14d4a7283c72c73d03dd62fc900dc2"
+    "evidence": "Pinned vlint 0.9.3 mapped 64 journeys, 20 commands and 405 distinct images. All 53 documented names and 293 runner and source paths resolve. Traced VLINT_WALK_DIR through session windows, compact composer, Mac consent and both iOS output paths. Checked short consent text at 320 and 480 points and a long reply at 320. The seven iOS session-media checkpoints include withdrawal, a damaged reply and a fresh confirmation. All CI scope tests passed, including the settled build row and timeline checks. The eight prebuilt groups require the archived frame checker. Version 2 and a missing action failed. An extra step changed the count and a note left it unchanged. The dedicated iPhone runner executes the interactive steps.",
+    "fingerprint": "af94d2b9fe38c1c816017c7c84a98860da9f01a48b8679546d9f2321ba8e6c49"
   },
   "mac.minimum": {
     "assessment": "supported",

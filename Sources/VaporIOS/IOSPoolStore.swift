@@ -998,7 +998,7 @@ final class IOSPoolStore {
             if attemptedLaunch, !unconfirmed, !confirmedRepeat { owner.rejectLaunch(revision: revision) }
             if !Task.isCancelled, activeWorkspace(), accountVisit == visit {
                 if stillCurrent() {
-                    let message = unconfirmed ? Self.unconfirmedMessage : Self.dispatchAdvice(error)
+                    let message = unconfirmed ? Self.unconfirmedMessage : Self.dispatchAdvice(error, attemptedLaunch: attemptedLaunch)
                     handleActionError(error, message: message)
                 } else { handleReadAccessError(error) }
             }
@@ -1006,7 +1006,12 @@ final class IOSPoolStore {
         }
     }
 
-    private static func dispatchAdvice(_ error: Error) -> String? {
+    private static func dispatchAdvice(_ error: Error, attemptedLaunch: Bool) -> String? {
+        if !attemptedLaunch,
+           error is DecodingError || (error as? VaporClientError) == .invalidResponse
+            || (error as? URLError)?.code == .cannotParseResponse {
+            return "Vapor couldn’t read your Mac’s response. Tap Send to try again."
+        }
         if (error as? URLError)?.code == .notConnectedToInternet {
             return "You’re offline. Reconnect to send your prompt."
         }

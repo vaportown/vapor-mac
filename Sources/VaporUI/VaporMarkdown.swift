@@ -297,6 +297,10 @@ struct FormattedDocumentCount: PreferenceKey {
 /// Documents keep their block structure and selection. A bounded row
 /// uses VaporMarkdownPreview. Editors keep the original UTF-8 source.
 public struct VaporMarkdown: View {
+    /// Review literal Markdown, including link targets and visible markers
+    /// for otherwise hidden controls, before sharing it with another device.
+    package static func visibleSource(_ text: String) -> String { markdownSource(source: text) }
+
     private let source: MarkdownSource
     private let size: CGFloat
     private let isTitle: Bool

@@ -1,6 +1,7 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import CryptoKit
 import SwiftUI
 import UniformTypeIdentifiers
 import VaporMacCore
@@ -18,6 +19,8 @@ struct OriginalReplyView: View {
     let summary: String
     var read: (OriginalTurnRequest) async throws -> OriginalTurnRequest.Reply = Self.fetch
     @Environment(\.originalReadRevision) private var revision
+    @Environment(\.nearbyChapterSelection) private var nearby
+    @Environment(\.latestSharedTurn) private var latest
     @State private var expanded = false
     @State private var media = false
     @State private var reply: OriginalTurnRequest.Reply?
@@ -81,6 +84,12 @@ struct OriginalReplyView: View {
                             Text("Original reply").font(VaporFont.bold(12))
                             VaporMarkdown(reply.response, size: 13)
                                 .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                            if let nearby, let latest,
+                               let offer = TurnOffer(history: latest, original: request, reply: reply, content: .reply) {
+                                ShareTurn(selection: nearby, offer: offer)
+                                    .id(request.identity + [Data(reply.source_revision.utf8),
+                                                            Data(SHA256.hash(data: Data(reply.response.utf8)))])
+                            }
                         }
                         if media {
                             if reply.attachments.isEmpty { Text("No media on this turn.").font(VaporFont.reading(12)) }
@@ -126,7 +135,7 @@ private struct ReplyAttachment: View {
     let attachment: OriginalTurnRequest.Attachment
     private enum Preview: Sendable { case raster(CGImage), png(CGImage), source(String), media(SelectedMediaSource) }
     @Environment(\.nearbyChapterSelection) private var nearby
-    @Environment(\.latestImagePage) private var latest
+    @Environment(\.latestSharedTurn) private var latest
     @State private var preview: Preview?
     private var kind: String? {
         switch attachment.kind {
@@ -158,9 +167,9 @@ private struct ReplyAttachment: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 Image(decorative: image, scale: 1).resizable().scaledToFit().frame(maxHeight: 480)
                                 if let nearby, let latest,
-                                   let offer = TurnImageOffer(history: latest, original: request, reply: reply,
-                                                              attachment: attachment, image: image) {
-                                    ShareTurnImage(selection: nearby, offer: offer)
+                                   let offer = TurnOffer(history: latest, original: request, reply: reply,
+                                                         content: .png(attachment, image)) {
+                                    ShareTurn(selection: nearby, offer: offer)
                                 }
                             }
                         case .raster(let image):
