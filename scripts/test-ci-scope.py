@@ -580,6 +580,51 @@ class CIScopeTests(unittest.TestCase):
         fixture = (ROOT / "Sources/VaporIOS/IOSPreview.swift").read_text()
         self.assertIn("guard !malformed || Self.counter.checks == Int(count) + 1 else", fixture)
 
+    def test_share_link_and_text_use_disjoint_fresh_simulators_with_all_cases_and_images(self):
+        from unittest.mock import patch
+
+        source = (ROOT / "ios/UITests/PromptShareTests.swift").read_text()
+        script = ROOT / "scripts/replay-ios-share.py"
+        replay = script.read_text()
+        plan = compile(replay[:replay.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
+        matrix = next(line for line in self.jobs["ios-journey"].splitlines() if "journey: [" in line)
+        self.assertEqual([g for g in matrix.split("[")[1].split("]")[0].split(", ") if g.startswith("share")],
+                         ["share", "share-text"])
+        launch = (ROOT / "scripts/replay-ios.sh").read_text()
+        dispatch = launch.split('run_ios_tests "$1"', 1)[0].splitlines()[-2]
+        for group in ("share", "share-text"):
+            self.assertIn('"${1:-}" == "' + group + '"', dispatch)
+        with tempfile.TemporaryDirectory() as folder:
+            def selected(group, prebuilt="1"):
+                context = {"__file__": str(script)}
+                with patch("sys.argv", [str(script), "phone", folder, group]), patch.dict(
+                        os.environ, {"VAPOR_IOS_PREBUILT": prebuilt}):
+                    exec(plan, context)
+                return context["suites"], context["checkpoints"]
+
+            links, frames = selected("share")
+            notes, saved = selected("share-text")
+            suite = "-only-testing:VaporIOSUITests/PromptShareTests"
+            cases = [suite + "/" + name for name in re.findall(r"func (test\w+)\(", source)]
+            self.assertEqual(len(cases), 3)
+            self.assertEqual(links + notes, cases)
+            self.assertEqual(notes, [suite + "/testTextShareCanBeCancelledAndThenAddedUsingTheNormalSessionsEntry"])
+            self.assertEqual(frames, ["ios-share-extension", "ios-share-review", "ios-share-restored"])
+            self.assertEqual(saved, ["ios-share-note"])
+            self.assertEqual(re.findall(r'capture\("(ios-share-[a-z]+)"\)', source), frames + saved)
+            self.assertEqual(selected("share", "0"), ([suite], frames))
+
+    def test_share_failures_describe_the_phase_before_a_screenshot_can_time_out(self):
+        source = (ROOT / "ios/UITests/PromptShareTests.swift").read_text()
+        helper = source.split("private func diagnoseShare(", 1)[-1].split("\n    }", 1)[0]
+        self.assertIn("FileHandle.standardError.write", helper)
+        self.assertIn("app.debugDescription.prefix(", helper)
+        for marker in ("failed-share-source-", "failed-share-sheet-", "failed-share-extension"):
+            before = source.split('capture("' + marker, 1)[0].split("\n        }")[-1]
+            self.assertIn("diagnoseShare(", before)
+        self.assertLess(source.index("XCTAssertEqual(prompt.value as? String, text)"),
+                        source.index('capture("ios-share-note")'))
+
     def test_link_share_waits_for_a_live_composer_button_after_each_relaunch(self):
         source = (ROOT / "ios/UITests/PromptShareTests.swift").read_text()
         replay = source.split("func testSystemShareAppendsOnlyAfterReviewAndSurvivesRelaunchOnce()", 1)[1].split("\n    }", 1)[0]
@@ -590,6 +635,25 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('app.buttons["New session"]', helper)
         self.assertIn(r'button.wait(for: \.isHittable, toEqual: true, timeout: 12)', helper)
         self.assertNotIn(".tap()", helper)
+
+    def test_each_sample_share_resolves_one_settled_source_after_reopening_the_composer(self):
+        source = (ROOT / "ios/UITests/PromptShareTests.swift").read_text()
+        fixture = (ROOT / "Sources/VaporIOS/IOSSessionsView.swift").read_text()
+        phases = re.findall(r'chooseVapor\(\.(link|text), in: app, phase: "([^"]+)"\)', source)
+        self.assertEqual(phases, [("link", "Save link"), ("text", "Cancel note"),
+                                  ("text", "Save note"), ("link", "Cancel link")])
+        for item in ("link", "text"):
+            self.assertIn(f'case {item} = "vapor.fixture.share-{item}"', source)
+            self.assertIn('.buttonStyle(IOSButtonStyle(variant: .ghost, minimumTouch: IOSMetric.sheetTouch))\n'
+                          f'                .accessibilityIdentifier("vapor.fixture.share-{item}")', fixture)
+        launch = source.split("private func chooseVapor(", 1)[1].split("let vapor = choices.", 1)[0]
+        self.assertEqual(launch.count("app.buttons.matching(identifier: sample.rawValue)"), 1)
+        self.assertEqual(launch.count("activityPoint(source, in: window, window: window, timeout: 5, minimumSide: 44)"), 1)
+        self.assertEqual(launch.count(".tap()"), 1)
+        self.assertNotRegex(launch, r"\b(for|while|repeat)\b")
+        self.assertLess(launch.index("sourcePoint.tap()"), launch.index("choices.waitForExistence(timeout: launchTimeout)"))
+        self.assertIn('capture("failed-share-sheet-" + phase)', launch)
+        self.assertNotRegex(source, r'\b(?:share|link)\.tap\(\)|app\.buttons\["vapor\.fixture\.share-')
 
     def test_mission_history_checks_both_row_sizes_and_dismisses_without_opening_a_chat(self):
         grid = (ROOT / "ios/UITests/MissionGridTests.swift").read_text()

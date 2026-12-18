@@ -1547,8 +1547,10 @@ private struct IOSNewTaskSheet: View {
         #if DEBUG && targetEnvironment(simulator)
         if store.isPreview, IOSPreviewScenario.sharePhase == .source, let id = IOSPreviewScenario.shareTestID {
             ShareLink("Share sample link", item: URL(string: "https://example.test/" + id.uuidString + ".")!)
+                .buttonStyle(IOSButtonStyle(variant: .ghost, minimumTouch: IOSMetric.sheetTouch))
                 .accessibilityIdentifier("vapor.fixture.share-link")
             ShareLink("Share sample text", item: "A note from the share sheet.")
+                .buttonStyle(IOSButtonStyle(variant: .ghost, minimumTouch: IOSMetric.sheetTouch))
                 .accessibilityIdentifier("vapor.fixture.share-text")
         }
         #endif

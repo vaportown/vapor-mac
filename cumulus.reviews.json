@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "Pinned vlint 0.9.3 mapped 80 journeys, 33 commands, 359 source files and 549 image references across 553 steps. All 44 documented names resolve. Checked the runner output directory and iOS checkpoint lists. Version 2, missing action and missing recovery failed. Adding a note kept the count and adding a step raised it to 554. Reviewed the offscreen session panels, library, setup, launch recovery, menu and older-session captures. The new review-app-tab runner covers cancel, retry and save at both widths. iPhone UI replay remains assigned to the dedicated runner.",
-    "fingerprint": "3311bca63c0e2841fb6a46cade3ef63181a58a31d738b5158df89e11691d5618"
+    "evidence": "Pinned vlint 0.9.3 mapped 80 journeys, 33 commands, 359 source files and 549 image references across 553 steps. All 44 documented names resolve. Checked the runner output directory and iOS checkpoints. Version 2, missing action and missing recovery failed. Adding a note kept the count and adding a step raised it to 554. Reviewed the offscreen session panels, library, setup, launch recovery, menu and older-session captures. The review-app-tab runner covers cancel, retry and save at both widths. The two Share job selectors preserve every case and cover the same three link images plus one added note. The unsplit local replay still runs the whole class. All 42 CI scope tests passed. Dedicated iOS runs verify the screens.",
+    "fingerprint": "e0463e88bb4193373f63c65fcf6fde622b9133bc7c9f11f2498e893a18d86301"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -134,8 +134,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "Prior iPhone 16 captures and the restored image from 50232908367 show Save, a review above the writing, then the original text and one URL. IOSSessionsView reads the inbox before the editor. All 35 Mac inbox and draft tests passed offscreen, including interruption, retry after failed writes, newer edits and pairing isolation. Run 50233083066 found no New session buttons on relaunch. Run 50232908367 could not reopen the note share. The replay now waits for the button and gives the same unique activity row up to six seconds to settle inside the original deadline. The three-second delay case failed with the previous limit and passed with the new one. Full replays run in CI.",
-    "fingerprint": "2b411f1f5fce3343ca315ae78388d6da759604cd2d8c25574e9cc85d6de4fa97"
+    "evidence": "Both hosted attempts on run 50308950771 reached the three link frames showing Save, review and one copy after relaunch. The next share first opened an empty system container. On retry the selected extension never showed Save, then its failure screenshot timed out. The four share actions now resolve fresh 44-point targets and emit phase diagnostics before taking failure screenshots. Separate simulator jobs isolate the link and text scenarios while the three text operations stay together. The two new guards failed before the split and all 42 scope tests pass with it. All 35 prior inbox and draft checks passed, including interruptions, retries and pairing isolation. The dedicated simulator must still verify both groups and the added note image.",
+    "fingerprint": "6e5f085da13324d220942c5776f1bf5ce7c4ec4d9c3f4d4ced1fa96d44727f06"
   },
   "shortcut.notation": {
     "assessment": "supported",

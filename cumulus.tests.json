@@ -4442,8 +4442,15 @@
     },
     "share.ci-select": {
       "path": ".github/workflows/ci.yml",
-      "before": "journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-actions, share]",
-      "after": "journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-actions]",
+      "before": "journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-actions, share, share-text]",
+      "after": "journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-actions, share-text]",
+      "expect": ["share.draft"],
+      "expectBroken": ["share.draft"]
+    },
+    "share.ci-select-text": {
+      "path": ".github/workflows/ci.yml",
+      "before": "session-details, session-actions, share, share-text]",
+      "after": "session-details, session-actions, share]",
       "expect": ["share.draft"],
       "expectBroken": ["share.draft"]
     },

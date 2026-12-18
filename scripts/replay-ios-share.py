@@ -371,6 +371,17 @@ elif journey == "draft-recovery":
     selected = [draft_recovery]
 elif journey == "host-access":
     selected = [journeys["access"]]
+# The extension and the system activity service can outlive the app.
+# CI gives each scenario a fresh device. A local share walk runs both.
+elif journey == "share" and os.environ.get("VAPOR_IOS_PREBUILT") == "1":
+    suite, frames = journeys["share"]
+    selected = [
+        (suite + "/testOnlyAnUnchangedActivityRowGetsOneMoreSelection", ()),
+        (suite + "/testSystemShareAppendsOnlyAfterReviewAndSurvivesRelaunchOnce", frames),
+    ]
+elif journey == "share-text":
+    selected = [("PromptShareTests/testTextShareCanBeCancelledAndThenAddedUsingTheNormalSessionsEntry",
+                 ("ios-share-note",))]
 elif journey in ("session-media", "session-details", "session-actions"):
     selected = []
 else:
