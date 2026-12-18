@@ -6,6 +6,13 @@
       "maxAgeDays": 365,
       "statement": "Apps creates a private library on the device. A person can open it before signing in, name an app, save an item, and edit its layout.",
       "sources": [
+        {"path": "vlint.journeys.json", "pointer": "/journeys/native-apps/steps/0/expect", "equals": "New app and Open app fit side by side. The empty library explains where items stay."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/native-apps/steps/1/expect", "equals": "The books appear under Next and Read with their notes. Add item, Edit app, and Share are visible."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/native-apps/steps/2/expect", "equals": "Reading list uses Book as its item name. By tag is selected."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-native-apps/steps/0/expect", "equals": "The empty library offers New app and Open app. Back appears beside the Apps heading."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-native-apps/steps/1/expect", "equals": "Night trains appears under Next. Inside a tide pool appears under Read."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-native-apps/steps/2/expect", "equals": "The name, item name, and layout choices fit the phone. By tag is selected."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-cloud-state-recovery/steps/0/expect", "equals": "Open Apps is available before sign-in. The setup note for sessions, sign-in button, and reminder to use the same sign-in fit above the bottom edge."},
         {"path": "Sources/VaporApp/MainWindow/MainSettingsView.swift", "line": "Button(\"Open Apps on this Mac\") { model.request(.pane(.apps), store: store) }"},
         {"path": "Sources/VaporIOS/IOSSettingsView.swift", "line": "IOSActionRow(title: \"Apps on this device\", chevron: true) { store.navigate(.tab(.apps)) }"},
         {"path": "Sources/VaporIOS/OnboardingSignInView.swift", "line": "Button(\"Open Apps\", action: openApps)"},
@@ -35,13 +42,13 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-cloud-state-recovery/steps/0/action"}
       ],
       "targets": [
-        {"path": "vlint.journeys.json", "pointer": "/journeys/native-apps/steps/0/expect", "quote": "New app and Open app"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/native-apps/steps/1/expect", "quote": "The books appear"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/native-apps/steps/2/expect", "quote": "By tag is selected"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-native-apps/steps/0/expect", "quote": "The empty library"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-native-apps/steps/1/expect", "quote": "Night trains appears"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-native-apps/steps/2/expect", "quote": "The name, item name"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-cloud-state-recovery/steps/0/expect", "quote": "Open Apps is available"}
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"New app and Open app", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"The books appear under Next", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"Reading list uses Book as", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"The empty library offers New", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"Night trains appears under Next.", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"The name, item name, and", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"Open Apps is available before", "context": "line"}
       ],
       "review": "Check Mac and iOS navigation with no sessions and confirm iOS can open Apps before sign-in. Create an app and add items. Reopen the library and compare grouping, title, and layout with the compact and wide screens."
     },
@@ -64,6 +71,8 @@
       "maxAgeDays": 365,
       "statement": "You can review and exchange a signed design, return selected edits, and accept a new version while keeping private items and favorites.",
       "sources": [
+        {"path": "vlint.journeys.json", "pointer": "/journeys/native-apps/steps/3/expect", "equals": "The review shows the design, version, and reuse terms. The books and their notes stay out of the review. Share app awaits confirmation."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-native-apps/steps/3/expect", "equals": "The review identifies the design and explains that items stay on the phone. Share app and Details fit on one row."},
         {"path": "Sources/VaporUI/NativeAppsPage.swift", "line": "Button(\"Open app\") { model.choosingFile = true }"},
         {"path": "Sources/VaporUI/NativeAppsPage.swift", "line": "Button(\"Share\") { Task { await model.previewShare() } }"},
         {"path": "Sources/VaporUI/NativeAppsPage.swift", "line": "Button(\"Suggest edits\", action: model.chooseChanges).buttonStyle(VaporActionButtonStyle())"},
@@ -80,8 +89,8 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-native-apps/steps/3/action"}
       ],
       "targets": [
-        {"path": "vlint.journeys.json", "pointer": "/journeys/native-apps/steps/3/expect", "quote": "The review shows the design"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-native-apps/steps/3/expect", "quote": "The review identifies the design"}
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"The review shows the design,", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"The review identifies the design", "context": "line"}
       ],
       "review": "Use two independent libraries. Preview the file, verify that its contents omit the first item, and add it on the second device. Return one of two changes. Update the design and reopen the second library to verify its own item, favorite, and local name."
     },
@@ -938,6 +947,12 @@
       "statement": "The menu bar panel keeps its own prompt controls and an Open App button. It lists Needs you, Working, and Ready above the provider logins. When the installed local service is offline the panel offers Start Daemon and Retry, and Open App stays available.",
       "scope": "The Mac home panel and the local offline fixture. An empty prompt offers shortcut setup or shows the chosen keys when they fit. Turning shortcuts off hides both.",
       "sources": [
+        {"path": "vlint.journeys.json", "pointer": "/journeys/home-harnesses-and-sessions/steps/0/expect", "equals": "The prompt sits flush with the top and sides of the panel. Its controls are the model picker, Expand prompt, Recent prompts, + for attachments, dictation, and Send. Provider logins appear below with the 5h and 7d allowances left where available. The panel has no project picker or Settings button."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/home-harnesses-and-sessions/steps/5/expect", "equals": "All three lines fit above the controls. Typing hides the shortcut or Set shortcut button. At least seven two-line rows are visible above the footer."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/compose-a-prompt/steps/0/expect", "equals": "All three lines fit above the controls. Typing hides the shortcut or Set shortcut button. The session list starts below the box."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/home-harnesses-and-sessions/steps/4/expect", "equals": "Needs you is the first section. It shows the oldest request first. Working and Ready follow. Open App stays in the footer. The empty prompt offers Set shortcut until you choose keys or turn the shortcut off. It shows the active shortcut when it fits. Typing hides both."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/browser-open-and-recovery/steps/5/expect", "equals": "Open App stays enabled in the footer. The prompt shows vapord offline in place of the model picker. Home offers Start Daemon and Retry."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/main-window-sessions/steps/0/expect", "equals": "The prompt sits above six cells under Sessions. An amber rim highlights each of the two requests. Recent counts two finished sessions. No session is selected."},
         {"path": "Sources/VaporApp/PoolView.swift", "range": {"start": "var body: some View {", "end": "onCompose: { store.browsePromptHistory() })"}},
         {"path": "Sources/VaporApp/PoolView.swift", "range": {"start": "store.dismissNotice()", "end": "bottomBar"}},
         {"path": "Sources/VaporApp/PoolView.swift", "range": {"start": "private var bottomBar: some View {", "end": "private func focusPromptIfNeeded() {"}},
@@ -977,12 +992,12 @@
         {"path": "AGENTS.md", "quote": "its prompt is one box", "context": "line"},
         {"path": "README.md", "quote": "at the foot of the menu", "context": "line"},
         {"path": "README.md", "quote": "in the menu footer to filter", "context": "line"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/home-harnesses-and-sessions/steps/0/expect", "quote": "The prompt sits flush"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/home-harnesses-and-sessions/steps/5/expect", "quote": "All three lines fit above the controls"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/compose-a-prompt/steps/0/expect", "quote": "All three lines fit above the controls"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/home-harnesses-and-sessions/steps/4/expect", "quote": "Needs you is the first"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/browser-open-and-recovery/steps/5/expect", "quote": "Open App stays"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/main-window-sessions/steps/0/expect", "quote": "The prompt sits above"}
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"The prompt sits flush with", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"action\": \"Show eight sessions under Working with a three-line prompt.", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"action\": \"Write a three-line prompt while eight sessions are running.", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"Needs you is the first", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"action\": \"Open Vapor while the separate vapord daemon is unavailable.", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"action\": \"Open the main window from the panel's Open App button (or Command-O, an Option-click on the menu bar icon, or opening the app again) while two sessions wait on the person.", "context": "line"}
       ],
       "terms": ["Open App", "Start Daemon", "Keep awake", "Set shortcut"],
       "maxAgeDays": 180,

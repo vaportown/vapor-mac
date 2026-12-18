@@ -78,6 +78,27 @@
       ],
       "kind": "document"
     },
+    "apps.local-result": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/native-apps/steps/0/expect",
+      "value": "New app and Open app fit side by side. Items are public.",
+      "expect": ["apps.local"],
+      "expectBroken": ["apps.local"]
+    },
+    "apps.exchange-result": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-native-apps/steps/3/expect",
+      "value": "The review identifies the design and sends every item.",
+      "expect": ["apps.exchange"],
+      "expectBroken": ["apps.exchange"]
+    },
+    "docs.apps.local-result": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-native-apps/steps/1/expect",
+      "value": "Night trains appears under Next. The other book is missing.",
+      "expect": ["apps.local"]
+    },
     "apps.screen": {
       "path": "vlint.journeys.json",
       "before": "The books and their notes stay out of the review.",
@@ -3170,6 +3191,13 @@
       "value": "Show two sessions waiting on the person, two running and one ready. Repeat the action.",
       "expect": ["panel.controls"],
       "expectBroken": []
+    },
+    "panel.typed-result": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/home-harnesses-and-sessions/steps/5/expect",
+      "value": "All three lines fit above the controls. The shortcut covers the prompt.",
+      "expect": ["panel.controls"],
+      "expectBroken": ["panel.controls"]
     },
     "docs.panel.typed": {
       "kind": "document",

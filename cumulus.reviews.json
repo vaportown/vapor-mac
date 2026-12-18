@@ -1,15 +1,15 @@
 {
   "apps.exchange": {
     "assessment": "supported",
-    "date": "2026-12-16",
-    "evidence": "On b036863b with the editor typography changes and the 0.7.35 SDK, NativeAppsFlowTests used two libraries. The signed Books v1 file omitted the publisher item. The recipient returned only the layout. Accepting version 2 kept the local name, item, and favorite after reopening. The native-apps replay and conflict recovery tests passed.",
-    "fingerprint": "90b146d601dd4e112c468b97ac5830d38bc8aa364b9b7ead9e10744061aa8c6d"
+    "date": "2026-12-18",
+    "evidence": "NativeAppsFlowTests used independent libraries. The shared design excluded the publisher item and the returned layout preserved the recipient name, item and favorite after reopening. Mac and iPhone review screens show the design before export. Each of the two exact expected results and its checkpoint line now trigger review when changed.",
+    "fingerprint": "a59b069d29bbc6de75b5794b5a589fb50bedf2e9a3b9e7e6f58de06a3fa019ae"
   },
   "apps.local": {
     "assessment": "supported",
-    "date": "2026-12-15",
-    "evidence": "On bf317dae with session controls, VaporIOSApp changes only the tab counts. Traced Open Apps through OnboardingSignInView and the device library through IOSSettingsView. MainSettingsView opens the Mac library in Tools. All four AppsJourneyTests passed, including the compact layout and editing without export. The device library and sign-in replays use these routes.",
-    "fingerprint": "c3f1dbd719f51bf589d2a3faf76c615087dd2a532509a9770acf742f89461668"
+    "date": "2026-12-18",
+    "evidence": "At 6dba1ad1 I traced Open Apps before sign-in and the Mac and iPhone Settings routes. I compared the empty library, two grouped books and By tag editing across the Mac and iPhone captures. The offscreen build passed all four AppsJourneyTests and five NativeAppsFlowTests. All seven exact outcomes match the steps and each changed value reopens the claim.",
+    "fingerprint": "53743d89d0652af29a149bca687eb47a5bee1a37c5afe9fe25737b4001a03305"
   },
   "apps.spaces": {
     "assessment": "supported",
@@ -79,9 +79,9 @@
   },
   "panel.controls": {
     "assessment": "supported",
-    "date": "2026-12-17",
-    "evidence": "PanelShortcutTests, MainWindowKeysTests, menu sections and projection cases passed with MenuSessionsView. Reviewed 320 and 410 point rows, the waiting menu, offline state, missing service setup and compact and wide composers. The menu puts Needs you above Working, Ready and provider logins. Open App, ⌘O and Option-click lead to the window. An empty editor offers shortcut setup until a choice is saved.",
-    "fingerprint": "fc4fdcdcd35215b6462ed40131ebcd2d1aac5af1fa619f12f30f6784730ebca3"
+    "date": "2026-12-18",
+    "evidence": "I compared the menu with zero, waiting and busy sessions, the narrow composer, the six-cell window and the offline Mac capture. Open App remains available with Start Daemon and Retry. HomeComposerTests, MenuKeyboardTests, DaemonFeatureRefreshTests, PanelShortcutTests and MainWindowKeysTests passed offscreen. Each of the six exact values and its unique checkpoint line reopened review on mutation.",
+    "fingerprint": "20253789c3e09f0a2f84f367dcae4ef3370b9f1b39b1ac2909c1cdfbd3e1ae6e"
   },
   "reset.recovery": {
     "assessment": "supported",
