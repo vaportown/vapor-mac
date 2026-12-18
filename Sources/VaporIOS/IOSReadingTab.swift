@@ -35,23 +35,29 @@ struct IOSReadingTab<Content: View>: View {
                     } else {
                         tab(offered, selection: selection)
                     }
-                } else if let selection, let file = files.offer {
+                } else if let selection, files.available {
                     if expanded {
-                        IOSFilePreview(reader: files, offer: file, selection: selection, full: $full, compact: compact)
-                            .id(selection.id)
-                            .frame(height: panelHeight)
-                            .clipped()
-                            .privacySensitive()
+                        Group {
+                            if let file = files.viewing {
+                                IOSFilePreview(reader: files, offer: file, selection: selection, full: $full, compact: compact)
+                                    .id(files.selected?.id)
+                            } else {
+                                IOSFolderPreview(reader: files, full: $full, compact: compact)
+                            }
+                        }
+                        .id(selection.id)
+                        .frame(height: panelHeight)
+                        .clipped()
+                        .privacySensitive()
                     } else {
                         Button { open(selection) } label: {
-                            Text(verbatim: "Files · " + file.label + " · " + ByteCountFormatter.string(
-                                fromByteCount: Int64(file.bytes), countStyle: .file))
+                            Text(verbatim: "Files · " + selection.title + " · " + selection.detail)
                                 .font(IOSType.headline).lineLimit(2)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .buttonStyle(.ios(.secondary, fill: true))
                         .padding(.horizontal, IOSMetric.gutter)
-                        .accessibilityHint("Preview this file from your Mac.")
+                        .accessibilityHint(files.folder == nil ? "Preview this file from your Mac." : "Browse the folder shared by your Mac.")
                         .accessibilityIdentifier("ios.files.open")
                         .privacySensitive()
                     }

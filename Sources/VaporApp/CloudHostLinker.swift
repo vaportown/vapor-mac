@@ -100,7 +100,7 @@ enum CloudHostLinker {
         try await run(executable: installedCLI(), arguments: arguments, input: input, endpoint: endpoint, timeout: timeout)
     }
 
-    private static func installedCLI() throws -> String {
+    static func installedCLI() throws -> String {
         let candidates = LocalDaemonDiscovery.candidatePaths(homeDirectory: NSHomeDirectory())
             .map { URL(fileURLWithPath: $0).deletingLastPathComponent().appendingPathComponent("vapor").path }
         guard let executable = candidates.first(where: FileManager.default.isExecutableFile(atPath:)) else {

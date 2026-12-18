@@ -117,6 +117,8 @@ public struct SharedChapterHistory: Codable, Equatable, Sendable {
     public var reading: NearbyReading.Offer?
     /// Only after a separate, person-approved preview check on the host.
     public var preview: NearbyFilePreview.Offer?
+    /// An explicit folder choice carries no names or local handles.
+    public var folder: NearbyFolder.Offer?
 
     private static let limit = 384 * 1024
     private static let chapterLimit = 24
@@ -167,9 +169,9 @@ public struct SharedChapterHistory: Codable, Equatable, Sendable {
     public var acceptsTabs: Bool { chapters.allSatisfy { $0.last < 1 << 31 } }
 
     private var validTab: Bool {
-        guard reading != nil || preview != nil else { return true }
-        return acceptsTabs && (reading == nil || preview == nil) &&
-            reading?.valid != false && preview?.valid != false
+        let count = [reading != nil, preview != nil, folder != nil].filter { $0 }.count
+        return count == 0 || (count == 1 && acceptsTabs && reading?.valid != false &&
+            preview?.valid != false && folder?.valid != false)
     }
 
     public func encode() throws -> Data {

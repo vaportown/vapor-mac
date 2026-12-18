@@ -12,6 +12,10 @@ import VaporMacCore
 @MainActor @Observable
 final class SessionRenderWindow {
     @ObservationIgnored private let grids = NSHashTable<SessionGridBand>.weakObjects()
+    // History can grow with every page. Keep its geometry separate from
+    // the tracked sessions that drive live summary requests.
+    @ObservationIgnored private let history = NSHashTable<OlderSessionBand>.weakObjects()
+    @ObservationIgnored private var historyClip = CGRect.zero
     @ObservationIgnored private var coverage = CGRect.zero
     @ObservationIgnored private var heights: [String: CGFloat] = [:]
 
@@ -37,8 +41,21 @@ final class SessionRenderWindow {
         grids.remove(grid)
     }
 
+    func attach(_ band: OlderSessionBand, section: OlderSessionBand.Section) {
+        history.add(band)
+        band.section = section
+        band.update(clip: historyClip, keyboard: keyboardNavigation(), pressed: NSEvent.pressedMouseButtons & 1 != 0)
+    }
+
+    func detach(_ band: OlderSessionBand) {
+        history.remove(band)
+    }
+
     func finishDrag() {
         for grid in grids.allObjects { grid.finishDrag() }
+        for band in history.allObjects {
+            band.update(clip: historyClip, keyboard: keyboardNavigation(), pressed: false)
+        }
     }
 
     /// Each list in the menu scrolls past the other sections. A normal row
@@ -56,11 +73,15 @@ final class SessionRenderWindow {
     /// page is fixed. Longer sections recycle a band of cells. Applying menu
     /// placeholders here would rebuild a group of fixed cards on one scroll.
     func updateGrid(frames: [String: CGRect], clip: CGRect) {
-        guard grids.count > 0 else { return }
+        if !clip.isEmpty { historyClip = clip }
+        guard grids.count > 0 || history.count > 0 else { return }
         let keyboard = keyboardNavigation()
         let pressed = NSEvent.pressedMouseButtons & 1 != 0
         for grid in grids.allObjects {
             grid.report(frames: frames, clip: clip, keyboard: keyboard, pressed: pressed)
+        }
+        for band in history.allObjects {
+            band.update(clip: historyClip, keyboard: keyboard, pressed: pressed)
         }
     }
 

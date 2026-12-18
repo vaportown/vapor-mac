@@ -88,14 +88,20 @@ def run_prebuilt(cmd, result, device):
                r"\{\s*(?:platform:iOS Simulator,\s*)?id:" + re.escape(device) + r"\s*\}")
     if first.returncode != 70 or not re.search(missing, first.stderr, re.MULTILINE):
         return first
+    # A cold simulator service can also delay this inventory. Read the
+    # same unfiltered list as cleanup, then require the exact booted UDID.
+    start = time.monotonic()
     try:
-        inventory = subprocess.run(["xcrun", "simctl", "list", "devices", "booted", "-j"],
-                                   capture_output=True, text=True, timeout=15, check=True)
-        available = any(row["udid"] == device and row["state"] == "Booted" and row["isAvailable"]
+        inventory = subprocess.run(["xcrun", "simctl", "list", "devices", "-j"],
+                                   capture_output=True, text=True, timeout=45, check=True)
+        available = any(row["udid"] == device and row["state"] == "Booted" and row["isAvailable"] is True
                         for group in json.loads(inventory.stdout)["devices"].values() for row in group)
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError):
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError) as error:
+        print(f"Skipping destination recovery. Simulator inventory failed after {time.monotonic() - start:.1f}s "
+              f"({type(error).__name__}).", flush=True)
         return first
     if not available:
+        print("Skipping destination recovery. The owned simulator is unavailable or not booted.", flush=True)
         return first
     if result.exists():
         result.rename(result.with_suffix(".undiscovered.xcresult"))
@@ -145,11 +151,15 @@ if journey in ("ci", "access", "host-access"):
          "ios-apps-later", "ios-apps-editor", "ios-apps-return"),
     ))
 if journey in ("ci", "access", "session-media"):
+    selected.append(("SessionRowActionTests/testNearbyFolderReturnsToTheSameListAndClosesOnDisconnect",
+                     ("ios-folder-list", "ios-folder-text", "ios-folder-empty", "ios-folder-withdrawn",
+                      "ios-folder-reconnected")))
     selected.append(("SessionRowActionTests/testNearbyFilePreviewReplacesTextWithPNGAndDisconnects",
                      ("ios-files-text", "ios-files-unreadable", "ios-files-image", "ios-files-withdrawn")))
     selected.append(("SessionRowActionTests/testNewTabFindsAppsAndTheExactSharedItemAfterClosingEveryTab",
                      ("ios-panel-apps", "ios-panel-tabs", "ios-panel-reading")))
-    selected.append(("SessionRowActionTests/testReadOneSharedPDFAndClearItOnDisconnect", ("ios-links-page", "ios-links-cleared")))
+    selected.append(("SessionRowActionTests/testReadOneSharedPDFAndClearItOnDisconnect",
+                     ("ios-links-page", "ios-links-changed", "ios-links-reviewed", "ios-links-cleared")))
     selected.append(("SessionRowActionTests/testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect",
                      ("ios-history-pending", "ios-history-rollover", "ios-history-file",
                       "ios-history-reconnect", "ios-history-restored")))

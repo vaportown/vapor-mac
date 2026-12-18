@@ -7,7 +7,7 @@ import VaporUI
 
 /// One reader per eligible Mac. A new connection to the same Mac starts a new visit.
 struct OlderSessionSource: Identifiable {
-    struct ID: Hashable {
+    struct ID: Hashable, Sendable {
         let scope: SessionHistoryScope
         let generation: UInt64
         let target: String?
@@ -84,6 +84,12 @@ struct OlderSessionSource: Identifiable {
 }
 
 extension OlderSessionSource {
+    @MainActor func excluded(_ store: PoolStore, model: MainWindowModel) -> Set<String> {
+        let grid = model.missionGrid
+        return excluded(tasks: store.gridPresentation.tasks,
+                        missions: grid.scope == MissionGridScope(store) ? grid.rows : [])
+    }
+
     @MainActor static func targets(_ store: PoolStore, model: MainWindowModel) -> [Self] {
         guard model.showsArchive, store.allowConnections, !store.selectionNeedsSessionList,
               model.canPageSessionGrid(store) else { return [] }
@@ -99,17 +105,17 @@ struct OlderSessionSection: View {
     let model: MainWindowModel
     let columns: Int
     let size: CGSize
+    let renderWindow: SessionRenderWindow
 
     @State private var browser = SessionHistoryBrowser(hostID: nil, autoStart: false)
+    @Namespace private var visit
 
     private var current: Bool {
         OlderSessionSource.targets(store, model: model).contains { $0.id == source.id }
     }
 
     private var excluded: Set<String> {
-        let grid = model.missionGrid
-        return source.excluded(tasks: store.gridPresentation.tasks,
-                               missions: grid.scope == MissionGridScope(store) ? grid.rows : [])
+        source.excluded(store, model: model)
     }
 
     var body: some View {
@@ -164,53 +170,28 @@ struct OlderSessionSection: View {
     }
 
     // spec[impl session.grid.layout]
-    @ViewBuilder private func cards(_ rows: [SessionHistoryRow], page: SessionHistoryPage) -> some View {
+    private func cards(_ rows: [SessionHistoryRow], page: SessionHistoryPage) -> some View {
         let marked = source.archivedIDs(store.marks.marks)
         let excerpts = Set(page.previewIds.map(SessionIdentity.component))
-        if let index = rows.firstIndex(where: { $0.identityKey == browser.displayed?.identityKey }) {
-            let end = min(rows.count, (index / max(1, columns) + 1) * max(1, columns))
-            grid(rows.prefix(end), marked: marked, excerpts: excerpts)
-            preview(rows[index], abbreviated: excerpts.contains(rows[index].identityKey))
-            if end < rows.count { grid(rows.dropFirst(end), marked: marked, excerpts: excerpts) }
-        } else {
-            grid(rows[...], marked: marked, excerpts: excerpts)
-        }
-    }
-
-    private func grid(_ rows: ArraySlice<SessionHistoryRow>, marked: Set<String>, excerpts: Set<String>) -> some View {
-        FixedCellGrid(columns: columns, cell: size, gap: CGFloat(GridDensity.gap)) {
-            ForEach(rows, id: \.identityKey) { row in
-                let abbreviated = excerpts.contains(row.identityKey)
-                let selected = row.identityKey == browser.displayed?.identityKey
-                let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-                Button {
-                    guard current else { return }
-                    browser.displayed = selected ? nil : row
-                } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        VaporMarkdownPreview(row.titleSource, size: 12, role: .title, end: abbreviated ? .truncated : .complete)
-                            .lineLimit(size.height < 80 ? 1 : 2)
-                        HStack(spacing: 6) {
-                            if marked.contains(row.identityKey) { Text("Archived").foregroundStyle(VaporTheme.accent) }
-                            Text(verbatim: row.project)
-                        }
-                        .font(VaporFont.regular(10.5)).foregroundStyle(VaporTheme.inkMuted).lineLimit(1)
-                        if size.height >= 90, let headline = row.headline, !headline.isEmpty {
-                            VaporMarkdownPreview(headline, size: 11, ink: VaporTheme.inkMuted, end: abbreviated ? .truncated : .complete)
-                                .foregroundStyle(VaporTheme.inkMuted).lineLimit(2)
-                        }
-                    }
-                    .privacySensitive()
-                    .padding(.horizontal, 10).padding(.vertical, 7)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .background(shape.fill(selected ? VaporTheme.tabActiveBg : VaporTheme.calloutBg))
-                    .overlay(shape.strokeBorder(selected ? VaporTheme.focusRing : VaporTheme.ruleSubtle, lineWidth: selected ? 1 : 0.5))
-                    .contentShape(shape)
+        let per = max(1, columns)
+        let count = (rows.count + per - 1) / per
+        let selected = browser.displayed?.identityKey
+        let action = OlderSessionAction(visit: visit, source: source.id, store: store, model: model, browser: $browser)
+        let expanded = selected.flatMap { id in rows.firstIndex { $0.identityKey == id }.map { $0 / per } }
+        return OlderSessionLines(window: renderWindow, count: count, height: size.height, detail: expanded) { line in
+            let group = rows[(line * per)..<min((line + 1) * per, rows.count)]
+            let detail = group.first { $0.identityKey == selected }
+            VStack(alignment: .leading, spacing: 6) {
+                OlderSessionButtons(columns: per, size: size, cards: group.map { row in
+                    let key = row.identityKey
+                    return OlderSessionButton(row: row, size: size, selected: selected == key,
+                                              abbreviated: excerpts.contains(key), marked: marked.contains(key),
+                                              action: action)
+                })
+                .equatable()
+                if let detail {
+                    preview(detail, abbreviated: excerpts.contains(detail.identityKey))
                 }
-                .buttonStyle(.plain)
-                .markdownRowActions()
-                .accessibilityValue(selected ? "Expanded" : "Collapsed")
-                .accessibilityHint(selected ? "Hide saved details." : "Read saved details.")
             }
         }
     }
@@ -220,7 +201,10 @@ struct OlderSessionSection: View {
             HStack {
                 VaporMarkdownPreview(row.titleSource, size: 13, role: .heading, end: abbreviated ? .truncated : .complete)
                 Spacer()
-                Button("Close preview") { browser.displayed = nil }
+                Button("Close preview") {
+                    guard current, browser.displayed?.identityKey == row.identityKey else { return }
+                    browser.displayed = nil
+                }
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
             }
             if let state = row.state { note("Saved state · " + state.displayLabel) }
@@ -237,5 +221,195 @@ struct OlderSessionSection: View {
         .font(VaporFont.reading(13)).privacySensitive()
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+// Compare actions by the lifetime of their section. Read the binding only
+// on a tap, including when a retained card spans two pages.
+private struct OlderSessionAction: Equatable, Sendable {
+    let visit: Namespace.ID
+    let source: OlderSessionSource.ID
+    let store: PoolStore
+    let model: MainWindowModel
+    let browser: Binding<SessionHistoryBrowser>
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.visit == rhs.visit && lhs.source == rhs.source && lhs.store === rhs.store && lhs.model === rhs.model
+    }
+
+    @MainActor func toggle(_ key: String) {
+        guard let current = OlderSessionSource.targets(store, model: model).first(where: { $0.id == source }),
+              !current.excluded(store, model: model).contains(key) else { return }
+        browser.wrappedValue.togglePreview(key)
+    }
+}
+
+extension SessionHistoryBrowser {
+    mutating func togglePreview(_ key: String) {
+        if displayed?.identityKey == key {
+            displayed = nil
+        } else if let row = page?.tasks.first(where: { $0.identityKey == key }) {
+            displayed = row
+        }
+    }
+}
+
+// Full keyboard and assistive traversal keep every line. Compare each
+// small group before building its layout and buttons, leaving the preview
+// and the space reserved above or below the line outside the comparison.
+private struct OlderSessionButtons: View, Equatable {
+    let columns: Int
+    let size: CGSize
+    let cards: [OlderSessionButton]
+
+    var body: some View {
+        FixedCellGrid(columns: columns, cell: size, gap: CGFloat(GridDensity.gap)) {
+            ForEach(cards, id: \.row.identityKey) { card in card }
+        }
+    }
+}
+
+private struct OlderSessionButton: View, Equatable {
+    let row: SessionHistoryRow
+    let size: CGSize
+    let selected: Bool
+    let abbreviated: Bool
+    let marked: Bool
+    let action: OlderSessionAction
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.action == rhs.action && lhs.size == rhs.size && lhs.selected == rhs.selected
+            && lhs.marked == rhs.marked && lhs.abbreviated == rhs.abbreviated
+            && lhs.row == rhs.row && SessionIdentity.same(lhs.row.id, rhs.row.id)
+            && SessionIdentity.same(lhs.row.title, rhs.row.title)
+            && SessionIdentity.same(lhs.row.project, rhs.row.project)
+            && SessionIdentity.same(lhs.row.prompt, rhs.row.prompt)
+            && SessionIdentity.same(lhs.row.headline, rhs.row.headline)
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        Button {
+            action.toggle(row.identityKey)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                VaporMarkdownPreview(row.titleSource, size: 12, role: .title, end: abbreviated ? .truncated : .complete)
+                    .lineLimit(size.height < 80 ? 1 : 2)
+                HStack(spacing: 6) {
+                    if marked { Text("Archived").foregroundStyle(VaporTheme.accent) }
+                    Text(verbatim: row.project)
+                }
+                .font(VaporFont.regular(10.5)).foregroundStyle(VaporTheme.inkMuted).lineLimit(1)
+                if size.height >= 90, let headline = row.headline, !headline.isEmpty {
+                    VaporMarkdownPreview(headline, size: 11, ink: VaporTheme.inkMuted, end: abbreviated ? .truncated : .complete)
+                        .foregroundStyle(VaporTheme.inkMuted).lineLimit(2)
+                }
+            }
+            .privacySensitive()
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(shape.fill(selected ? VaporTheme.tabActiveBg : VaporTheme.calloutBg))
+            .overlay(shape.strokeBorder(selected ? VaporTheme.focusRing : VaporTheme.ruleSubtle, lineWidth: selected ? 1 : 0.5))
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .markdownRowActions()
+        .accessibilityIdentifier("vapor.grid.older.\(action.source.target ?? ""):\(row.identityKey)")
+        .accessibilityValue(selected ? "Expanded" : "Collapsed")
+        .accessibilityHint(selected ? "Hide saved details." : "Read saved details.")
+    }
+}
+
+/// Reserved rows and an inline detail share one scroll document. History
+/// positions never enter SessionFrames or trigger a live summary request.
+@MainActor @Observable
+final class OlderSessionBand {
+    struct Section: Equatable {
+        let frame: CGRect
+        let count: Int
+        let step: CGFloat
+        let detail: Int?
+
+        func range(for clip: CGRect) -> Range<Int> {
+            // Include a partial line and a spare line on either side. Keep
+            // a short list intact when the two end buffers nearly meet.
+            let length = Int(ceil(clip.height / step)) + 3
+            if count <= 2 * length + 1 { return 0..<count }
+            let top = clip.minY - frame.minY
+            var y = top
+            if let detail {
+                // Discount only the part of the preview above the clip.
+                let edge = CGFloat(detail + 1) * step
+                let extra = max(0, frame.height - CGFloat(count) * step + CGFloat(GridDensity.gap))
+                y -= min(extra, max(0, top - edge))
+            }
+            let start = min(count - length, max(0, Int(floor(y / step)) - 1))
+            return start..<(start + length)
+        }
+    }
+
+    @ObservationIgnored var section: Section?
+    @ObservationIgnored private var held: IndexSet?
+    // Seed the first screen before the layout reports its clip.
+    private static let firstScreen = 12
+    private var visible = IndexSet(integersIn: 0..<OlderSessionBand.firstScreen)
+    private var keyboard = false
+
+    func lines(count: Int, detail: Int?, accessible: Bool) -> [Int] {
+        if accessible || keyboard { return Array(0..<count) }
+        var result = visible.intersection(IndexSet(integersIn: 0..<count))
+        if result.isEmpty { result = IndexSet(integersIn: 0..<min(count, Self.firstScreen)) }
+        if let detail { result.insert(detail) }
+        return Array(result)
+    }
+
+    func update(clip: CGRect, keyboard: Bool, pressed: Bool) {
+        if self.keyboard != keyboard { self.keyboard = keyboard }
+        if !pressed { held = nil }
+        guard let section, !clip.isEmpty else { return }
+        // Preserve the mouse-down target through a scroll until mouse-up.
+        if pressed && held == nil { held = visible }
+        var rows = IndexSet(integersIn: section.range(for: clip))
+        if let held { rows.formUnion(held) }
+        if visible != rows { visible = rows }
+    }
+}
+
+private struct OlderSessionLines<Line: View>: View {
+    let window: SessionRenderWindow
+    let count: Int
+    let height: CGFloat
+    let detail: Int?
+    @ViewBuilder let line: (Int) -> Line
+    @State private var band = OlderSessionBand()
+    @Environment(\.accessibilityEnabled) private var accessibility
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
+
+    var body: some View {
+        let gap = CGFloat(GridDensity.gap)
+        let step = height + gap
+        let shown = band.lines(count: count, detail: detail, accessible: accessibility || voiceOver || switchControl)
+        // A preview or a pressed line can sit outside the visible range.
+        // Reserve every intervening gap without creating those buttons.
+        let tail = count - (shown.last ?? -1) - 1
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(shown.enumerated()), id: \.element) { offset, index in
+                let previous = offset == 0 ? -1 : shown[offset - 1]
+                line(index)
+                    .padding(.top, CGFloat(index - previous - 1) * step)
+                    .padding(.bottom, index == count - 1 ? 0 : (index == detail ? 6 : gap))
+            }
+        }
+        .padding(.bottom, tail == 0 ? 0 : CGFloat(tail) * step - gap)
+        .onGeometryChange(for: OlderSessionBand.Section.self) { [count, detail] geo in
+            .init(frame: geo.frame(in: .named("summaryDocument")), count: count, step: step, detail: detail)
+        } action: { section in
+            window.attach(band, section: section)
+        }
+        .onAppear {
+            if let section = band.section { window.attach(band, section: section) }
+        }
+        .onDisappear { window.detach(band) }
     }
 }

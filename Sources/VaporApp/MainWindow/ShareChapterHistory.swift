@@ -99,6 +99,7 @@ struct ShareChapterHistory: View {
     }
 
     private var sharedItems: String {
+        if store.nearbyFiles.folder != nil { return "Sharing summaries and one folder" }
         if store.nearbyFiles.offer != nil { return "Sharing summaries and one file preview" }
         return store.nearbyReading.offer == nil ? "Sharing summaries with iPhone" : "Sharing summaries and one saved link"
     }
@@ -143,10 +144,19 @@ struct ShareChapterHistory: View {
                 guard attempt == visit else { throw CocoaError(.fileReadNoPermission) }
                 let subject = FieldSubject(selectedTask, mode: .local(.defaultLocal), hosts: store.state.hosts)
                 if let first, prior?.acceptsTabs == true, NearbyReading.Offer.isArticle(first) {
-                    guard store.nearbyReading.connection(for: subject) == visit,
-                          subject.permits(.local(.defaultLocal), projects: store.state.projects),
-                          store.daemonFeatures?.features.contains("links-v1") == true else { return Data() }
-                    return store.nearbyReading.frame(first, visit: visit)
+                    guard let shown = prior?.reading, shown == store.nearbyReading.offer else { return Data() }
+                    guard permitsLink(visit, subject, selectedTask) else {
+                        store.nearbyReading.withdraw(shown)
+                        return Data()
+                    }
+                    let block = await store.nearbyReading.frame(first, visit: visit)
+                    let row = try selected(generation)
+                    guard attempt == visit, !Task.isCancelled else { throw CancellationError() }
+                    guard permitsLink(visit, subject, row), store.nearbyReading.offer == shown else {
+                        store.nearbyReading.withdraw(shown)
+                        return Data()
+                    }
+                    return block
                 }
                 if let first, prior?.acceptsTabs == true, NearbyFilePreview.Offer.matches(first) {
                     let block = await store.nearbyFiles.frame(first, visit: visit)
@@ -165,19 +175,31 @@ struct ShareChapterHistory: View {
                 }
                 let row = try selected(generation)
                 var result = try SharedChapterHistory(page, prompt: row.prompt, input: grant.input)
-                if result.acceptsTabs, store.nearbyReading.connection(for: subject) == visit,
-                   subject == FieldSubject(row, mode: .local(.defaultLocal), hosts: store.state.hosts),
-                   subject.permits(.local(.defaultLocal), projects: store.state.projects),
-                   store.daemonFeatures?.features.contains("links-v1") == true {
-                    result.reading = store.nearbyReading.offer
+                if result.acceptsTabs, permitsLink(visit, subject, row) {
+                    if store.nearbyReading.offer != nil {
+                        let link = await store.nearbyReading.confirmed(visit: visit)
+                        let current = try selected(generation)
+                        guard attempt == visit, !Task.isCancelled else { throw CancellationError() }
+                        if permitsLink(visit, subject, current), store.nearbyReading.offer == link {
+                            result.reading = link
+                        } else if let link {
+                            store.nearbyReading.withdraw(link)
+                        }
+                    }
                 } else {
                     store.nearbyReading.detach(visit)
                 }
                 if result.acceptsTabs, result.reading == nil,
                    store.nearbyFiles.connection(for: subject) == visit {
-                    result.preview = await store.nearbyFiles.confirmed(visit: visit)
+                    if store.nearbyFiles.folder != nil {
+                        result.folder = await store.nearbyFiles.confirmedFolder(visit: visit)
+                    } else {
+                        result.preview = await store.nearbyFiles.confirmed(visit: visit)
+                    }
                     _ = try selected(generation)
                     guard !Task.isCancelled, attempt == visit else { throw CancellationError() }
+                } else {
+                    store.nearbyFiles.endFolder(visit: visit)
                 }
                 prior = result
                 return try result.encode()
@@ -192,7 +214,16 @@ struct ShareChapterHistory: View {
                 let subject = FieldSubject(task, mode: .local(.defaultLocal), hosts: store.state.hosts)
                 store.nearbyReading.attach(visit, subject: subject)
                 if store.daemonFeatures?.features.contains("files-preview-person-v1") == true {
-                    store.nearbyFiles.attach(visit, subject: subject) { file, index in
+                    var open: NearbyFilePreview.Publisher.OpenFolder?
+                    if let host = subject.host, store.daemonFeatures?.features.contains("files-directory-person-v1") == true,
+                       (try? CloudHostLinker.requirePerson()) != nil {
+                        open = { directory in
+                            try FolderVisitCommand(directory: directory, host: host) {
+                                _ = try authorizedFileRow(visit, generation, subject, feature: "files-directory-person-v1")
+                            }
+                        }
+                    }
+                    store.nearbyFiles.attach(visit, subject: subject, folder: open) { file, index in
                         try await preview(file, index: index, visit: visit, generation: generation, subject: subject)
                     }
                 }
@@ -205,24 +236,33 @@ struct ShareChapterHistory: View {
         }
     }
 
+    private func permitsLink(_ visit: UUID, _ subject: FieldSubject, _ task: TaskRecord) -> Bool {
+        store.nearbyReading.connection(for: subject) == visit
+            && subject == FieldSubject(task, mode: .local(.defaultLocal), hosts: store.state.hosts)
+            && subject.permits(.local(.defaultLocal), projects: store.state.projects)
+            && store.daemonFeatures?.features.contains("links-v1") == true
+    }
+
     /// Only the person can authorize a host check. An agent's pinned tab,
     /// the previous preview or the nearby summary grant cannot read a file.
+    private func authorizedFileRow(_ visit: UUID, _ generation: UInt64, _ subject: FieldSubject,
+                                   feature: String = "files-preview-person-v1") throws -> TaskRecord {
+        let row = try selected(generation)
+        guard !Task.isCancelled, attempt == visit, store.nearbyReading.offer == nil,
+              store.nearbyFiles.connection(for: subject) == visit,
+              store.daemonFeatures?.features.contains(feature) == true,
+              subject == FieldSubject(row, mode: .local(.defaultLocal), hosts: store.state.hosts),
+              subject.permits(.local(.defaultLocal), projects: store.state.projects) else { throw CancellationError() }
+        try CloudHostLinker.requirePerson()
+        return row
+    }
+
     private func preview(_ file: NearbyFilePreview.Selection, index: Int?, visit: UUID,
                          generation: UInt64, subject: FieldSubject) async throws -> Data {
-        func row() throws -> TaskRecord {
-            let row = try selected(generation)
-            guard !Task.isCancelled, attempt == visit, store.nearbyReading.offer == nil,
-                  store.nearbyFiles.connection(for: subject) == visit,
-                  store.daemonFeatures?.features.contains("files-preview-person-v1") == true,
-                  subject == FieldSubject(row, mode: .local(.defaultLocal), hosts: store.state.hosts),
-                  subject.permits(.local(.defaultLocal), projects: store.state.projects) else { throw CancellationError() }
-            try CloudHostLinker.requirePerson()
-            return row
-        }
-        let query = try file.command(for: row(), index: index)
+        let query = try file.command(for: authorizedFileRow(visit, generation, subject), index: index)
         let bytes = try await CloudHostLinker.runInstalledCLI(arguments: ["files", "preview", "--stdin"],
             input: query, endpoint: .defaultLocal, timeout: .seconds(6))
-        _ = try row()
+        _ = try authorizedFileRow(visit, generation, subject)
         return bytes
     }
 

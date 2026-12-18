@@ -192,7 +192,8 @@ private struct SessionGridDocument: View {
                                     pending: [])
                         }
                         ForEach(readers) { reader in
-                            OlderSessionSection(source: reader, store: store, model: model, columns: columns, size: cellSize)
+                            OlderSessionSection(source: reader, store: store, model: model, columns: columns,
+                                                size: cellSize, renderWindow: renderWindow)
                         }
                     } else {
                         if !layout.pinned.isEmpty {

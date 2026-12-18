@@ -4,10 +4,95 @@
 import CryptoKit
 import Foundation
 import VaporMacCore
+@testable import VaporTabLink
 import VaporUI
 import XCTest
 
 final class NearbyFileDisplayTests: XCTestCase, @unchecked Sendable {
+    #if DEBUG
+    // spec[verify files.preview.from-paired-host] spec[verify session.live.revocation]
+    @MainActor func testFolderWithdrawalKeepsSummariesAndDisconnectClearsTheNextPreview() async throws {
+        let publisher = NearbyFilePreview.Publisher()
+        let phone = NearbyFilePreview.Reader()
+        let links = NearbyReading.Reader()
+        let subject = FieldSubject(kind: .session, id: "fixture", host: "studio", project: "build")
+        let visit = UUID()
+        let binding = random32()
+        let page = Data(#"{"chapters":[{"first":1,"last":1,"summary":"Build"}],"latest":"Ready","pending":false}"#.utf8)
+        let host = try NearbyHistoryHost(binding: binding, loopback: true) { request in
+            if let request {
+                guard NearbyFilePreview.Offer.matches(request) else { throw CancellationError() }
+                return await publisher.frame(request, visit: visit)
+            }
+            var summary = try SharedChapterHistory.read(page, expand: nil)
+            summary.folder = await publisher.confirmedFolder(visit: visit)
+            return try summary.encode()
+        }
+        host.onClose = { publisher.detach(visit) }
+        defer { host.close() }
+        let until = ContinuousClock.now + .seconds(4)
+        while host.port == nil && ContinuousClock.now < until { try await Task.sleep(for: .milliseconds(10)) }
+        let viewer = try NearbyHistoryViewer(binding: binding, code: XCTUnwrap(host.code), loopback: XCTUnwrap(host.port))
+        viewer.onClose = { phone.update(nil) }
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(12))
+            viewer.close()
+            XCTFail("The folder reader did not finish.")
+        }
+        defer { timeout.cancel(); viewer.close() }
+
+        func refresh() async throws {
+            let bytes = try await viewer.update(expand: nil)
+            let summary = try SharedChapterHistory.read(bytes, expand: nil)
+            XCTAssertEqual(summary.latest, "Ready")
+            XCTAssertFalse(String(decoding: bytes, as: UTF8.self).contains("Drafts"))
+            phone.update(summary.preview, folder: summary.folder)
+        }
+        func read() async throws -> Int {
+            let pending = try XCTUnwrap(phone.pending)
+            let bytes = try await viewer.update(expand: pending.index)
+            try phone.receive(bytes, for: pending)
+            return pending.index
+        }
+        func openPreview() async throws -> Int {
+            try await refresh()
+            XCTAssertNil(phone.pending)
+            let tab = try XCTUnwrap(PhonePanelOffer(links: links, files: phone))
+            XCTAssertTrue(tab.open())
+            _ = try await read()
+            for name in ["Drafts", "Review.txt"] {
+                let row = try XCTUnwrap(phone.page?.items.first { $0.name == name })
+                phone.choose(row.id)
+                if row.file == nil { _ = try await read() }
+            }
+            let index = try await read()
+            guard case .text(let text) = await NearbyFileDisplay.load(phone, for: tab) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            XCTAssertEqual(text, "Ready for the second review.")
+            return index
+        }
+
+        let first = try await NearbyFolder.example(publisher, visit: visit, subject: subject)
+        let retired = try await openPreview()
+        publisher.withdraw(first)
+        try await refresh()
+        XCTAssertFalse(phone.available || phone.expanded)
+        XCTAssertNil(phone.content)
+        _ = try await NearbyFolder.example(publisher, visit: visit, subject: subject)
+        let stale = try await viewer.update(expand: retired)
+        XCTAssertTrue(stale.isEmpty)
+        let next = try await openPreview()
+        XCTAssertNotEqual(next, retired)
+        host.close()
+        let deadline = ContinuousClock.now + .seconds(3)
+        while phone.available && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(publisher.sharing || phone.available || phone.expanded)
+        XCTAssertNil(phone.page)
+        XCTAssertNil(phone.content)
+    }
+    #endif
+
     // spec[verify files.preview.from-paired-host] spec[verify session.live.revocation]
     @MainActor func testUnreadablePNGRequiresAnotherTapForTheApprovedReplacement() async throws {
         let publisher = NearbyFilePreview.Publisher()

@@ -68,14 +68,14 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "Pinned vlint 0.9.3 mapped 60 journeys, 389 steps and 385 image references. All 38 documented command names resolve. The simulator archive carries the same executable checker for all eight replays. The prebuilt path refuses to run without it. All 16 scope tests passed, including prebuilt validation without compiler setup. The active helper forwards the selected device, output directory and journey. Redirecting that output now breaks both exact checks. Omitting the checker from the archive also breaks the replay check. All 563 mutations passed.",
-    "fingerprint": "5f078c8845338fe7f919ee3822d1818b45b878965a0607c8cf63ab2fc00f3729"
+    "evidence": "Pinned vlint 0.9.3 mapped 62 journeys, 399 steps and 395 image references. All 39 documented command names resolve. All eight replay groups require the same executable checker from the simulator products archive. Each checkpoint on the prebuilt path still uses the selected device, output directory and journey. Redirecting that output breaks both exact checks. Omitting the checker from the archive also breaks the replay check. All 16 scope tests and 577 mutations passed. The iPhone question and permission checkpoints still match the runner after the observer fix.",
+    "fingerprint": "fa835067ff2ecc6b86a0b7243c178feb1d14d4a7283c72c73d03dd62fc900dc2"
   },
   "mac.minimum": {
     "assessment": "supported",
     "date": "2026-12-17",
-    "evidence": "At ec4d6e98, Package.swift targets .macOS(.v14) and scripts/bundle-app.sh sets LSMinimumSystemVersion to 14.0. All seven macOS 14+ journey prerequisites, AGENTS and the README agree, including the revised grid test names. The README lists macOS 15+ separately for Rex.",
-    "fingerprint": "587829d3dfc512028d10dfa68c762f059b7a4d6a52e183bda53c49bdcf9242b2"
+    "evidence": "At 83a8c36e, Package.swift sets macOS v14 and scripts/bundle-app.sh sets LSMinimumSystemVersion to 14.0. README, AGENTS and all seven journey prerequisites still agree. The separate Rex requirement stays in place. Pinned 0.16.0 located all 12 passages and detected a change at each revised journey pointer.",
+    "fingerprint": "22b0ade1a6ddfc1de3fbef211b9d56eceab6a296ad20101503908082e64e0b00"
   },
   "panel.controls": {
     "assessment": "supported",
@@ -121,9 +121,9 @@
   },
   "session.archive": {
     "assessment": "supported",
-    "date": "2026-12-17",
-    "evidence": "At 76f0dabc, all 40 SessionGridApp, 7 OlderSession, 22 SessionActivityProjection, 12 MainWindowKeys and 45 MissionGrid tests passed on Apple silicon. Reviewed the four Archive checkpoints from the offscreen home replay, covering filter, Sessions return, archived cards and the Unarchive action. Command-Delete leaves edits alone. Running work offers Stop, and recording a close still requires the owning host to confirm the exact session. Refusals and changed selections preserve the mark.",
-    "fingerprint": "386d56f0c356b51b76bddf8d46cc924c7c800effd31a8a5343c2d55e79c09d30"
+    "date": "2026-12-18",
+    "evidence": "At b73a11e5 all 40 SessionGridAppTests, 11 OlderSessionTests, and 11 ContinuousListTests passed. I checked the archive shortcuts during selection and typing in MainWindowKeys.swift. SessionArchive.swift and state/archive.rs at 10165c3d leave working sessions visible and require confirmation from the same host before archiving. Unarchive only clears the local mark. SessionGrid.swift sorts by archive time and SessionGridView.swift reveals 24 at a time, including More archived sessions. I checked the archive and menu captures and all three older-session-previews steps. Retry keeps report 25, fills the same line with 26 and 27, and preserves the preview when scrolling back. OlderSessions.swift checks the host, filter, cursor, and exclusions, keeps Show older available after an empty group, and offers no session actions on marked previews.",
+    "fingerprint": "ad03d570eb0a0380ef7eab647a7a9f0776cb9702903820b90fda6d26c29c98a9"
   },
   "session.prompts": {
     "assessment": "supported",

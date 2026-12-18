@@ -51,6 +51,21 @@ for swift_file in sorted((root / "Sources" / "VaporMacCore").rglob("*.swift")):
     m = forbidden_imports.search(text)
     if m:
         errors.append(f"{swift_file}: forbidden UI/macOS import `{m.group(1)}` in pure VaporMacCore")
+    # Swift 6.0 can parse @concurrent inside an inactive platform branch
+    # even when it contains a nested compiler check. Gate the syntax first.
+    lines = text.splitlines()
+    depth = 0
+    for number, line in enumerate(lines, 1):
+        if re.match(r"^\s*#if\b", line):
+            depth += 1
+        elif re.match(r"^\s*#endif\b", line):
+            depth -= 1
+        if not re.match(r"^\s*@concurrent\b", line):
+            continue
+        previous = lines[number - 2].strip() if number > 1 else ""
+        guard = re.fullmatch(r"#if\s+compiler\(\s*>=\s*(\d+)\.(\d+)\s*\)", previous)
+        if depth != 1 or not guard or tuple(map(int, guard.groups())) < (6, 2):
+            errors.append(f"{swift_file}:{number}: put an outer #if compiler(>=6.2) on the line before @concurrent for Linux")
 
 # 3. No hardcoded personal macOS home paths in Sources/
 for swift_file in sorted((root / "Sources").rglob("*.swift")):

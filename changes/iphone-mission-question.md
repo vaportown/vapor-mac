@@ -1,1 +1,0 @@
-- On iPhone, New chat keeps your Mission question in the prompt if the Mac reports the previous conversation again. Check Sessions before sending again.

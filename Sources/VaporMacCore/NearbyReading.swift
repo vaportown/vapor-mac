@@ -64,28 +64,34 @@ public struct NearbyReading: Sendable, Equatable {
     /// One foreground connection and one offer. A new presentation receives
     /// a distinct range, so a delayed tap cannot retrieve the replacement.
     @MainActor @Observable public final class Publisher {
+        public typealias Recheck = @MainActor @Sendable () async throws -> Void
         public private(set) var visit: UUID?
         public private(set) var offer: Offer?
         @ObservationIgnored private var subject: FieldSubject?
         @ObservationIgnored private var payload = Data()
+        @ObservationIgnored private var recheck: Recheck?
         @ObservationIgnored private var next = Offer.first
 
         public init() {}
 
         public func attach(_ visit: UUID, subject: FieldSubject) {
             guard subject.kind == .session else { return }
-            offer = nil
-            payload = Data()
+            retire()
             self.subject = subject
             self.visit = visit
         }
 
         public func detach(_ visit: UUID) {
             guard self.visit == visit else { return }
-            offer = nil
-            payload = Data()
+            retire()
             self.visit = nil
             subject = nil
+        }
+
+        private func retire() {
+            recheck = nil
+            payload = Data()
+            offer = nil
         }
 
         public func connection(for subject: FieldSubject) -> UUID? {
@@ -94,29 +100,47 @@ public struct NearbyReading: Sendable, Equatable {
         }
 
         public func share(visit: UUID, subject: FieldSubject, title: String, site: String,
-                          pdf: Bool, summary: String, markdown: String) throws -> Offer {
+                          pdf: Bool, summary: String, markdown: String, recheck: @escaping Recheck) throws -> Offer {
             let titleCard = Offer(title: title, site: site, pdf: pdf, start: next,
                                   count: summary.utf8.count + markdown.utf8.count, summaryBytes: summary.utf8.count)
             guard connection(for: subject) == visit, titleCard.valid else { throw CocoaError(.fileReadNoPermission) }
             let body = Data(markdown.utf8)
             guard NearbyReading.validText(body, pdf: pdf) else { throw CocoaError(.fileReadNoPermission) }
             payload = Data(summary.utf8) + body
+            self.recheck = recheck
             next += 4
             offer = titleCard
             return titleCard
         }
 
         public func withdraw(_ previous: Offer) {
-            guard offer == previous else { return }
-            payload = Data()
-            offer = nil
+            if offer == previous { retire() }
+        }
+
+        /// Check even when the phone has already opened the entire article.
+        /// A failed check must never remove a newer share on the same visit.
+        // spec[impl session.live.revocation]
+        public func confirmed(visit: UUID) async -> Offer? {
+            guard self.visit == visit, let current = offer, let recheck else { return nil }
+            do {
+                try Task.checkCancellation()
+                try await recheck()
+                guard !Task.isCancelled, self.visit == visit, offer == current else { throw CancellationError() }
+                return current
+            } catch {
+                withdraw(current)
+                return nil
+            }
         }
 
         /// Empty means withdrawn, including when a request crossed a replacement.
-        public func frame(_ request: Int, visit: UUID) -> Data {
-            guard self.visit == visit, let offer, request >= offer.start, request < offer.start + 4 else { return Data() }
-            let offset = (request - offer.start) * Offer.frame
-            guard offset < payload.count else { return Data() }
+        public func frame(_ request: Int, visit: UUID) async -> Data {
+            guard self.visit == visit, let current = offer, request >= current.start, request < current.start + 4 else {
+                return Data()
+            }
+            let offset = (request - current.start) * Offer.frame
+            guard offset < payload.count, await confirmed(visit: visit) == current,
+                  offer == current, !Task.isCancelled else { return Data() }
             return payload.subdata(in: offset..<min(payload.count, offset + Offer.frame))
         }
     }
@@ -124,11 +148,19 @@ public struct NearbyReading: Sendable, Equatable {
     /// A transient phone tab. Collapse discards the body. A changed offer,
     /// account or connection clears the tab before another read can complete.
     @MainActor @Observable public final class Reader {
+        /// Only the frame number is sent. Closing and reopening the same PDF
+        /// can reuse it while an older reply is still in flight.
+        public struct Pending: Equatable, Sendable {
+            public let index: Int
+            fileprivate let visit: UUID
+        }
+
         public private(set) var offer: Offer?
         @ObservationIgnored private(set) var presentation = UUID()
         public private(set) var article: NearbyReading?
         public private(set) var expanded = false
         private var payload = Data()
+        private var readVisit = UUID()
 
         public init() {}
 
@@ -142,18 +174,20 @@ public struct NearbyReading: Sendable, Equatable {
         public func open() { expanded = offer != nil }
 
         public func collapse() {
+            readVisit = UUID()
             expanded = false
             article = nil
             payload = Data()
         }
 
-        public var request: Int? {
+        public var pending: Pending? {
             guard expanded, article == nil, let offer else { return nil }
-            return offer.start + payload.count / Offer.frame
+            return Pending(index: offer.start + payload.count / Offer.frame, visit: readVisit)
         }
 
-        public func receive(_ data: Data, for frame: Int) throws {
-            guard let offer, frame == request else { return }
+        // spec[impl session.live.revocation]
+        public func receive(_ data: Data, for frame: Pending) throws {
+            guard let offer, frame == pending else { return }
             if data.isEmpty { update(nil); return }
             guard data.count == min(Offer.frame, offer.count - payload.count) else {
                 update(nil)

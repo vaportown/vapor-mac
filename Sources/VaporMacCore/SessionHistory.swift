@@ -119,7 +119,7 @@ public struct SessionHistoryPage: Codable, Equatable, Sendable {
 }
 
 /// Changing account, endpoint or selected host disposes the in-memory historical page.
-public struct SessionHistoryScope: Hashable {
+public struct SessionHistoryScope: Hashable, Sendable {
     private let connection: RelayConnectionMode
     private let endpoint: URL
     private let hostID: String?

@@ -278,7 +278,9 @@ class CIScopeTests(unittest.TestCase):
                     self.assertEqual(Path(folder, "failed-capture.png").read_bytes(), b"same capture")
 
     def test_access_shards_cover_the_full_journey_once_on_each_runtime(self):
+        import json
         from unittest.mock import patch
+        journeys = json.loads((ROOT / "vlint.journeys.json").read_bytes())["journeys"]
         script = ROOT / "scripts/replay-ios-share.py"
         source = script.read_text(encoding="utf-8")
         plan = compile(source[:source.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
@@ -302,6 +304,13 @@ class CIScopeTests(unittest.TestCase):
                 self.assertEqual(len(set(frames)), len(frames))
                 self.assertEqual("IOSTabTests" in dict(actions), runtime >= 26)
                 self.assertIn("CompanionRecoveryTests", dict(access))
+                for journey, test in [
+                    ("ios-nearby-folder", "testNearbyFolderReturnsToTheSameListAndClosesOnDisconnect"),
+                    ("ios-nearby-reading", "testReadOneSharedPDFAndClearItOnDisconnect"),
+                ]:
+                    checkpoints = dict(media)["SessionRowActionTests/" + test]
+                    self.assertEqual([name + ".png" for name in checkpoints],
+                                     [step["image"] for step in journeys[journey]["steps"]])
                 self.assertIn("SessionRowActionTests/testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage", dict(media))
                 self.assertIn("SessionRowActionTests/testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect", dict(media))
                 self.assertIn("SessionRowActionTests/testSummaryHistoryClosesWhenUpdatesPause", dict(details))
@@ -527,6 +536,12 @@ class CIScopeTests(unittest.TestCase):
         for code, diagnostic, booted, second in [
             (70, error, phone, 0),
             (70, error.replace("id:", "platform:iOS Simulator, id:"), phone, 0),
+            (70, error.replace("id:", "platform:iOS Simulator, id:"), "slow", 0),
+            (70, error, "timeout", None),
+            (70, error, "unavailable", None),
+            (70, error, "invalid-availability", None),
+            (70, error, "shutdown", None),
+            (70, error, "malformed", None),
             (70, error, phone, 70),
             (70, error, phone, 65),
             (70, error, "different-device", None),
@@ -548,20 +563,28 @@ class CIScopeTests(unittest.TestCase):
 
                 def run(args, **options):
                     if args[0] == "xcrun":
-                        self.assertEqual(args[1:], ["simctl", "list", "devices", "booted", "-j"])
-                        self.assertLessEqual(options["timeout"], 15)
-                        data = {"devices": {"ios": [{"udid": booted, "state": "Booted", "isAvailable": True}]}}
+                        self.assertEqual(args[1:], ["simctl", "list", "devices", "-j"])
+                        self.assertGreater(options["timeout"], 0)
+                        self.assertLessEqual(options["timeout"], 45)
+                        if booted == "timeout" or (booted == "slow" and options["timeout"] < 25):
+                            raise subprocess.TimeoutExpired(args, options["timeout"])
+                        row = {"udid": "other" if booted == "different-device" else phone,
+                               "state": "Shutdown" if booted == "shutdown" else "Booted",
+                               "isAvailable": "false" if booted == "invalid-availability" else booted != "unavailable"}
+                        data = {} if booted == "malformed" else {"devices": {"ios": [row]}}
                         return subprocess.CompletedProcess(args, 0, stdout=json.dumps(data))
                     calls.append(args)
                     self.assertEqual(args, cmd)
                     result.mkdir()
                     return subprocess.CompletedProcess(args, code if len(calls) == 1 else second, stderr=diagnostic)
 
-                with patch("subprocess.run", side_effect=run), patch("sys.stderr"), patch("sys.stdout"):
+                with patch("subprocess.run", side_effect=run), patch("sys.stderr"), patch("sys.stdout") as output:
                     status = scope["run_prebuilt"](cmd, result, phone)
                 self.assertEqual(status.returncode, code if second is None else second)
                 self.assertEqual(len(calls), 1 if second is None else 2)
                 self.assertTrue(result.is_dir())
+                if booted in ("timeout", "unavailable", "invalid-availability", "shutdown", "malformed", "different-device"):
+                    self.assertIn("Skipping destination recovery", str(output.write.call_args_list))
 
     def test_workflow_jobs_wire_run_mac_and_run_ios_independently(self):
         detect_lines = {line.strip() for line in self.jobs["detect-mac-changes"].splitlines()}

@@ -335,13 +335,21 @@ On a dedicated iPhone runner, replay `ios-session-activity` with the pinned vlin
 
 ## Nearby file previews
 
+On the dedicated simulator runner, use `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-nearby-folder`. Open Drafts, read Review.txt, go back to the parent, and find the empty Archives folder on the next page. Return to the file and stop sharing while the session keeps updating. When the Mac shares again, open Files and select the file. Disconnect and reconnect. The tab and its contents must stay closed.
+
+On dedicated devices, use a disposable folder on a Mac advertising `files-directory-person-v1` and `files-preview-person-v1`. Share summaries for the same session, open Files, choose Share a folder with iPhone, select the folder, and review its name. Cancel first and confirm no folder appears. On a second visit, choose Share folder. Stop sharing or leave the file list during a read. No later page or block from that visit can open.
+
+Run `bash scripts/check-apple.sh debug VaporMacCoreTests.NearbyFolderTests` for folder navigation and pending replies. Use `bash scripts/check-apple.sh debug VaporAppTests.FolderVisitCommandTests` for pipe deadlines. The encrypted loopback test in `VaporAppTests.NearbyFileDisplayTests` checks that withdrawal leaves the summaries available and disconnect clears the next preview.
+
 Use a dedicated simulator runner for `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-nearby-file`. Preview the text, dismiss a damaged PNG, and open its replacement through Files. Disconnect and check that the preview clears. Run `bash scripts/check-apple.sh debug VaporAppTests.NearbyFileDisplayTests` for the image decoder and `bash scripts/check-apple.sh debug VaporAppTests.PanelFileTests` for Mac consent. A compatible host advertises `files-preview-person-v1`.
 
 On dedicated devices, connect the same session for summaries. In Files on the Mac, open a permitted PNG or text file, choose Share preview with iPhone and confirm. Verify that the phone shows only the file type and size until tapped. Close the Mac preview while the phone is reading it. Check that a pending block cannot reopen the preview. Repeat after revoking access to the file.
 
 ## Shared reading on iPhone
 
-Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-nearby-reading` on a dedicated simulator runner. Read the second PDF page and check that disconnecting clears the title and body. The fixture substitutes a sender for the camera and nearby network. Run `bash scripts/check-apple.sh debug VaporAppTests.PanelLibraryTests` for offscreen consent and cancellation tests and `bash scripts/check-apple.sh debug VaporTabLinkTests.NearbyHistoryTests` for encrypted loopback.
+Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-nearby-reading` on a dedicated simulator runner. Read the second PDF page, close the reader, and reopen it. Change the saved copy on the Mac. The old tab must disappear while session updates continue. Approve the three-page revision and verify it waits for another tap. Disconnect while reading and check that the title and body disappear. The simulator supplies a synthetic sender.
+
+Run `bash scripts/check-apple.sh debug VaporAppTests.PanelLibraryTests` for offscreen consent and cancellation. Run `bash scripts/check-apple.sh debug VaporAppTests.NearbyLinkDisplayTests` for encrypted loopback with synthetic replies to the local article lookup. Run `bash scripts/check-apple.sh debug VaporMacCoreTests.NearbyReadingTests` for delayed replies after closing and reconnecting. On dedicated devices, remove a shared article on the Mac while it is open on the iPhone. Verify that the session remains readable and the article disappears.
 
 Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-session-panel` on a dedicated iPhone simulator. Choose an app, revisit it, and close every tab. The empty picker can reopen the approved PDF without granting library access. The tabs last for this visit on this phone. Music links to the public player. Check Vapor Browser pairing, installed apps, and device handoff separately.
 
@@ -359,8 +367,10 @@ The final four checkpoints in the offscreen `read-session-chapters` replay exerc
 
 In the sidebar replay, keep a Mission selected in the other pane. After the host recovers, Retry should add Review onboarding just below Review imports. Filter for onboarding and check that the matching Mission appears from the next page while Review alerts stays open. If a page adds no matching cards, use Show more Missions to continue. The test also checks when older sessions stay in the archive as the window narrows.
 
+Replay the archive on a Mac with full Xcode. It runs offscreen with a synthetic host and needs no dedicated display. Retry the interrupted read, check that reports 25 through 27 share a line and return to the open preview after scrolling to report 50.
+
 ```bash
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk continuous-session-history scroll-beside-detail
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk continuous-session-history scroll-beside-detail older-session-previews
 ```
 
 ## Reading position in Forum and Apps

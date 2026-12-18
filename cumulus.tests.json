@@ -1537,6 +1537,34 @@
       "expect": ["journeys.replay"],
       "expectBroken": []
     },
+    "replay.ios-folder-runner": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "The tab and its contents must stay closed.",
+      "after": "Reopen the last tab after reconnecting.",
+      "expect": ["journeys.replay"]
+    },
+    "replay.ios-folder-empty": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-nearby-folder/steps/2/image",
+      "value": "ios-folder-list.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-folder-withdrawn": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-nearby-folder/steps/3/image",
+      "value": "ios-folder-text.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-folder-reconnected": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-nearby-folder/steps/4/image",
+      "value": "ios-folder-withdrawn.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.ios-nearby-file": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-nearby-file/steps/3/image",
@@ -1551,10 +1579,31 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
-    "replay.ios-nearby-reading": {
+    "replay.ios-reading-guide": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "The old tab must disappear while session updates continue.",
+      "after": "Keep the old tab after the saved article changes.",
+      "expect": ["journeys.replay"]
+    },
+    "replay.ios-reading-changed": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-nearby-reading/steps/1/image",
       "value": "ios-links-page.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-reading-reviewed": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-nearby-reading/steps/2/image",
+      "value": "ios-links-changed.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-nearby-reading": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-nearby-reading/steps/3/image",
+      "value": "ios-links-reviewed.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
@@ -2154,6 +2203,55 @@
       "before": "is the macOS 14+ SwiftUI",
       "after": "is the macOS 15+ SwiftUI",
       "expect": ["mac.minimum"]
+    },
+    "mac.bound.home-harnesses-and-sessions": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/home-harnesses-and-sessions/start",
+      "value": "macOS 14+ and full Xcode. Home and Settings use synthetic browser and harness state without Keychain, network, service installation or ordered windows. BrowserOpenTests separately verify the actual typed RPC and recovery behavior.",
+      "expect": ["mac.minimum"],
+      "expectBroken": ["mac.minimum"]
+    },
+    "mac.bound.browser-open-and-recovery": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/browser-open-and-recovery/start",
+      "value": "macOS 14+ and full Xcode. The real main window views render offscreen with synthetic sessions; nothing is ordered on screen and no daemon is contacted. SessionBrowserTests, SessionGridTests and MainWindowKeysTests cover filtering, the grid's order, selection and the keyboard; clicks, typing and the hand-off to Rex need the scenario harness or a live run.",
+      "expect": ["mac.minimum"],
+      "expectBroken": ["mac.minimum"]
+    },
+    "mac.bound.main-window-sessions": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/main-window-sessions/start",
+      "value": "macOS 14+ and full Xcode. The real main window views render offscreen with synthetic sessions and marks held in memory; nothing is ordered on screen, no daemon is contacted, and no marks file is read or written. SessionGridTests covers sections and ordering. SessionGridMoveTests, SessionProjectPaletteTests and SessionMarksFileTests cover moves, colours and the marks file. MainWindowKeysTests covers the keys. Dragging, clicks and VoiceOver need a live run.",
+      "expect": ["mac.minimum"],
+      "expectBroken": ["mac.minimum"]
+    },
+    "mac.bound.session-grid": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/session-grid/start",
+      "value": "macOS 14+ and full Xcode. The real menu bar and main window views render offscreen with synthetic sessions and prompts held in memory; nothing is ordered on screen, no daemon is contacted, and no pending-dispatches file is read or written. PendingDispatchTests, PendingDispatchFileTests, TransportFailureTests, and PaneSplitTests cover the row's states, the late session, which session a prompt may take, the file's fields, the error wording, and the divider's limits. DispatchTimeoutTests, PendingDispatchStoreTests, CloudExpiryTests, and SessionGridAppTests run a timed-out dispatch, a relaunch, an unreadable file, a 401 from the relay, and the arrow keys over prompt cells against a mock URLSession. Hover, clicks, the drag itself, and the resize cursor need a live run.",
+      "expect": ["mac.minimum"],
+      "expectBroken": ["mac.minimum"]
+    },
+    "mac.bound.dispatch-failure-recovery": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/dispatch-failure-recovery/start",
+      "value": "macOS 14+ and full Xcode. The menu bar list and the main window render offscreen with synthetic sessions; nothing is ordered on screen and no daemon or Rex is contacted. The click itself needs a live run.",
+      "expect": ["mac.minimum"],
+      "expectBroken": ["mac.minimum"]
+    },
+    "mac.bound.menu-bar-opens-app": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/menu-bar-opens-app/start",
+      "value": "macOS 14+ and full Xcode. Actual shared Mission views render a synthetic host ledger. MissionWireTests verify request identity and scope.",
+      "expect": ["mac.minimum"],
+      "expectBroken": ["mac.minimum"]
+    },
+    "mac.bound.missions": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/missions/start",
+      "value": "macOS 14+ and Swift 6. Uses real SwiftUI views with synthetic state. The scenario harness separately dispatches a session, verifies its row and the Needs you section on Home, and expands Add login.",
+      "expect": ["mac.minimum"],
+      "expectBroken": ["mac.minimum"]
     },
     "docs.minimum.journey": {
       "kind": "document",
