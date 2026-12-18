@@ -136,6 +136,8 @@ FAMILIES = {
     "environment": (
         ["getenv", "setenv", "unsetenv", "environ$", "_NSGetEnviron"],
         {DELEGATE, "Sources/VaporApp/CloudHostLinker.swift", "Sources/VaporApp/HarnessLoginRunner.swift", MARKS, "Sources/VaporApp/MenuBarJourney.swift", "Sources/VaporApp/SpeechServiceJourney.swift", DISPATCH, APPS,
+         # Only the presence of CloudHostLinker's session markers can block the private text service.
+         "Sources/VaporApp/OnDeviceHost.swift",
          # Only after picking a folder and choosing Share folder. Preserve the local actor.
          "Sources/VaporApp/FolderVisitCommand.swift",
          "Sources/VaporApp/PoolStore.swift", "Sources/VaporApp/SnapshotRenderer.swift",
