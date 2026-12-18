@@ -997,6 +997,34 @@
       "after": "The notice names a tab.",
       "expect": []
     },
+    "replay.mission-notes": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/mission-notes/run/3",
+      "value": "VaporAppTests.MissionNotesJourneyTests/testMissing",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.mission-notes-recovery": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/mission-notes/steps/4/image",
+      "value": "mission-notes-320-read.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.forum-images": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/forum-images/run/3",
+      "value": "VaporAppTests.MacForumImageJourneyTests/testMissing",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.forum-images-recovery": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/forum-images/steps/5/image",
+      "value": "forum-image-360-open.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.panel-layout": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/panel-layout/run/3",

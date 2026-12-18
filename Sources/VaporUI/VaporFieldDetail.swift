@@ -76,8 +76,8 @@ public struct VaporFieldVisible: PreferenceKey {
 final class FieldForumReading {
     let subject: FieldSubject
     let mode: RelayConnectionMode?
-    var folded = false
-    var choosingApp = false
+    var folded = false { didSet { if folded { leaveImage() } } }
+    var choosingApp = false { didSet { if choosingApp { leaveImage() } } }
     var saving = false
     var changeFailed = false
     private(set) var tabs: ConversationPanel?
@@ -139,13 +139,13 @@ final class FieldForumReading {
     #endif
 
     var expandedSheet = false
-    var snapshot: ForumSnapshot?
+    var snapshot: ForumSnapshot? { didSet { leaveImage() } }
     var failed = false
     var refresh = 0
     // spec[impl field.forum.discussions]
     // The two Forum bindings present a single detail, including after a refresh.
     private enum Detail { case thread(String), question(String) }
-    private var detail: Detail?
+    private var detail: Detail? { didSet { leaveImage() } }
     var thread: String? {
         get { if case .thread(let id) = detail { id } else { nil } }
         set { detail = newValue.map(Detail.thread) }
@@ -159,7 +159,16 @@ final class FieldForumReading {
     #if os(macOS)
     var restoring: FieldQuoteRecovery.Visit?
     var record: FieldQuoteRecord?
+    var openImage: UUID?
+    private(set) var imagePage: UInt64 = 0
     #endif
+
+    func leaveImage() {
+        #if os(macOS)
+        openImage = nil
+        imagePage &+= 1
+        #endif
+    }
 
     init(_ subject: FieldSubject, mode: RelayConnectionMode?) {
         self.subject = subject
@@ -295,6 +304,7 @@ public struct VaporFieldDetail<Detail: View>: View {
     @Environment(\.panelLibrary) private var library
     @Environment(\.vaporQuoteRecovery) private var recovery
     @Environment(\.vaporFieldRecord) private var record
+    @Environment(\.macForumImages) private var forumImages
     @Environment(\.vaporFieldQuoteAccess) private var access
     #endif
 
@@ -762,7 +772,7 @@ public struct VaporFieldDetail<Detail: View>: View {
                 }
                 if let tabs = reading.tabs, reading.choosingApp || tabs.tabs.isEmpty {
                     #if os(macOS)
-                    PanelAppChoices(browser: browser != nil, notes: notes != nil && reading.subject.kind == .session) { app in
+                    PanelAppChoices(browser: browser != nil, notes: notes != nil) { app in
                         save(tabs.adding(app), page: reading)
                     }.disabled(reading.saving)
                     #else
@@ -785,6 +795,20 @@ public struct VaporFieldDetail<Detail: View>: View {
             Text("Connect to the host with this registered project to read its Forum.")
                 .font(VaporFont.reading(13)).padding()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+
+    @ViewBuilder private func notePage(_ reading: FieldForumReading, tab: ConversationPanel.Tab, source: MeetingNoteSource) -> some View {
+        if reading.subject.kind == .mission {
+            // The shared tab can open a chooser. Only the person can choose
+            // the session, and a shared target never selects a transcript.
+            MissionNotesPanel(mission: reading.subject, source: source)
+                .id(MissionNotesPanel.Visit(reading: reading, tab: tab, source: source))
+        } else if let key = try? MeetingNote.Subject(reading.subject) {
+            MeetingNotesPanel(source: source, subject: key, target: tab.target)
+                .id([key.host_id, key.id, tab.id, tab.target ?? ""])
+        } else {
+            Text("Reconnect to this session to read Notes.").padding()
         }
     }
 
@@ -820,9 +844,8 @@ public struct VaporFieldDetail<Detail: View>: View {
                     .id(ObjectIdentifier(reading))
             } else if tab.app == .music, let music {
                 music().id(reading.subject)
-            } else if tab.app == .notes, allowed, let notes, let key = try? MeetingNote.Subject(reading.subject) {
-                MeetingNotesPanel(source: notes, subject: key, target: tab.target)
-                    .id([key.host_id, key.id, tab.id, tab.target ?? ""])
+            } else if tab.app == .notes, allowed, let notes {
+                notePage(reading, tab: tab, source: notes)
             } else if tab.app == .custom, allowed, let target = tab.target {
                 PinnedNativeApp(target: target).id([tab.id, target])
             } else {
@@ -840,9 +863,8 @@ public struct VaporFieldDetail<Detail: View>: View {
         if let tab = reading.tab, tab.app != .forum {
             if tab.app == .browser, let browser {
                 browser(tab.target).id([tab.id, tab.target ?? ""])
-            } else if tab.app == .notes, let notes, let key = try? MeetingNote.Subject(reading.subject) {
-                MeetingNotesPanel(source: notes, subject: key, target: tab.target)
-                    .id([key.host_id, key.id, tab.id, tab.target ?? ""])
+            } else if tab.app == .notes, let notes {
+                notePage(reading, tab: tab, source: notes)
             } else if tab.app == .links || tab.app == .music || tab.app == .files {
                 if let library, tab.app == .links && library.links {
                     LinksPanel(source: library, subject: reading.subject, target: tab.target)
@@ -864,6 +886,12 @@ public struct VaporFieldDetail<Detail: View>: View {
             }
         } else {
             ProjectForumPanel(reading: reading, client: client, expand: expand)
+                .environment(\.forumImagePreview, reading.imagePreview(forumImages) { selectedReading === reading })
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in
+                    reading.leaveImage()
+                }
+                .onChange(of: scene) { _, scene in if scene != .active { reading.leaveImage() } }
+                .onDisappear { reading.leaveImage() }
                 .id(ObjectIdentifier(reading))
         }
     }

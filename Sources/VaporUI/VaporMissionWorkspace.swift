@@ -177,10 +177,11 @@ struct MissionPageView: View {
     }
 
     #if DEBUG
-    init(journey model: MissionWorkspaceModel, fromGrid: Bool = false) {
+    init(journey model: MissionWorkspaceModel, fromGrid: Bool = false, projects: [ProjectInfo] = [], fieldClient: VaporClient? = nil) {
         self.interrupted = .init()
         self._model = State(initialValue: model)
-        self.projects = []
+        self.projects = projects
+        self.fieldClient = fieldClient
         self.seed = nil
         self.openSession = { _ in }
         self.frozen = true

@@ -66,12 +66,15 @@ enum WorkspaceWait: Equatable {
 final class MainWindowModel {
     var apps = NativeAppsModel()
     @ObservationIgnored weak var chapterAccess: SharedChapterAccess?
+    // A fast switch away and back can finish before SwiftUI draws a frame.
+    private(set) var forumImageVisit: UInt64 = 0
     let missionGrid: MissionGrid
     let sessionMissions = SessionMissions()
     private var selectedMissionMode: RelayConnectionMode?
     private var missionRefresh: UInt = 0
     var showsMissions = false {
         didSet {
+            if showsMissions != oldValue { forumImageVisit &+= 1 }
             if showsMissions { chapterAccess?.revoke(); sessionMissions.close() }
             else { missionAnswer = nil }
         }
@@ -90,7 +93,13 @@ final class MainWindowModel {
         }
     }
     var pendingNavigation: Navigation? {
-        didSet { if pendingNavigation != nil { chapterAccess?.revoke(); sessionMissions.close() } }
+        didSet {
+            if pendingNavigation != nil {
+                forumImageVisit &+= 1
+                chapterAccess?.revoke()
+                sessionMissions.close()
+            }
+        }
     }
 
     /// SwiftUI can combine a complete wake and refresh into one frame. Give the
@@ -135,6 +144,7 @@ final class MainWindowModel {
     var promptLayout: PromptLayout = .grid
     var pane: MainPane = .sessions {
         didSet {
+            if pane != oldValue { forumImageVisit &+= 1 }
             if pane != .forum { forumBack = nil }
             if pane != .sessions {
                 missionCursor = nil
@@ -152,7 +162,8 @@ final class MainWindowModel {
     var selection: String? {
         didSet {
             if selection != nil { missionCursor = nil }
-            guard selection != oldValue else { return }
+            guard !SessionIdentity.same(selection, oldValue) else { return }
+            forumImageVisit &+= 1
             sessionMissions.close()
             chapterAccess?.revoke()
             preferredColumn = nil
@@ -200,7 +211,9 @@ final class MainWindowModel {
     private(set) var filterFocusRequest: UUID?
     var isFilterFocused = false
     /// In `Compact` (`< 620pt`) single-column mode, tracks whether a session's detail view is pushed onto the root list.
-    var compactShowsDetail = false
+    var compactShowsDetail = false {
+        didSet { if !compactShowsDetail && oldValue { forumImageVisit &+= 1 } }
+    }
 
     /// Height of the strip that shares the title bar, and the room the window buttons
     /// take at its leading edge. Measured from the real window.

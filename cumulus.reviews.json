@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "Pinned vlint 0.9.3 mapped 73 journeys, 27 commands, 488 steps and 480 distinct images. All 63 documented names and 336 source and runner paths resolved. Verified VLINT_WALK_DIR, compact output names and iPhone frame lists. Version 2 was rejected. Extra steps, missing actions and changes to Mission recovery, sketch source or Forum PNG approval and withdrawal frames broke the claim. A note did not. All 23 CI scope checks passed. The simulator build and dedicated Files, Music and Links replays passed before moving the edit guidance above page controls. The updated sketch caption, full session row height and four Forum PNG frames require the dedicated simulator.",
-    "fingerprint": "a561a85ec7e9d8d3a89c13fa954153392d43a02c5ee230c478474be460682411"
+    "evidence": "With pinned vlint 0.9.3, all 43 guide names resolve in 75 journeys and 512 steps. All 339 source paths exist. The map rejects a bad version or missing action or recovery. On an activation-prohibited Mac, forum-images, mission-notes, panel-layout and panel-library passed all 43 steps. The 360- and 560-point Forum images show the caption first and after denial. A new read and post-decode check let the tide chart appear. Hiding or folding it removes the actual curve. Reopening shows only the caption. The 320- and 560-point Mission views wait for a session choice and recover after its removal. All 78 focused tests passed and the iPhone simulator build compiled without opening a device.",
+    "fingerprint": "e32c009441166e155eec21c437c0337ddfafc0049fd1b771ecd17c793d43c321"
   },
   "mac.minimum": {
     "assessment": "supported",
