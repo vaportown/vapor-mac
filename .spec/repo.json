@@ -4,6 +4,12 @@
     "exclude": ["STYLE.md", "WRITING.md", "Vendor/**"]
   },
   "evidence": {
+    "platform.launch.mvp": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "menu-bar-click-recovery"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "menu-bar-opens-app"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-cloud-state-recovery"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-mission-grid"}
+    ],
     "field.panel.above-title": [
       {"kind": "journey", "file": "vlint.journeys.json", "key": "panel-layout"}
     ],

@@ -5,6 +5,7 @@ import XCTest
 
 @MainActor
 final class MissionGridTests: XCTestCase {
+    // spec[verify platform.launch.mvp]
     // spec[verify mission.grid.section] spec[verify ui.navigation.compact-detail]
     // spec[verify list.one] spec[verify ui.stats.compact]
     func testChooseAPausedMissionThenOpenTheSessionOfAWithdrawnMission() async throws {

@@ -6,6 +6,7 @@ import UIKit
 import VaporMacCore
 import VaporUI
 
+// spec[impl platform.launch.mvp]
 @main
 struct VaporIOSApp: App {
     @UIApplicationDelegateAdaptor(PushNotificationDelegate.self) private var pushDelegate

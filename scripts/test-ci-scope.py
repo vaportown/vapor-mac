@@ -1098,6 +1098,31 @@ class CIScopeTests(unittest.TestCase):
             self.assertEqual(calls, [("xcodebuild", 1200), ("xcrun", 45), ("xcodebuild", 1065)])
             self.assertIn("timeout-minutes: 30", self.jobs["ios-journey"])
 
+    # spec[verify platform.launch.mvp]
+    def test_launch_journeys_cover_the_packaged_window_status_item_and_iphone(self):
+        import json
+        journeys = json.loads((ROOT / "vlint.journeys.json").read_bytes())["journeys"]
+        evidence = json.loads((ROOT / ".spec/repo.json").read_bytes())["evidence"]["platform.launch.mvp"]
+        keys = {row["key"] for row in evidence if row["kind"] == "journey" and row["file"] == "vlint.journeys.json"}
+        mac = self.jobs["macos-compile"].splitlines()
+        for key, script in (("menu-bar-opens-app", "replay-home.sh"),
+                            ("menu-bar-click-recovery", "replay-menu-bar.sh")):
+            self.assertIn(key, keys)
+            self.assertEqual(journeys[key]["run"], ["bash", "scripts/" + script])
+            self.assertIn('run: bash scripts/' + script + ' "$RUNNER_TEMP/packaging/Vapor.app/Contents/MacOS/Vapor"',
+                          [line.strip() for line in mac])
+
+        iphone = self.jobs["ios-journey"]
+        matrix = next(line for line in iphone.splitlines() if line.strip().startswith("journey: ["))
+        groups = {name.strip() for name in matrix.split("[")[1].split("]")[0].split(",")}
+        for key, group in (("ios-cloud-state-recovery", "preview"), ("ios-mission-grid", "composer-history")):
+            self.assertIn(key, keys)
+            self.assertIn(group, groups)
+            self.assertEqual(journeys[key]["run"], ["bash", "scripts/replay-ios.sh"]
+                             + ([] if group == "preview" else [group]))
+        self.assertIn('run: bash scripts/replay-ios.sh "${{ matrix.journey }}"',
+                      [line.strip() for line in iphone.splitlines()])
+
     def test_workflow_jobs_wire_run_mac_and_run_ios_independently(self):
         detect_lines = {line.strip() for line in self.jobs["detect-mac-changes"].splitlines()}
         self.assertIn("PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}", detect_lines)
