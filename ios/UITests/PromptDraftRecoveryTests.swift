@@ -5,6 +5,25 @@ import XCTest
 
 @MainActor
 final class PromptDraftRecoveryTests: XCTestCase {
+    // The first accessibility snapshot after launch can still show a moving
+    // toolbar. Wait for the visible button to settle and send exactly one tap.
+    @discardableResult
+    private func openDraftAfterLaunch(in app: XCUIApplication) -> XCUIElement {
+        let prompt = app.textViews["vapor.compose.prompt"]
+        let button = app.buttons["New session"]
+        guard button.wait(for: \.isHittable, toEqual: true, timeout: 10) else {
+            capture("ios-draft-missing-button", in: app)
+            XCTFail("New session was not hittable after launch.")
+            return prompt
+        }
+        tapSheetTarget(button, in: app, "New session")
+        if !prompt.waitForExistence(timeout: 10) {
+            capture("ios-draft-missing-prompt", in: app)
+            XCTFail("The prompt did not appear after tapping New session.")
+        }
+        return prompt
+    }
+
     private func newSession(automatic: Bool = false, malformedReply: Bool = false, meeting: Bool = false,
                             writing: String = "sample") -> XCUIApplication {
         continueAfterFailure = false
@@ -14,11 +33,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
         if meeting { app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "meeting-note" }
         if malformedReply { app.launchEnvironment["VAPOR_IOS_DRAFT_MALFORMED_REPLY"] = "1" }
         app.launch()
-        let newSession = app.buttons["New session"]
-        XCTAssertTrue(newSession.waitForExistence(timeout: 10), "Initial sessions list did not open.")
-        newSession.tap()
-        let prompt = app.textViews["vapor.compose.prompt"]
-        XCTAssertTrue(prompt.waitForExistence(timeout: 10), "Initial prompt did not appear.")
+        let prompt = openDraftAfterLaunch(in: app)
         if automatic {
             let chooser = app.buttons["ios.target.mac"]
             if !chooser.isHittable { app.swipeUp() }
@@ -216,9 +231,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
         XCTAssertFalse(app.alerts.firstMatch.exists)
         app.terminate()
         app.launch()
-        XCTAssertTrue(open.waitForExistence(timeout: 10))
-        open.tap()
-        XCTAssertTrue(prompt.waitForExistence(timeout: 10))
+        openDraftAfterLaunch(in: app)
         XCTAssertEqual(prompt.value as? String, "sample")
         XCTAssertFalse(failure.exists)
     }
@@ -288,9 +301,8 @@ final class PromptDraftRecoveryTests: XCTestCase {
         XCTAssertEqual(prompt.value as? String, "sample")
         app.terminate()
         app.launch()
+        openDraftAfterLaunch(in: app)
         let open = app.buttons["New session"]
-        XCTAssertTrue(open.waitForExistence(timeout: 10), "Sessions did not reopen after relaunch.")
-        open.tap()
         XCTAssertTrue(warning.waitForExistence(timeout: 5), "Relaunch lost the unconfirmed launch warning.")
         XCTAssertEqual(prompt.value as? String, "sample")
         XCTAssertFalse(confirmed.exists)
