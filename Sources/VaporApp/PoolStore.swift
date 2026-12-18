@@ -1997,7 +1997,7 @@ final class PoolStore {
             guard !self.state.subscriptionRequired else { return }
 
             if case .success(let list) = tasksRes, self.taskMutationGeneration == startGeneration {
-                self.state.tasks = list.tracked
+                self.state.installSessions(list)
                 self.selectionNeedsSessionList = false
                 self.sessionsLoaded = true
                 self.deliver([], confirmedSessions: true, listedNeedsYou: list.notifications)

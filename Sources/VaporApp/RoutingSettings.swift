@@ -172,7 +172,7 @@ struct RoutingSettings: View {
 
     var body: some View {
         if let connection = AutomaticSummarySettings.Connection.current(store, onboarding: onboarding),
-           store.daemonFeatures?.features.contains("routing-review-v1") == true {
+           store.daemonFeatures?.features.contains(DaemonCapabilitySet.routingReview) == true {
             RoutingReviewForm(host: connection.name, menus: menus) { arguments, data in
                 try await connection.run(arguments, input: data, on: store, onboarding: onboarding)
             }

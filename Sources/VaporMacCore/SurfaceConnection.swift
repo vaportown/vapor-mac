@@ -8,11 +8,11 @@ import VaporCoreBindings
 
 /// The grid is capped. Notifications must still see older rows outside it.
 package struct PreparedSessionList: Sendable {
-    package let tracked: [TaskRecord]
+    let tracked: SessionProjectionSource
     package let notifications: NeedsYouNotificationSnapshot
 
     package init(_ tasks: [TaskRecord], collectingPermissionWaits: Bool) {
-        tracked = PoolReducer.trackedTasks(tasks)
+        tracked = SessionProjectionSource(tracking: tasks)
         notifications = NeedsYouNotificationSnapshot(tasks, collectingPermissionWaits: collectingPermissionWaits)
     }
 }
@@ -235,7 +235,7 @@ public struct SurfaceFeed: Sendable {
             case .tasks(let tasks) where frame.refreshGeneration >= minimumTaskRefresh:
                 var merged = PoolState()
                 let list = frame.preparedTasks ?? PreparedSessionList(tasks, collectingPermissionWaits: true)
-                merged.tasks = list.tracked
+                merged.installSessions(list)
                 if taskEvents.replay(after: frame.startedSequence, onto: &merged) {
                     update.confirmedTasks = true
                     update.loadedSessionList = true
@@ -256,7 +256,7 @@ public struct SurfaceFeed: Sendable {
                         let waits = listed.takePermissionWaits()
                         if connected { state.activity.confirmOpenApprovals(keeping: waits) }
                     }
-                    state.tasks = merged.tasks
+                    state.installSessions(from: merged)
                     update.listedNeedsYou = listed
                 } else { update.needsBaseline = true }
             case .projects(let rows): PoolReducer.setProjects(state: &state, projects: rows); update.confirmedCatalog = true

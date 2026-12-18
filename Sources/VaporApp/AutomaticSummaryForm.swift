@@ -149,7 +149,16 @@ struct AutomaticSummaryForm: View {
     }
 
     @ViewBuilder private func availability(_ policy: AutomaticSummaries.Policy) -> some View {
-        if model.supportsSelection && (model.checkingModels || !model.checkedModels) {
+        if model.needsClientHelp {
+            Text(model.saveUnconfirmed ? "The host kept your previous summary settings." : "Vapor couldn’t load summary models.")
+            Text("Check the host connection and update the Vapor CLI on this Mac if needed.")
+            Button("Check again") { Task { await refresh() } }
+                .disabled(model.busy || model.checkingModels)
+            if policy.undecided, let advance {
+                Button("Continue without changes", action: advance)
+                    .accessibilityIdentifier("vapor.summaries.continue")
+            }
+        } else if model.supportsSelection && (model.checkingModels || !model.checkedModels) {
             Text("Checking available models…")
         } else if model.supportsSelection && !model.canSend {
             if model.catalog?.availability == "sign_in" {

@@ -64,11 +64,11 @@ final class SessionSummaryCache {
     private struct Plan: Equatable {
         let requests: [SessionSummaryRequest]
         let visible: Set<String>
-        let filtering: Bool
+        let requiresFullList: Bool
         let revisions: [String: Revision]
 
         static func == (lhs: Self, rhs: Self) -> Bool {
-            guard lhs.visible == rhs.visible, lhs.filtering == rhs.filtering, lhs.revisions == rhs.revisions else { return false }
+            guard lhs.visible == rhs.visible, lhs.requiresFullList == rhs.requiresFullList, lhs.revisions == rhs.revisions else { return false }
             if lhs.requests == rhs.requests { return true }
             // One host, one selection per task. A live headline can reorder the
             // menu across batch boundaries without changing any reader binding.
@@ -278,13 +278,13 @@ final class SessionSummaryCache {
             return false
         }
         update(local: local, features: features, tasks: local ? state.filteredTasks : [], force: force)
-        // A search can admit a new candidate when a chapter title arrives.
-        if local, plan?.filtering != true { planned = inputs }
+        // Reconsider search candidates and duplicate task IDs on every update.
+        if local, plan?.requiresFullList != true { planned = inputs }
         return true
     }
 
     private func canKeepPlan(after task: TaskRecord, features: DaemonFeatures?) -> Bool {
-        guard let plan, !plan.filtering else { return false }
+        guard let plan, !plan.requiresFullList else { return false }
         guard surfaces.values.contains(where: { $0.visible.contains(task.hostIdentity) }) else { return true }
         guard let host = features?.host, plan.visible.contains(task.id),
               plan.revisions[task.id] == Plan.Revision(task),
@@ -331,11 +331,17 @@ final class SessionSummaryCache {
             var selected: [SessionSummaryRequest.Row] = []
             var revisions: [String: Plan.Revision] = [:]
             var onScreen: Set<String> = []
+            var seen: Set<String> = []
+            var requiresFullList = !candidates.isEmpty
             for task in tasks {
                 let identity = task.hostIdentity
                 let shown = visible.contains(identity)
                 let required: SessionSummaryRequest.Selection?
                 if shown {
+                    // A bare ID and a host-qualified ID can share a reader
+                    // selection. Count both before checking eligibility. The
+                    // second row can acquire its native binding on a live edit.
+                    if !seen.insert(task.id).inserted { requiresFullList = true }
                     required = nil
                 } else {
                     // A search can start before the first title arrives. Skip
@@ -362,7 +368,7 @@ final class SessionSummaryCache {
                 guard let request = SessionSummaryRequest(rows: batch, features: features, local: local) else { return nil }
                 requests.append(request)
             }
-            return Plan(requests: requests, visible: onScreen, filtering: !candidates.isEmpty, revisions: revisions)
+            return Plan(requests: requests, visible: onScreen, requiresFullList: requiresFullList, revisions: revisions)
         }()
         guard force || next != plan else { return }
         refresh?.cancel()
@@ -410,12 +416,12 @@ final class SessionSummaryCache {
             // Poll only the rows with a preview or a publication outstanding.
             // Full batches keep their foreground cadence even when one preview
             // outlives that interval. A cancelled visit cannot arm another read.
-            var early = false
+            var early: Set<String> = []
             var ordinary: Instant?
             defer {
                 if !Task.isCancelled {
                     let due = ordinary ?? now().advanced(by: Self.interval)
-                    self?.recheck = (early ? min(due, now().advanced(by: .seconds(2))) : due, early)
+                    self?.recheck = (early.isEmpty ? due : min(due, now().advanced(by: .seconds(2))), !early.isEmpty)
                 }
             }
             var batch = next.requests
@@ -438,30 +444,28 @@ final class SessionSummaryCache {
                     do {
                         let data = try await read(request)
                         loaded = try await Self.decode(data, for: request)
-                        if allowEarlyCheck, !early,
-                           loaded.count < request.tasks.count || (attempt == 0 && !completed.isEmpty),
-                           request.tasks.contains(where: { selection in
-                            let id = selection.taskID
-                            guard next.visible.contains(id) else { return false }
-                            let finished = attempt == 0 && completed.contains(id)
-                            let shown = self?.rows[id]
-                            guard finished || shown?.hasDigest == true else { return false }
-                            // A verified row can disappear during publication.
-                            // Clear it now and check once on the foreground clock.
-                            guard let received = loaded.first(where: { $0.taskID == id }) else { return true }
-                            // A read of the previous turn can also beat indexing.
-                            guard finished, let shown else { return false }
-                            return received.showsSameTurn(as: shown)
-                        }) {
-                            early = true
+                        if allowEarlyCheck, loaded.count < request.tasks.count || (attempt == 0 && !completed.isEmpty) {
+                            for selection in request.tasks where next.visible.contains(selection.taskID) {
+                                let id = selection.taskID
+                                let finished = attempt == 0 && completed.contains(id)
+                                let shown = self?.rows[id]
+                                guard finished || shown?.hasDigest == true else { continue }
+                                // During indexing the last verified row may
+                                // disappear or the previous turn may persist.
+                                if let received = loaded.first(where: { $0.taskID == id }) {
+                                    if finished, let shown, received.showsSameTurn(as: shown) { early.insert(id) }
+                                } else {
+                                    early.insert(id)
+                                }
+                            }
                         }
                     } catch {
                         // Clear a withdrawn or unreadable reply immediately. A
                         // late index or a failed final read gets one foreground
                         // retry, including when a wrapper exits instead of idling.
                         loaded = []
-                        if allowEarlyCheck, attempt == 0, !request.replyIDs.isDisjoint(with: completed) {
-                            early = true
+                        if allowEarlyCheck, attempt == 0 {
+                            early.formUnion(request.replyIDs.intersection(completed))
                         }
                     }
                     guard let self, !Task.isCancelled, self.plan == next else { return }
@@ -497,7 +501,10 @@ final class SessionSummaryCache {
                 }
                 if ordinary == nil { ordinary = now().advanced(by: Self.interval) }
                 guard !active.isEmpty || !awaitPublication.isEmpty else { return }
-                let following = Set(active.keys).union(awaitPublication)
+                // A neighboring preview already has a two-second wakeup.
+                // Include late completions once, even across batch boundaries.
+                let following = Set(active.keys).union(awaitPublication).union(early)
+                early.removeAll()
                 batch = batch.compactMap { SessionSummaryRequest(following: following, in: $0) }
                 witnessed = active
                 publicationOnly = awaitPublication

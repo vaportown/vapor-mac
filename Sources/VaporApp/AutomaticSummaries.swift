@@ -9,8 +9,6 @@ import VaporUI
 /// action after the local policy and provider disclosure have been displayed.
 @MainActor @Observable
 final class AutomaticSummaries {
-    static let selectionFeature = "history-auto-summaries-v2"
-
     struct Policy: Decodable {
         let enabled: Bool
         let source: String
@@ -160,6 +158,12 @@ final class AutomaticSummaries {
     private(set) var busy = false
     private(set) var saving = false
     private(set) var changedElsewhere = false
+    private(set) var saveUnconfirmed = false
+
+    var needsClientHelp: Bool {
+        supportsSelection && (saveUnconfirmed || (checkedModels && !checkingModels && catalog == nil))
+    }
+
     @ObservationIgnored private var refreshPending = false
     var includeOthers = false
     var daily = "20"
@@ -218,7 +222,7 @@ final class AutomaticSummaries {
     func apply(_ change: Change, run: Run) async -> Bool {
         guard !busy, let policy, policy.sameDecision(as: change.reviewed), change.target.valid else { return false }
         await request(change, run: run)
-        return !failed && !changedElsewhere && self.policy?.matches(change.target) == true
+        return !failed && !changedElsewhere && !saveUnconfirmed && self.policy?.matches(change.target) == true
     }
 
     func resetDraft() {
@@ -274,15 +278,20 @@ final class AutomaticSummaries {
                 if refreshPending || change.reviewed.revision != nil { value = try await current() }
             }
             let reset = policy?.sameDecision(as: value) != true
-            changedElsewhere = change.map {
+            // An older CLI can read the numbered policy but reject the new
+            // commands. Never retry a change without its host and revision.
+            saveUnconfirmed = attempted && change?.reviewed.revision != nil
+                && change?.reviewed.sameDecision(as: value) == true
+            changedElsewhere = !saveUnconfirmed && (change.map {
                 !attempted || !value.matches($0.target) ||
                     ($0.reviewed.revision != nil && value.revision != $0.reviewed.revision.map { $0 &+ 1 })
-            } ?? false
+            } ?? false)
             policy = value
             if reset { resetDraft() }
             failed = false
         } catch {
             failed = true
+            saveUnconfirmed = false
             policy = nil
             catalog = nil
             refreshPending = false
@@ -374,7 +383,7 @@ struct AutomaticSummarySettings: View {
         store.daemonFeatures?.features.contains(DaemonCapabilitySet.automaticSummaries) == true
     }
     private var catalog: Bool {
-        store.daemonFeatures?.features.contains(AutomaticSummaries.selectionFeature) == true
+        store.daemonFeatures?.features.contains(DaemonCapabilitySet.summarySelection) == true
     }
 }
 

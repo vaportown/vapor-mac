@@ -121,8 +121,10 @@ public struct DaemonCapabilitySet: Equatable, Sendable {
     private static let reviewedSessions: Set<String> = ["sessions-list-read-v1", "view-subscriptions-v1"]
     package static let sessionInput = "local-session-input-v1"
     public static let automaticSummaries = "history-auto-summaries-v1"
+    package static let summarySelection = "history-auto-summaries-v2"
+    package static let routingReview = "routing-review-v1"
     public static let requiredFeatures = fieldPassageFilter.union(reviewedSessions)
-        .union([turnCompletion, sessionInput, automaticSummaries])
+        .union([turnCompletion, sessionInput, automaticSummaries, summarySelection, routingReview])
 
     private let managesDefaultHost: Bool
     public let healthVersion: String?
@@ -198,6 +200,8 @@ public struct DaemonCapabilitySet: Equatable, Sendable {
         if !Self.reviewedSessions.isSubset(of: advertised) { return "Reviewed Sessions views are unavailable on this host." }
         if !advertised.contains(Self.sessionInput) { return "Session replies and queued messages are unavailable on this host." }
         if !advertised.contains(Self.automaticSummaries) { return "Automatic session summaries are unavailable on this host." }
+        if !advertised.contains(Self.summarySelection) { return "Summary model selection is unavailable on this host." }
+        if !advertised.contains(Self.routingReview) { return "Routing review is unavailable on this host." }
         return nil
     }
 }

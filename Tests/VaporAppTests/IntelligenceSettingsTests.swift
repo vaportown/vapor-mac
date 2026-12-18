@@ -3,7 +3,7 @@
 
 import SwiftUI
 import VaporMacCore
-import VaporUI
+@testable import VaporUI
 import XCTest
 @testable import VaporApp
 
@@ -24,10 +24,12 @@ final class IntelligenceSettingsTests: XCTestCase {
         let menus = VaporOverlayCoordinator()
         let composer = CGRect(x: 20, y: 35, width: 90, height: 28)
         menus.modelPickerAnchor = composer
-        let view = ComposerModelSetting(store: store, overlayCoordinator: menus)
-            .padding(8)
-            .coordinateSpace(name: "vaporPanel")
-            .environment(\.accessibilityEnabled, true)
+        let view = ZStack {
+            ComposerModelSetting(store: store, overlayCoordinator: menus).padding(8)
+            VaporMenuOverlayHost(coordinator: menus)
+        }
+        .coordinateSpace(name: "vaporPanel")
+        .environment(\.accessibilityEnabled, true)
         try SnapshotRenderer.renderPNG(view: view, to: temporarySnapshotURL(), size: CGSize(width: 284, height: 270)) { host in
             let button = try SnapshotRenderer.element(in: host, id: "vapor.settings.prompt-model", enabled: true)
             XCTAssertEqual(button.accessibilityPerformPress?(), true)
@@ -43,6 +45,68 @@ final class IntelligenceSettingsTests: XCTestCase {
             XCTAssertTrue(store.state.tasks.isEmpty)
             XCTAssertNil(menus.modelPicker)
             XCTAssertEqual(menus.modelPickerAnchor, composer)
+        }
+    }
+
+    // spec[verify ui.grid.assistive]
+    func testPromptModelUsesTheCurrentScrollPositionInSettings() throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        let store = SnapshotRenderer.makeStore(nowSecs: 1_799_222_400, tasks: [])
+        let menus = VaporOverlayCoordinator()
+        let controller = VaporScrollController(wheelTargetsViewport: false)
+        let view = ZStack(alignment: .topLeading) {
+            VaporSmoothScrollView(controller: controller) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Color.clear.frame(height: 110)
+                    ComposerModelSetting(store: store, overlayCoordinator: menus)
+                    Color.clear.frame(height: 450)
+                }
+            }
+            .padding(.leading, 40).padding(.top, 22)
+            VaporMenuOverlayHost(coordinator: menus)
+        }
+        .coordinateSpace(name: "vaporPanel")
+        .environment(\.accessibilityEnabled, true)
+        try SnapshotRenderer.renderPNG(view: view, to: temporarySnapshotURL(), size: CGSize(width: 540, height: 380)) { host in
+            let button = try SnapshotRenderer.element(in: host, id: "vapor.settings.prompt-model", enabled: true)
+            @MainActor func open() throws -> CGRect {
+                XCTAssertEqual(button.accessibilityPerformPress?(), true)
+                defer { menus.dismiss() }
+                return try XCTUnwrap(menus.modelPicker?.sourceFrame)
+            }
+            let first = try open()
+            let scroll = try XCTUnwrap(controller.scrollView)
+            let clip = scroll.contentView
+            clip.scroll(to: CGPoint(x: 0, y: 90))
+            scroll.reflectScrolledClipView(clip)
+            // An input event can arrive before the next SwiftUI layout.
+            XCTAssertEqual(clip.bounds.minY, 90, accuracy: 1)
+            let second = try open()
+            XCTAssertGreaterThanOrEqual(first.minX, 39)
+            XCTAssertEqual(second.minX, first.minX, accuracy: 1)
+            XCTAssertEqual(second.minY, first.minY - 90, accuracy: 1)
+        }
+    }
+
+    // spec[verify helper.vendor-setting]
+    func testSetupCanContinueWithoutAWriteWhenOnlyStatusWorks() throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        let policy = Data(#"{"host_id":"studio","revision":0,"enabled":false,"source":"off","daily_microfuel":0,"per_turn_microfuel":0,"used_microfuel":0,"reserved_microfuel":0,"since":0,"model":"sonnet","effort":"low","last_issue":"","last_generated_at_secs":0}"#.utf8)
+        var continued = 0
+        let form = AutomaticSummaryForm(host: "studio", catalog: true, advance: { continued += 1 }) { arguments in
+            if arguments.last == "status" { return policy }
+            XCTAssertEqual(arguments, ["history", "auto-summaries", "models"])
+            throw CocoaError(.fileReadUnsupportedScheme)
+        }
+        .padding(8)
+        .environment(\.accessibilityEnabled, true)
+        try SnapshotRenderer.renderPNG(view: form, to: image("summary-recover", 284), size: CGSize(width: 284, height: 940)) { host in
+            let skip = try SnapshotRenderer.element(in: host, id: "vapor.summaries.continue", enabled: true)
+            XCTAssertEqual(continued, 0)
+            XCTAssertEqual(skip.accessibilityPerformPress?(), true)
+            XCTAssertEqual(continued, 1)
         }
     }
 

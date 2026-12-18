@@ -558,6 +558,47 @@ final class SessionSummaryCacheTests: XCTestCase {
         XCTAssertFalse(SessionDetailView.repeatsResult(result, for: landing, alongside: summary))
     }
 
+    // spec[verify summary.final.fallback] spec[verify summary.pending.original]
+    func testAnotherPreviewCannotDelayTheOneRetryForAFinishedNeighbor() async throws {
+        let active = task("done", session: "w1")
+        let idle = task("done", session: "w1", headline: "Ready", state: .idle)
+        let following = task("preview", session: "w2")
+        let settled = task("other", session: "w3")
+        let host = DaemonFeatures(version: nil, features: [SessionSummaryRequest.boundFeature, SessionSummaryRequest.replyFeature], host: "studio")
+        for missing in [false, true] {
+            let start = ContinuousClock.now
+            var now = start
+            var reads: [[String]] = []
+            var times: [Duration] = []
+            let cache = SessionSummaryCache(read: { request in
+                reads.append(request.tasks.map(\.taskID))
+                times.append(start.duration(to: now))
+                switch reads.count {
+                case 1: return try self.data(request)
+                case 2:
+                    let result = missing ? try XCTUnwrap(SessionSummaryRequest(following: ["preview", "other"], in: request)) : request
+                    return try self.data(result, pending: true, preview: true, following: ["preview"])
+                case 3: return try self.data(request, pending: true, preview: true, exchange: "replacement", following: ["preview"])
+                default: return try self.data(request, latest: 4)
+                }
+            }, wait: { delay in now = now.advanced(by: delay) }, now: { now })
+            let all = ["done", "preview", "other"]
+            cache.setVisible(Set(all), in: UUID())
+            for first in [active, idle] {
+                cache.update(local: true, features: host, tasks: [first, following, settled])
+                await cache.refresh?.value
+            }
+            XCTAssertEqual(reads, [all, all, ["done", "preview"], ["preview"]])
+            XCTAssertEqual(cache.summary(idle)?.latest.exchangeID, "replacement")
+            XCTAssertEqual(cache.summary(settled)?.latest.turn, 3)
+            XCTAssertEqual(times.dropFirst(2).first, .milliseconds(2280))
+            now = now.advanced(by: .seconds(2))
+            cache.recheckIfDue { true }
+            await cache.refresh?.value
+            XCTAssertEqual(reads.count, 4, "The first narrowed read covered the early retry")
+        }
+    }
+
     // spec[verify session.grid.activity] spec[verify summary.reader.recovery]
     func testOnePendingTurnDoesNotPollItsThirtyOneSettledNeighbors() async {
         let tasks = (0..<32).map { task("row-\($0)", session: "wrapper-\($0)") }
@@ -1093,6 +1134,35 @@ final class SessionSummaryCacheTests: XCTestCase {
         XCTAssertNil(cache.summary(row))
         XCTAssertNil(cache.refresh)
         await restore()
+    }
+
+    // spec[verify session.grid.private] spec[verify session.summary.one]
+    func testAHostQualifiedDuplicateBecomingEligibleWithdrawsTheWholeRead() async {
+        let local = task("work", session: "pane")
+        var named = local
+        named.hostId = "studio"
+        var incomplete = named
+        incomplete.facets["vapor.native_session"] = nil
+        var pool = PoolState(tasks: [local, incomplete])
+        _ = PoolReducer.reduce(state: &pool, event: .taskUpdated(incomplete), nowSecs: 10)
+        let feature = DaemonFeatures(version: nil, features: [SessionSummaryRequest.boundFeature, SessionSummaryRequest.replyFeature], host: "studio")
+        let cache = SessionSummaryCache(read: { request in
+            try self.data(request, replies: ["work"])
+        }, wait: { _ in })
+        cache.setVisible([local.hostIdentity, named.hostIdentity], in: UUID())
+        cache.update(local: true, features: feature, state: pool)
+        await cache.refresh?.value
+        XCTAssertNotNil(cache.summary(local)?.replyExcerpt)
+        let previous = pool.sessionListRevision
+        _ = PoolReducer.reduce(state: &pool, event: .taskUpdated(named), nowSecs: 11)
+        XCTAssertEqual(pool.changedSession(since: previous)?.hostId, named.hostId)
+        XCTAssertTrue(cache.update(local: true, features: feature, state: pool))
+        XCTAssertNil(cache.refresh)
+        XCTAssertNil(cache.summary(local))
+        XCTAssertNil(cache.summary(named))
+        cache.update(local: true, features: feature, state: pool, force: true)
+        XCTAssertNil(cache.refresh)
+        XCTAssertNil(cache.summary(local))
     }
 
     // spec[verify session.grid.activity] spec[verify session.summary.one]

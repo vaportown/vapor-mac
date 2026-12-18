@@ -650,7 +650,7 @@ public final class VaporViewHandle {
 
     /// Document and overlay can have different SwiftUI roots. Read their native
     /// coordinates on activation, including a scroll since the last layout.
-    @MainActor func bounds(in overlay: VaporViewHandle) -> CGRect? {
+    @MainActor package func bounds(in overlay: VaporViewHandle) -> CGRect? {
         guard let view, let host = overlay.view, view.window != nil, view.window === host.window,
               !view.bounds.isEmpty else { return nil }
         let rect = view.convert(view.bounds, to: host)
@@ -689,6 +689,12 @@ struct VaporViewHandleReader: UIViewRepresentable {
     func updateUIView(_ uiView: UIView, context: Context) { handle.view = uiView }
 }
 #endif
+
+extension View {
+    package func vaporMenuAnchor(_ handle: VaporViewHandle) -> some View {
+        background(VaporViewHandleReader(handle: handle))
+    }
+}
 
 private struct VaporHoverAnchorKey: PreferenceKey {
     static let defaultValue: CGRect = .zero

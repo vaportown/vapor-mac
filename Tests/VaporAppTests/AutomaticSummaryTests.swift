@@ -85,6 +85,35 @@ final class AutomaticSummaryTests: XCTestCase {
         XCTAssertNil(model.change(enabled:false,decline:true))
     }
 
+    // spec[verify helper.vendor-setting]
+    func testOldClientCannotSaveANumberedChoiceOrRetryWithoutTheGuard() async throws {
+        for enabled in [false, true] {
+            let model = AutomaticSummaries(expectedHost: "studio", requiresCatalog: true)
+            let value = status(enabled ? 1 : 0, enabled: enabled)
+            var writes: [[String]] = []
+            func command(_ args: [String]) async throws -> Data {
+                if args == read { return value }
+                if args.last != "models" { writes.append(args) }
+                throw CocoaError(.fileReadUnsupportedScheme)
+            }
+            await model.read(run: command)
+            await model.readModels(run: command)
+            XCTAssertFalse(model.canSend)
+            let decision = try XCTUnwrap(model.change(enabled: false, decline: !enabled))
+            let saved = await model.apply(decision, run: command)
+            XCTAssertFalse(saved)
+            XCTAssertFalse(model.changedElsewhere, "The host confirmed the reviewed policy is unchanged")
+            XCTAssertTrue(model.saveUnconfirmed)
+            XCTAssertTrue(model.needsClientHelp)
+            await model.read { _ in value }
+            await model.readModels { _ in self.models }
+            XCTAssertFalse(model.needsClientHelp)
+            XCTAssertEqual(model.policy?.enabled, enabled)
+            XCTAssertEqual(writes, [["history", "auto-summaries", "off", "--if-host", "studio",
+                                      "--if-revision", enabled ? "1" : "0"]])
+        }
+    }
+
     func testSessionSetupRequiresKnownProviderAndConfirmedLocalHost() {
         func offered(_ provider: ProviderKind, _ host: String?, _ local: String?) -> Bool {
             SessionSummarySetup.offered(provider: provider, host: host, localHost: local, summary: nil)

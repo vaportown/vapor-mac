@@ -30,9 +30,10 @@ struct IntelligenceSettings: View {
 struct ComposerModelSetting: View {
     let store: PoolStore
     let overlayCoordinator: VaporOverlayCoordinator
-    @State private var frame: CGRect = .zero
+    @State private var trigger = VaporViewHandle()
 
     private func choose() {
+        guard let frame = trigger.bounds(in: overlayCoordinator.hostHandle) else { return }
         store.openModelPicker(in: overlayCoordinator, settingsFrame: frame)
     }
 
@@ -46,7 +47,7 @@ struct ComposerModelSetting: View {
             Button("Model · \(store.modelPreference.label)", action: choose)
                 .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 .vaporMenuKeys(overlayCoordinator) { choose() }
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("vaporPanel")) } action: { frame = $0 }
+                .vaporMenuAnchor(trigger)
                 .accessibilityIdentifier("vapor.settings.prompt-model")
         }
         .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.inkMuted)
@@ -126,7 +127,7 @@ struct SummaryInvitation: View {
         private func check() async {
             guard !dismissal.matches(connection.host) else { return }
             let settings = AutomaticSummaries(expectedHost: connection.name,
-                requiresCatalog: store.daemonFeatures?.features.contains(AutomaticSummaries.selectionFeature) == true)
+                requiresCatalog: store.daemonFeatures?.features.contains(DaemonCapabilitySet.summarySelection) == true)
             await settings.read { try await connection.run($0, on: store) }
             if !Task.isCancelled, connection == Connection.current(store), !dismissal.matches(connection.host) {
                 visible = settings.policy?.undecided == true

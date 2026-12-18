@@ -23,9 +23,27 @@ struct SessionProjectionSource: Equatable, Sendable {
     private(set) var revision = SessionListRevision()
     private(set) var replacement: (base: SessionListRevision, offset: Int)?
 
-    // The public list can be set or edited directly. Only trust the order
-    // established by a previous event until the next such write.
+    // Only the tracked list and the event reducer establish order. Direct
+    // writes to the public list, including nested edits, invalidate it.
     private var ordered = false
+
+    init(tracking tasks: [TaskRecord]) {
+        rows = PoolReducer.trackedTasks(tasks)
+        ordered = true
+    }
+
+    // A refresh gets a new revision. Never carry a replay's last edit across
+    // the boundary between the temporary list and the displayed one.
+    mutating func replace(with source: Self) {
+        rows = source.rows
+        ordered = source.ordered
+    }
+
+    mutating func remove(at index: Int) {
+        let wasOrdered = ordered
+        rows.remove(at: index)
+        ordered = wasOrdered
+    }
 
     mutating func update(_ task: TaskRecord, replacing index: Int?) {
         let wasOrdered = ordered

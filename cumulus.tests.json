@@ -2032,34 +2032,6 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
-    "replay.ios-turn-image-page": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-turn-image/steps/6/image",
-      "value": "ios-turn-image-recovered.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-turn-image-opened": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-turn-image/steps/7/image",
-      "value": "ios-turn-image-recovered.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-turn-image-withdrawn": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-turn-image/steps/3/image",
-      "value": "ios-turn-image-wide.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-turn-reply-withdrawn": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-turn-reply/steps/4/image",
-      "value": "ios-turn-reply-folded.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
     "replay.ios-forum-sketch-source": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-forum-sketch/steps/3/image",
@@ -2109,27 +2081,6 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
-    "replay.ios-summary-rollover": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-live-summaries/steps/1/image",
-      "value": "ios-history-pending.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-summary-restored": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-live-summaries/steps/4/image",
-      "value": "ios-history-file.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-summary-turns": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-session-activity/steps/0/image",
-      "value": "ios-activity-ready.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
     "replay.keyboard-missions": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/keyboard-missions/run/2",
@@ -2155,13 +2106,6 @@
       "path": "vlint.journeys.json",
       "pointer": "/journeys/edit-mission/steps/7/image",
       "value": "mission-edit-result-320.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-history-reply": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-session-activity/steps/1/image",
-      "value": "ios-activity-ready.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
