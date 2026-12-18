@@ -629,6 +629,10 @@ public struct NeedsYouNotificationSnapshot: Sendable {
         let host: String?
     }
     private var rows: [String: Row] = [:]
+    // A long session list usually spans only a few Macs. During replay,
+    // probe one key per host instead of scanning the list on every event
+    // that omits its host. A stale host cannot match without a current row.
+    private var hostComponents: Set<String>?
     // A list can be decoded before the feed knows whether there was a gap.
     // The feed consumes or discards this evidence before tracking notifications.
     private var permissionWaits: [String: (session: SessionKey, request: TaskAttention)]?
@@ -639,6 +643,7 @@ public struct NeedsYouNotificationSnapshot: Sendable {
 
     init(_ tasks: [TaskRecord], collectingPermissionWaits: Bool) {
         if collectingPermissionWaits { permissionWaits = [:] }
+        if tasks.count > PoolState.maxTrackedTasks { hostComponents = [] }
         rows.reserveCapacity(tasks.count)
         for task in tasks { update(task, onlyTracked: false) }
     }
@@ -682,6 +687,7 @@ public struct NeedsYouNotificationSnapshot: Sendable {
 
     public mutating func retainOpen(among identifiers: Set<String>) {
         rows = rows.filter { $0.value.open && identifiers.contains($0.key) }
+        hostComponents = nil
     }
 
     /// Returns the identifier if the event resolves an open request. Host-qualified identity and
@@ -704,6 +710,7 @@ public struct NeedsYouNotificationSnapshot: Sendable {
         }
     }
 
+    // spec[impl notification.needs-you.withdrawn]
     // A local socket can omit the host on a task from a host-qualified list.
     // Match PoolReducer.taskMatch while we have the whole list. After pruning,
     // a unique remaining notification cannot establish that the task is unique.
@@ -713,12 +720,20 @@ public struct NeedsYouNotificationSnapshot: Sendable {
         let suffix = ":" + SessionIdentity.component(id)
         let bare = "needs_you" + suffix
         if host != nil && rows[bare] == nil { return exact }
-        var candidate: String?
-        for key in rows.keys where key.hasSuffix(suffix) {
-            if candidate != nil { return host == nil ? nil : exact }
-            candidate = key
+        func resolve(_ matches: some Sequence<String>, startingWith first: String? = nil) -> String? {
+            var candidate = first
+            for key in matches {
+                if candidate != nil { return host == nil ? nil : exact }
+                candidate = key
+            }
+            return candidate ?? exact
         }
-        return candidate ?? exact
+        if let hostComponents {
+            // The exact lookup and the guard above already checked the bare key.
+            let keys = hostComponents.lazy.map { "needs_you:" + $0 + suffix }
+            return resolve(keys.filter { rows[$0] != nil }, startingWith: host == nil ? nil : bare)
+        }
+        return resolve(rows.keys.lazy.filter { $0.hasSuffix(suffix) })
     }
 
     @discardableResult
@@ -741,6 +756,12 @@ public struct NeedsYouNotificationSnapshot: Sendable {
         if onlyTracked && !task.needsYou {
             rows.removeValue(forKey: identifier)
         } else {
+            if previous == nil || prior != identifier, let host = task.hostId {
+                // Use the same byte-preserving encoding as the notification.
+                // Keep the extra storage bounded even across repeated changes of host.
+                hostComponents?.insert(SessionIdentity.component(host))
+                if let count = hostComponents?.count, count > 16 { hostComponents = nil }
+            }
             rows[identifier] = Row(updated: task.updatedAtSecs, open: task.needsYou, host: task.hostId)
         }
         return previous?.open == true && (!task.needsYou || prior != identifier) ? prior : nil

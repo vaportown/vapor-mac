@@ -676,6 +676,48 @@ final class ApprovalsTests: XCTestCase {
         XCTAssertEqual(pruned.openIdentifiers, [key])
     }
 
+    // spec[verify notification.needs-you.withdrawn]
+    func testLargeReplayTracksNewHostsAndRejectsAmbiguousRemovals() {
+        let wait = TaskAttention(kind: .permission, message: "Waiting", sinceSecs: 500)
+        let bare = task("task:%42", attention: wait)
+        var first = bare, second = bare
+        first.hostId = "mac:caf\u{e9}"
+        second.hostId = "mac:cafe\u{301}"
+        let firstKey = NeedsYouReminders.identifier(for: first)
+        let secondKey = NeedsYouReminders.identifier(for: second)
+        let bareKey = NeedsYouReminders.identifier(for: bare)
+        XCTAssertNotEqual(firstKey, secondKey)
+
+        // Exercise both the bounded set of hosts and the full scan.
+        for count in [1, 20] {
+            let history = (0..<PoolState.maxTrackedTasks).map { i in
+                var row = task("older-\(i)")
+                row.hostId = "host-\(i % count)"
+                return row
+            }
+            var replay = NeedsYouNotificationSnapshot(history + [bare], collectingPermissionWaits: true)
+            XCTAssertNil(replay.apply(.taskUpdated(task(bare.id, updatedAt: 999)), host: first.hostId))
+            XCTAssertEqual(replay.openIdentifiers, [bareKey])
+            XCTAssertEqual(replay.apply(.taskUpdated(first), host: nil), bareKey)
+            var copy = replay
+            XCTAssertNil(replay.apply(.taskUpdated(second), host: nil))
+            XCTAssertNil(replay.apply(.taskRemoved(taskId: bare.id), host: nil))
+            XCTAssertEqual(replay.openIdentifiers, [firstKey, secondKey])
+            XCTAssertEqual(replay.apply(.taskRemoved(taskId: bare.id), host: first.hostId), firstKey)
+            XCTAssertEqual(replay.apply(.taskRemoved(taskId: bare.id), host: nil), secondKey)
+            XCTAssertTrue(replay.takePermissionWaits().isEmpty)
+            XCTAssertEqual(copy.apply(.taskUpdated(task(bare.id, updatedAt: 1_001)), host: nil), firstKey)
+            XCTAssertTrue(copy.openIdentifiers.isEmpty)
+
+            var mixed = NeedsYouNotificationSnapshot(history + [bare, first])
+            XCTAssertNil(mixed.apply(.taskRemoved(taskId: bare.id), host: second.hostId))
+            XCTAssertEqual(mixed.apply(.taskRemoved(taskId: bare.id), host: nil), bareKey)
+            mixed.retainOpen(among: [firstKey])
+            XCTAssertNil(mixed.apply(.taskRemoved(taskId: bare.id), host: nil, onlyTracked: true))
+            XCTAssertEqual(mixed.openIdentifiers, [firstKey])
+        }
+    }
+
     func testNotificationSnapshotRequiresAnExactHostAndUsesTheSameRemovalKey() {
         var waiting = task("task:old", attention: TaskAttention(kind: .permission, message: "Waiting", sinceSecs: 1_000))
         waiting.hostId = "caf\u{e9}"
