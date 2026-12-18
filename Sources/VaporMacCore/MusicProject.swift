@@ -45,9 +45,26 @@ public struct MusicProject: Sendable {
     }
 
     private static func acceptable(_ text: String) -> Bool {
-        !text.isEmpty && !text.unicodeScalars.contains {
-            $0.properties.generalCategory == .control || [0x061c, 0x200e, 0x200f].contains($0.value)
-                || (0x2028...0x202e).contains($0.value) || (0x2066...0x206f).contains($0.value)
+        !text.isEmpty && text.unicodeScalars.allSatisfy(visible)
+    }
+
+    private static func visible(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x061c, 0x200e, 0x200f, 0x2028...0x202e, 0x2066...0x206f: return false
+        default: return scalar.properties.generalCategory != .control
+        }
+    }
+
+    private static func validScore(_ score: String) -> Bool {
+        guard score.utf16.count <= 65_536, score.hasPrefix("v19.") || score.hasPrefix("v19/") else { return false }
+        return score.unicodeScalars.allSatisfy { scalar in
+            if scalar.isASCII {
+                switch scalar.value {
+                case 0...32, 35, 37, 63, 127: return false // Controls, space, #, % and ?.
+                default: return true
+                }
+            }
+            return visible(scalar) && !scalar.properties.isWhitespace && scalar.value != 0xFEFF
         }
     }
 
@@ -61,12 +78,10 @@ public struct MusicProject: Sendable {
         }
         let project = try JSONDecoder().decode(Project.self, from: bytes)
         let score = project.score
+        // Reject an oversized score before walking its graphemes or looking for parts.
+        guard project.version == 1, Self.validScore(score) else { throw CocoaError(.fileReadCorruptFile) }
         let parts = score.split(separator: "/", omittingEmptySubsequences: false)
-        guard project.version == 1, score.hasPrefix("v19.") || score.hasPrefix("v19/"),
-              Self.acceptable(score), score.utf16.count <= 65_536,
-              !score.unicodeScalars.contains(where: { $0.properties.isWhitespace || $0.value == 0xFEFF
-                  || "%?#".unicodeScalars.contains($0) }),
-              let head = parts.first, parts.dropFirst().contains(where: { part in
+        guard let head = parts.first, parts.dropFirst().contains(where: { part in
                   guard let first = part.utf8.first, (65...90).contains(first), let separator = part.firstIndex(of: "=") else {
                       return false
                   }

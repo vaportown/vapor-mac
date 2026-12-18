@@ -32,11 +32,13 @@ final class MusicProjectTests: XCTestCase, @unchecked Sendable {
     }
 
     func testUnsafePathsRemainUnshareableEvenForLongScores() throws {
-        let music = String(repeating: "1", count: 6_145)
+        // Each sharp needs nine ASCII bytes in a player URL.
+        let music = String(repeating: "♯", count: 684)
+        XCTAssertTrue(try XCTUnwrap(project("v19.Spring/A=" + music).playerLink).contains("/play/#/"))
         for path in [".", "..", "..\u{301}/../", "part\\other"] {
             XCTAssertNil(try project("v19.Spring/" + path + "/A=" + music).playerLink)
         }
-        for path in ["%2e", "?query", "#private", "\n", "\u{202E}"] {
+        for path in ["%2e", "?query", "#private", "\n", "\u{202E}", " ", "\u{7f}", "\u{81}", "\u{a0}", "\u{feff}"] {
             XCTAssertThrowsError(try project("v19.Spring/" + path + "/A=" + music))
         }
         XCTAssertThrowsError(try project("v19.A/A=1", model: "Private\nOwner"))
