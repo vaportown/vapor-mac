@@ -1,1 +1,0 @@
-- Move between session cards with the arrow keys without refreshing the rest of the grid.
