@@ -91,6 +91,59 @@ final class SharedModelCacheTests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    func testExplicitRepairPublishesOnlyVerifiedFilesAndPreservesTheDamagedCopy() async throws {
+        try await withStore { store in
+            let manifest = try JSONDecoder().decode(ModelManifest.self, from: receipt())
+            let current = try store.directory([manifest.name, "weights"], create: true)
+            try Data("bad".utf8).write(to: current.appendingPathComponent("index"))
+            let staging = try store.directory([".partial", "vapor-install", manifest.name, "weights"], create: true)
+            try data.write(to: staging.appendingPathComponent("index"))
+            let (updates, writer) = AsyncStream<Int64>.makeStream()
+            let installer = ModelInstaller(store: store, manifest: manifest, progress: { writer.yield($0) }, allowRepair: true)
+            _ = try await installer.install { _ in
+                XCTFail("A verified staged file must be reusable offline.")
+                return URL(fileURLWithPath: "/dev/null")
+            }
+            writer.finish()
+            var progress: [Int64] = []
+            for await bytes in updates { progress.append(bytes) }
+            XCTAssertEqual(progress, [3])
+            XCTAssertNotNil(try store.verifiedEntry(for: manifest))
+            let quarantine = try store.directory([".partial", "vapor-quarantine"], create: false)
+            let files = try FileManager.default.contentsOfDirectory(at: quarantine, includingPropertiesForKeys: nil)
+            XCTAssertEqual(files.count, 1)
+            let old = try XCTUnwrap(files.first).appendingPathComponent("weights/index")
+            XCTAssertEqual(try Data(contentsOf: old), Data("bad".utf8))
+        }
+    }
+
+    func testCancelledInstallKeepsTheStagedFileAndLeavesNoReceipt() async throws {
+        try await withStore { store in
+            let manifest = try JSONDecoder().decode(ModelManifest.self, from: receipt())
+            let staging = try store.directory([".partial", "vapor-install", manifest.name, "weights"], create: true)
+            let staged = staging.appendingPathComponent("index")
+            try data.write(to: staged)
+            let task = Task {
+                let installer = ModelInstaller(store: store, manifest: manifest, progress: { _ in
+                    withUnsafeCurrentTask { $0?.cancel() }
+                })
+                _ = try await installer.install { _ in URL(fileURLWithPath: "/dev/null") }
+            }
+            do { try await task.value; XCTFail("Cancellation must stop publication.") } catch is CancellationError {}
+            XCTAssertEqual(try Data(contentsOf: staged), data)
+            XCTAssertNil(store.installedEntry(for: manifest))
+        }
+    }
+
+    func testFastInventoryCheckRejectsTruncatedFiles() async throws {
+        try await withStore { store in
+            let manifest = try JSONDecoder().decode(ModelManifest.self, from: receipt())
+            let folder = try store.directory([manifest.name, "weights"], create: true)
+            try Data("ab".utf8).write(to: folder.appendingPathComponent("index"))
+            XCTAssertThrowsError(try store.verifyDirectory(folder.deletingLastPathComponent(), manifest: manifest, verifyContents: false))
+        }
+    }
+
     func testRejectsPathsOutsideManifestAndUnexpectedLinks() async throws {
         XCTAssertThrowsError(try JSONDecoder().decode(ModelManifest.self, from: receipt(path: "../weights")))
         try await withStore { store in

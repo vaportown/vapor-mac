@@ -192,10 +192,17 @@ struct OnboardingView: View {
                         "Claude, Codex, and Antigravity usage side by side, with sessions moved before a limit stops them.")
                 feature(.warning, "Know when you’re needed",
                         "Sessions waiting on you rise to the top, and a notification tells you.")
+                feature(.sparkle, "Ask questions offline",
+                        "Download a model once. Ask about text or a project folder without signing in.")
+                Button("Set up offline chat") { store.onOpenLocalWindow?() }
+                    .buttonStyle(VaporActionButtonStyle())
+                    .padding(.leading, 34)
+                    .accessibilityHint("Check the model on this Mac without signing in or starting a download.")
+                    .accessibilityIdentifier("vapor.onboarding.local")
             }
             .padding(.top, 8)
             Spacer()
-            Text("Setup takes about a minute. Vapor never needs Accessibility, Input Monitoring, or Screen Recording.")
+            Text("Vapor never needs Accessibility, Input Monitoring, or Screen Recording.")
                 .font(VaporFont.reading(11))
                 .foregroundStyle(VaporTheme.inkSubtle)
                 .padding(.bottom, 16)

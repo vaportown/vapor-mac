@@ -145,9 +145,10 @@ public final class VaporOverlayCoordinator {
 
     public var isMenuOpen: Bool { activeMenu != nil || modelPicker != nil || hoverCard?.interactive == true }
 
-    public func showModelPicker(preference: Binding<SessionModelPreference>, checkSupport: @escaping @MainActor () async -> Bool?) {
+    public func showModelPicker(preference: Binding<SessionModelPreference>, openLocal: (@MainActor () -> Void)? = nil,
+                                checkSupport: @escaping @MainActor () async -> Bool?) {
         dismiss()
-        modelPicker = VaporSessionModelPicker(preference: preference, checkSupport: checkSupport)
+        modelPicker = VaporSessionModelPicker(preference: preference, openLocal: openLocal, checkSupport: checkSupport)
     }
 
     @ObservationIgnored public var onSearchMenuDismiss: (() -> Void)?
@@ -314,16 +315,19 @@ public final class VaporOverlayCoordinator {
         let modifiers = modifiers.selectionModifiers
         if key == .escape, isMenuOpen { dismiss(); return true }
         guard modelPicker != nil || activeMenu != nil else { return false }
-        if let picker = modelPicker, modifiers == .command, key == "." { picker.toggleUltra(); return true }
+        if let picker = modelPicker, modifiers == .command, key == "." {
+            if !picker.highlightsLocal { picker.toggleUltra() }
+            return true
+        }
         guard modifiers.isEmpty else { return key == .return }
         if let picker = modelPicker {
             switch key {
             case .downArrow: picker.move(1)
             case .upArrow: picker.move(-1)
             case .home, .end: picker.moveToEdge(last: key == .end)
-            case .rightArrow: picker.enter(picker.highlighted)
+            case .rightArrow: if !picker.highlightsLocal { picker.enter(picker.highlighted) }
             case .leftArrow: _ = picker.back()
-            case .return, .space: if picker.select(picker.highlighted) { dismiss() }
+            case .return, .space: if picker.commitHighlight() { dismiss() }
             default: return false
             }
             return true

@@ -12,7 +12,8 @@ LOG_DIR="$(mktemp -d)"
 trap 'rm -rf "$LOG_DIR"' EXIT
 mkdir -p "$OUT_DIR"
 source "$ROOT_DIR/scripts/apple-toolchain.sh"
-vapor_swift_build --package-path "$ROOT_DIR" --disable-sandbox
+# Match the test replays so the demo can reuse the same build and jobs limit.
+vapor_swift_test_build -c debug
 PRODUCT_DIR="$(vapor_development_products --package-path "$ROOT_DIR")"
 VAPOR_MAC_LOG_PATH="$LOG_DIR/vapor-mac.jsonl" \
 VAPOR_MAC_STATE_PATH="$LOG_DIR/vapor-mac-state.json" \

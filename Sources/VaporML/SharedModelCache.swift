@@ -8,7 +8,7 @@ import Foundation
 import Security
 #endif
 
-public enum ModelStoreError: LocalizedError {
+public enum ModelStoreError: LocalizedError, Equatable {
     case unavailable(String)
     public var errorDescription: String? {
         switch self { case .unavailable(let message): return message }
@@ -38,12 +38,14 @@ public struct ModelManifest: Codable, Hashable, Sendable {
               hex(revision, length: 40), (1...1024).contains(files.count), Set(files.map(\.path)).count == files.count else {
             throw ModelStoreError.unavailable("Invalid model revision or repository.")
         }
+        var total: Int64 = 0
         for file in files {
             let components = file.path.components(separatedBy: "/")
-            guard file.bytes >= 0, hex(file.sha256, length: 64), file.url.scheme == "https", file.url.host != nil, file.url.user == nil, file.url.password == nil,
+            guard file.bytes >= 0, file.bytes <= Int64.max - total, hex(file.sha256, length: 64), file.url.scheme == "https", file.url.host != nil, file.url.user == nil, file.url.password == nil,
                   components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("\\") && !$0.contains("\0") }) else {
                 throw ModelStoreError.unavailable("Invalid model artifact in " + repository)
             }
+            total += file.bytes
         }
         self.repository = repository
         self.revision = revision
@@ -131,7 +133,7 @@ struct ModelStore: Sendable {
     }
 
     func verifyDirectory(_ directory: URL, manifest: ModelManifest, verifyContents: Bool = true) throws {
-        let expected = Set(manifest.files.map(\.path))
+        let expected = Dictionary(uniqueKeysWithValues: manifest.files.map { ($0.path, $0.bytes) })
         var actual = Set<String>()
         func walk(_ parent: URL, _ prefix: String) throws {
             guard prefix.count < 2048 else { throw ModelStoreError.unavailable("Invalid model directory nesting.") }
@@ -141,13 +143,18 @@ struct ModelStore: Sendable {
                 guard lstat(child.path, &info) == 0 else { throw CocoaError(.fileReadUnknown) }
                 switch info.st_mode & S_IFMT {
                 case S_IFDIR: try walk(child, prefix + item + "/")
-                case S_IFREG: actual.insert(prefix + item)
+                case S_IFREG:
+                    let path = prefix + item
+                    guard expected[path] == info.st_size else {
+                        throw ModelStoreError.unavailable("Unexpected file or size in model directory.")
+                    }
+                    actual.insert(path)
                 default: throw ModelStoreError.unavailable("Unexpected link in model directory.")
                 }
             }
         }
         try walk(directory, "")
-        guard actual == expected else { throw ModelStoreError.unavailable("The model file list does not match its manifest.") }
+        guard actual == Set(expected.keys) else { throw ModelStoreError.unavailable("The model file list does not match its manifest.") }
         if verifyContents {
             for file in manifest.files { try Self.verify(directory.appendingPathComponent(file.path), file) }
         }
@@ -191,6 +198,8 @@ struct ModelStore: Sendable {
 struct ModelInstaller: Sendable {
     let store: ModelStore
     let manifest: ModelManifest
+    var progress: (@Sendable (Int64) -> Void)?
+    var allowRepair = false
 
     /// Receipts keep the original pinned manifest, so a change of download host
     /// preserves cache recognition for both new clients and previously shipped clients.
@@ -203,49 +212,107 @@ struct ModelInstaller: Sendable {
             guard errno == EWOULDBLOCK else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
             try await Task.sleep(for: .milliseconds(250))
         }
-        if let current = try store.verifiedEntry(for: manifest) { return current }
-
+        try Task.checkCancellation()
+        let destination = store.root.appendingPathComponent(manifest.name)
+        var existing = stat()
+        var repair = false
+        let exists = lstat(destination.path, &existing) == 0
+        if exists {
+            guard existing.st_mode & S_IFMT == S_IFDIR else { throw CocoaError(.fileWriteFileExists) }
+            do {
+                try store.verifyDirectory(destination, manifest: manifest)
+                if let current = store.installedEntry(for: manifest) { return current }
+                // Recover an interrupted publication by writing only the missing receipt.
+            } catch is ModelStoreError where allowRepair {
+                repair = true
+            }
+        } else if errno != ENOENT {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
         var root = store.root
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try root.setResourceValues(values)
         let entries = try store.directory([".entries"], create: true)
-        let destination = store.root.appendingPathComponent(manifest.name)
-        var existing = stat()
-        if lstat(destination.path, &existing) == 0 {
-            // Recover an interrupted publication without replacing any existing files.
-            guard existing.st_mode & S_IFMT == S_IFDIR else { throw CocoaError(.fileWriteFileExists) }
-            try store.verifyDirectory(destination, manifest: manifest)
-        } else {
+        if repair || !exists {
             let stageParts = [".partial", "vapor-install", manifest.name]
             let stage = try store.directory(stageParts, create: true)
             let config = URLSessionConfiguration.ephemeral
+            config.urlCredentialStorage = nil
+            config.httpCookieStorage = nil
             config.timeoutIntervalForResource = 24 * 60 * 60
             let session = URLSession(configuration: config)
             defer { session.invalidateAndCancel() }
+            var completed: Int64 = 0
             for file in manifest.files {
+                try Task.checkCancellation()
                 let components = file.path.components(separatedBy: "/")
                 let folder = try store.directory(stageParts + components.dropLast(), create: true)
                 let output = folder.appendingPathComponent(components.last!)
                 if FileManager.default.fileExists(atPath: output.path) {
                     do {
                         try ModelStore.verify(output, file)
+                        completed += file.bytes
+                        progress?(completed)
                         continue
                     } catch is ModelStoreError {
                         let quarantine = try store.directory([".partial", "vapor-quarantine"], create: true)
                         try FileManager.default.moveItem(at: output, to: quarantine.appendingPathComponent(UUID().uuidString))
                     }
                 }
-                let (download, response) = try await session.download(from: downloadURL(file))
+                let meter = ModelTransfer(previous: completed, size: file.bytes, progress: progress)
+                let (download, response) = try await session.download(from: downloadURL(file), delegate: meter)
                 defer { try? FileManager.default.removeItem(at: download) }
                 guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
                 try ModelStore.verify(download, file)
                 try FileManager.default.moveItem(at: download, to: output)
+                completed += file.bytes
+                progress?(completed)
             }
             try store.verifyDirectory(stage, manifest: manifest, verifyContents: false)
-            try FileManager.default.moveItem(at: stage, to: destination)
+            try Task.checkCancellation()
+            if repair {
+                // Publish only after the replacement passes verification. Keep the damaged
+                // files out of the live cache and preserve them for other users of the store.
+                let quarantine = try store.directory([".partial", "vapor-quarantine"], create: true)
+                guard renamex_np(stage.path, destination.path, UInt32(RENAME_SWAP)) == 0 else {
+                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                }
+                try FileManager.default.moveItem(at: stage, to: quarantine.appendingPathComponent(UUID().uuidString))
+            } else {
+                try FileManager.default.moveItem(at: stage, to: destination)
+            }
         }
         try JSONEncoder().encode(manifest).write(to: entries.appendingPathComponent(manifest.name + ".json"), options: .atomic)
         return destination
+    }
+}
+
+private final class ModelTransfer: NSObject, URLSessionDownloadDelegate {
+    let previous: Int64
+    let size: Int64
+    let progress: (@Sendable (Int64) -> Void)?
+
+    init(previous: Int64, size: Int64, progress: (@Sendable (Int64) -> Void)?) {
+        self.previous = previous
+        self.size = size
+        self.progress = progress
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didWriteData bytesWritten: Int64, totalBytesWritten total: Int64,
+                    totalBytesExpectedToWrite: Int64) {
+        guard (0...size).contains(total) else { downloadTask.cancel(); return }
+        if total < size { progress?(previous + total) }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didFinishDownloadingTo location: URL) {}
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        let url = request.url
+        completionHandler(url?.scheme == "https" && url?.user == nil && url?.password == nil ? request : nil)
     }
 }

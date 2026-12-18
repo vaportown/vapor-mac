@@ -477,7 +477,7 @@ final class VaporComposerTextView: NSTextView {
 
     /// After Tab, Command-Return belongs to the same prompt as its Send
     /// button. During a transition there may be no unique editor.
-    static func submit(in window: NSWindow?) {
+    static func submit(in window: NSWindow?, onDevice: Bool = false) {
         var prompt: VaporComposerTextView?
         func visit(_ view: NSView) -> Bool {
             if view.isHidden || view.alphaValue == 0 { return true }
@@ -490,12 +490,14 @@ final class VaporComposerTextView: NSTextView {
             for child in view.subviews where !visit(child) { return false }
             return true
         }
-        guard let root = window?.contentView, visit(root), let prompt,
+        guard let root = window?.contentView, visit(root), let prompt, prompt.isTextOnly == onDevice,
               prompt.isEditable, !prompt.hasMarkedText() else { return }
         prompt.onSubmit?()
     }
 
     var onSubmit: (() -> Void)?
+    /// Offline chat must never turn pasted text into an attachment on disk.
+    var isTextOnly = false
     var onFocusChange: ((Bool) -> Void)?
     var onAttach: (@MainActor @Sendable ([ComposerAttachment]) -> Void)?
     var onNotice: ((String) -> Void)?
@@ -725,7 +727,17 @@ final class VaporComposerTextView: NSTextView {
 
     override func paste(_ sender: Any?) {
         guard isEditable, !hasMarkedText() else { return }
+        if isTextOnly {
+            pasteTextOnly(from: .general)
+            return
+        }
         deliver(ComposerAttachmentStore.contents(of: .general))
+    }
+
+    func pasteTextOnly(from pasteboard: NSPasteboard) {
+        guard isEditable, !hasMarkedText(), isTextOnly else { return }
+        if let text = pasteboard.string(forType: .string) { insertPlainText(text) }
+        else { onNotice?("Paste text into this chat. Files and images stay out of the prompt.") }
     }
 
     override func pasteAsPlainText(_ sender: Any?) {
@@ -761,11 +773,11 @@ final class VaporComposerTextView: NSTextView {
     // MARK: Drag and drop
 
     override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
-        Self.attachmentDragTypes + [.string]
+        isTextOnly ? [.string] : Self.attachmentDragTypes + [.string]
     }
 
     private func attachmentDrag(for pasteboard: NSPasteboard) -> AttachmentDrag? {
-        guard isEditable else { return nil }
+        guard isEditable, !isTextOnly else { return nil }
         if ComposerAttachmentStore.offersFileURLs(pasteboard) {
             return .files
         }
@@ -1107,6 +1119,7 @@ struct VaporComposerTextArea: NSViewRepresentable {
     var beforeReplacingDraft: () -> Void = {}
     var speech = ComposerSpeech()
     var trailingInset: CGFloat = 0
+    var isTextOnly = false
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -1117,6 +1130,12 @@ struct VaporComposerTextArea: NSViewRepresentable {
         let coordinator = context.coordinator
         let textView = scrollView.composerTextView
 
+        if isTextOnly {
+            textView.isTextOnly = true
+            textView.registerForDraggedTypes(textView.acceptableDragTypes)
+            textView.setAccessibilityIdentifier("vapor.local.input")
+            textView.setAccessibilityLabel("Message on this Mac")
+        }
         textView.delegate = coordinator
         textView.string = text
         textView.onNotice = { [weak coordinator] message in

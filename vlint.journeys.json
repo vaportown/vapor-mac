@@ -233,7 +233,7 @@
       "title": "Recover when the local daemon is unavailable",
       "start": "Same offscreen runner as home-harnesses-and-sessions. These checkpoints inspect connection recovery affordances; the separate scenario harness exercises clicks.",
       "steps": [
-        {"action": "Open Home while vapord is disconnected.", "expect": "Send is disabled. Home explains the connection problem and offers to start the local service.", "image": "07-home-offline.png"},
+        {"action": "Open Home while vapord is disconnected.", "expect": "Send is disabled. On this Mac opens offline chat. Home explains the connection problem and offers to start the local service.", "image": "07-home-offline.png"},
         {
           "action": "Restore the daemon connection and its initial snapshot.",
           "expect": "Home shows harness quotas and the enabled composer again, with the same panel geometry.",
@@ -290,6 +290,55 @@
         "Sources/VaporApp/MenuSessionsView.swift"
       ]
     },
+    "on-device-folder": {
+      "title": "Review a local change, undo it, and protect a newer edit",
+      "start": "Open an empty offline chat in the menu bar. A synthetic chooser returns a temporary project containing Playback.swift. A simulated model drives the same local file tools as the app.",
+      "steps": [
+        {"action": "Choose Folder and select MovieKit.", "expect": "Suggest edits starts off. The model has received no prompt or file.", "image": "folder-read-only.png"},
+        {"action": "Ask for the default playback rate.", "expect": "The reply shows what Vapor searched and read. The model had no edit tool.", "image": "folder-actions.png"},
+        {"action": "Turn on Suggest edits and ask for a playback rate of 1.", "expect": "The review shows the path and numbered changes. The file on disk has its original value.", "image": "folder-review.png"},
+        {"action": "Select Before in a 320-point window.", "expect": "The original file shows a playback rate of 2. Apply edit stays available.", "image": "folder-before.png"},
+        {"action": "Select After at the same width.", "expect": "The full proposed file fits and the review actions stay available.", "image": "folder-after.png"},
+        {"action": "Go back, save a follow-up draft, reopen the review, and choose Apply edit.", "expect": "Only the approved file changes. Undo appears beside its name.", "image": "folder-saved.png"},
+        {"action": "Undo that edit. Discard another proposal. Change the file outside Vapor before accepting the next one.", "expect": "Undo restores the original bytes. Discard and a stale approval leave the file alone. Vapor advises asking for a new edit.", "image": "folder-stale.png"},
+        {"action": "Add Intro.swift and Outro.swift to the project. Ask for edits to both files. Choose Next file.", "expect": "The second file shows its own changes. Both edits remain unsaved.", "image": "folder-pair.png"},
+        {"action": "Apply the second edit. Review and discard the remaining edit. Undo the saved edit.", "expect": "Saving one file returns to chat. The other file requires a new review. Discard and Undo restore the two original files.", "image": "folder-pending.png"}
+      ],
+      "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.OnDeviceChatTests/testReadReviewApplyUndoAndRejectStaleEdits"],
+      "sources": [
+        "Sources/VaporApp/OnDeviceChat.swift",
+        "Sources/VaporApp/OnDeviceChatView.swift",
+        "Sources/VaporApp/OnDeviceFolder.swift",
+        "Sources/VaporApp/OnDeviceFolderView.swift",
+        "Tests/VaporAppTests/OnDeviceChatTests.swift"
+      ]
+    },
+    "on-device-chat": {
+      "title": "Prepare offline chat, stop a download, and ask a question",
+      "start": "Open the menu bar panel with an unsent session prompt and no daemon. The synthetic runtime reports a model to download. The offscreen Mac runner uses no model files, network, or provider login.",
+      "steps": [
+        {"action": "Choose On this Mac while the host is offline.", "expect": "The panel shows the download size and source before any transfer starts. The session prompt stays separate.", "image": "local-offer.png"},
+        {"action": "Choose Download model.", "expect": "The panel shows the transferred size, progress at 41%, and Stop.", "image": "local-progress.png"},
+        {"action": "Stop the download.", "expect": "The panel explains what Vapor kept and offers another download.", "image": "local-retry.png"},
+        {"action": "Download again and wait for the local reply test.", "expect": "Ready offline appears after the test. A new message can start with Summarize notes.", "image": "local-ready.png"},
+        {"action": "Choose Summarize notes, paste the review notes, and press Send. Choose Ready offline to test again.", "expect": "The question and answer appear in the panel. The new test omits the chat. No pending session or hosted prompt was created.", "image": "local-answer.png"},
+        {"action": "Open the same chat in a 320-point window.", "expect": "The local reply and Copy fit beside the message controls.", "image": "local-window-320.png"},
+        {"action": "Read the reply at 720 points. Remove the chat and go back.", "expect": "The window shows the same reply. Removing the chat leaves the session draft intact.", "image": "local-window-720.png"}
+      ],
+      "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.OnDeviceChatTests/testSetUpStopRetryAndAskFromTheOfflinePanel"],
+      "sources": [
+        "Sources/VaporApp/DispatchBar.swift",
+        "Sources/VaporUI/VaporSessionModelPicker.swift",
+        "Sources/VaporApp/OnDeviceChat.swift",
+        "Sources/VaporApp/OnDeviceChatView.swift",
+        "Sources/VaporApp/OnDeviceSetup.swift",
+        "Sources/VaporApp/OnDeviceWindow.swift",
+        "Sources/VaporApp/OnDeviceHost.swift",
+        "Sources/VaporML/VaporLocalAgent.swift",
+        "Tests/VaporAppTests/OnDeviceChatTests.swift",
+        "Tests/VaporMLTests/VaporLocalAgentTests.swift"
+      ]
+    },
     "compose-a-prompt": {
       "title": "Write a prompt with several lines and attached files",
       "start": "Same offscreen runner as home-harnesses-and-sessions. Typing, Return, paste and drop are exercised by the scenario harness, which types two lines, checks the field holds both and grew, and dispatches with Command-Return.",
@@ -297,7 +346,7 @@
         {"action": "Write a three-line prompt while eight sessions are running.", "expect": "All three lines fit above the controls. Typing hides the shortcut or Set shortcut button. The session list starts below the box.", "image": "08-home-busy-multiline.png"},
         {"action": "Use + to attach a screenshot, a source file, and a folder to a two-line prompt. Paste 84 lines of text.", "expect": "Four labeled attachments fit below the text, each with a remove button. The long filename shortens. The + button and Send sit on the next line.", "image": "21-composer-attachments.png"},
         {"action": "Add an image to a long prompt.", "expect": "The scroll indicator sits against the right edge of the prompt box. Text wraps before the indicator. The image, model, and Send stay below the scrolling text.", "image": "22-composer-long-prompt-attachment.png"},
-        {"action": "Open the model picker beside the prompt.", "expect": "The menu marks the current choice, groups models by tier, and offers Done.", "image": "09-custom-provider-menu-open.png"},
+        {"action": "Open the model picker beside the prompt.", "expect": "The menu marks the current choice and groups models by tier. On this Mac opens a separate offline chat.", "image": "09-custom-provider-menu-open.png"},
         {"action": "Paste three screenshots.", "expect": "Three attachments labeled Image appear on one line above the controls. Each has a preview icon and a remove button.", "image": "24-composer-three-images.png"},
         {"action": "Paste three more.", "expect": "Six picture icons on one line. The field is the same height as with three.", "image": "25-composer-six-images.png"},
         {"action": "Paste until there are fourteen.", "expect": "Seven image icons and +7 share one line above the controls.", "image": "26-composer-fourteen-images.png"}
@@ -326,7 +375,7 @@
         {"action": "Choose Add login in setup.", "expect": "The inline form offers a client picker and Sign in. The setup card does not repeat the actions.", "image": "11a-first-harness-setup.png"},
         {"action": "Close the form and hide setup before adding the first harness.", "expect": "Provider logins offers Find on this Mac and Add login.", "image": "11b-first-harness-hidden.png"},
         {"action": "Open Add login and simulate cancelling Claude sign-in.", "expect": "The inline form keeps the picker, shows the Claude error, and offers one Sign in action.", "image": "04-add-harness.png"},
-        {"action": "Open the welcome window.", "expect": "The welcome page introduces sending prompts, monitoring usage, and seeing when a session needs you.", "image": "60-onboarding-0-welcome.png"},
+        {"action": "Open the welcome window.", "expect": "The welcome page offers offline chat setup and introduces sending prompts, monitoring usage, and seeing when a session needs you.", "image": "60-onboarding-0-welcome.png"},
         {"action": "Continue to setup.", "expect": "The page shows which components are available and how to finish setup.", "image": "60-onboarding-1-install.png"},
         {"action": "Review permissions.", "expect": "The page explains each permission. Allow and Open Settings fit beside the descriptions without clipping.", "image": "60-onboarding-2-permissions.png"},
         {"action": "Finish setup.", "expect": "The page explains how to open the menu and send a first prompt. It offers Option-Space, Choose shortcut, and Use menu bar only. Open Vapor works without a shortcut.", "image": "60-onboarding-3-try-it.png"},
@@ -431,7 +480,7 @@
         {"action": "Stop an installed local browser daemon, then open Tools in Settings.", "expect": "The stopped state offers Start Vapor Browser while Command-Shift-B can start the installed service and show its window.", "image": "14-browser-stopped.png"},
         {"action": "Open Tools in Settings on a Mac without Vapor Browser installed.", "expect": "Install Vapor Browser appears beside Copy install command. Command-Shift-B opens the same installer.", "image": "15-browser-missing.png"},
         {"action": "Choose a tab that closed before its show request completed.", "expect": "The notice explains how to choose another tab. Dismiss notice leaves the browser controls available.", "image": "16-browser-open-error.png"},
-        {"action": "Open Vapor while the separate vapord daemon is unavailable.", "expect": "Open App stays enabled in the footer. The prompt shows vapord offline in place of the model picker. Home offers Start Daemon and Retry.", "image": "07-home-offline.png"}
+        {"action": "Open Vapor while the separate vapord daemon is unavailable.", "expect": "Open App stays enabled in the footer. On this Mac replaces the model picker. Home offers Start Daemon and Retry.", "image": "07-home-offline.png"}
       ],
       "run": [
         "bash",

@@ -20,79 +20,84 @@ struct PoolView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            DispatchBar(store: store, overlayCoordinator: overlayCoordinator,
-                        onCompose: { store.browsePromptHistory() })
+            if store.localChat.showsPanel {
+                OnDeviceChatView(chat: store.localChat, menus: overlayCoordinator, back: store.leaveLocalChat,
+                                 expand: { store.onOpenLocalWindow?() })
+            } else {
+                DispatchBar(store: store, overlayCoordinator: overlayCoordinator,
+                            onCompose: { store.browsePromptHistory() })
 
-            if LocalDaemonDiscovery.isTranslocatedOrDMG(bundlePath: Bundle.main.bundlePath) {
-                banner(
-                    glyph: .warning,
-                    tint: VaporTheme.warn,
-                    text: "Move Vapor.app to /Applications to enable updates, built-in helpers, and Launch at Login.",
-                    primaryAction: VaporNoticeAction(label: "Reveal in Finder") {
-                        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
-                    }
-                )
-            }
+                if LocalDaemonDiscovery.isTranslocatedOrDMG(bundlePath: Bundle.main.bundlePath) {
+                    banner(
+                        glyph: .warning,
+                        tint: VaporTheme.warn,
+                        text: "Move Vapor.app to /Applications to enable updates, built-in helpers, and Launch at Login.",
+                        primaryAction: VaporNoticeAction(label: "Reveal in Finder") {
+                            NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+                        }
+                    )
+                }
 
-            if showsTelemetryNotice {
-                banner(
-                    glyph: .info,
-                    tint: tintForNotice(.info),
-                    text: TelemetryNoticeCopy.notice,
-                    primaryAction: VaporNoticeAction(label: "OK") {
+                if showsTelemetryNotice {
+                    banner(
+                        glyph: .info,
+                        tint: tintForNotice(.info),
+                        text: TelemetryNoticeCopy.notice,
+                        primaryAction: VaporNoticeAction(label: "OK") {
+                            TelemetryController.shared.noticeShown()
+                            keepsTelemetryNotice = false
+                        },
+                        secondaryAction: VaporNoticeAction(label: "Turn off") {
+                            TelemetryController.shared.setEnabled(false)
+                            keepsTelemetryNotice = false
+                        }
+                    )
+                    .accessibilityIdentifier("vapor.telemetry.notice")
+                    .background(HostWindowReader { [telemetryNoticeWindow] in telemetryNoticeWindow.window = $0 })
+                    .task(id: [TelemetryController.shared.needsNotice, store.isPopoverOpen]) {
+                        // Counted as seen after 10 s in the open, key, unoccluded panel, or when
+                        // dismissed. Closing or covering the panel starts the count again.
+                        guard TelemetryController.shared.needsNotice, store.isPopoverOpen else { return }
+                        var seen: Duration = .zero
+                        while seen < TelemetryNoticeVisibility.required {
+                            try? await Task.sleep(for: TelemetryNoticeVisibility.step)
+                            if Task.isCancelled { return }
+                            let onScreen = TelemetryNoticeVisibility.isOnScreen(popoverOpen: store.isPopoverOpen,
+                                                                                panel: telemetryNoticeWindow.window)
+                            seen = TelemetryNoticeVisibility.advance(seen, onScreen: onScreen)
+                        }
+                        keepsTelemetryNotice = true
                         TelemetryController.shared.noticeShown()
-                        keepsTelemetryNotice = false
-                    },
-                    secondaryAction: VaporNoticeAction(label: "Turn off") {
-                        TelemetryController.shared.setEnabled(false)
-                        keepsTelemetryNotice = false
                     }
-                )
-                .accessibilityIdentifier("vapor.telemetry.notice")
-                .background(HostWindowReader { [telemetryNoticeWindow] in telemetryNoticeWindow.window = $0 })
-                .task(id: [TelemetryController.shared.needsNotice, store.isPopoverOpen]) {
-                    // Counted as seen after 10 s in the open, key, unoccluded panel, or when
-                    // dismissed. Closing or covering the panel starts the count again.
-                    guard TelemetryController.shared.needsNotice, store.isPopoverOpen else { return }
-                    var seen: Duration = .zero
-                    while seen < TelemetryNoticeVisibility.required {
-                        try? await Task.sleep(for: TelemetryNoticeVisibility.step)
-                        if Task.isCancelled { return }
-                        let onScreen = TelemetryNoticeVisibility.isOnScreen(popoverOpen: store.isPopoverOpen,
-                                                                            panel: telemetryNoticeWindow.window)
-                        seen = TelemetryNoticeVisibility.advance(seen, onScreen: onScreen)
+                }
+
+                if store.state.subscriptionRequired {
+                    VaporUpgradeBanner(
+                        message: CloudBillingStatus.upgradeMessage(for: store.cloudBilling),
+                        upgradeURL: CloudBillingStatus.portalURL,
+                        actionTitle: CloudBillingStatus.upgradeTitle(for: store.cloudBilling)
+                    ) {
+                        store.openAccountPortal()
                     }
-                    keepsTelemetryNotice = true
-                    TelemetryController.shared.noticeShown()
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
                 }
-            }
 
-            if store.state.subscriptionRequired {
-                VaporUpgradeBanner(
-                    message: CloudBillingStatus.upgradeMessage(for: store.cloudBilling),
-                    upgradeURL: CloudBillingStatus.portalURL,
-                    actionTitle: CloudBillingStatus.upgradeTitle(for: store.cloudBilling)
-                ) {
-                    store.openAccountPortal()
+                if let notice = store.notice {
+                    banner(
+                        glyph: glyphForNotice(notice.tone),
+                        tint: tintForNotice(notice.tone),
+                        text: notice.message,
+                        primaryAction: notice.primaryAction,
+                        secondaryAction: notice.secondaryAction
+                    ) {
+                        store.dismissNotice()
+                    }
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-            }
 
-            if let notice = store.notice {
-                banner(
-                    glyph: glyphForNotice(notice.tone),
-                    tint: tintForNotice(notice.tone),
-                    text: notice.message,
-                    primaryAction: notice.primaryAction,
-                    secondaryAction: notice.secondaryAction
-                ) {
-                    store.dismissNotice()
-                }
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
-
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
             bottomBar
         }
