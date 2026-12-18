@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "Pinned vlint 0.9.3 mapped 72 journeys, 27 commands, 484 steps and 476 distinct images. All 62 documented names and 333 source and runner paths resolved. Verified VLINT_WALK_DIR, output names and iPhone frame inventories. Version 2 failed. Extra steps, missing actions and swapped Links frames broke the claim. A note did not. All 23 CI scope checks passed. Hosted run 50233083066 produced all 21 dedicated Files, Music and Links frames before the media job hit its outer time limit. The earlier Links page clipped the guidance, so the replay now verifies the steps above pagination before hiding them. This update needs the dedicated simulator.",
-    "fingerprint": "b7d8483595a922fe281668cafd8561547f8c70a8f82eabf9cd08c324b5c30ee1"
+    "evidence": "The pinned vlint 0.9.3 map resolves move-missions to the real mixed-grid test. Its four images use VLINT_WALK_DIR in the mapped order. The hidden window prohibits activation and checks the removed target, a fresh drop at the same point and the resulting order. The Cumulus cases reject an incorrect runner or recovery image.",
+    "fingerprint": "71cf8998f45488554cf9c6f38ad4fc1c190187f3c81cadaa8808336ead0f66da"
   },
   "mac.minimum": {
     "assessment": "supported",

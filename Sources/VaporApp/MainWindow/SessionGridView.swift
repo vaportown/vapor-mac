@@ -148,7 +148,7 @@ private struct SessionGridDocument: View {
     @State private var renderWindow = SessionRenderWindow()
     /// Lets a cell slide between sections (pin, unpin) instead of fading.
     @Namespace private var cellSpace
-    @State private var canDropMission = false
+    @State private var missionDrop = MissionDropSession()
     @State private var lastMissionRead: (next: MissionBoundary, displayed: Int)?
     @State private var settledMissionFilter = ""
     @Environment(\.layoutDirection) private var direction
@@ -284,14 +284,10 @@ private struct SessionGridDocument: View {
                                     scope: actionScope, store: store, model: model, overlayCoordinator: overlayCoordinator)
                 }
             }
-            .dropDestination(for: MissionGridDrag.self) { dragged, point in
-                guard canDropMission, let first = dragged.first, let key = layout.target(at: point) else { return false }
-                return grid.drop(first, on: key)
-            } isTargeted: { hovering in
-                // AppKit ends the hover before it delivers the payload.
-                if hovering { canDropMission = true }
-            }
-            .onChange(of: layout) { _, _ in canDropMission = false }
+            .onDrop(of: [MissionGridDrag.contentType], delegate: MissionGridDestination(
+                layout: layout, grid: grid, session: missionDrop))
+            .onChange(of: layout) { _, _ in missionDrop.invalidate() }
+            .onDisappear { missionDrop.invalidate() }
             if !grid.more.isEmpty, model.canPageSessionGrid(store), let source = grid.scope {
                 // The host pages all Missions. Try one page even if none are
                 // visible, then wait for a click if that page added no cards.
@@ -631,6 +627,55 @@ private struct MissionReadAvailability: ViewModifier {
     let grid: MissionGrid
 
     func body(content: Content) -> some View { content.disabled(grid.busy) }
+}
+
+/// A second drag can enter while AppKit is still decoding the first.
+/// Bind the release to its card before requesting the transfer.
+@MainActor final class MissionDropSession {
+    private var hovering = false
+    private var revision: UInt64 = 0
+
+    func enter() { hovering = true }
+    func exit() { hovering = false }
+
+    func invalidate() {
+        hovering = false
+        revision &+= 1
+    }
+
+    func release(on target: MissionGridKey, in grid: MissionGrid) -> (@MainActor @Sendable (MissionGridDrag) -> Bool)? {
+        guard hovering else { return nil }
+        hovering = false
+        // A malformed second transfer must not cancel a valid first one.
+        let released = revision
+        var delivered = false
+        return { [weak self, weak grid] drag in
+            guard let self, let grid, released == revision, !delivered else { return false }
+            delivered = true
+            return grid.drop(drag, on: target)
+        }
+    }
+}
+
+private struct MissionGridDestination: DropDelegate {
+    let layout: MissionDropLayout
+    let grid: MissionGrid
+    let session: MissionDropSession
+
+    func dropEntered(info: DropInfo) { session.enter() }
+    func dropExited(info: DropInfo) { session.exit() }
+
+    func performDrop(info: DropInfo) -> Bool {
+        defer { session.exit() }
+        guard let target = layout.target(at: info.location),
+              let provider = info.itemProviders(for: [MissionGridDrag.contentType]).first,
+              let deliver = session.release(on: target, in: grid) else { return false }
+        _ = provider.loadTransferable(type: MissionGridDrag.self) { result in
+            guard case let .success(drag) = result else { return }
+            Task { @MainActor in _ = deliver(drag) }
+        }
+        return true
+    }
 }
 
 private struct MissionDropLayout: Equatable {
