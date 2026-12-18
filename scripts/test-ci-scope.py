@@ -427,6 +427,17 @@ class CIScopeTests(unittest.TestCase):
             self.assertIn(shard, matrix)
             self.assertIn('== "' + shard + '"', (ROOT / "scripts/replay-ios.sh").read_text())
 
+    def test_link_share_waits_for_a_live_composer_button_after_each_relaunch(self):
+        source = (ROOT / "ios/UITests/PromptShareTests.swift").read_text()
+        replay = source.split("func testSystemShareAppendsOnlyAfterReviewAndSurvivesRelaunchOnce()", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(replay.count("app.launch()"), 2)
+        self.assertEqual(replay.count("app.launch()\n        newSession(in: app, after:"), 2)
+        self.assertNotIn("compose.tap()", replay)
+        helper = source.split("private func newSession(in app:", 1)[1].split("\n    }", 1)[0]
+        self.assertIn('app.buttons["New session"]', helper)
+        self.assertIn(r'button.wait(for: \.isHittable, toEqual: true, timeout: 12)', helper)
+        self.assertNotIn(".tap()", helper)
+
     def test_mission_replays_share_one_input_policy_with_the_simulator_window(self):
         app = (ROOT / "Sources/VaporIOS/VaporIOSApp.swift").read_text()
         gate = app.split("private var acceptsInput: Bool {", 1)[1].split("\n    }", 1)[0]

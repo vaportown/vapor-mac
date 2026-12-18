@@ -13,6 +13,17 @@ final class PromptShareTests: XCTestCase {
         add(image)
     }
 
+    // An idle application can still have no controls in its accessibility
+    // tree after relaunch. Resolve the new window before the single tap.
+    private func newSession(in app: XCUIApplication, after phase: String) -> XCUIElement {
+        let button = app.buttons["New session"]
+        if !button.wait(for: \.isHittable, toEqual: true, timeout: 12) || !button.isEnabled {
+            if app.state == .runningForeground { capture("failed-share-" + phase) }
+            XCTFail("New session was unavailable after \(phase).")
+        }
+        return button
+    }
+
     private func compose() -> (XCUIApplication, String) {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -21,8 +32,7 @@ final class PromptShareTests: XCTestCase {
         app.launchEnvironment["VAPOR_IOS_DRAFT_TEST_ID"] = id
         app.launchEnvironment["VAPOR_IOS_SAMPLE_SHARE"] = "1"
         app.launch()
-        let compose = app.buttons["New session"]
-        XCTAssertTrue(compose.waitForExistence(timeout: 12), "New session was missing on first launch.")
+        let compose = newSession(in: app, after: "first-launch")
         XCTAssertFalse(app.buttons["Review shared item"].exists,
                        "The simulator had a pending share before this test started.")
         compose.tap()
@@ -201,7 +211,6 @@ final class PromptShareTests: XCTestCase {
 
     func testSystemShareAppendsOnlyAfterReviewAndSurvivesRelaunchOnce() {
         let (app, id) = compose()
-        let compose = app.buttons["New session"]
         let prompt = app.textViews["vapor.compose.prompt"]
         XCTAssertTrue(prompt.waitForExistence(timeout: 10))
         prompt.tap()
@@ -222,7 +231,7 @@ final class PromptShareTests: XCTestCase {
         app.terminate()
         app.launchEnvironment["VAPOR_IOS_SAMPLE_SHARE"] = "review"
         app.launch()
-        compose.tap()
+        newSession(in: app, after: "save-link").tap()
         let add = app.buttons["vapor.share.add"]
         XCTAssertTrue(add.waitForExistence(timeout: 10), app.debugDescription)
         let disclosure = app.staticTexts["Record keeps the mic on when you switch apps or lock the screen."]
@@ -248,7 +257,7 @@ final class PromptShareTests: XCTestCase {
         XCTAssertEqual(prompt.value as? String, combined)
         app.terminate()
         app.launch()
-        compose.tap()
+        newSession(in: app, after: "add-link").tap()
         XCTAssertTrue(prompt.waitForExistence(timeout: 8))
         XCTAssertEqual(prompt.value as? String, combined)
         XCTAssertFalse(add.exists)
@@ -272,8 +281,7 @@ final class PromptShareTests: XCTestCase {
         finishShare(.cancel, in: app, phase: "Cancel note")
         app.terminate()
         app.launch()
-        let compose = app.buttons["New session"]
-        XCTAssertTrue(compose.waitForExistence(timeout: 12), "New session was missing after cancelling the share and reopening Vapor.")
+        let compose = newSession(in: app, after: "cancel-note")
         XCTAssertFalse(review.exists, "A cancelled share offered a review after relaunch.")
         compose.tap()
         XCTAssertTrue(prompt.waitForExistence(timeout: 8), "The composer did not reopen after cancellation.")
@@ -304,7 +312,7 @@ final class PromptShareTests: XCTestCase {
         XCTAssertEqual(prompt.value as? String, text)
         app.terminate()
         app.launch()
-        XCTAssertTrue(compose.waitForExistence(timeout: 12))
+        _ = newSession(in: app, after: "add-note")
         XCTAssertFalse(review.exists, "The cancelled link appeared after accepting the note.")
     }
 }
