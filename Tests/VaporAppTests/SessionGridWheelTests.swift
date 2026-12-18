@@ -150,6 +150,38 @@ final class SessionGridWheelTests: XCTestCase {
         }
     }
 
+    func testSelectionWakesOnlyTheOldAndNewHighlights() {
+        let model = MainWindowModel(defaults: nil)
+        let ids = ["first", "second", "third"]
+        func move(to next: String?, changing expected: Set<String>) {
+            nonisolated(unsafe) var changed = Set<String>()
+            nonisolated(unsafe) var selectionChanges = 0
+            withObservationTracking { _ = model.selection } onChange: { selectionChanges += 1 }
+            for id in ids {
+                withObservationTracking { _ = model[highlighted: id] } onChange: { changed.insert(id) }
+            }
+            model.selection = next
+            XCTAssertEqual(changed, expected)
+            XCTAssertEqual(selectionChanges, expected.isEmpty ? 0 : 1)
+            XCTAssertEqual(model.selection, next)
+            XCTAssertEqual(ids.filter { model[highlighted: $0] }, next.map { [$0] } ?? [])
+        }
+        move(to: "first", changing: ["first"])
+        move(to: "second", changing: ["first", "second"])
+        move(to: "second", changing: [])
+        move(to: nil, changing: ["second"])
+        move(to: nil, changing: [])
+
+        // Preserve the new spelling for actions even when the highlight
+        // compares equal under Swift string equality.
+        model.selection = "caf\u{00e9}"
+        let other = "cafe\u{0301}"
+        XCTAssertTrue(model[highlighted: other])
+        model.selection = other
+        XCTAssertTrue(SessionIdentity.same(model.selection, other))
+        XCTAssertTrue(model[highlighted: other])
+    }
+
 #if DEBUG
     // spec[verify session.grid.layout] spec[verify session.grid.identity]
     func testArrowMovesOnlyChangeTheTwoCardsSharingTheHighlight() async throws {
