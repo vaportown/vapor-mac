@@ -812,6 +812,42 @@ class CIScopeTests(unittest.TestCase):
                 if booted in ("timeout", "unavailable", "invalid-availability", "shutdown", "malformed", "different-device"):
                     self.assertIn("Skipping destination recovery", str(output.write.call_args_list))
 
+    def test_cold_boot_has_room_without_resetting_the_xctest_deadline(self):
+        from unittest.mock import patch
+        import json
+        script = ROOT / "scripts/replay-ios-share.py"
+        text = script.read_text()
+        plan = compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
+        phone = "B9F9D65E-B852-47C9-9C0D-14DCFA35C848"
+        error = f"xcodebuild: error: Unable to find a device matching the provided destination specifier:\n\t{{ id:{phone} }}\n"
+        with tempfile.TemporaryDirectory() as folder:
+            scope = {"__file__": str(script)}
+            with patch("sys.argv", [str(script), phone, folder, "session-details"]):
+                exec(plan, scope)
+            result = Path(folder) / "session-details.xcresult"
+            command = ["xcodebuild", "test-without-building"]
+            elapsed = 575  # Cold migration, install and sign-in preview before XCTest.
+            calls = []
+
+            def run(args, **options):
+                nonlocal elapsed
+                calls.append((args[0], options.get("timeout")))
+                if len(calls) == 1:
+                    elapsed += 100
+                    return subprocess.CompletedProcess(args, 70, stderr=error)
+                if args[0] == "xcrun":
+                    elapsed += 35
+                    data = {"devices": {"ios": [{"udid": phone, "state": "Booted", "isAvailable": True}]}}
+                    return subprocess.CompletedProcess(args, 0, stdout=json.dumps(data))
+                raise subprocess.TimeoutExpired(args, options.get("timeout"))
+
+            with patch("time.monotonic", side_effect=lambda: elapsed), patch("subprocess.run", side_effect=run), \
+                    patch("sys.stderr"), patch("sys.stdout"):
+                status = scope["run_prebuilt"](command, result, phone)
+            self.assertEqual(status.returncode, 124)
+            self.assertEqual(calls, [("xcodebuild", 1200), ("xcrun", 45), ("xcodebuild", 1065)])
+            self.assertIn("timeout-minutes: 30", self.jobs["ios-journey"])
+
     def test_workflow_jobs_wire_run_mac_and_run_ios_independently(self):
         detect_lines = {line.strip() for line in self.jobs["detect-mac-changes"].splitlines()}
         self.assertIn("PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}", detect_lines)

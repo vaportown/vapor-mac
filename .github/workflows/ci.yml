@@ -330,7 +330,9 @@ jobs:
     needs: [detect-mac-changes, ios-compile]
     if: needs.detect-mac-changes.outputs.run_ios == 'true'
     runs-on: macos-26 # cost-lint: native-surface
-    timeout-minutes: 20
+    # Allow ten minutes for cold migration, installation and screenshots.
+    # The prebuilt XCTest command has its own shared 20-minute deadline.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

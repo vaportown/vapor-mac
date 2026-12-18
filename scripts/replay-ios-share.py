@@ -118,9 +118,23 @@ def confirm_first_launch(device, output, app, journey):
 
 
 def run_prebuilt(cmd, result, device):
+    # The outer job also pays for first boot and migration. Give the
+    # selected tests one deadline, including destination discovery.
+    deadline = time.monotonic() + 20 * 60
+
+    def run(**options):
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            try:
+                return subprocess.run(cmd, cwd=root, timeout=remaining, **options)
+            except subprocess.TimeoutExpired:
+                pass
+        print("XCTest exceeded the 20-minute replay deadline.", file=sys.stderr)
+        return subprocess.CompletedProcess(cmd, 124, stderr="")
+
     # A fresh simulator can finish booting before Xcode lists any phones.
     # Never repeat an assertion, switch devices or change the chosen tests.
-    first = subprocess.run(cmd, cwd=root, stderr=subprocess.PIPE, text=True, errors="replace")
+    first = run(stderr=subprocess.PIPE, text=True, errors="replace")
     if first.stderr:
         sys.stderr.write(first.stderr)
     missing = (r"^xcodebuild: error: Unable to find a device matching the provided destination specifier:\s*"
@@ -131,7 +145,9 @@ def run_prebuilt(cmd, result, device):
     # same unfiltered list as cleanup, then require the exact booted UDID.
     start = time.monotonic()
     try:
-        available = booted(device)
+        if start >= deadline:
+            return first
+        available = booted(device, timeout=min(45, deadline - start))
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"Skipping destination recovery. Simulator inventory failed after {time.monotonic() - start:.1f}s "
               f"({type(error).__name__}).", flush=True)
@@ -142,7 +158,7 @@ def run_prebuilt(cmd, result, device):
     if result.exists():
         result.rename(result.with_suffix(".undiscovered.xcresult"))
     print("::warning::Xcode did not see the booted simulator. Checking the same destination once more.", flush=True)
-    return subprocess.run(cmd, cwd=root)
+    return run()
 
 
 root = Path(__file__).resolve().parent.parent
