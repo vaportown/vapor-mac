@@ -102,6 +102,7 @@ actor MarkdownPreview {
             spans.append(flat)
         }
         let (markdown, literal) = input.parts
+        var clippedMedia = false
         for block in markdownDocument(source: markdown) {
             if clipped { break }
             if block.kind == .rule { continue }
@@ -119,6 +120,9 @@ actor MarkdownPreview {
             // to the full reader and never fetch more bytes for this row.
             if input.truncated, block.kind == .code, block.end == markdown.utf8.count,
                block.info == "vapor-sketch" || block.info == "vapor-image" {
+                // A URL inside the last JSON word may have been split off
+                // to avoid turning an incomplete address into a link.
+                clippedMedia = true
                 append(.text(block.info == "vapor-sketch" ? "Diagram" : "Image"))
                 continue
             }
@@ -132,7 +136,7 @@ actor MarkdownPreview {
                 }
             }
         }
-        if let literal {
+        if let literal, !clippedMedia {
             if !spans.isEmpty { append(.text(" ")) }
             append(.text(literal))
         }

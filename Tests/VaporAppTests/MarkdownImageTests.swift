@@ -84,4 +84,22 @@ final class MarkdownImageTests: XCTestCase {
             XCTAssertEqual(result?.spans.map(\.run.text).joined(), label + "…")
         }
     }
+
+    @MainActor func testClippedAddressInAnImageDescriptionDoesNotExposeTheJSONTail() async throws {
+        let address = "https://example.invalid/" + String(repeating: "z", count: 120)
+        let intro = String(repeating: "a", count: 810) + "\n\n"
+        let input = MarkdownPreview.Input(intro + fenced.replacingOccurrences(of: "A red square", with: address))
+        XCTAssertTrue(input.parts.literal?.contains("f_g2") == true)
+        let result = await MarkdownPreview.shared.render(input)
+        let caption = try XCTUnwrap(result?.spans.map(\.run.text).joined())
+        XCTAssertTrue(caption.hasSuffix("Image…"))
+        XCTAssertFalse(caption.contains("f_g2"))
+        XCTAssertFalse(caption.contains("https:"))
+        let after = MarkdownPreview.Input(fenced + "\n\n" + address, end: .truncated)
+        let ordinary = await MarkdownPreview.shared.render(after)
+        let text = try XCTUnwrap(ordinary?.spans.map(\.run.text).joined())
+        XCTAssertTrue(text.hasPrefix("A red square"))
+        XCTAssertTrue(text.hasSuffix(address + "…"))
+        XCTAssertTrue(ordinary?.spans.allSatisfy { $0.link == nil } == true)
+    }
 }
