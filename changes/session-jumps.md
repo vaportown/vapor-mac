@@ -1,0 +1,1 @@
+- In Sessions, jump between the first and last cards with Home and End. The grid reuses cards at both ends and combines rapid activity label updates. Questions appear as soon as they arrive.
