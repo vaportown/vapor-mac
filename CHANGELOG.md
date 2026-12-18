@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.88
+
+- Read your open sessions in the same order in Vapor and Rex. With a compatible local Vapor host, each tiled window follows your pins, manual positions, and Map or Latest order. Your focused pane keeps the keyboard.
+
 ## 0.14.87
 
 - On iPhone, rename, move or unpin tabs above a session or Mission. Return to that conversation during the same visit to find its pinned tabs.
