@@ -371,9 +371,15 @@ final class SessionGridBand {
     @ObservationIgnored private var lastClip = CGRect.zero
     @ObservationIgnored private var held: [String]?
     @ObservationIgnored private var previous: Range<Int>?
+    @ObservationIgnored private var keepEnds = false
 
     func set(_ document: Document, keyboard: Bool? = nil, pressed: Bool = false) {
-        if self.document?.ids != document.ids { members = Set(document.ids) }
+        let changedRows = self.document?.ids != document.ids
+        if changedRows || self.document?.size != document.size
+            || self.document?.columns != document.columns || self.document?.gap != document.gap {
+            keepEnds = false
+        }
+        if changedRows { members = Set(document.ids) }
         self.document = document
         previous = nil
         update(clip: lastClip, keyboard: keyboard ?? self.keyboard, pressed: pressed)
@@ -395,7 +401,16 @@ final class SessionGridBand {
 
     func update(clip: CGRect, keyboard: Bool, pressed: Bool) {
         guard let d = document else { return }
+        let oldClip = lastClip
         lastClip = clip
+        if pressed || keyboard || clip.size != oldClip.size {
+            keepEnds = false
+        } else if !clip.isEmpty, abs(clip.minY - oldClip.minY) >= clip.height,
+                  let first = d.ids.first, let last = d.ids.last {
+            let bottom = d.extent.height
+            keepEnds = (oldClip.minY <= 0 && clip.maxY >= bottom && d.keep.contains(last))
+                || (oldClip.maxY >= bottom && clip.minY <= 0 && d.keep.contains(first))
+        }
         if self.keyboard != keyboard {
             self.keyboard = keyboard
             previous = nil
@@ -417,7 +432,8 @@ final class SessionGridBand {
         // Keep the same five extra rows for partial rows and prefetching.
         // Let the viewport move within that buffer before recycling a card.
         // A small reversal should not rebuild the cells we just scrolled past.
-        let length = min(count, (Int(ceil(height / d.step)) + 5) * per)
+        let buffer = 5 * per
+        let length = min(count, Int(ceil(height / d.step)) * per + buffer)
         // Anchor to the top so small height changes never shift the recycle
         // cadence. Keep a partial row and at least half a row above it.
         // The next full row of travel is available for direction changes.
@@ -425,11 +441,30 @@ final class SessionGridBand {
         let top = Int(floor(clip.minY / d.step * CGFloat(per)))
         let start = previous?.lowerBound ?? (top - 2 * per)
         let adjusted = max(top - margin - per, min(start, top - margin))
-        let first = min(count - length, max(0, adjusted))
+        var first = min(count - length, max(0, adjusted))
+        // spec[impl session.grid.layout]
+        // The selection arrives before the clip moves. Reuse one spare cell
+        // for that target, then keep the other end in the unused part of the
+        // buffer. Scrolling back into the grid returns one row at a time.
+        if length < count && !pressed && !clip.isEmpty {
+            if first == 0 {
+                let end = Int(ceil((clip.maxY + d.gap) / d.step)) * per
+                let spare = keepEnds ? buffer : (d.keep.contains(d.ids[count - 1]) ? 1 : 0)
+                first -= max(0, min(spare, length - end))
+            } else if first + length == count {
+                let begin = Int(floor((clip.minY - d.gap) / d.step)) * per
+                let spare = keepEnds ? buffer : (d.keep.contains(d.ids[0]) ? 1 : 0)
+                first += max(0, min(spare, begin - first))
+            } else {
+                keepEnds = false
+            }
+        }
         let range = first..<(first + length)
         guard range != previous else { return }
         previous = range
-        var ids = Array(d.ids[range])
+        var ids = Array(d.ids[max(0, first)..<min(count, range.upperBound)])
+        if first < 0 { ids += d.ids.suffix(-first) }
+        if range.upperBound > count { ids += d.ids.prefix(range.upperBound - count) }
         if let held { ids += held.filter { members.contains($0) && !ids.contains($0) } }
         ids += d.keep.filter { members.contains($0) && !ids.contains($0) }
         let wanted = Set(ids)

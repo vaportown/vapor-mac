@@ -765,6 +765,88 @@ final class SessionRenderTests: XCTestCase {
         XCTAssertEqual(move(1_260, 642), Set(ids[19..<35]))
     }
 
+    // spec[verify session.grid.layout] spec[verify session.grid.identity]
+    func testBoundaryJumpsReuseTheOtherEndWithinTheRowBudget() throws {
+        let ids = (0..<101).map { "jump-\($0)" }
+        for columns in [1, 2, 3, 4, 5] {
+            let band = SessionGridBand()
+            func document(_ selected: String) -> SessionGridBand.Document {
+                .init(ids: ids, columns: columns, size: CGSize(width: 280, height: 120), gap: 8, keep: [selected])
+            }
+            let layout = document(ids[0])
+            let height: CGFloat = 630
+            let top = CGRect(x: 0, y: -6, width: layout.extent.width, height: height)
+            let bottom = top.offsetBy(dx: 0, dy: layout.extent.height - height + 12)
+            func move(_ clip: CGRect) {
+                band.update(clip: clip, keyboard: false, pressed: false)
+                let keys = Set(band.positions.map(\.key))
+                for i in ids.indices where layout.rect(i, origin: .zero).intersects(clip) {
+                    XCTAssertTrue(keys.contains(ids[i]), "Missing row \(i) in \(clip)")
+                }
+                XCTAssertEqual(keys.count, band.positions.count)
+                XCTAssertLessThanOrEqual(keys.count, columns * 10 + 1)
+            }
+            band.set(layout)
+            move(top)
+            let head = try XCTUnwrap(band.positions.first { $0.key == ids[0] })
+            band.set(document(ids[100]))
+            move(bottom)
+            XCTAssertTrue(band.positions.contains { $0 === head && $0.key == ids[0] })
+            let tail = try XCTUnwrap(band.positions.first { $0.key == ids[100] })
+            band.set(layout)
+            move(top)
+            XCTAssertTrue(band.positions.contains { $0 === tail && $0.key == ids[100] })
+            for y in stride(from: CGFloat(0), through: bottom.minY, by: 47) {
+                move(CGRect(x: 0, y: y, width: top.width, height: height))
+            }
+            band.set(document(ids[100]))
+            move(bottom)
+            XCTAssertFalse(band.positions.contains { $0.key == ids[0] })
+        }
+    }
+
+    // spec[verify session.grid.layout] spec[verify ui.grid.assistive]
+    func testJumpInterruptedByADragResizeOrListReplacementKeepsTheVisibleRows() throws {
+        let ids = (0..<99).map { "jump-\($0)" }
+        let band = SessionGridBand()
+        func document(_ rows: [String], columns: Int, keep: Set<String>) -> SessionGridBand.Document {
+            .init(ids: rows, columns: columns, size: CGSize(width: 240, height: 119.5), gap: 8, keep: keep)
+        }
+        var layout = document(ids, columns: 4, keep: [ids[98]])
+        band.set(layout)
+        func move(_ y: CGFloat, height: CGFloat = 621, pressed: Bool = false) {
+            let clip = CGRect(x: 0, y: y, width: layout.extent.width, height: height)
+            band.update(clip: clip, keyboard: false, pressed: pressed)
+            let mounted = Set(band.positions.map(\.key))
+            XCTAssertEqual(mounted.count, band.positions.count)
+            XCTAssertTrue(mounted.isSubset(of: Set(layout.ids)))
+            for i in layout.ids.indices where layout.rect(i, origin: .zero).intersects(clip) {
+                XCTAssertTrue(mounted.contains(layout.ids[i]))
+            }
+        }
+        move(0)
+        let end = layout.extent.height - 621
+        move(end)
+        let source = try XCTUnwrap(band.positions.first { $0.key == ids[98] })
+        move(0, pressed: true)
+        XCTAssertTrue(band.positions.contains { $0 === source && $0.key == ids[98] })
+        band.finishDrag()
+        move(end)
+        move(end - 100, height: 721)
+        XCTAssertFalse(band.positions.contains { $0.key == ids[0] })
+        band.update(clip: .zero, keyboard: true, pressed: false)
+        XCTAssertTrue(band.keyboard)
+        layout = document(Array(ids[15..<87].reversed()), columns: 2, keep: [ids[15], ids[50]])
+        band.set(layout)
+        move(0, height: 360)
+        XCTAssertFalse(band.keyboard)
+        XCTAssertTrue(layout.keep.isSubset(of: Set(band.positions.map(\.key))))
+        move(layout.extent.height - 360, height: 360)
+        layout = document([], columns: 1, keep: [])
+        band.set(layout)
+        XCTAssertTrue(band.positions.isEmpty)
+    }
+
     func testGridReusesPositionsAndKeepsSelectionMenusAndDragSource() throws {
         let band = SessionGridBand()
         let ids = (0..<113).map { "row-\($0)" }
@@ -999,6 +1081,61 @@ final class SessionRenderTests: XCTestCase {
         XCTAssertEqual(model.selection, first.hostIdentity)
         XCTAssertFalse(window.isVisible)
         XCTAssertFalse(store.allowConnections)
+    }
+
+    // spec[verify session.grid.activity] spec[verify session.grid.identity]
+    func testActivityBurstKeepsEveryReadCurrentAndPublishesTheLastLabel() {
+        let now: UInt64 = 1_799_222_400
+        func row(_ label: String, question: Bool = false) -> TaskRecord {
+            TaskRecord(id: "one", prompt: "Build", title: "Build", provider: .codex, cwd: "/w", project: "p",
+                       rexSession: "one", state: question ? .waiting : .working, headline: label,
+                       createdAtSecs: now, updatedAtSecs: now,
+                       attention: question ? .init(kind: .question, message: label, sinceSecs: now) : nil)
+        }
+        let first = row("Thinking")
+        let id = first.hostIdentity
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [first])
+        let grid = MainWindowModel(defaults: nil).arrangement(store)
+        let start = ContinuousClock.now
+        nonisolated(unsafe) var paints = 0
+        func observe() {
+            withObservationTracking { _ = grid[id] } onChange: { paints += 1 }
+        }
+        func publish(_ task: TaskRecord, after ms: Int) {
+            grid.refresh(inputs: grid.inputs, layout: .init(sessions: [task]), at: start + .milliseconds(ms))
+            XCTAssertEqual(grid[id], task)
+            XCTAssertEqual(grid.layout.sessions, [task])
+        }
+        observe()
+        publish(row("Reading files"), after: 0)
+        XCTAssertEqual(paints, 1)
+        observe()
+        publish(row("Editing files"), after: 1)
+        publish(row("Searching"), after: 2)
+        XCTAssertEqual(paints, 1)
+        grid.flushActivity(at: start + .milliseconds(40))
+        XCTAssertEqual(paints, 2)
+        XCTAssertEqual(grid[id]?.headline, "Searching")
+        observe()
+        publish(row("Thinking"), after: 41)
+        XCTAssertEqual(paints, 2)
+        publish(row("Which build?", question: true), after: 42)
+        XCTAssertEqual(paints, 3)
+        XCTAssertTrue(grid.requests.contains(id))
+        observe()
+        grid.flushActivity(at: start + .milliseconds(80))
+        XCTAssertEqual(paints, 3, "The question withdrew the queued label")
+        publish(row("Reading files"), after: 81)
+        XCTAssertEqual(paints, 4)
+        observe()
+        publish(row("Editing files"), after: 82)
+        var rebound = row("Thinking")
+        rebound.facets["vapor.native_session"] = .object(["id": .string("new")])
+        publish(rebound, after: 83)
+        XCTAssertEqual(paints, 5)
+        observe()
+        grid.flushActivity(at: start + .milliseconds(120))
+        XCTAssertEqual(paints, 5)
     }
 
     // spec[verify session.grid.activity]

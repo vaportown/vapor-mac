@@ -348,6 +348,9 @@ final class MainWindowModel {
         private(set) var requests: Set<String>
         private let positions: [String: (section: GridSection, offset: Int)]
         @ObservationIgnored private var drawn: [String: TaskRecord] = [:]
+        @ObservationIgnored private var activityPaint: [String: ContinuousClock.Instant] = [:]
+        @ObservationIgnored private var pendingActivity: Set<String> = []
+        @ObservationIgnored private var activityWake: Task<Void, Never>?
 
         // A Mission manager owns a separate cell. A search narrows the map
         // without changing the membership on which it was computed.
@@ -540,7 +543,7 @@ final class MainWindowModel {
         // refreshingActivity proved membership and order. Compare only
         // rows a cell has requested. An offscreen change withdraws the
         // snapshot until the row next comes into view.
-        func refresh(inputs: GridInputs, layout: SessionGridLayout) {
+        func refresh(inputs: GridInputs, layout: SessionGridLayout, at now: ContinuousClock.Instant = .now) {
             self.inputs = inputs
             let previous = self.layout.sessions
             let next = layout.sessions
@@ -574,10 +577,70 @@ final class MainWindowModel {
             for (id, old) in drawn {
                 guard let position = positions[id] else { continue }
                 let next = layout.tasks(in: position.section)[position.offset]
-                if !old.sameSurfaceRecord(as: next) {
-                    withMutation(keyPath: \.[id]) { drawn[id] = nil }
+                guard !old.sameSurfaceRecord(as: next) else { continue }
+                if deferActivity(id, from: old, to: next, at: now) {
+                    // A drag or keyboard action can read the new record
+                    // before the next paint.
+                    drawn[id] = next
+                    continue
+                }
+                if pendingActivity.remove(id) != nil && pendingActivity.isEmpty {
+                    activityWake?.cancel()
+                    activityWake = nil
+                }
+                withMutation(keyPath: \.[id]) { drawn[id] = nil }
+            }
+        }
+
+        // spec[impl session.grid.activity]
+        // Show the first activity immediately. Group subsequent updates to
+        // those labels at 60 Hz while active, or 30 Hz in the background.
+        private func deferActivity(_ id: String, from old: TaskRecord, to next: TaskRecord,
+                                   at now: ContinuousClock.Instant) -> Bool {
+            guard next.state == .working, next.attention == nil, TaskPresentation.isActivityHeadline(next.headline) else {
+                activityPaint[id] = nil
+                return false
+            }
+            let interval = Duration.nanoseconds(NSApp?.isActive == true ? 16_666_667 : 33_333_333)
+            guard let last = activityPaint[id], now < last + interval, Self.onlyActivityChanged(old, next) else {
+                activityPaint[id] = now
+                return false
+            }
+            pendingActivity.insert(id)
+            // A single wake holds no records or reference to the old document.
+            if activityWake == nil {
+                activityWake = Task { @MainActor [weak self] in
+                    do { try await Task.sleep(until: last + interval, clock: .continuous) }
+                    catch { return }
+                    guard !Task.isCancelled else { return }
+                    self?.activityWake = nil
+                    self?.flushActivity()
                 }
             }
+            return true
+        }
+
+        func flushActivity(at now: ContinuousClock.Instant = .now) {
+            activityWake?.cancel()
+            activityWake = nil
+            let pending = pendingActivity
+            pendingActivity.removeAll(keepingCapacity: true)
+            for id in pending {
+                activityPaint[id] = now
+                withMutation(keyPath: \.[id]) { drawn[id] = nil }
+            }
+        }
+
+        private static func onlyActivityChanged(_ old: TaskRecord, _ next: TaskRecord) -> Bool {
+            let updated = TaskRecord(
+                id: old.id, prompt: old.prompt, title: old.title, provider: old.provider, cwd: old.cwd,
+                project: old.project, rexSession: old.rexSession, rexWindow: old.rexWindow,
+                rexBlock: old.rexBlock, accountId: old.accountId, sessionId: old.sessionId, pid: old.pid,
+                state: old.state, headline: next.headline, createdAtSecs: old.createdAtSecs,
+                updatedAtSecs: next.updatedAtSecs, hostId: old.hostId, tier: old.tier, model: old.model,
+                attention: old.attention, origin: old.origin, facets: old.facets
+            )
+            return updated.sameSurfaceRecord(as: next)
         }
     }
 
