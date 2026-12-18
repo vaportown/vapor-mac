@@ -34,6 +34,24 @@ final class InterfaceWordsTests: XCTestCase {
         XCTAssertEqual(found, [], "Interface text uses a retired word for a harness or a session.")
     }
 
+    func testScanReportsNestedSourcePathsAndExcludesGeneratedBindings() async throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let folder = root.appendingPathComponent("Notes 50%/Café")
+        let generated = root.appendingPathComponent("VaporCoreBindings")
+        try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: root) }
+        try manager.createDirectory(at: generated, withIntermediateDirectories: true)
+        let copy = "\nText(\"Choose a Seat\")"
+        for url in [folder.appendingPathComponent("Notes.swift"), folder.appendingPathComponent("Notes.txt"),
+                    generated.appendingPathComponent("Generated.swift")] {
+            try copy.write(to: url, atomically: false, encoding: .utf8)
+        }
+        let (count, found) = try await Self.scanSources(in: root.path)
+        XCTAssertEqual(count, 1)
+        XCTAssertEqual(found, ["Sources/Notes 50%/Café/Notes.swift:2: Choose a Seat"])
+    }
+
     func testSummaryAndFactsSayHarness() {
         XCTAssertEqual(AccountsSummary.line(accounts: []), "No harnesses yet")
         let task = TaskRecord(id: "task-1", prompt: "p", title: "t", provider: .claude, cwd: "/w", project: "w",
@@ -160,6 +178,11 @@ final class InterfaceWordsTests: XCTestCase {
         let block = plain + "let title = \"\"\"\nRead the account\n\"\"\""
         XCTAssertEqual(Self.retiredUses(in: block).map(\.0), [4])
         XCTAssertEqual(Self.retiredUses(in: block).map(\.1), ["Read the account"])
+        // A comment with three quotes cannot open a new literal.
+        let closed = block + "\nlet task = 4\n// \"\"\"\naccount.seats = 2\n" + tail
+        XCTAssertEqual(Self.candidates(in: closed).map(\.0), [3, 4, 5, 7, 9])
+        XCTAssertEqual(Self.retiredUses(in: closed).map(\.0), [4, 9])
+        XCTAssertEqual(Self.retiredUses(in: closed).map(\.1), ["Read the account", "Pick a Seat"])
     }
 
     func testFilterKeepsEveryRetiredSpellingSplitAnywhereInAnInterpolation() {
@@ -253,11 +276,15 @@ private extension InterfaceWordsTests {
     static func scanSources() async throws -> (Int, [String]) {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let prefixLength = root.standardizedFileURL.path.count + 1
-        let sources = root.appendingPathComponent("Sources")
-        let files = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)?
-            .compactMap { $0 as? URL }
-            .filter { $0.pathExtension == "swift" } ?? []
+        return try await scanSources(in: root.appendingPathComponent("Sources").path)
+    }
+
+    static func scanSources(in sources: String) async throws -> (Int, [String]) {
+        // Enumerate relative names directly. Resolving a second URL and normalizing
+        // the same absolute directory for every file adds work to both test suites.
+        let files = FileManager.default.enumerator(atPath: sources)?
+            .compactMap { $0 as? String }
+            .filter { ($0 as NSString).pathExtension == "swift" } ?? []
         // Each file has its own multiline state. Read whole files in four batches
         // and report failures in a stable order on the test’s task.
         let workers = 4
@@ -266,7 +293,7 @@ private extension InterfaceWordsTests {
         try await withThrowingTaskGroup(of: (Int, [String]).self) { group in
             for first in 0..<workers {
                 let batch = stride(from: first, to: files.count, by: workers).map { files[$0] }
-                group.addTask { try Self.scan(batch, prefixLength: prefixLength) }
+                group.addTask { try Self.scan(batch, sources: sources) }
             }
             for try await (count, lines) in group {
                 scanned += count
@@ -277,14 +304,14 @@ private extension InterfaceWordsTests {
         return (scanned, found)
     }
 
-    private static func scan(_ files: [URL], prefixLength: Int) throws -> (Int, [String]) {
+    private static func scan(_ files: [String], sources: String) throws -> (Int, [String]) {
         var scanned = 0
         var found: [String] = []
         for file in files {
-            let path = String(file.standardizedFileURL.path.dropFirst(prefixLength))
+            let path = "Sources/" + file
             if Self.excludedPaths.contains(where: { path.hasPrefix($0) }) { continue }
             scanned += 1
-            let source = try String(contentsOf: file, encoding: .utf8)
+            let source = try String(contentsOfFile: sources + "/" + file, encoding: .utf8)
             for (line, text) in Self.retiredUses(in: source) {
                 found.append("\(path):\(line): \(text)")
             }
@@ -300,7 +327,7 @@ private extension InterfaceWordsTests {
     }
 
     // Preserve the original line numbers without allocating strings for skipped lines.
-    // After the first triple quote, the parser decides which lines are in a block.
+    // The same parser tracks delimiters here so we can skip declarations again after a block closes.
     private static func candidates(in source: String) -> [(Int, String)] {
         // CR normalization and combining marks after a line break can change
         // Foundation's line boundaries. Share its exact split for these files.
@@ -317,18 +344,19 @@ private extension InterfaceWordsTests {
             let quote = Int32(UInt8(ascii: "\""))
             var number = 0
             var lines: [(Int, String)] = []
-            var mayHaveBlock = false
+            var inBlock = false
             while start < end {
                 number += 1
                 if number > 1, start.load(as: UInt8.self) >= 0x80 { return allLines() }
                 let next = UnsafeRawPointer(memchr(start, newline, end - start)) ?? end
-                if let first = mayHaveBlock ? start : UnsafeRawPointer(memchr(start, quote, next - start)) {
+                if let first = inBlock ? start : UnsafeRawPointer(memchr(start, quote, next - start)) {
                     let delimiter = contains("\"\"\"", from: first, to: next)
-                    if delimiter { mayHaveBlock = true }
-                    let limit = mayHaveBlock ? next : finalQuote(start: first, end: next)
+                    let limit = inBlock || delimiter ? next : finalQuote(start: first, end: next)
                     if delimiter || mayContainWord(from: first, to: limit) {
                         let row = UnsafeRawBufferPointer(start: start, count: next - start)
-                        lines.append((number, String(decoding: row, as: UTF8.self)))
+                        let line = String(decoding: row, as: UTF8.self)
+                        lines.append((number, line))
+                        if delimiter { _ = read(line: line, inBlock: &inBlock) }
                     }
                 }
                 guard next < end else { break }
