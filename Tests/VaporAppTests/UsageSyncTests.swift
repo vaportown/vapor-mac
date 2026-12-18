@@ -58,6 +58,25 @@ private final class UsageSyncProtocol: URLProtocol, @unchecked Sendable {
 }
 
 final class UsageSyncTests: XCTestCase {
+    // An offline window can render a connected snapshot. Opening it must
+    // never replace that snapshot with sessions from the running daemon.
+    @MainActor
+    func testPreviewSurfacesPreserveTheirClockAndDoNotRefreshTheHost() async {
+        UsageSyncProtocol.fixture.reset()
+        let (store, session) = makeStore(mode: .local(.defaultLocal), allowConnections: false)
+        defer { session.invalidateAndCancel() }
+        store.nowSecs = 123
+        store.state = PoolState(connection: .connected(hasInitialSnapshot: true), lastSnapshotAtSecs: 123)
+        store.isMainWindowOpen = true
+        store.isPopoverOpen = true
+        store.isMainWindowOpen = false
+        store.isPopoverOpen = false
+        XCTAssertNil(store.refreshTasksTask)
+        await store.refreshTasksTask?.value
+        XCTAssertEqual(store.nowSecs, 123)
+        XCTAssertTrue(UsageSyncProtocol.fixture.recorded().isEmpty)
+    }
+
     @MainActor
     func testTrailReadsOneCachedLoopbackSnapshotAndSkipsRelay() async throws {
         UsageSyncProtocol.fixture.reset(body: Data(#"{"accounts":[]}"#.utf8))

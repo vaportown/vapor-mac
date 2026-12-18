@@ -81,6 +81,11 @@ final class SessionSummaryCache {
         struct Revision: Equatable {
             let state: TaskState
             let updated: UInt64
+
+            init(_ task: TaskRecord) {
+                state = task.state
+                updated = state == .working ? task.updatedAtSecs / 20 : task.updatedAtSecs
+            }
         }
     }
 
@@ -263,10 +268,28 @@ final class SessionSummaryCache {
         let inputs = Inputs(sessions: state.sessionListRevision, selected: state.selectedHostId.map { Data($0.utf8) },
                             host: features?.host.map { Data($0.utf8) }, features: features?.features)
         guard force || !local || inputs != planned else { return false }
+        // One identity-preserving event cannot add or remove another row's
+        // permission. Keep a visible read alive when an unrelated tool ticks.
+        if local, !force, let planned, planned.selected == inputs.selected,
+           planned.host == inputs.host, planned.features == inputs.features,
+           let changed = state.changedSession(since: planned.sessions),
+           canKeepPlan(after: changed, features: features) {
+            self.planned = inputs
+            return false
+        }
         update(local: local, features: features, tasks: local ? state.filteredTasks : [], force: force)
         // A search can admit a new candidate when a chapter title arrives.
         if local, plan?.filtering != true { planned = inputs }
         return true
+    }
+
+    private func canKeepPlan(after task: TaskRecord, features: DaemonFeatures?) -> Bool {
+        guard let plan, !plan.filtering else { return false }
+        guard surfaces.values.contains(where: { $0.visible.contains(task.hostIdentity) }) else { return true }
+        guard let host = features?.host, plan.visible.contains(task.id),
+              plan.revisions[task.id] == Plan.Revision(task),
+              let row = SessionSummaryRequest.Row(task, host: host, visible: true) else { return false }
+        return plan.requests.contains { $0.tasks.contains(row.selection) }
     }
 
     /// An open reader can recover after a timeout even when its compact
@@ -328,8 +351,7 @@ final class SessionSummaryCache {
                 if shown { onScreen.insert(task.id) }
                 guard revisions[task.id] == nil else { return nil }
                 // Coalesce public activity while reflecting state transitions immediately.
-                let time = task.state == .working ? task.updatedAtSecs / 20 : task.updatedAtSecs
-                revisions[task.id] = Plan.Revision(state: task.state, updated: time)
+                revisions[task.id] = Plan.Revision(task)
                 selected.append(row)
             }
             guard !selected.isEmpty else { return nil }
@@ -374,7 +396,8 @@ final class SessionSummaryCache {
         // reply. Give that transition one early foreground check on the shared
         // clock. A burst of activity while working needs no extra reader.
         let completed = replies.filter { id in
-            previous?.revisions[id]?.state == .working && next.revisions[id]?.state == .idle
+            guard let from = previous?.revisions[id]?.state, let to = next.revisions[id]?.state else { return false }
+            return (from == .working || from == .waiting || from == .launching) && (to == .idle || to == .exited)
         }
         load(next, completed: completed)
     }
@@ -383,20 +406,30 @@ final class SessionSummaryCache {
                       while allowed: @escaping () -> Bool = { true }) {
         recheck = nil
         refresh = Task { [weak self, read, wait, now] in
-            // Match the terminal's interval after all batches and preview reads
-            // settle. A cancelled read must never arm a replacement visit.
+            // spec[impl session.grid.activity] spec[impl summary.reader.recovery]
+            // Poll only the rows with a preview or a publication outstanding.
+            // Full batches keep their foreground cadence even when one preview
+            // outlives that interval. A cancelled visit cannot arm another read.
             var early = false
+            var ordinary: Instant?
             defer {
                 if !Task.isCancelled {
-                    self?.recheck = (now().advanced(by: early ? .seconds(2) : Self.interval), early)
+                    let due = ordinary ?? now().advanced(by: Self.interval)
+                    self?.recheck = (early ? min(due, now().advanced(by: .seconds(2))) : due, early)
                 }
             }
-            typealias Batch = (request: SessionSummaryRequest, witnessed: [String: Publication], publicationOnly: Bool)
-            var batch = next.requests.map { Batch($0, [:], false) }
+            var batch = next.requests
+            var witnessed: [String: Publication] = [:]
+            var publicationOnly: Set<String> = []
             for attempt in 0..<Self.maxReads {
                 do { try await wait(attempt == 0 ? .milliseconds(140) : .seconds(2)) } catch { return }
-                var pending: [Batch] = []
-                for (request, witnessed, publicationOnly) in batch {
+                if let due = ordinary, now() >= due {
+                    batch = next.requests
+                    ordinary = nil
+                }
+                var active: [String: Publication] = [:]
+                var awaitPublication: Set<String> = []
+                for request in batch {
                     guard !Task.isCancelled, self?.plan == next, allowed() else { return }
                     // Start the clock at issue time. A slow response cannot
                     // renew permission for a preview the host has withdrawn.
@@ -423,8 +456,13 @@ final class SessionSummaryCache {
                             early = true
                         }
                     } catch {
-                        // Failed refreshes cannot leave a previously permitted excerpt visible.
+                        // Clear a withdrawn or unreadable reply immediately. A
+                        // late index or a failed final read gets one foreground
+                        // retry, including when a wrapper exits instead of idling.
                         loaded = []
+                        if allowEarlyCheck, attempt == 0, !request.replyIDs.isDisjoint(with: completed) {
+                            early = true
+                        }
                     }
                     guard let self, !Task.isCancelled, self.plan == next else { return }
                     var updated = self.rows
@@ -434,14 +472,13 @@ final class SessionSummaryCache {
                         admitted[selection.taskID] = nil
                         self.deadlines[selection.taskID] = nil
                     }
-                    let timely = !publicationOnly && now() < deadline
-                    var active: [String: Publication] = [:]
-                    var awaitPublication = false
+                    let timely = now() < deadline
                     for row in loaded {
                         admitted[row.taskID] = Title(row)
                         guard next.visible.contains(row.taskID) else { continue }
-                        updated[row.taskID] = timely ? row : row.withoutPreview()
-                        guard !publicationOnly, let receipt = Publication(row) else { continue }
+                        let final = publicationOnly.contains(row.taskID)
+                        updated[row.taskID] = timely && !final ? row : row.withoutPreview()
+                        guard !final, let receipt = Publication(row) else { continue }
                         if row.pendingTurn != nil {
                             // A late reply may signal work in progress. Keep
                             // following it without displaying an expired original.
@@ -450,19 +487,20 @@ final class SessionSummaryCache {
                         } else if witnessed[row.taskID] == receipt {
                             // Inference ends before accounting and publication.
                             // Allow one more batch without renewing the original.
-                            awaitPublication = true
+                            awaitPublication.insert(row.taskID)
                         }
                     }
                     self.observeMapRead(request, loaded)
                     if admitted != self.titles { self.titles = admitted }
                     if updated != self.rows { self.rows = updated }
                     self.scheduleExpiry()
-                    if !active.isEmpty || awaitPublication {
-                        pending.append((request, active, active.isEmpty))
-                    }
                 }
-                if pending.isEmpty { return }
-                batch = pending
+                if ordinary == nil { ordinary = now().advanced(by: Self.interval) }
+                guard !active.isEmpty || !awaitPublication.isEmpty else { return }
+                let following = Set(active.keys).union(awaitPublication)
+                batch = batch.compactMap { SessionSummaryRequest(following: following, in: $0) }
+                witnessed = active
+                publicationOnly = awaitPublication
             }
             // A preview is permission to display original text during a read,
             // never to cache the original indefinitely if the helper stalls.

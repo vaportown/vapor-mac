@@ -109,7 +109,6 @@ struct SettingsView: View {
 
                     VaporHairline()
 
-                    AutomaticSummarySettings(store: store)
                     PromptHistoryImportSettings(store: store)
 
                     // Permissions: what Vapor may do, live, with the way to change each.

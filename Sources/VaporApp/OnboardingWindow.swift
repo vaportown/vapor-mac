@@ -22,6 +22,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     var isVisible: Bool { window?.isVisible == true }
 
     func show(page: OnboardingPage = .welcome) {
+        store.isOnboardingOpen = true
         model.page = page
         let window = self.window ?? makeWindow()
         self.window = window
@@ -34,6 +35,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     func close() { window?.performClose(nil) }
 
     func windowWillClose(_ notification: Notification) {
+        store.isOnboardingOpen = false
         PermissionCenter.shared.stopWatching()
         // Closing counts as done: the person chose to skip, and Settings can reopen it.
         UserDefaults.standard.set(true, forKey: OnboardingPolicy.completedKey)
@@ -76,9 +78,11 @@ final class OnboardingModel {
 struct OnboardingView: View {
     @Bindable var store: PoolStore
     @Bindable var model: OnboardingModel
+    @State private var menus = VaporOverlayCoordinator()
     let permissions: PermissionCenter
     let onFinish: () -> Void
     var shortcutController: PanelShortcutController = .shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
@@ -89,7 +93,9 @@ struct OnboardingView: View {
                 switch model.page {
                 case .welcome: welcome
                 case .install: install
+                case .routing: routing
                 case .permissions: permissionsPage
+                case .summaries: summaries
                 case .ready: ready
                 }
             }
@@ -101,25 +107,27 @@ struct OnboardingView: View {
         }
         .frame(width: 640, height: 520)
         .background(VaporTheme.panelBg)
-        .animation(.easeOut(duration: 0.18), value: model.page)
+        .overlay(alignment: .topLeading) { VaporMenuOverlayHost(coordinator: menus) }
+        .coordinateSpace(name: "vaporPanel")
+        .animation(VaporMotion.animation(VaporMotion.reveal, reduceMotion: reduceMotion), value: model.page)
     }
 
     // MARK: - Chrome
 
     private var stepper: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 6) {
             ForEach(OnboardingPage.allCases, id: \.self) { page in
                 HStack(spacing: 6) {
                     Circle()
                         .fill(page.rawValue <= model.page.rawValue ? VaporTheme.accent : VaporTheme.rule)
                         .frame(width: 6, height: 6)
-                    Text(page.title.uppercased())
+                    Text(page.title)
                         .font(VaporFont.regular(10))
-                        .tracking(0.8)
+                        .lineLimit(1)
                         .foregroundStyle(page == model.page ? VaporTheme.ink : VaporTheme.inkSubtle)
                 }
                 if page.next != nil {
-                    Rectangle().fill(VaporTheme.rule).frame(width: 22, height: 0.5)
+                    Rectangle().fill(VaporTheme.rule).frame(width: 13, height: 0.5)
                 }
             }
         }
@@ -144,10 +152,12 @@ struct OnboardingView: View {
                         .foregroundStyle(VaporTheme.inkMuted)
                         .padding(.trailing, 6)
                 }
-                Button(model.page == .ready ? "Open Vapor" : "Continue") { advance() }
-                    .buttonStyle(VaporActionButtonStyle(variant: .inverted))
-                    .keyboardShortcut(.defaultAction)
-                    .accessibilityIdentifier("vapor.onboarding.continue")
+                if model.page != .summaries {
+                    Button(model.page == .ready ? "Open Vapor" : "Continue") { advance() }
+                        .buttonStyle(VaporActionButtonStyle(variant: .inverted))
+                        .keyboardShortcut(.defaultAction)
+                        .accessibilityIdentifier("vapor.onboarding.continue")
+                }
             }
             .padding(.horizontal, 24)
             .frame(height: 56)
@@ -311,6 +321,35 @@ struct OnboardingView: View {
             .padding(.bottom, 16)
         }
         .onAppear { permissions.refresh() }
+    }
+
+    // spec[impl routing.config.visible]
+    private var routing: some View {
+        VaporSmoothScrollView(keepsTopVisible: true) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Review routing").font(VaporFont.bold(21)).foregroundStyle(VaporTheme.ink)
+                RoutingSettings(store: store, menus: menus, onboarding: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.bottom, 12)
+        }
+    }
+
+    // spec[impl summary.final.fallback] spec[impl summary.turn.automatic]
+    private var summaries: some View {
+        VaporSmoothScrollView(keepsTopVisible: true) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("How should Vapor show finished work?")
+                    .font(VaporFont.bold(21)).foregroundStyle(VaporTheme.ink)
+                AutomaticSummarySettings(store: store, advance: {
+                    if model.page == .summaries { advance() }
+                })
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.bottom, 12)
+        }
     }
 
     // spec[impl onboarding.end.menu-bar] spec[impl onboarding.shortcut.suggestion]

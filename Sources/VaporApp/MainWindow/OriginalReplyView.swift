@@ -17,6 +17,7 @@ struct OriginalReplyView: View {
     let request: OriginalTurnRequest
     let label: String
     let summary: String
+    var isExcerpt = false
     var read: (OriginalTurnRequest, Duration) async throws -> OriginalTurnRequest.Reply = Self.fetch
     @Environment(\.originalReadRevision) private var revision
     @Environment(\.nearbyChapterSelection) private var nearby
@@ -51,7 +52,7 @@ struct OriginalReplyView: View {
                     if !expanded && !media { reply = nil; failed = false }
                 } label: {
                     HStack(spacing: 5) {
-                        if SessionChapters.isGenerated(summary) {
+                        if !isExcerpt && SessionChapters.isGenerated(summary) {
                             Text("✦").foregroundStyle(VaporTheme.accent).accessibilityHidden(true)
                         }
                         Text(verbatim: label)
@@ -72,8 +73,13 @@ struct OriginalReplyView: View {
                 .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 .accessibilityIdentifier("vapor.session.media")
             }
-            SessionSummaryBody(text: summary)
-                .fixedSize(horizontal: false, vertical: true)
+            if isExcerpt {
+                if !expanded || reply == nil {
+                    VaporMarkdown(summary, size: 13).fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                SessionSummaryBody(text: summary).fixedSize(horizontal: false, vertical: true)
+            }
             PanelFileChips(expanded ? reply?.response ?? summary : summary)
             if expanded || media {
                 VStack(alignment: .leading, spacing: 8) {

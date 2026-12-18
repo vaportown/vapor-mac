@@ -131,6 +131,16 @@ public struct SessionSummaryRequest: Encodable, Hashable, Sendable {
         }
     }
 
+    /// A follow-up may remove selections but cannot change their bindings
+    /// or request an original that the first read did not authorize.
+    package init?(following ids: Set<String>, in previous: Self) {
+        let selected = previous.tasks.filter { ids.contains($0.taskID) }
+        guard !selected.isEmpty else { return nil }
+        hostID = previous.hostID
+        tasks = selected
+        replyIDs = previous.replyIDs.intersection(ids)
+    }
+
     // Match the CLI's ASCII identifier grammar before comparing echoed IDs.
     static func validID(_ value: String) -> Bool {
         (1...256).contains(value.utf8.count) && value.utf8.allSatisfy {
@@ -219,7 +229,8 @@ public struct SessionSummary: Sendable, Equatable {
     public var latest: SessionChapters.Turn { row.latest }
     public var pendingTurn: SessionChapters.PendingTurn? { row.pendingTurn }
     public var pendingFrom: Int? { row.pendingFrom }
-    public var replyExcerpt: String? { row.replyExcerpt?.summary }
+    package var replyTurn: SessionChapters.Turn? { row.replyExcerpt }
+    public var replyExcerpt: String? { replyTurn?.summary }
 
     // spec[impl summary.final.fallback]
     /// Chapter metadata can change before the next reply reaches the index.

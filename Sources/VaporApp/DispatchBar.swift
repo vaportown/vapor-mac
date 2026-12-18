@@ -539,12 +539,15 @@ extension PoolStore {
         promptFocusRequest &+= 1
     }
 
-    func openModelPicker(in coordinator: VaporOverlayCoordinator, inMenu: Bool = false) {
+    func openModelPicker(in coordinator: VaporOverlayCoordinator, inMenu: Bool = false, settingsFrame: CGRect? = nil) {
         if coordinator.modelPicker != nil { coordinator.dismiss(); return }
         let destination = client
         let host = state.selectedHostId ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil)
         let preference = Binding(get: { self.modelPreference }, set: { self.modelPreference = $0 })
-        coordinator.showModelPicker(preference: preference, openLocal: { self.openLocalChat(inMenu: inMenu) }) {
+        let local: (@MainActor () -> Void)? = if settingsFrame == nil {
+            { self.openLocalChat(inMenu: inMenu) }
+        } else { nil }
+        coordinator.showModelPicker(preference: preference, sourceFrame: settingsFrame, openLocal: local) {
             guard self.isConnected, self.allowConnections, !destination.mode.isCloudRelay || host != nil else { return nil }
             do {
                 let meta = try await destination.fetchFeatures(hostId: host)

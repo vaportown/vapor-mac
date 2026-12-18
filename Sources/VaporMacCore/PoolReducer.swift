@@ -352,6 +352,20 @@ public struct PoolState: Equatable, Sendable {
         _modify { yield &sessionSource.rows }
     }
     public var sessionListRevision: SessionListRevision { sessionSource.revision }
+
+    /// A single accepted event can move a row in the feed without changing
+    /// the grid order. Direct edits, insertions, and skipped revisions need
+    /// the complete list. No old task or chain of revisions is retained.
+    package var sessionReplacement: (base: SessionListRevision, row: TaskRecord)? {
+        guard let replacement = sessionSource.replacement else { return nil }
+        return (replacement.base, sessionSource.rows[replacement.offset])
+    }
+
+    package func changedSession(since previous: SessionListRevision) -> TaskRecord? {
+        guard let replacement = sessionReplacement, replacement.base == previous else { return nil }
+        return replacement.row
+    }
+
     public var projects: [ProjectInfo]
     public var hosts: [HostSummary]
     // A host catalog can outlive its socket. Keep cached names for offline views,

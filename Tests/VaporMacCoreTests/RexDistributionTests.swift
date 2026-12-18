@@ -165,8 +165,12 @@ final class PermissionsTests: XCTestCase {
 
     func testPagesRunInOrder() {
         XCTAssertEqual(OnboardingPage.welcome.next, .install)
+        XCTAssertEqual(OnboardingPage.install.next, .routing)
+        XCTAssertEqual(OnboardingPage.routing.next, .permissions)
+        XCTAssertEqual(OnboardingPage.permissions.next, .summaries)
+        XCTAssertEqual(OnboardingPage.ready.previous, .summaries)
         XCTAssertEqual(OnboardingPage.ready.next, nil)
         XCTAssertEqual(OnboardingPage.welcome.previous, nil)
-        XCTAssertEqual(OnboardingPage.allCases.map(\.title), ["Welcome", "Install", "Permissions", "Try it"])
+        XCTAssertEqual(OnboardingPage.allCases.map(\.title), ["Welcome", "Install", "Routing", "Permissions", "Summaries", "Try it"])
     }
 }

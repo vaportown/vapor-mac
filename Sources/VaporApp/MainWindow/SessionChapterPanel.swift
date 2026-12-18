@@ -63,9 +63,9 @@ struct SessionChapterPanel: View {
             let display = project(result, head: displayedHead)
             if let history = display.history {
                 SessionChapterList(result: history, request: request, expanded: $expanded, preview: display.preview,
-                                   currentTitle: currentTitle(in: history), reply: summary?.replyExcerpt)
+                                   currentTitle: currentTitle(in: history), reply: LastReply(summary, request: request))
             } else if !conversationChanged && (display.chapter != nil || display.preview != nil || summary?.replyExcerpt != nil) {
-                CurrentChapterText(display: display, request: request, reply: summary?.replyExcerpt)
+                CurrentChapterText(display: display, request: request, reply: LastReply(summary, request: request))
             }
             if failed || unavailable {
                 let unavailableText = expanded == nil
@@ -176,7 +176,7 @@ struct SessionChapterList: View {
     @Binding var expanded: SessionChapterPosition?
     let preview: SessionChapters.PendingTurn?
     var currentTitle: String?
-    var reply: String?
+    var reply: LastReply?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -198,11 +198,11 @@ struct SessionChapterList: View {
                     // Retain the range and expansion button. The turn below
                     // owns its Original and Media actions, even for one digest.
                     let repeatsTurn = result.source == .summaries &&
-                        SessionIdentity.same(current.summary, reply ?? latest?.summary)
+                        SessionIdentity.same(current.summary, reply?.text ?? latest?.summary)
                     chapterRow(current, current: true, showsSummary: !repeatsTurn)
                 }
                 if let reply {
-                    LastReply(text: reply)
+                    reply
                 } else if let latest {
                     turnRow(latest, label: result.source == .summaries ? "Latest turn" : "Latest activity")
                         .environment(\.latestSharedTurn, result.source == .summaries ? result : nil)
@@ -329,11 +329,11 @@ struct SessionChapterList: View {
 struct CurrentChapterText: View {
     let display: SessionChapterDisplay
     var request: SessionChapterRequest?
-    var reply: String?
+    var reply: LastReply?
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let chapter = display.chapter, let latest = display.latest {
-                let repeated = SessionIdentity.same(chapter.summary, reply ?? latest.summary)
+                let repeated = SessionIdentity.same(chapter.summary, reply?.text ?? latest.summary)
                 if !repeated {
                     HStack(spacing: 5) {
                         if SessionChapters.isGenerated(chapter.summary) && SessionChapters.isGenerated(latest.summary) {
@@ -349,7 +349,7 @@ struct CurrentChapterText: View {
                              marked: repeated && SessionChapters.isGenerated(latest.summary))
                 }
             }
-            if let reply { LastReply(text: reply) }
+            if let reply { reply }
             if let pending = display.preview { OriginalTurn(turn: pending) }
         }
         .privacySensitive()
@@ -357,15 +357,28 @@ struct CurrentChapterText: View {
 }
 
 // spec[impl summary.final.fallback]
-private struct LastReply: View {
-    let text: String
+struct LastReply: View {
+    fileprivate let text: String
+    private let original: OriginalTurnRequest?
+
+    init?(_ summary: SessionSummary?, request: SessionChapterRequest?) {
+        guard let summary, let text = summary.replyExcerpt else { return nil }
+        self.text = text
+        original = request?.originalReply(summary)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Latest reply").font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
-            VaporMarkdown(text, size: 13)
+        if let original {
+            OriginalReplyView(request: original, label: "Latest reply", summary: text, isExcerpt: true)
+                .environment(\.latestSharedTurn, nil)
+                .id(original.identity + [Data(text.utf8)])
+        } else {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Latest reply").font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                VaporMarkdown(text, size: 13)
+            }
+            .privacySensitive()
         }
-        .privacySensitive()
     }
 }
 

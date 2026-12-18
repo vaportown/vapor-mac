@@ -82,7 +82,7 @@ struct SessionDetailView: View {
                         .id(scope)
                     if let nearby { ShareChapterHistory(selection: nearby).id(scope) }
                 } else if let summary {
-                    CurrentChapterText(display: SessionChapterDisplay(summary: summary), reply: summary.replyExcerpt)
+                    CurrentChapterText(display: SessionChapterDisplay(summary: summary), reply: LastReply(summary, request: nil))
                 }
                 if active, SessionSummarySetup.offered(provider: task.provider, host: task.hostId,
                                                        localHost: store.confirmedApprovalHost, summary: summary) {

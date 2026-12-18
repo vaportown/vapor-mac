@@ -696,7 +696,7 @@
     "reset.sign-in": {
       "statement": "The local Claude harness menu can open the usage page in Vapor Browser for sign-in. The prompt asks you to choose Return to agent.",
       "sources": [
-        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/12/expect", "equals": "The menu shows a pencil beside Use any Claude login, then Claim reset, Sign in to claude.ai…, Pause routing, and a divider above Remove login. All five labels fit and align."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/14/expect", "equals": "The menu shows a pencil beside Use any Claude login, then Claim reset, Sign in to claude.ai…, Pause routing, and a divider above Remove login. All five labels fit and align."},
         {"path": "Sources/VaporApp/ProviderLoginsSection.swift", "range": {"start": "var isLocal: Bool {", "end": "return destination.observed || destination.id == nil"}},
         {"path": "Sources/VaporApp/ProviderLoginsSection.swift", "range": {"start": "if available, store.offersBrowserSetup(for: account), !showsBrowserSettings || account.usage != nil {", "end": "if checkReset {"}},
         {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "private var usesLocalBrowserForSignIn: Bool {", "end": "return target.isLocal && target.canUseHost(in: state) && usesLocalBrowserForSignIn"}},
@@ -708,8 +708,8 @@
         {"path": "Sources/VaporApp/ProviderLoginsSection.swift", "line": "id: held ? \"unhold.\\(account.id)\" : \"hold.\\(account.id)\", title: held ? \"Resume routing\" : \"Pause routing\","},
         {"path": "Sources/VaporApp/ProviderLoginsSection.swift", "line": "id: \"remove.\\(account.id)\", title: \"Remove login\","},
         {"path": "Sources/VaporApp/ProviderLoginsSection.swift", "range": {"start": "case .signIn:", "end": "case .reset(let peer):"}},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/12/image", "equals": "14-account-menu-open.png"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/12/action"}
+        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/14/image", "equals": "14-account-menu-open.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/14/action"}
       ],
       "targets": [
         {"path": "AGENTS.md", "quote": "Trace Claude sign-in", "context": "line"},
@@ -722,7 +722,7 @@
     "reset.request": {
       "statement": "Check for reset can appear at 98% weekly usage on a local Claude harness. It sends the same claim request as Claim reset. A submitted request can trigger the success notice.",
       "sources": [
-        {"path": "vlint.journeys.json", "pointer": "/journeys/main-window-sessions/steps/11/expect", "equals": "Logins shows Claim reset for the Claude harness, remaining allowances, reset times, and Add login. Tools and General follow. The title strip shows the app version. Trail shows a weekly estimate in hours, a quota that should reset first, and a third harness without an estimate."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/main-window-sessions/steps/11/expect", "equals": "Logins shows Claim reset for the Claude harness, remaining allowances, reset times, and Add login. Tools, Intelligence, and General follow. The title strip shows the app version. Trail shows a weekly estimate in hours, a quota that should reset first, and a third harness without an estimate."},
         {"path": "Sources/VaporApp/ProviderLoginsSection.swift", "range": {"start": "var isLocal: Bool {", "end": "return destination.observed || destination.id == nil"}},
         {"path": "Sources/VaporApp/ProviderLoginsSection.swift", "range": {"start": "} else if detailed, available, account.usage?.earnedResetAvailable == true {", "end": ".disabled(store.isBusy)"}},
         {"path": "Sources/VaporApp/ProviderLoginsSection.swift", "range": {"start": "if available, !showsBrowserSettings, !showsResetButton,", "end": "perform(.reset(via: nil))"}},
@@ -882,7 +882,7 @@
     "dispatch.diagram": {
       "statement": "The Mac diagram shows the optional menu shortcut, the shortcut to open the window, and how to send a prompt to Rex. Choosing a provider under Manage opens the draft. Vapor picks an eligible login when you send. A terminal session can run without Rex.",
       "sources": [
-        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/10/expect", "equals": "The page explains how to open the menu and send a first prompt. It offers Option-Space, Choose shortcut, and Use menu bar only. Open Vapor works without a shortcut."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/12/expect", "equals": "The page explains how to open the menu and send a first prompt. It offers Option-Space, Choose shortcut, and Use menu bar only. Open Vapor works without a shortcut."},
         {"path": "docs/vapor-mac-dark.svg"},
         {"path": "docs/vapor-mac-light.svg"},
         {"path": "Sources/VaporMacCore/PanelShortcut.swift", "line": "public static let `default` = PanelShortcutSetting.off"},
@@ -890,8 +890,8 @@
         {"path": "Sources/VaporMacCore/PanelShortcut.swift", "line": "public static let suggested = ShortcutBinding(keyCode: ShortcutKeys.space, modifiers: [.option])"},
         {"path": "Sources/VaporApp/OnboardingWindow.swift", "line": "ShortcutSettingsSection(controller: shortcutController)"},
         {"path": "Sources/VaporApp/SettingsView.swift", "line": "ShortcutSettingsSection()"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/10/image", "equals": "60-onboarding-3-try-it.png"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/10/action"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/12/image", "equals": "60-onboarding-5-try-it.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/12/action"},
         {"path": "Sources/VaporApp/PanelShortcutController.swift", "range": {"start": "if persist, state.failure == nil, !hasSavedChoice || state.setting != before.setting {", "end": "hasSavedChoice = true"}},
         {"path": "Sources/VaporApp/ShortcutSettingsSection.swift", "range": {"start": "private var recordButton: some View {", "end": ".accessibilityIdentifier(\"vapor.settings.shortcut.off\")"}},
         {"path": "Sources/VaporMacCore/KeyChord.swift", "line": "public static let suggestedPanel = ShortcutBinding.suggested.chord"},

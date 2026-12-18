@@ -21,6 +21,7 @@ enum MainPane: Equatable {
 enum MainSettingsSection: String, CaseIterable, Identifiable {
     case accounts
     case tools
+    case intelligence
     case general
 
     var id: String { rawValue }
@@ -29,6 +30,7 @@ enum MainSettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .accounts: return "Logins"
         case .tools: return "Tools"
+        case .intelligence: return "Intelligence"
         case .general: return "General"
         }
     }
@@ -488,7 +490,7 @@ final class MainWindowModel {
         @ObservationIgnored private var hiddenRows: [String: TaskRecord]? = [:]
 
         func updateHiddenRows(_ tasks: [TaskRecord]) -> Bool {
-            guard tasks.count <= PoolState.maxTrackedTasks else { return false }
+            guard tasks.count <= SessionGridLayout.retainedRowLimit else { return false }
             if inputs.titleRevision != nil {
                 return tasks.count == positions.count || stableSearchCount == tasks.count
             }
@@ -530,7 +532,7 @@ final class MainWindowModel {
         }
 
         func rememberSearch(_ tasks: [TaskRecord]) {
-            guard !tasks.isEmpty, tasks.count <= PoolState.maxTrackedTasks else { return }
+            guard !tasks.isEmpty, tasks.count <= SessionGridLayout.retainedRowLimit else { return }
             let rows = Dictionary(tasks.map { ($0.hostIdentity, $0) }, uniquingKeysWith: { first, _ in first })
             if rows.count == tasks.count { searchRows = rows }
         }
@@ -585,7 +587,7 @@ final class MainWindowModel {
         // open and in grid order, keep the incoming array instead of indexing
         // and copying the same records. A moved row uses the normal join.
         func refreshingActivity(_ tasks: [TaskRecord], lookup: SessionMarks.Lookup) -> SessionGridLayout? {
-            if !tasks.isEmpty, tasks.count <= PoolState.maxTrackedTasks,
+            if !tasks.isEmpty, tasks.count <= SessionGridLayout.retainedRowLimit,
                layout.pinned.isEmpty, layout.recent.isEmpty, layout.archived.isEmpty,
                tasks.count == positions.count, tasks.count == layout.sessions.count,
                layout.sessions.elementsEqual(tasks, by: { old, next in
@@ -598,19 +600,36 @@ final class MainWindowModel {
                                              showingArchive: inputs.archived)
         }
 
+        // spec[impl session.grid.stable-order]
+        // The reducer proved that exactly this host and task changed. Keep
+        // search, archive changes, and section moves on the full join.
+        func replaceOpenSession(_ task: TaskRecord, inputs: GridInputs) -> Bool {
+            guard inputs.titleRevision == nil, !inputs.archived, task.state.isActive,
+                  positions.count == openCount + layout.recent.count,
+                  let position = positions[task.hostIdentity], position.section == .sessions else { return false }
+            let old = layout.sessions[position.offset]
+            guard old.state.isActive, SessionIdentity.same(old.id, task.id), SessionIdentity.same(old.hostId, task.hostId),
+                  old.canRefreshSubject(with: task, groupsBySubject: groupsBySubject) else { return false }
+            var next = layout
+            next.sessions[position.offset] = task
+            refresh(inputs: inputs, layout: next, only: position.offset)
+            return true
+        }
+
         // refreshingActivity proved membership and order. Compare only
         // rows a cell has requested. An offscreen change withdraws the
         // snapshot until the row next comes into view.
-        func refresh(inputs: GridInputs, layout: SessionGridLayout, at now: ContinuousClock.Instant = .now) {
+        func refresh(inputs: GridInputs, layout: SessionGridLayout, at now: ContinuousClock.Instant = .now, only: Int? = nil) {
             self.inputs = inputs
             let previous = self.layout.sessions
             let next = layout.sessions
             // Observe public timestamps only in Latest. A new conversation
             // can take over a wrapper without moving that row or its neighbors.
             var activity = false, attention = false, binding = false
-            var samePanes = self.layout.pinned.elementsEqual(layout.pinned, by: Self.samePane)
+            var samePanes = only != nil || self.layout.pinned.elementsEqual(layout.pinned, by: Self.samePane)
             let canEmbed = hasMapRequest || (3...SessionMap.embeddingLimit).contains(unplaced.count)
-            for i in previous.indices {
+            let indices = only.map { $0..<($0 + 1) } ?? previous.indices
+            for i in indices {
                 if samePanes, !Self.samePane(previous[i], next[i]) { samePanes = false }
                 if previous[i].updatedAtSecs != next[i].updatedAtSecs { activity = true }
                 if previous[i].needsYou != next[i].needsYou { attention = true }
@@ -635,22 +654,31 @@ final class MainWindowModel {
             }
             if binding { bindingRevision &+= 1 }
             if !samePanes { rexRevision &+= 1 }
-            for (id, old) in drawn {
-                guard let position = positions[id] else { continue }
-                let next = layout.tasks(in: position.section)[position.offset]
-                guard !old.sameSurfaceRecord(as: next) else { continue }
-                if deferActivity(id, from: old, to: next, at: now) {
-                    // A drag or keyboard action can read the new record
-                    // before the next paint.
-                    drawn[id] = next
-                    continue
+            if let only {
+                let task = next[only]
+                let key = task.hostIdentity
+                if let old = drawn[key] { refreshCell(key, from: old, to: task, at: now) }
+            } else {
+                for (id, old) in drawn {
+                    guard let position = positions[id] else { continue }
+                    let next = layout.tasks(in: position.section)[position.offset]
+                    refreshCell(id, from: old, to: next, at: now)
                 }
-                if pendingActivity.remove(id) != nil && pendingActivity.isEmpty {
-                    activityWake?.cancel()
-                    activityWake = nil
-                }
-                withMutation(keyPath: \.[id]) { drawn[id] = nil }
             }
+        }
+
+        private func refreshCell(_ id: String, from old: TaskRecord, to next: TaskRecord, at now: ContinuousClock.Instant) {
+            guard !old.sameSurfaceRecord(as: next) else { return }
+            if deferActivity(id, from: old, to: next, at: now) {
+                // A drag or keyboard action can read the new record before the next paint.
+                drawn[id] = next
+                return
+            }
+            if pendingActivity.remove(id) != nil && pendingActivity.isEmpty {
+                activityWake?.cancel()
+                activityWake = nil
+            }
+            withMutation(keyPath: \.[id]) { drawn[id] = nil }
         }
 
         private nonisolated static func samePane(_ a: TaskRecord, _ b: TaskRecord) -> Bool {

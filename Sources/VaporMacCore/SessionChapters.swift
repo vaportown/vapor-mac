@@ -89,7 +89,21 @@ public struct SessionChapterRequest: Encodable, Hashable, Sendable {
     }
 
     package func original(_ turn: SessionChapters.Turn, trail: String? = nil) -> OriginalTurnRequest? {
-        guard earlier == nil, originals, !SessionChapters.hasNoReply(turn.summary), let sessionID, let trail = trail ?? selection.trailID,
+        guard !SessionChapters.hasNoReply(turn.summary) else { return nil }
+        return request(for: turn, trail: trail)
+    }
+
+    // spec[impl summary.final.fallback] spec[impl summary.reader.disclosure]
+    package func originalReply(_ summary: SessionSummary) -> OriginalTurnRequest? {
+        // The chapter may cover an older exchange. Only use the excerpt's own
+        // identity, even when its text happens to match a local status label.
+        guard SessionIdentity.same(hostID, summary.hostID), selection == summary.selection,
+              let turn = summary.replyTurn else { return nil }
+        return request(for: turn, trail: nil)
+    }
+
+    private func request(for turn: SessionChapters.Turn, trail: String?) -> OriginalTurnRequest? {
+        guard earlier == nil, originals, let sessionID, let trail = trail ?? selection.trailID,
               selection.source?.accepts(trail) == true, let number = UInt32(exactly: turn.turn), number > 0,
               !turn.exchangeID.isEmpty, turn.exchangeID.utf8.count <= 256 else { return nil }
         return OriginalTurnRequest(host: hostID, row: taskID, session: sessionID, trail: trail,

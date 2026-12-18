@@ -13,10 +13,10 @@ final class SessionSlotScopeTests: XCTestCase {
     private func task(_ host: String?, id: String = "same", session: String = "wrapper",
                       account: String = "account", native: String? = "conversation",
                       headline: String = "Reading files", provider: ProviderKind = .codex,
-                      project: String = "app") -> VaporTask {
+                      project: String = "app", updated: UInt64 = 2, state: TaskState = .working) -> VaporTask {
         var task = VaporTask(id: id, prompt: "Read this", title: "Review", provider: provider, cwd: "/work",
-                             project: project, rexSession: "app", accountId: account, sessionId: session, state: .working,
-                             headline: headline, createdAtSecs: 1, updatedAtSecs: 2, hostId: host)
+                             project: project, rexSession: "app", accountId: account, sessionId: session, state: state,
+                             headline: headline, createdAtSecs: 1, updatedAtSecs: updated, hostId: host)
         if let native {
             task.facets["vapor.native_session"] = .object(["provider": .string("codex"), "id": .string(native)])
         }
@@ -75,6 +75,86 @@ final class SessionSlotScopeTests: XCTestCase {
         let restored = await load([first], previous: initial.fallback)
         XCTAssertFalse(restored.fallback.rows[first.hostIdentity] === cached)
     }
+
+    // spec[verify session.grid.scale]
+    func testAnEventWithdrawsReboundControlsBeforeTheDeviceReadAndNeverAdmitsADuplicate() async {
+        let first = task("studio")
+        let second = task("studio", id: "two")
+        for records in [[first, second], [first, second, first]] {
+            var state = PoolState(tasks: records)
+            let publication = SessionSlotLoader.Publication()
+            _ = PoolReducer.reduce(state: &state, event: .taskUpdated(second), nowSecs: 2)
+            let start = publication.request(.init(pool: state, mode: nil), grants: 0)
+            let ticket = publication.begin(start)
+            let response = await read(state.tasks, host: "studio")
+            publication.publish(response, ticket: ticket)
+            func verify() {
+                let input = SessionSlotLoader.Input(pool: state, mode: nil)
+                let incremental = publication.request(input, grants: 0)
+                let rebuilt = SessionSlotLoader.Request(input: input, grants: 0)
+                XCTAssertEqual(publication.visible(incremental), publication.visible(rebuilt))
+                _ = publication.begin(incremental)
+            }
+            _ = PoolReducer.reduce(state: &state, event: .taskUpdated(task("studio", id: "two", updated: 3)), nowSecs: 3)
+            verify()
+            let next = task("studio", native: "other", updated: 4)
+            _ = PoolReducer.reduce(state: &state, event: .taskUpdated(next), nowSecs: 4)
+            verify()
+            state.selectedHostId = "elsewhere"
+            verify()
+            state.selectedHostId = nil
+            state.tasks.append(first)
+            verify()
+        }
+    }
+
+    #if DEBUG
+    // spec[verify session.grid.scale]
+    func testOneAcceptedEventEncodesOnlyThatDeviceRowAndSkippedEventsRecheckTheList() async throws {
+        typealias Projection = VaporSessionSlotProjection
+        let runtime = VaporAppCoreBridge()
+        let n = PoolState.maxTrackedTasks
+        let rows = (0..<n).map { task("studio", id: "row-\($0)") }
+        var state = PoolState(tasks: rows)
+        let start = ContinuousClock.now
+        let reads = OSAllocatedUnfairLock(initialState: [Int]())
+        func load(_ previous: Projection.Fallback = .init(), elapsed: Int = 0) async -> Projection.Batch {
+            await Projection.batch(input: .init(pool: state, mode: nil), remote: true, runtime: runtime,
+                                   previous: previous, now: { start + .seconds(elapsed) }) { ids, _, _ in
+                reads.withLock { $0.append(ids.count) }
+                return nil
+            }
+        }
+        func edit(_ index: Int, _ tick: UInt64) {
+            let row = task("studio", id: rows[index].id, headline: "Reading file \(tick)", updated: tick)
+            _ = PoolReducer.reduce(state: &state, event: .taskUpdated(row), nowSecs: tick)
+        }
+
+        edit(1, 3)
+        let initial = await load()
+        XCTAssertEqual(initial.encodedRows, n)
+        edit(n - 1, 4)
+        let warm = await load(initial.fallback)
+        XCTAssertEqual(warm.encodedRows, 1)
+        // The device may save work. Every requested daemon ID must still be read.
+        XCTAssertEqual(reads.withLock { $0 }, [n, n])
+        XCTAssertTrue(warm.fallback.rows[rows[1].hostIdentity] === initial.fallback.rows[rows[1].hostIdentity])
+        XCTAssertFalse(warm.fallback.rows[rows[n - 1].hostIdentity] === initial.fallback.rows[rows[n - 1].hostIdentity])
+        let fresh = await load()
+        XCTAssertEqual(warm.projection, fresh.projection)
+        XCTAssertEqual(warm.fallback.rows.mapValues(\.digest), fresh.fallback.rows.mapValues(\.digest))
+
+        edit(3, 5)
+        edit(4, 6)
+        let skipped = await load(warm.fallback)
+        XCTAssertEqual(skipped.encodedRows, n)
+        state.tasks[0].facets["caption"] = .string("cafe\u{301}")
+        let direct = await load(skipped.fallback)
+        XCTAssertEqual(direct.encodedRows, n)
+        let expired = await load(direct.fallback, elapsed: 15)
+        XCTAssertEqual(expired.encodedRows, n)
+    }
+    #endif
 
     func testDeviceRefreshDeadlineDoesNotSlideWhenAnotherRowChanges() async throws {
         typealias Projection = VaporSessionSlotProjection
@@ -394,6 +474,62 @@ final class SessionSlotScopeTests: XCTestCase {
         })
         let local = await VaporSessionSlotProjection.resolve(tasks: [work], hostId: nil, remote: false, runtime: runtime) { _, _, _ in nil }
         XCTAssertEqual(local.node(slot, task: waiting), .stack(axis: .horizontal, children: [avatar, own, fixed]))
+    }
+
+    // spec[verify session.grid.activity]
+    func testContinuousHeadlinesCoalesceLocalReadsWithoutDelayingTheLastOneAgain() async {
+        let publication = SessionSlotLoader.Publication()
+        let start = ContinuousClock.now
+        var pool = PoolState()
+        var sent: [Int] = []
+        var clock = start
+        for index in 0..<72 {
+            clock = start.advanced(by: .milliseconds(index * 10))
+            let row = task("studio", headline: "Reading file \(index)")
+            _ = PoolReducer.reduce(state: &pool, event: .taskUpdated(row), nowSecs: UInt64(index + 10))
+            let input = SessionSlotLoader.Input(pool: pool, mode: .local(.defaultLocal))
+            let ticket = publication.start(publication.request(input, grants: 0)).ticket
+            let ready = await publication.admitHostRead(ticket, now: { clock }) { deadline in
+                // A newer headline cancels this task before the deadline.
+                // After the burst the final read runs without another event.
+                guard index == 71 else { throw CancellationError() }
+                clock = deadline
+            }
+            if ready { sent.append(index) }
+        }
+        XCTAssertEqual(sent, [0, 10, 20, 30, 40, 50, 60, 70, 71])
+        XCTAssertEqual(clock, start.advanced(by: .milliseconds(800)))
+    }
+
+    func testHostReadCannotSurviveRebindingAndFreshGrantsNeverWait() async {
+        let publication = SessionSlotLoader.Publication()
+        let now = ContinuousClock.now
+        var pool = PoolState()
+        var tick: UInt64 = 10
+        func start(_ row: VaporTask, grants: Int = 0) -> UUID {
+            tick += 1
+            _ = PoolReducer.reduce(state: &pool, event: .taskUpdated(row), nowSecs: tick)
+            let input = SessionSlotLoader.Input(pool: pool, mode: .local(.defaultLocal))
+            return publication.start(publication.request(input, grants: grants)).ticket
+        }
+        func immediate(_ ticket: UUID) async {
+            let admitted = await publication.admitHostRead(ticket, now: { now }) { _ in
+                XCTFail("A new scope must read immediately")
+            }
+            XCTAssertTrue(admitted)
+        }
+        let row = task("studio")
+        await immediate(start(row))
+        let replacement = task("studio", session: "second")
+        let editing = task("studio", headline: "Editing")
+        let superseded = await publication.admitHostRead(start(editing), now: { now }) { _ in
+            await immediate(start(replacement))
+        }
+        XCTAssertFalse(superseded)
+        await immediate(start(replacement, grants: 1))
+        let completed = task("studio", session: "second", state: .idle)
+        await immediate(start(completed, grants: 1))
+        await immediate(start(task("other"), grants: 1))
     }
 
     func testPublishingAChangeOnlyInvalidatesTheControlThatReadsIt() async {

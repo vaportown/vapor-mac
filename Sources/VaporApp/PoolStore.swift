@@ -104,6 +104,11 @@ final class PoolStore {
             sessionArrangement = nil
             return
         }
+        let current = MainWindowModel.GridInputs(revision: state.sessionListRevision, order: inputs.order, host: inputs.host,
+                                                marksRevision: inputs.marksRevision, archived: inputs.archived,
+                                                query: inputs.query, titleRevision: inputs.titleRevision)
+        if let changed = state.changedSession(since: inputs.revision),
+           arrangement.replaceOpenSession(changed, inputs: current) { return }
         let refreshed = inputs.titleRevision == nil
             ? arrangement.refreshingActivity(state.filteredTasks, lookup: marks.lookup)
             : arrangement.refreshingSearch(state.filteredTasks, lookup: marks.lookup, summaries: summaries)
@@ -111,9 +116,6 @@ final class PoolStore {
             sessionArrangement = nil
             return
         }
-        let current = MainWindowModel.GridInputs(revision: state.sessionListRevision, order: inputs.order, host: inputs.host,
-                                                marksRevision: inputs.marksRevision, archived: inputs.archived,
-                                                query: inputs.query, titleRevision: inputs.titleRevision)
         arrangement.refresh(inputs: current, layout: refreshed)
     }
 
@@ -215,7 +217,7 @@ final class PoolStore {
 
     var gridPresentation: PoolState {
         access(keyPath: \.gridPresentation)
-        if gridInputs == nil && _state.tasks.count <= PoolState.maxTrackedTasks { gridInputs = GridInputs(_state) }
+        if gridInputs == nil && _state.tasks.count <= SessionGridLayout.retainedRowLimit { gridInputs = GridInputs(_state) }
         return _state
     }
 
@@ -643,6 +645,8 @@ final class PoolStore {
         }
     }
 
+    var isOnboardingOpen = false
+
     /// The main window is on screen. Like the open panel it keeps the clock and the lists
     /// fresh, but it does not silence notifications: the window may be behind other apps.
     var isMainWindowOpen = false {
@@ -805,6 +809,9 @@ final class PoolStore {
 
     private func surfaceVisibilityChanged(opened: Bool) {
         summaries.update(store: self, force: opened)
+        // A replay may show a connected snapshot. Its clock and sessions
+        // belong to the fixture even when the window becomes visible.
+        guard allowConnections else { return }
         if opened {
             // The person is looking at Vapor: the sessions that need them are on screen and
             // in the badge, so stop reminding about the ones already notified.

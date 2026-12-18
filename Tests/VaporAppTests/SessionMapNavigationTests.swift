@@ -20,6 +20,66 @@ final class SessionMapNavigationTests: XCTestCase {
                           createdAtSecs: start, updatedAtSecs: update, attention: question)
     }
 
+    // spec[verify session.grid.stable-order] spec[verify session.grid.activity]
+    func testReducerChangesOneCardAndFallsBackForSectionMovesAndSearch() {
+        let a = row("a", 50, 60, "park")
+        let b = row("b", 40, 50, "park")
+        let c = row("c", 30, 40, "park")
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [a, b, c])
+        let model = MainWindowModel(defaults: nil)
+        func event(_ next: TaskRecord) {
+            _ = PoolReducer.reduce(state: &store.state, event: .taskUpdated(next), nowSecs: now)
+        }
+        // The first event establishes the reducer's ordering.
+        event(row("b", 40, 51, "park"))
+        model.chooseOrder(.latest)
+        let grid = model.gridDocument(store)
+        XCTAssertEqual(model.walkOrder(store), ["a", "b", "c"])
+        XCTAssertEqual(grid["c"], c)
+        let waiting = row("c", 30, 70, "park", state: .waiting, wrapper: "second")
+        event(waiting)
+        XCTAssertTrue(grid === model.gridDocument(store))
+        XCTAssertEqual(grid["c"], waiting)
+        XCTAssertEqual(grid["a"], a)
+        XCTAssertEqual(grid.bindingRevision, 1)
+        XCTAssertTrue(grid.requests.contains("c"))
+        XCTAssertEqual(model.walkOrder(store), ["c", "a", "b"])
+
+        model.filter = "park"
+        XCTAssertEqual(model.walkOrder(store), ["c", "a", "b"])
+        event(row("c", 30, 71, "station", wrapper: "second"))
+        XCTAssertEqual(model.walkOrder(store), ["a", "b"])
+        model.filter = ""
+        let beforeExit = model.gridDocument(store)
+        let exited = row("b", 40, 72, "park", state: .exited)
+        event(exited)
+        XCTAssertFalse(beforeExit === model.gridDocument(store))
+        XCTAssertEqual(model.layout(store).recent, [exited])
+        XCTAssertEqual(model.layout(store).sessions.map(\.id), ["c", "a"])
+    }
+
+    // spec[verify session.grid.scale] spec[verify session.grid.stable-order]
+    func testActivityKeepsTheMixedGridThroughItsLimitAndFallsBackAboveIt() {
+        // The display replay combines 100 sessions with 16 manager rows.
+        // Also exercise both sides of the retention bound without a display.
+        let tracked = PoolState.maxTrackedTasks
+        for count in [tracked + 16, 2 * tracked, 2 * tracked + 1] {
+            let tasks = (0..<count).map { row("row-\($0)", UInt64($0), 300, "park") }
+            let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
+            let model = MainWindowModel(defaults: nil)
+            let grid = model.gridDocument(store)
+            let last = count - 1
+            XCTAssertEqual(grid[tasks[last].id], tasks[last])
+            let waiting = row(tasks[last].id, UInt64(last), 301, "park", state: .waiting)
+            store.state.tasks[last] = waiting
+            let current = model.gridDocument(store)
+            XCTAssertEqual(grid === current, count <= 2 * tracked, "\(count) rows")
+            XCTAssertEqual(current[waiting.id], waiting)
+            XCTAssertTrue(current.requests.contains(waiting.id))
+            XCTAssertEqual(current[tasks[0].id], tasks[0])
+        }
+    }
+
     func testMapTracksReplacedTitlesAndBindingsWithoutReorderingForStateAlone() throws {
         let first = try XCTUnwrap(SessionMapController.Member(row("one", 1, 50, "park"), host: "desk"))
         XCTAssertEqual(first, SessionMapController.Member(row("one", 1, 60, "park", state: .idle), host: "desk"))

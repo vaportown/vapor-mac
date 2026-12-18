@@ -95,6 +95,17 @@ final class SessionSummaryCacheTests: XCTestCase {
         try SnapshotRenderer.renderPNG(view: view, to: url, size: size, prepare: verify)
     }
 
+    func testSeparateReplyRowsWithTheSameTextCountTwice() throws {
+        let result = "The packages passed."
+        try inspect(VStack {
+            SessionSummaryBody(text: result)
+            SessionSummaryBody(text: result)
+        }) { host in
+            let matches = SnapshotRenderer.chapterText(in: host).filter { $0.contains(result) }
+            XCTAssertEqual(matches.count, 2)
+        }
+    }
+
     // spec[verify session.timeline.from-trail] spec[verify summary.pending.original]
     func testTheReaderWithdrawsUnverifiedTextUntilRetryConfirmsTheConversation() throws {
         let host = DaemonFeatures(version: nil, features: ["history-chapters-v1", "history-session-summaries-v2"], host: "studio")
@@ -504,7 +515,7 @@ final class SessionSummaryCacheTests: XCTestCase {
 
     private func data(_ request: SessionSummaryRequest, pending: Bool = false, preview: Bool = false,
                       latest: Int = 3, first: Int = 1, indexed: Bool = false, exchange: String? = nil, wrongTrail: Bool = false,
-                      replies: Set<String> = []) throws -> Data {
+                      replies: Set<String> = [], following: Set<String>? = nil) throws -> Data {
         let rows: [[String: Any]] = request.tasks.map { id in
             var row: [String: Any] = [
                 "task_id": id.taskID, "source": indexed ? "indexed_activity" : "supplied_digests",
@@ -519,8 +530,8 @@ final class SessionSummaryCacheTests: XCTestCase {
                 row["latest_turn"] = ["turn": latest, "exchange_id": "e3", "summary": "Completed."]
                 row["reply_excerpt"] = ["turn": latest, "exchange_id": "e3", "summary": "The package passed."]
             }
-            if pending { row["pending_from"] = 4 }
-            if preview { row["pending_turn"] = ["turn": 4, "exchange_id": "e4", "request": "Check signatures", "response": "One package"] }
+            if pending, following?.contains(id.taskID) != false { row["pending_from"] = 4 }
+            if preview, following?.contains(id.taskID) != false { row["pending_turn"] = ["turn": 4, "exchange_id": "e4", "request": "Check signatures", "response": "One package"] }
             return row
         }
         return try JSONSerialization.data(withJSONObject: ["host_id": request.hostID, "sessions": rows])
@@ -545,6 +556,70 @@ final class SessionSummaryCacheTests: XCTestCase {
         landing.facets[TaskLanding.facetKey] = .object(["pr": .int(42), "phase": .string("merged")])
         XCTAssertNotNil(TaskPresentation.landingStatus(landing))
         XCTAssertFalse(SessionDetailView.repeatsResult(result, for: landing, alongside: summary))
+    }
+
+    // spec[verify session.grid.activity] spec[verify summary.reader.recovery]
+    func testOnePendingTurnDoesNotPollItsThirtyOneSettledNeighbors() async {
+        let tasks = (0..<32).map { task("row-\($0)", session: "wrapper-\($0)") }
+        let all = tasks.map(\.id)
+        let host = DaemonFeatures(version: nil, features: [SessionSummaryRequest.boundFeature, SessionSummaryRequest.replyFeature], host: "studio")
+        var reads: [[String]] = []
+        var clock = ContinuousClock.now
+        let cache = SessionSummaryCache(read: { request in
+            let ids = request.tasks.map(\.taskID)
+            reads.append(ids)
+            XCTAssertEqual(request.replyIDs, Set(ids))
+            switch reads.count {
+            case 1: return try self.data(request, pending: true, preview: true, following: ["row-3"])
+            case 2: return try self.data(request, pending: true, following: ["row-3"])
+            case 3: return try self.data(request, latest: 4)
+            default: return Data(#"{"host_id":"studio","sessions":[]}"#.utf8)
+            }
+        }, wait: { delay in clock = clock.advanced(by: delay) }, now: { clock })
+        cache.setVisible(Set(all), in: UUID())
+        cache.update(local: true, features: host, tasks: tasks)
+        await cache.refresh?.value
+        XCTAssertEqual(reads, [all, ["row-3"], ["row-3"]])
+        XCTAssertEqual(cache.summary(tasks[3])?.latest.turn, 4)
+        XCTAssertEqual(cache.summary(tasks[0])?.latest.turn, 3)
+        clock = clock.advanced(by: .seconds(16))
+        cache.recheckIfDue { true }
+        await cache.refresh?.value
+        XCTAssertEqual(reads.last, all)
+        XCTAssertNil(cache.summary(tasks[0]))
+    }
+
+    // spec[verify summary.pending.original] spec[verify summary.reader.recovery]
+    func testSettledRowsAreCheckedOnScheduleDuringAnExtendedPreview() async {
+        let tasks = [task("steady"), task("updating")]
+        var clock = ContinuousClock.now
+        var reads: [[String]] = []
+        let cache = SessionSummaryCache(read: { request in
+            let ids = request.tasks.map(\.taskID)
+            reads.append(ids)
+            return try self.data(request, pending: reads.count < 12, preview: reads.count < 12,
+                                 following: ["updating"])
+        }, wait: { delay in clock = clock.advanced(by: delay) }, now: { clock })
+        cache.setVisible(["steady", "updating"], in: UUID())
+        cache.update(local: true, features: features, tasks: tasks)
+        await cache.refresh?.value
+        XCTAssertEqual(reads.count, 12)
+        XCTAssertEqual(reads.enumerated().compactMap { $1.contains("steady") ? $0 : nil }, [0, 10])
+        XCTAssertEqual(reads.filter { $0.contains("updating") }.count, 12)
+        XCTAssertNil(cache.summary(tasks[1])?.pendingTurn)
+    }
+
+    // spec[verify summary.pending.original] spec[verify session.grid.private]
+    func testFollowUpCannotAddReadersOrRequestNewOriginals() throws {
+        let tasks = [task("a", session: "first"), task("b", session: "second")]
+        let host = DaemonFeatures(version: nil, features: [SessionSummaryRequest.boundFeature, SessionSummaryRequest.replyFeature], host: "studio")
+        let original = try XCTUnwrap(SessionSummaryRequest(tasks: tasks, features: host, local: true, visible: ["a"]))
+        XCTAssertEqual(original.replyIDs, ["a"])
+        let hidden = try XCTUnwrap(SessionSummaryRequest(following: ["b", "foreign"], in: original))
+        XCTAssertEqual(hidden.tasks, [original.tasks[1]])
+        XCTAssertEqual(hidden.hostID, original.hostID)
+        XCTAssertTrue(hidden.replyIDs.isEmpty)
+        XCTAssertNil(SessionSummaryRequest(following: ["a"], in: hidden))
     }
 
     // spec[verify summary.final.fallback]
@@ -608,6 +683,37 @@ final class SessionSummaryCacheTests: XCTestCase {
     }
 
     // spec[verify session.grid.activity] spec[verify summary.final.fallback]
+    // spec[verify summary.final.fallback]
+    func testExitAndWaitingTransitionsRecheckALateIndexOnceAfterAReaderFailure() async throws {
+        let host = DaemonFeatures(version:nil,features:["history-session-summaries-v2","history-reply-excerpt-v1"],host:"studio")
+        for (from,to) in [(TaskState.working,TaskState.exited),(.waiting,.idle),(.working,.idle)] {
+            var clock = ContinuousClock.now
+            var count = 0
+            let cache = SessionSummaryCache(read: { request in
+                count += 1
+                if count == 2 { throw CocoaError(.fileReadUnknown) }
+                return try self.data(request, replies: request.replyIDs)
+            }, wait: { _ in }, now: { clock })
+            let active = task("work", session:"pane", state:from)
+            let done = task("work", session:"pane", state:to)
+            cache.setVisible([active.id], in:UUID())
+            for row in [active,done] {
+                cache.update(local:true,features:host,tasks:[row])
+                await cache.refresh?.value
+            }
+            XCTAssertNil(cache.summary(done))
+            clock = clock.advanced(by:.seconds(2))
+            cache.recheckIfDue { true }
+            await cache.refresh?.value
+            XCTAssertEqual(count,3)
+            XCTAssertEqual(cache.summary(done)?.replyExcerpt,"The package passed.")
+            clock = clock.advanced(by:.seconds(2))
+            cache.recheckIfDue { true }
+            await cache.refresh?.value
+            XCTAssertEqual(count,3)
+        }
+    }
+
     func testCompletionCanFindALateReplyWithOneForegroundRecheck() async throws {
         let host = DaemonFeatures(version: nil, features: ["history-session-summaries-v2", "history-reply-excerpt-v1"], host: "studio")
         let active = task("work", session: "pane")
@@ -753,6 +859,26 @@ final class SessionSummaryCacheTests: XCTestCase {
                     let label = try SnapshotRenderer.element(in: host, id: id).accessibilityLabel?() ?? ""
                     XCTAssertEqual(label.components(separatedBy: expected).count, 2, label)
                 }
+            }
+        }
+    }
+
+    // spec[verify summary.final.fallback] spec[verify summary.reader.disclosure]
+    func testUnsummarizedReplyOpensFromTheBoundChapterReader() throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        let features = DaemonFeatures(version: nil, features: ["history-chapters-v1", "history-turn-original-v1",
+            "history-session-summaries-v2", "history-reply-excerpt-v1"], host: "studio")
+        let selected = task("work", session: "pane", state: .idle)
+        let batch = try XCTUnwrap(SessionSummaryRequest(tasks: [selected], features: features, local: true))
+        let summary = try XCTUnwrap(batch.read(data(batch, replies: batch.replyIDs)).first)
+        XCTAssertFalse(summary.hasDigest)
+        let request = try XCTUnwrap(SessionChapterRequest(task: selected, features: features, local: true))
+        let view = SessionChapterPanel(request: request, updatedAt: 2, summary: summary, load: { _ in nil })
+            .environment(\.accessibilityEnabled, true)
+        for width: CGFloat in [284, 540] {
+            try SnapshotRenderer.renderPNG(view: view, to: temporarySnapshotURL(), size: CGSize(width: width, height: 260)) { host in
+                _ = try SnapshotRenderer.element(in: host, id: "vapor.session.original", enabled: true)
             }
         }
     }

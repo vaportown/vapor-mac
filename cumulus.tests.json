@@ -801,7 +801,7 @@
     },
     "reset.sign-in.result-onboarding-first-run.12": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/onboarding-first-run/steps/12/expect",
+      "pointer": "/journeys/onboarding-first-run/steps/14/expect",
       "value": "The original result disappeared.",
       "expect": ["reset.sign-in"],
       "expectBroken": ["reset.sign-in"]
@@ -836,7 +836,7 @@
     },
     "dispatch.diagram.result-onboarding-first-run.10": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/onboarding-first-run/steps/10/expect",
+      "pointer": "/journeys/onboarding-first-run/steps/12/expect",
       "value": "The original result disappeared.",
       "expect": ["dispatch.diagram"],
       "expectBroken": ["dispatch.diagram"]
@@ -3180,7 +3180,7 @@
     },
     "reset.onboarding-image": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/onboarding-first-run/steps/12/image",
+      "pointer": "/journeys/onboarding-first-run/steps/14/image",
       "value": "14-account-menu-hidden.png",
       "expect": ["reset.sign-in"],
       "expectBroken": ["reset.sign-in"]
@@ -3201,7 +3201,7 @@
     },
     "reset.onboarding-action": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/onboarding-first-run/steps/12/action",
+      "pointer": "/journeys/onboarding-first-run/steps/14/action",
       "value": "Open a remote Codex harness.",
       "expect": ["reset.sign-in"],
       "expectBroken": []

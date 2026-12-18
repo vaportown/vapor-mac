@@ -377,46 +377,16 @@
         {"action": "Open Add login and simulate cancelling Claude sign-in.", "expect": "The inline form keeps the picker, shows the Claude error, and offers one Sign in action.", "image": "04-add-harness.png"},
         {"action": "Open the welcome window.", "expect": "The welcome page offers offline chat setup and introduces sending prompts, monitoring usage, and seeing when a session needs you.", "image": "60-onboarding-0-welcome.png"},
         {"action": "Continue to setup.", "expect": "The page shows which components are available and how to finish setup.", "image": "60-onboarding-1-install.png"},
-        {"action": "Review permissions.", "expect": "The page explains each permission. Allow and Open Settings fit beside the descriptions without clipping.", "image": "60-onboarding-2-permissions.png"},
-        {"action": "Finish setup.", "expect": "The page explains how to open the menu and send a first prompt. It offers Option-Space, Choose shortcut, and Use menu bar only. Open Vapor works without a shortcut.", "image": "60-onboarding-3-try-it.png"},
-        {
-          "action": "Choose Add login below the provider logins.",
-          "expect": "The card offers isolated Claude Code or Codex sign-in, and the native Antigravity login on the selected Mac.",
-          "image": "15-inline-add-account-open.png"
-        },
-        {
-          "action": "Open the menu for a ready Claude harness with Vapor Browser installed.",
-          "expect": "The menu shows a pencil beside Use any Claude login, then Claim reset, Sign in to claude.ai…, Pause routing, and a divider above Remove login. All five labels fit and align.",
-          "image": "14-account-menu-open.png"
-        },
-        {
-          "action": "Open Logins after finding a native Antigravity login and a managed Codex harness that needs verification.",
-          "expect": "The local Antigravity email, Google AI Ultra tier, and quota group count appear. The expired harness offers Verify login.",
-          "image": "51-account-discovery-and-recovery.png"
-        }
+        {"action": "Review routing.", "expect": "Vapor explains how it checks available logins at a limit and where to review the order when connected.", "image": "60-onboarding-2-routing.png"},
+        {"action": "Review permissions.", "expect": "The page explains each permission. Allow and Open Settings fit beside the descriptions without clipping.", "image": "60-onboarding-3-permissions.png"},
+        {"action": "Review summaries while disconnected.", "expect": "Compare a summary with an original reply. Vapor explains how to connect to this Mac and offers Continue without changes.", "image": "60-onboarding-4-summaries.png"},
+        {"action": "Finish setup.", "expect": "The page explains how to open the menu and send a first prompt. It offers Option-Space, Choose shortcut, and Use menu bar only. Open Vapor works without a shortcut.", "image": "60-onboarding-5-try-it.png"},
+        {"action": "Choose Add login below the provider logins.", "expect": "The card offers isolated Claude Code or Codex sign-in, and the native Antigravity login on the selected Mac.", "image": "15-inline-add-account-open.png"},
+        {"action": "Open the menu for a ready Claude harness with Vapor Browser installed.", "expect": "The menu shows a pencil beside Use any Claude login, then Claim reset, Sign in to claude.ai…, Pause routing, and a divider above Remove login. All five labels fit and align.", "image": "14-account-menu-open.png"},
+        {"action": "Open Logins after finding a native Antigravity login and a managed Codex harness that needs verification.", "expect": "The local Antigravity email, Google AI Ultra tier, and quota group count appear. The expired harness offers Verify login.", "image": "51-account-discovery-and-recovery.png"}
       ],
-      "run": [
-        "scripts/replay-home.sh"
-      ],
-      "sources": [
-        "Sources/VaporApp/PoolView.swift",
-        "Sources/VaporApp/InlineAddAccountSection.swift",
-        "Sources/VaporApp/ProviderLoginsSection.swift",
-        "Sources/VaporApp/SetupSection.swift",
-        "Sources/VaporApp/PoolStore+Setup.swift",
-        "Sources/VaporMacCore/RexDistribution.swift",
-        "Tests/VaporAppTests/LoginReadingTests.swift",
-        "Tests/VaporAppTests/UsageSyncTests.swift",
-        "Sources/VaporApp/OnboardingWindow.swift",
-        "Sources/VaporApp/ShortcutSettingsSection.swift",
-        "Sources/VaporApp/PanelShortcutController.swift",
-        "Tests/VaporAppTests/PanelShortcutStorageTests.swift",
-        "Sources/VaporApp/PermissionCenter.swift",
-        "Sources/VaporApp/PoolStore.swift",
-        "Sources/VaporApp/SnapshotRenderer.swift",
-        "Tests/VaporAppTests/RexSetupTests.swift",
-        "Tests/VaporAppTests/HarnessReplyTests.swift"
-      ]
+      "run": ["scripts/replay-home.sh"],
+      "sources": ["Sources/VaporApp/AutomaticSummaryForm.swift", "Tests/VaporAppTests/IntelligenceSettingsTests.swift", "Sources/VaporApp/AutomaticSummaries.swift", "Sources/VaporApp/RoutingSettings.swift", "Sources/VaporMacCore/Permissions.swift", "Sources/VaporApp/PoolView.swift", "Sources/VaporApp/InlineAddAccountSection.swift", "Sources/VaporApp/ProviderLoginsSection.swift", "Sources/VaporApp/SetupSection.swift", "Sources/VaporApp/PoolStore+Setup.swift", "Sources/VaporMacCore/RexDistribution.swift", "Tests/VaporAppTests/LoginReadingTests.swift", "Tests/VaporAppTests/UsageSyncTests.swift", "Sources/VaporApp/OnboardingWindow.swift", "Sources/VaporApp/ShortcutSettingsSection.swift", "Sources/VaporApp/PanelShortcutController.swift", "Tests/VaporAppTests/PanelShortcutStorageTests.swift", "Sources/VaporApp/PermissionCenter.swift", "Sources/VaporApp/PoolStore.swift", "Sources/VaporApp/SnapshotRenderer.swift", "Tests/VaporAppTests/RexSetupTests.swift", "Tests/VaporAppTests/HarnessReplyTests.swift"]
     },
     "recovery-actionable-errors": {
       "title": "Recover from a Claude sign-in request or an unreachable host",
@@ -506,17 +476,10 @@
         {"action": "Press Command-N and write a prompt for @vapor.", "expect": "One prompt field above the grid holds the reconnect request and its @vapor project.", "image": "33-main-new-session.png"},
         {"action": "Expand the prompt, dictate twice, and type between the recordings.", "expect": "The prompt fills the window. The recording selector shows the second transcript with Clean up and Summarize, and the typed notes stay in the document.", "image": "33a-main-transcripts.png"},
         {"action": "Open the window with no sessions at all.", "expect": "The prompt offers dictation. The empty grid explains how to start a session and how a leading @project chooses where it runs.", "image": "34-main-empty.png"},
-        {
-          "action": "Open the window before any harness has been added.",
-          "expect": "The prompt offers login setup before the first session. Find on this Mac opens Logins and looks for Claude Code, Codex, and Antigravity logins on this Mac.",
-          "image": "43-main-no-accounts.png"
-        },
-        {
-          "action": "Open the Logins tab in Settings.",
-          "expect": "Logins shows Claim reset for the Claude harness, remaining allowances, reset times, and Add login. Tools and General follow. The title strip shows the app version. Trail shows a weekly estimate in hours, a quota that should reset first, and a third harness without an estimate.",
-          "image": "35-main-settings-accounts.png"
-        },
+        {"action": "Open the window before any harness has been added.", "expect": "The prompt offers login setup before the first session. Find on this Mac opens Logins and looks for Claude Code, Codex, and Antigravity logins on this Mac.", "image": "43-main-no-accounts.png"},
+        {"action": "Open the Logins tab in Settings.", "expect": "Logins shows Claim reset for the Claude harness, remaining allowances, reset times, and Add login. Tools, Intelligence, and General follow. The title strip shows the app version. Trail shows a weekly estimate in hours, a quota that should reset first, and a third harness without an estimate.", "image": "35-main-settings-accounts.png"},
         {"action": "Choose Tools.", "expect": "Open Apps on this Mac and browser controls appear above Extensions. Choose Customize to edit a built-in extension. A failed extension shows its last error. Open folder and Reload sit beside Extensions.", "image": "36-main-settings-extensions.png"},
+        {"action": "Open Intelligence in Settings.", "expect": "Review the session model and how to connect this Mac for summaries and routing.", "image": "36a-main-settings-intelligence.png"},
         {"action": "Open General in Settings.", "expect": "The selected section stays visible beside the connection and startup controls.", "image": "37-main-settings-general.png"},
         {"action": "Lose the daemon while the window is open.", "expect": "The window offers the same options to start or install the daemon as the menu bar panel.", "image": "38-main-offline.png"},
         {"action": "Shrink the window to its minimum size.", "expect": "At 360 pt the prompt sits above a single column. The footer offers Sessions, Archived, Forum, and a separate Settings button.", "image": "39-main-narrow.png"},
@@ -528,25 +491,8 @@
         {"action": "Open Forum from Archived, then choose Sessions.", "expect": "Sessions is selected and the prompt appears above the active grid.", "image": "49-sessions-after-archive.png"},
         {"action": "Draw the real window with its title bar.", "expect": "The window buttons fit beside the session controls and Filter. The text file records the title bar height and whether clicks reach the controls or the space for dragging the window.", "image": "42-main-window-chrome.png"}
       ],
-      "run": [
-        "scripts/replay-home.sh"
-      ],
-      "sources": [
-        "Sources/VaporApp/MainWindow/MainWindowController.swift",
-        "Sources/VaporApp/MainWindow/MainWindowView.swift",
-        "Sources/VaporApp/MainWindow/MainSidebarView.swift",
-        "Sources/VaporApp/MainWindow/SessionDetailView.swift",
-        "Sources/VaporApp/MainWindow/MainSettingsView.swift",
-        "Sources/VaporMacCore/SessionBrowser.swift",
-        "Sources/VaporMacCore/MainWindowKeys.swift",
-        "Sources/VaporApp/SnapshotRenderer.swift",
-        "Tests/VaporMacCoreTests/SessionBrowserTests.swift",
-        "Tests/VaporMacCoreTests/MainWindowKeysTests.swift",
-        "Sources/VaporApp/MainWindow/SessionGridView.swift",
-        "Sources/VaporApp/MainWindow/SessionMarksStore.swift",
-        "Sources/VaporMacCore/SessionGrid.swift",
-        "Tests/VaporMacCoreTests/SessionGridTests.swift"
-      ]
+      "run": ["scripts/replay-home.sh"],
+      "sources": ["Sources/VaporApp/AutomaticSummaryForm.swift", "Tests/VaporAppTests/IntelligenceSettingsTests.swift", "Sources/VaporApp/AutomaticSummaries.swift", "Sources/VaporApp/RoutingSettings.swift", "Sources/VaporApp/IntelligenceSettings.swift", "Sources/VaporUI/VaporSessionModelPicker.swift", "Sources/VaporApp/MainWindow/MainWindowController.swift", "Sources/VaporApp/MainWindow/MainWindowView.swift", "Sources/VaporApp/MainWindow/MainSidebarView.swift", "Sources/VaporApp/MainWindow/SessionDetailView.swift", "Sources/VaporApp/MainWindow/MainSettingsView.swift", "Sources/VaporMacCore/SessionBrowser.swift", "Sources/VaporMacCore/MainWindowKeys.swift", "Sources/VaporApp/SnapshotRenderer.swift", "Tests/VaporMacCoreTests/SessionBrowserTests.swift", "Tests/VaporMacCoreTests/MainWindowKeysTests.swift", "Sources/VaporApp/MainWindow/SessionGridView.swift", "Sources/VaporApp/MainWindow/SessionMarksStore.swift", "Sources/VaporMacCore/SessionGrid.swift", "Tests/VaporMacCoreTests/SessionGridTests.swift"]
     },
     "inspect-local-health": {
       "title": "Manage local measurements in Advanced settings",
@@ -871,11 +817,11 @@
         {"action": "Read the rows while login needs approval and the microphone is unavailable.", "expect": "Both rows show a way to check their setting. The microphone row covers the case where macOS already shows access.", "image": "settings-check.png"},
         {"action": "Return with login and microphone access granted.", "expect": "The login switch is on. Microphone shows Allowed.", "image": "settings-confirmed.png"},
         {"action": "Check automatic summaries while an older host finishes two sessions.", "expect": "Settings explains when the installed host update can take over. No consent or restart control appears.", "image": "settings-summary-update.png"},
-        {"action": "After the update, expand automatic summaries with one fuel left and two needed per turn.", "expect": "The allowance shows used or reserved fuel, the next reset, and a way to turn summaries off.", "image": "settings-summary-allowance.png"},
+        {"action": "After the update, open Intelligence with one fuel left and two needed per turn.", "expect": "The allowance shows used or reserved fuel, the next reset, and a way to turn summaries off.", "image": "settings-summary-allowance.png"},
         {"action": "Open Automatic summaries on this Mac from a narrow Codex session without a summary.", "expect": "The disclosure checks the policy once. It explains that summaries are off and apply to new conversations. The wider scope remains unselected.", "image": "session-summary-setup.png"}
       ],
       "run": ["scripts/replay-home.sh"],
-      "sources": ["Sources/VaporApp/PermissionCenter.swift", "Sources/VaporApp/SettingsView.swift", "Sources/VaporApp/OnboardingWindow.swift", "Sources/VaporApp/SpeechCapture.swift", "Sources/VaporApp/AutomaticSummaries.swift", "Sources/VaporApp/MainWindow/SessionDetailView.swift", "Sources/VaporApp/SnapshotRenderer.swift", "Tests/VaporAppTests/PermissionRefreshTests.swift", "Tests/VaporAppTests/AutomaticSummaryTests.swift"]
+      "sources": ["Sources/VaporApp/AutomaticSummaryForm.swift", "Tests/VaporAppTests/IntelligenceSettingsTests.swift", "Sources/VaporApp/PermissionCenter.swift", "Sources/VaporApp/SettingsView.swift", "Sources/VaporApp/OnboardingWindow.swift", "Sources/VaporApp/SpeechCapture.swift", "Sources/VaporApp/AutomaticSummaries.swift", "Sources/VaporApp/MainWindow/SessionDetailView.swift", "Sources/VaporApp/SnapshotRenderer.swift", "Tests/VaporAppTests/PermissionRefreshTests.swift", "Tests/VaporAppTests/AutomaticSummaryTests.swift"]
     },
     "menu-dismissal": {
       "title": "Open the next menu while the first fades out",

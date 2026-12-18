@@ -10,14 +10,19 @@ public final class VaporSessionModelPicker {
     public private(set) var tier: SessionModelChoice?
     public private(set) var highlighted: SessionModelChoice
     private(set) var highlightsLocal = false
+    // The settings button and the composer can share one overlay. Only a
+    // picker opened in settings overrides the live composer anchor.
+    let sourceFrame: CGRect?
     let openLocal: (@MainActor () -> Void)?
     public let preference: Binding<SessionModelPreference>
     public private(set) var supportsSelection: Bool?
     @ObservationIgnored private let checkSupport: @MainActor () async -> Bool?
 
-    public init(preference: Binding<SessionModelPreference>, openLocal: (@MainActor () -> Void)? = nil,
+    public init(preference: Binding<SessionModelPreference>, sourceFrame: CGRect? = nil,
+                openLocal: (@MainActor () -> Void)? = nil,
                 checkSupport: @escaping @MainActor () async -> Bool?) {
         self.preference = preference
+        self.sourceFrame = sourceFrame
         self.openLocal = openLocal
         self.checkSupport = checkSupport
         let current = preference.wrappedValue.choice

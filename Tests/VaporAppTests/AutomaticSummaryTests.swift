@@ -12,6 +12,79 @@ final class AutomaticSummaryTests: XCTestCase {
     private let on = Data(#"{"enabled":true,"source":"claude","daily_microfuel":20000000,"per_turn_microfuel":2000000,"used_microfuel":0,"since":1}"#.utf8)
     private let read = ["history", "auto-summaries", "status"]
 
+    private func status(_ revision: UInt64, enabled: Bool = false, effort: String = "low", host: String = "studio") -> Data {
+        Data(#"{"enabled":\#(enabled),"source":"\#(enabled ? "all" : "off")","daily_microfuel":\#(enabled ? 20000000 : 0),"per_turn_microfuel":\#(enabled ? 2000000 : 0),"used_microfuel":1800000,"since":\#(revision == 0 ? 0 : 15),"host_id":"\#(host)","revision":\#(revision),"model":"sonnet","effort":"\#(effort)","reserved_microfuel":1000000,"last_generated_at_secs":0,"last_issue":""}"#.utf8)
+    }
+
+    private let models = Data(#"{"host_id":"studio","availability":"ready","models":[{"model":"claude-sonnet-4-6","efforts":["low","medium"]}]}"#.utf8)
+
+    // spec[verify summary.turn.automatic] spec[verify helper.no-step-up]
+    func testThePersonReviewsTheSelectedRecipientAndEffortBeforeSending() async throws {
+        let model = AutomaticSummaries(expectedHost: "studio", requiresCatalog: true)
+        await model.read { _ in self.status(0) }
+        XCTAssertTrue(model.policy?.undecided == true)
+        XCTAssertNil(model.change(enabled: true))
+        await model.readModels { args in
+            XCTAssertEqual(args, ["history", "auto-summaries", "models"])
+            return self.models
+        }
+        XCTAssertEqual(model.choices, ["low","medium"])
+        model.includeOthers = true
+        model.effort = "max"
+        XCTAssertNil(model.change(enabled: true))
+        model.effort = "medium"
+        let send = try XCTUnwrap(model.change(enabled: true))
+        var calls: [[String]] = []
+        let saved = await model.apply(send) { args in
+            calls.append(args)
+            if calls.count == 1 { return self.status(0) }
+            if calls.count == 2 { throw CocoaError(.fileWriteUnknown) }
+            return self.status(1,enabled:true,effort:"medium")
+        }
+        XCTAssertTrue(saved)
+        XCTAssertEqual(calls,[read,["history","auto-summaries","on","--source","all","--daily-fuel","20",
+            "--turn-fuel","2","--model","sonnet","--effort","medium","--if-host","studio","--if-revision","0"],read])
+        XCTAssertNil(model.change(enabled: true))
+        XCTAssertEqual(model.policy?.remaining,18_200_000)
+        XCTAssertEqual(model.policy?.reserved,1_000_000)
+        model.daily = "30"
+        let edit = try XCTUnwrap(model.change(enabled: true))
+        let applied = await model.apply(edit) { args in
+            XCTAssertEqual(args, self.read)
+            return self.status(3,enabled:true,effort:"medium")
+        }
+        XCTAssertFalse(applied)
+        XCTAssertTrue(model.changedElsewhere)
+        XCTAssertEqual(model.daily, "20")
+    }
+
+    func testDeclineAndAnUnknownDecisionAreDifferentAndNeverEnrollTheMac() async throws {
+        let model = AutomaticSummaries(expectedHost: "studio",requiresCatalog:true)
+        for wrong in [off, Data("{}".utf8), status(0,host:"elsewhere")] {
+            await model.read { _ in wrong }
+            XCTAssertTrue(model.failed)
+            XCTAssertNil(model.policy)
+            XCTAssertNil(model.change(enabled:false,decline:true))
+        }
+        await model.read { _ in self.status(0) }
+        await model.readModels { _ in Data(#"{"host_id":"other","availability":"ready","models":[]}"#.utf8) }
+        XCTAssertFalse(model.canSend)
+        let decline = try XCTUnwrap(model.change(enabled:false,decline:true))
+        XCTAssertEqual(decline.arguments, ["off","--if-host","studio","--if-revision","0"])
+        var writes = 0
+        let saved = await model.apply(decline) { args in
+            if args != self.read {
+                XCTAssertEqual(args[2],"off")
+                writes += 1
+            }
+            return self.status(UInt64(writes))
+        }
+        XCTAssertTrue(saved)
+        XCTAssertEqual(writes,1)
+        XCTAssertFalse(try XCTUnwrap(model.policy).undecided)
+        XCTAssertNil(model.change(enabled:false,decline:true))
+    }
+
     func testSessionSetupRequiresKnownProviderAndConfirmedLocalHost() {
         func offered(_ provider: ProviderKind, _ host: String?, _ local: String?) -> Bool {
             SessionSummarySetup.offered(provider: provider, host: host, localHost: local, summary: nil)

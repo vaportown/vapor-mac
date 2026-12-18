@@ -343,11 +343,11 @@ public struct MissionRoutePreview: Decodable, Sendable {
     public let reason: String?
 }
 
-public struct MissionRoutePreferences: Decodable, Sendable {
+public struct MissionRoutePreferences: Codable, Equatable, Sendable {
     public let version: Int
-    public let taste: [String]
-    public let complex: [String]
-    public let routine: [String]
+    public var taste: [String]
+    public var complex: [String]
+    public var routine: [String]
 }
 
 public enum MissionWire {

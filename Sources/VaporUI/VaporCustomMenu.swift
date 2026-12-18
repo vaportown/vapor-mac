@@ -145,10 +145,11 @@ public final class VaporOverlayCoordinator {
 
     public var isMenuOpen: Bool { activeMenu != nil || modelPicker != nil || hoverCard?.interactive == true }
 
-    public func showModelPicker(preference: Binding<SessionModelPreference>, openLocal: (@MainActor () -> Void)? = nil,
+    public func showModelPicker(preference: Binding<SessionModelPreference>, sourceFrame: CGRect? = nil,
+                                openLocal: (@MainActor () -> Void)? = nil,
                                 checkSupport: @escaping @MainActor () async -> Bool?) {
         dismiss()
-        modelPicker = VaporSessionModelPicker(preference: preference, openLocal: openLocal, checkSupport: checkSupport)
+        modelPicker = VaporSessionModelPicker(preference: preference, sourceFrame: sourceFrame, openLocal: openLocal, checkSupport: checkSupport)
     }
 
     @ObservationIgnored public var onSearchMenuDismiss: (() -> Void)?
@@ -814,7 +815,7 @@ public struct VaporMenuOverlayHost: View {
             if let picker = coordinator.modelPicker {
                 #if os(macOS)
                 Color.clear.contentShape(Rectangle()).onTapGesture { coordinator.dismiss() }
-                VaporAnchoredCardLayout(anchor: coordinator.modelPickerAnchor, prefersAbove: false) {
+                VaporAnchoredCardLayout(anchor: picker.sourceFrame ?? coordinator.modelPickerAnchor, prefersAbove: false) {
                     VaporSessionModelPanel(picker: picker, dismiss: coordinator.dismiss).frame(width: 240)
                 }
                 #else

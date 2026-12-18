@@ -25,6 +25,35 @@ final class SessionProjectionTests: XCTestCase {
         XCTAssertEqual(Array(try XCTUnwrap(current.facets["sample"]?.stringValue).utf8), Array(second.prompt.utf8))
     }
 
+    // spec[verify session.grid.stable-order]
+    func testOneKnownReplacementSurvivesSortingButNeverANestedEditOrSecondEvent() {
+        var state = PoolState(tasks: [row("start"), row("other", id: "two")])
+        func send(_ value: String) {
+            _ = PoolReducer.reduce(state: &state, event: .taskUpdated(row(value)), nowSecs: 5)
+        }
+        let unsorted = state.sessionListRevision
+        send("first")
+        XCTAssertNil(state.changedSession(since: unsorted))
+        let first = state.sessionListRevision
+        send("second")
+        let second = state.sessionListRevision
+        XCTAssertEqual(state.changedSession(since: first)?.prompt, "second")
+        XCTAssertNil(state.changedSession(since: second))
+        let branch = state
+        send("third")
+        XCTAssertNil(state.changedSession(since: first))
+        XCTAssertEqual(state.changedSession(since: second)?.prompt, "third")
+        XCTAssertEqual(branch.changedSession(since: first)?.prompt, "second")
+        state.tasks[0].facets["edited"] = .string("new")
+        XCTAssertNil(state.changedSession(since: second))
+        let edited = state.sessionListRevision
+        send("fourth")
+        XCTAssertNil(state.changedSession(since: edited))
+        let beforeAddition = state.sessionListRevision
+        _ = PoolReducer.reduce(state: &state, event: .taskUpdated(row("new", id: "added")), nowSecs: 6)
+        XCTAssertNil(state.changedSession(since: beforeAddition))
+    }
+
     func testSDKListRevisionTracksNestedWritesButPreservesPoolValueSemantics() {
         var state = PoolState(tasks: [row("sample")])
         let original = state
