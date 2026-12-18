@@ -118,6 +118,8 @@ journeys = {
         "ios-access-retry", "ios-settings-retry", "ios-harness-settings", "ios-connected-macs",
         "ios-switched-sessions", "ios-session-mac-picker", "ios-saved-macs", "ios-pool-owners",
         "ios-notifications-off", "ios-notifications-restored",
+        "ios-microphone-off", "ios-microphone-allowed", "ios-microphone-blocked",
+        "ios-microphone-ready", "ios-microphone-revoked",
         "ios-input-ready", "ios-input-queued", "ios-input-cancelled", "ios-input-restored",
     )),
     "share": ("PromptShareTests", ("ios-share-extension", "ios-share-review", "ios-share-restored")),
@@ -183,7 +185,7 @@ if journey in ("ci", "access", "session-details"):
     ))
     selected.append((
         "SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse",
-        ("ios-question-review", "ios-question-check", "ios-question-received"),
+        ("ios-question-review", "ios-question-check", "ios-question-reopened", "ios-question-received"),
     ))
 if journey in ("ci", "access", "session-actions"):
     selected.append((

@@ -409,6 +409,8 @@ ENVIRONMENT_NAMES = {
     "VAPOR_IOS_SAMPLE_SHARE",
     # Only the Debug simulator can advance the synthetic session-row-actions fixture.
     "VAPOR_IOS_ACTIVITY_UPDATES",
+    # After the synthetic answer in that simulator, reopen its receipt by UUID without scanning.
+    "VAPOR_IOS_QUESTION_TEST_ID",
     # Debug simulator only, in the session-row-actions fixture with a draft test ID.
     "VAPOR_IOS_DRAFT_MALFORMED_REPLY",
     "VAPOR_LOCAL_MLX_URL", "VAPOR_MAC_LOG_PATH", "VAPOR_MAC_MAIN_WINDOW", "VAPOR_MAC_MAIN_WINDOW_SCRIPT", "VAPOR_MAC_MAIN_WINDOW_SHOT",

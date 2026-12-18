@@ -1354,6 +1354,13 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.ios-microphone-revoked": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-access-and-hosts/steps/22/image",
+      "value": "ios-microphone-ready.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.summary-allowance": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/system-settings-recovery/steps/3/expect",
@@ -1705,10 +1712,17 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
-    "replay.ios-question-receipt": {
+    "replay.ios-question-reopened": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-session-question/steps/2/image",
       "value": "ios-question-check.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-question-receipt": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-session-question/steps/3/image",
+      "value": "ios-question-reopened.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },

@@ -279,11 +279,13 @@ bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vapor
 bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-share-to-prompt ios-access-and-hosts ios-prompt-history ios-meeting-notes ios-session-return ios-session-activity
 ```
 
+In `ios-access-and-hosts`, compare the microphone row with dictation and meeting controls after granting and revoking access. The simulator supplies the permission and model. Run `bash scripts/check-apple.sh debug VaporMacSpeechTests.MobileRecordingTests` for late replies and repeated requests. Check interruption and captured audio separately on an authorized iPhone.
+
 Replay `ios-meeting-notes` only on the dedicated iPhone simulator runner. The test uses synthetic speech and an encrypted temporary store. Stop and relaunch, then check the first two sentences before resuming. After a lost save receipt, retry and read all three sentences in the original meeting. Its duration excludes the five-minute break. Run `bash scripts/check-apple.sh debug VaporMacCoreTests.MeetingNoteTests` to verify every byte of the longer transcript across a relaunch and retry. A physical microphone, background recording and recognition accuracy require separate device testing.
 
 Run `vlint walk ios-session-browser` with the pinned version on the dedicated iPhone simulator runner. An explicitly shared handoff shows a Browser pin above the originating conversation. Tap it, then advance to the permission request. Verify the shared tab disappears and the permission remains visible. This synthetic journey opens no live page. Pairing, device presence and remote controls require a separate authorized device check.
 
-Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-session-question` on the dedicated simulator runner. The synthetic grant exercises review, a missing response and a receipt check. Verify real camera scanning, device grant and delivery separately on an authorized test Mac and iPhone with the mailbox enabled.
+Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-session-question` on the dedicated simulator runner. Confirm the exact choice, quit after the response is lost, then check the receipt in the same session without scanning again. The simulator stores only synthetic receipt data. Verify camera scanning, Keychain persistence and delivery separately on an authorized test Mac and iPhone with the mailbox enabled.
 
 Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-session-input` on the dedicated simulator runner. Queue a message, cancel it, then steer as the synthetic turn ends. Check that Edit message restores the declined text without sending a reply. Test the camera and a live authorized device separately.
 

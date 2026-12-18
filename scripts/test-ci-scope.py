@@ -347,6 +347,14 @@ class CIScopeTests(unittest.TestCase):
             for runtime in (17, 26):
                 Path(folder, "runner.json").write_text('{"runtimeVersion":"%d.0"}' % runtime)
                 access = selected("host-access")
+                microphone = [frame for frame in dict(access)["CompanionRecoveryTests"]
+                              if frame.startswith("ios-microphone-")]
+                self.assertEqual(microphone, ["ios-microphone-off", "ios-microphone-allowed",
+                                              "ios-microphone-blocked", "ios-microphone-ready",
+                                              "ios-microphone-revoked"])
+                self.assertEqual([name + ".png" for name in microphone],
+                                 [step["image"] for step in journeys["ios-access-and-hosts"]["steps"]
+                                  if step["image"].startswith("ios-microphone-")])
                 media = selected("session-media")
                 details = selected("session-details")
                 actions = selected("session-actions")
@@ -372,7 +380,9 @@ class CIScopeTests(unittest.TestCase):
                 self.assertIn("SessionRowActionTests/testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage", dict(media))
                 self.assertIn("SessionRowActionTests/testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect", dict(media))
                 self.assertIn("SessionRowActionTests/testSummaryHistoryClosesWhenUpdatesPause", dict(details))
-                self.assertIn("SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse", dict(details))
+                frames = dict(details)["SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse"]
+                self.assertEqual([name + ".png" for name in frames],
+                                 [step["image"] for step in journeys["ios-session-question"]["steps"]])
                 self.assertIn("SessionRowActionTests/testReturningFromALaterSessionKeepsTheListPosition", dict(actions))
         matrix = next(line for line in self.jobs["ios-journey"].splitlines() if "journey: [" in line)
         for shard in ("host-access", "session-media", "session-details", "session-actions"):

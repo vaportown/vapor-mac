@@ -12,6 +12,7 @@ final class SessionRowActionTests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
         app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "paired-question"
+        app.launchEnvironment["VAPOR_IOS_QUESTION_TEST_ID"] = UUID().uuidString
         app.launch()
         func tap(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
             let button = app.buttons[name]
@@ -56,13 +57,23 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertTrue(app.buttons["ios.question.receipt"].wait(for: \.isHittable, toEqual: true, timeout: 6))
         XCTAssertFalse(confirm.exists)
         capture("ios-question-check")
-        tap("ios.question.receipt")
-        XCTAssertTrue(app.staticTexts["ios.question.received"].wait(for: \.isHittable, toEqual: true, timeout: 6))
+        app.terminate()
+        app.launch()
+        let resume = app.buttons["ios.question.resume"]
+        XCTAssertTrue(resume.wait(for: \.isHittable, toEqual: true, timeout: 12))
+        XCTAssertTrue(app.staticTexts["ios.question.pending"].exists)
+        XCTAssertFalse(option.exists)
         XCTAssertFalse(confirm.exists)
-        capture("ios-question-received")
-        tap("ios.question.close")
+        XCTAssertFalse(app.buttons["ios.question.receipt"].exists)
+        capture("ios-question-reopened")
+        tap("ios.question.resume")
+        let result = app.staticTexts["ios.question.result"]
+        XCTAssertTrue(result.wait(for: \.label, toEqual: "Your Mac received your last answer.", timeout: 8))
+        XCTAssertFalse(resume.exists)
+        XCTAssertFalse(option.exists)
+        XCTAssertFalse(confirm.exists)
         XCTAssertTrue(app.buttons["ios.question.scan"].waitForExistence(timeout: 6))
-        XCTAssertFalse(app.staticTexts["ios.question.received"].exists)
+        capture("ios-question-received")
     }
 
     // spec[verify notification.needs-you.declared] spec[verify notification.answer.seen-version]

@@ -117,6 +117,7 @@ final class IOSPoolStore {
             guard !SessionIdentity.same(oldValue, cloudToken) else { return }
             if !isPreview, let oldValue {
                 IOSTabKeychain.signedOut()
+                PairedReceipt.signedOut()
                 let meeting = currentDraft.meeting
                 if meeting.active { meeting.finish(Date()) }
                 meeting.discard()
@@ -165,6 +166,7 @@ final class IOSPoolStore {
     var apnsTokenHex: String?
     var registeredDevice: RegisteredDevice?
     var notifications = PhoneNotifications()
+    let microphone: MobileRecording.Permission
 
     let recorder: FlightRecorder
     let isPreview: Bool
@@ -208,6 +210,7 @@ final class IOSPoolStore {
     init() {
         self.modelPreference = SessionModelPreference(defaults: .standard)
         self.isPreview = false
+        self.microphone = MobileRecording.Permission(inspect: MobileRecording.Access.current)
         // Fail fast offline and require TLS 1.3 minimum for system post-quantum key exchange.
         self.session = URLSession(configuration: VaporClient.makeRelaySessionConfiguration())
         self.recorder = FlightRecorder(logFileURL: FlightRecorder.defaultLogFileURL())
@@ -235,6 +238,12 @@ final class IOSPoolStore {
     init(preview scenario: IOSPreviewScenario) {
         self.modelPreference = .init()
         self.isPreview = true
+        self.microphone = MobileRecording.Permission {
+            #if targetEnvironment(simulator)
+            if IOSPreview.microphoneRecovery { return IOSPreview.microphoneAccess }
+            #endif
+            return .undetermined
+        }
         let config = URLSessionConfiguration.ephemeral
         #if targetEnvironment(simulator)
         config.protocolClasses = scenario == .sessionArchive ? [IOSArchiveJourneyReply.self] : [IOSPreviewNetworkBlocker.self]
@@ -257,7 +266,9 @@ final class IOSPoolStore {
 
     func handleSceneBecameActive() {
         sceneActive = true
+        if isSignedIn { microphone.refresh() }
         guard !isPreview else { return }
+        PairedReceipt.removeExpired()
         nowSecs = UInt64(Date().timeIntervalSince1970)
         startTickTimer()
         Task { [weak self] in await self?.refreshUpdatePolicy() }

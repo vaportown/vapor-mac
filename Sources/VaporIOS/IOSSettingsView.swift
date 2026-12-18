@@ -85,6 +85,7 @@ struct IOSSettingsView: View {
                             .padding(14)
                     }
 
+                    MicrophoneSettings(store: store)
                     NotificationSettings(store: store)
 
                     if !store.isPreview {
@@ -149,6 +150,37 @@ struct IOSSettingsView: View {
                 IOSDeleteAccountView(store: store)
             }
         }
+    }
+}
+
+// spec[impl ui.settings.current] spec[impl ui.settings.confirm]
+private struct MicrophoneSettings: View {
+    let store: IOSPoolStore
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        let permission = store.microphone
+        IOSGroup(title: "Dictation and meetings") {
+            IOSValueRow(label: "Microphone", value: permission.label,
+                        tint: permission.access.mayStart ? VaporTheme.ink : VaporTheme.warn)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Microphone")
+                .accessibilityValue(Text(verbatim: permission.label))
+                .accessibilityIdentifier("ios.microphone.system")
+            if !permission.access.mayStart {
+                IOSRowDivider()
+                IOSActionRow(title: "Open iOS Settings", chevron: true) {
+                    guard !store.isPreview, let url = URL(string: UIApplication.openSettingsURLString) else { return }
+                    openURL(url)
+                }
+                .disabled(store.isPreview || permission.requesting)
+                .accessibilityIdentifier("ios.microphone.settings")
+            }
+            #if DEBUG && targetEnvironment(simulator)
+            IOSPreview.microphoneControl(in: store)
+            #endif
+        }
+        .onAppear { permission.refresh() }
     }
 }
 

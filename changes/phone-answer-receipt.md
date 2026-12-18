@@ -1,0 +1,1 @@
+- After a lost answer confirmation on iPhone, reopen the same live session within 15 minutes and choose Check last answer. Vapor checks the receipt without resending or asking for the code again.

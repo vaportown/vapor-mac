@@ -1064,6 +1064,18 @@ struct IOSSessionsView: View {
 
 // MARK: - New Task Sheet
 
+extension MobileRecording.Access {
+    /// Keep the read and the gesture-only permission request beside the recording entry point.
+    @MainActor static func current() -> Self {
+        switch AVAudioApplication.shared.recordPermission {
+        case .undetermined: .undetermined
+        case .granted: .granted
+        case .denied: .denied
+        @unknown default: .unknown
+        }
+    }
+}
+
 private struct IOSNewTaskSheet: View {
     @Environment(\.scenePhase) private var scenePhase
     let store: IOSPoolStore
@@ -1087,8 +1099,14 @@ private struct IOSNewTaskSheet: View {
     @State private var installingSpeech = false
     @State private var recording = MobileRecording()
     @State private var finishingTake: UUID?
-    @State private var microphoneAccess: MobileRecording.Access = .undetermined
-    @State private var askingForAccess = false
+    private var microphoneAccess: MobileRecording.Access { store.microphone.access }
+    private var askingForAccess: Bool { store.microphone.requesting }
+    private var showsMeetingControls: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        if store.isPreview { return IOSPreview.microphoneRecovery }
+        #endif
+        return !store.isPreview
+    }
     private var voiceBusy: Bool { recording.id != nil || finishingTake != nil || askingForAccess }
     private var voicePhase: MobileRecording.Phase {
         recording.phase(capturing: dictation.isCapturingAudio, finishing: finishingTake != nil)
@@ -1191,8 +1209,10 @@ private struct IOSNewTaskSheet: View {
         VStack(spacing: 0) {
             header
             promptDocument
+                .onChange(of: microphoneAccess) { _, access in
+                    if recording.shouldInterrupt(for: access) { stopMicrophone(interrupted: true) }
+                }
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .active { refreshMicrophoneAccess() }
                     if phase == .background {
                         pendingReview = nil
                         pendingRepeat = nil
@@ -1223,7 +1243,7 @@ private struct IOSNewTaskSheet: View {
 
     private func openDocument() {
         sheetActive = true
-        refreshMicrophoneAccess()
+        store.microphone.refresh()
         guard !initializedHost else { return }
         let hosts = store.state.hosts
         let sole = hosts.count == 1 ? hosts.first?.hostId : nil
@@ -1393,7 +1413,7 @@ private struct IOSNewTaskSheet: View {
                     }
                 }
             voiceControls
-            if !store.isPreview {
+            if showsMeetingControls {
                 MeetingControls(meeting: store.currentDraft.meeting, busy: voiceBusy,
                                 recording: meetingCapture != nil && (voicePhase == .preparing || voicePhase == .listening),
                                 finishing: meetingCapture != nil && voicePhase == .finishing,
@@ -1402,6 +1422,7 @@ private struct IOSNewTaskSheet: View {
                                 stop: { stopMicrophone() })
             }
             #if DEBUG && targetEnvironment(simulator)
+            IOSPreview.microphoneControl(in: store)
             if store.isPreview, IOSPreview.meetingStorage != nil {
                 IOSPreview.meetingControls(store.currentDraft.meeting)
             }
@@ -1504,6 +1525,9 @@ private struct IOSNewTaskSheet: View {
 
     #if DEBUG
     private func preparePreview() async {
+        #if targetEnvironment(simulator)
+        if store.isPreview, IOSPreview.microphoneRecovery { modelAvailable = false }
+        #endif
         if store.isPreview, IOSPreviewScenario.current == .composerKeyboard {
             for _ in 0..<30 {
                 if IOSPreview.keyboardVisible { break }
@@ -1689,14 +1713,20 @@ private struct IOSNewTaskSheet: View {
     }
 
     private func installSpeech() async {
-        guard !installingSpeech else { return }
+        guard !installingSpeech, microphoneAccess.mayStart else { return }
+        if store.isPreview {
+            #if DEBUG && targetEnvironment(simulator)
+            if IOSPreview.microphoneRecovery { modelAvailable = true }
+            #endif
+            return
+        }
         installingSpeech = true
         defer { installingSpeech = false }
         speechStatus = "Downloading speech model…"
         do {
             try await ModelArtifactStore.shared.installDictationModel()
             modelAvailable = true
-            speechStatus = "Dictation is ready."
+            speechStatus = "Speech model downloaded."
         } catch { speechStatus = error.companionDescription }
     }
 
@@ -1815,32 +1845,34 @@ private struct IOSNewTaskSheet: View {
         }
     }
 
+    // spec[impl ui.settings.current] spec[impl ui.settings.confirm]
     @ViewBuilder
     private var voiceControls: some View {
-        if modelAvailable {
-            if voicePhase == .finishing {
-                if meetingCapture == nil {
-                    Text("Finishing dictation…").font(IOSType.meta)
-                        .accessibilityIdentifier("vapor.prompt.finishing")
-                }
-            } else if voicePhase == .idle && askingForAccess {
-                Text("Checking microphone access…").font(IOSType.meta)
-            } else if voicePhase == .idle && !microphoneAccess.mayStart {
-                Text(microphoneAccess.hint).font(IOSType.caption).foregroundStyle(VaporTheme.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("vapor.prompt.microphone.access")
-                Button("Open Settings") {
-                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                }
-                .buttonStyle(.ios(.secondary))
-                .accessibilityIdentifier("vapor.prompt.microphone.settings")
-            } else {
-                recordingControls
+        if voicePhase == .finishing {
+            if meetingCapture == nil {
+                Text("Finishing dictation…").font(IOSType.meta)
+                    .accessibilityIdentifier("vapor.prompt.finishing")
             }
+        } else if voicePhase == .idle && askingForAccess {
+            Text("Checking microphone access…").font(IOSType.meta)
+        } else if voicePhase == .idle && !microphoneAccess.mayStart {
+            Text(microphoneAccess.hint).font(IOSType.caption).foregroundStyle(VaporTheme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("vapor.prompt.microphone.access")
+            Button("Open Settings") {
+                guard !store.isPreview, let url = URL(string: UIApplication.openSettingsURLString) else { return }
+                UIApplication.shared.open(url)
+            }
+            .buttonStyle(.ios(.secondary))
+            .disabled(store.isPreview)
+            .accessibilityIdentifier("vapor.prompt.microphone.settings")
+        } else if modelAvailable {
+            recordingControls
         } else {
             Button("Download speech model (632 MB)") { Task { await installSpeech() } }
                 .buttonStyle(.ios(.secondary, fill: true))
                 .disabled(installingSpeech)
+                .accessibilityIdentifier("vapor.prompt.model.download")
         }
         if !speechStatus.isEmpty { Text(speechStatus).font(IOSType.caption).foregroundStyle(VaporTheme.ink) }
         if store.currentDraft.hasFailedSpeechSave {
@@ -1924,25 +1956,14 @@ private struct IOSNewTaskSheet: View {
         }
     }
 
-    // spec[impl ui.settings.current]
-    private func refreshMicrophoneAccess() {
-        guard !store.isPreview else { return }
-        switch AVAudioApplication.shared.recordPermission {
-        case .undetermined: microphoneAccess = .undetermined
-        case .granted: microphoneAccess = .granted
-        case .denied: microphoneAccess = .denied
-        @unknown default: microphoneAccess = .unknown
-        }
-    }
-
     private func holdMicrophone(_ pressed: Bool) {
         if pressed { startMicrophone(.hold) }
         else if recording.mode == .hold { stopMicrophone() }
     }
 
     private func startMicrophone(_ mode: MobileRecording.Mode, meeting: MeetingRecording? = nil) {
-        guard !store.isPreview, sheetActive, !voiceBusy, !sending, !menus.isMenuOpen else { return }
-        refreshMicrophoneAccess()
+        guard !store.isPreview, sheetActive, modelAvailable, !voiceBusy, !sending, !menus.isMenuOpen else { return }
+        store.microphone.refresh()
         guard microphoneAccess.mayStart,
               let request = recording.request(mode, foreground: scenePhase == .active) else { return }
         speechStatus = ""
@@ -1956,13 +1977,7 @@ private struct IOSNewTaskSheet: View {
                 return
             }
             // spec[impl ui.settings.confirm]
-            var allowed = microphoneAccess == .granted
-            if microphoneAccess == .undetermined {
-                askingForAccess = true
-                allowed = await AVAudioApplication.requestRecordPermission()
-                askingForAccess = false
-            }
-            refreshMicrophoneAccess()
+            let allowed = await store.microphone.requestOnGesture { await AVAudioApplication.requestRecordPermission() }
             guard recording.id == request else { return }
             guard sheetActive, owner === store.currentDraft,
                   recording.canOpen(request, foreground: UIApplication.shared.applicationState == .active,
@@ -1998,7 +2013,7 @@ private struct IOSNewTaskSheet: View {
                 dictation.onTranscriptUpdate = nil
                 recording.end()
                 meetingCapture = nil
-                refreshMicrophoneAccess()
+                store.microphone.refresh()
                 if microphoneAccess.mayStart { speechStatus = error.companionDescription }
                 VaporHaptics.failed()
             }

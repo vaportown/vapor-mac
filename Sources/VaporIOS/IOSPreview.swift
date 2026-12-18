@@ -322,6 +322,25 @@ enum IOSPreview {
         assertionFailure("The simulator did not deliver the session notification.")
     }
 
+    static var microphoneRecovery: Bool {
+        IOSPreviewScenario.current == .sessionRowActions
+            && ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "microphone-return"
+    }
+
+    private(set) static var microphoneAccess = MobileRecording.Access.denied
+
+    /// Change only the simulated system reading, then run the foreground check.
+    @ViewBuilder static func microphoneControl(in store: IOSPoolStore) -> some View {
+        if store.isPreview, microphoneRecovery {
+            let granted = store.microphone.access == .granted
+            IOSActionRow(title: granted ? "Simulate turning off the microphone" : "Simulate allowing the microphone") {
+                microphoneAccess = granted ? .denied : .granted
+                store.handleSceneBecameActive()
+            }
+            .accessibilityIdentifier(granted ? "ios.preview.disableMicrophone" : "ios.preview.restoreMicrophone")
+        }
+    }
+
     private static var notificationRecovery: Bool {
         IOSPreviewScenario.current == .sessionRowActions
             && ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "notification-return"
@@ -408,6 +427,12 @@ enum IOSPreview {
     static var isQuestionFixture: Bool {
         isPermissionFixture || (IOSPreviewScenario.current == .sessionRowActions &&
             ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "paired-question")
+    }
+
+    static var questionTestID: UUID? {
+        guard isQuestionFixture, !isPermissionFixture,
+              let value = ProcessInfo.processInfo.environment["VAPOR_IOS_QUESTION_TEST_ID"] else { return nil }
+        return UUID(uuidString: value)
     }
 
     static var copyOnlyMenu: Bool {

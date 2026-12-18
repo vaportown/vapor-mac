@@ -1,0 +1,1 @@
+- On iPhone, check microphone access in Settings. If access turns off, Vapor stops recording and shows how to restore access before you download the speech model.

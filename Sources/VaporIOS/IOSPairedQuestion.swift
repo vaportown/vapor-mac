@@ -15,6 +15,9 @@ struct IOSPairedQuestion: View {
     @Environment(\.scenePhase) private var scene
     @State private var scanning = false
     @State private var question: PairedSessionQuestion?
+    @State private var previous: PairedReceipt?
+    @State private var outcome: PairedReceipt.Outcome?
+    @State private var checking = false
     @State private var error: String?
     @State private var operation: Task<Void, Never>?
     #if DEBUG && targetEnvironment(simulator)
@@ -24,19 +27,11 @@ struct IOSPairedQuestion: View {
     /// A reused wrapper must dismiss the prior editor, including any unsubmitted reply.
     struct Identity: Hashable {
         let visit: UUID
-        let created: UInt64
-        let pid: UInt32?
-        let ids: [Data?]
+        let session: PairedQuestionSession
 
         init(_ row: TaskRecord, visit: UUID) {
             self.visit = visit
-            created = row.createdAtSecs
-            pid = row.pid
-            let native = row.facets["vapor.native_session"]
-            let parts: [String?] = [row.hostId, row.id, row.accountId, row.provider.rawValue, row.sessionId,
-                                    row.rexSession, row.rexWindow, row.rexBlock,
-                                    native?["id"]?.stringValue, native?["account_id"]?.stringValue]
-            ids = parts.map { $0.map { Data($0.utf8) } }
+            session = PairedQuestionSession(row)
         }
     }
 
@@ -50,6 +45,7 @@ struct IOSPairedQuestion: View {
     }
 
     private var current: Bool { Self.live(store, task: task, visit: visit) }
+    private var canRecover: Bool { scene == .active && question == nil && !scanning && current }
 
     private var fixture: Bool {
         #if DEBUG && targetEnvironment(simulator)
@@ -73,8 +69,10 @@ struct IOSPairedQuestion: View {
                         .clipShape(RoundedRectangle(cornerRadius: IOSMetric.groupRadius))
                         .accessibilityLabel("Scan the question code on your Mac")
                 } else {
+                    if scene == .active { recovery }
                     if let error { Text(error).foregroundStyle(VaporTheme.inkMuted) }
                     Button("Scan request") { begin() }
+                        .disabled(checking)
                         .accessibilityHint("Scan a question or a one-time permission request shared from your Mac.")
                         .accessibilityIdentifier("ios.question.scan")
                 }
@@ -88,6 +86,20 @@ struct IOSPairedQuestion: View {
             .foregroundStyle(VaporTheme.ink)
             .buttonStyle(.ios(.secondary, fill: true))
             .privacySensitive()
+            .task(id: canRecover) {
+                guard canRecover, !Task.isCancelled else { return }
+                previous = outstandingReceipt()
+            }
+            .task(id: previous.map(ObjectIdentifier.init)) { [receipt = previous] in
+                guard let receipt, !Task.isCancelled, previous === receipt else { return }
+                do { try await Task.sleep(for: .seconds(Int64(receipt.secondsRemaining))) } catch { return }
+                guard !Task.isCancelled, canRecover, previous === receipt else { return }
+                receipt.expire()
+                previous = nil
+                operation?.cancel()
+                checking = false
+                outcome = .unavailable
+            }
             // SwiftUI can start a cancelled observer after the scan replaced
             // its @State. Only the instance that scheduled this task may run.
             .task(id: question.map(ObjectIdentifier.init)) { [question] in
@@ -105,6 +117,49 @@ struct IOSPairedQuestion: View {
             }
             .onDisappear { close() }
         }
+    }
+
+    @ViewBuilder private var recovery: some View {
+        if checking {
+            Text("Checking the last answer with your Mac…")
+        } else if let previous {
+            Text(outcome == .unknown
+                 ? "Still unconfirmed. Check again when your Mac is online."
+                 : "Your last answer is unconfirmed. Checking its receipt won’t resend it.")
+                .accessibilityIdentifier("ios.question.pending")
+            Button("Check last answer") {
+                guard canRecover, !checking, self.previous === previous else { return }
+                checking = true
+                operation = Task {
+                    let result = await previous.check()
+                    guard !Task.isCancelled, canRecover, self.previous === previous else { return }
+                    checking = false
+                    if result != .unknown { self.previous = nil }
+                    outcome = result
+                }
+            }
+            .accessibilityIdentifier("ios.question.resume")
+        } else if let outcome {
+            let message = switch outcome {
+            case .applied: "Your Mac received your last answer."
+            case .elsewhere: "This request was answered elsewhere."
+            case .notApplied: "Your Mac hasn’t recorded the answer. Scan the original code to review it again."
+            case .unknown, .unavailable: "This receipt is unavailable. Check your Mac before answering again."
+            }
+            Text(message).accessibilityIdentifier("ios.question.result")
+        }
+    }
+
+    private func outstandingReceipt() -> PairedReceipt? {
+        let live: @MainActor () -> Bool = { [weak store, task, visit] in
+            guard let store else { return false }
+            return Self.live(store, task: task, visit: visit)
+        }
+        #if DEBUG && targetEnvironment(simulator)
+        if fixture { return try? PairedReceipt.synthetic(task: task, id: IOSPreview.questionTestID, current: live) }
+        #endif
+        guard !store.isPreview, let token = store.cloudToken else { return nil }
+        return try? PairedReceipt.open(task: task, deviceCredential: token, current: live)
     }
 
     @ViewBuilder
@@ -188,7 +243,7 @@ struct IOSPairedQuestion: View {
         if fixture {
             withdrawn = false
             let state = $withdrawn
-            question = try? PairedSessionQuestion.synthetic(host: task.hostId ?? "", session: task.id,
+            question = try? PairedSessionQuestion.synthetic(task: task, id: IOSPreview.questionTestID,
                 permission: IOSPreview.isPermissionFixture, withdrawn: { state.wrappedValue })
             return
         }
@@ -199,11 +254,10 @@ struct IOSPairedQuestion: View {
     }
 
     private func scanned(_ code: String) {
-        guard scanning, !store.isPreview, current, scene == .active,
-              let host = task.hostId, let token = store.cloudToken else { return }
+        guard scanning, !store.isPreview, current, scene == .active, let token = store.cloudToken else { return }
         scanning = false
         do {
-            question = try PairedSessionQuestion.open(code: code, host: host, session: task.id, deviceCredential: token) {
+            question = try PairedSessionQuestion.open(code: code, task: task, deviceCredential: token) {
                 [weak store, task, visit] in
                 guard let store else { return false }
                 return Self.live(store, task: task, visit: visit)
@@ -223,6 +277,9 @@ struct IOSPairedQuestion: View {
         operation = nil
         scanning = false
         question = nil
+        previous = nil
+        outcome = nil
+        checking = false
         error = nil
     }
 }

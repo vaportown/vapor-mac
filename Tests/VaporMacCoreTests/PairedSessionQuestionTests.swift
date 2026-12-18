@@ -20,6 +20,7 @@ private final class PhoneFixture {
     var wrongReceipt = false
     var onShow: (() -> Void)?
     var onSend: (() -> Void)?
+    var pending: PairedReceipt.Index?
 
     init() throws { locator = try PairedQuestionLocator(Data(questionJSON.utf8)) }
 
@@ -44,7 +45,7 @@ private final class PhoneFixture {
             },
             receipt: { _ in self.statusReads += 1; return try self.receipt() },
             remembered: { self.remembered },
-            remember: { self.remembered = $0 }
+            remember: { self.remembered = $0 }, pending: pending
         ), current: { self.active })
     }
 
@@ -267,5 +268,192 @@ final class PairedSessionQuestionTests: XCTestCase, @unchecked Sendable {
         }
         XCTAssertEqual(f.statusReads, 4)
         XCTAssertEqual(f.requests.count, 1)
+    }
+
+    // spec[verify session.live.phone] spec[verify session.live.retry]
+    @MainActor func testReopenSpentGrantWithoutTheCodeOrAnotherFormRead() async throws {
+        let host = try PhoneFixture()
+        var saved: String?
+        let store = PairedReceipt.Store(read: { saved }, write: { saved = $0 }, now: { 100 })
+        let index = PairedReceipt.Index(store: store, host: "studio", scope: String(repeating: "a", count: 32))
+        host.pending = index
+        let first = host.open()
+        await first.check()
+        let answer = try host.choose(first)
+        host.onSend = { first.stop() }
+        await first.submit(answer)
+        XCTAssertEqual(first.phase, .unavailable)
+        let serialized = try XCTUnwrap(saved)
+        XCTAssertFalse(serialized.contains("Continue"))
+        XCTAssertFalse(serialized.contains("Wait"))
+        XCTAssertFalse(serialized.contains("mailbox"))
+        XCTAssertEqual(host.shows, 2)
+        XCTAssertEqual(host.requests.count, 1)
+
+        // A fresh device-side store has only the outstanding receipt. The
+        // original Mac grant is spent and its form cannot be fetched.
+        let restored = PairedReceipt.Store(read: { saved }, write: { saved = $0 }, now: { 101 })
+        let access = PairedReceipt.Index(store: restored, host: index.host, scope: index.scope)
+        let item = try XCTUnwrap(access.open(current: { host.active }) { locator, id in
+            XCTAssertEqual(locator, try host.locator.json)
+            XCTAssertEqual(id, answer.request_id)
+            host.statusReads += 1
+            if host.statusReads == 1 { throw URLError(.timedOut) }
+            return try host.receipt()
+        })
+        let lost = await item.check()
+        XCTAssertEqual(lost, .unknown)
+        XCTAssertEqual(saved, serialized)
+        let applied = await item.check()
+        XCTAssertEqual(applied, .applied)
+        XCTAssertNil(saved)
+        let consumed = await item.check()
+        XCTAssertEqual(consumed, .unavailable)
+        XCTAssertEqual(host.statusReads, 2)
+        XCTAssertEqual(host.shows, 2)
+        XCTAssertEqual(host.requests.count, 1)
+    }
+
+    @MainActor func testConfirmedAnswersAndRechecksRemoveOnlyTheLocator() async throws {
+        for disposition in ["applied", "not_applied", "already_resolved_elsewhere", "unavailable"] {
+            let host = try PhoneFixture()
+            var saved: String?
+            let store = PairedReceipt.Store(read: { saved }, write: { saved = $0 }, now: { 100 })
+            host.pending = PairedReceipt.Index(store: store, host: "studio", scope: String(repeating: "a", count: 32))
+            host.onSend = { XCTAssertNotNil(saved) }
+            host.response = disposition
+            let first = host.open()
+            await first.check()
+            let answer = try host.choose(first)
+            await first.submit(answer)
+            XCTAssertNil(saved)
+            XCTAssertEqual(host.remembered, answer.request_id)
+            XCTAssertEqual(host.requests.count, 1)
+        }
+    }
+
+    // spec[verify session.live.revocation] spec[verify session.live.retry]
+    @MainActor func testExpiryLogoutAndChangedGrantRetireAReadWhileItIsPending() async throws {
+        for change in ["expire", "clock rollback", "logout", "replacement", "leave session"] {
+            let host = try PhoneFixture()
+            var saved: String?
+            var now: UInt64 = 100
+            let store = PairedReceipt.Store(read: { saved }, write: { saved = $0 }, now: { now })
+            let index = PairedReceipt.Index(store: store, host: "studio", scope: String(repeating: "a", count: 32))
+            let request = String(repeating: "1", count: 32)
+            try index.remember(host.locator, request: request)
+            host.remembered = request
+            let original = try XCTUnwrap(saved)
+            let receipt = try XCTUnwrap(index.open(current: { host.active }) { _, _ in
+                host.statusReads += 1
+                switch change {
+                case "expire": now += 900
+                case "clock rollback": now -= 1
+                case "logout": try store.clear()
+                case "replacement": try index.remember(host.locator, request: request)
+                default: host.active = false
+                }
+                return try host.receipt()
+            })
+            XCTAssertEqual(receipt.secondsRemaining, 900)
+            let result = await receipt.check()
+            XCTAssertEqual(result, .unavailable, change)
+            let stale = await receipt.check()
+            XCTAssertEqual(stale, .unavailable, change)
+            XCTAssertEqual(host.statusReads, 1)
+            if change == "replacement" {
+                XCTAssertNotNil(saved)
+                XCTAssertNotEqual(saved, original)
+            } else if change == "leave session" {
+                XCTAssertEqual(saved, original)
+            } else {
+                XCTAssertNil(saved)
+            }
+        }
+    }
+
+    @MainActor func testReceiptLimitAndMismatchNeverRevealAQuestion() async throws {
+        var saved: String?
+        var now: UInt64 = 100
+        let host = try PhoneFixture()
+        let store = PairedReceipt.Store(read: { saved }, write: { saved = $0 }, now: { now })
+        func index(_ id: Int, _ mac: String = "studio") -> PairedReceipt.Index {
+            PairedReceipt.Index(store: store, host: mac, scope: String(repeating: String(id), count: 32))
+        }
+        func pending(_ value: PairedReceipt.Index) throws -> PairedReceipt? {
+            try value.open(current: { true }) { _, _ in XCTFail("No implicit request"); return Data() }
+        }
+        for number in 0..<5 {
+            try index(number).remember(host.locator, request: String(repeating: "e", count: 32))
+        }
+        XCTAssertNil(try pending(index(0)))
+        XCTAssertNil(try pending(index(4, "second-mac")))
+        XCTAssertNil(try pending(index(7)))
+        for number in 1...4 { XCTAssertNotNil(try pending(index(number))) }
+        now += 899
+        let last = try XCTUnwrap(pending(index(4)))
+        XCTAssertEqual(last.secondsRemaining, 1)
+        now += 1
+        last.expire()
+        XCTAssertNil(saved)
+        XCTAssertNil(try pending(index(4)))
+        for corrupt in ["{}", "[", String(repeating: "a", count: 32_769)] {
+            saved = corrupt
+            XCTAssertNil(try pending(index(4)))
+            XCTAssertNil(saved)
+        }
+    }
+
+    @MainActor func testExpiryFollowsTheOldestReceiptEvenWithNoQuestionOnScreen() async throws {
+        var saved: String?
+        var now: UInt64 = 100
+        var delay: UInt64?
+        let store = PairedReceipt.Store(read: { saved }, write: { saved = $0 }, now: { now },
+                                        schedule: { delay = $0 })
+        let host = try PhoneFixture()
+        let request = String(repeating: "9", count: 32)
+        let first = PairedReceipt.Index(store: store, host: "studio", scope: String(repeating: "a", count: 32))
+        let next = PairedReceipt.Index(store: store, host: "studio", scope: String(repeating: "b", count: 32))
+        try first.remember(host.locator, request: request)
+        XCTAssertEqual(delay, 900)
+        now += 45
+        try next.remember(host.locator, request: request)
+        XCTAssertEqual(delay, 855)
+        // The app stays open on another tab as the two deadlines arrive.
+        now += 855
+        try store.prune()
+        XCTAssertNotNil(saved)
+        XCTAssertEqual(delay, 45)
+        now += 45
+        try store.prune()
+        XCTAssertNil(saved)
+        XCTAssertNil(delay)
+
+        try first.remember(host.locator, request: request)
+        XCTAssertEqual(delay, 900)
+        try first.consume(host.locator, request: request)
+        XCTAssertNil(delay)
+        try next.remember(host.locator, request: request)
+        XCTAssertEqual(delay, 900)
+        try store.clear()
+        XCTAssertNil(delay)
+    }
+
+    func testSessionBindingIncludesTheExactMacDeviceAndWrapperWithoutItsPrompt() throws {
+        func key(_ host: String = "studio", _ session: String = "café", created: UInt64 = 1,
+                 device: UInt8 = 4, prompt: String = "Private", native: Bool = false) throws -> String {
+            var row = TaskRecord(id: "id", prompt: prompt, title: "", provider: .codex, cwd: "/repo",
+                                 project: "project", rexSession: "session", sessionId: session, state: .working,
+                                 headline: "", createdAtSecs: created, updatedAtSecs: 100, hostId: host)
+            if native { row.facets["vapor.native_session"] = .object(["id": .string("replacement")]) }
+            return try PairedQuestionSession(row).key(witness: Data([device])) { $0.base64EncodedString() }
+        }
+        let current = try key()
+        XCTAssertEqual(current, try key(prompt: "Updated"))
+        XCTAssertNotEqual(current, try key(device: 5))
+        XCTAssertNotEqual(current, try key("other"))
+        XCTAssertNotEqual(current, try key(created: 2))
+        XCTAssertNotEqual(current, try key("studio", "cafe\u{301}"))
+        XCTAssertNotEqual(current, try key(native: true))
     }
 }

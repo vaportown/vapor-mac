@@ -158,6 +158,67 @@ final class CompanionRecoveryTests: XCTestCase {
         return nil
     }
 
+    // spec[verify ui.settings.current] spec[verify ui.settings.confirm] spec[verify app.notes.transcribe]
+    func testMicrophoneSettingsAndRecordingAgreeBeforeAndAfterRevocation() {
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "microphone-return"
+        app.launchEnvironment["VAPOR_IOS_DRAFT_TEST_ID"] = UUID().uuidString
+        launch("session-row-actions")
+        func tap(_ id: String) {
+            let target = button(id)
+            XCTAssertTrue(target.wait(for: \.isHittable, toEqual: true, timeout: 8), id)
+            tapSheetTarget(target, in: app, id)
+        }
+        let restore = "ios.preview.restoreMicrophone"
+        let revoke = "ios.preview.disableMicrophone"
+        tap("vapor.compact.tab.settings")
+        let control = button(restore)
+        for _ in 0..<3 where !control.isHittable { app.swipeUp(velocity: .slow) }
+        let system = app.descendants(matching: .any)["ios.microphone.system"]
+        XCTAssertTrue(system.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertEqual(system.value as? String, "Off")
+        let settings = button("ios.microphone.settings")
+        XCTAssertFalse(settings.isEnabled, "This fixture must not leave Vapor.")
+        assertTapTarget(settings)
+        capture("ios-microphone-off")
+        tap(restore)
+        XCTAssertTrue(settings.waitForNonExistence(timeout: 6))
+        XCTAssertEqual(system.value as? String, "Allowed")
+        capture("ios-microphone-allowed")
+        tap(revoke)
+        XCTAssertTrue(settings.waitForExistence(timeout: 6))
+        XCTAssertEqual(system.value as? String, "Off")
+
+        tap("vapor.compact.tab.sessions")
+        tap("New session")
+        let warning = app.staticTexts["vapor.prompt.microphone.access"]
+        XCTAssertTrue(warning.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(warning.label.contains("Settings"))
+        XCTAssertFalse(button("vapor.prompt.microphone.settings").isEnabled)
+        XCTAssertFalse(app.buttons["vapor.prompt.model.download"].exists)
+        XCTAssertFalse(button("vapor.meeting.review").isEnabled)
+        capture("ios-microphone-blocked")
+        tap(restore)
+        XCTAssertTrue(warning.waitForNonExistence(timeout: 6))
+        XCTAssertFalse(button("vapor.meeting.review").isEnabled)
+        tap("vapor.prompt.model.download")
+        let record = button("vapor.prompt.record")
+        XCTAssertTrue(record.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        assertTapTarget(record)
+        XCTAssertTrue(record.isEnabled)
+        tap("vapor.meeting.review")
+        let start = button("vapor.meeting.start")
+        XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertTrue(start.isEnabled)
+        capture("ios-microphone-ready")
+        tap(revoke)
+        XCTAssertTrue(warning.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertTrue(record.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(start.exists)
+        XCTAssertFalse(start.isEnabled)
+        XCTAssertFalse(app.buttons["vapor.meeting.stop"].exists)
+        capture("ios-microphone-revoked")
+    }
+
     // spec[verify ui.settings.current]
     // spec[verify ui.settings.confirm]
     func testReturningFromNotificationSettingsKeepsSystemAndRelaySeparate() {

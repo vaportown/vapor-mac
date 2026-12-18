@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "Pinned vlint 0.9.3 mapped 64 journeys, 20 commands and 405 distinct images. All 53 documented names and 293 runner and source paths resolve. Traced VLINT_WALK_DIR through session windows, compact composer, Mac consent and both iOS output paths. Checked short consent text at 320 and 480 points and a long reply at 320. The seven iOS session-media checkpoints include withdrawal, a damaged reply and a fresh confirmation. All CI scope tests passed, including the settled build row and timeline checks. The eight prebuilt groups require the archived frame checker. Version 2 and a missing action failed. An extra step changed the count and a note left it unchanged. The dedicated iPhone runner executes the interactive steps.",
-    "fingerprint": "af94d2b9fe38c1c816017c7c84a98860da9f01a48b8679546d9f2321ba8e6c49"
+    "evidence": "Pinned vlint 0.9.3 mapped 64 journeys, 20 commands, 419 steps and 411 distinct images. All 53 documented names and 296 runner and source paths resolve. Traced VLINT_WALK_DIR through the Mac and iPhone runners. The checked frame lists cover the exact reply, recovered transcript, read-only receipt after relaunch and five microphone permission states. All 19 CI scope tests passed across the two runtime inventories. Version 2 and a missing action failed. An added step and a note parsed. These checks cover routing and inventory. Device pairing and physical audio need separate tests.",
+    "fingerprint": "bba4641f532d06e498789a520774abae4a4ce1da0eefab1fbb0cceabaccf796a"
   },
   "mac.minimum": {
     "assessment": "supported",
