@@ -9,6 +9,8 @@ struct SessionMissionControl: View {
     let editor: SessionMissionModel
     let current: @MainActor () -> Bool
     let close: @MainActor () -> Void
+    var phoneAccess: SessionMissionPhone.Access? = nil
+    @State private var phone: SessionMissionPhone?
     @Environment(\.scenePhase) private var phase
     @FocusState private var editing: Bool
 
@@ -33,7 +35,19 @@ struct SessionMissionControl: View {
                 Text(progress(receipt.progress)).font(VaporFont.reading(12))
                     .accessibilityIdentifier("vapor.session.mission.receipt")
             }
-            actions.disabled(editor.busy || phase != .active)
+            if let phone {
+                SessionMissionPhoneReview(link: phone, close: stopPhone)
+            } else {
+                actions.disabled(editor.busy || phase != .active)
+                if let phoneAccess, editor.phoneChoice != nil {
+                    Button("Review with iPhone…") {
+                        guard active(), phone == nil else { return }
+                        phone = SessionMissionPhone(editor: editor, access: phoneAccess)
+                    }
+                    .disabled(phase != .active)
+                    .accessibilityIdentifier("vapor.session.mission.phone")
+                }
+            }
             if let problem = editor.problem {
                 Text(message(problem)).font(VaporFont.reading(12))
                     .accessibilityIdentifier("vapor.session.mission.problem")
@@ -45,9 +59,15 @@ struct SessionMissionControl: View {
         .fixedSize(horizontal: false, vertical: true)
         .privacySensitive()
         .task(id: phase) {
-            guard phase == .active else { editor.leave(); return }
+            guard phase == .active else { stopPhone(); editor.leave(); return }
             await editor.read(while: active)
         }
+        .onDisappear(perform: stopPhone)
+    }
+
+    private func stopPhone() {
+        phone?.stop()
+        phone = nil
     }
 
     @ViewBuilder private var actions: some View {

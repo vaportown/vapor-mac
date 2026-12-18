@@ -154,7 +154,7 @@ struct SessionDetailView: View {
                     VaporHairline(subtle: true)
                     SessionMissionControl(editor: panel.editor, current: {
                         model.sessionMissions.panel?.id == panel.id && missionMount == panel.mount
-                    }, close: { closeMission(panel.id) })
+                    }, close: { closeMission(panel.id) }, phoneAccess: phoneAccess(panel))
                         .frame(maxWidth: MainWindowMetrics.readableWidth, alignment: .leading)
                         .padding(.horizontal, MainWindowMetrics.detailPadding)
                         .padding(.vertical, 10)
@@ -198,6 +198,23 @@ struct SessionDetailView: View {
 
     var inputMount: SessionApprovalMount? {
         showingSession ? store.inputMount(task) : nil
+    }
+
+    private func phoneAccess(_ panel: SessionMissions.Panel) -> SessionMissionPhone.Access? {
+        guard let token = store.cloudToken, store.allowConnections else { return nil }
+        let generation = store.connectionGeneration
+        @MainActor func current() -> Bool {
+            NSApp.isActive && store.allowConnections && store.connectionGeneration == generation &&
+                SessionIdentity.same(store.cloudToken, token) &&
+                model.sessionMissions.panel?.id == panel.id && missionMount == panel.mount
+        }
+        return .init(task: task, current: current, owner: {
+            try CloudHostLinker.requirePerson()
+            guard current() else { throw CancellationError() }
+            let owner = try await store.client.fetchCurrentDeviceUserId(token: token)
+            guard current() else { throw CancellationError() }
+            return owner
+        })
     }
 
     private func closeMission(_ id: UUID) {

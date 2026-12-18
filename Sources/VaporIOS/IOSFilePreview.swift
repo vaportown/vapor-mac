@@ -23,8 +23,9 @@ struct IOSFilePreview: View {
                         .accessibilityLabel("Back to folder")
                         .accessibilityIdentifier("ios.folder.back")
                 }
-                Text(verbatim: reader.selected?.name ?? offer.label).font(IOSType.headline).lineLimit(2)
+                Text(verbatim: reader.selected?.name ?? offer.name ?? offer.label).font(IOSType.headline).lineLimit(2)
                     .truncationMode(.middle)
+                    .accessibilityIdentifier("ios.files.title")
                 Spacer()
                 if !compact {
                     Button(full ? "Restore" : "Expand") { full.toggle() }

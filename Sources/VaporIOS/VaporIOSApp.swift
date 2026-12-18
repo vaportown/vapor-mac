@@ -86,7 +86,7 @@ private struct IOSOwnerWindow: View {
         #if DEBUG && targetEnvironment(simulator)
         if store.isPreview, let scenario = IOSPreviewScenario.current {
             if let mission = scenario.missionScene { return mission.acceptsInput }
-            return [.sessionRowActions, .sessionArchive, .forumInlinePanel, .forumWorkflow,
+            return [.sessionRowActions, .compactPrompt, .sessionArchive, .forumInlinePanel, .forumDocuments, .forumWorkflow,
                     .transcriptDocument, .accessRetry, .savedMacs].contains(scenario)
         }
         #endif

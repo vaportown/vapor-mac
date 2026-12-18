@@ -1,9 +1,10 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
-#if os(macOS)
 import SwiftUI
 import VaporMacCore
+
+#if os(macOS)
 
 /// The same prompt can start a conversation or request a reviewed edit.
 /// No keyboard default should turn a request for help into a save.
@@ -15,35 +16,45 @@ struct MissionEditPanel: View {
     @FocusState private var focused: Bool
     @FocusState private var reading: Bool
     @State private var sideBySide = false
+    @State private(set) var desk: MissionScheduleDesk? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            switch model.chatEdit.phase {
-            case .idle:
-                editor
-            case .previewing:
-                heading("Preparing preview…")
-                note("Waiting up to 60 seconds for Opus. Your Mission hasn’t changed.")
-            case .review(let offer):
-                review(offer).id(offer.review.request.requestId)
-            case .applying:
-                heading("Saving changes…")
-                note("Waiting for the host to confirm the new settings.")
-            case .check:
-                HStack {
-                    heading(model.chatEdit.receipt == nil ? "Review needed" : "Changes saved")
-                    Spacer(minLength: 0)
-                    Button(model.busy ? "Checking…" : "Check Mission") {
-                        model.checkEdit(mission, source: source)
-                    }
-                    .disabled(model.busy || !source.available())
-                    .accessibilityIdentifier("vapor.mission.edit.check")
-                }
-                if let message = model.chatEdit.message { note(message) }
+            if let desk {
+                nearby(desk)
+            } else {
+                local
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .privacySensitive()
+        .onDisappear { desk?.close() }
+    }
+
+    @ViewBuilder private var local: some View {
+        switch model.chatEdit.phase {
+        case .idle:
+            editor
+        case .previewing:
+            heading("Preparing preview…")
+            note("Waiting up to 60 seconds for Opus. Your Mission hasn’t changed.")
+        case .review(let offer):
+            review(offer).id(offer.review.request.requestId)
+        case .applying:
+            heading("Saving changes…")
+            note("Waiting for the host to confirm the new settings.")
+        case .check:
+            HStack {
+                heading(model.chatEdit.receipt == nil ? "Review needed" : "Changes saved")
+                Spacer(minLength: 0)
+                Button(model.busy ? "Checking…" : "Check Mission") {
+                    model.checkEdit(mission, source: source)
+                }
+                .disabled(model.busy || !source.available())
+                .accessibilityIdentifier("vapor.mission.edit.check")
+            }
+            if let message = model.chatEdit.message { note(message) }
+        }
     }
 
     @ViewBuilder private var editor: some View {
@@ -54,9 +65,18 @@ struct MissionEditPanel: View {
                 .accessibilityIdentifier("vapor.mission.edit.chat")
         }
         if let message = model.chatEdit.message { note(message) }
-        TextField("Describe a change, like “Check every two hours”", text: $model.chatDraft, axis: .vertical)
+        if source.schedule != nil, NearbyMissionSchedule.eligible(mission, now: MissionWorkspaceModel.editTime) {
+            Button("Review iPhone schedule…") {
+                focused = false
+                desk = MissionScheduleDesk(mission: mission, model: model, source: source)
+            }
+            .disabled(model.busy || !source.available())
+            .accessibilityIdentifier("vapor.mission.schedule.show")
+        }
+        TextField("Try “Check every two hours”", text: $model.chatDraft, axis: .vertical)
             .font(VaporFont.code(12)).lineLimit(1...3).textFieldStyle(.plain)
             .padding(8).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 6))
+            .accessibilityLabel("Describe a change")
             .accessibilityIdentifier("vapor.mission.edit.prompt")
             .focused($focused)
             .onKeyPress(.escape) { focused = false; return .handled }
@@ -66,9 +86,7 @@ struct MissionEditPanel: View {
         } else if MissionEdit.Schedule(mission, now: MissionWorkspaceModel.editTime) == nil {
             note("Editing is unavailable for the current schedule or state.")
         }
-        note(mission.fundingPool == nil
-             ? "Opus receives your draft, title, instructions, status, schedule and daily fuel limit. Review changes before saving."
-             : "Opus receives your draft, title, instructions, status and schedule. The shared fuel limit stays fixed.")
+        note(MissionEditLabels.disclosure(mission) + (mission.fundingPool == nil ? " Review changes before saving." : ""))
         HStack {
             Text("Up to 3 fuel · 60 sec").font(VaporFont.regular(12))
             Spacer(minLength: 0)
@@ -80,6 +98,86 @@ struct MissionEditPanel: View {
             .disabled(!model.canPreviewEdit(mission, source: source))
             .accessibilityIdentifier("vapor.mission.edit.preview")
         }
+    }
+
+    private func nearby(_ desk: MissionScheduleDesk) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                heading(desk.match.isEmpty ? "iPhone schedule" : "Match \(desk.match)")
+                Spacer(minLength: 0)
+                Button(desk.step == .finished ? "Done" : "Stop review") {
+                    desk.close()
+                    self.desk = nil
+                }
+                .accessibilityIdentifier("vapor.mission.schedule.stop")
+            }
+            VaporSmoothScrollView(controller: model.editScroll, wheelTargetsViewport: true) {
+                VStack(alignment: .leading, spacing: 6) {
+                    switch desk.step {
+                    case .starting:
+                        note("Checking this Mission and your sign-in…")
+                    case .scan:
+                        if let image = desk.code {
+                            HStack(alignment: .top, spacing: 10) {
+                                Image(decorative: image, scale: 1)
+                                    .interpolation(.none).resizable().frame(width: 122, height: 122)
+                                    .padding(8).background(.white).accessibilityHidden(true)
+                                note("On iPhone, open this Mission and choose Edit schedule. Scan within two minutes on the same Wi-Fi. You’ll approve each step here.")
+                            }
+                        }
+                    case .approvePreview:
+                        note("Check that your iPhone shows this code. Stop if it differs.")
+                        heading("Request from iPhone")
+                        Text(verbatim: desk.prompt).font(VaporFont.reading(13)).fixedSize(horizontal: false, vertical: true)
+                        note(MissionEditLabels.disclosure(desk.mission))
+                        note("Up to 3 fuel · 60 sec. Only a single interval change can be shared.")
+                        Button("Preview changes") { desk.approve(.approvePreview) }
+                            .buttonStyle(VaporActionButtonStyle(variant: .accent, compact: true))
+                            .disabled(!desk.deciding)
+                            .accessibilityIdentifier("vapor.mission.schedule.preview")
+                    case .preparing:
+                        note(desk.notice ?? "Waiting for Opus. No changes saved.")
+                    case .reviewing, .approveSave:
+                        if let review = desk.offer?.review, let change = NearbyMissionSchedule.interval(review) {
+                            heading("Run interval")
+                            value("Before", change.before, for: .interval)
+                            value("After", change.after, for: .interval, proposed: true)
+                            note(MissionEditFlow.fuel(review.cost) + " " + MissionEditLabels.timing(review))
+                            if desk.step == .approveSave {
+                                Button("Save schedule") { desk.approve(.approveSave) }
+                                    .buttonStyle(VaporActionButtonStyle(variant: .accent, compact: true))
+                                    .disabled(!desk.deciding)
+                                    .accessibilityIdentifier("vapor.mission.schedule.save")
+                            } else {
+                                note("Waiting for iPhone to request this change.")
+                            }
+                        }
+                    case .saving:
+                        note("Saving this interval. If interrupted, check the Mission before trying again.")
+                    case .finished:
+                        if let message = model.chatEdit.message, model.chatEdit.needsCheck {
+                            note(message + " Choose Done to check the Mission.")
+                        } else if let notice = desk.notice { note(notice) }
+                    }
+                }
+                .padding(6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .id(desk.step)
+            .frame(minHeight: 105, idealHeight: 202, maxHeight: 228)
+            .focusable()
+            .focusEffectDisabled()
+            .focused($reading)
+            .onAppear { reading = true }
+            .onKeyPress(.downArrow) { move(1) }
+            .onKeyPress(.upArrow) { move(-1) }
+            .onKeyPress(.pageDown) { move(1, page: true) }
+            .onKeyPress(.pageUp) { move(-1, page: true) }
+            .onKeyPress(.escape) { desk.close(); self.desk = nil; return .handled }
+        }
+        .task { await desk.start() }
+        .onChange(of: desk.authorized) { _, valid in if !valid { desk.close() } }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in desk.close() }
     }
 
     private func review(_ offer: MissionEditFlow.Offer) -> some View {
@@ -173,7 +271,15 @@ struct MissionEditPanel: View {
     }
 }
 
+#endif
+
 enum MissionEditLabels {
+    static func disclosure(_ mission: VaporMission) -> String {
+        mission.fundingPool == nil
+            ? "Opus receives your draft, title, instructions, status, schedule and daily fuel limit."
+            : "Opus receives your draft, title, instructions, status and schedule. The shared fuel limit stays fixed."
+    }
+
     static func name(_ field: MissionEdit.Field) -> String {
         switch field {
         case .title: "Title"
@@ -208,4 +314,3 @@ enum MissionEditLabels {
         return state + (paused ? " Scheduled time stays " : " Next run stays ") + time + "."
     }
 }
-#endif

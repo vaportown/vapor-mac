@@ -127,7 +127,8 @@ package enum MissionEdit {
         package let revision: UInt64
         package let requestId: String
         let action: String
-        let prompt, proposalId: String?
+        package let prompt: String?
+        let proposalId: String?
         private let reviewedCost: Int64?
 
         private enum CodingKeys: String, CodingKey {

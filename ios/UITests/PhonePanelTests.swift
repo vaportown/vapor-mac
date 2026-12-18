@@ -7,6 +7,7 @@ import XCTest
 final class PhonePanelTests: XCTestCase {
     // spec[verify field.panel.height] spec[verify field.panel.above-title]
     // spec[verify field.tab.several] spec[verify field.tab.forum-pinned+2]
+    // spec[verify ui.navigation.field-shortcut+2]
     func testReopenPinsOnlyInTheirOwnConversation() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -28,6 +29,18 @@ final class PhonePanelTests: XCTestCase {
         }
         func expect(_ name: String) {
             XCTAssertTrue(toggle.wait(for: \.label, toEqual: name, timeout: 8), name)
+        }
+        func shortcut(from previous: String, to current: String) {
+            expect(previous)
+            assertSheetTarget(toggle, previous)
+            XCTAssertFalse(app.keyboards.firstMatch.exists)
+            app.typeKey("j", modifierFlags: .command)
+            expect(current)
+            if current.hasPrefix("Expand ") {
+                XCTAssertTrue(handle.waitForNonExistence(timeout: 6))
+            } else {
+                assertSheetTarget(handle, "Panel height after Command-J")
+            }
         }
         func capture(_ name: String) {
             XCTAssertEqual(app.state, .runningForeground)
@@ -66,6 +79,10 @@ final class PhonePanelTests: XCTestCase {
         tap(toggle, "Open Forum at the saved height")
         let restored = try XCTUnwrap(assertSheetTarget(handle, "Reopened panel"))
         XCTAssertEqual(restored.minY, after.minY, accuracy: 1)
+        shortcut(from: "Collapse Forum", to: "Expand Forum")
+        shortcut(from: "Expand Forum", to: "Collapse Forum")
+        XCTAssertEqual(handle.frame.minY, after.minY, accuracy: 1)
+        XCTAssertTrue(forum.isSelected)
         capture("ios-tabs-sized")
 
         tap(button("new"), "New tab")
@@ -126,6 +143,8 @@ final class PhonePanelTests: XCTestCase {
         tap(mission, "Reopen the Mission")
         expect("Expand Apps")
         tap(toggle, "Open Apps")
+        shortcut(from: "Collapse Apps", to: "Expand Apps")
+        shortcut(from: "Expand Apps", to: "Collapse Apps")
         XCTAssertTrue(button("app.forum").wait(for: \.isHittable, toEqual: true, timeout: 8))
         XCTAssertFalse(forum.exists)
         XCTAssertFalse(music.exists)

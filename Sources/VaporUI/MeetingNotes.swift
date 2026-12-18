@@ -446,7 +446,9 @@ private struct MeetingNoteReader: View {
                 }
                 .foregroundStyle(VaporTheme.inkMuted)
             }
-        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        }
+        .frame(maxWidth: .infinity, minHeight: preview && source.device == .ios ? 44 : nil, alignment: .leading)
+        .contentShape(Rectangle())
     }
 
     private func recordingDetails(_ note: MeetingNote) -> some View {
@@ -671,8 +673,11 @@ public struct MeetingControls: View {
         if let connection = source?.library?.connection {
             Button("All notes") { browsing = connection }
                 .accessibilityIdentifier("vapor.notes.library")
-                .help(source?.device == .ios ? "Read meetings on this iPhone for the selected Mac"
+                .help(source?.device == .ios ? "Read meetings on this iPhone for the selected computer, including meetings from removed sessions"
                       : "Read saved meetings on this Mac, including meetings from removed sessions")
+        } else if source?.device == .ios {
+            Text("To read saved notes, choose an online device in the prompt’s Computer menu.")
+                .font(VaporFont.reading(12)).fixedSize(horizontal: false, vertical: true)
         }
     }
 

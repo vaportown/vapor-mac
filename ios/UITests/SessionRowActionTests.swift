@@ -362,6 +362,7 @@ final class SessionRowActionTests: XCTestCase {
     }
 
     // spec[verify session.live.revocation] spec[verify files.preview.from-paired-host]
+    // spec[verify files.preview.panel]
     func testNearbyFilePreviewReplacesTextWithPNGAndDisconnects() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -385,29 +386,40 @@ final class SessionRowActionTests: XCTestCase {
             image.lifetime = .keepAlways
             add(image)
         }
-        tap("open")
+        let tab = app.buttons["ios.files.open"]
         let text = app.staticTexts["ios.files.text"]
+        let title = app.staticTexts["ios.files.title"]
+        XCTAssertTrue(tab.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertTrue(tab.label.hasPrefix("Files · Build report.txt · Shared text · "))
+        assertTapTarget(tab)
+        XCTAssertFalse(text.exists)
+        XCTAssertFalse(title.exists)
+        capture("ios-files-offer")
+        tap("open")
         XCTAssertTrue(text.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.label, "Build report.txt")
         XCTAssertEqual(text.label, "Build verified on Mac Studio.")
         capture("ios-files-text")
         tap("done")
         tap("offerImage")
-        let tab = app.buttons["ios.files.open"]
         let imageOffered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'PNG'"), object: tab)
         XCTAssertEqual(XCTWaiter.wait(for: [imageOffered], timeout: 5), .completed)
         let prior = tab.label
+        XCTAssertTrue(prior.hasPrefix("Files · Damaged.png · Shared PNG · "))
         tap("open")
         let png = app.images["ios.files.image"]
         let unavailable = app.staticTexts["ios.files.unavailable"]
         XCTAssertTrue(unavailable.wait(for: \.label, toEqual: "This PNG couldn’t be opened.", timeout: 6))
         XCTAssertFalse(png.exists)
         XCTAssertFalse(text.exists)
+        XCTAssertEqual(title.label, "Damaged.png")
         capture("ios-files-unreadable")
         tap("done")
         tap("offerImage")
         let replacement = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "label CONTAINS 'PNG' AND label != %@", prior), object: tab)
         XCTAssertEqual(XCTWaiter.wait(for: [replacement], timeout: 6), .completed)
+        XCTAssertTrue(tab.label.hasPrefix("Files · Chart.png · Shared PNG · "))
         XCTAssertFalse(unavailable.exists)
         XCTAssertFalse(png.exists)
         for id in ["new", "expand", "app.files", "open.files"] {
@@ -423,6 +435,7 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertTrue(png.waitForExistence(timeout: 5))
         XCTAssertFalse(text.exists)
         XCTAssertFalse(unavailable.exists)
+        XCTAssertEqual(title.label, "Chart.png")
         capture("ios-files-image")
         let next = app.buttons["ios.preview.next"]
         for _ in 0..<3 {
@@ -432,6 +445,7 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertTrue(png.waitForNonExistence(timeout: 5))
         XCTAssertFalse(tab.exists)
         XCTAssertFalse(text.exists)
+        XCTAssertFalse(title.exists)
         capture("ios-files-withdrawn")
     }
 
@@ -624,6 +638,173 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertTrue(pages.wait(for: \.label, toEqual: "Page 1 of 2", timeout: 8))
         XCTAssertTrue(app.buttons["vapor.field.toggle"].wait(for: \.label, toEqual: "Expand Links", timeout: 5))
         capture("ios-panel-reading")
+    }
+
+    // spec[verify mission.keep.no-copy] spec[verify mission.domain.prompt-into]
+    func testKeepRunningSessionAndReviewANewPromptAfterRefusal() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "kept-session"
+        app.launch()
+        openBuildSession(in: app)
+        func target(_ id: String) -> XCUIElement { app.buttons["vapor.kept." + id] }
+        func tap(_ id: String) {
+            let button = target(id)
+            if id == "open" {
+                for _ in 0..<4 where !button.isHittable { app.swipeUp() }
+            }
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8), id)
+            XCTAssertTrue(button.isEnabled)
+            tapSheetTarget(button, in: app, id)
+        }
+        let match = app.staticTexts["vapor.kept.match"]
+        let result = app.staticTexts["vapor.kept.result"]
+        let prompt = app.descendants(matching: .any)["vapor.kept.prompt"]
+        func scan(_ code: String) {
+            tap("scan")
+            tap("fixture")
+            XCTAssertTrue(match.wait(for: \.label, toEqual: "Compare on Mac · " + code, timeout: 8))
+            XCTAssertTrue(target("propose").waitForExistence(timeout: 6))
+            XCTAssertFalse(result.exists)
+        }
+        tap("open")
+        scan("A172F612")
+        XCTAssertEqual(target("propose").label, "Ask Mac to keep session")
+        XCTAssertFalse(prompt.exists)
+        checkpoint("ios-session-keep", in: app) {
+            match.label == "Compare on Mac · A172F612" && target("propose").isHittable && !prompt.exists
+        }
+        tap("propose")
+        XCTAssertTrue(result.wait(for: \.label, toEqual: "Session kept. No new work started.", timeout: 7))
+        XCTAssertFalse(target("propose").exists)
+        checkpoint("ios-session-kept", in: app) {
+            result.label == "Session kept. No new work started." && !target("propose").exists
+        }
+        tap("close")
+        XCTAssertTrue(result.waitForNonExistence(timeout: 6))
+        tap("open")
+        scan("43E7A5B2")
+        XCTAssertFalse(target("propose").isEnabled)
+        XCTAssertTrue(prompt.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        tapSheetTarget(prompt, in: app, "New work in this Mission")
+        let text = "Check release notes"
+        enterReviewText(text, in: prompt, app: app)
+        tap("done")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
+        tap("propose")
+        XCTAssertTrue(result.wait(for: \.label, toEqual: "Your Mac declined. Nothing was submitted.", timeout: 7))
+        XCTAssertFalse(match.exists)
+        XCTAssertFalse(target("propose").exists)
+        checkpoint("ios-session-declined", in: app) {
+            result.label == "Your Mac declined. Nothing was submitted." && target("scan").isHittable && !match.exists
+        }
+        scan("A45A01F2")
+        XCTAssertEqual(prompt.value as? String, text)
+        XCTAssertEqual(target("propose").label, "Review prompt on Mac")
+        checkpoint("ios-session-prompt", in: app) {
+            match.label == "Compare on Mac · A45A01F2" && prompt.value as? String == text && target("propose").isHittable
+        }
+        tap("propose")
+        XCTAssertTrue(result.wait(for: \.label, toEqual: "Prompt queued on your Mac.", timeout: 7))
+        XCTAssertFalse(target("scan").exists)
+        XCTAssertFalse(target("propose").exists)
+        XCTAssertFalse(prompt.exists)
+        checkpoint("ios-session-queued", in: app) {
+            result.label == "Prompt queued on your Mac." && !target("propose").exists && !target("scan").exists
+        }
+    }
+
+    // spec[verify field.agent.tabs+2] spec[verify field.agent.visibility+2]
+    func testReviewSessionTabsAfterAChangeAndKeepPersonalEdits() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "app-design"
+        app.launchEnvironment["VAPOR_IOS_DRAFT_TEST_ID"] = UUID().uuidString
+        app.launch()
+        openBuildSession(in: app)
+
+        func tap(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
+            let button = app.buttons[id]
+            guard button.wait(for: \.isHittable, toEqual: true, timeout: 12),
+                  button.wait(for: \.isEnabled, toEqual: true, timeout: 6) else {
+                checkpoint("ios-layout-missing-" + id, in: app)
+                return XCTFail("Missing tab action \(id)", file: file, line: line)
+            }
+            tapSheetTarget(button, in: app, id, file: file, line: line)
+        }
+        func scan() {
+            tap("vapor.panel.new")
+            tap("vapor.panel.expand")
+            tap("ios.layout.scan")
+        }
+        let use = app.buttons["ios.layout.use"]
+        let issue = app.staticTexts["ios.design.problem"]
+        let scope = app.staticTexts["ios.layout.scope"]
+        let preview = (0..<3).map { app.descendants(matching: .any)["vapor.layout.item.\($0)"] }
+        func review() {
+            tap("ios.design.sample")
+            XCTAssertTrue(use.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            XCTAssertTrue(scope.exists)
+            XCTAssertFalse(issue.exists || app.buttons["ios.design.create"].exists)
+            for (row, title) in zip(preview, ["1. Release files", "2. Examples", "3. Minutes"]) {
+                XCTAssertTrue(row.label.contains(title))
+            }
+            XCTAssertTrue(preview[0].label.contains("Files") && preview[1].label.contains("Files"))
+            XCTAssertTrue(preview[1].label.contains("Selected"))
+            XCTAssertFalse(preview[0].label.contains("Selected"))
+            XCTAssertTrue(preview[2].label.contains("Unpinned"))
+        }
+        func pin(_ name: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label == %@", name + ", layout only")).firstMatch
+        }
+        let toggle = app.buttons["vapor.field.toggle"]
+        let forum = app.buttons["vapor.panel.tab.forum"]
+        let examples = pin("Examples")
+        let pocket = pin("Pocket")
+        func apply() {
+            tap("ios.layout.use")
+            XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Expand Examples", timeout: 12))
+            XCTAssertTrue(examples.wait(for: \.isSelected, toEqual: true, timeout: 8))
+            XCTAssertTrue(forum.exists && pin("Release files").exists)
+            XCTAssertFalse(pin("Minutes").exists || use.exists)
+        }
+
+        scan()
+        review()
+        checkpoint("ios-layout-review", in: app) { scope.exists && preview[1].exists && use.isEnabled }
+        tap("ios.layout.change")
+        XCTAssertTrue(issue.waitForExistence(timeout: 12))
+        XCTAssertTrue(issue.label.contains("Your tabs are unchanged"))
+        checkpoint("ios-layout-changed", in: app) { issue.exists && !use.exists && !preview[0].exists }
+        tap("ios.design.retry")
+        review()
+        apply()
+        checkpoint("ios-layout-pins", in: app) { forum.exists && examples.isSelected && !pocket.exists }
+        tap("vapor.field.toggle")
+        let notice = app.staticTexts["vapor.layout.no-access"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["vapor.layout.local"].wait(for: \.isHittable, toEqual: true, timeout: 8))
+        checkpoint("ios-layout-guide", in: app) { notice.exists && examples.isSelected && !app.buttons["vapor.panel.tab.files"].exists }
+        tap("vapor.panel.edit")
+        tap("vapor.panel.clear")
+        let name = app.textFields["vapor.panel.name"]
+        enterReviewText("Pocket", in: name, app: app)
+        XCTAssertTrue(app.buttons["vapor.panel.save"].wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        tap("vapor.form.hide-keyboard")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
+        tap("vapor.panel.earlier")
+        XCTAssertTrue(app.staticTexts["vapor.panel.position"].wait(for: \.label, toEqual: "Tab 2 of 4", timeout: 8))
+        tap("vapor.panel.save")
+        XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Collapse Pocket", timeout: 10))
+        XCTAssertTrue(pocket.isSelected && notice.exists)
+        scan()
+        review()
+        apply()
+        XCTAssertTrue(pocket.exists)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "Release files, layout only")).count, 1)
+        checkpoint("ios-layout-kept", in: app) { pocket.exists && forum.exists && examples.isSelected }
     }
 
     // spec[verify app.panel.custom] spec[verify app.native.local+3] spec[verify session.live.revocation]
@@ -1616,6 +1797,25 @@ final class SessionRowActionTests: XCTestCase {
         checkQuestionWhileReadingALongPrompt(in: app)
     }
 
+    // A partial name or prompt can already enable the action. Enter it once
+    // and check the entire accessibility value before continuing.
+    private func enterReviewText(_ text: String, in field: XCUIElement, app: XCUIApplication,
+                                 file: StaticString = #filePath, line: UInt = #line) {
+        let introduction = app.otherElements["UIContinuousPathIntroductionView"]
+        if introduction.waitForExistence(timeout: 2) { introduction.buttons["Continue"].tap() }
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.waitForExistence(timeout: 10), field.isHittable, field.isEnabled else {
+            return XCTFail("The review editor did not open the keyboard.", file: file, line: line)
+        }
+        field.typeText(text)
+        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: field)
+        let result = XCTWaiter.wait(for: [typed], timeout: 6)
+        guard result == .completed || result == .timedOut else {
+            return XCTFail("Reading the review draft was interrupted (\(result)).", file: file, line: line)
+        }
+        XCTAssertEqual(field.value as? String, text, file: file, line: line)
+    }
+
     // Verify the whole build row is visible, then use its settled window
     // coordinates. XCTest can resolve a row again while synthesizing a tap.
     @discardableResult
@@ -1648,9 +1848,10 @@ final class SessionRowActionTests: XCTestCase {
                     guard heading.wait(for: \.label, toEqual: "Current turn", timeout: 8) else {
                         return failed("The build opened without its current turn.")
                     }
-                    // The design preview opens the real panel. Only the scripted
+                    // Both review flows open the real session panel. Only scripted
                     // activity previews have a Next button to advance the clock.
-                    let destination = app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] == "app-design"
+                    let mode = app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? ""
+                    let destination = ["app-design", "kept-session"].contains(mode)
                         ? app.buttons["vapor.panel.new"] : app.buttons["ios.preview.next"]
                     guard destination.wait(for: \.isHittable, toEqual: true, timeout: 8) else {
                         return failed("The current turn opened without its expected session control.")

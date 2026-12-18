@@ -127,6 +127,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
     // The disposable simulator supplies recognized words and advances the
     // clock. It never opens the microphone or reaches the paired service.
     // spec[verify app.notes.transcribe] spec[verify app.notes.save] spec[verify app.notes.open]
+    // spec[verify writing.meeting.recovery]
     func testInterruptedMeetingSaveOpensTheReviewedTranscriptAndPreservesPrompt() {
         let app = newSession(meeting: true)
         let first = "Pat opened the call. Ana reviewed the build."
@@ -177,10 +178,14 @@ final class PromptDraftRecoveryTests: XCTestCase {
         XCTAssertEqual(prompt.value as? String, "sample")
         capture("ios-notes-interrupted", in: app)
         tap("vapor.notes.save")
-        let duration = app.staticTexts["Duration"]
+        // The list of notes stays behind the opened note, disabled. Read the note itself.
+        func shown(_ label: String) -> XCUIElement {
+            app.staticTexts.matching(NSPredicate(format: "label == %@ AND enabled == true", label)).element
+        }
+        let duration = shown("Duration")
         XCTAssertTrue(duration.waitForExistence(timeout: 8))
         XCTAssertEqual(duration.value as? String, "1:02:30")
-        XCTAssertEqual(app.staticTexts["Recorded in"].value as? String, "iPhone")
+        XCTAssertEqual(shown("Recorded in").value as? String, "iPhone")
         XCTAssertTrue(app.buttons["vapor.notes.back"].exists)
         XCTAssertTrue(app.staticTexts[full].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["A different meeting."].exists)
@@ -203,6 +208,9 @@ final class PromptDraftRecoveryTests: XCTestCase {
         XCTAssertTrue(notes.element(boundBy: 1).waitForExistence(timeout: 6))
         XCTAssertFalse(app.buttons["vapor.notes.back"].exists)
         XCTAssertEqual(notes.count, 2)
+        // The interrupted handoff inserted Later meeting ahead of this one.
+        let saved = notes.element(boundBy: 1).identifier
+        XCTAssertNotEqual(saved, notes.element(boundBy: 0).identifier)
         capture("ios-notes-pinned", in: app)
         tapSheetTarget(app.buttons["Back"], in: app, "Leave Notes")
         let compose = app.buttons["New session"]
@@ -211,6 +219,67 @@ final class PromptDraftRecoveryTests: XCTestCase {
         XCTAssertTrue(prompt.waitForExistence(timeout: 6))
         XCTAssertEqual(prompt.value as? String, "sample")
         XCTAssertFalse(app.buttons["vapor.meeting.save"].exists)
+
+        app.terminate()
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "meeting-removed"
+        app.launch()
+        XCTAssertTrue(app.buttons["vapor.sessions.row.studio:studio-review"].waitForExistence(timeout: 10))
+        XCTAssertFalse(build.exists)
+        openDraftAfterLaunch(in: app)
+        if hide.waitForExistence(timeout: 2) { hide.tap() }
+        let library = app.buttons["vapor.notes.library"]
+        let guidance = app.staticTexts["To read saved notes, choose an online device in the prompt’s Computer menu."]
+        func recover() {
+            XCTAssertTrue(library.waitForExistence(timeout: 6))
+            XCTAssertFalse(guidance.exists)
+            XCTAssertFalse(app.staticTexts[full].exists)
+            tap("vapor.notes.library")
+            XCTAssertTrue(notes.element(boundBy: 1).waitForExistence(timeout: 6))
+            XCTAssertEqual(notes.count, 2)
+            XCTAssertFalse(app.buttons["vapor.notes.back"].exists)
+            tapSheetTarget(app.buttons[saved], in: app, "Open the saved meeting from All notes")
+            XCTAssertTrue(app.staticTexts[full].waitForExistence(timeout: 6))
+            XCTAssertEqual(duration.value as? String, "1:02:30")
+            XCTAssertEqual(shown("Recorded in").value as? String, "iPhone")
+            XCTAssertFalse(app.staticTexts["A different meeting."].exists)
+            XCTAssertEqual(prompt.value as? String, "sample")
+        }
+        recover()
+        capture("ios-notes-removed", in: app)
+        let picker = app.buttons["ios.target.mac"]
+        func choose(_ id: String, _ name: String) {
+            let page = app.scrollViews.containing(.button, identifier: "ios.target.mac").firstMatch
+            XCTAssertTrue(page.waitForExistence(timeout: 5))
+            // Drag in the document gutter, outside the nested transcript reader.
+            for _ in 0..<3 where !picker.isHittable || !page.frame.intersection(app.frame).contains(picker.frame) {
+                let below = picker.frame.midY > page.frame.midY
+                let start = page.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: below ? 0.78 : 0.26))
+                let end = page.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: below ? 0.26 : 0.78))
+                start.press(forDuration: 0.1, thenDragTo: end)
+            }
+            XCTAssertTrue(page.frame.intersection(app.frame).contains(picker.frame))
+            tapSheetTarget(picker, in: app, "Computer")
+            let option = app.buttons[id]
+            XCTAssertTrue(option.waitForExistence(timeout: 6))
+            XCTAssertFalse(option.isSelected)
+            tapSheetTarget(option, in: app, name)
+            let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", name), object: picker)
+            XCTAssertTrue(option.waitForNonExistence(timeout: 6))
+            XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 6), .completed)
+            XCTAssertTrue(app.buttons["vapor.notes.dismiss"].waitForNonExistence(timeout: 5))
+            XCTAssertFalse(app.staticTexts[full].exists)
+            XCTAssertFalse(notes.firstMatch.exists)
+            XCTAssertEqual(prompt.value as? String, "sample")
+        }
+        choose("ios.target.auto", "Auto")
+        XCTAssertFalse(library.exists)
+        XCTAssertTrue(guidance.waitForExistence(timeout: 5))
+        capture("ios-notes-auto", in: app)
+        choose("ios.target.host.studio", "Mac Studio")
+        recover()
+        choose("ios.target.host.laptop", "MacBook")
+        XCTAssertFalse(library.exists)
+        XCTAssertTrue(guidance.waitForExistence(timeout: 5))
     }
 
     // spec[verify list.create-target] spec[verify compose.draft.recover]

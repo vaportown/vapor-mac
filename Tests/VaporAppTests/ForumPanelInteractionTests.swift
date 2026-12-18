@@ -9,6 +9,7 @@ import VaporUI
 
 @MainActor
 final class ForumPanelInteractionTests: XCTestCase {
+    // spec[verify forum.view.documents]
     func testReadSourceToggleAndReplaceSamePostInTheForum() throws {
         let card = "```vapor-view-v1\n" + #"{"kind":"key_value_card","title":"Build","rows":[["Target","iPhone"],["Result","Passed"]]}"# + "\n```"
         func forum(_ body: String, selected: String? = "t") throws -> some View {
@@ -62,6 +63,7 @@ final class ForumPanelInteractionTests: XCTestCase {
         let replacement = card.replacingOccurrences(of: "key_value_card", with: "unsupported")
         view.rootView = try forum(replacement)
         _ = try waitFor { contains(replacement, in: $0) }
+        _ = try waitFor { contains("Vapor can’t display this panel. Here’s the original post.", in: $0) }
         XCTAssertNil(find({ $0.accessibilityIdentifier?() == "vapor.forum.inlinePanel.source" }, in: view))
         XCTAssertNil(find({ contains("Passed", in: $0) }, in: view))
 

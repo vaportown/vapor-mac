@@ -136,15 +136,7 @@ struct SessionMission {
         return kept.mission
     }
 
-    static func valid(_ prompt: String) -> Bool {
-        guard prompt.utf8.count <= 8192, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !prompt.utf8.contains(0) else { return false }
-        // The host wraps the escaped prompt and its 32-digit child name in 16 KiB.
-        let args = ["child": ["name": "work-" + String(repeating: "0", count: 32)], "prompt": ["text": prompt]]
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .withoutEscapingSlashes
-        return ((try? encoder.encode(args).count) ?? Int.max) <= 16_384
-    }
+    static func valid(_ prompt: String) -> Bool { NearbySessionMission.validPrompt(prompt) }
 
     // spec[impl mission.domain.prompt-into]
     struct Request {

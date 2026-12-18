@@ -238,29 +238,49 @@ struct IOSSheetHeader<Action: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                if cancelTitle == "Back" {
-                    IOSBackButton(action: onCancel)
-                } else {
-                    Button(cancelTitle, action: onCancel)
-                        .buttonStyle(IOSButtonStyle(variant: .ghost, minimumTouch: minimumTouch))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    cancel
+                    Spacer(minLength: 0)
+                    heading
+                    Spacer(minLength: 0)
+                    action()
                 }
-                Spacer(minLength: 0)
-                Text(title)
-                    .font(IOSType.headline)
-                    .foregroundStyle(VaporTheme.ink)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .layoutPriority(-1)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-                action()
+                // Keep both actions above the editor when Larger Text leaves no
+                // room for a title between them.
+                VStack(spacing: 2) {
+                    heading
+                    HStack(spacing: 6) {
+                        cancel
+                        Spacer(minLength: 0)
+                        action()
+                    }
+                }
+                .padding(.top, 6)
             }
             .padding(.horizontal, 8)
             .frame(minHeight: IOSMetric.headerHeight)
             VaporHairline()
         }
         .background(VaporTheme.panelBg)
+    }
+
+    private var heading: some View {
+        Text(title)
+            .font(IOSType.headline)
+            .foregroundStyle(VaporTheme.ink)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder private var cancel: some View {
+        if cancelTitle == "Back" {
+            IOSBackButton(action: onCancel)
+        } else {
+            Button(cancelTitle, action: onCancel)
+                .buttonStyle(IOSButtonStyle(variant: .ghost, minimumTouch: minimumTouch))
+        }
     }
 }
 

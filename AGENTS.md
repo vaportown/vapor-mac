@@ -166,8 +166,10 @@ Use [Cumulus](https://github.com/vaportown/cumulus) 0.16 or later to trace host,
 cumulus affected --since origin/main --selectors --json
 cumulus coverage --since origin/main --fail-on-loss --fail-on-exclusion --candidates
 cumulus candidates --uncovered
-cumulus test
+python3 scripts/check-cumulus.py
 ```
+
+The last command runs `cumulus test` and checks each edit in `scripts/fixtures/iphone-journey-mutations.json` with `cumulus probe`. Each probe checks the affected and broken claims in the same checkout.
 
 <!-- watch[review.scope] -->
 Replace `origin/main` with the pull request base if it differs. Stage new paths before comparing coverage. CI fails when surviving text loses its last claim or a document leaves the registry at the same path or in a unique exact move. Inspect `unregistered` for deleted files and moves with edits. A candidate flags a term added to or removed from unmarked text. Read both versions. A candidate alone leaves the exit code at 0.
@@ -313,7 +315,7 @@ bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vapor
 
 In `ios-access-and-hosts`, compare the microphone row with dictation and meeting controls after granting and revoking access. The simulator supplies the permission and model. Run `bash scripts/check-apple.sh debug VaporMacSpeechTests.MobileRecordingTests` for late replies and repeated requests. Check interruption and captured audio separately on an authorized iPhone.
 
-Replay `ios-meeting-notes` only on the dedicated iPhone simulator runner. The test uses synthetic speech and an encrypted temporary store. Stop and relaunch, then check the first two sentences before resuming. After a lost save receipt, retry and read all three sentences in the original meeting. Its duration excludes the five-minute break. Run `bash scripts/check-apple.sh debug VaporMacCoreTests.MeetingNoteTests` to verify every byte of the longer transcript across a relaunch and retry. A physical microphone, background recording and recognition accuracy require separate device testing.
+Replay `ios-meeting-notes` only on the dedicated iPhone simulator runner. The test uses synthetic speech and an encrypted temporary store. Stop and relaunch, then check the first two sentences before resuming. After a lost save receipt, retry and read all three sentences in the original meeting. Its duration excludes the five-minute break. Remove the session, reopen the same meeting from All notes, then choose Auto. Check that the transcript closes and the prompt stays intact. Choose Mac Studio to reopen it and confirm that changing to the offline MacBook hides it again. Run `bash scripts/check-apple.sh debug VaporMacCoreTests.MeetingNoteTests` to verify every byte of the longer transcript across a relaunch and retry. A physical microphone, background recording and recognition accuracy require separate device testing.
 
 Run `vlint walk ios-session-browser` with the pinned version on the dedicated iPhone simulator runner. An explicitly shared handoff shows a Browser pin above the originating conversation. Tap it, then advance to the permission request. Verify the shared tab disappears and the permission remains visible. This synthetic journey opens no live page. Pairing, device presence and remote controls require a separate authorized device check.
 
@@ -357,7 +359,11 @@ Replay `vlint walk keyboard-missions` on the offscreen Mac test runner with Xcod
 
 Run the pinned `vlint map` and `vlint walk missions` directly, like `main-window-sessions`. Run the iPhone equivalents in `ios-cloud-state-recovery` on the dedicated simulator runner.
 
+Use the pinned `vlint walk approve-phone-interval` on an offscreen Mac with Xcode and Metal. The two clients use an encrypted loopback connection and synthetic replies. Check both widths. The Mac must show the draft and fuel limit before one approval to preview. The person must then approve the exact changed interval. Done leads to a read of the confirmed Mission. The fixture needs no camera, live sign-in or model.
+
 For agent-assisted editing, use the pinned `vlint walk edit-mission` on the offscreen Mac test runner with Xcode and Metal. Use the synthetic paused Mission. Inspect the two columns at 720 points and the stacked changes at 320 points. Check that a missing save receipt offers a read without another helper call or save. The replay uses a private URL session and scripted replies. It never launches a paid model or shows an application window.
+
+On the dedicated iPhone simulator runner, run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-mission-schedule-review`. Close one preview, then leave the app during a second preview. Both must release the simulated Mac and keep the draft and charge. Use a third code, ask the Mac to save and check the lost receipt. The replay uses a private channel fixture and one read. It never starts a camera, discovers nearby computers or calls a paid model.
 
 On the dedicated iPhone simulator runner, run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-mission-question`. Check Sessions should leave the question intact when only an earlier chat with the same words exists. Check again, inspect the two destinations and cancel without sending anything. Run `bash scripts/check-apple.sh debug VaporMacCoreTests.CompanionMissionChatTests` for changed sessions, withdrawn access and older hosts.
 
@@ -385,9 +391,13 @@ On dedicated devices, use a disposable folder on a Mac advertising `files-direct
 
 Run `bash scripts/check-apple.sh debug VaporMacCoreTests.NearbyFolderTests` for folder navigation and pending replies. Use `bash scripts/check-apple.sh debug VaporAppTests.FolderVisitCommandTests` for pipe deadlines. The encrypted loopback test in `VaporAppTests.NearbyFileDisplayTests` checks that withdrawal leaves the summaries available and disconnect clears the next preview.
 
-Use a dedicated simulator runner for `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-nearby-file`. Preview the text, dismiss a damaged PNG, and open its replacement through Files. Disconnect and check that the preview clears. Run `bash scripts/check-apple.sh debug VaporAppTests.NearbyFileDisplayTests` for the image decoder and `bash scripts/check-apple.sh debug VaporAppTests.PanelFileTests` for Mac consent. A compatible host advertises `files-preview-person-v1`.
+Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk review-session-mission` for the offscreen Mac approval at 320 and 720 points. Check the immediate refusal and the separate confirmation after a fresh request. Both clients use encrypted loopback with synthetic data.
 
-On dedicated devices, connect the same session for summaries. In Files on the Mac, open a permitted PNG or text file, choose Share preview with iPhone and confirm. Verify that the phone shows only the file type and size until tapped. Close the Mac preview while the phone is reading it. Check that a pending block cannot reopen the preview. Repeat after revoking access to the file.
+Use a dedicated simulator runner for `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-session-mission`. Keep the running session, recover after a refused prompt, then compare the fresh code before approving. The simulated Mac spends no fuel. Use `bash scripts/check-apple.sh debug VaporAppTests.SessionMissionPhoneTests` to exercise both peers on encrypted loopback, including login changes, stale revisions, lost replies and withdrawal.
+
+Use a dedicated simulator runner for `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-nearby-file`. Check that the closed Files chip names Build report.txt and its type before any text appears. Preview the text, dismiss a damaged PNG, and open Chart.png through Files. Disconnect and check that the preview clears. Run `bash scripts/check-apple.sh debug VaporAppTests.NearbyFileDisplayTests` for the image decoder and `bash scripts/check-apple.sh debug VaporAppTests.PanelFileTests` for Mac consent. A compatible host advertises `files-preview-person-v1`.
+
+On dedicated devices, connect the same session for summaries. In Files on the Mac, open a permitted PNG or text file, choose Share preview with iPhone and confirm. Check the approved file name, type and size on the phone. The preview waits for a tap. Older shares may omit the name. Close the Mac preview while the phone is reading it. Check that a pending block cannot reopen the preview. Repeat after revoking access to the file.
 
 ## Music projects on iPhone
 
@@ -396,6 +406,12 @@ Use the pinned `vlint walk ios-session-music` on the dedicated simulator runner.
 For a device check, choose a .vmusic project and its WAV from Files. Save a copy, change a credited part in Vapor Music on the desktop, then choose the edit on the phone. Reopen both scores with their own player links. Confirm the originals still open in Files after you sign out.
 
 ## Suggested app on iPhone
+
+Use the pinned `vlint walk share-session-tabs` for the offscreen Mac approval at 320 and 720 points. Compare both Files names and the selected tab. Cancel once, then approve in a fresh review. The fixture observes the choice without starting nearby sharing.
+
+Run the pinned `vlint walk ios-session-tabs` on a dedicated simulator. Change the Mac tabs during review and wait for the old list to disappear. Scan again, accept the layout, rename Examples to Pocket and confirm a later review keeps the edited pin. Use `bash scripts/check-apple.sh debug VaporAppTests.NearbyPanelReviewTests` for the encrypted loopback checks.
+
+On dedicated devices, use the same login, Wi-Fi and session. In New tab on the Mac, choose Share tabs with iPhone and check the names before showing the code. On iPhone choose New tab, then Scan tabs. Stop sharing before accepting and verify a new code is needed. After a new review, open a shared pin and check that no content appears automatically.
 
 Use the pinned `vlint walk ios-app-design` on the dedicated simulator runner. The synthetic Mac sends one design and the phone saves into a temporary Apps folder. Withdraw the design before creation, then scan the replacement. Reopen Listening log from installed apps and check that River Light survived closing its tab.
 
@@ -454,5 +470,7 @@ In Spaces, find a guide and go back after opening it. Check that the search surv
 On the dedicated iPhone runner, use the pinned `ios-access-and-hosts` command above. Compare `ios-forum-later.png` and `ios-forum-return.png` after Back. Compare `ios-apps-later.png` and `ios-apps-return.png` after an edge swipe. The selected row should stay within two points of its original position.
 
 Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-forum-sketch` on the dedicated iPhone simulator runner. Search for delivery in the saved posts, read the drawing and its source, inspect the whole thread, and return to the same result. Use `bash scripts/check-apple.sh debug VaporMacCoreTests.ForumThreadPageTests` to check edits, removals, duplicate identifiers, and post boundaries.
+
+Run the same pinned `vlint walk ios-forum-documents` on the dedicated iPhone simulator runner. Compare Build report with its saved source, open the unsupported panel in Other report and return to Build report. The fixture uses local posts with network access blocked.
 
 Before scrolling through Reading list, switch the layout from List to Cards and go back without saving. Check the 44-point layout and item targets. Open the last book and hide the keyboard from the title field before swiping back.

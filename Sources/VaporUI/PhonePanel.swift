@@ -17,6 +17,29 @@ public struct PhonePanelSelection: PreferenceKey {
     }
 }
 
+/// A layout never selects the Mac document, even if this iPhone already
+/// has a different offer of the same kind. Opening the local app is separate.
+struct PhoneLayoutGuide: View {
+    let tab: ConversationPanel.Tab
+    let open: () -> Void
+
+    var body: some View {
+        VaporSmoothScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(verbatim: tab.title).font(.headline)
+                Text("Shared layout only. This tab has no access to the content on your Mac.")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("vapor.layout.no-access")
+                FieldPageButton("Open " + tab.app.rawValue.capitalized + " on this iPhone", action: open)
+                    .buttonStyle(VaporActionButtonStyle())
+                    .accessibilityIdentifier("vapor.layout.local")
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
 /// Only the active Mac invitation can open a file, folder or article.
 struct PhonePanelGuide: View {
     let app: ConversationPanel.App

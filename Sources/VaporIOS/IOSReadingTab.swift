@@ -54,12 +54,22 @@ struct IOSReadingTab<Content: View>: View {
                         .privacySensitive()
                     } else {
                         Button { open(selection) } label: {
-                            Text(verbatim: "Files · " + selection.title + " · " + selection.detail)
-                                .font(IOSType.headline).lineLimit(2)
+                            if files.offer?.name != nil {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(verbatim: selection.title).font(IOSType.headline)
+                                        .lineLimit(1).truncationMode(.middle)
+                                    Text(verbatim: "Files · " + selection.detail).font(IOSType.reading).lineLimit(2)
+                                }
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                            } else {
+                                Text(verbatim: "Files · " + selection.title + " · " + selection.detail)
+                                    .font(IOSType.headline).lineLimit(2)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
                         }
                         .buttonStyle(.ios(.secondary, fill: true))
                         .padding(.horizontal, IOSMetric.gutter)
+                        .accessibilityLabel(Text(verbatim: "Files · " + selection.title + " · " + selection.detail))
                         .accessibilityHint(files.folder == nil ? "Preview this file from your Mac." : "Browse the folder shared by your Mac.")
                         .accessibilityIdentifier("ios.files.open")
                         .privacySensitive()

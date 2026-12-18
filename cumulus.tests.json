@@ -150,8 +150,8 @@
     "docs.apps.local-result": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-native-apps/steps/1/expect",
-      "value": "Night trains appears under Next. The other book is missing.",
+      "before": "\"expect\": \"Night trains appears under Next. Inside a tide pool appears under Read.\"",
+      "after": "\"expect\": \"Night trains appears under Next. The other book is missing.\"",
       "expect": ["apps.local"]
     },
     "apps.screen": {
@@ -435,7 +435,7 @@
     "docs.review-test": {
       "kind": "document",
       "path": "AGENTS.md",
-      "before": "\ncumulus test\n",
+      "before": "\npython3 scripts/check-cumulus.py\n",
       "after": "\ncumulus scan\n",
       "expect": ["review.scope"]
     },
@@ -613,9 +613,23 @@
       "after": "cumulus check",
       "expect": ["review.scope"]
     },
+    "review.standard-test": {
+      "path": "scripts/check-cumulus.py",
+      "before": "[\"cumulus\", \"test\"]",
+      "after": "[\"cumulus\", \"scan\"]",
+      "expect": ["review.scope"],
+      "expectBroken": []
+    },
+    "review.phone-image": {
+      "path": "scripts/fixtures/iphone-journey-mutations.json",
+      "before": "ios-layout-review.png",
+      "after": "ios-layout-share.png",
+      "expect": ["review.scope"],
+      "expectBroken": []
+    },
     "review.test": {
       "path": ".github/workflows/ci.yml",
-      "before": "cumulus test",
+      "before": "python3 scripts/check-cumulus.py",
       "after": "cumulus scan",
       "expect": ["review.scope"],
       "expectBroken": []
@@ -858,8 +872,8 @@
     "shortcut.welcome": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/onboarding-first-run/steps/10/expect",
-      "value": "The page explains how to open the menu and send a first prompt. A shortcut is required.",
+      "before": "\"expect\": \"The page explains how to open the menu and send a first prompt. It offers Option-Space, Choose shortcut, and Use menu bar only. Open Vapor works without a shortcut.\"",
+      "after": "\"expect\": \"The page explains how to open the menu and send a first prompt. A shortcut is required.\"",
       "expect": ["dispatch.diagram"]
     },
     "shortcut.saved": {
@@ -1126,7 +1140,7 @@
     },
     "replay.mission-notes": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/mission-notes/run/3",
+      "pointer": "/journeys/mission-notes/run/2",
       "value": "VaporAppTests.MissionNotesJourneyTests/testMissing",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
@@ -1140,7 +1154,7 @@
     },
     "replay.forum-images": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/forum-images/run/3",
+      "pointer": "/journeys/forum-images/run/2",
       "value": "VaporAppTests.MacForumImageJourneyTests/testMissing",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
@@ -1154,7 +1168,7 @@
     },
     "replay.review-app-tab": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/review-app-tab/run/3",
+      "pointer": "/journeys/review-app-tab/run/2",
       "value": "VaporAppTests.PanelAppJourneyTests/testMissing",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
@@ -1175,7 +1189,7 @@
     },
     "replay.menu-link-review": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/menu-link-review/run/3",
+      "pointer": "/journeys/menu-link-review/run/2",
       "value": "VaporAppTests.SessionMarkdownTests/testMissing",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
@@ -1189,7 +1203,7 @@
     },
     "replay.mission-drop": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/move-missions/run/3",
+      "pointer": "/journeys/move-missions/run/2",
       "value": "VaporAppTests.SessionRenderTests/testMissing",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
@@ -1203,7 +1217,7 @@
     },
     "replay.panel-layout": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/panel-layout/run/3",
+      "pointer": "/journeys/panel-layout/run/2",
       "value": "VaporAppTests.PanelLayoutJourneyTests/testMissing",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
@@ -1217,7 +1231,7 @@
     },
     "replay.session-timeline": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/session-harness-switch/run/3",
+      "pointer": "/journeys/session-harness-switch/run/2",
       "value": "VaporAppTests.SessionTimelineReaderTests/testMissing",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
@@ -1231,14 +1245,14 @@
     },
     "replay.home-runner": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/public-workflow-reference/run/1",
+      "pointer": "/journeys/public-workflow-reference/run/0",
       "value": "scripts/replay-menu-bar.sh",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
     "replay.health-runner": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/inspect-local-health/run/1",
+      "pointer": "/journeys/inspect-local-health/run/0",
       "value": "scripts/replay-menu-bar.sh",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
@@ -1252,14 +1266,14 @@
     },
     "replay.answer-runner": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/review-mission-answer/run/1",
+      "pointer": "/journeys/review-mission-answer/run/0",
       "value": "scripts/replay-menu-bar.sh",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
     "replay.writing-runner": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/compose-above-sessions/run/1",
+      "pointer": "/journeys/compose-above-sessions/run/0",
       "value": "scripts/replay-menu-bar.sh",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
@@ -1273,7 +1287,7 @@
     },
     "replay.ios-writing": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-prompt-history/run/2",
+      "pointer": "/journeys/ios-prompt-history/run/1",
       "value": "share",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
@@ -1490,6 +1504,7 @@
         {"action": "Touch and hold the attachment button.", "expect": "Add attachment appears as a hint. The picker stays closed.", "image": "ios-attach-hint.png"},
         {"action": "Find a session, finish searching, and tap its actions button.", "expect": "The filter keeps its text. Open session and Copy prompt appear without a long press.", "image": "ios-session-actions.png"},
         {"action": "Start a new session, enter a draft, and press Escape.", "expect": "The keyboard hides. Reopening New session recovers the same unsent draft.", "image": "ios-prompt-unfocused.png"},
+        {"action": "At 320 points with Larger Text, enter Plan and Next on separate lines. Touch Hide keyboard, then Cancel, and reopen New session.", "expect": "The title fits above Cancel and Send. Both buttons are reachable above the keyboard. The editor grows with the text. Reopening restores both lines without sending.", "image": "ios-prompt-large-text.png"},
         {"action": "Press Send while the keyboard is open and the connection fails.", "expect": "The error appears above the keyboard. The full microphone notice fits between Record and the tab bar. Cancel and reopen the composer to see the same draft without the old error.", "image": "ios-send-failure.png"},
         {"action": "Choose Auto for the Mac, send a prompt, and lose the launch reply.", "expect": "Vapor asks you to check Sessions before sending again. Editing the draft clears the warning.", "image": "ios-send-unconfirmed.png"},
         {"action": "After a lost reply, tap Send again without changing the draft.", "expect": "Check Sessions keeps the draft. Only Send again starts a second request.", "image": "ios-send-repeat.png"},
@@ -1502,15 +1517,15 @@
     },
     "replay.ios-access-missing-action": {
       "path": "vlint.journeys.json",
-      "before": "\"action\": \"Open Computers.\", ",
-      "after": "",
+      "pointer": "/journeys/ios-access-and-hosts/steps/3",
+      "value": {"expect": "The selected Mac Studio is online. Linux PC is offline.", "image": "ios-connected-macs.png"},
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
     "replay.ios-access-note": {
       "path": "vlint.journeys.json",
-      "before": "\"image\": \"ios-saved-macs.png\"",
-      "after": "\"image\": \"ios-saved-macs.png\", \"note\": \"Simulated connection\"",
+      "pointer": "/journeys/ios-access-and-hosts/steps/6",
+      "value": {"action": "Reconnect with a saved list of computers.", "expect": "Saved computers remain available to browse. Sending waits for the current list.", "image": "ios-saved-macs.png", "note": "Simulated connection"},
       "expect": [],
       "expectBroken": []
     },
@@ -1670,21 +1685,21 @@
     },
     "replay.ios-send-failure": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-prompt-history/steps/5/expect",
+      "pointer": "/journeys/ios-prompt-history/steps/6/expect",
       "value": "The error appears behind the keyboard. Cancel and reopen the composer to see the same draft without the old error.",
       "expect": ["journeys.replay"],
       "expectBroken": []
     },
     "replay.ios-prompt-brief": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-prompt-history/steps/10/expect",
+      "pointer": "/journeys/ios-prompt-history/steps/11/expect",
       "value": "New Mission opens with the prompt as its brief. Back discards the prompt.",
       "expect": ["journeys.replay"],
       "expectBroken": []
     },
     "replay.ios-repeat-send": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-prompt-history/steps/7/expect",
+      "pointer": "/journeys/ios-prompt-history/steps/8/expect",
       "value": "Check Sessions keeps the draft. Checking Sessions starts a second request.",
       "expect": ["journeys.replay"],
       "expectBroken": []
@@ -1860,14 +1875,14 @@
     },
     "replay.ios-nearby-file": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-nearby-file/steps/3/image",
+      "pointer": "/journeys/ios-nearby-file/steps/4/image",
       "value": "ios-files-text.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
     "replay.ios-unreadable-png": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-nearby-file/steps/1/image",
+      "pointer": "/journeys/ios-nearby-file/steps/2/image",
       "value": "ios-files-image.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
@@ -1928,6 +1943,13 @@
       "after": "Create the app before checking for withdrawal.",
       "expect": ["journeys.replay"]
     },
+    "replay.ios-session-tabs-guide": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "Change the Mac tabs during review and wait for the old list to disappear.",
+      "after": "Accept the changed tabs without a new review.",
+      "expect": ["journeys.replay"]
+    },
     "replay.ios-app-design-approval": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-app-design/steps/1/image",
@@ -1981,6 +2003,20 @@
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-meeting-notes/steps/3/image",
       "value": "ios-notes-opened.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-meeting-removed": {
+      "path": "scripts/replay-ios-share.py",
+      "before": "\"ios-notes-removed\", \"ios-notes-auto\"),",
+      "after": "\"ios-notes-opened\", \"ios-notes-auto\"),",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-meeting-auto": {
+      "path": "scripts/replay-ios-share.py",
+      "before": "\"ios-notes-removed\", \"ios-notes-auto\"),",
+      "after": "\"ios-notes-removed\", \"ios-notes-removed\"),",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
@@ -2091,7 +2127,7 @@
     },
     "replay.keyboard-missions": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/keyboard-missions/run/3",
+      "pointer": "/journeys/keyboard-missions/run/2",
       "value": "VaporAppTests.MissionGridKeyboardTests/testMissing",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
@@ -2105,7 +2141,7 @@
     },
     "replay.edit-mission": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/edit-mission/run/3",
+      "pointer": "/journeys/edit-mission/run/2",
       "value": "VaporAppTests.MissionEditFlowTests/testMissing",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
@@ -3586,8 +3622,8 @@
     "docs.archive.page": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/session-grid/steps/6/expect",
-      "value": "The grid lists archived sessions, newest first, 48 at a time. Sessions returns to the live list. Command-Delete restores the selection.",
+      "before": "\"expect\": \"The grid lists archived sessions, newest first. Scroll down to see the next 24 sessions or choose More archived sessions. Sessions returns to the live list. Command-Delete restores the selection.\"",
+      "after": "\"expect\": \"The grid lists archived sessions, newest first, 48 at a time. Sessions returns to the live list. Command-Delete restores the selection.\"",
       "expect": ["session.archive"]
     },
     "archive.menu.image": {
@@ -3607,8 +3643,8 @@
     "docs.archive.menu": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/session-grid/steps/7/expect",
-      "value": "Unarchive is next to Delete.",
+      "before": "\"expect\": \"Unarchive is the only item.\"",
+      "after": "\"expect\": \"Unarchive is next to Delete.\"",
       "expect": ["session.archive"]
     },
     "archive.sort": {
@@ -3684,8 +3720,8 @@
     "docs.panel.empty": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/home-harnesses-and-sessions/steps/0/expect",
-      "value": "The prompt sits flush with the top and sides of the panel. Its controls are the model picker, Expand prompt, Recent prompts, + for attachments, dictation, and Send. The usage rows show 5h and 7d readings where available. The panel has a project picker or Settings button.",
+      "before": "\"expect\": \"The prompt sits flush with the top and sides of the panel. Its controls are the model picker, Expand prompt, Recent prompts, + for attachments, dictation, and Send. Provider logins appear below with the 5h and 7d allowances left where available. The panel has no project picker or Settings button.\"",
+      "after": "\"expect\": \"The prompt sits flush with the top and sides of the panel. Its controls are the model picker, Expand prompt, Recent prompts, + for attachments, dictation, and Send. The usage rows show 5h and 7d readings where available. The panel has a project picker or Settings button.\"",
       "expect": ["panel.controls"]
     },
     "panel.waiting.image": {
@@ -3712,22 +3748,22 @@
     "docs.panel.typed": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/home-harnesses-and-sessions/steps/5/expect",
-      "value": "All three lines fit above the controls. The shortcut covers the prompt.",
+      "before": "\"expect\": \"All three lines fit above the controls. Typing hides the shortcut or Set shortcut button. At least seven two-line rows are visible above the footer.\"",
+      "after": "\"expect\": \"All three lines fit above the controls. The shortcut covers the prompt.\"",
       "expect": ["panel.controls"]
     },
     "docs.panel.compose": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/compose-a-prompt/steps/0/expect",
-      "value": "All three lines fit above the controls. The shortcut covers the prompt.",
+      "before": "\"expect\": \"All three lines fit above the controls. Typing hides the shortcut or Set shortcut button. The session list starts below the box.\"",
+      "after": "\"expect\": \"All three lines fit above the controls. The shortcut covers the prompt.\"",
       "expect": ["panel.controls"]
     },
     "docs.panel.waiting": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/home-harnesses-and-sessions/steps/4/expect",
-      "value": "Needs you is the first section. It shows the oldest request first. Working and Ready follow. Open App stays in the footer. The empty prompt offers Set shortcut even after you turn the shortcut off. It shows the active shortcut when it fits. Typing hides both.",
+      "before": "\"expect\": \"Needs you is the first section. It shows the oldest request first. Working and Ready follow. Open App stays in the footer. The empty prompt offers Set shortcut until you choose keys or turn the shortcut off. It shows the active shortcut when it fits. Typing hides both.\"",
+      "after": "\"expect\": \"Needs you is the first section. It shows the oldest request first. Working and Ready follow. Open App stays in the footer. The empty prompt offers Set shortcut even after you turn the shortcut off. It shows the active shortcut when it fits. Typing hides both.\"",
       "expect": ["panel.controls"]
     },
     "panel.offline.image": {
@@ -3747,8 +3783,8 @@
     "docs.panel.offline": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/browser-open-and-recovery/steps/5/expect",
-      "value": "Open App stays disabled in the footer. Open offline chat replaces the model picker. Home offers Start Daemon and Retry.",
+      "before": "\"expect\": \"Open App stays enabled in the footer. Open offline chat replaces the model picker. Home offers Start Daemon and Retry.\"",
+      "after": "\"expect\": \"Open App stays disabled in the footer. Open offline chat replaces the model picker. Home offers Start Daemon and Retry.\"",
       "expect": ["panel.controls"]
     },
     "panel.main.image": {
@@ -3768,8 +3804,8 @@
     "docs.panel.main": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/main-window-sessions/steps/0/expect",
-      "value": "The prompt sits above three cells under Sessions. An amber rim highlights each of the two requests. Recent counts two finished sessions. No session is selected.",
+      "before": "\"expect\": \"The prompt sits above six cells under Sessions. An amber rim highlights each of the two requests. Recent counts two finished sessions. No session is selected.\"",
+      "after": "\"expect\": \"The prompt sits above three cells under Sessions. An amber rim highlights each of the two requests. Recent counts two finished sessions. No session is selected.\"",
       "expect": ["panel.controls"]
     },
     "docs.panel.open": {
@@ -3866,8 +3902,8 @@
     "docs.prompt.history": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/compose-prompt-history/steps/0/expect",
-      "value": "Available prompts show their excerpts, only project names below an independent search field. Project and date filters and Close are visible.",
+      "before": "\"expect\": \"Available prompts show their excerpts, project chips and submission dates below an independent search field. Project and date filters and Close are visible.\"",
+      "after": "\"expect\": \"Available prompts show their excerpts, only project names below an independent search field. Project and date filters and Close are visible.\"",
       "expect": ["session.prompts"]
     },
     "prompt.narrow.image": {
@@ -3887,8 +3923,8 @@
     "docs.prompt.narrow": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/session-grid/steps/12/expect",
-      "value": "Antigravity fits above the controls. Expand prompt, Recent prompts, + for attachments, and dictation sit on the left, with Send on the left.",
+      "before": "\"expect\": \"Antigravity fits above the controls. Expand prompt, Recent prompts, + for attachments, and dictation sit on the left, with Send on the right.\"",
+      "after": "\"expect\": \"Antigravity fits above the controls. Expand prompt, Recent prompts, + for attachments, and dictation sit on the left, with Send on the left.\"",
       "expect": ["session.prompts"]
     },
     "prompt.filters": {
@@ -4048,36 +4084,36 @@
     "docs.launch.start": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/send-from-menu/start",
-      "value": "On a Mac, exercise the menu and session window live instead.",
+      "before": "\"start\": \"On a Mac, exercise the menu and session window offscreen. The fixture answers for one local Mac. No provider runs.\"",
+      "after": "\"start\": \"On a Mac, exercise the menu and session window live instead.\"",
       "expect": ["dispatch.recovery"]
     },
     "docs.launch.0": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/send-from-menu/steps/0/expect",
-      "value": "The menu shows why the request failed. The editor keeps both lines and Astra stays selected. Recent prompts shows a duplicate copy.",
+      "before": "\"expect\": \"The menu shows why the request failed. The editor keeps both lines and Astra stays selected. Recent prompts omits the duplicate copy.\"",
+      "after": "\"expect\": \"The menu shows why the request failed. The editor keeps both lines and Astra stays selected. Recent prompts shows a duplicate copy.\"",
       "expect": ["dispatch.recovery", "session.prompts"]
     },
     "docs.launch.1": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/send-from-menu/steps/1/expect",
-      "value": "The editor clears. Two unanswered launches appears in the menu.",
+      "before": "\"expect\": \"The editor clears. One unanswered launch appears in the menu.\"",
+      "after": "\"expect\": \"The editor clears. Two unanswered launches appears in the menu.\"",
       "expect": ["dispatch.recovery"]
     },
     "docs.launch.2": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/send-from-menu/steps/2/expect",
-      "value": "The session window shows the prompt and offers Send again.",
+      "before": "\"expect\": \"The session window shows the prompt and offers Check launch.\"",
+      "after": "\"expect\": \"The session window shows the prompt and offers Send again.\"",
       "expect": ["dispatch.recovery"]
     },
     "docs.launch.3": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/send-from-menu/steps/3/expect",
-      "value": "Vapor checks the original request on the same Mac. One session replaces the unanswered launch with another send. The row says Requested Astra and the picker keeps Astra selected.",
+      "before": "\"expect\": \"Vapor checks the original request on the same Mac. One session replaces the unanswered launch without another send. The row says Requested Astra and the picker keeps Astra selected.\"",
+      "after": "\"expect\": \"Vapor checks the original request on the same Mac. One session replaces the unanswered launch with another send. The row says Requested Astra and the picker keeps Astra selected.\"",
       "expect": ["dispatch.recovery"]
     },
     "dispatch.warning.image": {
@@ -4097,8 +4133,8 @@
     "docs.dispatch.warning": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/dispatch-failure-recovery/steps/2/expect",
-      "value": "The selected cell leaves the actions to the panel. Edit draft comes first and is prominent. The warning beside Send again names this Mac and explains that another session cannot spend more fuel. The panel also offers Copy error, Dismiss, Open settings, and Copy diagnostics.",
+      "before": "\"expect\": \"The selected cell leaves the actions to the panel. Edit draft comes first and is prominent. The warning beside Send again names this Mac and explains that another session can spend more fuel. The panel also offers Copy error, Dismiss, Open settings, and Copy diagnostics.\"",
+      "after": "\"expect\": \"The selected cell leaves the actions to the panel. Edit draft comes first and is prominent. The warning beside Send again names this Mac and explains that another session cannot spend more fuel. The panel also offers Copy error, Dismiss, Open settings, and Copy diagnostics.\"",
       "expect": ["dispatch.recovery"]
     },
     "dispatch.check.image": {
@@ -4118,8 +4154,8 @@
     "docs.dispatch.check": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/dispatch-failure-recovery/steps/7/expect",
-      "value": "Check launch looks up the request by opening another pane. The panel warns that sending an edited prompt can open another session.",
+      "before": "\"expect\": \"Check launch looks up the request without opening another pane. The panel warns that sending an edited prompt can open another session.\"",
+      "after": "\"expect\": \"Check launch looks up the request by opening another pane. The panel warns that sending an edited prompt can open another session.\"",
       "expect": ["dispatch.recovery"]
     },
     "docs.launch.host": {

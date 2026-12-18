@@ -467,6 +467,12 @@ class CIScopeTests(unittest.TestCase):
             for runtime in (17, 26):
                 Path(folder, "runner.json").write_text('{"runtimeVersion":"%d.0"}' % runtime)
                 for group in ("ci", "writing", "composer-history"):
+                    kept = dict(selected(group))["SessionRowActionTests/testKeepRunningSessionAndReviewANewPromptAfterRefusal"]
+                    self.assertEqual([name + ".png" for name in kept],
+                                     [step["image"] for step in journeys["ios-session-mission"]["steps"]])
+                    session = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+                    self.assertEqual(re.findall(r'checkpoint\("(ios-session-(?:keep|kept|declined|prompt|queued))", in: app\) \{', session),
+                                     list(kept))
                     grid = dict(selected(group))["MissionGridTests"]
                     self.assertEqual(grid, ("ios-mixed-sessions", "ios-mixed-paused", "ios-mixed-original", "ios-mixed-wide",
                                             "ios-mixed-withdrawal", "ios-mixed-recovered", "ios-mixed-session-detail"))
@@ -490,6 +496,10 @@ class CIScopeTests(unittest.TestCase):
                 self.assertEqual([name + ".png" for name in books if name.startswith("ios-apps-")],
                                  [step["image"] for step in journeys["ios-access-and-hosts"]["steps"]
                                   if step["image"].startswith("ios-apps-")])
+                documents = dict(access)["ForumInlinePanelTests/testReadAnAgentCardAndItsOriginalSourceInTheThread"]
+                self.assertEqual(documents, ("ios-forum-card", "ios-forum-code", "ios-forum-fallback", "ios-forum-reopened"))
+                self.assertEqual([name + ".png" for name in documents],
+                                 [step["image"] for step in journeys["ios-forum-documents"]["steps"]])
                 sketch = dict(access)["ForumInlinePanelTests/testFindAnIllustratedReplyBeyondTheFirstPageAndReturnToSearch"]
                 self.assertEqual(sketch, ("ios-sketch-result", "ios-sketch-drawing", "ios-sketch-enlarged",
                                           "ios-sketch-source", "ios-sketch-thread", "ios-sketch-return"))
@@ -510,18 +520,27 @@ class CIScopeTests(unittest.TestCase):
                 self.assertEqual(len(set(frames)), len(frames))
                 self.assertEqual("IOSTabTests" in dict(actions), runtime >= 26)
                 self.assertIn("CompanionRecoveryTests", dict(access))
-                for group in ("draft-recovery", "writing"):
+                for group in ("draft-recovery", "writing", "ci"):
+                    interval = dict(selected(group))["MissionScheduleTests"]
+                    self.assertEqual([name + ".png" for name in interval],
+                                     [step["image"] for step in journeys["ios-mission-schedule-review"]["steps"]])
+                    checks = (ROOT / "ios/UITests/MissionScheduleTests.swift").read_text()
+                    self.assertEqual(re.findall(r'capture\("(ios-interval-[-a-z]+)"\)', checks), list(interval))
                     frames = dict(selected(group))["PromptDraftRecoveryTests"]
-                    self.assertEqual([name + ".png" for name in frames if name.startswith("ios-notes-")],
+                    notes = [name for name in frames if name.startswith("ios-notes-")]
+                    self.assertEqual([name + ".png" for name in notes],
                                      [step["image"] for step in journeys["ios-meeting-notes"]["steps"]])
+                    source = (ROOT / "ios/UITests/PromptDraftRecoveryTests.swift").read_text()
+                    self.assertEqual(re.findall(r'capture\("(ios-notes-[-a-z]+)", in: app\)', source), notes)
                 groups = {"session-media": dict(media), "session-actions": dict(actions)}
                 for journey, test, shard in [
                     ("ios-nearby-folder", "testNearbyFolderReturnsToTheSameListAndClosesOnDisconnect", "session-media"),
+                    ("ios-nearby-file", "testNearbyFilePreviewReplacesTextWithPNGAndDisconnects", "session-media"),
                     ("ios-nearby-reading", "testReadOneSharedPDFAndClearItOnDisconnect", "session-media"),
                     ("ios-turn-image", "testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage", "session-media"),
                     ("ios-turn-reply", "testReadOneOriginalReplyFoldAndRecoverAfterWithdrawal", "session-actions"),
                 ]:
-                    self.assertEqual(journeys[journey]["run"], ["bash", "scripts/replay-ios.sh", shard])
+                    self.assertEqual(journeys[journey]["run"], ["scripts/replay-ios.sh", shard])
                     checkpoints = groups[shard]["SessionRowActionTests/" + test]
                     self.assertEqual([name + ".png" for name in checkpoints],
                                      [step["image"] for step in journeys[journey]["steps"]])
@@ -531,6 +550,9 @@ class CIScopeTests(unittest.TestCase):
                 preview = (ROOT / "Sources/VaporIOS/IOSPreview.swift").read_text()
                 binding = preview.partition("let sessionBound =")[2].partition("return TaskRecord(")[0]
                 self.assertIn('"app-design"', binding)
+                layout = dict(actions)["SessionRowActionTests/testReviewSessionTabsAfterAChangeAndKeepPersonalEdits"]
+                self.assertEqual([name + ".png" for name in layout],
+                                 [step["image"] for step in journeys["ios-session-tabs"]["steps"]])
                 design = dict(actions)["SessionRowActionTests/testReviewAnAppDesignRecoverAfterWithdrawalAndReopenThePrivateItem"]
                 self.assertEqual([name + ".png" for name in design],
                                  [step["image"] for step in journeys["ios-app-design"]["steps"]])
@@ -581,6 +603,45 @@ class CIScopeTests(unittest.TestCase):
         self.assertEqual(trial.count("again.tap()"), 1)
         fixture = (ROOT / "Sources/VaporIOS/IOSPreview.swift").read_text()
         self.assertIn("guard !malformed || Self.counter.checks == Int(count) + 1 else", fixture)
+
+    def test_phone_journey_probes_follow_all_standard_cases_and_reject_a_missing_failure(self):
+        import json
+        import runpy
+        from unittest.mock import patch
+        command = "python3 scripts/check-cumulus.py"
+        self.assertIn(command + "\n          cumulus check --require-reviews --summary", self.workflow_text)
+        self.assertIn(command, (ROOT / "AGENTS.md").read_text())
+        script = runpy.run_path(str(ROOT / "scripts/check-cumulus.py"))
+        cases = json.loads(script["CASES"].read_bytes())
+        self.assertEqual(len(cases), 10)
+        standard = json.loads((ROOT / "cumulus.tests.json").read_bytes())["cases"]
+        self.assertTrue(cases.keys().isdisjoint(standard))
+        calls = []
+
+        def probe(args, **options):
+            calls.append(args)
+            self.assertTrue(options["check"])
+            self.assertGreater(options["timeout"], 0)
+            if len(calls) == 1:
+                self.assertEqual(args, ["cumulus", "test"])
+                return
+            self.assertEqual(args[:4], ["cumulus", "probe", "vlint.journeys.json", "--pointer"])
+            image = args[4].endswith("/image")
+            expected = ["journeys.replay"]
+            return subprocess.CompletedProcess(args, 0, json.dumps({
+                "path": args[2], "source": expected, "affected": expected,
+                "broken": expected if image and not omit_failure else [],
+            }))
+
+        with patch("subprocess.run", side_effect=probe):
+            omit_failure = False
+            script["main"]()
+            self.assertEqual([call[4] for call in calls[1:]], [case["pointer"] for case in cases.values()])
+            self.assertEqual([json.loads(call[6]) for call in calls[1:]], [case["value"] for case in cases.values()])
+            calls.clear()
+            omit_failure = True
+            with self.assertRaisesRegex(ValueError, "changed the wrong claims"):
+                script["main"]()
 
     def test_history_append_keeps_all_prior_journey_checks(self):
         import json
@@ -749,6 +810,48 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('toEqual: "Current turn"', helper)
         self.assertIn('app.buttons["ios.preview.next"]', helper)
 
+    def test_nearby_reviews_read_the_entire_edit_before_saving_or_sending(self):
+        source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        for test, edit, next_action in (
+            ("KeepRunningSessionAndReviewANewPromptAfterRefusal", 'enterReviewText(text, in: prompt, app: app)', 'tap("done")'),
+            ("ReviewSessionTabsAfterAChangeAndKeepPersonalEdits", 'enterReviewText("Pocket", in: name, app: app)',
+             'app.buttons["vapor.panel.save"].wait('),
+        ):
+            case = source.split("func test" + test + "()", 1)[1].split("\n    }", 1)[0]
+            self.assertNotIn(".typeText(", case, test)
+            self.assertEqual(case.count(edit), 1, test)
+            self.assertLess(case.index(edit), case.index(next_action), test)
+        helper = source.split("private func enterReviewText(", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(helper.count(".typeText("), 1)
+        self.assertLess(helper.index("UIContinuousPathIntroductionView"), helper.index("keyboard.waitForExistence"))
+        self.assertLess(helper.index("keyboard.waitForExistence"), helper.index("field.typeText(text)"))
+        self.assertLess(helper.index("field.typeText(text)"), helper.index('NSPredicate(format: "value == %@", text)'))
+        self.assertLess(helper.index("XCTWaiter.wait("), helper.index("XCTAssertEqual(field.value as? String, text"))
+
+    def test_debug_device_preview_does_not_use_simulator_only_helpers(self):
+        # The simulator job compiles both the fixture and its caller. On a
+        # physical Debug phone only the unguarded code and #else remain.
+        source = (ROOT / "Sources/VaporIOS/IOSPreview.swift").read_text()
+        stack, simulator, device = [], [], []
+        for line in source.splitlines():
+            directive = line.strip()
+            if directive.startswith("#if "):
+                stack.append(directive == "#if targetEnvironment(simulator)")
+            elif directive.startswith("#else"):
+                stack[-1] = False
+            elif directive == "#endif":
+                stack.pop()
+            else:
+                (simulator if any(stack) else device).append(line)
+        self.assertFalse(stack)
+        declarations = re.compile(r"\bstatic (?:let|var|func) (\w+)")
+        guarded = "\n".join(simulator)
+        shared = "\n".join(device)
+        only = set(declarations.findall(guarded)) - set(declarations.findall(shared))
+        self.assertIn("sessionMission", only)
+        self.assertEqual(only.intersection(re.findall(r"\w+", shared)), set())
+        self.assertIn("sessionBound && sessionMission ? 517 : nil", guarded)
+
     def test_studio_build_checks_a_control_the_selected_preview_renders(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
         preview = (ROOT / "Sources/VaporIOS/IOSPreview.swift").read_text()
@@ -758,10 +861,15 @@ class CIScopeTests(unittest.TestCase):
             if "openBuildSession(in: app)" not in case:
                 continue
             mode = case.split('launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "', 1)[1].split('"', 1)[0]
-            if mode != "app-design":
+            if mode in ("app-design", "kept-session"):
+                binding = preview.partition("let sessionBound =")[2].partition("return TaskRecord(")[0]
+                self.assertIn(f'"{mode}"', binding, case.splitlines()[0])
+                self.assertIn('tap("open")' if mode == "kept-session" else 'tap("vapor.panel.new")', case)
+            else:
                 self.assertIn(f'"{mode}"', modes, case.splitlines()[0])
         helper = source.split("private func openBuildSession(", 1)[1].split("\n    }", 1)[0]
-        self.assertIn('app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] == "app-design"', helper)
+        self.assertIn('let mode = app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"]', helper)
+        self.assertIn('let destination = ["app-design", "kept-session"].contains(mode)', helper)
         self.assertIn('? app.buttons["vapor.panel.new"] : app.buttons["ios.preview.next"]', helper)
         self.assertIn(r"destination.wait(for: \.isHittable, toEqual: true", helper)
 
@@ -1581,6 +1689,42 @@ class CIScopeTests(unittest.TestCase):
             self.assertEqual(calls, [("xcodebuild", 1200), ("xcrun", 45), ("xcodebuild", 1065)])
             self.assertIn("timeout-minutes: 30", self.jobs["ios-journey"])
 
+    def test_iphone_access_edits_preserve_every_other_checkpoint_field(self):
+        import json
+        # A literal splice in this large JSON document makes Cumulus rescan
+        # every source selector. Replacing the exact object keeps the edited
+        # key testable while letting unrelated selectors share the baseline.
+        path = "vlint.journeys.json"
+        steps = json.loads((ROOT / path).read_bytes())["journeys"]["ios-access-and-hosts"]["steps"]
+        cases = json.loads((ROOT / "cumulus.tests.json").read_bytes())["cases"]
+        for case, image in [("replay.ios-access-missing-action", "ios-connected-macs.png"),
+                            ("replay.ios-access-note", "ios-saved-macs.png")]:
+            with self.subTest(case=case):
+                hits = [(i, row) for i, row in enumerate(steps) if row.get("image") == image]
+                self.assertEqual(len(hits), 1)
+                index, row = hits[0]
+                expected = dict(row)
+                if case == "replay.ios-access-missing-action":
+                    self.assertEqual(expected.pop("action"), "Open Computers.")
+                else:
+                    self.assertNotIn("note", expected)
+                    expected["note"] = "Simulated connection"
+                self.assertEqual(cases[case]["path"], path)
+                self.assertEqual(cases[case].get("pointer"), f"/journeys/ios-access-and-hosts/steps/{index}")
+                self.assertEqual(cases[case]["value"], expected)
+
+    def test_journey_executables_use_the_pinned_bash_shebang(self):
+        import json
+        journeys = json.loads((ROOT / "vlint.journeys.json").read_bytes())["journeys"]
+        direct = {row["run"][0] for row in journeys.values() if row["run"][0] != "bash"}
+        self.assertTrue({"scripts/check-apple.sh", "scripts/replay-ios.sh"} <= direct)
+        for name in sorted(direct):
+            with self.subTest(script=name):
+                self.assertRegex(name, r"^scripts/[a-z0-9-]+\.sh$")
+                script = ROOT / name
+                self.assertTrue(script.is_file() and os.access(script, os.X_OK), name)
+                self.assertEqual(script.read_bytes().split(b"\n", 1)[0], b"#!/usr/bin/env bash")
+
     # spec[verify platform.launch.mvp]
     def test_launch_journeys_cover_the_packaged_window_status_item_and_iphone(self):
         import json
@@ -1591,7 +1735,7 @@ class CIScopeTests(unittest.TestCase):
         for key, script in (("menu-bar-opens-app", "replay-home.sh"),
                             ("menu-bar-click-recovery", "replay-menu-bar.sh")):
             self.assertIn(key, keys)
-            self.assertEqual(journeys[key]["run"], ["bash", "scripts/" + script])
+            self.assertEqual(journeys[key]["run"], ["scripts/" + script])
             self.assertIn('run: bash scripts/' + script + ' "$RUNNER_TEMP/packaging/Vapor.app/Contents/MacOS/Vapor"',
                           [line.strip() for line in mac])
 
@@ -1601,7 +1745,7 @@ class CIScopeTests(unittest.TestCase):
         for key, group in (("ios-cloud-state-recovery", "preview"), ("ios-mission-grid", "composer-history")):
             self.assertIn(key, keys)
             self.assertIn(group, groups)
-            self.assertEqual(journeys[key]["run"], ["bash", "scripts/replay-ios.sh"]
+            self.assertEqual(journeys[key]["run"], ["scripts/replay-ios.sh"]
                              + ([] if group == "preview" else [group]))
         self.assertIn('run: bash scripts/replay-ios.sh "${{ matrix.journey }}"',
                       [line.strip() for line in iphone.splitlines()])

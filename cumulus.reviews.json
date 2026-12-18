@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "The pinned vlint 0.9.3 map resolves 80 journeys, 33 commands and 359 sources. All 44 documented names resolved. It counted 549 image steps out of 553, rejected version 2 and missing actions or recovery expectations, and counted 554 steps with a new step. Verified the review-app-tab offscreen replay at both widths and inspected all four iPhone design states including the private item after reopening. The two Share selectors cover all existing links and text cases, verified against all four images from CI 50320243011. The regular local selector still runs the whole class. The combined runner retains the session-actions placement for original replies. Checked the host-access notification path with an iOS 17 simulator typecheck and six extracted state cases. Four mutations failed. Only a Home gesture can repeat on a foreground timeout. A real notification and the original host and question remain required on the dedicated runner.",
-    "fingerprint": "aaf6b60a84d04c89467b5f7ce45befc1242a37c682de74dac8c781026c3517d0"
+    "evidence": "vlint 0.9.3 resolved 89 journeys, 39 commands, 391 sources and 612 image steps out of 616. All 54 directly named walks resolve. A bad version and missing action failed. The extra step gave 613 images. At 320 and 720 points the Mac review distinguished both Files pins, unpinned Notes, selection and cancellation. A signed 0.7.70 host rejected a stale list and preserved personal edits. The meeting replay checks duration and transcript after the last session closes, then withdrawal on Auto. All 50 scope tests passed, including the isolated simulator PID, both Share groups and the controlled sheet. The dedicated simulator still needs to run the new screens.",
+    "fingerprint": "9143f9e6f8dc037eb0039f6b1015a25234bcbb228f2e99998bac1d7e2f639be3"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -109,9 +109,9 @@
   },
   "review.scope": {
     "assessment": "supported",
-    "date": "2026-12-15",
-    "evidence": "At 6b01153, CI pins Cumulus 0.16.0, checks all reviews and compares coverage to the base. Required rejects skipped detection and guards macOS plus both iOS jobs. All four scope tests and 463 Cumulus cases passed, including detection failure, excluded passages, and the adjacent iOS condition.",
-    "fingerprint": "2b6da3e3c3206de43cecb4242af18837c119ce34190037e7d909aa98e98d7191"
+    "date": "2026-12-18",
+    "evidence": "With Cumulus 0.16.0 from the CI pin I varied the guide, executable and example edits separately. Each reopened only review.scope. Recording left the original file unchanged. A shortcut qualification reopened dispatch.diagram in the full report and review check. The source-only report, adjacent heading and deprecated shortcut had no hit. Split, excluded, moved and missing-base checks behaved as expected. The candidate report detected addition and removal of an unmarked term. The Required test rejected failed and skipped detection. The shared command passed all 654 standard cases and 10 phone probes. A missing broken claim failed the runner regression.",
+    "fingerprint": "acf20975fac4aee848c8ca4c0df324192ed7ba3a61adb8f51337446152c368b7"
   },
   "rex.requirements": {
     "assessment": "supported",

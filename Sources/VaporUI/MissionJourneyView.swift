@@ -9,10 +9,10 @@ import VaporMacCore
 /// Shared synthetic ledger projection for the real Mac and iPhone Mission detail views.
 public struct MissionJourneyView: View {
     public enum Scene {
-        case detail, recovery, poolUpdate, answerReceived, passFuel, longBrief, schedule, phoneQuestion, phoneUnconfirmed, phoneNextQuestion
+        case detail, recovery, poolUpdate, answerReceived, passFuel, longBrief, schedule, phoneQuestion, phoneUnconfirmed, phoneNextQuestion, phoneSchedule
 
         // The simulator window must also allow the gesture through to the page.
-        public var acceptsInput: Bool { self == .passFuel || self == .phoneUnconfirmed }
+        public var acceptsInput: Bool { self == .passFuel || self == .phoneUnconfirmed || self == .phoneSchedule }
     }
     let scene: Scene
     let localSummaries: Bool
@@ -24,7 +24,7 @@ public struct MissionJourneyView: View {
         self.localSummaries = localSummaries
         self.report = report
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MissionJourneyReply.self]
+        configuration.protocolClasses = scene == .phoneSchedule ? [ScheduleJourneyRead.self] : [MissionJourneyReply.self]
         let client = VaporClient(mode: .local(.defaultLocal), session: URLSession(configuration: configuration))
         let model = MissionWorkspaceModel(client: client, host: "studio")
         let release = #"""
@@ -43,7 +43,7 @@ public struct MissionJourneyView: View {
          "last_result":"Both Mac builds passed. The iPhone build is still running.\n\n## Checks\n\nThe Mac tests passed on both supported architectures. Check the iPhone result before publishing.",
          "last_summary":"Both Macs passed. The iPhone build is still running.","goals":[]}
         """#
-        let payload = scene == .schedule ? schedule : scene == .longBrief ? release : scene == .answerReceived ? #"""
+        let payload = scene == .phoneSchedule ? ScheduleJourneyRead.before : scene == .schedule ? schedule : scene == .longBrief ? release : scene == .answerReceived ? #"""
         {"id":"guide","host":"studio","revision":5,"status":"active","balance_microfuel":-99965278,"pending_wake":false,
          "brief":{"title":"Keep the synth guide playable","instructions":"Review the opening sound in the guide.","project":"sample",
           "cwd":"/work/sample","work_class":"taste","daily_microfuel":200000000,"capacity_microfuel":400000000,"estimate_microfuel":200000000,
@@ -58,7 +58,7 @@ public struct MissionJourneyView: View {
             model.rows = [mission]
             model.loaded = true
             model.screen = .detail
-            if scene != .longBrief && scene != .schedule {
+            if scene != .longBrief && scene != .schedule && scene != .phoneSchedule {
                 model.question = try JSONDecoder().decode(ForumQuestion.self, from: Data(question.utf8))
             }
             switch scene {
@@ -68,6 +68,7 @@ public struct MissionJourneyView: View {
                     headline: "", createdAtSecs: 1, updatedAtSecs: 2, hostId: "studio")
                 model.chatDraft = "How much fuel is left for this week?"
             case .longBrief, .schedule: break
+            case .phoneSchedule: model.chatDraft = ScheduleJourneyRead.draft
             case .phoneQuestion, .phoneUnconfirmed:
                 model.chatDraft = MissionJourneyReply.question
                 if scene == .phoneUnconfirmed {
@@ -121,6 +122,10 @@ public struct MissionJourneyView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     MissionPassHistory(model: model, mission: mission)
                 }.font(VaporFont.regular(13)).vaporPageMargin().padding(.vertical, 12)
+            } else if scene == .phoneSchedule {
+                MissionPageView(journey: model, fromGrid: true)
+                    .environment(\.phoneMissionAccess, PhoneMissionAccess(schedule: ScheduleJourneyPhone.access,
+                                                                         readHere: { _ in }) { $0 == "studio" })
             } else if scene == .phoneQuestion || scene == .phoneUnconfirmed || scene == .phoneNextQuestion {
                 MissionPageView(journey: model, fromGrid: true)
                     .environment(\.phoneMissionAccess, PhoneMissionAccess(readHere: { _ in }) { $0 == "studio" })
@@ -139,6 +144,9 @@ public struct MissionJourneyView: View {
                 let consistent = model.current?.brief.wake.questionId == model.question?.id && model.question?.project == model.current?.brief.project
                 let valid: Bool
                 switch scene {
+                case .phoneSchedule:
+                    valid = model.current?.status == .paused && model.current?.balanceMicrofuel == 0 &&
+                        model.current?.brief.wake.everySecs == 3600 && model.chatDraft == ScheduleJourneyRead.draft
                 case .phoneNextQuestion:
                     valid = model.chatSession?.id == "chat" && model.current.map { model.canAskFromPhone($0) } == true
                 case .phoneQuestion, .phoneUnconfirmed:
@@ -163,7 +171,7 @@ public struct MissionJourneyView: View {
                     valid = model.current.map { MissionWorkspaceModel.state($0, question: model.linkedQuestion) } == "Forum answer received"
                         && model.linkedQuestion?.answer == "Lantern" && model.current?.pendingWake == false
                 }
-                report((scene == .longBrief || scene == .schedule || consistent) && valid)
+                report((scene == .longBrief || scene == .schedule || scene == .phoneSchedule || consistent) && valid)
             }
     }
 }

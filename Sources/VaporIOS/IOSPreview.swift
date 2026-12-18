@@ -26,6 +26,7 @@ enum IOSPreviewScenario: String, CaseIterable {
     case browserTab = "browser-tab"
     #endif
     case sessionRowActions = "session-row-actions"
+    case compactPrompt = "compact-prompt"
     case sessionArchive = "session-archive"
     case missionDetail = "mission-detail"
     case missionRecovery = "mission-recovery"
@@ -34,6 +35,7 @@ enum IOSPreviewScenario: String, CaseIterable {
     case missionPassFuel = "mission-pass-fuel"
     case missionBrief = "mission-brief"
     case missionSchedule = "mission-schedule"
+    case missionScheduleReview = "mission-schedule-review"
     case missionQuestion = "mission-question"
     case missionChatUnconfirmed = "mission-chat-unconfirmed"
     case missionNextQuestion = "mission-next-question"
@@ -44,6 +46,7 @@ enum IOSPreviewScenario: String, CaseIterable {
     case composerKeyboard = "composer-keyboard"
     case pool
     case forumInlinePanel = "forum-inline-panel"
+    case forumDocuments = "forum-documents"
     case forumWorkflow = "forum-workflow"
     case offlineForumPrepare = "offline-forum-prepare"
     case offlineForumEdit = "offline-forum-edit"
@@ -79,6 +82,7 @@ enum IOSPreviewScenario: String, CaseIterable {
         case .missionPassFuel: .passFuel
         case .missionBrief: .longBrief
         case .missionSchedule: .schedule
+        case .missionScheduleReview: .phoneSchedule
         case .missionQuestion: .phoneQuestion
         case .missionChatUnconfirmed: .phoneUnconfirmed
         case .missionNextQuestion: .phoneNextQuestion
@@ -216,6 +220,9 @@ enum IOSPreview {
             advanceActivity(&store.state, step: 2)
             advanceActivity(&store.state, step: 3)
         }
+        if meetingStorage != nil, ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "meeting-removed" {
+            store.state.tasks.removeAll { $0.hostId == "studio" && $0.id == "studio-build" }
+        }
         if isInputFixture { store.navigate(.tab(.hosts)) }
         if isQuestionFixture {
             store.handlePushRoute(PushRoute(hostId: "studio", taskId: "studio-build"))
@@ -242,7 +249,7 @@ enum IOSPreview {
             store.handlePushRoute(PushRoute(hostId: "studio", taskId: "studio-review"))
         case .terminalDetail:
             store.handlePushRoute(PushRoute(hostId: "studio", taskId: "studio-build"))
-        case .forumInlinePanel, .forumWorkflow, .offlineForumPrepare, .offlineForumEdit, .offlineForumReopened:
+        case .forumInlinePanel, .forumDocuments, .forumWorkflow, .offlineForumPrepare, .offlineForumEdit, .offlineForumReopened:
             store.state.selectedHostId = nil
             store.navigate(.tab(.forum))
         case .pool:
@@ -319,9 +326,17 @@ enum IOSPreview {
             .appendingPathComponent("design-" + id.uuidString, isDirectory: true))
     }()
 
+    static let suggestedTabs = Data(#"{"focus":1,"tabs":[{"app":"files","pinned":true,"title":"Release files"},{"app":"files","pinned":true,"title":"Examples"},{"app":"notes","pinned":false,"title":"Minutes"}],"version":1}"#.utf8)
+    static let changedTabs = Data(#"{"focus":0,"tabs":[{"app":"music","pinned":true,"title":"Intro"}],"version":1}"#.utf8)
+
     static let appSuggestion = Data("""
     {"app":"custom","id":"a5e551264f542684924f4b61a35860af26a67f1ab935652aa0acaea43ad7dfb1","target":"draft-v1.00112233445566778899aabbccddeeff.tag.note-url-tag","title":"Listening log"}
     """.utf8)
+
+    nonisolated static var sessionMission: Bool {
+        IOSPreviewScenario.current == .sessionRowActions &&
+            ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "kept-session"
+    }
 
     nonisolated static var forumImage: Bool {
         IOSPreviewScenario.current == .sessionRowActions &&
@@ -410,7 +425,8 @@ enum IOSPreview {
     /// simulator supplies speech and a lost handoff without opening a mic.
     static let meetingStorage: DeviceMeetingNotes? = {
         guard IOSPreviewScenario.current == .sessionRowActions, let id = IOSPreviewScenario.draftTestID,
-              ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "meeting-note" else { return nil }
+              let stage = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"],
+              stage == "meeting-note" || stage == "meeting-removed" else { return nil }
         return DeviceMeetingNotes(root: FileManager.default.temporaryDirectory
             .appendingPathComponent("meetings-" + id.uuidString, isDirectory: true))
     }()
@@ -672,18 +688,19 @@ enum IOSPreview {
                 .disabled(sample == .replacement)
                 .accessibilityIdentifier("ios.files.offerImage")
                 .task(id: sample) {
-                    let bytes: Data
+                    let name: String, bytes: Data
                     switch sample {
                     case .none: return
-                    case .text: bytes = Data("Build verified on Mac Studio.".utf8)
-                    case .damaged: bytes = Data([137, 80, 78, 71, 13, 10, 26, 10])
-                    case .replacement: bytes = IOSPreview.chartPNG()
+                    case .text: (name, bytes) = ("Build report.txt", Data("Build verified on Mac Studio.".utf8))
+                    case .damaged: (name, bytes) = ("Damaged.png", Data([137, 80, 78, 71, 13, 10, 26, 10]))
+                    case .replacement: (name, bytes) = ("Chart.png", IOSPreview.chartPNG())
                     }
                     let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
                     guard let selection = NearbyFilePreview.Selection(file: "f_" + String(repeating: "1", count: 26),
                         mime: sample == .text ? "text/plain" : "image/png", bytes: bytes.count, sha256: digest) else { return }
                     publisher.attach(visit, subject: subject) { _, index in index == nil ? Data() : bytes }
-                    reader.update(try? await publisher.approve(selection, subject: subject, visit: visit))
+                    reader.update(try? await publisher.approve(selection, subject: subject, visit: visit,
+                                                               reviewedName: name))
                 }
                 .task(id: reader.pending) { [request = reader.pending] in
                     guard let request, !Task.isCancelled, reader.pending == request else { return }
@@ -922,10 +939,10 @@ enum IOSPreview {
             valid = appsReady && entry && store.state.hosts.isEmpty
                 && store.state.accounts.isEmpty && store.state.tasks.isEmpty
         case .missionDetail, .missionRecovery, .missionPoolUpdate, .missionAnswerReceived, .missionPassFuel, .missionBrief,
-             .missionQuestion, .missionChatUnconfirmed, .missionNextQuestion, .missionSchedule:
+             .missionQuestion, .missionChatUnconfirmed, .missionNextQuestion, .missionSchedule, .missionScheduleReview:
             guard let missionReady else { return }
             valid = missionReady && store.selectedTab == .tasks && store.state.selectedHostId == "studio"
-        case .forumInlinePanel, .forumWorkflow, .offlineForumPrepare, .offlineForumEdit, .offlineForumReopened:
+        case .forumInlinePanel, .forumDocuments, .forumWorkflow, .offlineForumPrepare, .offlineForumEdit, .offlineForumReopened:
             guard let forumReady else { return }
             valid = forumReady && store.selectedTab == .forum && store.isSignedIn
         case .composerKeyboard:
@@ -949,7 +966,7 @@ enum IOSPreview {
             valid = store.selectedTab == .tasks && store.inspectedTaskIdentity == id && store.sessionSelection.pending == nil && correctDetails
         case .onboarding:
             valid = !store.isSignedIn && store.state.accounts.isEmpty && store.errorMessage == nil
-        case .tasks, .sessionRowActions, .sessionArchive:
+        case .tasks, .sessionRowActions, .compactPrompt, .sessionArchive:
             let extra = scenario == .sessionRowActions ? laterSessions.count : 0
             valid = store.isSignedIn && store.billing?.isPro == true && store.state.hosts.count == 2
                 && store.state.filteredTasks.count == 2 + extra && store.state.filteredTasks.allSatisfy { $0.hostId == "studio" }
@@ -1005,11 +1022,17 @@ enum IOSPreview {
     private static func task(id: String, host: String, title: String, state: TaskState, headline: String,
                              prompt: String? = nil, question: Bool = false, terminal: Bool = false) -> TaskRecord {
         let sessionBound = id == "studio-build" &&
-            ["handoff", "turn-image", "turn-reply", "app-design"]
+            ["handoff", "turn-image", "turn-reply", "app-design", "kept-session"]
                 .contains(ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? "")
+        #if targetEnvironment(simulator)
+        let sessionPID: UInt32? = sessionBound && sessionMission ? 517 : nil
+        #else
+        let sessionPID: UInt32? = nil
+        #endif
         return TaskRecord(id: id, prompt: prompt ?? title, title: title, provider: .codex, cwd: "/home/dev/src/vapor", project: "vapor",
             rexSession: terminal ? "" : "vapor", rexWindow: terminal ? nil : "review",
-            accountId: sessionBound ? "codex:work" : nil, sessionId: sessionBound ? "build-wrapper" : nil, state: state, headline: headline,
+            accountId: sessionBound ? "codex:work" : nil, sessionId: sessionBound ? "build-wrapper" : nil,
+            pid: sessionPID, state: state, headline: headline,
             createdAtSecs: now - 600, updatedAtSecs: now - 30, hostId: host,
             attention: question ? TaskAttention(kind: .question, message: headline, sinceSecs: now - 30) : nil,
             origin: terminal ? .terminal : nil)
@@ -1124,7 +1147,8 @@ final class IOSPreviewNetworkBlocker: URLProtocol, @unchecked Sendable {
             client?.urlProtocolDidFinishLoading(self)
             return
         }
-        let draft = IOSPreviewScenario.current == .sessionRowActions && IOSPreviewScenario.draftTestID != nil
+        let draft = (IOSPreviewScenario.current == .sessionRowActions || IOSPreviewScenario.current == .compactPrompt)
+            && IOSPreviewScenario.draftTestID != nil
         if draft, request.httpMethod == "GET", let url = request.url, url.path == "/api/relay/v1/missions",
            URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.filter({ $0.name == "host_id" }).map(\.value) == ["studio"],
            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) {

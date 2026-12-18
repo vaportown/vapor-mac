@@ -10,14 +10,20 @@ final class MissionEditTests: XCTestCase {
     private let now: UInt64 = 1_800_000_000
     private let prompt = "Update the instructions to check the guide, then run every two hours at 8 fuel per day."
 
+    // Each test reads one fixture. Mutations below work on dictionary copies.
+    private var examples: [String: Object]?
+
     private func object(_ key: String) throws -> Object {
-        let url = try XCTUnwrap(Bundle.module.url(forResource: "mission-edit-v1", withExtension: "json", subdirectory: "Fixtures"))
-        let file = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Object]
-        return try XCTUnwrap(file?[key])
+        if examples == nil {
+            let url = try XCTUnwrap(Bundle.module.url(forResource: "mission-edit-v1", withExtension: "json", subdirectory: "Fixtures"))
+            examples = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Object]
+        }
+        return try XCTUnwrap(examples?[key])
     }
 
-    private func bytes(_ value: Object) throws -> Data {
-        try JSONSerialization.data(withJSONObject: value, options: .sortedKeys)
+    // Only the canonical wire checks need sorted keys.
+    private func bytes(_ value: Object, options: JSONSerialization.WritingOptions = []) throws -> Data {
+        try JSONSerialization.data(withJSONObject: value, options: options)
     }
 
     private func mission(_ change: (inout Object, inout Object) -> Void = { _, _ in }) throws -> VaporMission {
@@ -51,7 +57,7 @@ final class MissionEditTests: XCTestCase {
         let current = try mission()
         XCTAssertTrue(MissionEdit.supports(try bytes(object("capabilities"))))
         let draft = try preview()
-        XCTAssertEqual(try draft.data, try bytes(object("preview")))
+        XCTAssertEqual(try draft.data, try bytes(object("preview"), options: .sortedKeys))
         let proposed = try review()
         XCTAssertEqual(proposed.status, .paused)
         XCTAssertFalse(proposed.schedule.runs)
@@ -61,7 +67,7 @@ final class MissionEditTests: XCTestCase {
         XCTAssertEqual(proposed.changes.map(\.after), ["Check the guide.", "8000000", "7200"])
         XCTAssertEqual(proposed.cost, 375_000)
         let apply = try XCTUnwrap(proposed.acceptance(current, draft: prompt, now: now))
-        XCTAssertEqual(try apply.data, try bytes(object("apply")))
+        XCTAssertEqual(try apply.data, try bytes(object("apply"), options: .sortedKeys))
         let reply = try bytes(object("applied"))
         guard case let .applied(revision, cost) = try apply.read(reply, mission: current, now: now)
         else { return XCTFail("An accepted definition should have a receipt.") }
@@ -171,6 +177,80 @@ final class MissionEditTests: XCTestCase {
         var patch = try object("proposal")
         patch["changes"] = [["field": "instructions", "before": "cafe\u{301}", "after": "new"]]
         XCTAssertThrowsError(try preview().read(bytes(patch), mission: current, now: now))
+    }
+
+    // spec[verify mission.edit.proposal]
+    func testPhoneScheduleReviewHidesTheLocalProposalAndBindsOneVisit() throws {
+        let record = try mission()
+        let draft = try preview()
+        let input = try NearbyMissionSchedule.preview(draft.data, for: record, now: now)
+        var response = try object("proposal")
+        let changes = try XCTUnwrap(response["changes"] as? [Object])
+        XCTAssertThrowsError(try NearbyMissionSchedule.Offer(bytes(response), request: input, mission: record, now: now))
+        response["changes"] = changes.filter { $0["field"] as? String == "interval_secs" }
+        let data = try bytes(response)
+        let offer = try NearbyMissionSchedule.Offer(data, request: input, mission: record, now: now)
+        let later = try NearbyMissionSchedule.Offer(data, request: input, mission: record, now: now)
+        XCTAssertNotEqual(offer.reply, later.reply)
+        let proposal = try XCTUnwrap(response["proposal_id"] as? String)
+        XCTAssertFalse(String(decoding: offer.reply, as: UTF8.self).contains(proposal))
+        guard case .proposal(let onPhone) = try draft.read(offer.reply, mission: record, now: now)
+        else { return XCTFail("Missing schedule review") }
+        XCTAssertEqual(onPhone.status, .paused)
+        XCTAssertEqual(onPhone.cost, 375_000)
+        XCTAssertEqual(onPhone.schedule.next, 1_893_456_000)
+        XCTAssertFalse(onPhone.schedule.runs)
+        let choice = try XCTUnwrap(onPhone.acceptance(record, draft: prompt, now: now)).data
+        let local = try XCTUnwrap(offer.confirmation(choice, mission: record, now: now))
+        XCTAssertEqual(local.proposalId, proposal)
+        XCTAssertNil(local.prompt)
+        let receipt = try local.receipt(record.revision + 1, cost: onPhone.cost)
+        let phone = try XCTUnwrap(onPhone.acceptance(record, draft: prompt, now: now))
+        guard case let .applied(revision, cost) = try phone.read(receipt, mission: record, now: now) else {
+            return XCTFail("Missing the exact schedule receipt")
+        }
+        XCTAssertEqual(revision, record.revision + 1)
+        XCTAssertEqual(cost, onPhone.cost)
+        XCTAssertThrowsError(try local.receipt(record.revision + 2, cost: onPhone.cost))
+        XCTAssertThrowsError(try draft.receipt(record.revision + 1, cost: onPhone.cost))
+        let refusal = try input.refusal(.stale, cost: 0)
+        guard case .refused(.stale, 0) = try draft.read(refusal, mission: record, now: now) else {
+            return XCTFail("A stale draft needs a new read")
+        }
+        XCTAssertNil(later.confirmation(choice, mission: record, now: now))
+        XCTAssertNil(offer.confirmation(try local.data, mission: record, now: now))
+        XCTAssertNil(offer.confirmation(choice, mission: record, now: 1_893_456_000))
+        let newer = try mission { row, _ in row["revision"] = 8 }
+        XCTAssertNil(offer.confirmation(choice, mission: newer, now: now))
+        XCTAssertThrowsError(try NearbyMissionSchedule.preview(choice, for: record, now: now))
+    }
+
+    func testPhoneScheduleCodeRequiresTheSameAccountAndExactMissionDefinition() throws {
+        let live = try mission()
+        let request = try preview().data
+        let original = try NearbyMissionSchedule.binding(live, owner: "first", now: now)
+        XCTAssertNotEqual(try NearbyMissionSchedule.binding(live, owner: "other", now: now), original)
+        XCTAssertThrowsError(try NearbyMissionSchedule.binding(live, owner: "", now: now))
+        for changed in [
+            try mission { row, _ in row["host"] = "another" },
+            try mission { row, _ in row["id"] = "other" },
+            try mission { row, _ in row["revision"] = 8 },
+            try mission { _, brief in brief["instructions"] = "Different scope." }
+        ] {
+            XCTAssertNotEqual(try NearbyMissionSchedule.binding(changed, owner: "first", now: now), original)
+        }
+        for locked in [
+            try mission { row, _ in row["status"] = "ended" },
+            try mission { row, _ in row["pending_wake"] = true },
+            try mission { _, brief in brief["wake"] = ["kind": "manual"] }
+        ] {
+            XCTAssertThrowsError(try NearbyMissionSchedule.preview(request, for: locked, now: now))
+        }
+        var altered = try XCTUnwrap(JSONSerialization.jsonObject(with: request) as? Object)
+        XCTAssertEqual(try bytes(altered, options: .sortedKeys), request)
+        altered["unchecked"] = true
+        let extraField = try bytes(altered, options: .sortedKeys)
+        XCTAssertThrowsError(try NearbyMissionSchedule.preview(extraField, for: live, now: now))
     }
 
     func testRefusalsNeverBecomeAnAcceptedEdit() throws {

@@ -358,6 +358,31 @@ struct IOSSessionsView: View {
         .animation(wide && !reduceMotion ? .snappy(duration: 0.28) : nil, value: panel)
     }
 
+    private func sessionReview(_ task: TaskRecord) -> PhoneMissionAccess.Schedule? {
+        #if DEBUG && targetEnvironment(simulator)
+        if store.isPreview && IOSPreview.sessionMission { return .rehearseSession(task) }
+        #endif
+        return scheduleAccess
+    }
+
+    private var scheduleAccess: PhoneMissionAccess.Schedule? {
+        guard !store.isPreview, let token = store.cloudToken else { return nil }
+        let visit = store.accountVisit
+        @MainActor func current() -> Bool {
+            store.accountVisit == visit && store.isSignedIn && !store.isPreview && store.hasSessionList &&
+                !store.state.subscriptionRequired && !store.updateRequired && store.selectedTab == .tasks &&
+                SessionIdentity.same(store.cloudToken, token)
+        }
+        return PhoneMissionAccess.Schedule(current: current, owner: {
+            guard current() else { throw CancellationError() }
+            let owner = try await store.client.fetchCurrentDeviceUserId(token: token)
+            guard current() else { throw CancellationError() }
+            return owner
+        }, scan: { scanned, failed in
+            AnyView(IOSTabScanner(scanned: scanned, unavailable: failed))
+        })
+    }
+
     private var missionsPane: some View {
         VStack(spacing: 0) {
             IOSHeader(title: missionAnswer == nil ? "Missions" : "Answer", leading: {
@@ -382,7 +407,7 @@ struct IOSSessionsView: View {
                 requestDeparture(.interview(task, alsoOnMac: true))
             }
                 .environment(\.phoneMissionPanels, missionsOnline || store.isPreview ? store.phonePanels : nil)
-                .environment(\.phoneMissionAccess, PhoneMissionAccess(readHere: { task in
+                .environment(\.phoneMissionAccess, PhoneMissionAccess(schedule: scheduleAccess, readHere: { task in
                     requestDeparture(.interview(task, alsoOnMac: false))
                 }) { [visit = store.accountVisit, editor = mission, scope = missionScope] host in
                     editor != nil && editor == mission && visit == store.accountVisit && missionScope == scope &&
@@ -567,6 +592,7 @@ struct IOSSessionsView: View {
             GeometryReader { pane in
                 IOSSessionDetail(store: store, task: task, client: reader, hostName: store.state.hostName(for: task.hostId),
                                    projectSlot: projectSlot(task.project),
+                                   missionAccess: sessionReview(task),
                                    archiveBusy: archive.busy,
                                    onArchive: { Task { await archive.perform(task, action: .archive, in: store, mode: mode) } },
                                    onMission: { [visit = store.accountVisit] in
@@ -589,10 +615,10 @@ struct IOSSessionsView: View {
             }
         }
         .phoneMusic { IOSMusicPanel(store: store, task: task, visit: store.accountVisit) }
-        .phoneAppDesign { [visit = store.accountVisit] current, install in
+        .phoneAppDesign { [visit = store.accountVisit] current, install, destination in
             if let scope = SharedChapterScope(task) {
                 IOSAppDesign(store: store, task: task, scope: scope, subject: subject, visit: visit,
-                             current: current, pin: install)
+                             current: current, pin: install, destination: destination)
                     .id(IOSPairedQuestion.Identity(task, visit: visit))
             }
         }
@@ -661,9 +687,7 @@ struct IOSSessionsView: View {
         let selectedMac: @MainActor @Sendable () -> String? = {
             guard visit == store.accountVisit, store.isSignedIn, !store.state.subscriptionRequired,
                   mode == store.client.mode, store.currentDraft === owner else { return nil }
-            let host = owner.body.destination?.host ?? store.state.selectedHostId
-                ?? (store.state.hosts.count == 1 ? store.state.hosts[0].hostId : nil)
-            return store.macChoices.permitsMissionSession(host) ? host : nil
+            return store.macChoices.meetingHost(for: owner.body)
         }
         let sessions: @MainActor @Sendable () -> [MeetingNoteSource.Destination] = {
             guard visit == store.accountVisit, store.isSignedIn, !store.state.subscriptionRequired,
@@ -713,8 +737,8 @@ struct IOSSessionsView: View {
         return source
     }
 
-    private func newSessionSheet(wide: Bool) -> some View {
-        IOSNewTaskSheet(store: store, requestPromptFocus: $requestPromptFocus,
+    @ViewBuilder private func newSessionSheet(wide: Bool) -> some View {
+        let sheet = IOSNewTaskSheet(store: store, requestPromptFocus: $requestPromptFocus,
                         returnToList: wide ? { listFocused = true } : nil, projectSlot: projectSlot, reviewMission: { review in
             store.selectHost(review.host)
             missionSeed = nil
@@ -731,6 +755,15 @@ struct IOSSessionsView: View {
             listFocused = true
         }
             .id(ObjectIdentifier(store.currentDraft))
+        #if DEBUG && targetEnvironment(simulator)
+        if store.isPreview, IOSPreviewScenario.current == .compactPrompt {
+            sheet.frame(maxWidth: 320).dynamicTypeSize(.accessibility3)
+        } else {
+            sheet
+        }
+        #else
+        sheet
+        #endif
     }
 
     private func startNewSession() {
@@ -1309,6 +1342,8 @@ private struct IOSNewTaskSheet: View {
     @State private var sharingLink = false
     #endif
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var promptSize: CGFloat = 14
     let store: IOSPoolStore
     @Binding var requestPromptFocus: Bool
     let returnToList: (() -> Void)?
@@ -1621,17 +1656,22 @@ private struct IOSNewTaskSheet: View {
     }
 
     private func editor(height: CGFloat) -> some View {
-        VaporFormGroup {
+        let font = UIFont(name: VaporAppearanceModel.shared.sourceFontName, size: promptSize)
+            ?? .monospacedSystemFont(ofSize: promptSize, weight: .regular)
+        let liveInset: CGFloat = livePrompt ? (expanded ? 74 : 42) : 0
+        // UITextView has eight points of padding above and below its text.
+        let minimum = ceil(font.lineHeight * (sendFailure == nil ? 3 : 2)) + 16 + liveInset
+        return VaporFormGroup {
             editorToolbar
-            IOSPromptEditor(selection: selection, draft: store.currentDraft,
+            IOSPromptEditor(selection: selection, font: font, draft: store.currentDraft,
                             requestFocus: $requestPromptFocus, dismissOverlay: dismissOverlay,
                             didLeaveEditor: didLeaveEditor,
                             beforeReplacingDraft: store.currentDraft.checkpointBeforeReplacement, sendAction: sendAction,
                             voiceAvailable: modelAvailable && (recording.mode == .hold || (!voiceBusy && microphoneAccess.mayStart)),
                             onVoice: holdMicrophone, onDispatch: dispatch)
                 .id(ObjectIdentifier(store.currentDraft))
-                .padding(.bottom, livePrompt ? (expanded ? 74 : 42) : 0)
-                .frame(height: promptHeight(in: height))
+                .padding(.bottom, liveInset)
+                .frame(height: max(minimum, promptHeight(in: height)))
                 .overlay(alignment: .topLeading) {
                     if prompt.isEmpty, !voiceBusy {
                         Text(TranscriptActions.recordingHint)
@@ -2137,7 +2177,10 @@ private struct IOSNewTaskSheet: View {
 
     @ViewBuilder
     private var recordingControls: some View {
-        HStack(spacing: 8) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
+        layout {
             if recording.mode != .handsFree {
                 HStack(spacing: 6) {
                     VaporGlyphIcon(glyph: .mic, size: IOSMetric.iconSize(.mic)).accessibilityHidden(true)
@@ -2340,6 +2383,7 @@ private struct IOSSessionDetail: View {
     let client: VaporClient?
     let hostName: String?
     var projectSlot: Int?
+    let missionAccess: PhoneMissionAccess.Schedule?
     let archiveBusy: Bool
     let onArchive: () -> Void
     let onMission: () -> Void
@@ -2389,7 +2433,11 @@ private struct IOSSessionDetail: View {
             // Apply the reader's flexible frame once. Otherwise the scan button
             // and the conversation each take half the remaining height.
             VStack(spacing: 0) {
-                conversation
+                conversation {
+                    guard current(), let row = store.sessionSelection.inspected(in: store.state.filteredTasks) else { return false }
+                    return row.facets["vapor.mission"] == nil && row.state.isActive && row.state != .launching &&
+                        SessionIdentity.same(row.cwd, task.cwd) && SessionIdentity.same(row.project, task.project)
+                }
                 if let input, store.sessionActivity.isCurrent(task) {
                     // spec[impl session.live.phone]
                     IOSPairedInput.Inline(store: store, invitation: input, reading: reading) {
@@ -2403,7 +2451,7 @@ private struct IOSSessionDetail: View {
         }
     }
 
-    private var conversation: some View {
+    private func conversation(selected: @escaping @MainActor @Sendable () -> Bool) -> some View {
         let display = SessionDisplay(task)
         let current = store.sessionActivity.isCurrent(task)
         let activity = IOSSessionActivity(task, display: display, current: current, mac: mac)
@@ -2492,6 +2540,11 @@ private struct IOSSessionDetail: View {
                 VaporSessionSlot(.sessionDetailFooter, task: task, onAction: { id in
                     if id == "session.copy_prompt" { UIPasteboard.general.string = task.prompt }
                 })
+                if let missionAccess, current, !showingBrowser {
+                    PhoneSessionMission(task: task, access: missionAccess, current: selected)
+                        .buttonStyle(.ios(.secondary))
+                        .id(PairedQuestionSession(task))
+                }
                 // spec[impl ui.action.primary]
                 HStack(spacing: 8) {
                     if store.canDraftMission(from: task) {

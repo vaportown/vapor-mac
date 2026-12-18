@@ -14,15 +14,28 @@ package struct MissionConversation: Sendable {
         package let session_id: String?
     }
 
+    package struct ScheduleShare: Sendable {
+        let owner: @MainActor @Sendable () async throws -> String?
+        let code: @MainActor @Sendable (String) -> CGImage?
+        package init(owner: @escaping @MainActor @Sendable () async throws -> String?,
+                     code: @escaping @MainActor @Sendable (String) -> CGImage?) {
+            self.owner = owner
+            self.code = code
+        }
+    }
+
+    let schedule: ScheduleShare?
     let host: String
     let generation: UInt64
     let available: @MainActor @Sendable () -> Bool
     let run: @MainActor @Sendable ([String], Data) async throws -> Data
     let open: @MainActor @Sendable (Receipt) -> Bool
 
-    package init(host: String, generation: UInt64 = 0, available: @escaping @MainActor @Sendable () -> Bool = { true },
+    package init(host: String, generation: UInt64 = 0, schedule: ScheduleShare? = nil,
+                 available: @escaping @MainActor @Sendable () -> Bool = { true },
                  run: @escaping @MainActor @Sendable ([String], Data) async throws -> Data,
                  open: @escaping @MainActor @Sendable (Receipt) -> Bool) {
+        self.schedule = schedule
         self.host = host
         self.generation = generation
         self.available = available
