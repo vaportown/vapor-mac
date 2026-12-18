@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "Pinned vlint 0.9.3 mapped 71 journeys across 26 replay commands with 472 steps and 464 distinct checkpoint images. Verified the source paths, version, missing-action and missing-recovery probes. On the integrated 0.7.62 SDK, 483 Mac tests passed. Eighteen fresh offscreen processes each resized the mounted Forum panel, folded it with Command-J, reopened the same pin and folded it again. The failed removal retained the tab and an explicit retry cleared it. The iOS simulator app and tests compiled with the title-band gesture. The dedicated simulator replay is part of CI.",
-    "fingerprint": "cb4c70c987eb6743a27300f41ec712abaf8cb38c1bfca62749fef4155b74c0b0"
+    "evidence": "Pinned vlint 0.9.3 mapped 72 journeys, 27 commands, 484 steps and 476 distinct images. All 62 documented names and 333 source and runner paths resolved. Verified VLINT_WALK_DIR, model and compact output names, and iPhone frame lists including Files, Links and Music. Version 2 was rejected. Extra steps, missing actions and swapped Links frames broke the claim. A note did not. All 19 CI scope tests and the simulator app and test build passed. The eight Links, seven folder and six Music frames require the dedicated simulator.",
+    "fingerprint": "9a8e831c2e20f11390b402e90a4f9295f681500ca59c324d1a8e2cae14aa53cb"
   },
   "mac.minimum": {
     "assessment": "supported",
