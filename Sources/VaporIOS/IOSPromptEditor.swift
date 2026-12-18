@@ -83,7 +83,7 @@ struct IOSPromptEditor: UIViewRepresentable {
         func textViewDidChangeSelection(_ textView: UITextView) {
             parent.selection.range = textView.selectedRange
             if textView.markedTextRange != nil { parent.draft.compositionChanged(composition, active: true) }
-            else if SessionIdentity.same(textView.text, parent.text) { parent.draft.compositionChanged(composition, active: false) }
+            else if parent.draft.hasMarkedText, SessionIdentity.same(textView.text, parent.text) { parent.draft.compositionChanged(composition, active: false) }
         }
 
         @objc func undoEdit() { commandManager?.undo() }

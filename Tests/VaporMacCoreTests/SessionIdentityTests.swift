@@ -6,6 +6,58 @@ import XCTest
 @testable import VaporMacCore
 
 final class SessionIdentityTests: XCTestCase {
+    #if canImport(ObjectiveC)
+    /// Exercise the same range reads as a draft stored in pieces without a text view.
+    private final class SegmentedText: NSString {
+        private var units: [UInt16] = []
+
+        convenience init(_ units: [UInt16]) {
+            self.init()
+            self.units = units
+        }
+
+        override var length: Int { units.count }
+        override func character(at index: Int) -> unichar { units[index] }
+        override func copy(with zone: NSZone? = nil) -> Any { self }
+    }
+
+    func testEditorRangesMatchAcrossFoundationReadBoundaries() throws {
+        let text = Array(repeating: UInt16(0x6771), count: 1_537)
+        let before = SegmentedText(text) as String
+        for index in [0, 1, 511, 512, 513, 1_023, 1_024, 1_025, 1_536] {
+            for replacement: [UInt16] in [[], [0], [0xd83e, 0xdded], [0x6771, 0x6771]] {
+                var changed = text
+                changed.replaceSubrange(index...index, with: replacement)
+                let after = SegmentedText(changed) as String
+                let edges = try XCTUnwrap(PromptTextEdit.contiguousEdges(before, after))
+                XCTAssertEqual(edges.0, zip(text, changed).prefix(while: { $0 == $1 }).count)
+                XCTAssertEqual(edges.1, zip(text.reversed(), changed.reversed()).prefix(while: { $0 == $1 }).count)
+                XCTAssertFalse(SessionIdentity.same(before, after))
+                let hint = NSRange(location: index, length: 1)
+                let edit = PromptTextEdit(from: before, to: after, replacing: hint)
+                XCTAssertEqual(edit.old, hint)
+                XCTAssertEqual(edit.new, NSRange(location: index, length: replacement.count))
+            }
+        }
+        XCTAssertTrue(SessionIdentity.same(before, SegmentedText(text) as String))
+        XCTAssertTrue(SessionIdentity.same(before, before))
+    }
+
+    func testSurrogatePairSplitBetweenReadsUsesSwiftsRepairedText() {
+        let side = Array(repeating: UInt16(0x6771), count: 511)
+        func bridge(_ units: [UInt16]) -> String { SegmentedText(side + units + side) as String }
+        for a in [[UInt16(0xd800), 0xdc00], [0xd800, 0xfffd], [0xfffd, 0xdc00]] {
+            for b in [[UInt16(0xd800), 0xdc01], [0xfffd, 0xfffd], [0xd801, 0xdc00]] {
+                let lhs = bridge(a), rhs = bridge(b)
+                let x = String(decoding: side + a + side, as: UTF16.self)
+                let y = String(decoding: side + b + side, as: UTF16.self)
+                XCTAssertEqual(SessionIdentity.same(lhs, rhs), x.utf8.elementsEqual(y.utf8))
+                XCTAssertEqual(PromptTextEdit(from: lhs, to: rhs), PromptTextEdit(from: x, to: y))
+            }
+        }
+    }
+    #endif
+
     private let mode = RelayConnectionMode.cloudRelay(baseURL: RelayConnectionMode.defaultCloudRelayURL, token: "fixture")
     private let first = "caf\u{e9}"
     private let second = "cafe\u{301}"
