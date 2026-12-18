@@ -69,13 +69,20 @@ package struct OriginalTurnRequest: Codable, Sendable {
         }
     }
 
+    /// Read the identity and the payload from the same JSON object. Reject a
+    /// different turn before asking the decoder for the reply or attachment.
     // spec[impl summary.reader.recovery]
-    private func verify(_ bytes: Data) throws {
-        let other = try JSONDecoder().decode(Self.self, from: bytes)
-        guard turn == other.turn, SessionIdentity.same(host, other.host),
-              SessionIdentity.same(row, other.row), SessionIdentity.same(session, other.session),
-              SessionIdentity.same(trail, other.trail), SessionIdentity.same(exchange, other.exchange)
-        else { throw CocoaError(.fileReadCorruptFile) }
+    private struct Checked<Payload: Decodable>: DecodableWithConfiguration {
+        let payload: Payload
+
+        init(from decoder: Decoder, configuration request: OriginalTurnRequest) throws {
+            let other = try OriginalTurnRequest(from: decoder)
+            guard request.turn == other.turn, SessionIdentity.same(request.host, other.host),
+                  SessionIdentity.same(request.row, other.row), SessionIdentity.same(request.session, other.session),
+                  SessionIdentity.same(request.trail, other.trail), SessionIdentity.same(request.exchange, other.exchange)
+            else { throw CocoaError(.fileReadCorruptFile) }
+            payload = try Payload(from: decoder)
+        }
     }
 
     private static func digest(_ value: String) -> Bool {
@@ -83,8 +90,7 @@ package struct OriginalTurnRequest: Codable, Sendable {
     }
 
     package func read(_ bytes: Data) throws -> Reply {
-        try verify(bytes)
-        var reply = try JSONDecoder().decode(Reply.self, from: bytes)
+        var reply = try JSONDecoder().decode(Checked<Reply>.self, from: bytes, configuration: self).payload
         guard reply.state == "ready", Self.digest(reply.source_revision),
               reply.response.utf8.count <= Self.maximumReplyBytes,
               !reply.attachments.isEmpty || !reply.response.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -132,8 +138,7 @@ package struct OriginalTurnRequest: Codable, Sendable {
             let media_type: String
             let base64: Data
         }
-        try verify(bytes)
-        let payload = try JSONDecoder().decode(Payload.self, from: bytes)
+        let payload = try JSONDecoder().decode(Checked<Payload>.self, from: bytes, configuration: self).payload
         let data = payload.base64
         guard payload.state == "ready", SessionIdentity.same(payload.source_revision, reply.source_revision),
               SessionIdentity.same(payload.id, attachment.id), payload.kind == attachment.kind,

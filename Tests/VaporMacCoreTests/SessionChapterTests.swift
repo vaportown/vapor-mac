@@ -44,6 +44,24 @@ final class SessionChapterTests: XCTestCase {
         XCTAssertNil(try request.read(Data(#"{"state":"unavailable","reason":"withheld"}"#.utf8)))
     }
 
+    func testChapterStateIsCheckedBeforeThePage() throws {
+        var query = try XCTUnwrap(SessionChapterRequest(task: task(), features: features, local: true))
+        query.expand = 1
+        var page = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture("supplied_digests")) as? [String: Any])
+        func read() throws -> SessionChapters? { try query.read(JSONSerialization.data(withJSONObject: page)) }
+        page["reason"] = 42
+        XCTAssertThrowsError(try read())
+        page["reason"] = NSNull()
+        XCTAssertNotNil(try read())
+        page["state"] = "unknown"
+        XCTAssertThrowsError(try read())
+        page["state"] = "unavailable"
+        page["chapters"] = false
+        XCTAssertNil(try read())
+        page["state"] = "ready"
+        XCTAssertThrowsError(try read())
+    }
+
     /// Both public fixtures come from six synthetic completed turns replayed by Trail 0.6.0.
     /// The Trail ID matches the native conversation on the synthetic task above.
     func testRealProjectionKeepsActivityDistinctAndPendingTurnsVisible() throws {
@@ -223,6 +241,30 @@ final class SessionChapterTests: XCTestCase {
             XCTAssertFalse(edited.confirms(opened), field)
             XCTAssertFalse(opened.confirms(edited), field)
         }
+    }
+
+    func testWrongTurnFailsBeforeDecodingTheReplyOrAttachment() throws {
+        var fields: [String: Any] = [
+            "host_id": "h", "task_id": "r", "session_id": "s", "trail_session_id": "t", "turn": 1,
+            "exchange_id": "Café", "state": "ready", "source_revision": String(repeating: "a", count: 64),
+            "response": "See the graph.",
+            "attachments": [["id": String(repeating: "b", count: 64), "label": "Graph", "kind": "image"]]
+        ]
+        func bytes() throws -> Data { try JSONSerialization.data(withJSONObject: fields) }
+        let query = try JSONDecoder().decode(OriginalTurnRequest.self, from: bytes())
+        let reply = try query.read(bytes())
+        let image = try XCTUnwrap(reply.attachments.first)
+        fields["response"] = 7
+        fields["exchange_id"] = "Cafe\u{301}"
+        XCTAssertThrowsError(try query.read(bytes())) { error in
+            XCTAssertEqual((error as? CocoaError)?.code, .fileReadCorruptFile)
+        }
+        XCTAssertThrowsError(try query.content(bytes(), for: image, in: reply)) { error in
+            XCTAssertEqual((error as? CocoaError)?.code, .fileReadCorruptFile)
+        }
+        fields["exchange_id"] = "Café"
+        XCTAssertThrowsError(try query.read(bytes())) { XCTAssertTrue($0 is DecodingError) }
+        XCTAssertThrowsError(try query.content(bytes(), for: image, in: reply)) { XCTAssertTrue($0 is DecodingError) }
     }
 
     func testOriginalAndImageRequirePermissionAndTheExactTurnAndRevision() throws {

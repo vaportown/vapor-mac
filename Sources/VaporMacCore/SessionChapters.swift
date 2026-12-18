@@ -101,18 +101,32 @@ public struct SessionChapterRequest: Encodable, Hashable, Sendable {
     }
 
     public func read(_ data: Data) throws -> SessionChapters? {
-        struct State: Decodable { let state: String; let reason: String? }
-        let decoder = JSONDecoder()
-        let status = try decoder.decode(State.self, from: data)
-        if status.state == "unavailable" {
-            if timeline != nil, status.reason == "scope_changed" { throw ReadFailure.conversationChanged }
-            if earlier != nil, status.reason == "reader_busy" || status.reason == "host_unavailable" {
+        enum Response: Decodable {
+            case unavailable(String?)
+            case ready(SessionChapters)
+
+            init(from decoder: Decoder) throws {
+                struct State: Decodable { let state: String; let reason: String? }
+                let status = try State(from: decoder)
+                switch status.state {
+                case "unavailable": self = .unavailable(status.reason)
+                case "ready": self = .ready(try SessionChapters(from: decoder))
+                default: throw CocoaError(.fileReadCorruptFile)
+                }
+            }
+        }
+
+        let result: SessionChapters
+        switch try JSONDecoder().decode(Response.self, from: data) {
+        case .unavailable(let reason):
+            if timeline != nil, reason == "scope_changed" { throw ReadFailure.conversationChanged }
+            if earlier != nil, reason == "reader_busy" || reason == "host_unavailable" {
                 throw ReadFailure.earlierBusy
             }
             return nil
+        case .ready(let page):
+            result = page
         }
-        guard status.state == "ready" else { throw CocoaError(.fileReadCorruptFile) }
-        let result = try decoder.decode(SessionChapters.self, from: data)
         guard result.hostID.utf8.elementsEqual(hostID.utf8), result.taskID.utf8.elementsEqual(taskID.utf8),
               result.sessionID == sessionID, result.sessionID.map(SessionSummaryRequest.validID) ?? true,
               result.valid else { throw CocoaError(.fileReadCorruptFile) }
