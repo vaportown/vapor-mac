@@ -22,7 +22,10 @@ public enum NearbyFolder {
         private let scoped: Bool
 
         #if os(macOS)
-        @concurrent package static func selected(_ url: URL) async throws -> Root {
+        #if compiler(>=6.2)
+        @concurrent
+        #endif
+        package static func selected(_ url: URL) async throws -> Root {
             guard url.isFileURL, url.path != "/", safe(url.lastPathComponent) else {
                 throw CocoaError(.fileReadNoPermission)
             }
