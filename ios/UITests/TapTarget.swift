@@ -98,6 +98,15 @@ func waitForSheetSwitchOn(now: () -> TimeInterval, pause: () -> Void, read: () -
     return false
 }
 
+// A slow simulator can finish the first touch while saving the setup
+// image. Check the switch once more in that case. Never tap it again.
+func confirmSheetSwitchOn(now: () -> TimeInterval, pause: () -> Void,
+                          checkpoint: () -> Void, read: () -> String?) -> Bool {
+    let observed = waitForSheetSwitchOn(now: now, pause: pause, read: read)
+    checkpoint()
+    return observed || read() == "1"
+}
+
 func measureSheetTarget(now: () -> TimeInterval, pause: () -> Void, read: () -> CGRect?) -> (stable: Bool, frame: CGRect?) {
     let deadline = now() + 5
     var previous: CGRect?
