@@ -2,6 +2,20 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.83
+
+- On this Mac, describe a change in Mission chat and choose Edit Mission. Review the proposed instructions, title, interval or daily limit before saving. Requires Vapor 0.7.61 or later.
+- On iPhone, tap anywhere inside an Apps or Mission field, then choose Hide keyboard to browse choices without saving. Short book titles and layout choices have larger tap targets.
+- On iPhone, find Missions above your sessions. Open a Mission or its running session separately. Rotate the phone to keep the list beside the Mission.
+- Use the arrow keys to reach paused Missions and Missions without a running session in the Mac grid. Return opens the Mission and Escape clears the highlight without sending the draft.
+- Resize the panel above a conversation and Vapor remembers its height when you return. On Mac, each session and Mission can also have its own grid width. Focus the divider and use the arrow keys to adjust it.
+- Search Forum on iPhone to open matching saved posts, even beyond the first page. Enlarge a drawing, read its source, or tap All saved posts to see the whole discussion. Threads returns to your search.
+- If your iPhone misses the reply after starting a Mission chat, choose Check Sessions to look it up without sending again. Vapor keeps any new text you’ve typed.
+- On iPhone, send errors leave room for the recording notice above the keyboard. You can see that Record keeps the microphone on when you switch apps or lock the screen.
+- Read earlier chapter summaries in the same Mac session after switching harnesses. Expand a chapter to see the earlier turns alongside the current conversation.
+- With Vapor 0.7.67 or later on this Mac, open a meeting note in the terminal, press F3 and confirm to start transcription. Press F3 to finish and review the transcript before saving.
+- On your Mac, share a picture of the first PDF page or the first frame of an animation from the latest turn. If the preview is too large, review a smaller image before sharing it. The source file stays on your Mac.
+
 ## 0.14.82
 
 - Move faster between distant pages of older sessions. The archive keeps your open preview in place when you scroll away and back.

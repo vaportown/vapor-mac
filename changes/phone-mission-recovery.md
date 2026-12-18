@@ -1,1 +1,0 @@
-- If your iPhone misses the reply after starting a Mission chat, choose Check Sessions to look it up without sending again. Vapor keeps any new text you’ve typed.
