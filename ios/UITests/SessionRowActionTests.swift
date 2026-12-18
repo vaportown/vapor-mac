@@ -1174,7 +1174,7 @@ final class SessionRowActionTests: XCTestCase {
             if row.exists && row.isHittable {
                 let frame = row.frame
                 if !frame.isEmpty, app.frame.contains(frame) {
-                    tapSheetTarget(row, in: app, "Mac Studio build", file: file, line: line)
+                    tapSheetTarget(row, in: app, "Mac Studio build", titleBand: true, file: file, line: line)
                     let heading = app.staticTexts["ios.activity.heading"]
                     guard heading.waitForExistence(timeout: 8) else {
                         let actions = app.buttons["Open session"].exists && app.buttons["Close"].exists

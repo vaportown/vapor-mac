@@ -393,6 +393,11 @@ class CIScopeTests(unittest.TestCase):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
         helper = source.split("private func openBuildSession(", 1)[1].split("\n    }", 1)[0]
         self.assertEqual(helper.count("tapSheetTarget(row,"), 1)
+        self.assertIn('tapSheetTarget(row, in: app, "Mac Studio build", titleBand: true', helper)
+        tap = (ROOT / "ios/UITests/TapTarget.swift").read_text().split("func tapSheetTarget(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("bounds.contains(frame)", tap)
+        self.assertIn("frame.divided(atDistance: 44, from: .minYEdge).slice", tap)
+        self.assertEqual(tap.count(".tap()"), 1)
         self.assertNotIn("row.coordinate(", helper)
         self.assertNotIn(".tap()", helper)
         self.assertLess(helper.index("app.frame.contains(frame)"), helper.index("tapSheetTarget(row,"))

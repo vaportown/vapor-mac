@@ -38,17 +38,21 @@ func assertSheetTarget(_ button: XCUIElement, _ name: String,
 // A remote sheet or a scroll view can replace an accessibility element between
 // discovery and activation. Tap its settled, visible center once through the window.
 @MainActor
-func tapSheetTarget(_ button: XCUIElement, in app: XCUIApplication, _ name: String,
+func tapSheetTarget(_ button: XCUIElement, in app: XCUIApplication, _ name: String, titleBand: Bool = false,
                     file: StaticString = #filePath, line: UInt = #line) {
     let window = app.windows.firstMatch
     guard let frame = assertSheetTarget(button, name, file: file, line: line) else { return }
     let bounds = window.frame
-    guard !bounds.isEmpty, bounds.contains(CGPoint(x: frame.midX, y: frame.midY)) else {
-        XCTFail("\(name) center outside the test window.", file: file, line: line)
+    // The middle of a two-part session row can fall in the gap above the
+    // activity card. Aim at its title while requiring the entire row.
+    let target = titleBand ? frame.divided(atDistance: 44, from: .minYEdge).slice : frame
+    guard !bounds.isEmpty, !titleBand || bounds.contains(frame),
+          bounds.contains(CGPoint(x: target.midX, y: target.midY)) else {
+        XCTFail("\(name) target outside the test window.", file: file, line: line)
         return
     }
-    let offset = CGVector(dx: (frame.midX - bounds.minX) / bounds.width,
-                          dy: (frame.midY - bounds.minY) / bounds.height)
+    let offset = CGVector(dx: (target.midX - bounds.minX) / bounds.width,
+                          dy: (target.midY - bounds.minY) / bounds.height)
     window.coordinate(withNormalizedOffset: offset).tap()
 }
 
