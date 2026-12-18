@@ -1,0 +1,2 @@
+- Move through session cards with the arrow keys more smoothly, including when Full Keyboard Access is on.
+- Keep the session grid scrolling smoothly when a Mission asks a question.

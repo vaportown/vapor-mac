@@ -25,7 +25,8 @@ final class SessionMarkdownTests: XCTestCase {
                     SessionCell(input: .init(task: task), identity: task.hostIdentity, store: store, model: model,
                                 overlayCoordinator: menus, section: .sessions, edges: nil, density: density,
                                 cellSpace: space, accounts: [], leases: [],
-                                relay: false, hostName: nil, pooled: true)
+                                relay: false, hostName: nil, pooled: true,
+                                isSelected: model.pane == .sessions && model.selection == task.hostIdentity)
                         .frame(height: density.cellHeight)
                     TaskRowView(task: task, store: store, showHostBadge: false, overlayCoordinator: menus)
                     Spacer()

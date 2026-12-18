@@ -276,15 +276,18 @@ final class SessionGridMeasurement {
     var placements = 0
     var gridTime: UInt64?
     var cellBodies = 0
+    var observeCard: ((String, Bool) -> Void)?
     var lastEditedBodies = 0
     var lastEdited: String?
 
+    var mapControlsBodies = 0
     var composerBodies = 0
     var harnessStatusBodies = 0
 
     func recordFrames(_ count: Int) { mappedFrames += count }
     func recordPlacement() { placements += 1 }
     func recordClock(_ time: UInt64) { gridTime = time }
+    func recordMapControls() { mapControlsBodies += 1 }
     func recordComposer() { composerBodies += 1 }
     func recordHarnessStatus() { harnessStatusBodies += 1 }
 

@@ -38,15 +38,15 @@ struct SessionMapLegend {
     }
 }
 
-struct SessionMapControls: View {
+/// A question can arrive or clear while the grid is scrolling. Observe
+/// the count here so the order and size controls keep their current views.
+private struct SessionRequestButton: View {
     let store: PoolStore
     let model: MainWindowModel
     let overlay: VaporOverlayCoordinator
     let width: CGFloat
-    let movable: Int
     let rows: MainWindowModel.GridArrangement
     let sessions: [TaskRecord]
-    let map: SessionMap?
 
     var body: some View {
         // One direct action in a crowded grid. It never changes the filter.
@@ -72,6 +72,24 @@ struct SessionMapControls: View {
                 .vaporActionHint("Open the next session that needs you", id: "grid-request.hint", in: overlay)
             }
         }
+    }
+}
+
+struct SessionMapControls: View {
+    let store: PoolStore
+    let model: MainWindowModel
+    let overlay: VaporOverlayCoordinator
+    let width: CGFloat
+    let movable: Int
+    let rows: MainWindowModel.GridArrangement
+    let sessions: [TaskRecord]
+    let map: SessionMap?
+
+    var body: some View {
+#if DEBUG
+        let _ = SessionGridMeasurement.active?.recordMapControls()
+#endif
+        SessionRequestButton(store: store, model: model, overlay: overlay, width: width, rows: rows, sessions: sessions)
         if movable > 1 {
             let legend = SessionMapLegend(map == nil ? model.sessionMap.basis(store: store, rows: rows) : .learned,
                                           map: map, count: movable, wide: width >= 520, relay: store.connectionMode.isCloudRelay)
