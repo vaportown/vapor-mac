@@ -146,10 +146,23 @@ final class ForumInlinePanelTests: XCTestCase {
         let introduction = app.otherElements["UIContinuousPathIntroductionView"]
         if introduction.waitForExistence(timeout: 2) { introduction.buttons["Continue"].tap() }
         XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
+        // The system keyboard can appear before Forum reports search focus.
+        let hideKeyboard = app.buttons["vapor.form.hide-keyboard"]
+        XCTAssertTrue(hideKeyboard.wait(for: \.isHittable, toEqual: true, timeout: 8),
+                      "Forum search did not take keyboard focus.")
+        XCTAssertTrue(field.isEnabled && field.isHittable)
         field.typeText("delivery")
         let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'delivery'"), object: field)
-        XCTAssertEqual(XCTWaiter.wait(for: [typed], timeout: 6), .completed)
-        tapSheetTarget(app.buttons["vapor.form.hide-keyboard"], in: app, "Hide keyboard")
+        let input = XCTWaiter.wait(for: [typed], timeout: 6)
+        if input != .completed, app.state == .runningForeground, field.exists, field.isHittable {
+            let failure = XCTAttachment(data: field.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
+            failure.name = "ios-forum-input-mismatch"
+            failure.lifetime = .keepAlways
+            add(failure)
+        }
+        XCTAssertEqual(input, .completed,
+                       "Expected delivery in Forum search, read \(field.exists ? String(reflecting: field.value) : "<missing>").")
+        tapSheetTarget(hideKeyboard, in: app, "Hide keyboard")
         XCTAssertTrue(keyboard.waitForNonExistence(timeout: 8))
         XCTAssertTrue(first.waitForNonExistence(timeout: 5))
         XCTAssertTrue(result.wait(for: \.isHittable, toEqual: true, timeout: 8))
