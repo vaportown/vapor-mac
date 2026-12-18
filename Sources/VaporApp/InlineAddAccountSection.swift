@@ -23,6 +23,7 @@ struct InlineAddAccountSection: View {
     @Binding var isExpanded: Bool
 
     @State private var provider: ProviderKind = .claude
+    @State private var emailDraft = ""
     @State private var labelDraft = ""
     @State private var isRowHovered = false
     @State private var isSyncHovered = false
@@ -59,6 +60,7 @@ struct InlineAddAccountSection: View {
         }
         .onChange(of: isExpanded) { _, expanded in
             if !expanded {
+                emailDraft = ""
                 labelDraft = ""
             }
         }
@@ -208,10 +210,45 @@ struct InlineAddAccountSection: View {
             if !store.connectionMode.isLocalLoopback {
                 RemoteAccountImportView()
             } else if provider == .antigravity {
-                Text("One Antigravity harness per Mac: agy keeps a single login, so signing in to another replaces this one.")
+                let hasLocalAgy = store.usesManagedHostEndpoint && !store.localAntigravityLogins.isEmpty
+                Text(hasLocalAgy
+                     ? "Antigravity keeps one active login per Mac. Add another email to park it here and switch through Vapor Browser."
+                     : "Antigravity keeps one active login per Mac. Sign in once here, then add extra emails to switch through Vapor Browser.")
                     .font(VaporFont.reading(11))
                     .foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
+                if hasLocalAgy {
+                    HStack(spacing: 7) {
+                        TextField("name@example.com", text: $emailDraft)
+                            .help("Google email for the parked Antigravity harness")
+                            .textFieldStyle(.plain)
+                            .font(VaporFont.regular(12))
+                            .foregroundStyle(VaporTheme.ink)
+                            .focused($isNicknameFocused)
+                            .onSubmit(addParkedAntigravity)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 6)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(VaporTheme.fieldBg)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .strokeBorder(
+                                        isNicknameFocused ? VaporTheme.focusRing : VaporTheme.ruleSubtle,
+                                        lineWidth: isNicknameFocused ? 1 : 0.5
+                                    )
+                            )
+                            .accessibilityIdentifier("vapor.inlineAdd.agyEmail")
+
+                        Button("Add parked") {
+                            addParkedAntigravity()
+                        }
+                        .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
+                        .disabled(AccountSlug.slugifyEmail(emailDraft) == nil || store.isBusy)
+                        .accessibilityIdentifier("vapor.inlineAdd.addAgy")
+                    }
+                }
                 HStack(spacing: 8) {
                     signInButton
 
@@ -266,6 +303,16 @@ struct InlineAddAccountSection: View {
 
     private func signIn() {
         store.startHarnessSignIn(provider: provider, label: provider == .antigravity ? "" : labelDraft)
+    }
+
+    private func addParkedAntigravity() {
+        let email = emailDraft
+        Task {
+            if await store.addParkedAntigravity(email: email), emailDraft == email {
+                emailDraft = ""
+                isExpanded = false
+            }
+        }
     }
 
     private func activeStepView(

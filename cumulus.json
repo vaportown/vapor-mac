@@ -751,7 +751,7 @@
         {"path": "Sources/VaporApp/MainWindow/MainWindowView.swift", "line": "Text(\"Vapor \\(VaporMacVersion.current) (\\(VaporMacVersion.buildNumber))\")"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/main-window-sessions/steps/11/image", "equals": "35-main-settings-accounts.png"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/main-window-sessions/steps/11/action"},
-        {"path": "Sources/VaporApp/ProviderLoginsSection.swift", "line": "id: \"signin-reset.\\(account.id)\", title: \"Sign in to claude.ai…\", glyph: .key, action: { perform(.signIn) }"},
+        {"path": "Sources/VaporApp/ProviderLoginsSection.swift", "line": "id: \"signin-reset.\\(account.id)\", title: isAntigravity ? \"Sign in to Google…\" : \"Sign in to claude.ai…\", glyph: .key, action: { perform(.signIn) }"},
         {"path": "Sources/VaporApp/ProviderLoginsSection.swift", "line": "id: held ? \"unhold.\\(account.id)\" : \"hold.\\(account.id)\", title: held ? \"Resume routing\" : \"Pause routing\","},
         {"path": "Sources/VaporApp/ProviderLoginsSection.swift", "line": "id: \"remove.\\(account.id)\", title: \"Remove login\","}
       ],

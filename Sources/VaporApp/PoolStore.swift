@@ -2973,7 +2973,9 @@ final class PoolStore {
 
     /// Browser inventory reports profiles and tabs. Signing in is a person action for one local account.
     func offersBrowserSetup(for account: AccountRecord) -> Bool {
-        guard usesManagedHostEndpoint, account.provider == .claude, case .connected(hasInitialSnapshot: true) = state.connection
+        guard usesManagedHostEndpoint,
+              account.provider == .claude || account.provider == .antigravity,
+              case .connected(hasInitialSnapshot: true) = state.connection
         else { return false }
         let target = AccountActionTarget(row: account, origin: connectionMode, hosts: state.hosts)
         return target.isLocal && target.canUseHost(in: state) && usesLocalBrowserForSignIn
@@ -3009,21 +3011,27 @@ final class PoolStore {
         let browserPath = localBrowserPath
             ?? LocalBrowserDiscovery.findExecutable(homeDir: homeDir, bundlePath: Bundle.main.bundlePath)
         guard let browserPath else {
-            errorMessage = "Vapor Browser not found. Install or start Vapor Browser to connect claude.ai."
+            errorMessage = "Vapor Browser not found. Install or start Vapor Browser to sign in."
             return
         }
         localBrowserPath = browserPath
 
         let displayLabel = AccountDisplayFormatter.cleanLabel(current.label)
-        let message = "Sign in to Claude for \(displayLabel), then choose Return to agent."
+        let isAntigravity = current.provider == .antigravity
+        let profileName = isAntigravity
+            ? (current.exclusiveSlot?.browserProfile.flatMap { $0.isEmpty ? nil : $0 } ?? accountId)
+            : accountId
+        let message = isAntigravity
+            ? "Sign in to Google as \(displayLabel) for Antigravity, then choose Return to agent."
+            : "Sign in to Claude for \(displayLabel), then choose Return to agent."
 
         let process = Process()
         let stdoutPipe = Pipe()
         process.executableURL = URL(fileURLWithPath: browserPath)
         process.arguments = [
             "login",
-            accountId,
-            "https://claude.ai/settings/usage",
+            profileName,
+            isAntigravity ? "https://accounts.google.com" : "https://claude.ai/settings/usage",
             "--daemon-url", browserBaseURL.absoluteString,
             "--message",
             message,
@@ -3052,10 +3060,10 @@ final class PoolStore {
         }
         do {
             try process.run()
-            recorder.record(level: .info, event: "claude_reset_login_launched", detail: accountId)
+            recorder.record(level: .info, event: isAntigravity ? "antigravity_login_launched" : "claude_reset_login_launched", detail: accountId)
         } catch {
             errorMessage = "Could not open Vapor Browser sign-in window: \(error.localizedDescription)"
-            recorder.record(level: .error, event: "claude_reset_login_failed", detail: error.localizedDescription)
+            recorder.record(level: .error, event: isAntigravity ? "antigravity_login_failed" : "claude_reset_login_failed", detail: error.localizedDescription)
         }
     }
 
@@ -3503,6 +3511,112 @@ final class PoolStore {
     func unholdAccount(id: String, hostId: String? = nil, selection: HarnessSelection? = nil) async {
         await performBusyAction(failure: "Couldn't resume routing to this harness", isCurrent: harnessReplyCheck(selection)) {
             try await self.client.unholdAccount(id: id, hostId: hostId ?? self.state.selectedHostId)
+        }
+    }
+
+    // spec[impl harness.slot.exclusive-switching]
+    func activateAccountSlot(_ target: AccountActionTarget) async {
+        guard !isBusy, !Task.isCancelled, target.isLocal, target.canUseHost(in: state),
+              let current = target.current(in: state, mode: connectionMode),
+              current.provider == .antigravity, current.exclusiveSlot?.state == .parked else { return }
+        let selection = HarnessSelection(target: target, peer: nil)
+        let id = current.id
+        await performBusyAction(failure: "Couldn't switch the active Antigravity login", isCurrent: harnessReplyCheck(selection)) {
+            let response = try await self.client.activateAccount(id: id)
+            if !response.switched {
+                throw VaporClientError.httpError(statusCode: 409, message: response.reason ?? "Finish active Antigravity sessions before switching.")
+            }
+        }
+    }
+
+    func renewClaudeSignIn(_ target: AccountActionTarget) async {
+        guard !isBusy, !Task.isCancelled, target.isLocal, target.canUseHost(in: state),
+              let current = target.current(in: state, mode: connectionMode),
+              current.needsClaudeRenewal(at: nowSecs) else { return }
+        let selection = HarnessSelection(target: target, peer: nil)
+        let id = current.id
+        await performBusyAction(failure: "Couldn't renew this Claude sign-in", isCurrent: harnessReplyCheck(selection)) {
+            let response = try await self.client.renewAccountSignIn(id: id)
+            if !response.renewed {
+                throw VaporClientError.httpError(statusCode: 409, message: response.reason ?? "Sign in to claude.ai in Vapor Browser and try again.")
+            }
+        }
+    }
+
+    var localAntigravityLogins: [AccountRecord] {
+        state.accounts.filter {
+            $0.provider == .antigravity && !$0.isPreviousLogin &&
+                AccountActionTarget(row: $0, origin: connectionMode, hosts: state.hosts).isLocal
+        }
+    }
+
+    // spec[impl harness.identity.not-fungible]
+    @discardableResult
+    func addParkedAntigravity(email rawEmail: String) async -> Bool {
+        let localAgy = localAntigravityLogins
+        guard !isBusy, !Task.isCancelled, usesManagedHostEndpoint, state.hasCurrentHosts,
+              let first = localAgy.first, offersBrowserSetup(for: first) else { return false }
+        let target = AccountActionTarget(row: first, origin: connectionMode, hosts: state.hosts)
+        let generation = connectionGeneration
+        func currentHost() -> Bool {
+            !Task.isCancelled && generation == connectionGeneration &&
+                target.current(in: state, mode: connectionMode) != nil && target.canUseHost(in: state)
+        }
+        guard currentHost() else { return false }
+        let normalized = rawEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard let newId = AccountSlug.defaultHarnessId(provider: .antigravity, email: rawEmail) else {
+            errorMessage = "Enter a valid email address for the Antigravity harness."
+            return false
+        }
+        guard !localAgy.contains(where: {
+            [$0.nativeLoginEmail, $0.exclusiveSlot?.email, $0.label].contains { $0?.lowercased() == normalized }
+        }) else {
+            errorMessage = "This Antigravity login is already on this Mac."
+            return false
+        }
+        guard !localAgy.contains(where: { $0.exclusiveSlot?.state == .switching }),
+              localAgy.count == 1 || localAgy.allSatisfy({ $0.exclusiveSlot != nil }) else {
+            errorMessage = "Wait for Antigravity to finish switching, then refresh the logins."
+            return false
+        }
+        beginBusy()
+        defer { endBusy() }
+        let targetClient = client
+        let record = AccountRecord(
+            id: newId,
+            label: normalized,
+            provider: .antigravity,
+            pinnedHost: target.hostID,
+            readiness: .ready,
+            supportsImages: false
+        ).withExclusiveSlot(ExclusiveSlotMeta(
+            state: .parked,
+            email: normalized
+        ))
+        do {
+            let created = try await targetClient.createHarness(record)
+            guard created.provider == .antigravity,
+                  created.exclusiveSlot?.state == .parked,
+                  created.exclusiveSlot?.email == normalized,
+                  created.exclusiveSlot?.browserProfile == created.id else {
+                if currentHost() { errorMessage = "Refresh the logins to verify the new Antigravity harness." }
+                return false
+            }
+            guard currentHost() else { return true }
+            await syncUsage(userInitiated: false)
+            if currentHost(), let added = localAntigravityLogins.first(where: {
+                $0.id == created.id && $0.exclusiveSlot == created.exclusiveSlot
+            }) {
+                openBrowserSignIn(for: added)
+            }
+            return true
+        } catch VaporClientError.httpError(let status, _) where status == 404 || status == 405 {
+            if currentHost() { errorMessage = "Update Vapor on this Mac to add another Antigravity login." }
+            return false
+        } catch {
+            guard currentHost() else { return false }
+            errorMessage = "Couldn't add Antigravity harness: \(error.localizedDescription)"
+            return false
         }
     }
 

@@ -476,6 +476,15 @@ public struct AccountRecord: Codable, Equatable, Hashable, Identifiable, Sendabl
         return try? JSONDecoder().decode(ExclusiveSlotMeta.self, from: data)
     }
 
+    public func withExclusiveSlot(_ meta: ExclusiveSlotMeta) -> AccountRecord {
+        var copy = self
+        if let data = try? JSONEncoder().encode(meta),
+           let value = try? JSONDecoder().decode(JSONValue.self, from: data) {
+            copy.facets[ExclusiveSlotMeta.facetKey] = value
+        }
+        return copy
+    }
+
     public var claudeLoginExpiresAtSecs: UInt64? {
         guard let value = facets["vapor-claude-login"]?["expires_at_secs"] else { return nil }
         switch value {
@@ -483,6 +492,12 @@ public struct AccountRecord: Codable, Equatable, Hashable, Identifiable, Sendabl
         case .double(let n): return UInt64(exactly: n)
         default: return nil
         }
+    }
+
+    public func needsClaudeRenewal(at now: UInt64) -> Bool {
+        guard provider == .claude else { return false }
+        guard let expiry = claudeLoginExpiresAtSecs else { return readiness == .signedOut }
+        return readiness == .signedOut || expiry <= now || expiry - now <= 7 * 86_400
     }
 
     public var nativeLoginEmail: String? {

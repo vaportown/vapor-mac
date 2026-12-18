@@ -3011,7 +3011,7 @@
     },
     "reset.sign-in-label": {
       "path": "Sources/VaporApp/ProviderLoginsSection.swift",
-      "before": "title: \"Sign in to claude.ai…\"",
+      "before": "title: isAntigravity ? \"Sign in to Google…\" : \"Sign in to claude.ai…\"",
       "after": "title: \"Connect browser…\"",
       "expect": ["reset.request", "reset.sign-in"]
     },
