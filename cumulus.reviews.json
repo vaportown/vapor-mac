@@ -134,8 +134,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "Reviewed the three ordered iPhone 16 simulator captures from the earlier successful replay on iOS 26.5. Save stages the URL, the review appears above the original writing, and the restored draft shows both with a single URL. IOSSessionsView reads the inbox before the editor. Hosted run 50233083066 reached the exact appended text but found no buttons on relaunch. The new replay waits for a hittable New session button before its one tap. All 35 Mac inbox and draft tests passed offscreen, including interrupted transfers, retries after failed writes, edits and pairing isolation. The updated simulator replay runs in CI.",
-    "fingerprint": "48808a2976f03415427b5799b42f0b8fc89955b2c89dfc6bc78e23a68e76cb88"
+    "evidence": "Prior iPhone 16 captures and the restored image from 50232908367 show Save, a review above the writing, then the original text and one URL. IOSSessionsView reads the inbox before the editor. All 35 Mac inbox and draft tests passed offscreen, including interruption, retry after failed writes, newer edits and pairing isolation. Run 50233083066 found no New session buttons on relaunch. Run 50232908367 could not reopen the note share. The replay now waits for the button and gives the same unique activity row up to six seconds to settle inside the original deadline. The three-second delay case failed with the previous limit and passed with the new one. Full replays run in CI.",
+    "fingerprint": "2b411f1f5fce3343ca315ae78388d6da759604cd2d8c25574e9cc85d6de4fa97"
   },
   "shortcut.notation": {
     "assessment": "supported",

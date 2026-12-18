@@ -78,14 +78,19 @@ final class PromptShareTests: XCTestCase {
     private func waitForExtension<Point>(
         directRow: Bool, timeout: TimeInterval, now: () -> TimeInterval,
         waitForSave: (TimeInterval) -> Bool, stillChoosing: () -> Bool,
-        resolveRow: () -> Point?, select: (Point) -> Void
+        resolveRow: (TimeInterval) -> Point?, select: (Point) -> Void
     ) -> Bool {
         guard directRow else { return waitForSave(timeout) }
         let deadline = now() + timeout
         if waitForSave(min(10, timeout)) { return true }
-        if deadline - now() > 2, stillChoosing(), let point = resolveRow(),
-           stillChoosing(), now() < deadline {
-            select(point)
+        if deadline - now() > 2, stillChoosing() {
+            // Reading the remote sheet twice can cost more than two seconds.
+            // Keep at least half of the remaining time for the extension.
+            let remaining = deadline - now()
+            if remaining > 2, let point = resolveRow(min(6, remaining / 2)),
+               stillChoosing(), now() < deadline {
+                select(point)
+            }
         }
         return waitForSave(max(0, deadline - now()))
     }
@@ -93,7 +98,8 @@ final class PromptShareTests: XCTestCase {
     // spec[verify files.compose.system-share]
     func testOnlyAnUnchangedActivityRowGetsOneMoreSelection() {
         func check(direct: Bool = true, opensOnWait: Int? = nil, visible: [Bool] = [true, true],
-                   stable: Bool = true, delay: TimeInterval = 1, expected: Int = 0, line: UInt = #line) {
+                   stable: Bool = true, delay: TimeInterval = 1, stalled: Bool = false,
+                   expected: Int = 0, line: UInt = #line) {
             var time: TimeInterval = 0
             var selections = 0
             var waits = 0
@@ -106,7 +112,13 @@ final class PromptShareTests: XCTestCase {
                     return opensOnWait == waits
                 },
                 stillChoosing: { states.next() ?? false },
-                resolveRow: { time += delay; return stable ? 1 : nil },
+                resolveRow: { budget in
+                    XCTAssertGreaterThan(budget, 0, line: line)
+                    XCTAssertLessThanOrEqual(budget, 6, line: line)
+                    if stalled { time = 40; return 1 }
+                    time += min(delay, budget)
+                    return stable && delay <= budget ? 1 : nil
+                },
                 select: { _ in selections += 1 }
             )
             XCTAssertEqual(found, opensOnWait != nil, line: line)
@@ -120,7 +132,12 @@ final class PromptShareTests: XCTestCase {
         check(visible: [false])
         check(visible: [true, false])
         check(stable: false)
-        check(delay: 30)
+        // The system can take three seconds to report consecutive frames
+        // of a stationary shareCell during a cold launch.
+        check(opensOnWait: 2, delay: 3, expected: 1)
+        check(visible: [true, false], delay: 3)
+        check(delay: 7)
+        check(stalled: true)
     }
 
     @discardableResult
@@ -166,9 +183,9 @@ final class PromptShareTests: XCTestCase {
             directRow: original != nil, timeout: launchTimeout, now: { ProcessInfo.processInfo.systemUptime },
             waitForSave: { save.waitForExistence(timeout: $0) },
             stillChoosing: { choices.exists && !cancel.exists && !save.exists },
-            resolveRow: { () -> XCUICoordinate? in
+            resolveRow: { budget -> XCUICoordinate? in
                 guard let original,
-                      let point = activityPoint(vapor, in: choices, window: window, timeout: 2),
+                      let point = activityPoint(vapor, in: choices, window: window, timeout: budget),
                       abs(point.screenPoint.x - original.x) < 1,
                       abs(point.screenPoint.y - original.y) < 1 else { return nil }
                 return point
@@ -178,6 +195,7 @@ final class PromptShareTests: XCTestCase {
                 point.tap()
             }
         )
+        if !found, app.state == .runningForeground { capture("failed-share-extension") }
         XCTAssertTrue(found, "\(phase) extension did not open from \(route). \(app.debugDescription)")
         XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10),
                       "\(phase) extension did not load its selection. \(app.debugDescription)")
