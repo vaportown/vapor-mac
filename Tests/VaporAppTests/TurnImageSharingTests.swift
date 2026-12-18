@@ -32,14 +32,14 @@ final class TurnImageSharingTests: XCTestCase {
     // spec[verify session.live.revocation] spec[verify session.content.relay-opt-in]
     func testImageAndSummaryReplaceEachOtherBeforeAnyAsyncWork() throws {
         let choice = try selection()
-        let first = TurnImageVisit(), second = TurnImageVisit()
+        let first = TurnVisit(), second = TurnVisit()
         let store = choice.store
         store.isMainWindowOpen = true
         var revoked = 0
         let earlier = choice.replaceAccess { revoked += 1 }
         first.review(store.connectionGeneration)
         XCTAssertTrue(store.chapterAccess === earlier)
-        func approve(_ visit: TurnImageVisit) {
+        func approve(_ visit: TurnVisit) {
             visit.allow { generation, withdraw in
                 XCTAssertEqual(generation, store.connectionGeneration)
                 return choice.replaceAccess(withdraw: withdraw)
@@ -111,35 +111,38 @@ final class TurnImageSharingTests: XCTestCase {
         let info = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any])
         XCTAssertTrue(String(describing: info).contains(marker))
         let displayed = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
-        let sent = try await TurnImageOffer.encode(displayed)
-        let expected = try await TurnImageOffer.encode(original)
+        let sent = try await TurnOffer.encode(displayed)
+        let expected = try await TurnOffer.encode(original)
         XCTAssertEqual(sent, expected)
         let clean = try XCTUnwrap(CGImageSourceCreateWithData(sent as CFData, nil))
         let props = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(clean, 0, nil) as? [String: Any])
         XCTAssertFalse(String(describing: props).contains(marker))
         XCTAssertEqual(CGImageSourceCreateImageAtIndex(clean, 0, nil)?.width, 252)
         do {
-            _ = try await TurnImageOffer.encode(chart(width: 480, height: 480, noise: true))
+            _ = try await TurnOffer.encode(chart(width: 480, height: 480, noise: true))
             XCTFail("Sent an oversized PNG")
         } catch let error as CocoaError { XCTAssertEqual(error.code, .fileReadTooLarge) }
         do {
-            _ = try await TurnImageOffer.encode(chart(width: 1601))
+            _ = try await TurnOffer.encode(chart(width: 1601))
             XCTFail("Accepted a preview outside the display bound")
         } catch let error as CocoaError { XCTAssertEqual(error.code, .fileReadCorruptFile) }
     }
 }
 
 #if DEBUG
-private struct ImageConsentFixture: View {
+private struct TurnConsentFixture: View {
     let chart: CGImage
-    let visit: TurnImageVisit
+    let visit: TurnVisit
+    let original: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Latest turn").font(VaporFont.bold(13))
-            Image(decorative: chart, scale: 1)
-            TurnImageConsent(phase: visit.phase, turn: 5,
+            if let original { VaporMarkdown(original) }
+            else { Image(decorative: chart, scale: 1) }
+            TurnConsent(phase: visit.phase, turn: 5,
                 summary: "Median launch time fell from 62 ms to 16 ms over seven builds.",
+                original: original,
                 review: { visit.review(7) },
                 allow: { visit.allow { _, _ in throw CocoaError(.fileReadNoPermission) } },
                 stop: { visit.stop() })
@@ -153,6 +156,42 @@ private struct ImageConsentFixture: View {
 extension TurnImageSharingTests {
     // spec[verify summary.media.context] spec[verify session.content.relay-opt-in]
     func testReviewCancelAndRecoverOnNarrowAndWideMac() throws {
+        try reviewCancelAndRecover(original: nil)
+    }
+
+    // spec[verify session.content.relay-opt-in] spec[verify session.live.revocation]
+    func testReviewLiteralReplyAndCancelBeforeAllowingOnMac() throws {
+        try reviewCancelAndRecover(original: "Read [results](https://example.test/private) for all seven builds.")
+    }
+
+    // spec[verify session.content.relay-opt-in]
+    func testLongLiteralSourceScrollsWithoutPushingTheReviewControlsOutOfReach() throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        let reply = String(repeating: "Review the full [report](https://example.test/long).\n", count: 60)
+        let view = TurnConsent(phase: .review, turn: 5, summary: "The report is ready.", original: reply,
+                               review: {}, allow: {}, stop: {})
+            .padding(18)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(VaporTheme.panelBg)
+            .environment(\.accessibilityEnabled, true)
+        let folder = ProcessInfo.processInfo.environment["VLINT_WALK_DIR"].map { URL(fileURLWithPath: $0) }
+        let output = folder?.appendingPathComponent("turn-reply-long-320.png") ??
+            FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        defer { if folder == nil { try? FileManager.default.removeItem(at: output) } }
+        try SnapshotRenderer.renderPNG(view: view, to: output, size: CGSize(width: 320, height: 540)) { host in
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.turnReply.allow", enabled: true)
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.turnReply.cancel", enabled: true)
+            @MainActor func scrollable(_ view: NSView) -> Bool {
+                if let scroll = view as? NSScrollView, let document = scroll.documentView,
+                   scroll.contentView.bounds.height > 0, document.frame.height > scroll.contentView.bounds.height { return true }
+                return view.subviews.contains { scrollable($0) }
+            }
+            XCTAssertTrue(scrollable(host))
+        }
+    }
+
+    private func reviewCancelAndRecover(original: String?) throws {
         _ = NSApplication.shared
         VaporFonts.register()
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -160,19 +199,21 @@ extension TurnImageSharingTests {
         defer { try? FileManager.default.removeItem(at: scratch) }
         let output = ProcessInfo.processInfo.environment["VLINT_WALK_DIR"].map { URL(fileURLWithPath: $0) } ?? scratch
         for width in [320, 480] {
-            let visit = TurnImageVisit()
-            let view = ImageConsentFixture(chart: try chart(), visit: visit)
+            let visit = TurnVisit()
+            let view = TurnConsentFixture(chart: try chart(), visit: visit, original: original)
                 .environment(\.accessibilityEnabled, true)
-            let size = CGSize(width: width, height: 500)
+            let size = CGSize(width: width, height: original == nil ? 500 : 620)
+            let controls = original == nil ? "vapor.turnImage." : "vapor.turnReply."
+            let prefix = original == nil ? "turn-image" : "turn-reply"
             try SnapshotRenderer.renderPNG(view: view, to: scratch.appendingPathComponent("end.png"), size: size) { host in
                 @MainActor func button(_ id: String) throws -> AnyObject {
-                    try SnapshotRenderer.element(in: host, id: "vapor.turnImage." + id, enabled: true)
+                    try SnapshotRenderer.element(in: host, id: controls + id, enabled: true)
                 }
                 @MainActor func press(_ id: String) throws {
                     XCTAssertEqual(try button(id).accessibilityPerformPress?(), true)
                 }
                 @MainActor func save(_ name: String) throws {
-                    let path = output.appendingPathComponent("turn-image-\(name)-\(width).png")
+                    let path = output.appendingPathComponent("\(prefix)-\(name)-\(width).png")
                     host.displayIfNeeded()
                     try SnapshotRenderer.writePNG(host, to: path, size: size)
                 }
@@ -181,6 +222,9 @@ extension TurnImageSharingTests {
                 try press("review")
                 _ = try button("allow")
                 _ = try button("cancel")
+                if let original {
+                    _ = try SnapshotRenderer.element(in: host, id: "vapor.turnReply.source", text: original)
+                }
                 XCTAssertNil(visit.attempt)
                 try save("review")
                 try press("cancel")

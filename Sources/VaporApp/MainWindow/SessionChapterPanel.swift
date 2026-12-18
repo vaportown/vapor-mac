@@ -177,7 +177,7 @@ struct SessionChapterList: View {
                     LastReply(text: reply)
                 } else if let latest {
                     turnRow(latest, label: result.source == .summaries ? "Latest turn" : "Latest activity")
-                        .environment(\.latestImagePage, result.source == .summaries ? result : nil)
+                        .environment(\.latestSharedTurn, result.source == .summaries ? result : nil)
                 }
             }
             // The visible batch is the lifetime of an original excerpt. If it

@@ -49,16 +49,21 @@ public enum NearbyFilePreview {
                 && sha256.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
         }
 
-        /// A separate, single-image visit has exactly one block. It can
-        /// never be expanded into a Files selection or a command.
-        package static func turnPNG(bytes: Int, sha256: String) throws -> Self {
-            let offer = Self(format: .png, bytes: bytes, sha256: sha256, first: start)
+        /// A separate turn invitation has exactly one block. It can never
+        /// be expanded into a Files selection or a command.
+        package static func turn(format: Format, bytes: Int, sha256: String) throws -> Self {
+            let offer = Self(format: format, bytes: bytes, sha256: sha256, first: start)
             guard offer.turnRequest != nil else { throw CocoaError(.coderInvalidValue) }
             return offer
         }
 
         package var turnRequest: Int? {
-            valid && format == .png && first == Self.start && bytes <= blockSize ? first : nil
+            guard valid, first == Self.start else { return nil }
+            switch format {
+            case .png: return bytes <= blockSize ? first : nil
+            case .markdown: return bytes <= OriginalTurnRequest.maximumReplyBytes ? first : nil
+            default: return nil
+            }
         }
 
         func length(_ index: Int) -> Int {

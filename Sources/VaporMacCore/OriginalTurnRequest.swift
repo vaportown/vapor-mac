@@ -6,6 +6,7 @@ import Foundation
 /// Compare the six wire identifiers byte for byte. Swift string equality
 /// would otherwise let different Unicode spellings identify the same reply.
 package struct OriginalTurnRequest: Codable, Sendable {
+    package static let maximumReplyBytes = 65_536
     let host: String
     let row: String
     let session: String
@@ -36,6 +37,16 @@ package struct OriginalTurnRequest: Codable, Sendable {
         private enum CodingKeys: String, CodingKey { case state, source_revision, response, attachments }
         fileprivate var checkedIdentity: [Data]?
 
+        /// Grant text only from a response certified for this exact turn.
+        /// A reply consisting solely of attachments has no text to share.
+        package func originalText(for request: OriginalTurnRequest) throws -> Data {
+            guard checkedIdentity == request.identity, !response.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  response.utf8.count <= OriginalTurnRequest.maximumReplyBytes else {
+                throw CocoaError(.fileReadNoPermission)
+            }
+            return Data(response.utf8)
+        }
+
         /// Only read(_:) can certify a reply. A second, independently valid
         /// request must not borrow another turn's reviewed attachment.
         package func contains(_ attachment: Attachment, for request: OriginalTurnRequest) -> Bool {
@@ -62,7 +73,7 @@ package struct OriginalTurnRequest: Codable, Sendable {
         try verify(bytes)
         var reply = try JSONDecoder().decode(Reply.self, from: bytes)
         guard reply.state == "ready", Self.digest(reply.source_revision),
-              reply.response.utf8.count <= 65536,
+              reply.response.utf8.count <= Self.maximumReplyBytes,
               !reply.attachments.isEmpty || !reply.response.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               reply.attachments.count <= 32, Set(reply.attachments.map(\.id)).count == reply.attachments.count,
               reply.attachments.allSatisfy({ attachment in

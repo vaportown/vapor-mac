@@ -21,15 +21,12 @@ public final class PairedSessionQuestion {
         let receipt: @MainActor (String) async throws -> Data
         let remembered: @MainActor () throws -> String?
         let remember: @MainActor (String) throws -> Void
+        var pending: PairedReceipt.Index?
     }
 
-    private struct Receipt: Decodable {
-        enum Outcome: String, Decodable {
-            case applied, elsewhere = "already_resolved_elsewhere", notApplied = "not_applied"
-            case unknown = "outcome_unknown", unavailable
-        }
+    struct Receipt: Decodable {
         let request_id: String
-        let disposition: Outcome
+        let disposition: PairedReceipt.Outcome
 
         init(_ data: Data, for id: String) throws {
             guard data.count <= 512, PortableViewJSON.accepts(data),
@@ -125,6 +122,7 @@ public final class PairedSessionQuestion {
                 let receipt = try Receipt(await channel.receipt(id), for: id)
                 guard live(attempt) else { return }
                 guard receipt.disposition == .notApplied else { resolve(receipt); return }
+                try channel.pending?.consume(locator, request: id)
                 if previous != .notApplied { finish(.notApplied); return }
                 sameAnswerRequired = true
             }
@@ -167,6 +165,7 @@ public final class PairedSessionQuestion {
             }
             try channel.remember(rebuilt.request_id)
             guard live(attempt) else { return }
+            try channel.pending?.remember(locator, request: rebuilt.request_id)
             finish(.sending)
             sent = true
             let receipt = try Receipt(await channel.answer(data), for: rebuilt.request_id)
@@ -178,6 +177,9 @@ public final class PairedSessionQuestion {
     }
 
     private func resolve(_ receipt: Receipt) {
+        if receipt.disposition != .unknown {
+            try? channel.pending?.consume(locator, request: receipt.request_id)
+        }
         switch receipt.disposition {
         case .applied: finish(.applied)
         case .elsewhere: finish(.elsewhere)

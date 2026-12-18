@@ -19,6 +19,16 @@
       {"kind": "journey", "file": "vlint.journeys.json", "key": "mac-turn-image"},
       {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-turn-image"}
     ],
+    "summary.reader.disclosure": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "read-session-chapters"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-turn-reply"}
+    ],
+    "session.turn.fold": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "read-session-chapters"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "mac-turn-reply"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-turn-reply"},
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-turn-image"}
+    ],
     "session.grid.avatar": [
       {"kind": "journey", "file": "vlint.journeys.json", "key": "session-window-model"}
     ],

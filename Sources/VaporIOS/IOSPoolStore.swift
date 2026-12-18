@@ -117,6 +117,7 @@ final class IOSPoolStore {
             guard !SessionIdentity.same(oldValue, cloudToken) else { return }
             if !isPreview, let oldValue {
                 IOSTabKeychain.signedOut()
+                PairedReceipt.signedOut()
                 let meeting = currentDraft.meeting
                 if meeting.active { meeting.finish(Date()) }
                 meeting.discard()
@@ -165,6 +166,7 @@ final class IOSPoolStore {
     var apnsTokenHex: String?
     var registeredDevice: RegisteredDevice?
     var notifications = PhoneNotifications()
+    let microphone: MobileRecording.Permission
 
     let recorder: FlightRecorder
     let isPreview: Bool
@@ -208,6 +210,7 @@ final class IOSPoolStore {
     init() {
         self.modelPreference = SessionModelPreference(defaults: .standard)
         self.isPreview = false
+        self.microphone = MobileRecording.Permission(inspect: MobileRecording.Access.current)
         // Fail fast offline and require TLS 1.3 minimum for system post-quantum key exchange.
         self.session = URLSession(configuration: VaporClient.makeRelaySessionConfiguration())
         self.recorder = FlightRecorder(logFileURL: FlightRecorder.defaultLogFileURL())
@@ -235,6 +238,12 @@ final class IOSPoolStore {
     init(preview scenario: IOSPreviewScenario) {
         self.modelPreference = .init()
         self.isPreview = true
+        self.microphone = MobileRecording.Permission {
+            #if targetEnvironment(simulator)
+            if IOSPreview.microphoneRecovery { return IOSPreview.microphoneAccess }
+            #endif
+            return .undetermined
+        }
         let config = URLSessionConfiguration.ephemeral
         #if targetEnvironment(simulator)
         config.protocolClasses = scenario == .sessionArchive ? [IOSArchiveJourneyReply.self] : [IOSPreviewNetworkBlocker.self]
@@ -257,7 +266,9 @@ final class IOSPoolStore {
 
     func handleSceneBecameActive() {
         sceneActive = true
+        if isSignedIn { microphone.refresh() }
         guard !isPreview else { return }
+        PairedReceipt.removeExpired()
         nowSecs = UInt64(Date().timeIntervalSince1970)
         startTickTimer()
         Task { [weak self] in await self?.refreshUpdatePolicy() }
@@ -998,7 +1009,7 @@ final class IOSPoolStore {
             if attemptedLaunch, !unconfirmed, !confirmedRepeat { owner.rejectLaunch(revision: revision) }
             if !Task.isCancelled, activeWorkspace(), accountVisit == visit {
                 if stillCurrent() {
-                    let message = unconfirmed ? Self.unconfirmedMessage : Self.dispatchAdvice(error)
+                    let message = unconfirmed ? Self.unconfirmedMessage : Self.dispatchAdvice(error, attemptedLaunch: attemptedLaunch)
                     handleActionError(error, message: message)
                 } else { handleReadAccessError(error) }
             }
@@ -1006,7 +1017,12 @@ final class IOSPoolStore {
         }
     }
 
-    private static func dispatchAdvice(_ error: Error) -> String? {
+    private static func dispatchAdvice(_ error: Error, attemptedLaunch: Bool) -> String? {
+        if !attemptedLaunch,
+           error is DecodingError || (error as? VaporClientError) == .invalidResponse
+            || (error as? URLError)?.code == .cannotParseResponse {
+            return "Vapor couldn’t read your Mac’s response. Tap Send to try again."
+        }
         if (error as? URLError)?.code == .notConnectedToInternet {
             return "You’re offline. Reconnect to send your prompt."
         }

@@ -1188,6 +1188,13 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.mac-turn-reply-withdrawn": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/mac-turn-reply/steps/2/image",
+      "value": "turn-reply-review-320.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.mac-turn-image-action": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/mac-turn-image/steps/1/action",
@@ -1228,7 +1235,7 @@
         {"action": "Press Send while the keyboard is open and the connection fails.", "expect": "The error appears above the keyboard. Cancel and reopen the composer to see the same draft without the old error.", "image": "ios-send-failure.png"},
         {"action": "Choose Auto for the Mac, send a prompt, and lose the launch reply.", "expect": "Vapor asks you to check Sessions before sending again. Editing the draft clears the warning.", "image": "ios-send-unconfirmed.png"},
         {"action": "After a lost reply, tap Send again without changing the draft.", "expect": "Check Sessions keeps the draft. Only Send again starts a second request.", "image": "ios-send-repeat.png"},
-        {"action": "Enter https://example.org/reading for Studio and lose the connection before launch.", "expect": "The link stays in the draft. Retry sends the exact link as the person’s writing to Studio. Cancel after a lost reply sends nothing. Only an explicit repeat opens the confirmed session.", "image": "ios-link-draft.png"},
+        {"action": "Send https://example.org/reading to Studio and get an unreadable response while Vapor checks the Mac.", "expect": "The link stays in the draft. Vapor says to tap Send to retry. The retry sends the exact link as the person’s writing to Studio. After a lost launch reply, Cancel sends nothing. Only Send again opens the confirmed session.", "image": "ios-link-draft.png"},
         {"action": "Write a prompt and choose an online Mac.", "expect": "Draft Mission brief… appears for the chosen Mac.", "image": "ios-mission-action.png"},
         {"action": "Tap Draft Mission brief… and edit the title. Go back and discard the edit.", "expect": "New Mission opens with the prompt as its brief. Back returns to the same unsent draft.", "image": "ios-prompt-brief.png"}
       ],
@@ -1344,6 +1351,13 @@
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-access-and-hosts/steps/17/image",
       "value": "ios-notifications-off.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-microphone-revoked": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-access-and-hosts/steps/22/image",
+      "value": "ios-microphone-ready.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
@@ -1607,9 +1621,16 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.ios-meeting-recovered": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-meeting-notes/steps/0/image",
+      "value": "ios-notes-interrupted.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.ios-meeting-notes": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-meeting-notes/steps/1/image",
+      "pointer": "/journeys/ios-meeting-notes/steps/2/image",
       "value": "ios-notes-interrupted.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
@@ -1618,6 +1639,13 @@
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-turn-image/steps/3/image",
       "value": "ios-turn-image-wide.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-turn-reply-withdrawn": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-turn-reply/steps/4/image",
+      "value": "ios-turn-reply-folded.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
@@ -1684,10 +1712,17 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
-    "replay.ios-question-receipt": {
+    "replay.ios-question-reopened": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-session-question/steps/2/image",
       "value": "ios-question-check.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-question-receipt": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-session-question/steps/3/image",
+      "value": "ios-question-reopened.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },

@@ -1,6 +1,7 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import CryptoKit
 import Foundation
 @testable import VaporMacCore
 @testable import VaporTabLink
@@ -20,10 +21,16 @@ final class NearbyTurnImageTests: XCTestCase {
         var interrupt: (() -> Void)?
         var pause = false
         var reading = false
+        let kind: NearbyTurn.Kind
+        var text = "Private original."
+        var transmitted: Data?
+        var bytes: Data { kind == .png ? pixel : Data(text.utf8) }
         var pixel = Data(base64Encoded:
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
 
-        func source() throws -> NearbyTurnImage.Source {
+        init(kind: NearbyTurn.Kind = .png) { self.kind = kind }
+
+        func source() throws -> NearbyTurn.Source {
             var row = TaskRecord(id: "fixture-task", prompt: "Private prompt", title: "", provider: .claude,
                 cwd: "", project: "", rexSession: "", sessionId: "fixture-wrapper", state: .working,
                 headline: "", createdAtSecs: 1, updatedAtSecs: 3, hostId: "fixture-host")
@@ -44,25 +51,157 @@ final class NearbyTurnImageTests: XCTestCase {
             var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])
             fields["exchange_id"] = replyExchange ?? exchange
             fields["state"] = "ready"
-            fields["response"] = "Private original."
+            fields["response"] = text
             fields["source_revision"] = revision
             fields["attachments"] = [["id": String(repeating: "b", count: 64), "label": "Private name", "kind": "image"]]
             let bytes = try JSONSerialization.data(withJSONObject: fields)
             let reply = try JSONDecoder().decode(OriginalTurnRequest.self, from: bytes).read(bytes)
-            return try NearbyTurnImage.Source(visit: visit, owner: owner, row: row, features: features,
-                                              history: history, original: original, reply: reply,
-                                              attachment: XCTUnwrap(reply.attachments.first))
+            let selection: NearbyTurn.Selection = kind == .png ? .png(try XCTUnwrap(reply.attachments.first)) : .reply
+            return try NearbyTurn.Source(visit: visit, owner: owner, row: row, features: features,
+                                         history: history, original: original, reply: reply, selection: selection)
         }
 
-        func approve() async throws -> NearbyTurnImage.Publisher {
-            try await .approve(source(), png: pixel, current: { try self.source() }) {
+        func approve() async throws -> NearbyTurn.Publisher {
+            try await .approve(source(), reviewed: bytes, current: { try self.source() }) {
                 self.readCount += 1
                 self.reading = true
                 defer { self.reading = false }
                 if self.pause { try? await Task.sleep(for: .seconds(7)) }
                 self.interrupt?()
-                return self.pixel
+                return self.transmitted ?? self.bytes
             }
+        }
+    }
+
+    // spec[verify session.content.relay-opt-in] spec[verify session.summary.relay-form]
+    // spec[verify session.turn.fold+4] spec[verify session.timeline.not-stored]
+    @MainActor func testExactReplyRequiresItsOwnCodeAndOneTapThenDisappearsOnWithdrawal() async throws {
+        let fixture = Fixture(kind: .reply)
+        fixture.text = "Private **beginning**\n\n" + String(repeating: "é", count: 32_000) + "\n\n/end"
+        fixture.text += String(repeating: "x", count: 65_536 - fixture.bytes.count)
+        let publisher = try await fixture.approve()
+        let binding = try fixture.source().binding
+        let metadata = try await publisher.reply(nil)
+        let raw = String(decoding: metadata, as: UTF8.self)
+        for field in ["private", "fixture", "synthetic-account", "exchange", "attachment", fixture.revision,
+                      String(repeating: "b", count: 64), "/end", "beginning"] {
+            XCTAssertFalse(raw.localizedCaseInsensitiveContains(field))
+        }
+        XCTAssertThrowsError(try SharedChapterHistory.read(metadata, expand: nil))
+        do {
+            try await NearbyTurn.Reader().connect(using: { _ in metadata }, onClose: {})
+            XCTFail("The image reader admitted a reply.")
+        } catch {}
+        let (host, viewer, reader) = try await link(publisher, binding: binding, kind: .reply)
+        defer { viewer.close(); host.close() }
+        let code = try XCTUnwrap(host.code)
+        let port = try XCTUnwrap(host.port)
+        try await reader.connect(using: viewer.update, onClose: viewer.close)
+        let preview = try XCTUnwrap(reader.preview)
+        XCTAssertEqual(preview.label, "Original reply from turn 5")
+        XCTAssertEqual(preview.summary, fixture.summary)
+        XCTAssertNil(host.code)
+        XCTAssertNil(reader.response)
+        let competing = try NearbyHistoryViewer(binding: binding, code: code, loopback: port, mode: .turnReply)
+        defer { competing.close() }
+        let limit = Task {
+            try await Task.sleep(for: .seconds(2))
+            competing.close()
+        }
+        defer { limit.cancel() }
+        do {
+            _ = try await competing.update(expand: nil)
+            XCTFail("A second viewer joined the same grant.")
+        } catch {}
+        XCTAssertEqual(fixture.readCount, 0)
+        try await reader.open(preview)
+        XCTAssertEqual(reader.response.map { Data($0.utf8) }, fixture.bytes)
+        XCTAssertNil(reader.image)
+        do {
+            try await reader.open(preview)
+            XCTFail("A second tap reused the grant.")
+        } catch {}
+        try await reader.refresh()
+        XCTAssertEqual(fixture.readCount, 1)
+        host.close()
+        let until = ContinuousClock.now + .seconds(3)
+        while reader.preview != nil && ContinuousClock.now < until { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNil(reader.preview)
+        XCTAssertNil(reader.response)
+        fixture.text += "x"
+        XCTAssertThrowsError(try fixture.source())
+    }
+
+    // spec[verify session.live.revocation] spec[verify session.content.relay-opt-in]
+    @MainActor func testChangedApprovalDuringReplyReadRejectsEvenCanonicallyEquivalentText() async throws {
+        for change in 0..<9 {
+            let fixture = Fixture(kind: .reply)
+            fixture.text = "Checked caf\u{e9}."
+            let publisher = try await fixture.approve()
+            let reader = NearbyTurn.Reader(kind: .reply)
+            try await reader.connect(using: publisher.reply, onClose: publisher.close)
+            let preview = try XCTUnwrap(reader.preview)
+            fixture.interrupt = { [unowned fixture] in
+                switch change {
+                case 0: fixture.owner = "different"
+                case 1: fixture.exchange = "different"
+                case 2: fixture.revision = String(repeating: "c", count: 64)
+                case 3: fixture.visit = UUID()
+                case 4: fixture.transmitted = Data(repeating: 65, count: fixture.bytes.count)
+                case 5: fixture.summary = "A new result."
+                case 6: fixture.turn += 1
+                case 7: fixture.text = "Checked cafe\u{301}."
+                default: publisher.close()
+                }
+            }
+            do {
+                try await reader.open(preview)
+                XCTFail("A changed reply survived case \(change).")
+            } catch {}
+            XCTAssertEqual(fixture.readCount, 1)
+            XCTAssertNil(reader.response)
+            XCTAssertNil(reader.preview)
+        }
+        let fixture = Fixture(kind: .reply)
+        let publisher = try await fixture.approve()
+        let reader = NearbyTurn.Reader(kind: .reply)
+        try await reader.connect(using: publisher.reply, onClose: publisher.close)
+        try await reader.open(XCTUnwrap(reader.preview))
+        XCTAssertNotNil(reader.response)
+        fixture.text += " Edited."
+        do {
+            try await reader.refresh()
+            XCTFail("Edited original survived the heartbeat.")
+        } catch {}
+        XCTAssertNil(reader.response)
+        XCTAssertNil(reader.preview)
+    }
+
+    // spec[verify session.content.relay-opt-in] spec[verify session.summary.relay-form]
+    @MainActor func testReplyRejectsAnotherReceiptInvalidUTF8ControlsOrOversizeEvenWithMatchingDigest() async throws {
+        let fixture = Fixture(kind: .reply)
+        fixture.replyExchange = "not-this-turn"
+        XCTAssertThrowsError(try fixture.source())
+        fixture.replyExchange = nil
+        fixture.text = " \n\t "
+        XCTAssertThrowsError(try fixture.source())
+        fixture.text = "Not\u{0}safe"
+        XCTAssertThrowsError(try fixture.source())
+        for body in [Data([0xff]), Data(" \t ".utf8), Data([65, 0]), Data(repeating: 65, count: 65_537)] {
+            let digest = SHA256.hash(data: body).map { String(format: "%02x", $0) }.joined()
+            let metadata = try JSONSerialization.data(withJSONObject: [
+                "turn": 5, "kind": "reply", "summary": "Checked it.",
+                "offer": ["first": 3 << 30, "sha256": digest, "bytes": body.count, "format": "text/markdown"]
+            ], options: [.sortedKeys])
+            let reader = NearbyTurn.Reader(kind: .reply)
+            do {
+                try await reader.connect(using: { $0 == nil ? metadata : body }, onClose: {})
+                if body.count > 65_536 { XCTFail("Offered more than one bounded reply.") }
+                if let preview = reader.preview { try await reader.open(preview) }
+                XCTFail("Admitted invalid original bytes.")
+            } catch {}
+            XCTAssertNil(reader.preview)
+            XCTAssertNil(reader.response)
         }
     }
 
@@ -81,7 +220,7 @@ final class NearbyTurnImageTests: XCTestCase {
             XCTAssertFalse(text.localizedCaseInsensitiveContains(field))
         }
         XCTAssertThrowsError(try SharedChapterHistory.read(page, expand: nil))
-        let viewer = NearbyTurnImage.Reader()
+        let viewer = NearbyTurn.Reader()
         try await viewer.connect(using: host.reply, onClose: host.close)
         let preview = try XCTUnwrap(viewer.preview)
         XCTAssertEqual(preview.label, "PNG from turn 5")
@@ -112,7 +251,7 @@ final class NearbyTurnImageTests: XCTestCase {
             let item = Fixture()
             item.summary = "Checked the caf\u{e9} chart."
             let host = try await item.approve()
-            let viewer = NearbyTurnImage.Reader()
+            let viewer = NearbyTurn.Reader()
             try await viewer.connect(using: host.reply, onClose: host.close)
             let preview = try XCTUnwrap(viewer.preview)
             item.interrupt = { [unowned item] in
@@ -163,14 +302,14 @@ final class NearbyTurnImageTests: XCTestCase {
         let legacy = Data(#"{"chapters":[{"first":1,"last":1}],"latest":"Ready.","pending":false}"#.utf8)
         XCTAssertNoThrow(try SharedChapterHistory.read(legacy, expand: nil))
         do {
-            try await NearbyTurnImage.Reader().connect(using: { _ in legacy }, onClose: {})
+            try await NearbyTurn.Reader().connect(using: { _ in legacy }, onClose: {})
             XCTFail("A v1 page entered the image visit.")
         } catch {}
         for (key, value) in [("kind", "svg" as Any), ("turn", 0), ("summary", "/private/path"), ("name", "private")] {
             var page = parsed
             page[key] = value
             let altered = try JSONSerialization.data(withJSONObject: page, options: [.sortedKeys])
-            let viewer = NearbyTurnImage.Reader()
+            let viewer = NearbyTurn.Reader()
             var closed = false
             do {
                 try await viewer.connect(using: { _ in altered }, onClose: { closed = true })
@@ -179,7 +318,7 @@ final class NearbyTurnImageTests: XCTestCase {
             XCTAssertTrue(closed)
             XCTAssertNil(viewer.preview)
         }
-        let viewer = NearbyTurnImage.Reader()
+        let viewer = NearbyTurn.Reader()
         try await viewer.connect(using: { index in
             if index == nil { return body }
             return Data(repeating: 0, count: fixture.pixel.count)
@@ -200,10 +339,11 @@ final class NearbyTurnImageTests: XCTestCase {
         XCTAssertEqual(fixture.readCount, 1)
     }
 
-    @MainActor private func link(_ publisher: NearbyTurnImage.Publisher, binding: Data,
+    @MainActor private func link(_ publisher: NearbyTurn.Publisher, binding: Data, kind: NearbyTurn.Kind = .png,
                                  ownerBinding: Data? = nil, issued: Date = Date()) async throws
-        -> (NearbyHistoryHost, NearbyHistoryViewer, NearbyTurnImage.Reader) {
-        let host = try NearbyHistoryHost(binding: binding, loopback: true, mode: .turnPNG,
+        -> (NearbyHistoryHost, NearbyHistoryViewer, NearbyTurn.Reader) {
+        let mode: HistoryInvitation.Mode = kind == .png ? .turnPNG : .turnReply
+        let host = try NearbyHistoryHost(binding: binding, loopback: true, mode: mode,
                                          issued: issued, read: publisher.reply)
         host.onClose = publisher.close
         do {
@@ -213,8 +353,8 @@ final class NearbyTurnImageTests: XCTestCase {
             let code = try XCTUnwrap(host.code)
             XCTAssertThrowsError(try NearbyHistoryViewer(binding: binding, code: code, loopback: port))
             let viewer = try NearbyHistoryViewer(binding: ownerBinding ?? binding, code: code,
-                                                  loopback: port, mode: .turnPNG)
-            let reader = NearbyTurnImage.Reader()
+                                                  loopback: port, mode: mode)
+            let reader = NearbyTurn.Reader(kind: kind)
             viewer.onClose = { [weak reader] in reader?.close() }
             return (host, viewer, reader)
         } catch {
@@ -226,7 +366,7 @@ final class NearbyTurnImageTests: XCTestCase {
     // spec[verify digest.sealed+2] spec[verify session.live.revocation]
     @MainActor func testEncryptedVisitRequiresFreshApprovalAndTapAfterRevocation() async throws {
         let fixture = Fixture()
-        var prior: NearbyTurnImage.Reader.Preview?
+        var prior: NearbyTurn.Reader.Preview?
         for index in 0..<2 {
             let publisher = try await fixture.approve()
             let (host, viewer, reader) = try await link(publisher, binding: fixture.source().binding)

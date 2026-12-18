@@ -4,7 +4,64 @@
 import XCTest
 import VaporMacCore
 
-final class MobileRecordingTests: XCTestCase {
+// Linux discovery transfers this case to the permission test on the main actor.
+// Every recording, request and simulated system belongs to one invocation.
+final class MobileRecordingTests: XCTestCase, @unchecked Sendable {
+    // spec[verify ui.settings.current] spec[verify ui.settings.confirm]
+    @MainActor
+    func testSettingsAndRecorderReadCurrentAccessEvenWhenAnOlderRequestFinishesLast() async {
+        final class System {
+            var access = MobileRecording.Access.undetermined
+            var requests = 0
+        }
+        for latest in [MobileRecording.Access.denied, .granted] {
+            let system = System()
+            let permission = MobileRecording.Permission { system.access }
+            permission.refresh()
+            XCTAssertEqual(permission.label, "Not requested")
+            XCTAssertEqual(system.requests, 0)
+            let allowed = await permission.requestOnGesture {
+                system.requests += 1
+                XCTAssertTrue(permission.requesting)
+                let duplicate = await permission.requestOnGesture {
+                    system.requests += 1
+                    return true
+                }
+                XCTAssertFalse(duplicate)
+                system.access = latest
+                permission.refresh()
+                XCTAssertEqual(permission.access, latest)
+                return latest != .granted
+            }
+            XCTAssertFalse(allowed, "A stale reply cannot start audio, even if access changed to Allowed.")
+            XCTAssertFalse(permission.requesting)
+            XCTAssertEqual(permission.access, latest)
+            XCTAssertEqual(permission.label, latest == .granted ? "Allowed" : "Off")
+            let next = await permission.requestOnGesture {
+                system.requests += 1
+                return false
+            }
+            XCTAssertEqual(next, latest == .granted)
+            XCTAssertEqual(system.requests, 1)
+        }
+    }
+
+    // spec[verify ui.settings.current] spec[verify app.notes.transcribe]
+    func testReturningWithoutAccessStopsAnOpenRecordingAndNeverResumesIt() throws {
+        for mode in [MobileRecording.Mode.hold, .handsFree] {
+            for revoked in [MobileRecording.Access.denied, .unknown, .undetermined] {
+                var state = MobileRecording()
+                let id = try XCTUnwrap(state.request(mode, foreground: true))
+                state.started(at: Date())
+                XCTAssertFalse(state.shouldInterrupt(for: .granted))
+                XCTAssertTrue(state.shouldInterrupt(for: revoked))
+                state.end()
+                XCTAssertFalse(state.shouldInterrupt(for: revoked))
+                XCTAssertFalse(state.canOpen(id, foreground: true, granted: true, access: .granted))
+            }
+        }
+    }
+
     func testPermissionCanOnlyOpenTheForegroundGestureThatRequestedIt() throws {
         var state = MobileRecording()
         XCTAssertNil(state.request(.handsFree, foreground: false))

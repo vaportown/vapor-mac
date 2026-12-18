@@ -7,10 +7,30 @@ import ImageIO
 import Observation
 import VaporMacCore
 
-/// One reviewed image for one completed turn. A fresh visit requires a new
+/// One reviewed image or reply for one completed turn. A fresh visit requires a new
 /// approval. The caller supplies the authenticated request and close callbacks.
 // spec[impl session.content.relay-opt-in] spec[impl session.live.revocation]
-public enum NearbyTurnImage {
+public enum NearbyTurn {
+    public enum Kind: String, Codable, Sendable {
+        case png, reply
+        fileprivate var format: NearbyFilePreview.Format { self == .png ? .png : .markdown }
+    }
+
+    package enum Selection: Sendable {
+        case png(OriginalTurnRequest.Attachment)
+        case reply
+    }
+
+    private static func text(_ data: Data) throws -> String {
+        guard (1...OriginalTurnRequest.maximumReplyBytes).contains(data.count),
+              let value = String(data: data, encoding: .utf8), value.utf8.elementsEqual(data),
+              !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !value.unicodeScalars.contains(where: {
+                  $0.properties.generalCategory == .control && $0 != "\n" && $0 != "\r" && $0 != "\t"
+              }) else { throw CocoaError(.fileReadCorruptFile) }
+        return value
+    }
+
     /// Host-only authority. Never encode a request, an account or an attachment
     /// label into the offer. The Mac resolves this again around each local read.
     package struct Source: Equatable, Sendable {
@@ -20,16 +40,18 @@ public enum NearbyTurnImage {
         fileprivate var summary: String { String(decoding: summaryBytes, as: UTF8.self) }
         private let visit: UUID
         private let identity: [Data]
-        private let revision, attachmentID: String
+        private let revision: String
+        private let attachmentID: String?
+        fileprivate let textDigest: Data?
+        fileprivate var kind: Kind { textDigest == nil ? .png : .reply }
 
         package init(visit: UUID, owner: String, row: TaskRecord, features: DaemonFeatures,
                      history: SessionChapters, original: OriginalTurnRequest,
-                     reply: OriginalTurnRequest.Reply, attachment: OriginalTurnRequest.Attachment) throws {
+                     reply: OriginalTurnRequest.Reply, selection: Selection) throws {
             guard let scope = SharedChapterScope(row),
                   let request = SessionChapterRequest(task: row, features: features, local: true),
                   history.belongs(to: request), let latest = history.latestTurn, history.current?.last == latest.turn,
-                  request.original(latest, trail: history.trailSessionID)?.identity == original.identity,
-                  attachment.kind == "image", reply.contains(attachment, for: original)
+                  request.original(latest, trail: history.trailSessionID)?.identity == original.identity
             else { throw CocoaError(.fileReadNoPermission) }
             let page = try SharedChapterHistory(history, prompt: row.prompt)
             guard page.acceptsTabs, let summary = page.latest else { throw CocoaError(.fileReadNoPermission) }
@@ -39,22 +61,38 @@ public enum NearbyTurnImage {
             self.summaryBytes = Data(summary.utf8)
             self.identity = original.identity
             self.revision = reply.source_revision
-            self.attachmentID = attachment.id
+            switch selection {
+            case .png(let attachment):
+                guard attachment.kind == "image", reply.contains(attachment, for: original) else {
+                    throw CocoaError(.fileReadNoPermission)
+                }
+                attachmentID = attachment.id
+                textDigest = nil
+            case .reply:
+                let bytes = try reply.originalText(for: original)
+                _ = try NearbyTurn.text(bytes)
+                attachmentID = nil
+                textDigest = Data(SHA256.hash(data: bytes))
+            }
         }
     }
 
-    /// Only the approved, generated summary goes with the PNG. No earlier
-    /// chapters, expanded turns, input proof or library reference.
+    /// Only the approved, generated summary accompanies this block descriptor.
+    /// No original text, attachment labels, input proof or library reference.
     // spec[impl session.summary.relay-form] spec[impl summary.media.context]
     private struct Page: Codable, Equatable {
-        enum Kind: String, Codable { case png }
         let turn: Int
         let kind: Kind
         let summary: String
         let offer: NearbyFilePreview.Offer
 
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.turn == rhs.turn && lhs.kind == rhs.kind && lhs.offer == rhs.offer &&
+                SessionIdentity.same(lhs.summary, rhs.summary)
+        }
+
         func encode() throws -> Data {
-            guard (1..<(1 << 31)).contains(turn), offer.turnRequest != nil,
+            guard (1..<(1 << 31)).contains(turn), offer.format == kind.format, offer.turnRequest != nil,
                   SharedChapterHistory.permitsTurnSummary(summary) else { throw CocoaError(.coderInvalidValue) }
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
@@ -69,7 +107,7 @@ public enum NearbyTurnImage {
         }
     }
 
-    /// The host keeps no copy of the PNG. Revalidate its digest against the
+    /// The publisher keeps no copy of the block. Revalidate its digest against the
     /// approved preview on the single read requested by the viewer.
     @MainActor package final class Publisher {
         package typealias Current = @MainActor @Sendable () async throws -> Source
@@ -81,22 +119,29 @@ public enum NearbyTurnImage {
         private var busy = false
 
         private init(_ source: Source, offer: NearbyFilePreview.Offer, current: @escaping Current, read: @escaping Read) {
-            grant = (source, Page(turn: source.turn, kind: .png, summary: source.summary, offer: offer))
+            grant = (source, Page(turn: source.turn, kind: source.kind, summary: source.summary, offer: offer))
             self.current = current
             self.read = read
         }
 
-        private static func offer(_ png: Data) throws -> NearbyFilePreview.Offer {
-            guard (1...NearbyFilePreview.blockSize).contains(png.count) else { throw CocoaError(.fileReadTooLarge) }
-            let digest = SHA256.hash(data: png).map { String(format: "%02x", $0) }.joined()
-            return try .turnPNG(bytes: png.count, sha256: digest)
+        private static func offer(_ bytes: Data, kind: Kind) throws -> NearbyFilePreview.Offer {
+            guard (1...NearbyFilePreview.blockSize).contains(bytes.count) else { throw CocoaError(.fileReadTooLarge) }
+            let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+            return try .turn(format: kind.format, bytes: bytes.count, sha256: digest)
         }
 
-        package static func approve(_ source: Source, png: Data,
+        package static func approve(_ source: Source, reviewed: Data,
                                     current: @escaping Current, read: @escaping Read) async throws -> Publisher {
-            let offer = try offer(png)
-            guard !Task.isCancelled, try await current() == source, !Task.isCancelled,
-                  case .image = await NearbyFileDisplay.decode(png, format: .png), !Task.isCancelled,
+            let offer = try offer(reviewed, kind: source.kind)
+            guard !Task.isCancelled, try await current() == source, !Task.isCancelled else { throw CancellationError() }
+            if let expected = source.textDigest {
+                guard Data(SHA256.hash(data: reviewed)) == expected else { throw CocoaError(.fileReadCorruptFile) }
+            } else {
+                guard case .image = await NearbyFileDisplay.decode(reviewed, format: .png) else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+            }
+            guard !Task.isCancelled,
                   try await current() == source, !Task.isCancelled else { throw CocoaError(.fileReadNoPermission) }
             return Publisher(source, offer: offer, current: current, read: read)
         }
@@ -127,10 +172,10 @@ public enum NearbyTurnImage {
                 guard advertised, request == page.offer.turnRequest, let read else { throw CancellationError() }
                 self.read = nil
                 try await validate()
-                let png = try await read()
+                let bytes = try await read()
                 try await validate()
-                guard try Self.offer(png) == page.offer else { throw CocoaError(.fileReadCorruptFile) }
-                return png
+                guard try Self.offer(bytes, kind: page.kind) == page.offer else { throw CocoaError(.fileReadCorruptFile) }
+                return bytes
             } catch {
                 close()
                 throw error
@@ -144,19 +189,22 @@ public enum NearbyTurnImage {
             public let id: UUID
             public let turn: Int
             public let summary: String
-            public var label: String { "PNG from turn \(turn)" }
+            public let kind: Kind
+            public var label: String { kind == .png ? "PNG from turn \(turn)" : "Original reply from turn \(turn)" }
         }
 
         public typealias Request = @MainActor @Sendable (Int?) async throws -> Data
         public private(set) var preview: Preview?
         public private(set) var image: CGImage?
+        public private(set) var response: String?
+        public let kind: Kind
         private var page: Page?
         private var closed = false
         private var busy = false
         private var request: Request?
         private var stop: (@MainActor () -> Void)?
 
-        public init() {}
+        public init(kind: Kind = .png) { self.kind = kind }
 
         /// Bind this reader once. Reconnecting requires another code, another
         /// reader, and a fresh tap even if the summary and PNG are identical.
@@ -173,6 +221,7 @@ public enum NearbyTurnImage {
             page = nil
             preview = nil
             image = nil
+            response = nil
             request = nil
             let end = stop
             stop = nil
@@ -187,10 +236,11 @@ public enum NearbyTurnImage {
             do {
                 try Task.checkCancellation()
                 let incoming = try Page.read(await request(nil))
-                guard !closed, !Task.isCancelled, page == nil || page == incoming else { throw CancellationError() }
+                guard !closed, !Task.isCancelled, kind == incoming.kind,
+                      page == nil || page == incoming else { throw CancellationError() }
                 if page == nil {
                     page = incoming
-                    preview = Preview(id: UUID(), turn: incoming.turn, summary: incoming.summary)
+                    preview = Preview(id: UUID(), turn: incoming.turn, summary: incoming.summary, kind: kind)
                 }
             } catch {
                 close()
@@ -199,7 +249,8 @@ public enum NearbyTurnImage {
         }
 
         public func open(_ selected: Preview) async throws {
-            guard !closed, !busy, let request, preview == selected, let page, image == nil else { throw CancellationError() }
+            guard !closed, !busy, let request, preview == selected, let page,
+                  image == nil, response == nil else { throw CancellationError() }
             busy = true
             defer { busy = false }
             do {
@@ -211,10 +262,15 @@ public enum NearbyTurnImage {
                 let bytes = try await request(index)
                 guard !closed, !Task.isCancelled else { throw CancellationError() }
                 try files.receive(bytes, for: index)
-                guard let data = files.content,
-                      case .image(let image) = await NearbyFileDisplay.decode(data, format: .png),
-                      !closed, !Task.isCancelled else { throw CocoaError(.fileReadCorruptFile) }
-                self.image = image
+                guard let data = files.content else { throw CocoaError(.fileReadCorruptFile) }
+                switch kind {
+                case .png:
+                    guard case .image(let image) = await NearbyFileDisplay.decode(data, format: .png),
+                          !closed, !Task.isCancelled else { throw CocoaError(.fileReadCorruptFile) }
+                    self.image = image
+                case .reply:
+                    response = try NearbyTurn.text(data)
+                }
             } catch {
                 close()
                 throw error

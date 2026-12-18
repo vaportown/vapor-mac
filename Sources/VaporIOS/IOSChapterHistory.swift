@@ -78,7 +78,8 @@ struct IOSChapterHistory: View {
                     }
                     .buttonStyle(.ios(.secondary, fill: true))
                     .accessibilityIdentifier("ios.history.read")
-                    IOSTurnImage(store: store, task: task, scope: scope, visit: visit)
+                    IOSSharedTurn(store: store, task: task, scope: scope, visit: visit, kind: .reply)
+                    IOSSharedTurn(store: store, task: task, scope: scope, visit: visit, kind: .png)
                 }
             }
         }
@@ -207,7 +208,10 @@ struct IOSChapterHistoryCard: View {
                     summary(page.latest, title: "Latest turn \(current.last)", id: "latest")
                 }
                 if page.pending {
+                    // The phone only receives progress and finished summaries.
+                    // Keep the submitted prompt in its own reader above or below this card.
                     Text("Summarizing the next turn…").font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
+                        .modifier(SummaryShimmer(active: true))
                         .accessibilityIdentifier("ios.history.pending")
                 }
             }
