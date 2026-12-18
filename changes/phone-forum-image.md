@@ -1,0 +1,1 @@
+- Open a PNG from a saved Forum post on iPhone when the Mac shares that file with the same session. Withdrawing the preview closes the image and leaves the caption in the post.

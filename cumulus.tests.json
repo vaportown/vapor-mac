@@ -1712,6 +1712,27 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.ios-forum-image-guide": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "The post offers a preview only after the Mac shares the referenced file.",
+      "after": "The post offers a preview for any identical copy.",
+      "expect": ["journeys.replay"]
+    },
+    "replay.ios-forum-image-approval": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-forum-image/steps/1/image",
+      "value": "ios-forum-image-copy.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-forum-image-withdrawal": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-forum-image/steps/3/image",
+      "value": "ios-forum-image-open.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.ios-nearby-reading": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-nearby-reading/steps/7/image",

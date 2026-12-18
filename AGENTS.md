@@ -367,6 +367,10 @@ Use the pinned `vlint walk ios-session-music` on the dedicated simulator runner.
 
 For a device check, choose a .vmusic project and its WAV from Files. Save a copy, change a credited part in Vapor Music on the desktop, then choose the edit on the phone. Reopen both scores with their own player links. Confirm the originals still open in Files after you sign out.
 
+## Forum images on iPhone
+
+Run the pinned `vlint walk ios-forum-image` on the dedicated simulator runner. Open Build checks while the synthetic Mac shares an identical copy. The post offers a preview only after the Mac shares the referenced file. Open the chart, withdraw access and return to the caption. On paired devices, share the PNG from Files on the Mac with the iPhone reading the same session. Check that closing the preview on the Mac removes the image from the phone.
+
 ## Shared reading on iPhone
 
 Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-nearby-reading` on a dedicated simulator runner. Find a passage in the shared PDF, check the on-device meaning search or its text fallback, and return to the prior page. Change the saved copy on the Mac. The old tab must disappear while session updates continue. Open the revised copy, filter for pages without text, and compare the edit request with the saved text hashes. The simulator supplies a synthetic Mac and a separate session code. Check that inserting the request leaves an unsent draft, then disconnect and verify the reader and editor close. The phone has no library access.

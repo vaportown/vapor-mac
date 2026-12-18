@@ -1214,6 +1214,18 @@
       "run": ["bash", "scripts/replay-ios.sh", "session-details"],
       "sources": ["Sources/VaporIOS/IOSMusicPanel.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporIOS/IOSPoolStore.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSReviewedDocumentPicker.swift", "Sources/VaporMacCore/PhoneMusic.swift", "Sources/VaporMacCore/MusicProject.swift", "Sources/VaporUI/PhoneMusicPreview.swift", "Sources/VaporUI/MusicTake.swift", "Sources/VaporUI/SelectedMediaSource.swift", "Tests/VaporMacCoreTests/PhoneMusicTests.swift", "Tests/VaporMacCoreTests/MusicProjectTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
     },
+    "ios-forum-image": {
+      "title": "Open the PNG from a saved Forum post on iPhone",
+      "start": "Open Build iOS companion on the dedicated simulator. The synthetic Mac shares a copy of the chart with identical bytes and a different file ID.",
+      "steps": [
+        {"action": "Open Forum, expand the panel and choose Build checks.", "expect": "The caption describes six orange bars. The post explains how to share the PNG. The copy cannot open from the post.", "image": "ios-forum-image-copy.png"},
+        {"action": "Return to the conversation. Share the referenced file on the Mac, then expand Forum again.", "expect": "Open shared PNG appears beside the caption. The image stays closed.", "image": "ios-forum-image-ready.png"},
+        {"action": "Tap Open shared PNG.", "expect": "The chart opens above the conversation. Forum folds and keeps the thread selected.", "image": "ios-forum-image-open.png"},
+        {"action": "Withdraw the preview on the Mac and reopen Forum.", "expect": "The image and Files tab disappear. The thread keeps the caption and shows how to restore access.", "image": "ios-forum-image-withdrawn.png"}
+      ],
+      "run": ["bash", "scripts/replay-ios.sh", "session-details"],
+      "sources": ["Sources/VaporIOS/IOSForumImage.swift", "Sources/VaporIOS/IOSFilePreview.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporUI/VaporFieldDetail.swift", "Sources/VaporUI/ForumImagePreview.swift", "Sources/VaporUI/VaporForumWorkspaceView.swift", "Sources/VaporMacCore/ForumImage.swift", "Sources/VaporMacCore/NearbyFilePreview.swift", "Sources/VaporMacCore/PhonePanelOffer.swift", "Tests/VaporMacCoreTests/NearbyFilePreviewTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
+    },
     "ios-nearby-reading": {
       "title": "Read a saved PDF from a nearby Mac on iPhone",
       "start": "The Mac shares a single reviewed PDF on the foreground session connection. Use the synthetic Mac Studio and iPhone.",

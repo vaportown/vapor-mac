@@ -191,6 +191,7 @@ enum IOSPreview {
             _ = store.notifications.checked(check, access: .notDetermined)
         }
         #if targetEnvironment(simulator)
+        if forumImage { IOSPreviewNetworkBlocker.prepareForumImage(imageSnapshot) }
         if notificationRecovery {
             store.registeredDevice = RegisteredDevice(id: "preview", platform: "ios", environment: "sandbox")
             if let check = store.notifications.begin(.inspect) {
@@ -308,6 +309,11 @@ enum IOSPreview {
     static var musicFiles: Bool {
         IOSPreviewScenario.current == .sessionRowActions &&
             ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "music"
+    }
+
+    nonisolated static var forumImage: Bool {
+        IOSPreviewScenario.current == .sessionRowActions &&
+            ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "forum-image"
     }
 
     // The disposable simulator delivers this locally without a prompt or APNs registration.
@@ -486,8 +492,8 @@ enum IOSPreview {
                                step: task.updatedAtSecs > now ? task.updatedAtSecs - now : 0)
             }
             if mode == "files" { FilePreviewFixture(reader: files) }
-            if mode == "folder" {
-                FolderPreviewFixture(reader: files, step: task.updatedAtSecs > now ? task.updatedAtSecs - now : 0)
+            if mode == "folder" || forumImage {
+                SharedFilesFixture(reader: files, step: task.updatedAtSecs > now ? task.updatedAtSecs - now : 0)
             }
             if ["turn-image", "turn-reply"].contains(mode), let scope = SharedChapterScope(task) {
                 IOSSharedTurn(store: store, task: task, scope: scope, visit: store.accountVisit,
@@ -561,7 +567,25 @@ enum IOSPreview {
         }
     }
 
-    private struct FolderPreviewFixture: View {
+    private static let chart = chartPNG()
+    private static let chartDigest = SHA256.hash(data: chart).map { String(format: "%02x", $0) }.joined()
+    private static let chartFile = "f_" + String(repeating: "1", count: 26)
+
+    private static var imageSnapshot: Data? {
+        let body = """
+        ```vapor-image
+        {"file":"\(chartFile)","mime":"image/png","bytes":\(chart.count),"sha256":"\(chartDigest)","alt":"Six orange bars compare the build checks."}
+        ```
+        """
+        let thread: [String: Any] = ["id": "checks", "project": "vapor", "title": "Build checks", "status": "open",
+                                     "created_by": "Kim", "created_at_secs": 10, "updated_at_secs": 10]
+        let post: [String: Any] = ["id": "chart", "thread_id": "checks", "project": "vapor",
+                                   "author": "Kim", "body": body, "created_at_secs": 10]
+        return try? JSONSerialization.data(withJSONObject: ["threads": [thread], "posts": [post],
+                                                           "tasks": [], "questions": [], "decisions": []])
+    }
+
+    private struct SharedFilesFixture: View {
         let reader: NearbyFilePreview.Reader
         let step: UInt64
         @State private var publisher = NearbyFilePreview.Publisher()
@@ -571,13 +595,25 @@ enum IOSPreview {
             Text("Reading summaries").font(IOSType.caption)
                 .task(id: step) { [step] in
                     guard !Task.isCancelled else { return }
+                    let subject = FieldSubject(kind: .session, id: "studio-build", host: "studio", project: "vapor")
+                    if IOSPreview.forumImage {
+                        // Share an identical copy, then the referenced file, then withdraw it.
+                        guard step < 2 else { publisher.detach(visit); reader.update(nil); return }
+                        let file = step == 0 ? "f_" + String(repeating: "2", count: 26) : IOSPreview.chartFile
+                        guard let choice = NearbyFilePreview.Selection(file: file, mime: "image/png",
+                            bytes: IOSPreview.chart.count, sha256: IOSPreview.chartDigest) else { return }
+                        publisher.attach(visit, subject: subject) { _, index in index == nil ? Data() : IOSPreview.chart }
+                        let offer = try? await publisher.approve(choice, subject: subject, visit: visit)
+                        guard !Task.isCancelled else { return }
+                        reader.update(offer)
+                        return
+                    }
                     if step == 1, let grant = publisher.folder {
                         publisher.withdraw(grant)
                     }
                     // The Mac explicitly approves again before disconnection.
                     // Reconnecting the session alone must never recreate a tab.
                     if step == 0 || step == 2 {
-                        let subject = FieldSubject(kind: .session, id: "studio-build", host: "studio", project: "vapor")
                         _ = try? await NearbyFolder.example(publisher, visit: visit, subject: subject, image: IOSPreview.chartPNG())
                     }
                     let grant = await publisher.confirmedFolder(visit: visit)
@@ -743,7 +779,7 @@ enum IOSPreview {
         let limit: UInt64 = mode == "1" ? 7 : 5
         if store.isPreview, IOSPreviewScenario.current == .sessionRowActions,
            ["1", "scrolled", "browser", "history", "live-history", "handoff", "reading", "files", "folder", "music",
-            "turn-image", "turn-reply"].contains(mode),
+            "turn-image", "turn-reply", "forum-image"].contains(mode),
            task.hostId == "studio", task.id == "studio-build", (now..<(now + limit)).contains(store.nowSecs) {
             let tick = store.nowSecs
             Button("Next") {
@@ -773,7 +809,7 @@ enum IOSPreview {
         var facets = [String: JSONValue]()
         let mode = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"]
         let browser = mode == "browser"
-        let live = mode == "live-history" || mode == "folder" || mode == "reading"
+        let live = mode == "live-history" || mode == "folder" || mode == "reading" || forumImage
         switch step {
         case 1...2 where live:
             attention = nil
@@ -973,12 +1009,17 @@ final class IOSPreviewNetworkBlocker: URLProtocol, @unchecked Sendable {
         var value = 0
         var checks = 0
         var buildWithdrawn = false
+        var forumSnapshot: Data?
     }
     private static let counter = Counter()
     static var requestCount: Int { counter.lock.withLock { counter.value } }
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     #if targetEnvironment(simulator)
+    static func prepareForumImage(_ data: Data?) {
+        counter.lock.withLock { counter.forumSnapshot = data }
+    }
+
     /// Read through the real relay client. The active Mission disappears when
     /// opened, leaving its running session reachable from the next list.
     private func mixedReply(_ url: URL) -> (Int, Data)? {
@@ -1043,6 +1084,17 @@ final class IOSPreviewNetworkBlocker: URLProtocol, @unchecked Sendable {
 
     override func startLoading() {
         #if targetEnvironment(simulator)
+        if IOSPreview.forumImage, request.httpMethod == "GET", let url = request.url,
+           url.path == "/api/relay/v1/forum/snapshot",
+           URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ==
+              [URLQueryItem(name: "host_id", value: "studio"), URLQueryItem(name: "project", value: "vapor")],
+           let data = Self.counter.lock.withLock({ Self.counter.forumSnapshot }),
+           let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) {
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         if IOSPreview.mixedGrid, let url = request.url, let (status, data) = mixedReply(url),
            let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil) {
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
