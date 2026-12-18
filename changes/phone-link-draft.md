@@ -1,1 +1,0 @@
-- If Vapor for iOS can’t read your Mac’s response before sending a prompt, it keeps your draft and explains how to retry.
