@@ -735,6 +735,11 @@ class CIScopeTests(unittest.TestCase):
             template.mkdir()
             script_file = tmp_path / "check-changed-paths.sh"
             script_file.write_text(self.check_script, encoding="utf-8")
+            failed_diff = tmp_path / "failed-diff.sh"
+            failed_diff.write_text(
+                'git() { if [[ "$1" == diff ]]; then return 129; fi; command git "$@"; }\n',
+                encoding="utf-8",
+            )
 
             def git_in(repo, *args):
                 subprocess.run(
@@ -798,6 +803,8 @@ class CIScopeTests(unittest.TestCase):
                 ("pr-wrong-base", "pull_request", "files", {"README.md": "Docs.\n"},
                  {"run_mac": "true", "run_ios": "true"}),
                 ("pr-no-merge", "pull_request", "files", {"README.md": "Docs.\n"},
+                 {"run_mac": "true", "run_ios": "true"}),
+                ("pr-failed-diff", "pull_request", "files", {"README.md": "Docs.\n"},
                  {"run_mac": "true", "run_ios": "true"}),
             ]
             for mac_only in (
@@ -881,6 +888,8 @@ class CIScopeTests(unittest.TestCase):
                 env["BASE_SHA"] = head if label == "pr-wrong-base" else base_sha
                 env["PR_HEAD_SHA"] = base_sha if label == "pr-wrong-head" else head
                 env["GITHUB_OUTPUT"] = str(output_file)
+                if label == "pr-failed-diff":
+                    env["BASH_ENV"] = str(failed_diff)
                 completed = subprocess.run(
                     ["bash", str(script_file)],
                     cwd=repo,

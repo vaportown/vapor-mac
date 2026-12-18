@@ -130,7 +130,8 @@ jobs:
             } >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if [[ -n "$(git diff --name-only "$BASE_SHA"...HEAD -- Sources Tests Resources Vendor ios Package.swift Package.resolved scripts .github)" ]]; then
+          # Only a successful, empty diff can skip a platform.
+          if ! git diff --quiet --no-renames "$BASE_SHA"...HEAD -- Sources Tests Resources Vendor ios Package.swift Package.resolved scripts .github; then
             echo "run_mac=true" >> "$GITHUB_OUTPUT"
           else
             echo "run_mac=false" >> "$GITHUB_OUTPUT"
@@ -157,7 +158,7 @@ jobs:
             scripts/cut-release.py
             .github/workflows/ci.yml
           )
-          if [[ -n "$(git diff --no-renames --name-only "$BASE_SHA"...HEAD -- "${IOS_PATHS[@]}")" ]]; then
+          if ! git diff --quiet --no-renames "$BASE_SHA"...HEAD -- "${IOS_PATHS[@]}"; then
             echo "run_ios=true" >> "$GITHUB_OUTPUT"
           else
             echo "run_ios=false" >> "$GITHUB_OUTPUT"
