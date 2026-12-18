@@ -408,6 +408,129 @@ final class SessionRowActionTests: XCTestCase {
         capture("ios-files-withdrawn")
     }
 
+    // spec[verify app.music.project] spec[verify session.live.revocation]
+    func testMusicRestoresTwoTakesAndLinksOnlyTheChosenScore() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "music"
+        app.launch()
+        let original = "v19.Spring/tempo=165/keys:ep/A=chords:Am;keys:1-3-5-3-"
+        let edit = "v19.Spring-Edit/tempo=165/keys:ep/A=chords:Am;keys:5-3-1-3-"
+        let first = app.buttons["ios.music.take.0"]
+        let second = app.buttons["ios.music.take.1"]
+        let notice = app.staticTexts["ios.music.notice"]
+        let score = app.staticTexts["ios.music.score"]
+        let music = app.buttons["vapor.panel.tab.music"]
+        let forum = app.buttons["vapor.panel.tab.forum"]
+        func capture(_ name: String) {
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = "ios-music-" + name
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        func tap(_ id: String, title: Bool = false) {
+            let control = app.buttons[id]
+            guard control.wait(for: \.isHittable, toEqual: true, timeout: 10),
+                  control.wait(for: \.isEnabled, toEqual: true, timeout: 5) else {
+                capture("missing-" + id)
+                return XCTFail("The Music replay could not use " + id)
+            }
+            tapSheetTarget(control, in: app, id, titleBand: title)
+        }
+        func openMusic() {
+            tap("vapor.panel.new")
+            tap("vapor.panel.expand")
+            tap("vapor.panel.app.music")
+            XCTAssertTrue(music.wait(for: \.isSelected, toEqual: true, timeout: 6))
+            XCTAssertTrue(forum.exists)
+            XCTAssertEqual(app.buttons.matching(identifier: music.identifier).count, 1)
+        }
+        func choose(_ sample: String) {
+            tap("ios.music.import")
+            tap("ios.music.sample." + sample)
+        }
+        func checkEdit() {
+            XCTAssertTrue(score.wait(for: \.label, toEqual: edit, timeout: 8))
+            XCTAssertTrue(second.isSelected)
+            XCTAssertFalse(first.isSelected)
+            XCTAssertTrue(first.label.contains("Studio"))
+            XCTAssertTrue(second.label.contains("No clip credits"))
+            XCTAssertLessThan(first.frame.maxY, second.frame.minY)
+            XCTAssertFalse(app.buttons["ios.music.take.2"].exists)
+            XCTAssertFalse(app.buttons["ios.music.play"].exists)
+        }
+        openBuildSession(in: app)
+        openMusic()
+        choose("Original")
+        XCTAssertTrue(score.wait(for: \.label, toEqual: original, timeout: 8))
+        XCTAssertTrue(first.isSelected)
+        tap("ios.music.wav")
+        tap("ios.music.sample.wav")
+        tap("ios.music.play")
+        XCTAssertTrue(app.staticTexts["ios.music.playing"].wait(for: \.label, toEqual: "Playing audio", timeout: 10))
+        capture("playing")
+        tap("ios.music.play")
+        XCTAssertTrue(app.staticTexts["ios.music.playing"].waitForNonExistence(timeout: 6))
+        tap("ios.music.export")
+        XCTAssertTrue(notice.wait(for: \.label, toEqual: original, timeout: 6))
+        choose("Edit")
+        checkEdit()
+        for duplicate in ["Original", "Edit"] {
+            choose(duplicate)
+            XCTAssertTrue(notice.wait(for: \.label, toEqual: "This take is already open.", timeout: 6))
+            checkEdit()
+        }
+        choose("Incomplete")
+        XCTAssertTrue(notice.wait(for: \.label, toEqual: "Couldn’t open the project. Choose a complete .vmusic file.", timeout: 6))
+        checkEdit()
+        capture("interrupted")
+        tap("vapor.panel.tab.forum")
+        XCTAssertTrue(forum.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        tap("vapor.panel.tab.music")
+        checkEdit()
+        for (index, source) in [original, edit].enumerated() {
+            let link = "https://vapor.town/music/" + source
+            tap("ios.music.link.\(index)")
+            XCTAssertTrue(app.staticTexts["ios.music.url"].wait(for: \.label, toEqual: link, timeout: 6))
+            XCTAssertFalse(notice.exists)
+            if index == 0 { capture("link") }
+            tap("ios.music.copy")
+            XCTAssertTrue(notice.wait(for: \.label, toEqual: link, timeout: 6))
+            tap("ios.music.back")
+            checkEdit()
+        }
+        tap("Return to conversation")
+        tap("Back")
+        tap("vapor.sessions.row.studio:studio-review", title: true)
+        openMusic()
+        XCTAssertTrue(app.buttons["ios.music.import"].waitForExistence(timeout: 6))
+        XCTAssertFalse(first.exists || second.exists || score.exists)
+        capture("separate")
+        tap("Return to conversation")
+        tap("Back")
+        openBuildSession(in: app)
+        openMusic()
+        checkEdit()
+        tap("ios.music.take.0")
+        XCTAssertTrue(score.wait(for: \.label, toEqual: original, timeout: 6))
+        XCTAssertTrue(app.buttons["ios.music.play"].exists)
+        XCTAssertFalse(app.staticTexts["ios.music.playing"].exists)
+        tap("Return to conversation")
+        tap("ios.preview.next")
+        XCTAssertTrue(app.staticTexts["ios.music.unavailable"].waitForExistence(timeout: 6))
+        XCTAssertFalse(first.exists || second.exists || score.exists || app.buttons["ios.music.copy"].exists)
+        capture("withdrawn")
+        tap("ios.preview.next")
+        tap("vapor.panel.expand")
+        XCTAssertTrue(score.wait(for: \.label, toEqual: original, timeout: 8))
+        XCTAssertTrue(first.isSelected)
+        XCTAssertFalse(second.isSelected)
+        XCTAssertTrue(app.buttons["ios.music.play"].exists)
+        XCTAssertFalse(app.staticTexts["ios.music.playing"].exists)
+        capture("restored")
+    }
+
     // spec[verify app.panel.discovery] spec[verify app.panel.vocabulary]
     // spec[verify app.panel.built-ins+2] spec[verify field.tab.several]
     func testNewTabFindsAppsAndTheExactSharedItemAfterClosingEveryTab() {

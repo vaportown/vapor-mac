@@ -87,6 +87,9 @@
       {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-nearby-folder"},
       {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-nearby-file"}
     ],
+    "app.music.project": [
+      {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-session-music"}
+    ],
     "app.panel.built-ins": [
       {"kind": "journey", "file": "vlint.journeys.json", "key": "ios-session-panel"}
     ],

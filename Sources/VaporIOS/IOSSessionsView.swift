@@ -555,6 +555,7 @@ struct IOSSessionsView: View {
                     .environment(\.vaporProjectLabels, VaporAppCoreBridge.shared.labels(for: visibleTasks, width: Float(pane.size.width)))
             }
         }
+        .phoneMusic { IOSMusicPanel(store: store, task: task, visit: store.accountVisit) }
         .phoneBrowser(browserPin) {
             if #available(iOS 26, *), !store.isPreview, let browserPin, let host = store.macChoices.host(task.hostId) {
                 IOSTabLauncher(store: store, host: host, task: task)

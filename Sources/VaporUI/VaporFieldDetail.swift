@@ -253,6 +253,13 @@ public struct VaporFieldDetail<Detail: View>: View {
     #if os(iOS)
     @State private var sharedItem: PhonePanelOffer?
     private var browserPin: PhoneBrowserPin?
+    private var music: (() -> AnyView)?
+
+    public func phoneMusic<Music: View>(@ViewBuilder _ make: @escaping () -> Music) -> Self {
+        var view = self
+        view.music = { AnyView(make()) }
+        return view
+    }
 
     public func phoneBrowser<Browser: View>(_ pin: PhoneBrowserPin? = nil, @ViewBuilder _ make: @escaping () -> Browser) -> Self {
         var result = panelBrowser { _ in make() }
@@ -778,6 +785,8 @@ public struct VaporFieldDetail<Detail: View>: View {
             if tab.app == .forum && allowed {
                 ProjectForumPanel(reading: reading, client: client, expand: nil)
                     .id(ObjectIdentifier(reading))
+            } else if tab.app == .music, let music {
+                music().id(reading.subject)
             } else if tab.app == .notes, allowed, let notes, let key = try? MeetingNote.Subject(reading.subject) {
                 MeetingNotesPanel(source: notes, subject: key, target: tab.target)
                     .id([key.host_id, key.id, tab.id, tab.target ?? ""])

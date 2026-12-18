@@ -361,6 +361,12 @@ Use a dedicated simulator runner for `bunx --package https://github.com/vaportow
 
 On dedicated devices, connect the same session for summaries. In Files on the Mac, open a permitted PNG or text file, choose Share preview with iPhone and confirm. Verify that the phone shows only the file type and size until tapped. Close the Mac preview while the phone is reading it. Check that a pending block cannot reopen the preview. Repeat after revoking access to the file.
 
+## Music projects on iPhone
+
+Use the pinned `vlint walk ios-session-music` on the dedicated simulator runner. The production panel opens synthetic project and WAV bytes, plays the WAV, prepares an export, and checks the two player links without using the system clipboard or opening a browser. Confirm that reopening the panel preserves the selected take and a second session has no access to either take.
+
+For a device check, choose a .vmusic project and its WAV from Files. Save a copy, change a credited part in Vapor Music on the desktop, then choose the edit on the phone. Reopen both scores with their own player links. Confirm the originals still open in Files after you sign out.
+
 ## Shared reading on iPhone
 
 Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-nearby-reading` on a dedicated simulator runner. Check both PDF pages and the summary, close the reader, and reopen it. Change the saved copy on the Mac. The old tab must disappear while session updates continue. Approve the three-page revision and verify it waits for another tap. Compare the new heading, body and summary with the revised copy. Disconnect and verify that all three disappear. The simulator supplies a synthetic sender and no library access.

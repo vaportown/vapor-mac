@@ -1200,6 +1200,20 @@
       "run": ["bash", "scripts/replay-ios.sh", "access"],
       "sources": ["Sources/VaporUI/VaporFieldDetail.swift", "Sources/VaporUI/PhonePanel.swift", "Sources/VaporUI/ConversationPanelSource.swift", "Sources/VaporMacCore/ConversationPanel.swift", "Sources/VaporMacCore/PhonePanelOffer.swift", "Sources/VaporMacCore/NearbyReading.swift", "Sources/VaporMacCore/NearbyFilePreview.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporIOS/IOSReadingTab.swift", "Tests/VaporMacCoreTests/PhoneConversationPanelTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
     },
+    "ios-session-music": {
+      "title": "Compare two takes and share one score on iPhone",
+      "start": "Open Build iOS companion on the dedicated simulator. The Music test supplies two projects and a WAV in place of the system file picker.",
+      "steps": [
+        {"action": "Choose Music next to Forum. Open Original, choose its WAV, then play it.", "expect": "The selected Spring take shows the Studio credit. Audio starts only after Play WAV.", "image": "ios-music-playing.png"},
+        {"action": "Stop playback, prepare a copy for the desktop and open Edit. Choose each project again and try an incomplete file.", "expect": "The copy contains the original. Two takes remain in order with Spring Edit selected. The phone explains how to recover.", "image": "ios-music-interrupted.png"},
+        {"action": "Switch to Forum and back. Review the original player link while the edit is selected.", "expect": "The link contains the Spring score alone. Copying each link leaves the edit selected.", "image": "ios-music-link.png"},
+        {"action": "Return to Sessions and open Music in Review relay changes.", "expect": "Music offers a project from Files. Neither take appears.", "image": "ios-music-separate.png"},
+        {"action": "Return to the build, select the credited take and withdraw access to its project.", "expect": "The takes, player and links are gone. The panel explains how to reconnect.", "image": "ios-music-withdrawn.png"},
+        {"action": "Restore project access and expand Music.", "expect": "The same original remains selected above the edit. Play WAV is available and audio stays stopped.", "image": "ios-music-restored.png"}
+      ],
+      "run": ["bash", "scripts/replay-ios.sh", "session-details"],
+      "sources": ["Sources/VaporIOS/IOSMusicPanel.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporIOS/IOSPoolStore.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSReviewedDocumentPicker.swift", "Sources/VaporMacCore/PhoneMusic.swift", "Sources/VaporMacCore/MusicProject.swift", "Sources/VaporUI/PhoneMusicPreview.swift", "Sources/VaporUI/MusicTake.swift", "Sources/VaporUI/SelectedMediaSource.swift", "Tests/VaporMacCoreTests/PhoneMusicTests.swift", "Tests/VaporMacCoreTests/MusicProjectTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
+    },
     "ios-nearby-reading": {
       "title": "Read a saved PDF from a nearby Mac on iPhone",
       "start": "The Mac shares a single reviewed PDF on the foreground session connection. Use the synthetic Mac Studio and iPhone.",

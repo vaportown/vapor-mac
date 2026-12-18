@@ -329,6 +329,9 @@ if journey in ("ci", "access", "session-media"):
                      ("ios-turn-reply-confirm", "ios-turn-reply-open", "ios-turn-reply-end", "ios-turn-reply-folded",
                       "ios-turn-reply-withdrawn", "ios-turn-reply-unavailable", "ios-turn-reply-recovered")))
 if journey in ("ci", "access", "session-details"):
+    selected.append(("SessionRowActionTests/testMusicRestoresTwoTakesAndLinksOnlyTheChosenScore",
+                     ("ios-music-playing", "ios-music-interrupted", "ios-music-link", "ios-music-separate",
+                      "ios-music-withdrawn", "ios-music-restored")))
     selected.append(("SessionRowActionTests/testSummaryHistoryClosesWhenUpdatesPause", ("ios-summary-turns", "ios-history-reply")))
     selected.append(("SessionRowActionTests/testHarnessSwitchRetainsOneSessionButRequiresFreshSummaryAccess",
                      ("ios-activity-thinking", "ios-activity-switched", "ios-activity-continued")))

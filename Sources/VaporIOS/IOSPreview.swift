@@ -305,6 +305,11 @@ enum IOSPreview {
             ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "mixed-grid"
     }
 
+    static var musicFiles: Bool {
+        IOSPreviewScenario.current == .sessionRowActions &&
+            ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "music"
+    }
+
     // The disposable simulator delivers this locally without a prompt or APNs registration.
     private static func postSessionNotification() async throws {
         let center = UNUserNotificationCenter.current()
@@ -729,7 +734,7 @@ enum IOSPreview {
         let mode = ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? ""
         let limit: UInt64 = mode == "1" ? 7 : 5
         if store.isPreview, IOSPreviewScenario.current == .sessionRowActions,
-           ["1", "scrolled", "browser", "history", "live-history", "handoff", "reading", "files", "folder",
+           ["1", "scrolled", "browser", "history", "live-history", "handoff", "reading", "files", "folder", "music",
             "turn-image", "turn-reply"].contains(mode),
            task.hostId == "studio", task.id == "studio-build", (now..<(now + limit)).contains(store.nowSecs) {
             let tick = store.nowSecs
@@ -745,6 +750,10 @@ enum IOSPreview {
 
     private static func advanceActivity(_ state: inout PoolState, step: Int) {
         guard let row = state.tasks.first(where: { $0.hostId == "studio" && $0.id == "studio-build" }) else { return }
+        if musicFiles {
+            state.projects = step == 1 ? [] : workspace(.sessionRowActions).projects
+            return
+        }
         if ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "handoff" {
             advanceHandoff(&state, row: row, step: step)
             return
