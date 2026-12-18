@@ -514,13 +514,15 @@ class CIScopeTests(unittest.TestCase):
                     frames = dict(selected(group))["PromptDraftRecoveryTests"]
                     self.assertEqual([name + ".png" for name in frames if name.startswith("ios-notes-")],
                                      [step["image"] for step in journeys["ios-meeting-notes"]["steps"]])
-                for journey, test in [
-                    ("ios-nearby-folder", "testNearbyFolderReturnsToTheSameListAndClosesOnDisconnect"),
-                    ("ios-nearby-reading", "testReadOneSharedPDFAndClearItOnDisconnect"),
-                    ("ios-turn-image", "testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage"),
-                    ("ios-turn-reply", "testReadOneOriginalReplyFoldAndRecoverAfterWithdrawal"),
+                groups = {"session-media": dict(media), "session-actions": dict(actions)}
+                for journey, test, shard in [
+                    ("ios-nearby-folder", "testNearbyFolderReturnsToTheSameListAndClosesOnDisconnect", "session-media"),
+                    ("ios-nearby-reading", "testReadOneSharedPDFAndClearItOnDisconnect", "session-media"),
+                    ("ios-turn-image", "testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage", "session-media"),
+                    ("ios-turn-reply", "testReadOneOriginalReplyFoldAndRecoverAfterWithdrawal", "session-actions"),
                 ]:
-                    checkpoints = dict(media)["SessionRowActionTests/" + test]
+                    self.assertEqual(journeys[journey]["run"], ["bash", "scripts/replay-ios.sh", shard])
+                    checkpoints = groups[shard]["SessionRowActionTests/" + test]
                     self.assertEqual([name + ".png" for name in checkpoints],
                                      [step["image"] for step in journeys[journey]["steps"]])
                 self.assertIn("SessionRowActionTests/testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect", dict(media))
