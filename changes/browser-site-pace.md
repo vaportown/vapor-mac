@@ -1,0 +1,1 @@
+- Vapor now bundles Vapor Browser 0.13.1. When Browser detects a rate limit in a same-site request during a page action, it pauses and leaves the next button alone.
