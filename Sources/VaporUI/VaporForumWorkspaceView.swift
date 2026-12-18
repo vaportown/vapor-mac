@@ -80,6 +80,7 @@ public struct VaporForumWorkspaceView: View {
     private let client: VaporClient?
     private let threadClient: VaporClient?
     private let hostId: String?
+    @Environment(\.forumImagePreview) private var imagePreview
     @Binding private var handoff: WorkspacePageHandoff?
     private var mode: RelayConnectionMode? { client?.mode }
     private struct IndexScope: Hashable {
@@ -468,6 +469,9 @@ public struct VaporForumWorkspaceView: View {
             ForumThreadReader(thread: thread, snapshot: snapshot, client: threadClient, hostId: hostId,
                               scroll: scrollController, postActions: postActions,
                               lastReply: drafts.confirmedReply == target ? lastReply : nil, matches: matches)
+                // The document has its own hosting controller. Carry the current visit's
+                // image action across that boundary only for the saved thread.
+                .environment(\.forumImagePreview, imagePreview)
                 .id(ReaderID(mode: threadClient?.mode, host: hostId, project: Data(thread.project.utf8), thread: thread.id))
 
             if let onPostReply {
