@@ -1,1 +1,0 @@
-- On iPhone, scanning a question now keeps its choices available when a previous screen finishes closing.
