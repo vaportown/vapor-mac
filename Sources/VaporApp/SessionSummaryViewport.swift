@@ -446,12 +446,17 @@ final class SessionGridBand {
         // for that target, then keep the other end in the unused part of the
         // buffer. Scrolling back into the grid returns one row at a time.
         if length < count && !pressed && !clip.isEmpty {
+            // A direct jump can spend the spare rows on the opposite end.
+            // Once the clip moves back into the grid, protect the next half
+            // row before lending a position to a distant selection or menu.
+            let atEnd = keepEnds && (clip.minY <= 0 || clip.maxY >= d.extent.height)
+            let prefetch = atEnd ? d.gap : d.step / 2
             if first == 0 {
-                let end = Int(ceil((clip.maxY + d.gap) / d.step)) * per
+                let end = Int(ceil((clip.maxY + prefetch) / d.step)) * per
                 let spare = keepEnds ? buffer : (d.keep.contains(d.ids[count - 1]) ? 1 : 0)
                 first -= max(0, min(spare, length - end))
             } else if first + length == count {
-                let begin = Int(floor((clip.minY - d.gap) / d.step)) * per
+                let begin = Int(floor((clip.minY - prefetch) / d.step)) * per
                 let spare = keepEnds ? buffer : (d.keep.contains(d.ids[0]) ? 1 : 0)
                 first += max(0, min(spare, begin - first))
             } else {

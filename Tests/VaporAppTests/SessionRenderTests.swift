@@ -842,6 +842,45 @@ final class SessionRenderTests: XCTestCase {
     }
 
     // spec[verify session.grid.layout] spec[verify session.grid.identity]
+    func testGridRestoresPrefetchWhenScrollingAwayFromEitherEndWithASelection() {
+        for count in [60, 100] {
+            let band = SessionGridBand()
+            let ids = (0..<count).map(String.init)
+            func document(_ index: Int) -> SessionGridBand.Document {
+                .init(ids: ids, columns: 4, size: CGSize(width: 288, height: 120), gap: 8, keep: [ids[index]])
+            }
+            let grid = document(0)
+            let top = CGRect(x: 0, y: 0, width: grid.extent.width, height: 609)
+            let bottom = grid.extent.height - top.height
+            func move(_ y: CGFloat) {
+                let clip = top.offsetBy(dx: 0, dy: y)
+                band.update(clip: clip, keyboard: false, pressed: false)
+                let keys = Set(band.positions.map(\.key))
+                let area = y == 0 || y == bottom ? clip : clip.insetBy(dx: 0, dy: -grid.step / 2)
+                let needed = ids.indices.filter { grid.rect($0, origin: .zero).intersects(area) }
+                XCTAssertTrue(needed.allSatisfy { keys.contains(ids[$0]) }, "count \(count), y \(y)")
+                XCTAssertLessThanOrEqual(keys.count, 41)
+            }
+            band.set(grid)
+            move(0)
+            band.set(document(count - 1))
+            move(bottom)
+            for distance in [16, 42, 92, 146, 336, 493] as [CGFloat] { move(bottom - distance) }
+            move(bottom)
+            band.set(grid)
+            move(0)
+            for distance in [16, 42, 92, 146, 336, 493] as [CGFloat] { move(distance) }
+
+            // Returning from the bottom with the first card still selected
+            // used to drop card 20 just 50 points above the visible area.
+            move(bottom)
+            move(810)
+            XCTAssertTrue(band.positions.contains { $0.key == ids[0] })
+            XCTAssertTrue(band.positions.contains { $0.key == ids[20] })
+        }
+    }
+
+    // spec[verify session.grid.layout] spec[verify session.grid.identity]
     func testBoundaryJumpsReuseTheOtherEndWithinTheRowBudget() throws {
         let ids = (0..<101).map { "jump-\($0)" }
         for columns in [1, 2, 3, 4, 5] {
