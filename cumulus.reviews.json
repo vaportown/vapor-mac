@@ -140,8 +140,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "Run 50308950771 recorded all three link views on both attempts. Run 50329178765 passed text sharing and the other groups. One link run exhausted the keyboard budget. On retry the system sheet offered Vapor but no Save button appeared and its failure screenshot timed out. The simulator now supplies a local preview for the synthetic URL. It still shares the URL itself and checks the full address, review before append and one copy after relaunch. The failure log keeps both ends of one accessibility snapshot. The two new checks failed on the old code. All 43 scope tests and Swift 6 checks of the iOS 17 fixture and share tests passed. Rerun both native share scenarios on fresh simulators.",
-    "fingerprint": "16c4960f1c97ba1c9cabd4d8d17e79f99a35bfcc5f516994093e25e7c599ce7d"
+    "evidence": "Only the wait for the sample button changed, from 5 to 15 seconds. Share staging, review before append and the three captures are unchanged. In run 50364104378 the Save note phase failed because one reading of the sample button took five seconds on the hosted simulator, from 90.04 to 95.35 seconds, and the helper needs two stable readings. Main run 50360287116 failed the same way. The scope test pins the same structure with the new bound: one source lookup, one tap and no loop. All 51 scope tests passed. Both native share groups wait for this pull request CI on fresh simulators.",
+    "fingerprint": "447102aba1624f138f98fc6a2a49e07b3adf7123c29083afbd33725daa9348b1"
   },
   "shortcut.notation": {
     "assessment": "supported",

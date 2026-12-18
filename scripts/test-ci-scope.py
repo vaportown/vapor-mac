@@ -747,7 +747,7 @@ class CIScopeTests(unittest.TestCase):
                           f'                .accessibilityIdentifier("vapor.fixture.share-{item}")', fixture)
         launch = source.split("private func chooseVapor(", 1)[1].split("let vapor = choices.", 1)[0]
         self.assertEqual(launch.count("app.buttons.matching(identifier: sample.rawValue)"), 1)
-        self.assertEqual(launch.count("activityPoint(source, in: window, window: window, timeout: 5, minimumSide: 44)"), 1)
+        self.assertEqual(launch.count("activityPoint(source, in: window, window: window, timeout: 15, minimumSide: 44)"), 1)
         self.assertEqual(launch.count(".tap()"), 1)
         self.assertNotRegex(launch, r"\b(for|while|repeat)\b")
         self.assertLess(launch.index("sourcePoint.tap()"), launch.index("choices.waitForExistence(timeout: launchTimeout)"))
