@@ -32,8 +32,8 @@
   "chat.local": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "On Mac ac931e9c with VaporAgents 6d6632e7, on-device-chat and on-device-folder passed offscreen with synthetic prompts and files. The agent chose E2B with larger models present. Checked its source and size, stop and retry, offline probe, isolated draft, Escape, and narrow and wide layouts. The read-only folder listed each read. Suggest edits showed Changes, Before and After. Applying one file left the next unsaved, Undo restored the original bytes and stale approval preserved the external edit. OnDeviceChatTests, NativeToolTurnTests, VaporLocalAgentTests, UpdateRecordingGateTests and SharedModelCacheTests passed using fixtures.",
-    "fingerprint": "a048e814b07c86d75a61ac0e161eee664c95b0d1844b03e919c8ae19d2d5da6c"
+    "evidence": "On Mac tree 0e522b41 with VaporAgents bece5005, 49 selected XCTest cases passed. Inspected all 29 images from on-device-chat, on-device-folder, and on-device-new-file. Synthetic checks covered setup, download interruption, draft isolation, a read-only folder, and help for an unsupported test run. Apply and Undo each led to a fresh read, including after declining a second edit. New files required review and removal required confirmation. Undo worked at low memory without a prompt or download. Occupied names and external edits survived. A separate in-process Gemma 4 E2B trial with networking blocked read 120 after Apply and 32 after Undo. The trial did not use the signed app service or hosted providers.",
+    "fingerprint": "c9fa0097a28360b388b50f213d96c7eec1515cd90e9a59e6ab633653c4b5ef2a"
   },
   "dispatch.diagram": {
     "assessment": "supported",
@@ -110,8 +110,8 @@
   "review.scope": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "With Cumulus 0.16.0 from the CI pin I varied the guide, executable and example edits separately. Each reopened only review.scope. Recording left the original file unchanged. A shortcut qualification reopened dispatch.diagram in the full report and review check. The source-only report, adjacent heading and deprecated shortcut had no hit. Split, excluded, moved and missing-base checks behaved as expected. The candidate report detected addition and removal of an unmarked term. The Required test rejected failed and skipped detection. The shared command passed all 654 standard cases and 10 phone probes. A missing broken claim failed the runner regression.",
-    "fingerprint": "acf20975fac4aee848c8ca4c0df324192ed7ba3a61adb8f51337446152c368b7"
+    "evidence": "Cumulus 0.16.0 matches the CI pin at 7ac3b29c. On tree 0e522b41, 655 cases, 10 phone probes, and 7 document probes passed. Verified that all 654 baseline cases remain equivalent, including the 6 replay edits run individually. The runner rejected a missed document change and an unexpected exit code on a quiet edit. A disposable checkout verified 17 guide edits, the new fixture reference, read-only evidence generation, the Accessibility qualifier, source-only filtering, shortcut defaults, split text, exclusions, an exact move, term additions and removals, a missing base, and unrelated headings. Required rejected failed and skipped detection.",
+    "fingerprint": "e1bb677b55699e1d04122cfe2bf926dd51f0777bac135aff561ebef49e31ec49"
   },
   "rex.requirements": {
     "assessment": "supported",
@@ -128,8 +128,8 @@
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "SessionGridAppTests and OlderSessionTests passed for Stop, host confirmation, keyboard selection and typing, already closed panes, changed connections, unarchive and paging. I checked state/archive.rs at v0.7.70 for the selected pane, updated time and outstanding questions. The local mark follows confirmation. Unarchive restores the grid without a launch. Compared timestamp order and 24-row loading with the two-cell archive, its menu, the filtered compact archive, the return to Sessions and the interrupted older preview followed by Retry and the selected report.",
-    "fingerprint": "f524d85a7a037cd581f9512c86b59bfe653bdb30a432c6ba84a090609617deb6"
+    "evidence": "Checked the archive patch on top of c5644dc3. SessionGridAppTests, MainWindowKeysTests and OlderSessionTests passed for Stop, typing, host changes, confirmation, paging, search and cursors. In the v0.7.70 daemon, state/archive.rs rechecks the pane, update time and open questions. SessionArchive marks only a confirmed close. Unarchive edits local marks. SessionGridTests verified newest first and ties by host identity. Read the 24-row limit and footer separately. Compared the two archived cells, Unarchive menu, filtered build and return to Sessions in the offscreen replay. Retry filled the row beside report 25, then the preview opened under 26.",
+    "fingerprint": "e0d1756363fe83c09233d62568318cdc6900b59505167cc92058f5cbea144847"
   },
   "session.prompts": {
     "assessment": "supported",

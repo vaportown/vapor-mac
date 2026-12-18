@@ -169,7 +169,8 @@ cumulus candidates --uncovered
 python3 scripts/check-cumulus.py
 ```
 
-The last command runs `cumulus test` and checks each edit in `scripts/fixtures/iphone-journey-mutations.json` with `cumulus probe`. Each probe checks the affected and broken claims in the same checkout.
+<!-- watch[review.scope] -->
+The last command runs `cumulus test`. It then runs `cumulus probe` on each edit in `scripts/fixtures/iphone-journey-mutations.json` and `scripts/fixtures/journey-document-mutations.json`. These separate runs keep large journey maps within the scan budget. The probes check the affected and broken claims, including nearby edits that should leave every claim alone.
 
 <!-- watch[review.scope] -->
 Replace `origin/main` with the pull request base if it differs. Stage new paths before comparing coverage. CI fails when surviving text loses its last claim or a document leaves the registry at the same path or in a unique exact move. Inspect `unregistered` for deleted files and moves with edits. A candidate flags a term added to or removed from unmarked text. Read both versions. A candidate alone leaves the exit code at 0.
@@ -215,14 +216,16 @@ Run the offline chat replay on a Mac with full Xcode and Metal. It prohibits act
 
 <!-- watch[chat.local] -->
 ```bash
-bunx --package "$vlint_package" vlint walk on-device-chat on-device-folder
+bunx --package "$vlint_package" vlint walk on-device-chat on-device-folder on-device-new-file
 bash scripts/check-apple.sh debug VaporAppTests.OnDeviceChatTests
 bash scripts/check-apple.sh debug VaporMLTests.VaporLocalAgentTests
 bash scripts/check-apple.sh debug VaporMLTests.NativeToolTurnTests
 bash scripts/check-apple.sh debug VaporMLTests.SharedModelCacheTests
 ```
 
-The folder journey uses the same local file tools against a temporary project and a synthetic chooser. Review the file diff, compare Before with After, and undo the edit. A newer edit saved outside Vapor must survive a stale approval. When two edits are ready, saving one must leave the other file unchanged until a separate review.
+The folder journey uses the same local file tools against a temporary project and a synthetic chooser. Review the file diff and compare Before with After. After Apply, ask Vapor to run the tests. The draft should stay in the editor with guidance to name a file or paste a failure. Ask which value is in the file without naming it, then repeat after Undo. Both replies should use the current file. A newer edit saved outside Vapor must survive a stale approval. When two edits are ready, save one and discard the other. The next question should read the saved file.
+
+The new file journey uses the same offscreen Mac runner. Check that Stop keeps the file name and instructions without replacing the chat draft. Inspect the proposed contents at 320 points. After saving, test the model again with too little memory. Undo must work in the menu and window without a download or another prompt. It must require confirmation and preserve a file changed by someone else. An occupied name must fail before the model runs.
 
 Use a separate macOS user and the signed release to verify a cold load, an offline reply, cancellation, and a second request from an SDK client. This check needs an installed model. Keep model downloads explicit and live credentials out of fixtures.
 

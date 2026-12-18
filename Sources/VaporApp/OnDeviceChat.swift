@@ -19,6 +19,10 @@ final class OnDeviceChat {
         let answer: String
         let complete: Bool
         let actions: [String]
+        // Record decisions after the model's reply. These belong to the person
+        // and never enter the model's answer, Copy, or the conversation history sent with another question.
+        var decisions: [FileDecision] = []
+        var newFile: String?
     }
 
     let host: OnDeviceHost
@@ -64,10 +68,21 @@ final class OnDeviceChat {
     var canStop: Bool { activity == .testing || activity == .downloading || activity == .answering }
     var canSend: Bool {
         activity == .idle && isReady && chooser == nil && !confirmsClear && folder?.proposal == nil
+            && folder?.composing != true && folder?.removal == nil
             && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     func focusEditor() { focus &+= 1 }
+
+    func record(_ decision: FileDecision) {
+        guard let index = turns.indices.last else { return }
+        turns[index].decisions.append(decision)
+    }
+
+    func recordProposal(for path: String, instruction: String) {
+        turns.append(Turn(question: instruction, answer: "", complete: true, actions: [], newFile: path))
+        tested = true
+    }
 
     func refresh() {
         run(.checking) { chat in
@@ -129,11 +144,39 @@ final class OnDeviceChat {
             return true
         }
         if canStop { stop(); return true }
+        if let folder, folder.composing || folder.removal != nil {
+            leaveFile()
+            return true
+        }
         return activity == .stopping
+    }
+
+    /// Only intercept a direct request for execution. Pasted output, file
+    /// questions and requests for instructions can still go to the model.
+    private static func requestsTestRun(_ text: String) -> Bool {
+        let punctuation = CharacterSet(charactersIn: "\u{60}'\".,!?")
+        var words = text.prefix(240).lowercased().split(whereSeparator: \.isWhitespace)
+            .map { $0.trimmingCharacters(in: punctuation) }.prefix(12)
+        if let word = words.first, ["can", "could", "would", "will"].contains(word),
+           words.dropFirst().first == "you" {
+            words = words.dropFirst(2)
+        }
+        if words.first == "please" { words = words.dropFirst() }
+        guard let verb = words.first, ["run", "rerun", "execute"].contains(verb) else { return false }
+        let modifiers = ["the", "all", "my", "our", "these", "unit", "integration", "swift", "cargo", "npm", "xcodebuild"]
+        let target = words.dropFirst().drop(while: { modifiers.contains($0) }).first
+        return target == "test" || target == "tests" || target == "pytest"
     }
 
     func send() {
         guard canSend else { return }
+        if Self.requestsTestRun(draft) {
+            feedback = folder == nil
+                ? "Offline chat can’t run tests. Paste the failure here, or choose Folder… in a new chat to inspect a file."
+                : "Offline chat can’t run tests. Name a source file to inspect or paste the failure here."
+            focusEditor()
+            return
+        }
         let prompt = draft
         draft = ""
         question = prompt
@@ -163,12 +206,15 @@ final class OnDeviceChat {
             var proposals: [LocalCodingProposal] = []
             do {
                 if let folder = chat.folder {
+                    let following = folder.following
+                    folder.following = nil
                     let client = await chat.host.client()
-                    let completed = chat.turns.filter(\.complete)
+                    let completed = chat.turns.filter { $0.complete && $0.newFile == nil }
                     chat.omittedEarlierTurns = completed.count > 4
                     let history = completed.suffix(4).map { LocalCodingExchange(question: $0.question, answer: $0.answer) }
                     let reply = try await folder.workspace.run(
-                        prompt, client: client, history: history, mode: folder.mode, maxFiles: 4,
+                        prompt, client: client, history: history, following: following,
+                        mode: folder.mode, maxFiles: 4,
                         onText: { writer.yield(.text($0)) }, onActivity: { writer.yield(.action($0)) })
                     try Task.checkCancellation()
                     proposals = reply.proposals
@@ -260,6 +306,12 @@ final class OnDeviceChat {
                 status = try? await host.client().localStatus()
                 if (error as? AgentError) == .invalidRequest {
                     feedback = "This message is too long. Shorten it and try again."
+                } else if (error as? AgentError) == .insufficientMemory, status?.state == .insufficientMemory,
+                          folder?.composing != true, folder?.showsReview != true, folder?.removal == nil {
+                    // The setup panel already explains memory pressure and offers Check again.
+                    feedback = nil
+                } else if question != nil, folder != nil, (error as? AgentError) == .invalidResponse {
+                    feedback = "Vapor couldn’t use that reply. Name a source file or paste the failure here. Offline chat can’t run commands."
                 } else if let issue = error as? AgentError {
                     feedback = issue.errorDescription
                 } else if failed == .downloading {
@@ -285,7 +337,8 @@ private extension OnDeviceHost {
         while true {
             try Task.checkCancellation()
             var messages = [["role": "system", "content":
-                "Answer the latest question directly. This chat runs offline on a Mac. You can only see text in the chat."]]
+                "Answer the latest question directly. This chat runs offline on a Mac. You can only see text in the chat. " +
+                "You cannot run commands or tests. Never report an execution or exit code as your own."]]
             for turn in prior {
                 messages.append(["role": "user", "content": turn.question])
                 messages.append(["role": "assistant", "content": turn.answer])

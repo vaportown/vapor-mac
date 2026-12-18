@@ -2,6 +2,13 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.93
+
+- If a meeting recording is interrupted, Vapor warns you to review the transcript for gaps before saving. A meeting you resume keeps its full duration.
+- On iPhone, VoiceOver reads an open meeting, link, or file and skips the list behind it.
+- Keep your draft when an open reply or its media changes on the Mac. Choose Try again to review the updated original.
+- Read a session update once when the same wording appears in the status, chapter, and latest turn.
+
 ## 0.14.92
 
 - Vapor Browser returns large screenshots sooner and reads long page snapshots and logs faster.
