@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "Pinned vlint 0.9.3 mapped 72 journeys, 27 commands, 484 steps and 476 distinct images. All 62 documented names and 333 source and runner paths resolved. Verified VLINT_WALK_DIR, model and compact output names, and iPhone frame lists including Files, Links and Music. Version 2 was rejected. Extra steps, missing actions and swapped Links frames broke the claim. A note did not. All 19 CI scope tests and the simulator app and test build passed. The eight Links, seven folder and six Music frames require the dedicated simulator.",
-    "fingerprint": "9a8e831c2e20f11390b402e90a4f9295f681500ca59c324d1a8e2cae14aa53cb"
+    "evidence": "Pinned vlint 0.9.3 mapped 72 journeys, 27 commands, 484 steps and 476 distinct images. All 62 documented names and 333 source and runner paths resolved. Verified VLINT_WALK_DIR, output names and iPhone frame inventories. Version 2 failed. Extra steps, missing actions and swapped Links frames broke the claim. A note did not. All 23 CI scope checks passed. Hosted run 50233083066 produced all 21 dedicated Files, Music and Links frames before the media job hit its outer time limit. The earlier Links page clipped the guidance, so the replay now verifies the steps above pagination before hiding them. This update needs the dedicated simulator.",
+    "fingerprint": "b7d8483595a922fe281668cafd8561547f8c70a8f82eabf9cd08c324b5c30ee1"
   },
   "mac.minimum": {
     "assessment": "supported",

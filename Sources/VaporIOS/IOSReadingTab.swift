@@ -111,6 +111,7 @@ private struct IOSReadingPanel: View {
     @Environment(\.scenePhase) private var phase
     @State private var index = 0
     @State private var summaryVisible = false
+    @State private var explainingEdit = false
     @State private var priorFull = false
     @State private var finding = false
     @State private var reviewing: UUID?
@@ -132,7 +133,10 @@ private struct IOSReadingPanel: View {
                 document
             }
         }
-        .onChange(of: input?.id) { _, _ in if reviewing != nil { cancelReview() } }
+        .onChange(of: input?.id) { _, _ in
+            explainingEdit = false
+            if reviewing != nil { cancelReview() }
+        }
         .padding(IOSMetric.gutter)
         .foregroundStyle(VaporTheme.ink)
         .background(VaporTheme.panelBg)
@@ -182,6 +186,7 @@ private struct IOSReadingPanel: View {
                     if !article.summary.isEmpty {
                         HStack {
                             Button {
+                                explainingEdit = false
                                 summaryVisible.toggle()
                             } label: {
                                 let label = SessionChapters.isExcerpt(article.summary) ? "Excerpt" : "✦ Summary"
@@ -199,15 +204,23 @@ private struct IOSReadingPanel: View {
                                 }
                                 .buttonStyle(.ios(.secondary))
                                 .accessibilityIdentifier("ios.links.edit")
+                            } else if summaryVisible, article.canRequestEdit {
+                                Button(explainingEdit ? "Hide steps" : "How to edit") {
+                                    explainingEdit.toggle()
+                                }
+                                .buttonStyle(.ios(.secondary))
+                                .accessibilityIdentifier("ios.links.editHelp")
                             }
+                        }
+                        if summaryVisible, explainingEdit, article.canRequestEdit, input?.current() != true {
+                            Text("On your Mac, choose Continue on iPhone for this session. Allow input and show the session code.")
+                                .font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("ios.links.editSteps")
                         }
                         if summaryVisible { VaporMarkdown(article.summary, size: 15) }
                     }
                     IOSReadingPage(source: pages[page], pdf: offer.pdf)
-                    if summaryVisible, article.canRequestEdit, input?.current() != true {
-                        Text("To request an edit, choose Continue on iPhone for this session on your Mac.")
-                            .font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
-                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

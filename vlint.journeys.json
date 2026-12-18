@@ -1218,7 +1218,7 @@
       "title": "Read a saved PDF from a nearby Mac on iPhone",
       "start": "The Mac shares a single reviewed PDF on the foreground session connection. Use the synthetic Mac Studio and iPhone.",
       "steps": [
-        {"action": "Tap the Test flight tab, expand the summary and read the second page.", "expect": "The tab names example.org. Preparation says “Prepare the build.” The summary says “Two stages.” Page 2 of 2 shows Release and “Publish the archive.”", "image": "ios-links-page.png"},
+        {"action": "Open Test flight, expand the summary, tap How to edit, hide the steps and read page 2.", "expect": "The example.org PDF opens at Preparation. The steps above the page controls explain Continue on iPhone without enabling edits. Page 2 of 2 shows “Two stages.” and Release with “Publish the archive.”", "image": "ios-links-page.png"},
         {"action": "Find “build” in the PDF. Choose With text and Meaning.", "expect": "The phone ranks the shared pages or labels the text fallback when the local model is unavailable. Page 1 contains the phrase.", "image": "ios-links-find.png"},
         {"action": "Switch to Text, open page 1, and return to results. Go back to page 2, choose Done, reopen the PDF, and change the saved copy on the Mac.", "expect": "Results keeps the query and filter. Back restores page 2 and its summary. Editing files appears in the session while the previous title, summary, and pages disappear.", "image": "ios-links-changed.png"},
         {"action": "Review and share the revised PDF on the Mac. Tap Test flight again and expand its summary.", "expect": "The new tab waits for a tap. Page 1 of 3 shows Review and “Check the signed archive.” The summary says “Three stages.”", "image": "ios-links-reviewed.png"},
