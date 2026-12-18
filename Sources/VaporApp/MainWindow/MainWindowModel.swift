@@ -372,6 +372,7 @@ final class MainWindowModel {
         @ObservationIgnored private var scrollingLatest = false
         @ObservationIgnored private var latestChanged = false
         private(set) var bindingRevision = 0
+        private(set) var rexRevision = 0
         @ObservationIgnored var hasMapRequest = false
         private(set) var requests: Set<String>
         private let positions: [String: (section: GridSection, offset: Int)]
@@ -578,8 +579,10 @@ final class MainWindowModel {
             // Observe public timestamps only in Latest. A new conversation
             // can take over a wrapper without moving that row or its neighbors.
             var activity = false, attention = false, binding = false
+            var samePanes = self.layout.pinned.elementsEqual(layout.pinned, by: Self.samePane)
             let canEmbed = hasMapRequest || (3...SessionMap.embeddingLimit).contains(unplaced.count)
             for i in previous.indices {
+                if samePanes, !Self.samePane(previous[i], next[i]) { samePanes = false }
                 if previous[i].updatedAtSecs != next[i].updatedAtSecs { activity = true }
                 if previous[i].needsYou != next[i].needsYou { attention = true }
                 if canEmbed, !binding,
@@ -602,6 +605,7 @@ final class MainWindowModel {
                 }
             }
             if binding { bindingRevision &+= 1 }
+            if !samePanes { rexRevision &+= 1 }
             for (id, old) in drawn {
                 guard let position = positions[id] else { continue }
                 let next = layout.tasks(in: position.section)[position.offset]
@@ -618,6 +622,12 @@ final class MainWindowModel {
                 }
                 withMutation(keyPath: \.[id]) { drawn[id] = nil }
             }
+        }
+
+        private nonisolated static func samePane(_ a: TaskRecord, _ b: TaskRecord) -> Bool {
+            if a.rexBlock == nil, b.rexBlock == nil { return true }
+            return a.pid == b.pid && a.state.isActive == b.state.isActive
+                && SessionIdentity.same(a.rexBlock, b.rexBlock) && SessionIdentity.same(a.sessionId, b.sessionId)
         }
 
         // spec[impl session.grid.activity]
@@ -769,7 +779,7 @@ final class MainWindowModel {
     /// The cells on screen, in the order the keyboard walks them.
     func drawn(_ store: PoolStore) -> [TaskRecord] { drawn(gridSections(store, rows: arrangement(store))) }
 
-    private func drawn(_ sections: MissionGridSections) -> [TaskRecord] {
+    func drawn(_ sections: MissionGridSections) -> [TaskRecord] {
         sections.orderedManagers + SessionGrid.drawnOrder(sections.layout, archived: showsArchive,
                                                         recentShown: showsArchive ? archiveShown : recentShown)
     }
