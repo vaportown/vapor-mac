@@ -366,7 +366,7 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-turn-image/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-turn-image/steps", "each": "/expect"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-turn-image/steps", "each": "/image", "equals": ["ios-turn-image-confirm.png", "ios-turn-image-open.png", "ios-turn-image-wide.png", "ios-turn-image-withdrawn.png", "ios-turn-image-unavailable.png", "ios-turn-image-recovered.png", "ios-turn-image-page-review.png", "ios-turn-image-page.png"]},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-turn-reply/run", "equals": ["bash", "scripts/replay-ios.sh", "session-media"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-turn-reply/run", "equals": ["bash", "scripts/replay-ios.sh", "session-actions"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-turn-reply/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-turn-reply/steps", "each": "/expect"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-turn-reply/steps", "each": "/image", "equals": ["ios-turn-reply-confirm.png", "ios-turn-reply-open.png", "ios-turn-reply-end.png", "ios-turn-reply-folded.png", "ios-turn-reply-withdrawn.png", "ios-turn-reply-unavailable.png", "ios-turn-reply-recovered.png"]},

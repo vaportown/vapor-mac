@@ -303,13 +303,54 @@ final class CompanionRecoveryTests: XCTestCase {
         XCTAssertNil(notificationOpenPoint(.zero, card: card, screen: screen))
     }
 
+    // The simulator can ignore Home while it is finishing the launch.
+    // Only repeat that gesture if Vapor stayed in front for the entire wait.
+    // Never relaunch the app or retry the notification itself.
+    private func backgroundForNotification(pressHomeAndWait: () -> XCUIApplication.State) -> Bool {
+        for _ in 0..<2 {
+            switch pressHomeAndWait() {
+            case .runningBackground, .runningBackgroundSuspended: return true
+            case .runningForeground: continue
+            default: return false
+            }
+        }
+        return false
+    }
+
+    func testNotificationHomeRetriesOnlyAMissedPress() {
+        func verify(_ states: [XCUIApplication.State], expected: Bool, presses: Int) {
+            var attempts = 0
+            let entered = backgroundForNotification {
+                defer { attempts += 1 }
+                return attempts < states.count ? states[attempts] : .unknown
+            }
+            XCTAssertEqual(entered, expected)
+            XCTAssertEqual(attempts, presses)
+        }
+        verify([.runningBackground], expected: true, presses: 1)
+        verify([.runningBackgroundSuspended], expected: true, presses: 1)
+        verify([.runningForeground, .runningBackgroundSuspended], expected: true, presses: 2)
+        verify([.runningForeground, .runningForeground], expected: false, presses: 2)
+        verify([.notRunning, .runningBackground], expected: false, presses: 1)
+        verify([.unknown, .runningBackground], expected: false, presses: 1)
+    }
+
     // spec[verify notification.reach.interfaces-and-triggers]
     func testOpeningNotificationReturnsToAskingSession() {
         launch("session-alert")
         button("vapor.sessions.row.studio:studio-review")
-        XCUIDevice.shared.press(.home)
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 6) || app.state == .runningBackgroundSuspended,
-                      "Vapor did not enter the background.")
+        XCTAssertEqual(app.state, .runningForeground)
+        let entered = backgroundForNotification {
+            let before = app.state
+            guard before == .runningForeground else { return before }
+            XCUIDevice.shared.press(.home)
+            if app.wait(for: .runningBackground, timeout: 6) { return .runningBackground }
+            return app.state
+        }
+        guard entered else {
+            notificationCheckpoint("home")
+            return XCTFail("Vapor did not enter the background. State \(app.state).")
+        }
         let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         guard let alert = sessionNotification(in: home) else { return }
         // A provisional alert can include Keep and Turn Off in its frame.

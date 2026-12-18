@@ -426,9 +426,6 @@ if journey in ("ci", "access", "session-media"):
                      ("ios-turn-image-confirm", "ios-turn-image-open", "ios-turn-image-wide",
                       "ios-turn-image-withdrawn", "ios-turn-image-unavailable", "ios-turn-image-recovered",
                       "ios-turn-image-page-review", "ios-turn-image-page")))
-    selected.append(("SessionRowActionTests/testReadOneOriginalReplyFoldAndRecoverAfterWithdrawal",
-                     ("ios-turn-reply-confirm", "ios-turn-reply-open", "ios-turn-reply-end", "ios-turn-reply-folded",
-                      "ios-turn-reply-withdrawn", "ios-turn-reply-unavailable", "ios-turn-reply-recovered")))
 if journey in ("ci", "access", "session-details"):
     selected.append(("SessionRowActionTests/testForumOpensOnlyTheReferencedShareAndReturnsAfterWithdrawal",
                      ("ios-forum-image-copy", "ios-forum-image-ready", "ios-forum-image-open", "ios-forum-image-withdrawn")))
@@ -451,6 +448,10 @@ if journey in ("ci", "access", "session-details"):
         ("ios-question-review", "ios-question-check", "ios-question-reopened", "ios-question-received"),
     ))
 if journey in ("ci", "access", "session-actions"):
+    # Leave room for the PDF and image replays in the media job.
+    selected.append(("SessionRowActionTests/testReadOneOriginalReplyFoldAndRecoverAfterWithdrawal",
+                     ("ios-turn-reply-confirm", "ios-turn-reply-open", "ios-turn-reply-end", "ios-turn-reply-folded",
+                      "ios-turn-reply-withdrawn", "ios-turn-reply-unavailable", "ios-turn-reply-recovered")))
     selected.append(("PhonePanelTests", (
         "ios-tabs-sized", "ios-tabs-edit", "ios-tabs-pins", "ios-tabs-empty", "ios-tabs-refilled", "ios-tabs-unpinned",
     )))
