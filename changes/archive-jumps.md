@@ -1,0 +1,1 @@
+- Move faster between distant pages of older sessions. The archive keeps your open preview in place when you scroll away and back.

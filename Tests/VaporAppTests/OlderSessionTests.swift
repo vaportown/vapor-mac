@@ -106,6 +106,88 @@ import XCTest
         XCTAssertEqual(lines(), start)
     }
 
+    // spec[verify session.archive.list] spec[verify session.grid.layout]
+    func testHistoryReusesPositionsAcrossJumpsAndAnOverlappingAppend() {
+        let band = OlderSessionBand()
+        let layout = OlderSessionBand.Layout(columns: 3, hidden: [])
+        func move(_ top: CGFloat, count: Int) -> [OlderSessionBand.Line] {
+            let frame = CGRect(x: 0, y: 0, width: 480, height: CGFloat(count * 100 - 8))
+            band.section = .init(frame: frame, count: count, step: 100, detail: nil)
+            band.update(clip: CGRect(x: 0, y: top, width: 480, height: 300), keyboard: false, pressed: false)
+            let rows = band.positions(count: count, detail: nil, accessible: false, layout: layout)
+            XCTAssertEqual(Set(rows.map(\.id)).count, rows.count)
+            XCTAssertTrue(rows.allSatisfy(\.reuse))
+            return rows
+        }
+
+        let first = move(0, count: 31)
+        let end = move(2_792, count: 31)
+        let appended = move(3_092, count: 34)
+        XCTAssertEqual(first.map(\.index), Array(0..<6))
+        XCTAssertEqual(end.map(\.index), Array(25..<31))
+        XCTAssertEqual(appended.map(\.index), Array(28..<34))
+        XCTAssertEqual(Set(first.map(\.id)), Set(end.map(\.id)))
+        XCTAssertEqual(Set(end.map(\.id)), Set(appended.map(\.id)))
+        XCTAssertEqual(end.suffix(3).map(\.id), appended.prefix(3).map(\.id))
+
+        // A session moving into the tracked list or changing the number of
+        // columns must not redirect a press to a new record in that position.
+        for changed in [OlderSessionBand.Layout(columns: 2, hidden: []), .init(columns: 3, hidden: ["tracked"])] {
+            let shifted = band.positions(count: 34, detail: nil, accessible: false, layout: changed)
+            XCTAssertTrue(Set(shifted.map(\.id)).isDisjoint(with: appended.map(\.id)))
+        }
+    }
+
+    func testHistoryKeepsAPreviewAndPressedButtonsInTheirOwnPositions() {
+        let band = OlderSessionBand()
+        band.section = .init(frame: CGRect(x: 0, y: 0, width: 480, height: 10_192), count: 100, step: 100, detail: 2)
+        let first = CGRect(x: 0, y: 0, width: 480, height: 300)
+        let end = first.offsetBy(dx: 0, dy: 9_892)
+        func positions(accessible: Bool = false) -> [OlderSessionBand.Line] {
+            let rows = band.positions(count: 100, detail: 2, accessible: accessible,
+                                      layout: .init(columns: 3, hidden: []))
+            XCTAssertEqual(Set(rows.map(\.id)).count, rows.count)
+            return rows
+        }
+
+        band.update(clip: first, keyboard: false, pressed: false)
+        let start = positions()
+        band.update(clip: end, keyboard: false, pressed: true)
+        let held = positions()
+        XCTAssertEqual(held.map(\.index), Array(0..<6) + Array(94..<100))
+        XCTAssertEqual(held.prefix(6).map(\.id), start.map(\.id))
+        XCTAssertTrue(held.suffix(6).allSatisfy { !$0.reuse })
+
+        band.update(clip: end, keyboard: false, pressed: false)
+        let released = positions()
+        XCTAssertEqual(released.map(\.index), [2] + Array(94..<100))
+        XCTAssertEqual(released.first?.id, start[2].id)
+        XCTAssertEqual(released.first { $0.index == 98 }?.id, .row(98))
+
+        let all = (0..<100).map(OlderSessionBand.Line.ID.row)
+        XCTAssertEqual(positions(accessible: true).map(\.id), all)
+        band.update(clip: end, keyboard: true, pressed: false)
+        XCTAssertEqual(positions().map(\.id), all)
+        band.update(clip: first, keyboard: false, pressed: false)
+        XCTAssertEqual(positions().map(\.id), start.map(\.id))
+    }
+
+    func testHistoryUsesDocumentOrderOnTheFirstKeyboardFrame() {
+        let band = OlderSessionBand()
+        let layout = OlderSessionBand.Layout(columns: 3, hidden: [])
+        func positions() -> [OlderSessionBand.Line.ID] {
+            band.positions(count: 100, detail: nil, accessible: false, layout: layout, initialKeyboard: true).map(\.id)
+        }
+        let all = (0..<100).map(OlderSessionBand.Line.ID.row)
+        XCTAssertEqual(positions(), all)
+        let clip = CGRect(x: 0, y: 0, width: 480, height: 300)
+        band.section = .init(frame: CGRect(x: 0, y: 0, width: 480, height: 9_992), count: 100, step: 100, detail: nil)
+        band.update(clip: clip, keyboard: true, pressed: false)
+        XCTAssertEqual(positions(), all)
+        band.update(clip: clip, keyboard: false, pressed: false)
+        XCTAssertEqual(positions(), (0..<6).map { .position($0, layout) })
+    }
+
     func testOlderPreviewUsesTheCurrentPageAndExactIdentityAfterAppendingOrSearching() {
         func row(_ id: String) -> SessionHistoryRow {
             SessionHistoryRow(task(1, id: id))
