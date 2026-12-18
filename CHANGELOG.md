@@ -2,6 +2,14 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.80
+
+- Vapor now bundles Vapor Browser 0.13.1. When Browser detects a rate limit in a same-site request during a page action, it pauses and leaves the next button alone.
+- On iPhone, scanning a question now keeps its choices available when a previous screen finishes closing.
+- In Files on a supported Mac, share one folder with the iPhone reading the same session. Browse its subfolders, preview text or PNG files, and return to the list. Closing the share removes the folder from the phone.
+- Changing or removing a shared article or PDF on the Mac closes its preview on iPhone. Share the revised copy again when you’re ready.
+- In Sessions, jump between the first and last cards with Home and End. The grid reuses cards at both ends and combines rapid activity label updates. Questions appear as soon as they arrive.
+
 ## 0.14.79
 
 - When your Mac shares a Browser tab for a session, tap the Browser pin above that conversation on iPhone. The page stays private until you confirm access.
