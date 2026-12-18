@@ -1,1 +1,0 @@
-- If your Mac declines a message on iPhone, tap Edit message to restore it in the same session. You choose when to send it.

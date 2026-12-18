@@ -1,1 +1,0 @@
-- Keep the archive responsive as you load older sessions and open saved previews.
