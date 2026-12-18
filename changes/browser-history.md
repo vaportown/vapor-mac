@@ -1,0 +1,1 @@
+- Find visits sooner in Vapor Browser. Confirming saved actions and sending large automation requests also take less time.

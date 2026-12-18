@@ -20,8 +20,8 @@
   "browser.bundle": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "Browser 0.13.1 (61) at 5c1bf7b matches LocalBrowserDiscovery and immutable asset 899018018. The release wrapper stages the pinned build, preserves its signature in Contents/Helpers and compares the copy. All 15 staging and 4 helper tests passed. The independently staged app matched the signed standalone install for every file, mode and link.",
-    "fingerprint": "03ed9bc805cf157ba4c046187bed883f72a6e6967a6fc0890cfe30df77be4df8"
+    "evidence": "Compared the eight passages with the stable 0.13.4 build 64 pin and LocalBrowserDiscovery. Staged the immutable Browser asset 899914583 from 1f0d8f7822075b7d08bb47ba44a04e998d7493ef using stage-browser-release.py. The verified digest is 7521c5ea9f0657d863a7efdfed0844f81a86aea9d31179c488a222bdc1605b34. Developer ID, stapled notarization, Gatekeeper and the Sparkle signature passed. The admitted app matches the independently verified download, including modes and link targets. All 15 staging and 4 helper tests passed. The release wrapper stages the pin and requests signature preservation. The bundler copies to Contents/Helpers/VaporBrowser.app and compares every file after signing. Verify the parent separately after publication.",
+    "fingerprint": "6e1787e2d672e13e718c2d3c62140f152aba7aed373ad018f9ad70e22837b9b8"
   },
   "browser.shortcut": {
     "assessment": "supported",
