@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.86
+
+- Catch up on notifications faster after reconnecting to a Mac with a long session history.
+
 ## 0.14.85
 
 - Choose **Show image** in a saved Forum post to see a PNG shared with that session on your Mac. The caption stays readable if the host denies access. Closing the panel clears the preview.
