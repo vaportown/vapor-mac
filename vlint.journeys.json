@@ -1374,7 +1374,7 @@
       "title": "Open a Mission or its session on iPhone",
       "start": "Sessions on iPhone shows two Missions on the selected Mac Studio. The synthetic host accepts reads only.",
       "steps": [
-        {"action": "Find Review release notes and Ship the build in Sessions.", "expect": "Build iOS companion appears once below Ship the build. Its title and activity card fit between the Mission and the Working section without overlapping either.", "image": "ios-mixed-sessions.png"},
+        {"action": "Find Review release notes and Ship the build in Sessions.", "expect": "The paused Mission shows an excerpt. Ship the build stays compact. Both rows show 12 fuel and a daily budget of 20. Build iOS companion appears once below Ship the build with its activity card clear of both neighboring rows.", "image": "ios-mixed-sessions.png"},
         {"action": "Tap Review release notes.", "expect": "The paused Mission shows Manual, 12 fuel and a folded excerpt of the release checklist. The phone ignores the relay’s suggested summary. Back stays reachable and the list leaves the accessibility tree.", "image": "ios-mixed-paused.png"},
         {"action": "Tap Last result.", "expect": "The full reply ends with a reminder to confirm two screenshots. Collapse result is within reach.", "image": "ios-mixed-original.png"},
         {"action": "Tap Collapse result and rotate the phone to landscape.", "expect": "The list appears on the left and the same paused Mission remains open on the right.", "image": "ios-mixed-wide.png"},
@@ -1393,7 +1393,7 @@
         {"action": "Tap Check Sessions while only an earlier chat with the same question is available.", "expect": "The draft stays in place. A warning explains the risk of sending twice and Chat stays disabled.", "image": "ios-mission-pending.png"},
         {"action": "Tap Check Sessions again when the original chat appears.", "expect": "The phone finds the exact request, clears only the sent question and offers Open last chat. New chat stays disabled until you type.", "image": "ios-mission-found.png"},
         {"action": "Tap Open last chat.", "expect": "You can read here or also focus the matching chat on the Mac. Neither action runs until you choose one.", "image": "ios-mission-open.png"},
-        {"action": "Tap Cancel, then Edit brief. Tap below the title text inside its field, tap Hide keyboard, and open Work class.", "expect": "The title stays intact. The keyboard closes and the work classes appear. No change or chat is sent.", "image": "ios-mission-choices.png"}
+        {"action": "Dismiss the choices with Cancel or a tap outside the popover. Tap Edit brief, then below the title text inside its field. Tap Hide keyboard and open Work class.", "expect": "The title stays intact. The keyboard closes and the work classes appear. No change or chat is sent.", "image": "ios-mission-choices.png"}
       ],
       "run": ["bash", "scripts/replay-ios.sh", "composer-history"],
       "sources": ["Sources/VaporUI/MissionQuestion.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporMacCore/CompanionMissionChat.swift", "Sources/VaporMacCore/PushRoute.swift", "Tests/VaporMacCoreTests/CompanionMissionChatTests.swift", "Sources/VaporUI/MissionWorkspaceModel.swift", "Sources/VaporUI/MissionJourneyView.swift", "Sources/VaporUI/VaporMissionWorkspace.swift", "ios/UITests/MissionQuestionTests.swift", "Tests/VaporAppTests/MissionRecoveryTests.swift", "scripts/replay-ios-share.py", "Sources/VaporUI/VaporComponents.swift", "ios/UITests/TapTarget.swift"]

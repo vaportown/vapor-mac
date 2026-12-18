@@ -49,6 +49,7 @@ final class MissionQuestionTests: XCTestCase {
         XCTAssertFalse(send.isEnabled)
         XCTAssertEqual(send.label, "New chat")
         capture("ios-mission-found")
+        let draft = prompt.value as? String
         tapSheetTarget(previous, in: app, "Open last chat")
         let here = app.buttons["Open on iPhone"]
         let both = app.buttons["Open on Mac and iPhone"]
@@ -57,9 +58,26 @@ final class MissionQuestionTests: XCTestCase {
         assertTapTarget(here)
         assertTapTarget(both)
         capture("ios-mission-open")
-        tapSheetTarget(app.buttons["Cancel"], in: app, "Cancel")
+        let cancel = app.buttons["Cancel"]
+        if cancel.exists {
+            tapSheetTarget(cancel, in: app, "Cancel")
+        } else {
+            // An anchored confirmation popover dismisses on a backdrop tap.
+            let window = app.windows.firstMatch
+            let bounds = window.frame
+            let menu = here.frame.union(both.frame)
+            let point = CGPoint(x: bounds.midX, y: menu.midY > bounds.midY ? bounds.minY + 100 : bounds.maxY - 100)
+            guard !menu.isEmpty, bounds.contains(point), !menu.insetBy(dx: -20, dy: -60).contains(point) else {
+                return XCTFail("No clear backdrop outside the chat choices")
+            }
+            window.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: point.x - bounds.minX, dy: point.y - bounds.minY)).tap()
+        }
         XCTAssertTrue(here.waitForNonExistence(timeout: 6))
+        XCTAssertFalse(both.exists)
         XCTAssertTrue(previous.isHittable)
+        XCTAssertTrue(app.staticTexts["Found your chat in Sessions."].exists)
+        XCTAssertEqual(prompt.value as? String, draft)
         XCTAssertFalse(send.isEnabled)
 
         // The read-only host rejects all writes. Explore the editor without

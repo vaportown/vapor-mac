@@ -468,6 +468,20 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn(r'button.wait(for: \.isHittable, toEqual: true, timeout: 12)', helper)
         self.assertNotIn(".tap()", helper)
 
+    def test_mission_history_checks_both_row_sizes_and_dismisses_without_opening_a_chat(self):
+        grid = (ROOT / "ios/UITests/MissionGridTests.swift").read_text()
+        self.assertIn("XCTAssertEqual(notes.frame.height, 120,", grid)
+        self.assertIn("XCTAssertEqual(publish.frame.height, 72,", grid)
+        self.assertIn("for row in [notes, publish]", grid)
+        chat = (ROOT / "ios/UITests/MissionQuestionTests.swift").read_text()
+        opened = chat.split('capture("ios-mission-open")', 1)[1].split('tapSheetTarget(app.buttons["Edit brief"]', 1)[0]
+        for part in ["if cancel.exists", "here.frame.union(both.frame)", "bounds.contains(point)",
+                     "here.waitForNonExistence", "XCTAssertFalse(both.exists)",
+                     "XCTAssertTrue(previous.isHittable)", "XCTAssertFalse(send.isEnabled)",
+                     "XCTAssertEqual(prompt.value as? String, draft)"]:
+            self.assertIn(part, opened)
+        self.assertNotRegex(opened, r"tapSheetTarget\((here|both),")
+
     def test_mission_replays_share_one_input_policy_with_the_simulator_window(self):
         app = (ROOT / "Sources/VaporIOS/VaporIOSApp.swift").read_text()
         gate = app.split("private var acceptsInput: Bool {", 1)[1].split("\n    }", 1)[0]

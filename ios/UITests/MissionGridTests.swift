@@ -59,13 +59,18 @@ final class MissionGridTests: XCTestCase {
         XCTAssertLessThan(nested.maxY, ordinary.minY)
         XCTAssertGreaterThan(nested.minX, ordinary.minX)
         XCTAssertEqual(app.buttons.matching(identifier: build.identifier).count, 1)
-        let fuel = notes.label + " " + (notes.value as? String ?? "")
-        XCTAssertTrue(fuel.contains("12 fuel available"), fuel)
-        XCTAssertTrue(fuel.contains("Daily 20"), fuel)
-        XCTAssertLessThanOrEqual(notes.frame.height, 80)
+        // The standard row makes room for a folded result. A Mission
+        // without a result stays compact and still shows both fuel figures.
+        XCTAssertEqual(notes.frame.height, 120, accuracy: 1)
+        XCTAssertEqual(publish.frame.height, 72, accuracy: 1)
+        for row in [notes, publish] {
+            let fuel = row.label + " " + (row.value as? String ?? "")
+            XCTAssertTrue(fuel.contains("12 fuel available"), fuel)
+            XCTAssertTrue(fuel.contains("Daily 20"), fuel)
+        }
         capture("ios-mixed-sessions")
 
-        tapSheetTarget(notes, in: app, "Review release notes")
+        tapSheetTarget(notes, in: app, "Review release notes", titleBand: true)
         XCTAssertTrue(paused.waitForExistence(timeout: 8))
         XCTAssertTrue(notes.waitForNonExistence(timeout: 5))
         XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 8))
