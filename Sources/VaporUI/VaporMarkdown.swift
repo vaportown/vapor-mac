@@ -71,6 +71,7 @@ final class MarkdownReading: ObservableObject {
     struct Entry: Identifiable, Sendable {
         let block: MarkdownBlock
         var sketch: ForumSketch? = nil
+        var image: ForumImage? = nil
         var rows: [MarkdownBlock] = []
         let page: Int
         var captions: [Int: MarkdownWebLink.Caption] = [:]
@@ -141,6 +142,7 @@ final class MarkdownReading: ObservableObject {
             // A replacement may find the reader well below the first screen.
             // Fill the reserved area with bounded text from the new source.
             preview = Self.literalPreview(text, limit: renderedHeight == nil ? 512 : Self.inlineByteLimit)
+            if Self.containsMedia(preview) { preview = "Formatting…" }
         }
         return entries
     }
@@ -148,7 +150,7 @@ final class MarkdownReading: ObservableObject {
     // A few bytes per paragraph can still produce hundreds of blocks.
     // Keep a short reply within one page's line budget during layout.
     static func fitsInline(_ text: String) -> Bool {
-        guard text.utf8.count <= inlineByteLimit else { return false }
+        guard text.utf8.count <= inlineByteLimit, !containsMedia(text) else { return false }
         var lines = 1
         for byte in text.utf8 where byte == 10 || byte == 13 {
             lines += 1
@@ -215,7 +217,7 @@ final class MarkdownReading: ObservableObject {
 
     // A code block ending at the document edge can be an incomplete stream.
     // Require a complete, top-level, explicitly named pair of fences.
-    nonisolated private static func sketch(_ block: MarkdownBlock, in text: String) -> ForumSketch? {
+    nonisolated static func sketch(_ block: MarkdownBlock, in text: String) -> ForumSketch? {
         guard block.kind == .code, block.info == "vapor-sketch", block.quoteDepth == 0,
               block.end > block.start, block.end <= text.utf8.count,
               block.end - block.start <= 33_000 else { return nil }
@@ -256,7 +258,7 @@ final class MarkdownReading: ObservableObject {
                     next.count(block)
                 }
             }
-            var entry = Entry(block: block, sketch: sketch(block, in: text), page: page,
+            var entry = Entry(block: block, sketch: sketch(block, in: text), image: image(block, in: text), page: page,
                               captions: MarkdownWebLink.captions(block, source: text))
             if hasRows {
                 entry.rows.append(blocks[index])
@@ -305,6 +307,7 @@ public struct VaporMarkdown: View {
     private let size: CGFloat
     private let isTitle: Bool
     private let ink: Color
+    private var savedImage: ForumImagePreview?
     @StateObject private var reading = MarkdownReading()
 
     public init(_ source: String, size: CGFloat? = nil, isTitle: Bool = false, ink: Color = VaporTheme.ink) {
@@ -318,6 +321,18 @@ public struct VaporMarkdown: View {
         #endif
     }
 
+    static func savedPost(_ source: String, image: ForumImagePreview?) -> Self {
+        var view = Self(source)
+        view.savedImage = image ?? { reference in
+            AnyView(Label {
+                Text(verbatim: reference.alt)
+            } icon: {
+                Image(systemName: "photo")
+            })
+        }
+        return view
+    }
+
     public var body: some View {
         let entries = reading.read(source.text)
         let projection = reading.projections
@@ -326,7 +341,7 @@ public struct VaporMarkdown: View {
             if let entries {
                 let visible = entries.prefix { $0.page <= reading.page }
                 ForEach(visible) { entry in
-                    MarkdownEntry(entry: entry, size: size, isTitle: isTitle, ink: ink)
+                    MarkdownEntry(entry: entry, size: size, isTitle: isTitle, ink: ink, savedImage: savedImage)
                 }
                 if visible.count < entries.count {
                     let page = reading.page
@@ -365,6 +380,7 @@ private struct MarkdownEntry: View {
     let size: CGFloat
     let isTitle: Bool
     let ink: Color
+    let savedImage: ForumImagePreview?
     @Environment(\.openURL) private var openURL
     @State private var selected: MarkdownWebLink?
     private var block: MarkdownBlock { entry.block }
@@ -413,6 +429,8 @@ private struct MarkdownEntry: View {
         case .code:
             if let sketch = entry.sketch {
                 ForumSketchView(sketch: sketch, source: codeText).id(Data(codeText.utf8))
+            } else if let reference = entry.image, let savedImage {
+                savedImage(reference).id(Data(codeText.utf8))
             } else {
                 VStack(alignment: .leading, spacing: 5) {
                     if !block.info.isEmpty {

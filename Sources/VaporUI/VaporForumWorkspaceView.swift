@@ -642,6 +642,7 @@ private struct ForumComposer: View {
 struct ForumPostBody: View {
     let source: String
     var preview = false
+    @Environment(\.forumImagePreview) private var imagePreview
     @State private var presentation: (source: String, node: VaporViewNode)?
     @State private var showsSource = false
 
@@ -665,7 +666,7 @@ struct ForumPostBody: View {
         } else {
             // Host previews can contain fragments. Only saved posts reach this view.
             // spec[impl markdown.core.one]
-            VaporMarkdown(source)
+            VaporMarkdown.savedPost(source, image: imagePreview)
                 .font(VaporFont.reading(13))
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("vapor.forum.markdown")

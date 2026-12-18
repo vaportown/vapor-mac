@@ -14,6 +14,10 @@ package extension EnvironmentValues {
 }
 
 extension MarkdownReading {
+    nonisolated static func containsMedia(_ text: String) -> Bool {
+        text.utf8.contains(96) && (text.contains("```vapor-sketch\n") || text.contains("```vapor-image\n"))
+    }
+
     // spec[impl forum.page.rich] spec[impl markdown.remote.no-fetch]
     nonisolated static func image(_ block: MarkdownBlock, in source: String) -> ForumImage? {
         guard block.kind == .code, block.info == "vapor-image", block.quoteDepth == 0,

@@ -54,6 +54,7 @@ actor MarkdownPreview {
         }
 
         var fallback: String {
+            if MarkdownReading.containsMedia(source.text) { return "Formatting…" }
             let visible = MarkdownReading.literalPreview(source.text, limit: 512)
             return visible.replacingOccurrences(of: "\n", with: " ")
                 + (truncated || source.text.utf8.count > 512 ? "…" : "")
@@ -106,6 +107,14 @@ actor MarkdownPreview {
             if block.kind == .rule { continue }
             if !spans.isEmpty { append(.text(block.marker.isEmpty ? " · " : " ", label: true)) }
             if !block.marker.isEmpty { append(.text(block.marker + " ", label: true)) }
+            if let sketch = MarkdownReading.sketch(block, in: markdown) {
+                append(.text(sketch.ariaLabel))
+                continue
+            }
+            if let image = MarkdownReading.image(block, in: markdown) {
+                append(.text(image.alt))
+                continue
+            }
             let heading = block.kind == .heading || block.kind == .tableHeader
             let groups = block.cells.isEmpty ? [block.runs] : block.cells.map(\.runs)
             let captions = MarkdownWebLink.captions(block, source: markdown)
