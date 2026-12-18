@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import Foundation
+#if canImport(VaporCoreBindings)
+import VaporCoreBindings
+#endif
 
 /// Identifies one version of a session list without retaining any session data.
 /// Copies share it until a mutation, including a write to a nested field.
@@ -206,6 +209,111 @@ struct SessionProjectionCache {
     private var revision: SessionListRevision?
     private var input: Data?
     private var entries: [Slot: Entry] = [:]
+    #if canImport(VaporCoreBindings)
+    private struct Live {
+        let base: UInt64
+        let rows: [TaskRecord]
+        let indices: [String: Int]
+        let hosts: Set<Data?>
+    }
+    private var live: Live?
+
+    func contains(_ id: String) -> Bool { live?.indices[id] != nil }
+
+    enum Request {
+        case update(base: UInt64?, rows: [SurfaceSessionInput])
+        case filter(base: UInt64)
+
+        func project(_ core: SurfaceCore, query: String, width: Float) throws -> SurfaceSessionList {
+            switch self {
+            case .update(let base, let rows):
+                return try core.projectSessions(baseRevision: base, rows: rows, query: query, width: width)
+            case .filter(let base):
+                return try core.filterSessions(baseRevision: base, query: query, width: width)
+            }
+        }
+    }
+
+    // spec[impl ui.app.shared-contracts]
+    // Use the reducer's final membership, including eviction at the tracking
+    // limit. Events that the reducer refused never reach the Rust presenter.
+    mutating func compactGroups(
+        _ tasks: [TaskRecord], query: String, width: Float, revision: SessionListRevision?,
+        project: (Request) throws -> SurfaceSessionList
+    ) -> TaskGroups? {
+        guard tasks.count <= PoolState.maxTrackedTasks, query.utf8.count <= 4096 else { return nil }
+        let slot = Slot(viewport: .resolve(widthPoints: Double(width)), filtered: !query.isEmpty)
+        let retained = revision != nil && revision == self.revision ? live : nil
+        if retained != nil, let hit = entries[slot],
+           hit.width == width, hit.query.utf8.elementsEqual(query.utf8) {
+            return TaskPresentation.rehomeLanding(hit.order.groups(tasks))
+        }
+        guard let indices = retained?.indices ?? sessionPositions(tasks) else { return nil }
+        let hosts = retained?.hosts ?? Set(tasks.map { $0.hostId.map { Data($0.utf8) } })
+        let prior = live?.hosts == hosts ? live : nil
+        let encoder = JSONEncoder()
+        func inputs(_ previous: Live?) throws -> [SurfaceSessionInput] {
+            try tasks.map { row in
+                let key = SurfaceSessionKey(hostId: row.hostId, id: row.id)
+                if let previous, let i = previous.indices[row.hostIdentity],
+                   row.sameSurfaceRecord(as: previous.rows[i]) {
+                    return SurfaceSessionInput(key: key, recordJson: nil)
+                }
+                let data = try encoder.encode(row)
+                return SurfaceSessionInput(key: key, recordJson: String(decoding: data, as: UTF8.self))
+            }
+        }
+
+        let request: Request
+        if let retained {
+            request = .filter(base: retained.base)
+        } else {
+            guard let rows = try? inputs(prior) else { return nil }
+            if let prior, prior.indices == indices, !rows.contains(where: { $0.recordJson != nil }) {
+                if let hit = entries[slot], hit.width == width, hit.query.utf8.elementsEqual(query.utf8) {
+                    self.revision = revision
+                    return TaskPresentation.rehomeLanding(hit.order.groups(tasks))
+                }
+                request = .filter(base: prior.base)
+            } else {
+                request = .update(base: prior?.base, rows: rows)
+            }
+        }
+        let view: SurfaceSessionList
+        do {
+            view = try project(request)
+        } catch {
+            // Another SDK write or an interrupted refresh can invalidate the
+            // base. Retry once from the full list accepted by the reducer.
+            guard prior != nil, let reset = try? project(.update(base: nil, rows: inputs(nil))) else { return nil }
+            view = reset
+        }
+        var seen = Array(repeating: false, count: tasks.count)
+        var order = SessionProjection.Order()
+        for row in view.rows {
+            let id = SessionIdentity.key(host: row.key.hostId, id: row.key.id)
+            guard let i = indices[id], !seen[i] else { return nil }
+            seen[i] = true
+            switch row.bucket {
+            case .needsYou: order.needsYou.append(i)
+            case .working: order.working.append(i)
+            case .ready: order.ready.append(i)
+            case .recent: order.done.append(i)
+            }
+            let name = tasks[i].project
+            if !name.isEmpty, !row.projectLabel.isEmpty { order.projectLabels[name] = row.projectLabel }
+        }
+        guard !query.isEmpty || view.rows.count == tasks.count else { return nil }
+        if case .update = request { entries.removeAll(keepingCapacity: true) }
+        // A full-list fallback may have retained prompts from a different list.
+        input = nil
+        self.revision = revision
+        live = Live(base: view.revision, rows: tasks, indices: indices, hosts: hosts)
+        entries[slot] = Entry(width: width, query: query, order: order)
+        return TaskPresentation.rehomeLanding(order.groups(tasks))
+    }
+    #endif
+
     var retainsInput: Bool { input != nil }
 
     mutating func groups(

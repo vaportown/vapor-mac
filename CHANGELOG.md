@@ -2,6 +2,11 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.81
+
+- On Mac and iPhone, the Sessions list reuses unchanged rows when one session updates or you type a search. Reconnecting loads a fresh list.
+- New Mac host installs include Vapor 0.7.62, which spends less time sorting search results in large indexes.
+
 ## 0.14.80
 
 - Vapor now bundles Vapor Browser 0.13.1. When Browser detects a rate limit in a same-site request during a page action, it pauses and leaves the next button alone.

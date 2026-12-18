@@ -883,11 +883,24 @@ public protocol SurfaceCoreProtocol: AnyObject, Sendable {
     
     func evaluateSlot(slot: String, entityJson: String, defaultJson: String) throws  -> String
     
+    /**
+     * Change the search or width without resending any identities. Use the
+     * returned revision as the base for the next change.
+     */
+    func filterSessions(baseRevision: UInt64, query: String, width: Float) throws  -> SurfaceSessionList
+    
     func installSignedPackage(id: String, sha256: String, approvalToken: String) throws  -> String
     
     func pendingSignedPackages() throws  -> String
     
     func previewSignedPackage(id: String, sha256: String) throws  -> String
+    
+    /**
+     * Project one complete, ordered list of identities after the client has
+     * reduced its events. Omit unchanged records only at the returned revision.
+     * Send all records with no base after a gap or a connection change.
+     */
+    func projectSessions(baseRevision: UInt64?, rows: [SurfaceSessionInput], query: String, width: Float) throws  -> SurfaceSessionList
     
     func search(query: String) 
     
@@ -1003,6 +1016,22 @@ open func evaluateSlot(slot: String, entityJson: String, defaultJson: String)thr
 })
 }
     
+    /**
+     * Change the search or width without resending any identities. Use the
+     * returned revision as the base for the next change.
+     */
+open func filterSessions(baseRevision: UInt64, query: String, width: Float)throws  -> SurfaceSessionList  {
+    return try  FfiConverterTypeSurfaceSessionList_lift(try rustCallWithError(FfiConverterTypeSurfaceError_lift) {
+        uniffiCallStatus in
+    uniffi_vapor_app_core_fn_method_surfacecore_filter_sessions(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(baseRevision),
+        FfiConverterString.lower(query),
+        FfiConverterFloat.lower(width),uniffiCallStatus
+    )
+})
+}
+    
 open func installSignedPackage(id: String, sha256: String, approvalToken: String)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSurfaceError_lift) {
         uniffiCallStatus in
@@ -1031,6 +1060,24 @@ open func previewSignedPackage(id: String, sha256: String)throws  -> String  {
             self.uniffiCloneHandle(),
         FfiConverterString.lower(id),
         FfiConverterString.lower(sha256),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Project one complete, ordered list of identities after the client has
+     * reduced its events. Omit unchanged records only at the returned revision.
+     * Send all records with no base after a gap or a connection change.
+     */
+open func projectSessions(baseRevision: UInt64?, rows: [SurfaceSessionInput], query: String, width: Float)throws  -> SurfaceSessionList  {
+    return try  FfiConverterTypeSurfaceSessionList_lift(try rustCallWithError(FfiConverterTypeSurfaceError_lift) {
+        uniffiCallStatus in
+    uniffi_vapor_app_core_fn_method_surfacecore_project_sessions(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionUInt64.lower(baseRevision),
+        FfiConverterSequenceTypeSurfaceSessionInput.lower(rows),
+        FfiConverterString.lower(query),
+        FfiConverterFloat.lower(width),uniffiCallStatus
     )
 })
 }
@@ -2044,6 +2091,258 @@ public func FfiConverterTypeSurfaceRequestOptions_lift(_ buf: RustBuffer) throws
 }
 
 
+public struct SurfaceSessionInput: Equatable, Hashable {
+    public var key: SurfaceSessionKey
+    public var recordJson: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(key: SurfaceSessionKey, recordJson: String?) {
+        self.key = key
+        self.recordJson = recordJson
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SurfaceSessionInput: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSurfaceSessionInput: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SurfaceSessionInput {
+        return
+            try SurfaceSessionInput(
+                key: FfiConverterTypeSurfaceSessionKey.read(from: &buf), 
+                recordJson: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SurfaceSessionInput, into buf: inout [UInt8]) {
+        FfiConverterTypeSurfaceSessionKey.write(value.key, into: &buf)
+        FfiConverterOptionString.write(value.recordJson, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSurfaceSessionInput_lift(_ buf: RustBuffer) throws -> SurfaceSessionInput {
+    return try FfiConverterTypeSurfaceSessionInput.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSurfaceSessionInput_lower(_ value: SurfaceSessionInput) -> RustBuffer {
+    return FfiConverterTypeSurfaceSessionInput.lower(value)
+}
+
+
+public struct SurfaceSessionKey: Equatable, Hashable {
+    public var hostId: String?
+    public var id: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(hostId: String?, id: String) {
+        self.hostId = hostId
+        self.id = id
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SurfaceSessionKey: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSurfaceSessionKey: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SurfaceSessionKey {
+        return
+            try SurfaceSessionKey(
+                hostId: FfiConverterOptionString.read(from: &buf), 
+                id: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SurfaceSessionKey, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.hostId, into: &buf)
+        FfiConverterString.write(value.id, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSurfaceSessionKey_lift(_ buf: RustBuffer) throws -> SurfaceSessionKey {
+    return try FfiConverterTypeSurfaceSessionKey.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSurfaceSessionKey_lower(_ value: SurfaceSessionKey) -> RustBuffer {
+    return FfiConverterTypeSurfaceSessionKey.lower(value)
+}
+
+
+public struct SurfaceSessionList: Equatable, Hashable {
+    public var revision: UInt64
+    public var rows: [SurfaceSessionPlacement]
+    /**
+     * Zero-based positions in the previous list that left the visible results.
+     * A filtered-out session can return on the next query.
+     */
+    public var removedPositions: [UInt32]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(revision: UInt64, rows: [SurfaceSessionPlacement], 
+        /**
+         * Zero-based positions in the previous list that left the visible results.
+         * A filtered-out session can return on the next query.
+         */removedPositions: [UInt32]) {
+        self.revision = revision
+        self.rows = rows
+        self.removedPositions = removedPositions
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SurfaceSessionList: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSurfaceSessionList: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SurfaceSessionList {
+        return
+            try SurfaceSessionList(
+                revision: FfiConverterUInt64.read(from: &buf), 
+                rows: FfiConverterSequenceTypeSurfaceSessionPlacement.read(from: &buf), 
+                removedPositions: FfiConverterSequenceUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SurfaceSessionList, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.revision, into: &buf)
+        FfiConverterSequenceTypeSurfaceSessionPlacement.write(value.rows, into: &buf)
+        FfiConverterSequenceUInt32.write(value.removedPositions, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSurfaceSessionList_lift(_ buf: RustBuffer) throws -> SurfaceSessionList {
+    return try FfiConverterTypeSurfaceSessionList.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSurfaceSessionList_lower(_ value: SurfaceSessionList) -> RustBuffer {
+    return FfiConverterTypeSurfaceSessionList.lower(value)
+}
+
+
+public struct SurfaceSessionPlacement: Equatable, Hashable {
+    public var key: SurfaceSessionKey
+    public var bucket: SessionBucket
+    public var projectLabel: String
+    /**
+     * Zero-based position in the previous visible list, across all buckets.
+     */
+    public var previousPosition: UInt32?
+    /**
+     * A new row, a replaced record, or a change in its bucket or label.
+     */
+    public var changed: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(key: SurfaceSessionKey, bucket: SessionBucket, projectLabel: String, 
+        /**
+         * Zero-based position in the previous visible list, across all buckets.
+         */previousPosition: UInt32?, 
+        /**
+         * A new row, a replaced record, or a change in its bucket or label.
+         */changed: Bool) {
+        self.key = key
+        self.bucket = bucket
+        self.projectLabel = projectLabel
+        self.previousPosition = previousPosition
+        self.changed = changed
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SurfaceSessionPlacement: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSurfaceSessionPlacement: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SurfaceSessionPlacement {
+        return
+            try SurfaceSessionPlacement(
+                key: FfiConverterTypeSurfaceSessionKey.read(from: &buf), 
+                bucket: FfiConverterTypeSessionBucket.read(from: &buf), 
+                projectLabel: FfiConverterString.read(from: &buf), 
+                previousPosition: FfiConverterOptionUInt32.read(from: &buf), 
+                changed: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SurfaceSessionPlacement, into buf: inout [UInt8]) {
+        FfiConverterTypeSurfaceSessionKey.write(value.key, into: &buf)
+        FfiConverterTypeSessionBucket.write(value.bucket, into: &buf)
+        FfiConverterString.write(value.projectLabel, into: &buf)
+        FfiConverterOptionUInt32.write(value.previousPosition, into: &buf)
+        FfiConverterBool.write(value.changed, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSurfaceSessionPlacement_lift(_ buf: RustBuffer) throws -> SurfaceSessionPlacement {
+    return try FfiConverterTypeSurfaceSessionPlacement.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSurfaceSessionPlacement_lower(_ value: SurfaceSessionPlacement) -> RustBuffer {
+    return FfiConverterTypeSurfaceSessionPlacement.lower(value)
+}
+
+
 
 public enum FuelFieldOperation: Equatable, Hashable {
     
@@ -2232,6 +2531,89 @@ public func FfiConverterTypeMarkdownKind_lift(_ buf: RustBuffer) throws -> Markd
 
 
 
+/**
+ * Canonical session status bucket matching `Vapor.app` (`Needs you` / `Working` / `Ready` / `Recent`).
+ */
+
+public enum SessionBucket: Equatable, Hashable {
+    
+    case needsYou
+    case working
+    case ready
+    case recent
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SessionBucket: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSessionBucket: FfiConverterRustBuffer {
+    typealias SwiftType = SessionBucket
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SessionBucket {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .needsYou
+        
+        case 2: return .working
+        
+        case 3: return .ready
+        
+        case 4: return .recent
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SessionBucket, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .needsYou:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .working:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .ready:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .recent:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSessionBucket_lift(_ buf: RustBuffer) throws -> SessionBucket {
+    return try FfiConverterTypeSessionBucket.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSessionBucket_lower(_ value: SessionBucket) -> RustBuffer {
+    return FfiConverterTypeSessionBucket.lower(value)
+}
+
+
+
 public 
 enum SurfaceError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
 
@@ -2319,6 +2701,54 @@ public func FfiConverterTypeSurfaceError_lift(_ buf: RustBuffer) throws -> Surfa
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionUInt32: FfiConverterRustBuffer {
+    typealias SwiftType = UInt32?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterUInt32.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterUInt32.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionUInt64: FfiConverterRustBuffer {
+    typealias SwiftType = UInt64?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterUInt64.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterUInt64.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
     typealias SwiftType = String?
 
@@ -2361,6 +2791,31 @@ fileprivate struct FfiConverterOptionData: FfiConverterRustBuffer {
         case 1: return try FfiConverterData.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceUInt32: FfiConverterRustBuffer {
+    typealias SwiftType = [UInt32]
+
+    public static func write(_ value: [UInt32], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterUInt32.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [UInt32] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [UInt32]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterUInt32.read(from: &buf))
+        }
+        return seq
     }
 }
 
@@ -2459,6 +2914,56 @@ fileprivate struct FfiConverterSequenceTypeMarkdownRun: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeMarkdownRun.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSurfaceSessionInput: FfiConverterRustBuffer {
+    typealias SwiftType = [SurfaceSessionInput]
+
+    public static func write(_ value: [SurfaceSessionInput], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSurfaceSessionInput.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SurfaceSessionInput] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SurfaceSessionInput]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSurfaceSessionInput.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSurfaceSessionPlacement: FfiConverterRustBuffer {
+    typealias SwiftType = [SurfaceSessionPlacement]
+
+    public static func write(_ value: [SurfaceSessionPlacement], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSurfaceSessionPlacement.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SurfaceSessionPlacement] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SurfaceSessionPlacement]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSurfaceSessionPlacement.read(from: &buf))
         }
         return seq
     }
@@ -2906,6 +3411,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vapor_app_core_checksum_method_surfacecore_evaluate_slot() != 63172) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vapor_app_core_checksum_method_surfacecore_filter_sessions() != 53873) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vapor_app_core_checksum_method_surfacecore_install_signed_package() != 30245) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -2913,6 +3421,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vapor_app_core_checksum_method_surfacecore_preview_signed_package() != 1061) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_method_surfacecore_project_sessions() != 10626) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vapor_app_core_checksum_method_surfacecore_search() != 7975) {

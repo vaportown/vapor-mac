@@ -142,7 +142,7 @@ Additional menu bar details:
 - **Attention badge** in the menu bar displays the count of sessions waiting on you, and hides when the count is zero.
 - **Desktop notifications** report quota limits, harness switches, available resets, and sessions waiting on you. They are opt-in under Settings and deduplicated.
 - **Inline `@project` targeting** names a repository at the start of the prompt. Without it, Vapor matches the prompt's words against your projects and open Rex sessions, and falls back to a scratch session in your home folder.
-- **Multiline composer** expands up to ten lines (`Return` inserts a newline; `⌘↩` dispatches).
+- **Multiline composer.** The prompt box grows as you type, then scrolls. Press `Return` for a new line or `⌘↩` to send.
 
 ### Claim a Claude reset
 
@@ -260,7 +260,7 @@ Choose a Mission in the grid to see its latest result and fuel balance. Find end
 When Claude Code or Codex reaches a quota limit, Vapor checks that a replacement is ready, then checks the original session again. If the original has resumed work, Vapor cancels the switch. Otherwise, it can connect the replacement to the same pane.
 
 <!-- claim[rotation.handoff] -->
-The handoff can include up to 20 recent public turns, terminal output, and the original transcript path. Treat it as private. For Antigravity, a switch requires the “Individual quota reached” notice, a reset time, and an error ID above an empty editor. A log entry alone cannot trigger a switch. See the [in-place rotation guide](https://vapor.town/docs/in-place-rotation).
+The handoff can include up to 20 recent public turns, terminal output, and the original transcript path. Treat it as private. In Antigravity, Vapor recognizes “Individual quota reached” and the Google AI Pro quota limit notice. Either notice must show a reset time and an error ID above an empty editor. A log entry alone cannot trigger a switch. See the [in-place rotation guide](https://vapor.town/docs/in-place-rotation).
 
 ## Multiple Macs and iOS companion (Vapor Pro)
 
