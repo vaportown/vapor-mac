@@ -34,6 +34,16 @@ public enum NearbyFilePreview {
 
         let sha256: String
         let first: Int
+        // An optional comparison inside the authenticated session. A peer
+        // without this field can still open the approved preview in Files.
+        fileprivate(set) var imageBinding: String?
+
+        func matches(_ image: ForumImage, in subject: FieldSubject) -> Bool {
+            guard valid, format == .png, imageBinding?.utf8.count == 64,
+                  let selected = Selection(file: image.file, mime: image.mime, bytes: image.bytes, sha256: image.sha256)
+            else { return false }
+            return self == selected.offer(first, for: subject)
+        }
 
         fileprivate static let start = 3 << 30
         public static func matches(_ request: Int) -> Bool {
@@ -58,7 +68,7 @@ public enum NearbyFilePreview {
         }
 
         package var turnRequest: Int? {
-            guard valid, first == Self.start else { return nil }
+            guard valid, first == Self.start, imageBinding == nil else { return nil }
             switch format {
             case .png: return bytes <= blockSize ? first : nil
             case .markdown: return bytes <= OriginalTurnRequest.maximumReplyBytes ? first : nil
@@ -89,8 +99,21 @@ public enum NearbyFilePreview {
             self.sha256 = sha256
         }
 
-        fileprivate func offer(_ first: Int) -> Offer {
-            Offer(format: format, bytes: bytes, sha256: sha256, first: first)
+        // spec[impl files.preview.from-paired-host] spec[impl forum.page.rich]
+        fileprivate func offer(_ first: Int, for subject: FieldSubject? = nil) -> Offer {
+            var result = Offer(format: format, bytes: bytes, sha256: sha256, first: first)
+            guard format == .png, let subject, subject.kind == .session, !subject.id.isEmpty,
+                  let host = subject.host, !host.isEmpty else { return result }
+            // Equal PNGs can be separate files. Compare the exact record and
+            // session without sending its identifier or trusting the post's text.
+            let fields = ["vapor.forum.image.v1", host, subject.id, subject.project,
+                          file, format.rawValue, String(bytes), sha256]
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.withoutEscapingSlashes]
+            if let encoded = try? encoder.encode(fields) {
+                result.imageBinding = TelemetryHash.hex(TelemetryHash.sha256(Array(encoded)))
+            }
+            return result
         }
 
         public func command(for row: TaskRecord, index: Int?) throws -> Data {
@@ -234,7 +257,7 @@ public enum NearbyFilePreview {
                 throw CancellationError()
             }
             selected = selection
-            let approved = selection.offer(next)
+            let approved = selection.offer(next, for: subject)
             next += 16
             offer = approved
             return approved

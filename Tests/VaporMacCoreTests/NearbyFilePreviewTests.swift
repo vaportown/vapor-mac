@@ -16,6 +16,85 @@ final class NearbyFilePreviewTests: XCTestCase, @unchecked Sendable {
         NearbyFilePreview.Selection(file: file, mime: "text/plain", bytes: text.count, sha256: digest)!
     }
 
+    private let pngHash = "cc4a48b076ba0975fefccf6f824c712201767eb6051fa38a7bf4f0b794ac0b93"
+
+    private func image(file: String? = nil, hash: String? = nil, size: Int = 69, alt: String = "Cove") throws -> ForumImage {
+        let fields: [String: Any] = ["file": file ?? self.file, "sha256": hash ?? pngHash,
+                                     "mime": "image/png", "bytes": size, "alt": alt]
+        return try XCTUnwrap(ForumImage.read(String(decoding: JSONSerialization.data(withJSONObject: fields), as: UTF8.self)))
+    }
+
+    // spec[verify files.preview.from-paired-host] spec[verify forum.page.rich]
+    @MainActor func testForumMatchesOneApprovedPNGWithoutSendingItsIdentifierOrReadingOnDisplay() async throws {
+        @MainActor final class Visit { var current = true; var reads = 0 }
+        let access = Visit()
+        let png = try XCTUnwrap(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4zyAIAAMSARFS3YtOAAAAAElFTkSuQmCC"))
+        let selection = try XCTUnwrap(NearbyFilePreview.Selection(file: file, mime: "image/png", bytes: png.count, sha256: pngHash))
+        let host = NearbyFilePreview.Publisher()
+        let phone = NearbyFilePreview.Reader()
+        let links = NearbyReading.Reader()
+        host.attach(visit, subject: subject) { _, index in
+            guard index != nil else { return Data() }
+            access.reads += 1
+            return png
+        }
+        let grant = try await host.approve(selection, subject: subject, visit: visit)
+        let envelope = try JSONEncoder().encode(grant)
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: envelope) as? [String: Any])
+        XCTAssertEqual(Set(fields.keys), ["format", "bytes", "sha256", "first", "imageBinding"])
+        XCTAssertFalse(String(decoding: envelope, as: UTF8.self).contains(file))
+        XCTAssertEqual(grant.imageBinding, "fc59c64229ce397e569ceb8c15abde7aeafef885cfc7b09b75789885cb2b84fe")
+        XCTAssertNil(grant.turnRequest)
+        let reference = try image()
+        phone.update(try JSONDecoder().decode(NearbyFilePreview.Offer.self, from: envelope))
+        let tab = try XCTUnwrap(PhonePanelOffer(links: links, files: phone, subject: subject, current: { access.current }))
+        XCTAssertTrue(tab.permits(reference, in: subject))
+        XCTAssertTrue(try tab.permits(image(alt: "Open another file"), in: subject))
+        for mismatch in try [image(file: "f_" + String(repeating: "b", count: 26)), image(size: 70), image(hash: digest)] {
+            XCTAssertFalse(tab.open(mismatch, in: subject))
+        }
+        for changed in [FieldSubject(kind: .session, id: "row", host: "other", project: "project"),
+                        FieldSubject(kind: .session, id: "row", host: "mac", project: "other"),
+                        FieldSubject(kind: .session, id: "other", host: "mac", project: "project"),
+                        FieldSubject(kind: .mission, id: "row", host: "mac", project: "project")] {
+            XCTAssertFalse(grant.matches(reference, in: changed))
+            XCTAssertFalse(tab.open(reference, in: changed))
+        }
+        access.current = false
+        XCTAssertFalse(tab.open(reference, in: subject))
+        XCTAssertNil(phone.pending)
+        XCTAssertEqual(access.reads, 0)
+        access.current = true
+        XCTAssertTrue(tab.open(reference, in: subject))
+        let request = try XCTUnwrap(phone.pending)
+        try phone.receive(await host.frame(request.index, visit: visit), for: request)
+        XCTAssertEqual(phone.content, png)
+        XCTAssertEqual(access.reads, 1)
+        host.withdraw(grant)
+        phone.update(await host.confirmed(visit: visit))
+        XCTAssertNil(phone.content)
+        phone.update(grant)
+        XCTAssertFalse(tab.open(reference, in: subject))
+        XCTAssertNil(phone.pending)
+    }
+
+    // spec[verify session.live.revocation]
+    @MainActor func testMissingOrUnrelatedImageProofKeepsOnlyTheOrdinaryFilesAction() async throws {
+        let phone = NearbyFilePreview.Reader()
+        let links = NearbyReading.Reader()
+        for proof in [nil, "", String(repeating: "0", count: 64)] as [String?] {
+            var record: [String: Any] = ["format": "image/png", "bytes": 69, "first": 3 << 30, "sha256": pngHash]
+            record["imageBinding"] = proof
+            let envelope = try JSONSerialization.data(withJSONObject: record)
+            phone.update(try JSONDecoder().decode(NearbyFilePreview.Offer.self, from: envelope))
+            let tab = try XCTUnwrap(PhonePanelOffer(links: links, files: phone, subject: subject, current: { true }))
+            XCTAssertFalse(try tab.open(image(), in: subject))
+            XCTAssertNil(phone.pending)
+            XCTAssertTrue(tab.open(in: subject))
+            XCTAssertEqual(phone.pending?.index, 3 << 30)
+        }
+    }
+
     func testPersonCommandBindsTheExactSessionAndLibraryRecordWithoutOtherContent() throws {
         let row = TaskRecord(id: "row", prompt: "private", title: "", provider: .codex,
                              cwd: "", project: "project", rexSession: "", sessionId: "wrapper", state: .working,
