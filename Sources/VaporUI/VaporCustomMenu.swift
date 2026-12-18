@@ -889,6 +889,10 @@ public struct VaporMenuOverlayHost: View {
             }
         }
         .animation(.easeOut(duration: 0.10), value: coordinator.activeMenu?.id)
+        #if os(macOS)
+        // The dismiss surface stays mounted during the fade. Release the next click immediately.
+        .allowsHitTesting(coordinator.activeMenu != nil)
+        #endif
     }
 
     private struct MenuLayout {

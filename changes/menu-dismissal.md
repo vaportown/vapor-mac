@@ -1,0 +1,1 @@
+- Click a session as soon as you dismiss a menu, even while the menu fades out.

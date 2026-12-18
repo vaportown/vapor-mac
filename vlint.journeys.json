@@ -836,6 +836,18 @@
       "run": ["bash", "scripts/replay-home.sh"],
       "sources": ["Sources/VaporApp/PermissionCenter.swift", "Sources/VaporApp/SettingsView.swift", "Sources/VaporApp/OnboardingWindow.swift", "Sources/VaporApp/SpeechCapture.swift", "Sources/VaporApp/AutomaticSummaries.swift", "Sources/VaporApp/MainWindow/SessionDetailView.swift", "Sources/VaporApp/SnapshotRenderer.swift", "Tests/VaporAppTests/PermissionRefreshTests.swift", "Tests/VaporAppTests/AutomaticSummaryTests.swift"]
     },
+    "menu-dismissal": {
+      "title": "Open the next menu while the first fades out",
+      "start": "Use a Mac with full Xcode. A hidden window contains the real menu overlay and a synthetic click target. App activation is disabled.",
+      "steps": [
+        {"action": "Open Projects.", "expect": "The open menu catches clicks outside it.", "image": "menu-open-projects.png"},
+        {"action": "Press Escape and try the same point immediately.", "expect": "The click reaches the view behind the menu during the fade."},
+        {"action": "Open Sessions and press Escape again.", "expect": "The new menu catches outside clicks until you dismiss it, then releases the next click immediately.", "image": "menu-open-sessions.png"},
+        {"action": "Show the interactive details card.", "expect": "The card still catches outside clicks."}
+      ],
+      "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.MenuSearchRedrawTests/testDismissingAMenuReturnsTheNextClickDuringTheFade"],
+      "sources": ["Sources/VaporUI/VaporCustomMenu.swift", "Tests/VaporAppTests/MenuSearchRedrawTests.swift"]
+    },
     "move-missions": {
       "title": "Move a Mission after the previous target disappears",
       "start": "Use a Mac with full Xcode and Metal. A hidden window shows seven running Missions and synthetic sessions from one Mac. The fixture disables connections and app activation.",
