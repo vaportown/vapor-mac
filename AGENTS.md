@@ -359,8 +359,10 @@ The final four checkpoints in the offscreen `read-session-chapters` replay exerc
 
 In the sidebar replay, keep a Mission selected in the other pane. After the host recovers, Retry should add Review onboarding just below Review imports. Filter for onboarding and check that the matching Mission appears from the next page while Review alerts stays open. If a page adds no matching cards, use Show more Missions to continue. The test also checks when older sessions stay in the archive as the window narrows.
 
+Replay the archive on a Mac with full Xcode. It runs offscreen with a synthetic host and needs no dedicated display. Retry the interrupted read, check that reports 25 through 27 share a line and return to the open preview after scrolling to report 50.
+
 ```bash
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk continuous-session-history scroll-beside-detail
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk continuous-session-history scroll-beside-detail older-session-previews
 ```
 
 ## Reading position in Forum and Apps

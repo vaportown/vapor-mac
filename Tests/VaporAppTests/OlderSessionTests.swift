@@ -1,13 +1,14 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import Foundation
 import XCTest
 @testable import VaporMacCore
 @testable import VaporApp
 
 @MainActor final class OlderSessionTests: XCTestCase {
-    private func task(_ index: Int, host: String? = "studio") -> TaskRecord {
-        TaskRecord(id: "s\(index)", prompt: "Example", title: "Build", provider: .codex, cwd: "/work/app",
+    private func task(_ index: Int, host: String? = "studio", id: String? = nil) -> TaskRecord {
+        TaskRecord(id: id ?? "s\(index)", prompt: "Example", title: "Build", provider: .codex, cwd: "/work/app",
                    project: "app", rexSession: "", state: .exited, headline: "", createdAtSecs: 1,
                    updatedAtSecs: UInt64(index), hostId: host)
     }
@@ -23,6 +24,96 @@ import XCTest
         let snapshot = state ?? PoolState(connection: .connected(hasInitialSnapshot: true), hosts: [device("studio")])
         return OlderSessionSource.targets(client: VaporClient(mode: mode), state: snapshot, generation: generation,
                                           archived: archived, current: current, filter: query)
+    }
+
+    // spec[verify session.archive.list] spec[verify session.grid.layout]
+    func testArchiveLinesCoverTheClipAboveInsideAndBelowAPreview() {
+        let step: CGFloat = 108
+        let gap = CGFloat(GridDensity.gap)
+        let top: CGFloat = 361
+        let count = 1_000
+        let height = CGFloat(count) * step - gap
+        for detail in [nil, 0, 42, count - 1] as [Int?] {
+            let extra: CGFloat = detail == nil ? 0 : 843
+            let frame = CGRect(x: 0, y: top, width: 480, height: height + extra)
+            let section = OlderSessionBand.Section(frame: frame, count: count, step: step, detail: detail)
+            let line = detail ?? 0
+            let edge = top + CGFloat(line + 1) * step - gap
+            for y in [0, top, edge - 265, edge - 1, edge, edge + 300, edge + extra, frame.maxY - 77, frame.maxY] {
+                let clip = CGRect(x: 0, y: y, width: 480, height: 265)
+                let range = section.range(for: clip)
+                XCTAssertLessThanOrEqual(range.count, 8)
+                XCTAssertGreaterThanOrEqual(range.lowerBound, 0)
+                XCTAssertLessThanOrEqual(range.upperBound, count)
+                for index in 0..<count {
+                    let offset = CGFloat(index) * step + (index > line ? extra : 0)
+                    let row = CGRect(x: 0, y: top + offset, width: 480, height: step - gap)
+                    if !row.intersection(clip).isEmpty {
+                        XCTAssertTrue(range.contains(index), "Missing line \(index) for clip at \(y)")
+                    }
+                }
+            }
+        }
+    }
+
+    func testHistoryKeepsThePressedLinesUntilReleaseAndExposesAllLinesForNavigation() {
+        let history = OlderSessionBand()
+        var keyboard = false
+        let window = SessionRenderWindow(keyboardNavigation: { keyboard })
+        let first = CGRect(x: 0, y: 0, width: 480, height: 300)
+        let frame = CGRect(x: 0, y: 0, width: 480, height: 10_000)
+        window.updateGrid(frames: [:], clip: first)
+        window.attach(history, section: .init(frame: frame, count: 100, step: 100, detail: nil))
+        func lines() -> [Int] { history.lines(count: 100, detail: 40, accessible: false) }
+        let start = lines()
+        XCTAssertEqual(start.first, 0)
+        XCTAssertEqual(start.last, 40)
+        let end = first.offsetBy(dx: 0, dy: 9_700)
+        history.update(clip: end, keyboard: false, pressed: true)
+        XCTAssertEqual(lines().first, 0)
+        XCTAssertEqual(lines().last, 99)
+        XCTAssertTrue(lines().contains(40))
+        history.update(clip: first.offsetBy(dx: 0, dy: 6_000), keyboard: false, pressed: true)
+        XCTAssertEqual(lines().first, 0)
+        XCTAssertFalse(lines().contains(99))
+        window.updateGrid(frames: [:], clip: end)
+        window.finishDrag()
+        XCTAssertEqual(lines().first, 40)
+        XCTAssertEqual(lines().last, 99)
+        XCTAssertEqual(history.lines(count: 100, detail: nil, accessible: true), Array(0..<100))
+        keyboard = true
+        window.updateGrid(frames: [:], clip: end)
+        XCTAssertEqual(lines(), Array(0..<100))
+        keyboard = false
+        window.updateGrid(frames: [:], clip: first)
+        window.finishDrag()
+        XCTAssertEqual(lines(), start)
+        window.detach(history)
+        window.updateGrid(frames: [:], clip: end)
+        XCTAssertEqual(lines(), start)
+    }
+
+    func testOlderPreviewUsesTheCurrentPageAndExactIdentityAfterAppendingOrSearching() {
+        func row(_ id: String) -> SessionHistoryRow {
+            SessionHistoryRow(task(1, id: id))
+        }
+        let first = row("Café"), second = row("Cafe\u{301}")
+        var browser = SessionHistoryBrowser(hostID: "studio")
+        browser.complete(.success(.init(tasks: [first], nextCursor: .init(updatedAtSecs: "1", id: first.id))),
+                         revision: browser.revision)
+        browser.togglePreview(first.identityKey)
+        XCTAssertEqual(browser.displayed?.identityKey, first.identityKey)
+        browser.requestOlder()
+        browser.complete(.success(.init(tasks: [second])), revision: browser.revision)
+        XCTAssertEqual(browser.displayed?.identityKey, first.identityKey)
+        browser.togglePreview(second.identityKey)
+        XCTAssertEqual(browser.displayed?.identityKey, second.identityKey)
+        browser.togglePreview(second.identityKey)
+        XCTAssertNil(browser.displayed)
+        browser.search()
+        browser.complete(.success(.init(tasks: [first])), revision: browser.revision)
+        browser.togglePreview(second.identityKey)
+        XCTAssertNil(browser.displayed)
     }
 
     // spec[verify session.archive.list] spec[verify session.grid.layout]
