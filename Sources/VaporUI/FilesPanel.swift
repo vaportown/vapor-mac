@@ -244,6 +244,12 @@ private struct ShareFolder: View {
     @State private var sent: NearbyFolder.Offer?
     @State private var message: String?
 
+    // Resolve the security scope and directory identity away from the main actor.
+    @concurrent private static func inspect(_ url: URL) async throws -> NearbyFolder.Root {
+        try Task.checkCancellation()
+        return try NearbyFolder.Root.selected(url)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let sent, publisher.folder == sent {
@@ -274,7 +280,7 @@ private struct ShareFolder: View {
         }
         .task(id: picked) { [picked] in
             guard let picked, !Task.isCancelled else { return }
-            let choice = try? await NearbyFolder.Root.selected(picked)
+            let choice = try? await Self.inspect(picked)
             guard !Task.isCancelled, publisher.canShareFolder(for: subject) == visit else { return }
             review = choice
             if choice == nil {
