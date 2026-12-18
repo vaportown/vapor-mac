@@ -1,2 +1,0 @@
-- Review an app suggested in a conversation before pinning a private copy. If the tab update is interrupted, try again to use the copy you already made.
-- Share a proposed app design with your nearby iPhone. Review it on the phone before creating a separate copy. Items stay on the device where you added them.
