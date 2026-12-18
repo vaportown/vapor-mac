@@ -71,8 +71,10 @@ package struct ConversationPanel: Codable, Equatable, Sendable {
         return pinning(.links, target: target)
     }
 
+    package static let fileIDByteCount = 28
+
     package static func validFileID(_ value: String) -> Bool {
-        value.utf8.count == 28 && value.hasPrefix("f_")
+        value.utf8.count == fileIDByteCount && value.hasPrefix("f_")
             && value.utf8.dropFirst(2).allSatisfy { "0123456789abcdefghjkmnpqrstvwxyz".utf8.contains($0) }
     }
 
