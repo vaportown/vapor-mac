@@ -9,17 +9,21 @@ final class MissionWireTests: XCTestCase, @unchecked Sendable {
     func testLastSummaryIsReadOnlyLocalAndWithdrawnWithNoLedgerChange() throws {
         let full = String(repeating: "Step verifies migration.\n", count: 1_710) + "Can we publish now?"
         let summary = "Migration verified. Can we publish now?"
-        var row: [String: Any] = [
-            "id": "publish", "host": "studio", "revision": 8, "status": "active", "pending_wake": false,
-            "balance_microfuel": 25, "goals": [], "last_result": full, "last_summary": summary,
-            "brief": [
-                "title": "Release", "project": "demo", "cwd": "/demo", "instructions": "Review the release",
-                "work_class": "routine", "daily_microfuel": 20, "capacity_microfuel": 30,
-                "estimate_microfuel": 1, "wake": ["kind": "manual"]
-            ] as [String: Any]
+        // Encode the same long response directly from Swift values. Linux
+        // JSONSerialization otherwise bridges it for every malformed summary.
+        var row: [String: JSONValue] = [
+            "id": .string("publish"), "host": .string("studio"), "revision": .int(8),
+            "status": .string("active"), "pending_wake": .bool(false), "balance_microfuel": .int(25),
+            "goals": .array([]), "last_result": .string(full), "last_summary": .string(summary),
+            "brief": .object([
+                "title": .string("Release"), "project": .string("demo"), "cwd": .string("/demo"),
+                "instructions": .string("Review the release"), "work_class": .string("routine"),
+                "daily_microfuel": .int(20), "capacity_microfuel": .int(30),
+                "estimate_microfuel": .int(1), "wake": .object(["kind": .string("manual")])
+            ])
         ]
         func read() throws -> VaporMission {
-            let bytes = try JSONSerialization.data(withJSONObject: row)
+            let bytes = try JSONEncoder().encode(row)
             return try MissionWire.decode(VaporMission.self, from: bytes, localSummaries: true)
         }
         let current = try read()
@@ -27,7 +31,7 @@ final class MissionWireTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(current.lastResult, full)
         let encoded = try MissionWire.encode(current)
         XCTAssertNil((try JSONSerialization.jsonObject(with: encoded) as? [String: Any])?["last_summary"])
-        let bytes = try JSONSerialization.data(withJSONObject: ["host": "studio", "missions": [row]] as [String: Any])
+        let bytes = try JSONEncoder().encode(["host": JSONValue.string("studio"), "missions": .array([.object(row)])])
         let page = try MissionWire.decode(MissionPage.self, from: bytes, localSummaries: true)
         XCTAssertEqual(page.missions.first, current)
         XCTAssertNil(try MissionWire.decode(MissionPage.self, from: bytes).missions.first?.lastSummary)
@@ -37,15 +41,16 @@ final class MissionWireTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(withdrawn.revision, current.revision)
         XCTAssertNotEqual(withdrawn, current)
         XCTAssertEqual(withdrawn.lastResult, full)
-        for invalid: Any in [NSNull(), 4, "", "first\nsecond", "one\u{2028}two", "Excerpt · Old",
-                             "Summary unavailable. Turn exceeds the size limit.", String(repeating: "é", count: 257)] {
+        let invalidText = ["", "first\nsecond", "one\u{2028}two", "Excerpt · Old",
+                           "Summary unavailable. Turn exceeds the size limit.", String(repeating: "é", count: 257)]
+        for invalid in [.null, .int(4)] + invalidText.map(JSONValue.string) {
             row["last_summary"] = invalid
             XCTAssertEqual(try read(), withdrawn)
         }
-        row["last_summary"] = String(repeating: "é", count: 256)
+        row["last_summary"] = .string(String(repeating: "é", count: 256))
         XCTAssertEqual(try read().lastSummary?.utf8.count, 512)
-        row["last_result"] = summary
-        row["last_summary"] = summary
+        row["last_result"] = .string(summary)
+        row["last_summary"] = .string(summary)
         XCTAssertNil(try read().lastSummary)
         row.removeValue(forKey: "last_result")
         XCTAssertNil(try read().lastSummary)

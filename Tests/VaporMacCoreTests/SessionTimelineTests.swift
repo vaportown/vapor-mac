@@ -205,17 +205,29 @@ final class SessionTimelineTests: XCTestCase {
             row.merging(["trail_session_id": "claude:" + String(repeating: "\(index)", count: 24)]) { _, new in new }
         }
         try check(rows)
-        func long(_ count: Int, summary: String) -> Object {
-            let chapters: [Object] = (1...count).map { ["first_turn": $0, "last_turn": $0, "summary": summary] }
-            return row.merging(["chapters": chapters, "latest_turn": ["turn": count, "exchange_id": "e", "summary": "End"]]) { _, new in new }
+        // Build the large wire fixtures from one encoded string. Repeatedly
+        // bridging 128 copies through Foundation costs more than reading them.
+        func long(_ count: Int, summary: String) throws -> Data {
+            let latest: Object = ["turn": count, "exchange_id": "e", "summary": "End"]
+            let token = "__earlier_chapters__"
+            overview["earlier"] = [row.merging(["chapters": token, "latest_turn": latest]) { _, new in new }]
+            var wire = try data(overview)
+            let range = try XCTUnwrap(wire.range(of: JSONEncoder().encode(token)))
+            let value = String(decoding: try JSONEncoder().encode(summary), as: UTF8.self)
+            let chapters = (1...count).map { #"{"first_turn":\#($0),"last_turn":\#($0),"summary":\#(value)}"# }
+            wire.replaceSubrange(range, with: ("[" + chapters.joined(separator: ",") + "]").utf8)
+            return wire
         }
-        try check([long(129, summary: "short")])
-        try check([long(128, summary: String(repeating: "a", count: 2048))])
+        let tooMany = try long(129, summary: "short")
+        XCTAssertThrowsError(try query.read(tooMany))
+        let tooLarge = try long(128, summary: String(repeating: "a", count: 2048))
+        XCTAssertThrowsError(try query.read(tooLarge))
         // The UTF-8 text fits by itself. JSON escaping and keys do not.
-        let escaped = String(repeating: "\u{1}", count: 360)
-        try check([long(128, summary: escaped)])
-        overview["earlier"] = [long(128, summary: "short")]
-        XCTAssertNotNil(try query.read(data(overview)))
+        let escaped = try long(128, summary: String(repeating: "\u{1}", count: 360))
+        XCTAssertGreaterThan(escaped.count, 256 * 1024)
+        XCTAssertThrowsError(try query.read(escaped))
+        let valid = try query.read(long(128, summary: "short"))
+        XCTAssertEqual(valid?.earlier?.first?.chapters.count, 128)
         overview["earlier"] = []
         XCTAssertNotNil(try query.read(data(overview)))
     }
