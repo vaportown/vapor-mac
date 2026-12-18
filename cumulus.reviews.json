@@ -19,9 +19,9 @@
   },
   "browser.bundle": {
     "assessment": "supported",
-    "date": "2026-12-17",
-    "evidence": "Browser 0.12.18 (59) at 9d74d90 matches LocalBrowserDiscovery and asset 897450590. The release wrapper stages that asset, copies it to Contents/Helpers and checks the preserved signature and files. All 15 staging and 4 helper tests passed. Staged files, modes and links matched the independently verified app.",
-    "fingerprint": "000f890cb9181b1c0264a4f85437b2671ad11be686f22463fcc085d25875fe87"
+    "date": "2026-12-18",
+    "evidence": "Browser 0.13.1 (61) at 5c1bf7b matches LocalBrowserDiscovery and immutable asset 899018018. The release wrapper stages the pinned build, preserves its signature in Contents/Helpers and compares the copy. All 15 staging and 4 helper tests passed. The independently staged app matched the signed standalone install for every file, mode and link.",
+    "fingerprint": "03ed9bc805cf157ba4c046187bed883f72a6e6967a6fc0890cfe30df77be4df8"
   },
   "browser.shortcut": {
     "assessment": "supported",
