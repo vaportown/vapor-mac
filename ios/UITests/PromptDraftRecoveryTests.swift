@@ -178,10 +178,14 @@ final class PromptDraftRecoveryTests: XCTestCase {
         XCTAssertEqual(prompt.value as? String, "sample")
         capture("ios-notes-interrupted", in: app)
         tap("vapor.notes.save")
-        let duration = app.staticTexts["Duration"]
+        // The list of notes stays behind the opened note, disabled. Read the note itself.
+        func shown(_ label: String) -> XCUIElement {
+            app.staticTexts.matching(NSPredicate(format: "label == %@ AND enabled == true", label)).element
+        }
+        let duration = shown("Duration")
         XCTAssertTrue(duration.waitForExistence(timeout: 8))
         XCTAssertEqual(duration.value as? String, "1:02:30")
-        XCTAssertEqual(app.staticTexts["Recorded in"].value as? String, "iPhone")
+        XCTAssertEqual(shown("Recorded in").value as? String, "iPhone")
         XCTAssertTrue(app.buttons["vapor.notes.back"].exists)
         XCTAssertTrue(app.staticTexts[full].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["A different meeting."].exists)
@@ -236,7 +240,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
             tapSheetTarget(app.buttons[saved], in: app, "Open the saved meeting from All notes")
             XCTAssertTrue(app.staticTexts[full].waitForExistence(timeout: 6))
             XCTAssertEqual(duration.value as? String, "1:02:30")
-            XCTAssertEqual(app.staticTexts["Recorded in"].value as? String, "iPhone")
+            XCTAssertEqual(shown("Recorded in").value as? String, "iPhone")
             XCTAssertFalse(app.staticTexts["A different meeting."].exists)
             XCTAssertEqual(prompt.value as? String, "sample")
         }

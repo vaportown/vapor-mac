@@ -316,7 +316,7 @@ cat > "$OUT_PATH/Contents/Info.plist" <<EOF
   <key>NSBonjourServices</key>
   <array><string>_vapor-reads._tcp</string><string>_vapor-edit._tcp</string></array>
   <key>NSLocalNetworkUsageDescription</key>
-  <string>Review Mission schedules and prompts or share selected summaries, replies, images, files, folders and links with your nearby iPhone over an encrypted connection.</string>
+  <string>Review Mission schedules and prompts or share selected summaries, replies, images, files, folders, and links with your nearby iPhone over an encrypted connection.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>Vapor turns your speech into text on this device. Audio is not sent to any speech service.</string>
   <key>LSUIElement</key>

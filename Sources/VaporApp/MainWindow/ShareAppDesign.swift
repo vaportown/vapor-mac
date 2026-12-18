@@ -193,7 +193,7 @@ struct PanelLayoutApproval: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Share these names, positions, pins and selection with one iPhone on the same Vapor login and Wi-Fi. The phone can keep this layout. Custom apps and content stay here. This stops other nearby session sharing.")
+            Text("Share these names, positions, pins, and selection with one iPhone on the same Vapor login and Wi-Fi. The phone can keep this layout. Custom apps and content stay here. This stops other nearby session sharing.")
             NearbyPanelContents(tabs)
             Button("Show tab code", action: allow)
                 .accessibilityIdentifier("vapor.panel.layout.allow")
