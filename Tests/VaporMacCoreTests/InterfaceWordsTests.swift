@@ -178,6 +178,19 @@ final class InterfaceWordsTests: XCTestCase {
             XCTAssertEqual(fast.map(\.0), full.map(\.0))
             XCTAssertEqual(fast.map(\.1), full.map(\.1))
         }
+        // The final quote can close a later literal. Interpolation can
+        // split the same word more than once, even inside a block.
+        let joined = #"""
+            Button("Save") { show("Close Ta\(a)s\(b)k") }.task(update)
+            let help = """
+                Verify S\(x)E\(y)A\(z)T
+                """
+            Text("Read a\(x)cc\(y)ount") // trailing task
+            Text("Done").task(update)
+            """#
+        let matches = Self.retiredUses(in: joined)
+        XCTAssertEqual(matches.map(\.0), [1, 3, 5])
+        XCTAssertEqual(matches.map(\.1), ["Close Task", "Verify SEAT", "Read account"])
     }
 
     func testCandidatesIncludeEverySpellingAndKeepMultilineBoundaries() {
@@ -312,7 +325,8 @@ private extension InterfaceWordsTests {
                 if let first = mayHaveBlock ? start : UnsafeRawPointer(memchr(start, quote, next - start)) {
                     let delimiter = contains("\"\"\"", from: first, to: next)
                     if delimiter { mayHaveBlock = true }
-                    if delimiter || mayContainWord(from: first, to: next) {
+                    let limit = mayHaveBlock ? next : finalQuote(start: first, end: next)
+                    if delimiter || mayContainWord(from: first, to: limit) {
                         let row = UnsafeRawBufferPointer(start: start, count: next - start)
                         lines.append((number, String(decoding: row, as: UTF8.self)))
                     }
@@ -337,15 +351,36 @@ private extension InterfaceWordsTests {
         return false
     }
 
-    private static func mayContainWord(from start: UnsafeRawPointer, to end: UnsafeRawPointer) -> Bool {
-        func has(_ byte: UInt8) -> Bool {
-            memchr(start, Int32(byte), end - start) != nil
+    // The parser can drop escapes, interpolations and exempt phrases.
+    // A match still needs its letters in source order.
+    private static func hasLetters(_ text: StaticString, from start: UnsafeRawPointer, to end: UnsafeRawPointer) -> Bool {
+        var index = 0
+        var next = start
+        while index < text.utf8CodeUnitCount {
+            guard next < end,
+                  let found = memchr(next, Int32(text.utf8Start[index]), end - next) else { return false }
+            next = UnsafeRawPointer(found) + 1
+            index += 1
         }
-        if has(UInt8(ascii: "\\")) {
-            // Removing escapes and interpolations can only drop letters.
-            return (has(UInt8(ascii: "a")) || has(UInt8(ascii: "A")))
-                && (has(UInt8(ascii: "t")) || has(UInt8(ascii: "T")))
-                && (has(UInt8(ascii: "s")) || has(UInt8(ascii: "S")) || has(UInt8(ascii: "c")) || has(UInt8(ascii: "C")))
+        return true
+    }
+
+    // Outside a multiline string, the parser only returns closed literals.
+    // Stop before the last quote to skip trailing identifiers and comments.
+    private static func finalQuote(start: UnsafeRawPointer, end: UnsafeRawPointer) -> UnsafeRawPointer {
+        var last = start
+        while last + 1 < end,
+              let next = memchr(last + 1, Int32(UInt8(ascii: "\"")), end - (last + 1)) {
+            last = UnsafeRawPointer(next)
+        }
+        return last
+    }
+
+    private static func mayContainWord(from start: UnsafeRawPointer, to end: UnsafeRawPointer) -> Bool {
+        if memchr(start, Int32(UInt8(ascii: "\\")), end - start) != nil {
+            return hasLetters("ask", from: start, to: end) || hasLetters("ASK", from: start, to: end)
+                || hasLetters("eat", from: start, to: end) || hasLetters("EAT", from: start, to: end)
+                || hasLetters("ccount", from: start, to: end) || hasLetters("CCOUNT", from: start, to: end)
         }
         // Each capitalization in the glossary pattern has one of these endings.
         // The kept phrases that we remove also contain the ending of “account”.
