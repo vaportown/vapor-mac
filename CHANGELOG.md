@@ -2,6 +2,12 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.89
+
+- Choose **On this Mac** in the model picker to chat without a provider login. Download and test the model before disconnecting. The menu bar and window share your offline chat.
+- Choose a project folder to ask about code. Turn on **Suggest edits** to review a change before saving it, then undo it from the same chat.
+- Open long Mission results and session replies faster when they mention a File or contain code.
+
 ## 0.14.88
 
 - Read your open sessions in the same order in Vapor and Rex. With a compatible local Vapor host, each tiled window follows your pins, manual positions, and Map or Latest order. Your focused pane keeps the keyboard.
