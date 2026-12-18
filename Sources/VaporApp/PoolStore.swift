@@ -5231,8 +5231,10 @@ final class PoolStore {
             }
             recorder.record(level: .info, event: "dictation_finished", detail: "chars=\(result.text.count) capture=\(id.uuidString.prefix(8))")
             if let meeting {
-                meeting.receive(result.text)
-                if meeting.finish(endedAt), sameTarget, target == speechDestination { capture.afterDraftSave?() }
+                meeting.receive(result.text, at: endedAt)
+                if meeting.finish(endedAt, interrupted: error != nil), sameTarget, target == speechDestination {
+                    capture.afterDraftSave?()
+                }
                 speechResumeIn = nil
                 meetingCapture = nil
                 updateSpeech { control in

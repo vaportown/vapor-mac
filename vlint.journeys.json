@@ -1267,7 +1267,7 @@
       "title": "Save a meeting separately from a prompt on iPhone",
       "start": "The dedicated simulator supplies recognized speech, a clock and a fresh encrypted store. Leave an unsent prompt in the composer.",
       "steps": [
-        {"action": "Confirm Transcribe a meeting, stop, relaunch Vapor and review the unsaved meeting.", "expect": "The prompt remains separate. The transcript starts with Pat opening the call and ends with Ana reviewing the build. Recording stays stopped.", "image": "ios-notes-recovered.png"},
+        {"action": "Record Pat, stop, resume, then close Vapor while recording Ana. Reopen and review the meeting.", "expect": "The phone warns about missing audio. The prompt stays separate. Pat opens the call and Ana reviews the build.", "image": "ios-notes-recovered.png"},
         {"action": "Resume after five minutes. Stop when Jae closes the call. Save to Build iOS companion and lose the handoff.", "expect": "The original prompt remains. A message confirms the local save and offers a retry.", "image": "ios-notes-interrupted.png"},
         {"action": "Retry after another meeting arrives. Open All notes, then return to the composer.", "expect": "The selected iPhone note contains all three sentences in order. Its duration of 1 hour, 2 minutes and 30 seconds excludes the break. All notes lists two meetings. The prompt is unchanged.", "image": "ios-notes-opened.png"},
         {"action": "Leave the session and return. Tap the selected Notes pin.", "expect": "The panel returns folded. Opening the pin shows the two saved notes without reopening either transcript. The prompt stays intact.", "image": "ios-notes-pinned.png"},

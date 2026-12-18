@@ -43,6 +43,7 @@ public struct PromptDraftBody: Codable, Equatable, Sendable {
 private struct DraftWriting: Codable, Sendable {
     var body = PromptDraftBody()
     var meetingTime: MeetingNote.Timing?
+    var meetingInterrupted: Bool?
     // The original writing displaced when the person started browsing older drafts.
     var recoveryStart: Int?
     // The first body in a backspace run, including a run interrupted by a relaunch.
@@ -279,8 +280,20 @@ public final class CurrentPromptDraft {
         return MeetingRecording(draft: copy)
     }()
 
-    fileprivate func finishMeeting(_ time: MeetingNote.Timing?) {
-        if let time { entries.writing.meetingTime = entries.writing.meetingTime?.adding(time) ?? time }
+    fileprivate var meetingTime: MeetingNote.Timing? { entries.writing.meetingTime }
+    fileprivate var meetingInterrupted: Bool { entries.writing.meetingInterrupted == true }
+
+    fileprivate func appendMeeting(_ words: String, id: UUID, time: MeetingNote.Timing?) {
+        // Save the timestamp and confirmed words together. A clean stop will
+        // clear this marker unless an earlier part of the meeting was lost.
+        entries.writing.meetingTime = time
+        entries.writing.meetingInterrupted = true
+        appendSpeech(words, id: id)
+    }
+
+    fileprivate func finishMeeting(_ time: MeetingNote.Timing?, interrupted: Bool) {
+        entries.writing.meetingTime = time
+        entries.writing.meetingInterrupted = interrupted ? true : nil
         save()
     }
 
@@ -1079,7 +1092,10 @@ public final class MeetingRecording {
     public let draft: CurrentPromptDraft
     private var progress = ConfirmedSpeechDraft()
     private var start: Date?
+    private var previousTime: MeetingNote.Timing?
+    private var previousInterruption = false
     public private(set) var active = false
+    public var interrupted: Bool { !active && draft.meetingInterrupted }
     public var hasWords: Bool { !draft.body.text.isEmpty }
     public var exceedsNoteLimit: Bool { draft.body.text.utf8.count > 1_048_576 }
 
@@ -1088,20 +1104,31 @@ public final class MeetingRecording {
     public func begin(_ now: Date) {
         guard !active else { return }
         progress = ConfirmedSpeechDraft(id: draft.transcripts.first?.id ?? UUID())
+        previousTime = draft.meetingTime
+        previousInterruption = draft.meetingInterrupted
         active = true
         start = now
     }
 
-    public func receive(_ committed: String) {
-        guard active else { return }
-        let words = progress.takeNewWords(from: committed)
-        if !words.isEmpty { draft.appendSpeech(words, id: progress.id) }
+    // Recognition reports cumulative text. Always add this take to the
+    // duration before it began, excluding any time spent paused.
+    private func timing(through end: Date) -> MeetingNote.Timing? {
+        guard let start, let take = MeetingNote.Timing(start: start, end: end) else { return draft.meetingTime }
+        return previousTime?.adding(take) ?? take
     }
 
-    @discardableResult public func finish(_ end: Date) -> Bool {
+    public func receive(_ committed: String, at time: Date = Date()) {
+        guard active else { return }
+        let words = progress.takeNewWords(from: committed)
+        if !words.isEmpty { draft.appendMeeting(words, id: progress.id, time: timing(through: time)) }
+    }
+
+    @discardableResult public func finish(_ end: Date, interrupted: Bool = false) -> Bool {
         guard active else { return false }
         active = false
-        if hasWords { draft.finishMeeting(start.flatMap { MeetingNote.Timing(start: $0, end: end) }) }
+        if hasWords {
+            draft.finishMeeting(timing(through: end), interrupted: interrupted || previousInterruption)
+        }
         start = nil
         return hasWords && draft.flush()
     }

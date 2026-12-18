@@ -329,6 +329,7 @@ struct LibraryViewport<Rows: View, Detail: View>: View {
                     .disabled(reading)
                     .allowsHitTesting(!reading)
                     .accessibilityHidden(reading)
+                    .environment(\.vaporViewportConcealed, reading)
             }
             if reading { detail() }
         }

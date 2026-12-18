@@ -1484,6 +1484,7 @@ private struct IOSNewTaskSheet: View {
                         pendingRepeat = nil
                         phoneContext = nil
                         if !recording.mayContinueInBackground { stopMicrophone() }
+                        meetingCapture?.draft.flush()
                         store.currentDraft.flush()
                     }
                 }
@@ -2318,14 +2319,18 @@ private struct IOSNewTaskSheet: View {
         let owner = recordingDraft
         recordingDraft = nil
         finishing.onCaptureLost = nil
+        if let meeting {
+            // Recognition of the last segment can finish after the mic stopped.
+            finishing.onTranscriptUpdate = { words, _ in meeting.receive(words, at: ended) }
+        }
         finishing.stopCapture()
         VaporHaptics.isRecording = false
         finishingTake = id
         Task {
             await IOSSpeechFinalization.run(finishing) {
                 if let meeting {
-                    meeting.receive(finishing.committedText)
-                    return meeting.finish(ended)
+                    meeting.receive(finishing.committedText, at: ended)
+                    return meeting.finish(ended, interrupted: interrupted || finishing.lastError != nil)
                 }
                 guard let owner else { return false }
                 let delivery = finishing.pendingDeliveryID
@@ -2336,7 +2341,7 @@ private struct IOSNewTaskSheet: View {
                 }
             }
             finishing.onTranscriptUpdate = nil
-            if let meeting, meeting.active { meeting.finish(ended) }
+            if let meeting, meeting.active { meeting.finish(ended, interrupted: true) }
             meetingCapture = nil
             finishingTake = nil
             guard owner === store.currentDraft else { return }
@@ -2350,7 +2355,8 @@ private struct IOSNewTaskSheet: View {
                 // Marked text can also delay a save. Don't signal success before it commits.
                 if store.currentDraft.storageUnavailable { VaporHaptics.failed() }
             } else if interrupted {
-                speechStatus = "Recording stopped after an audio interruption. Review the words captured so far."
+                speechStatus = meeting?.interrupted == true ? "" :
+                    "Recording stopped after an audio interruption. Review the words captured so far."
                 VaporHaptics.failed()
             } else if finishing.committedText.isEmpty {
                 speechStatus = "No speech detected. Try recording again."

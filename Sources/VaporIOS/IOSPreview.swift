@@ -442,16 +442,22 @@ enum IOSPreview {
         var body: some View {
             let start = Date(timeIntervalSince1970: TimeInterval(IOSPreview.now) - 4050)
             MeetingControls(meeting: meeting, busy: meeting.active, recording: meeting.active, start: {
-                if meeting.hasWords {
+                let opening = "Pat opened the call."
+                if !meeting.hasWords {
+                    end = start.addingTimeInterval(900)
+                    meeting.begin(start)
+                    meeting.receive(opening, at: end)
+                } else if meeting.draft.body.text == opening {
+                    end = start.addingTimeInterval(1800)
+                    meeting.begin(start.addingTimeInterval(900))
+                    meeting.receive("Ana reviewed the build.", at: end)
+                    // The simulator terminates while recording, before any stop callback.
+                    meeting.draft.flush()
+                } else {
                     // The five minutes between recordings should not count toward duration.
                     end = start.addingTimeInterval(4050)
                     meeting.begin(start.addingTimeInterval(2100))
-                    meeting.receive("Jae closed the call.")
-                } else {
-                    end = start.addingTimeInterval(1800)
-                    meeting.begin(start)
-                    meeting.receive("Pat opened the call.")
-                    meeting.receive("Pat opened the call. Ana reviewed the build.")
+                    meeting.receive("Jae closed the call.", at: end)
                 }
             }, stop: {
                 meeting.finish(end)

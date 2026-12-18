@@ -615,6 +615,12 @@ public struct MeetingControls: View {
                         .accessibilityIdentifier("vapor.meeting.start")
                 }
             } else if meeting.hasWords {
+                if meeting.interrupted {
+                    Text("Recording was interrupted. Review the transcript for gaps before saving.")
+                        .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.warn)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("vapor.meeting.interrupted")
+                }
                 Button(expanded ? "Hide unsaved meeting" : "Review unsaved meeting") { expanded.toggle() }
                 if expanded {
                     VaporSmoothScrollView(wheelTargetsViewport: true) {
