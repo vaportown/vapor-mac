@@ -2,6 +2,17 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.92
+
+- Vapor Browser returns large screenshots sooner and reads long page snapshots and logs faster.
+- Store credentials inside each isolated Codex profile folder during sign-in so adding a second Codex harness does not overwrite the shared macOS Keychain login.
+- Match newly signed-in Claude and Codex profiles by profile directory so email-slug harness IDs are recognized on import.
+- Reopen a saved meeting on iPhone after its session closes. Choose the same computer in the prompt and open All notes.
+- Keep a running session as a Mission from your iPhone. Approve it on your nearby Mac to keep the same session and history. Sending new work takes a separate approval.
+- Ask a nearby Mac to change how often a Mission runs. Compare the codes and approve the preview and save separately. If the reply is lost, check the current interval without repeating the request.
+- On your Mac, choose Share tabs with iPhone in a session. Review names, pins, and order on your phone before copying them. Your own tabs stay in place and the layout gives no access to files or other content.
+- Open a saved Forum document on iPhone, check a file’s name before opening it, and use larger text in the prompt editor.
+
 ## 0.14.91
 
 - Move between session cards with the arrow keys without refreshing the rest of the grid.
