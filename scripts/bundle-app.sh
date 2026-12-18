@@ -472,22 +472,27 @@ fi
 # certificate. Check the profile, then exec the signed binary, before anything is published.
 if [[ -n "${APPLE_DEVELOPER_ID:-}" ]]; then
   python3 "$ROOT_DIR/scripts/verify-provisioning.py" app "$OUT_PATH"
-  if [[ "${VAPOR_OFFICIAL_BUILD:-0}" == 1 && "${GITHUB_ACTIONS:-}" == true ]]; then
-    # Check the real SDK against the signed helper before publication. Neither
-    # production sockets nor the developer's running app participate.
-    (
-      unset GH_TOKEN GITHUB_TOKEN APPLE_DEVELOPER_ID SIGNING_KEYCHAIN_PATH
-      xcrun swiftc -swift-version 6 -parse-as-library -j 2 -whole-module-optimization \
-        -target "$(uname -m)-apple-macos14.0" -module-name VaporAgents \
-        "$ROOT_DIR"/.build/checkouts/vapor/swift/VaporAgents/*.swift \
-        "$ROOT_DIR/scripts/check-signed-agent.swift" -o "$STAGE/check-signed-agent"
-      home="$(mktemp -d /private/tmp/vapor-agent.XXXXXX)"
-      trap 'rm -rf "$home"' EXIT
-      CFFIXED_USER_HOME="$home" "$STAGE/check-signed-agent" "$OUT_PATH"
-    )
-  fi
 else
   python3 "$ROOT_DIR/scripts/verify-provisioning.py" unsigned "$OUT_PATH"
+fi
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  # Check the private socket location during PR packaging. Only an official
+  # release probes the signed helper, using that same fresh directory.
+  (
+    target=--check-home
+    if [[ "${VAPOR_OFFICIAL_BUILD:-0}" == 1 ]]; then
+      test -n "${APPLE_DEVELOPER_ID:-}"
+      target="$OUT_PATH"
+    fi
+    unset GH_TOKEN GITHUB_TOKEN APPLE_DEVELOPER_ID SIGNING_KEYCHAIN_PATH
+    xcrun swiftc -swift-version 6 -parse-as-library -j 2 -whole-module-optimization \
+      -target "$(uname -m)-apple-macos14.0" -module-name VaporAgents \
+      "$ROOT_DIR"/.build/checkouts/vapor/swift/VaporAgents/*.swift \
+      "$ROOT_DIR/scripts/check-signed-agent.swift" -o "$STAGE/check-signed-agent"
+    home="$(mktemp -d /private/tmp/vapor-agent.XXXXXX)"
+    trap 'rm -rf "$home"' EXIT
+    CFFIXED_USER_HOME="$home" "$STAGE/check-signed-agent" "$target"
+  )
 fi
 # Both bundle paths are on the destination volume. An interrupted replacement
 # leaves either the previous complete app or the validated candidate installed.
