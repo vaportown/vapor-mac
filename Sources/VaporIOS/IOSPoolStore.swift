@@ -881,7 +881,7 @@ final class IOSPoolStore {
             ?? feed.apply(frame, state: &state, now: nowSecs)
         if update.confirmedHosts { liveHostsReceived = true }
         if update.confirmedCatalog, case .projects = frame.change { liveProjectsReceived = true }
-        if update.confirmedTasks { VaporAppCoreBridge.shared.discardSessionProjections() }
+        VaporAppCoreBridge.shared.reconcileSessionProjections(frame.change, update: update)
         switch frame.change {
         case .connecting, .connected, .reconnecting, .stopped: hasSessionList = false
         default: break

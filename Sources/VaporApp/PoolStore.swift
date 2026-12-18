@@ -1868,6 +1868,7 @@ final class PoolStore {
         }
         let result = feed.metadata(frame, state: state)
             ?? feed.apply(frame, state: &state, now: UInt64(Date().timeIntervalSince1970))
+        VaporAppCoreBridge.shared.reconcileSessionProjections(frame.change, update: result)
         if result.confirmedCatalog, case .projects = frame.change { projectsCurrent = true }
         if result.needsBaseline { activeConnection?.refresh() }
         // A new admitted task frame names a new snapshot even if a removed task
@@ -3094,6 +3095,7 @@ final class PoolStore {
     /// An automatic socket retry during a local reset repair keeps the same connection.
     @ObservationIgnored private(set) var connectionGeneration: UInt64 = 0 {
         didSet {
+            VaporAppCoreBridge.shared.discardSessionProjections()
             menuToolVisit &+= 1
             windowToolVisit &+= 1
             chapterAccess?.revoke()

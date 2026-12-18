@@ -31,15 +31,15 @@
   },
   "dispatch.diagram": {
     "assessment": "supported",
-    "date": "2026-12-17",
-    "evidence": "Both SVGs have the same 93 labels and paths. Checked the alt text, optional menu shortcut, ⌘O, ⌘↩, Sparkle settings, Rex signature and Finder fallback. v0.7.54 prefers space in a matching tab before an exited pane and defaults to four panes. vapor claude and vapor codex use the terminal. Setup, shortcut and two-ready-login tests passed. Checked welcome, offline and menu setup. Both ready logins leave the draft and attachments intact without sending.",
-    "fingerprint": "584ebe2dd63edf3584e0682e029aed418d82e3b65512578367df710d0ebeaa58"
+    "date": "2026-12-18",
+    "evidence": "Matched 60 SVG text elements and 25 paths across themes, the README references, and alt text. Checked optional Carbon registration, Command-O, Sparkle, and Rex signatures before the Finder handoff. VaporComposer caps height at 160 points, inserts a newline on Return, and sends on Command-Return. The setup and welcome replays and two-ready-logins test passed. Either ready login opens the provider draft with attachments without sending. At v0.7.62 a matching tab with space wins over a finished pane, with four panes by default. The claude, codex, and agy commands run directly in a terminal.",
+    "fingerprint": "3e1ed2a8ee2235ee809ce1ab42d7a6e7849349ed8fdacd57ecd57906b1f1e94e"
   },
   "dispatch.recovery": {
     "assessment": "supported",
-    "date": "2026-12-17",
-    "evidence": "Checked four offscreen menu frames. The refused two-line Astra prompt stays intact. The unanswered launch clears the editor and leaves one pending row. Check launch uses the original host and request ID. Host 10165c3d serializes receipt lookup before launch and only a Start can reserve a missing ID. The integrated Mac build passed 147 ModelPicker and dispatch tests, including refusal, lost reply, queue restoration, restart, mismatched identity, unsupported host, write failure and timeout. The new Mission capability revision does not replace the launch ID. Seven field mutations keep the complete outcome lines bound to the original steps.",
-    "fingerprint": "1847124b6ed9fc602f0a164657045ee8c0797df10c2992617d32842298dc35c5"
+    "date": "2026-12-18",
+    "evidence": "All ModelPickerTests and PendingDispatch suites passed for refusal, timeout, restart, queued writes, connection changes, mismatched hosts, and absent receipts. The four send-from-menu captures preserve both draft lines and Astra after refusal, then show one working session after Check launch. The two failure panels distinguish an unanswered launch from a saved receipt. VaporClient checks both local receipt capabilities and the default endpoint. NativeModelDispatch reuses --host and --request-id with --check-receipt. At v0.7.62, command.rs requires a valid lookup and state.rs locks before checking it. Only Start can reserve a missing ID.",
+    "fingerprint": "a30fe9439b9e5ef5801c6850627be44df0ccfa0df0c18e1894de4b05f853235a"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -49,21 +49,21 @@
   },
   "host.install": {
     "assessment": "supported",
-    "date": "2026-12-17",
-    "evidence": "All 19 script fixtures passed in temporary directories with stubbed downloads. The app alone skips the host. --with-vapor installs a fresh pair and only --start-new-host runs daemon install. A managed host, dangling service link, other binary or unknown local service blocks a fresh install.",
-    "fingerprint": "c072bfa0205a802554c05ebbd6038fa8ff189f1c484846e1ff7b60548cd1682b"
+    "date": "2026-12-18",
+    "evidence": "All 19 test-host-install.py fixtures passed with disposable homes and stub downloads at the v0.7.62 pin. App-only skips both binaries. --with-vapor installs a fresh pair and --start-new-host opts into daemon install after a fresh setup. Managed pairs, dangling service links, another binary, and unknown service state block a fresh install.",
+    "fingerprint": "fa2484adf137435ac9d10218a9b151548bcbc4835f28db41fc74eb1cb4135315"
   },
   "host.release": {
     "assessment": "supported",
-    "date": "2026-12-17",
-    "evidence": "The signed v0.7.54 host and SDK match 10165c3d1c59f5cc13dc5551825a8bee58ad0e82. Verified release provenance, Ed25519 signature and archive checksums. Both install.sh and LocalDaemonDiscovery.pinnedRelease select v0.7.54. All 19 installer and 22 onboarding and feature tests passed. Only a fresh start adds --start-new-host to --host-only --vapor-version v0.7.54.",
-    "fingerprint": "1eca2748cdb56cf5ff454850cc4b1de9c7791a6e8e2297c3fe93ca501e18314c"
+    "date": "2026-12-18",
+    "evidence": "Verified the Ed25519 release manifest and archive digests for v0.7.62 at 7a51d697. Both install.sh and LocalDaemonDiscovery.pinnedRelease request this release. All 19 installer cases, five onboarding tests, and ten DaemonFeaturesTests passed. The update uses --host-only --vapor-version v0.7.62 and only the fresh install adds --start-new-host.",
+    "fingerprint": "10ab532d319e94c6142c368fe7046b10e8de349a1ddce82ee1886218491e3ee9"
   },
   "host.update": {
     "assessment": "supported",
-    "date": "2026-12-17",
-    "evidence": "Update daemon rechecks the managed endpoint and version, then opens installScript in Terminal. Matched the v0.7.54 target to the CLI update. The 19 isolated tests cover a loaded service, a running process, a busy port, an unmanaged pair and a failed staging attempt. Matching current and newer CLI and daemon pairs stay in place.",
-    "fingerprint": "f5c7dfe86894ac00f5aa386a3a7ca039372731001c7f368fcdb0103c5875b495"
+    "date": "2026-12-18",
+    "evidence": "The Update daemon button and PoolStore recheck the managed endpoint, expected version, and missing features before Terminal runs the bundled installer. The command targets v0.7.62. All 19 installer fixtures passed, including a loaded service, running process, occupied port, unmanaged pair, staging failure, and preservation of current or newer pairs. Home offered the update on 0.6.4 and hid it on the newer prerelease.",
+    "fingerprint": "8cd3cb3147dd0908d77b03613d380ede3e70fd63960a1b7021b1f87588caff1f"
   },
   "journeys.replay": {
     "assessment": "supported",
@@ -115,15 +115,15 @@
   },
   "rotation.handoff": {
     "assessment": "supported",
-    "date": "2026-12-17",
-    "evidence": "At v0.7.54 swap.rs checks the replacement, drains the original and rechecks progress, transcript, input and refusal before retargeting the pane. A resumed original withdraws the switch. Both adapters bound public history at 20, filter private and tool context, and can omit the transcript path. Antigravity needs the settled refusal, reset time, error ID and an empty editor. A log by itself cannot trigger the switch.",
-    "fingerprint": "58866aba3765240e7e33d01c6c0efbf59df19253cb03897b79de76e6e90583b8"
+    "date": "2026-12-18",
+    "evidence": "At v0.7.62, swap.rs verifies the replacement and rereads progress, input, and refusal on the original before retargeting. Resumed work cancels the handoff. Claude Code and Codex filter tool and private content, cap public turns at 20, and can omit the transcript path. Antigravity requires the Individual or Google AI Pro refusal, reset time, and error ID above an empty editor. A log alone cannot switch. All 25 screen and 16 mock terminal cases passed.",
+    "fingerprint": "92c3227b5d403e68a4c215ede9c38354ee72ec35a490a929d852d18ff2833924"
   },
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "At b73a11e5 all 40 SessionGridAppTests, 11 OlderSessionTests, and 11 ContinuousListTests passed. I checked the archive shortcuts during selection and typing in MainWindowKeys.swift. SessionArchive.swift and state/archive.rs at 10165c3d leave working sessions visible and require confirmation from the same host before archiving. Unarchive only clears the local mark. SessionGrid.swift sorts by archive time and SessionGridView.swift reveals 24 at a time, including More archived sessions. I checked the archive and menu captures and all three older-session-previews steps. Retry keeps report 25, fills the same line with 26 and 27, and preserves the preview when scrolling back. OlderSessions.swift checks the host, filter, cursor, and exclusions, keeps Show older available after an empty group, and offers no session actions on marked previews.",
-    "fingerprint": "ad03d570eb0a0380ef7eab647a7a9f0776cb9702903820b90fda6d26c29c98a9"
+    "evidence": "SessionGridAppTests (40), OlderSessionTests (11), and ContinuousListTests (11) passed. MainWindowKeys reserves Command-Delete for a selection outside an editor. SessionArchive and v0.7.62 state/archive.rs require the same host and a closed pane before the Mac saves a mark. Stopping leaves the row visible. Unarchive removes the mark. Verified newest-first sorting, groups of 24, automatic loading, and More archived sessions. In the archive and older-session replays, Retry kept report 25 and filled its row with 26 and 27. OlderSessions matches host, filter, and cursor and offers Show older after an empty page. A marked preview has no session commands.",
+    "fingerprint": "83837ced4b5eced7fb2463628e13684320f39dda8813a02d716e690fd515e786"
   },
   "session.prompts": {
     "assessment": "supported",

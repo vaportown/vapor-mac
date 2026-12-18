@@ -800,8 +800,8 @@
     "shortcut.multiline": {
       "kind": "document",
       "path": "README.md",
-      "before": "`⌘↩` dispatches",
-      "after": "`⌘⌥↩` dispatches",
+      "before": "Press `Return` for a new line or `⌘↩` to send.",
+      "after": "Press `Return` to send.",
       "expect": ["dispatch.diagram"]
     },
     "shortcut.send": {
@@ -2377,6 +2377,13 @@
       "path": "AGENTS.md",
       "before": "An Antigravity quota error in a log alone cannot trigger a switch",
       "after": "A log entry can trigger a switch",
+      "expect": ["rotation.handoff"]
+    },
+    "docs.rotation.pro": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "the Google AI Pro quota limit notice",
+      "after": "any plan upgrade offer",
       "expect": ["rotation.handoff"]
     },
     "docs.rotation.antigravity": {

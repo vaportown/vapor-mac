@@ -1,0 +1,2 @@
+- On Mac and iPhone, the Sessions list reuses unchanged rows when one session updates or you type a search. Reconnecting loads a fresh list.
+- New Mac host installs include Vapor 0.7.62, which spends less time sorting search results in large indexes.

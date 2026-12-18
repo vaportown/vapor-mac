@@ -139,6 +139,193 @@ final class SessionProjectionTests: XCTestCase {
     }
 
     #if canImport(VaporCoreBindings)
+    // spec[verify session.grid.identity] spec[verify ui.app.shared-contracts]
+    func testCompactProjectionSendsOnlyChangedRecordsAndRecoversFromALostBase() throws {
+        let core = try SurfaceCore.open(deviceId: "test", path: nil)
+        var cache = SessionProjectionCache()
+        var calls: [(base: UInt64?, records: Int, identities: Int)] = []
+        var tasks = (0..<PoolState.maxTrackedTasks).map { row("fixture", id: String($0)) }
+        func groups(_ query: String = "", width: Float = 800) throws -> TaskGroups {
+            let answer = cache.compactGroups(tasks, query: query, width: width, revision: nil) { request in
+                switch request {
+                case .update(let base, let rows): calls.append((base, rows.filter { $0.recordJson != nil }.count, rows.count))
+                case .filter(let base): calls.append((base, 0, 0))
+                }
+                return try request.project(core, query: query, width: width)
+            }
+            let fresh = try SurfaceCore.open(deviceId: "full", path: nil)
+            try fresh.updateTasks(json: String(decoding: JSONEncoder().encode(tasks), as: UTF8.self))
+            fresh.search(query: query)
+            let expected = try JSONDecoder().decode(SessionProjection.self, from: Data(fresh.sessions(width: width).utf8))
+            let order = try XCTUnwrap(expected.order(tasks))
+            XCTAssertEqual(answer, TaskPresentation.rehomeLanding(order.groups(tasks)))
+            return try XCTUnwrap(answer)
+        }
+        XCTAssertEqual(try groups().working.count, tasks.count)
+        _ = try groups()
+        XCTAssertEqual(calls.map(\.records), [tasks.count])
+        tasks[4] = row("café", id: "4")
+        _ = try groups()
+        XCTAssertEqual(calls.last?.records, 1)
+        tasks[4] = row("cafe\u{301}", id: "4")
+        let edited = try groups()
+        XCTAssertEqual(calls.last?.records, 1)
+        XCTAssertEqual(Array(try XCTUnwrap(edited.working.first { $0.id == "4" }).title.utf8), Array("cafe\u{301}".utf8))
+        _ = try groups("fixture", width: 360)
+        XCTAssertEqual(calls.last?.records, 0)
+        XCTAssertEqual(calls.last?.identities, 0)
+        tasks.reverse()
+        _ = try groups()
+        XCTAssertEqual(calls.last?.records, 0)
+        XCTAssertEqual(calls.last?.identities, tasks.count)
+        try core.updateTasks(json: "[]")
+        tasks[0] = row("changed", id: tasks[0].id)
+        _ = try groups()
+        XCTAssertEqual(calls.suffix(2).map(\.records), [1, tasks.count])
+        XCTAssertNil(calls.last?.base)
+        tasks[1].hostId = "remote"
+        _ = try groups()
+        XCTAssertEqual(calls.last?.records, tasks.count)
+        XCTAssertNil(calls.last?.base)
+    }
+
+    // spec[verify session.grid.identity]
+    func testCompactProjectionFollowsAcceptedEventsIncludingHostAndEviction() throws {
+        let bridge = VaporAppCoreBridge()
+        let core = try XCTUnwrap(bridge.surface)
+        func hosted(_ host: String, _ title: String, at time: UInt64) -> TaskRecord {
+            var task = TaskRecord(id: "same", prompt: title, title: title, provider: .claude, cwd: "/w",
+                                  project: "desk", rexSession: "", state: .working, headline: title,
+                                  createdAtSecs: 1, updatedAtSecs: time)
+            task.hostId = host
+            return task
+        }
+        let first = hosted("café", "first", at: 10)
+        let second = hosted("cafe\u{301}", "second", at: 10)
+        var pool = PoolState(tasks: [first, second])
+        func read() throws -> [TaskRecord] {
+            let result = bridge.sessionGroups(pool.tasks, query: "").working
+            let projection = try JSONDecoder().decode(SessionProjection.self, from: Data(core.sessions(width: 800).utf8))
+            XCTAssertEqual(projection.order(pool.tasks)?.groups(pool.tasks).working, result)
+            return result
+        }
+        let original = try read()
+        _ = PoolReducer.reduce(state: &pool, event: .taskUpdated(hosted("café", "late", at: 2)), nowSecs: 11)
+        _ = PoolReducer.reduce(state: &pool, event: .taskRemoved(taskId: "same"), nowSecs: 11)
+        XCTAssertEqual(try read(), original)
+        _ = PoolReducer.reduce(state: &pool, event: .taskRemoved(taskId: "same"), nowSecs: 11, hostId: "café")
+        XCTAssertEqual(try read().map(\.hostIdentity), [second.hostIdentity])
+        pool.tasks = (0..<PoolState.maxTrackedTasks).map { row("live", id: String($0)) }
+        _ = try read()
+        _ = PoolReducer.reduce(state: &pool, event: .taskUpdated(hosted("desk", "new", at: 30)), nowSecs: 30)
+        let after = try read()
+        XCTAssertEqual(after.count, PoolState.maxTrackedTasks)
+        XCTAssertEqual(after.first?.title, "new")
+    }
+
+    // spec[verify session.grid.identity]
+    func testSessionCacheReusesKnownEditsAndForgetsRowsAtConnectionAndMembershipBoundaries() throws {
+        let bridge = VaporAppCoreBridge()
+        let core = try XCTUnwrap(bridge.surface)
+        var task = row("sample")
+        task.hostId = "desk"
+        var event = SurfaceUpdate()
+        event.confirmedTasks = true
+        let edit = SurfaceFrame.Change.event(.taskUpdated(row("edited")), host: "desk")
+        _ = bridge.sessionGroups([task], query: "sample")
+        bridge.reconcileSessionProjections(edit, update: event)
+        XCTAssertTrue(try core.sessions(width: 360).contains("sample"))
+        for change in [SurfaceFrame.Change.reconnecting(1, 0), .stopped,
+                       .event(.taskRemoved(taskId: "one"), host: "desk"),
+                       .event(.taskUpdated(row("edited")), host: "other"),
+                       .event(.taskUpdated(row("new", id: "two")), host: "desk")] {
+            _ = bridge.sessionGroups([task], query: "sample")
+            bridge.reconcileSessionProjections(change, update: event)
+            XCTAssertFalse(try core.sessions(width: 360).contains("sample"))
+        }
+        _ = bridge.sessionGroups([task], query: "sample")
+        event.needsBaseline = true
+        bridge.reconcileSessionProjections(edit, update: event)
+        XCTAssertFalse(try core.sessions(width: 360).contains("sample"))
+    }
+
+    // spec[verify session.grid.stable-order] spec[verify session.grid.identity]
+    func testCompactProjectionMatchesFullListAcrossHiddenUpdatesAndQuestionChanges() throws {
+        let core = try SurfaceCore.open(deviceId: "compact", path: nil)
+        let control = try SurfaceCore.open(deviceId: "full", path: nil)
+        var cache = SessionProjectionCache()
+        func fixture(_ host: String, _ label: String, _ state: TaskState, _ time: UInt64,
+                     ask: Bool = false) -> TaskRecord {
+            TaskRecord(id: "same", prompt: label, title: label, provider: .codex, cwd: "/w",
+                       project: "/work/\(host)/shared-project", rexSession: "", state: state,
+                       headline: label, createdAtSecs: 1, updatedAtSecs: time, hostId: host,
+                       attention: ask ? TaskAttention(kind: .question, message: "Which build?", sinceSecs: time) : nil)
+        }
+        var source = SessionProjectionSource(rows: [fixture("east", "visible", .working, 1),
+                                                    fixture("west", "hidden", .working, 2)])
+        func compare(_ query: String, _ width: Float) throws -> TaskGroups {
+            let actual = cache.compactGroups(source.rows, query: query, width: width, revision: source.revision) {
+                try $0.project(core, query: query, width: width)
+            }
+            try control.updateTasks(json: String(decoding: JSONEncoder().encode(source.rows), as: UTF8.self))
+            control.search(query: query)
+            let full = try JSONDecoder().decode(SessionProjection.self, from: Data(control.sessions(width: width).utf8))
+            let expected = try XCTUnwrap(full.order(source.rows)).groups(source.rows)
+            XCTAssertEqual(actual, TaskPresentation.rehomeLanding(expected))
+            return try XCTUnwrap(actual)
+        }
+        XCTAssertEqual(try compare("", 1240).working.count, 2)
+        XCTAssertEqual(try compare("visible", 480).working.map(\.hostId), ["east"])
+        source.rows[1] = fixture("west", "hidden", .waiting, 3, ask: true)
+        XCTAssertTrue(try compare("visible", 480).needsYou.isEmpty)
+        XCTAssertEqual(try compare("", 1240).needsYou.map(\.hostId), ["west"])
+        source.rows[1] = fixture("west", "visible", .idle, 4)
+        source.rows[0] = fixture("east", "visible", .exited, 5)
+        let finished = try compare("visible", 480)
+        XCTAssertEqual(finished.ready.map(\.hostId), ["west"])
+        XCTAssertEqual(finished.done.map(\.hostId), ["east"])
+        XCTAssertTrue(try compare("absent", 480).done.isEmpty)
+        source.rows.remove(at: 0)
+        XCTAssertEqual(try compare("", 1240).ready.map(\.hostId), ["west"])
+    }
+
+    func testCompactProjectionRejectsAMissingRepeatedOrUnknownRowAndRetriesOnlyOnce() throws {
+        let core = try SurfaceCore.open(deviceId: "test", path: nil)
+        let source = SessionProjectionSource(rows: [row("one"), row("two", id: "two")])
+        for malformed in 0...2 {
+            var cache = SessionProjectionCache()
+            let invalid = cache.compactGroups(source.rows, query: "", width: 800, revision: source.revision) { request in
+                var view = try request.project(core, query: "", width: 800)
+                switch malformed {
+                case 0: view.rows.removeLast()
+                case 1: view.rows[1] = view.rows[0]
+                default: view.rows[0].key.id = "absent"
+                }
+                return view
+            }
+            XCTAssertNil(invalid)
+        }
+        var cache = SessionProjectionCache()
+        let first = cache.compactGroups(source.rows, query: "", width: 800, revision: source.revision) {
+            try $0.project(core, query: "", width: 800)
+        }
+        XCTAssertEqual(first?.working.count, 2)
+        var calls = 0
+        let interrupted = cache.compactGroups(source.rows, query: "one", width: 800, revision: source.revision) { request in
+            calls += 1
+            switch request {
+            case .filter: XCTAssertEqual(calls, 1)
+            case .update(let base, let rows):
+                XCTAssertEqual(calls, 2)
+                XCTAssertNil(base)
+                XCTAssertEqual(rows.compactMap(\.recordJson).count, 2)
+            }
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        XCTAssertNil(interrupted)
+        XCTAssertEqual(calls, 2)
+    }
+
     func testSDKDiscardClearsRowsSearchAndLabelsBeforeAnotherConnection() throws {
         let bridge = VaporAppCoreBridge()
         let surface = try XCTUnwrap(bridge.surface)
