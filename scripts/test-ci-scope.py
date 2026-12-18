@@ -452,6 +452,20 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn("self == .passFuel || self == .phoneUnconfirmed", journey)
         self.assertIn(".allowsHitTesting(scene.acceptsInput)", journey)
 
+    def test_link_edit_waits_for_the_new_invitation_before_checking_hittability(self):
+        source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        case = source.split("func testReadOneSharedPDFAndClearItOnDisconnect()", 1)[1].split("\n    }", 1)[0]
+        scan = case.split("tapSheetTarget(scan,", 1)[1]
+        self.assertNotIn('tap("insert")', scan)
+        self.assertEqual(scan.count("tapSheetTarget(insert,"), 1)
+        ready, inserted = scan.split("tapSheetTarget(insert,", 1)
+        for check in ("measureSheetTarget(", "prompt.exists", "insert.exists", "insert.isEnabled",
+                      'insert.label == "Insert edit request"', "bounds.contains(frame)", "target.stable"):
+            self.assertIn(check, ready)
+        self.assertNotIn("isHittable", ready)
+        self.assertIn("XCTAssertEqual(prompt.value as? String, draft)", inserted)
+        self.assertIn('XCTAssertFalse(app.staticTexts["ios.input.queued"].exists)', inserted)
+
     def test_build_row_opens_once_through_the_settled_window_and_checks_the_destination(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
         helper = source.split("private func openBuildSession(", 1)[1].split("\n    }", 1)[0]

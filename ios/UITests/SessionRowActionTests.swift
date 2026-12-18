@@ -760,8 +760,26 @@ final class SessionRowActionTests: XCTestCase {
         let scan = app.buttons["ios.history.scanInput"]
         XCTAssertTrue(scan.wait(for: \.isHittable, toEqual: true, timeout: 6))
         tapSheetTarget(scan, in: app, "Scan a separate session code")
-        tap("insert")
+        // Scanning replaces the footer with a scrolling composer. Asking XCTest for
+        // hittability before layout can fail outright on an invalid activation point.
+        let insert = app.buttons["ios.links.insert"]
+        let bounds = app.windows.firstMatch.frame
+        let target = measureSheetTarget(
+            now: { ProcessInfo.processInfo.systemUptime },
+            pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) }
+        ) {
+            guard prompt.exists, insert.exists, insert.isEnabled, insert.label == "Insert edit request" else { return nil }
+            let frame = insert.frame
+            guard bounds.contains(frame), min(frame.width, frame.height) + 1e-9 >= 44 else { return nil }
+            return frame
+        }
+        guard target.stable else {
+            capture("ios-links-invitation-missing")
+            return XCTFail("The approved edit request never settled in the composer. Last frame \(String(describing: target.frame)).")
+        }
         let queue = app.buttons["ios.input.queue"]
+        XCTAssertFalse(queue.isEnabled)
+        tapSheetTarget(insert, in: app, "Insert the approved edit request")
         XCTAssertTrue(queue.wait(for: \.isEnabled, toEqual: true, timeout: 6))
         XCTAssertEqual(prompt.value as? String, draft)
         XCTAssertFalse(app.staticTexts["ios.input.queued"].exists)
