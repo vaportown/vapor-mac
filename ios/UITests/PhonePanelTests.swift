@@ -77,9 +77,16 @@ final class PhonePanelTests: XCTestCase {
         if intro.waitForExistence(timeout: 2) { intro.buttons["Continue"].tap() }
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
         XCTAssertFalse(button("save").isEnabled)
-        field.typeText("Scores")
+        // Save can enable after the first letter. Wait for the entire name from this one edit.
+        let name = "Scores"
+        field.typeText(name)
+        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", name), object: field)
+        let result = XCTWaiter.wait(for: [typed], timeout: 6)
+        guard result == .completed || result == .timedOut else {
+            return XCTFail("Tab name read interrupted (\(result)).")
+        }
+        XCTAssertEqual(field.value as? String, name)
         XCTAssertTrue(button("save").wait(for: \.isEnabled, toEqual: true, timeout: 6))
-        XCTAssertEqual(field.value as? String, "Scores")
         tap(app.buttons["vapor.form.hide-keyboard"], "Hide keyboard")
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
         tap(button("earlier"), "Move earlier")
