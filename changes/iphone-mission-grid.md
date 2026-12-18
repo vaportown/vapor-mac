@@ -1,1 +1,0 @@
-- On iPhone, find Missions above your sessions. Open a Mission or its running session separately. Rotate the phone to keep the list beside the Mission.

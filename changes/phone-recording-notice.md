@@ -1,1 +1,0 @@
-- On iPhone, send errors leave room for the recording notice above the keyboard. You can see that Record keeps the microphone on when you switch apps or lock the screen.

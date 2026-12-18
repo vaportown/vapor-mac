@@ -1,1 +1,0 @@
-- With Vapor 0.7.66 or later on this Mac, open a meeting note in the terminal, press F3 and confirm to start transcription. Press F3 to finish and review the transcript before saving.
