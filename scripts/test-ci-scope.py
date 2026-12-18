@@ -330,6 +330,24 @@ class CIScopeTests(unittest.TestCase):
                     self.assertFalse(dest.with_suffix(".png").exists())
                     self.assertEqual(Path(folder, "failed-capture.png").read_bytes(), b"same capture")
 
+    def test_checkpoint_requires_its_own_attachment_even_with_a_longer_name(self):
+        script = ROOT / "scripts/replay-ios-share.py"
+        source = script.read_text(encoding="utf-8")
+        segment = source[source.index("def checkpoint_attachment("):source.index("def validate_attachment(")]
+        import sys
+        context = {"sys": sys}
+        exec(compile(segment, str(script), "exec"), context)
+        match = context["checkpoint_attachment"]
+        page = "ios-turn-image-page"
+        review = page + "-review"
+        rows = [{"suggestedHumanReadableName": name + "_0_7B58.png", "exportedFileName": name + ".png"}
+                for name in (review, page)]
+        self.assertEqual(match(rows, page), page + ".png")
+        self.assertEqual(match(rows, review), review + ".png")
+        for invalid in (rows[:1], rows + rows[1:]):
+            with self.assertRaises(SystemExit):
+                match(invalid, page)
+
     def test_access_shards_cover_the_full_journey_once_on_each_runtime(self):
         import json
         from unittest.mock import patch
@@ -408,6 +426,17 @@ class CIScopeTests(unittest.TestCase):
         for shard in ("host-access", "session-media", "session-details", "session-actions"):
             self.assertIn(shard, matrix)
             self.assertIn('== "' + shard + '"', (ROOT / "scripts/replay-ios.sh").read_text())
+
+    def test_mission_replays_share_one_input_policy_with_the_simulator_window(self):
+        app = (ROOT / "Sources/VaporIOS/VaporIOSApp.swift").read_text()
+        gate = app.split("private var acceptsInput: Bool {", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("#if DEBUG && targetEnvironment(simulator)", gate)
+        self.assertIn("if let mission = scenario.missionScene { return mission.acceptsInput }", gate)
+        self.assertNotIn(".missionPassFuel", gate)
+        self.assertNotIn(".missionChatUnconfirmed", gate)
+        journey = (ROOT / "Sources/VaporUI/MissionJourneyView.swift").read_text()
+        self.assertIn("self == .passFuel || self == .phoneUnconfirmed", journey)
+        self.assertIn(".allowsHitTesting(scene.acceptsInput)", journey)
 
     def test_build_row_opens_once_through_the_settled_window_and_checks_the_destination(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()

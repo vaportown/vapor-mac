@@ -260,6 +260,15 @@ suites = ["-only-testing:VaporIOSUITests/" + suite for suite, _ in selected]
 checkpoints = [name for _, names in selected for name in names]
 
 
+def checkpoint_attachment(records, name):
+    # xcresulttool appends an underscore and the attachment index. A
+    # checkpoint may also be the prefix of a different user action.
+    matches = [a for a in records if a["suggestedHumanReadableName"].startswith(name + "_")]
+    if len(matches) != 1:
+        sys.exit(f"Expected one screenshot for {name}, found {len(matches)}")
+    return matches[0]["exportedFileName"]
+
+
 def validate_attachment(path, name):
     # XCTest already performed the user action. On decoder timeout only,
     # reopen the same saved screenshot at byte zero for one bounded retry.
@@ -343,10 +352,7 @@ with tempfile.TemporaryDirectory() as temp:
             delayed = sum(a["suggestedHumanReadableName"].startswith(label) for a in records)
             print(f"Draft recovery: {delayed} delayed {field} readings")
     for name in checkpoints:
-        matches = [a for a in records if a["suggestedHumanReadableName"].startswith(name)]
-        if len(matches) != 1:
-            sys.exit("Expected one screenshot for " + name)
-        source = images / matches[0]["exportedFileName"]
+        source = images / checkpoint_attachment(records, name)
         with source.open("rb") as f:
             if f.read(8) != b"\x89PNG\r\n\x1a\n":
                 sys.exit("Expected a PNG screenshot for " + name)

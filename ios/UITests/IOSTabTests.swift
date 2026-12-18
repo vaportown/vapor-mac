@@ -727,8 +727,14 @@ private final class IOSTabStub: URLProtocol {
             try reviewAndCancel("\(index + 9) am", expectedSlot: index)
         }
         app.buttons["Zoom in"].tap()
+        XCTAssertTrue(app.staticTexts["Drag to pan"].waitForExistence(timeout: 5))
         capture("Shared tab zoomed")
         app.buttons["Zoom out"].tap()
+        // Rotation asks the simulator for the active application. Complete
+        // the zoom and wait for the portrait controls before that AX query.
+        XCTAssertTrue(scrollHint.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Zoom out"].wait(for: \.isEnabled, toEqual: false, timeout: 5))
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
         try await rotate(app, landscape: true)
         XCTAssertTrue(stop.waitForExistence(timeout: 8))
         let scrollDown = app.buttons["Scroll down"]
@@ -739,6 +745,8 @@ private final class IOSTabStub: URLProtocol {
         review.tap()
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         capture("Review handoff landscape")
+        XCTAssertTrue(confirm.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
         try await rotate(app, landscape: false)
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         assertSheetTarget(confirm, "Portrait Return to agent")

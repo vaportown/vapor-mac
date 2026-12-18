@@ -122,8 +122,8 @@
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "The compiled 0.7.62 CoreBindings passed SessionGridAppTests, MainWindowKeysTests, OlderSessionTests and ContinuousListTests in the 483-test integrated run. Reviewed archive shortcuts with an editor or a Mission selected, paging in groups of 24, newest first, the empty-page cursor, retry after interruption and previews with no session actions. Reviewed selected host and pane identity in v0.7.62 state/archive.rs. Stop leaves a visible row until host closure. Unarchive drops the local mark.",
-    "fingerprint": "ab4beb3a2f170d4e4ba475ff57c6d9ae691c26ede875d0c5e5597edfdc42699d"
+    "evidence": "Replayed 41 SessionGridAppTests, 15 OlderSessionTests, 11 ContinuousListTests and MainWindowKeysTests with the integrated archive jump and keyboard changes. Checked overlapping pages, long jumps in both directions, menu reuse, newest first paging in groups of 24, empty-page cursors, retry, and shortcuts while a Mission or editor has focus. The local reader handles previews without a live session.",
+    "fingerprint": "757446236471ff1146d5be70d11ef8279551005852d257bd9e62e8e8c6a1f4e1"
   },
   "session.prompts": {
     "assessment": "supported",

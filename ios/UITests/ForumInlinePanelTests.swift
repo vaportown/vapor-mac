@@ -178,8 +178,16 @@ final class ForumInlinePanelTests: XCTestCase {
         tapSheetTarget(zoom, in: app, "Fit drawing")
         XCTAssertTrue(zoom.wait(for: \.label, toEqual: "Enlarge", timeout: 5))
         tapSheetTarget(toggle, in: app, "All saved posts")
-        XCTAssertTrue(app.staticTexts["Notification check 1"].waitForExistence(timeout: 6))
-        XCTAssertFalse(zoom.exists)
+        let firstPost = app.staticTexts["Notification check 1"]
+        XCTAssertTrue(firstPost.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertTrue(app.frame.contains(firstPost.frame))
+        XCTAssertEqual(toggle.label, "Show matches")
+        // The page footer can preload reply 13 into the accessibility
+        // tree. The drawing must be out of view when the thread opens.
+        if zoom.exists {
+            XCTAssertFalse(zoom.isHittable)
+            XCTAssertFalse(app.frame.intersects(zoom.frame))
+        }
         capture("ios-sketch-thread", in: app)
         tapSheetTarget(toggle, in: app, "Show matches")
         XCTAssertTrue(zoom.wait(for: \.isHittable, toEqual: true, timeout: 8))

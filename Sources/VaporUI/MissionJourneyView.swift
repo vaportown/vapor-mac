@@ -7,7 +7,12 @@ import VaporMacCore
 
 /// Shared synthetic ledger projection for the real Mac and iPhone Mission detail views.
 public struct MissionJourneyView: View {
-    public enum Scene { case detail, recovery, poolUpdate, answerReceived, passFuel, longBrief, schedule, phoneQuestion, phoneUnconfirmed, phoneNextQuestion }
+    public enum Scene {
+        case detail, recovery, poolUpdate, answerReceived, passFuel, longBrief, schedule, phoneQuestion, phoneUnconfirmed, phoneNextQuestion
+
+        // The simulator window must also allow the gesture through to the page.
+        public var acceptsInput: Bool { self == .passFuel || self == .phoneUnconfirmed }
+    }
     let scene: Scene
     let localSummaries: Bool
     let report: (Bool) -> Void
@@ -128,7 +133,7 @@ public struct MissionJourneyView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(VaporTheme.panelBg).foregroundStyle(VaporTheme.ink)
-        .allowsHitTesting(scene == .passFuel || scene == .phoneUnconfirmed)
+        .allowsHitTesting(scene.acceptsInput)
             .onAppear {
                 let consistent = model.current?.brief.wake.questionId == model.question?.id && model.question?.project == model.current?.brief.project
                 let valid: Bool
