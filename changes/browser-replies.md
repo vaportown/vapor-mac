@@ -1,0 +1,1 @@
+- Vapor Browser returns large screenshots sooner and reads long page snapshots and logs faster.
