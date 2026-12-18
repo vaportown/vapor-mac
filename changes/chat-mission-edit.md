@@ -1,1 +1,0 @@
-- On this Mac, describe a change in Mission chat and choose Edit Mission. Review the proposed instructions, title, interval or daily limit before saving. Requires Vapor 0.7.61 or later.
