@@ -374,6 +374,18 @@ class CIScopeTests(unittest.TestCase):
             self.assertIn(shard, matrix)
             self.assertIn('== "' + shard + '"', (ROOT / "scripts/replay-ios.sh").read_text())
 
+    def test_build_row_opens_once_through_the_settled_window_and_checks_the_destination(self):
+        source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        helper = source.split("private func openBuildSession(", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(helper.count("tapSheetTarget(row,"), 1)
+        self.assertNotIn("row.coordinate(", helper)
+        self.assertNotIn(".tap()", helper)
+        self.assertLess(helper.index("app.frame.contains(frame)"), helper.index("tapSheetTarget(row,"))
+        self.assertLess(helper.index("tapSheetTarget(row,"), helper.index("heading.waitForExistence("))
+        self.assertLess(helper.index("heading.waitForExistence("), helper.index("heading.wait(for:"))
+        self.assertIn('toEqual: "Current turn"', helper)
+        self.assertIn('app.buttons["ios.preview.next"]', helper)
+
     def test_recovery_captures_the_foreground_simulator_without_an_app_element_snapshot(self):
         source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()
         capture = source.split("private func capture(_ name: String)", 1)[1].split("\n    }", 1)[0]
