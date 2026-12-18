@@ -242,7 +242,7 @@ final class InterfaceWordsTests: XCTestCase {
         let source = lines.joined(separator: "\r\n")
         let accents = "\"\"\"\r\nReview this Task\r\n\u{0301}A Seat\r\n\"\"\""
         let repeated = "\"\"\"\nExamples\r\r\nOpen a Task\r\nChoose a Seat\n\"\"\""
-        for input in [source, accents, accents.replacingOccurrences(of: "\r", with: ""), repeated] {
+        for input in [lines.joined(separator: "\n"), source, accents, accents.replacingOccurrences(of: "\r", with: ""), repeated] {
             let full = Self.readableText(in: input).filter { Self.usesRetiredWord($0.1) }
             let fast = Self.retiredUses(in: input)
             if input == source { XCTAssertEqual(full.count, words.count + 5) }
