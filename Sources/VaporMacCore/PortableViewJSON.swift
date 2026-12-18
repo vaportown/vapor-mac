@@ -24,6 +24,11 @@ public enum PortableViewJSON {
         data.count <= MissionEdit.responseLimit && valid(data, unsignedIntegersOnly: true)
     }
 
+    /// The Apple panel and the web player must agree on the selected score.
+    static func acceptsMusicProject(_ data: Data) -> Bool {
+        data.count <= MusicProject.limit && valid(data, unsignedIntegersOnly: true)
+    }
+
     private static func valid(_ data: Data, unsignedIntegersOnly: Bool) -> Bool {
         guard !data.isEmpty else { return false }
         var parser = Parser(bytes: Array(data), unsignedIntegersOnly: unsignedIntegersOnly)

@@ -351,7 +351,7 @@ On a dedicated iPhone runner, replay `ios-session-activity` with the pinned vlin
 
 ## Nearby file previews
 
-On the dedicated simulator runner, use `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-nearby-folder`. Open Drafts, read Review.txt, go back to the parent, and find the empty Archives folder on the next page. Return to the file and stop sharing while the session keeps updating. When the Mac shares again, open Files and select the file. Disconnect and reconnect. The tab and its contents must stay closed.
+On the dedicated simulator runner, use `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-nearby-folder`. Open Drafts and read Review.txt. Return to the folder, expand Review.png, and restore the split view. Find empty Archives on the next page. Open the image again and switch to MacBook. The previous preview must disappear. Return to Mac Studio, open the fresh offer, and stop sharing while the image is open. When the Mac shares again, open Files and select the text file. Disconnect and reconnect. The tab and its contents must stay closed.
 
 On dedicated devices, use a disposable folder on a Mac advertising `files-directory-person-v1` and `files-preview-person-v1`. Share summaries for the same session, open Files, choose Share a folder with iPhone, select the folder, and review its name. Cancel first and confirm no folder appears. On a second visit, choose Share folder. Stop sharing or leave the file list during a read. No later page or block from that visit can open.
 
@@ -361,9 +361,15 @@ Use a dedicated simulator runner for `bunx --package https://github.com/vaportow
 
 On dedicated devices, connect the same session for summaries. In Files on the Mac, open a permitted PNG or text file, choose Share preview with iPhone and confirm. Verify that the phone shows only the file type and size until tapped. Close the Mac preview while the phone is reading it. Check that a pending block cannot reopen the preview. Repeat after revoking access to the file.
 
+## Music projects on iPhone
+
+Use the pinned `vlint walk ios-session-music` on the dedicated simulator runner. The production panel opens synthetic project and WAV bytes, plays the WAV, prepares an export, and checks the two player links without using the system clipboard or opening a browser. Confirm that reopening the panel preserves the selected take and a second session has no access to either take.
+
+For a device check, choose a .vmusic project and its WAV from Files. Save a copy, change a credited part in Vapor Music on the desktop, then choose the edit on the phone. Reopen both scores with their own player links. Confirm the originals still open in Files after you sign out.
+
 ## Shared reading on iPhone
 
-Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-nearby-reading` on a dedicated simulator runner. Check both PDF pages and the summary, close the reader, and reopen it. Change the saved copy on the Mac. The old tab must disappear while session updates continue. Approve the three-page revision and verify it waits for another tap. Compare the new heading, body and summary with the revised copy. Disconnect and verify that all three disappear. The simulator supplies a synthetic sender and no library access.
+Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-nearby-reading` on a dedicated simulator runner. Find a passage in the shared PDF, check the on-device meaning search or its text fallback, and return to the prior page. Change the saved copy on the Mac. The old tab must disappear while session updates continue. Open the revised copy, filter for pages without text, and compare the edit request with the saved text hashes. The simulator supplies a synthetic Mac and a separate session code. Check that inserting the request leaves an unsent draft, then disconnect and verify the reader and editor close. The phone has no library access.
 
 Run `bash scripts/check-apple.sh debug VaporAppTests.PanelLibraryTests` for offscreen consent and cancellation. Run `bash scripts/check-apple.sh debug VaporAppTests.NearbyLinkDisplayTests` for encrypted loopback with synthetic replies to the local article lookup. Run `bash scripts/check-apple.sh debug VaporMacCoreTests.NearbyReadingTests` for delayed replies after closing and reconnecting. On dedicated devices, remove a shared article on the Mac while it is open on the iPhone. Verify that the session remains readable and the article disappears.
 

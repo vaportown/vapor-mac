@@ -168,6 +168,7 @@ struct IOSChapterHistory: View {
                 files.update(next.preview, folder: next.folder)
                 if page != next { page = next }
                 if input?.match != next.input {
+                    reading.discardEdit()
                     input = nil
                     if let proof = next.input, let host = store.macChoices.host(task.hostId) {
                         input = IOSPairedInput.Invitation(match: proof, host: host) { [weak grant] in

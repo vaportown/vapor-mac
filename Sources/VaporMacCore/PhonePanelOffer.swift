@@ -10,15 +10,20 @@ public struct PhonePanelOffer: Equatable, Identifiable, Sendable {
     public let title: String
     public let detail: String
     package let action: String
+    private let subject: FieldSubject
+    private let current: @MainActor @Sendable () -> Bool
     private let presentation: UUID
-    private let show: @MainActor @Sendable () -> Bool
+    private let show: @MainActor @Sendable () -> Void
     public var id: UUID { presentation }
 
     public static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.app == rhs.app && lhs.presentation == rhs.presentation
+        lhs.subject == rhs.subject && lhs.app == rhs.app && lhs.presentation == rhs.presentation
     }
 
-    @MainActor public init?(links: NearbyReading.Reader, files: NearbyFilePreview.Reader) {
+    @MainActor public init?(links: NearbyReading.Reader, files: NearbyFilePreview.Reader, subject: FieldSubject,
+                            current: @escaping @MainActor @Sendable () -> Bool) {
+        guard subject.kind == .session, let host = subject.host, !host.isEmpty else { return nil }
+        self.subject = subject
         switch (links.offer, files.available) {
         case (.some(let article), false):
             app = .links
@@ -26,12 +31,12 @@ public struct PhonePanelOffer: Equatable, Identifiable, Sendable {
             detail = article.site
             action = "Read shared link"
             presentation = links.presentation
-            show = { [weak links, weak files, presentation] in
+            self.current = { [weak links, weak files, presentation] in
                 guard let links, let files, links.presentation == presentation, links.offer != nil,
                       !files.available else { return false }
-                links.open()
-                return true
+                return current()
             }
+            show = { [weak links] in links?.open() }
         case (nil, true):
             app = .files
             if let file = files.offer {
@@ -44,20 +49,31 @@ public struct PhonePanelOffer: Equatable, Identifiable, Sendable {
                 action = "Browse shared folder"
             }
             presentation = files.presentation
-            show = { [weak links, weak files, presentation] in
+            self.current = { [weak links, weak files, presentation] in
                 guard let files, let links, files.presentation == presentation, files.available,
                       links.offer == nil else { return false }
-                files.open()
-                return true
+                return current()
             }
+            show = { [weak files] in files?.open() }
         default:
             return nil
         }
+        guard current() else { return nil }
     }
 
-    @MainActor public func open() -> Bool { show() }
+    /// A preference may survive its child view until the next layout pass.
+    /// Recheck the session before displaying its title or accepting a tap.
+    @MainActor package func visible(in expected: FieldSubject) -> Self? {
+        subject == expected && current() ? self : nil
+    }
+
+    @MainActor public func open(in expected: FieldSubject) -> Bool {
+        guard visible(in: expected) != nil else { return false }
+        show()
+        return true
+    }
 
     @MainActor package func matches(_ files: NearbyFilePreview.Reader) -> Bool {
-        app == .files && files.presentation == presentation && files.expanded && files.content != nil
+        current() && app == .files && files.presentation == presentation && files.expanded && files.content != nil
     }
 }

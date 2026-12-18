@@ -26,6 +26,7 @@ final class IOSPoolStore {
         }
     }
     @ObservationIgnored weak var chapterAccess: SharedChapterAccess?
+    let music = PhoneMusic()
     let missionGrid = CompanionMissionGrid()
     private(set) var accountVisit = UUID() {
         didSet { chapterAccess?.revoke(); updateMissionAccess() }
@@ -53,6 +54,7 @@ final class IOSPoolStore {
     private(set) var hasSessionList = false {
         didSet {
             if !hasSessionList { chapterAccess?.revoke() }
+            if hasSessionList { music.reconcile(state.tasks) }
             if oldValue != hasSessionList { updateMissionAccess() }
         }
     }
@@ -149,6 +151,7 @@ final class IOSPoolStore {
     var cloudToken: String? {
         didSet {
             guard !SessionIdentity.same(oldValue, cloudToken) else { return }
+            music.clear()
             if !isPreview, let oldValue {
                 IOSTabKeychain.signedOut()
                 PairedReceipt.signedOut()
