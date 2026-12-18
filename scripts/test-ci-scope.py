@@ -640,13 +640,22 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn(r'button.wait(for: \.isHittable, toEqual: true, timeout: 12)', helper)
         self.assertNotIn(".tap()", helper)
 
-    def test_share_link_supplies_its_preview_before_presenting_the_system_sheet(self):
+    def test_share_link_supplies_one_url_and_separate_local_metadata(self):
         fixture = (ROOT / "Sources/VaporIOS/IOSSessionsView.swift").read_text()
-        link = fixture.split('ShareLink("Share sample link",', 1)[1].split(
-            '.accessibilityIdentifier("vapor.fixture.share-link")', 1)[0]
-        self.assertIn('item: URL(string: "https://example.test/" + id.uuidString + ".")!', link)
-        self.assertIn('preview: SharePreview("Sample link")', link)
-        self.assertEqual(fixture.count('ShareLink("Share sample link",'), 1)
+        link = fixture.split('private struct SampleLinkSheet:', 1)[-1].split('#endif', 1)[0]
+        self.assertIn('URL(string: "https://example.test/" + id.uuidString + ".")!', link)
+        self.assertIn('UIActivityViewController(activityItems: [Source(address)], applicationActivities: nil)', link)
+        self.assertEqual(link.count('address as NSURL'), 2)
+        self.assertIn('func activityViewControllerLinkMetadata(', link)
+        self.assertIn('metadata.originalURL = address', link)
+        self.assertIn('metadata.url = address', link)
+        activity = '.sheet(isPresented: $sharingLink) { SampleLinkSheet(id: id) }'
+        self.assertEqual(fixture.count(activity), 1)
+        for marker in ("private struct SampleLinkSheet:", activity):
+            before = fixture[:fixture.index(marker)]
+            self.assertGreater(before.rfind("#if DEBUG && targetEnvironment(simulator)"), before.rfind("#endif"))
+        self.assertIn('"' + activity + '"', (ROOT / "scripts/verify-repo.sh").read_text())
+        self.assertNotIn('SharePreview(', link)
 
     def test_each_sample_share_resolves_one_settled_source_after_reopening_the_composer(self):
         source = (ROOT / "ios/UITests/PromptShareTests.swift").read_text()
@@ -1380,6 +1389,42 @@ class CIScopeTests(unittest.TestCase):
                 self.assertTrue(result.is_dir())
                 if booted in ("timeout", "unavailable", "invalid-availability", "shutdown", "malformed", "different-device"):
                     self.assertIn("Skipping destination recovery", str(output.write.call_args_list))
+
+    def test_pure_activity_row_check_does_not_consume_the_first_app_launch(self):
+        from unittest.mock import patch
+        script = ROOT / "scripts/replay-ios-share.py"
+        text = script.read_text()
+        scope = {"__file__": str(script)}
+        with tempfile.TemporaryDirectory() as folder, patch("sys.argv", [str(script), "phone", folder, "share"]), \
+                patch.dict(os.environ, {"VAPOR_IOS_PREBUILT": "1"}):
+            exec(compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec"), scope)
+        cmd = scope["suites"]
+        pure = "testOnlyAnUnchangedActivityRowGetsOneMoreSelection"
+        link = "testSystemShareAppendsOnlyAfterReviewAndSurvivesRelaunchOnce"
+        error = ("Failed to launch <XCUIApplicationImpl: 0x106fda880 town.vapor.ios at "
+                 "/tmp/Debug-iphonesimulator/Vapor.app> via Xcode: Timed out while launching application via Xcode.")
+        start = " t = 0.00s Start Test at 2026-12-18 16:47:59.494\n t = 1.16s Set Up\n"
+        stop = " t = 1.17s Tear Down\n"
+        def case(name, body, outcome):
+            title = f"-[VaporIOSUITests.PromptShareTests {name}]"
+            return (f"Test Case '{title}' started.\n" + start + body + stop
+                    + f"Test Case '{title}' {outcome} (11.962 seconds).\n")
+        failure = (" t = 0.11s Open town.vapor.ios\n t = 0.11s Launch town.vapor.ios\n"
+                   f"<unknown>:0: error: -[VaporIOSUITests.PromptShareTests {link}] : {error}\n")
+        end = ("Test Suite 'Selected tests' failed at 2026-12-18 16:50:06.\n"
+               " Executed 2 tests, with 1 failure (0 unexpected) in 126.504 (126.529) seconds\n")
+        excerpt = case(pure, "", "passed") + case(link, failure, "failed") + end
+        parse = scope["prelaunch_cases"]
+        self.assertEqual(parse(excerpt, cmd), ["PromptShareTests/" + link])
+        self.assertEqual(parse(excerpt, cmd, recovery=True), [])
+        for changed in (excerpt.replace("Set Up", "Set Up\n t = 1.10s Open town.vapor.ios", 1),
+                        excerpt.replace(error, "XCTAssertTrue failed"),
+                        excerpt.replace("Launch town.vapor.ios", "Launch town.vapor.ios\n t = 0.8s Tap Save"),
+                        excerpt.replace("Vapor.app>", "Other.app>"),
+                        excerpt.replace("1 failure", "2 failures"),
+                        excerpt.replace("0 unexpected", "1 unexpected"),
+                        excerpt.replace(pure, "testOther"), excerpt + "Unexpected crash"):
+            self.assertEqual(parse(changed, cmd), [])
 
     def test_only_initial_xcode_launch_timeouts_can_reach_missing_cases(self):
         from unittest.mock import patch

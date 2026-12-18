@@ -3,6 +3,9 @@
 
 import SwiftUI
 import UIKit
+#if DEBUG && targetEnvironment(simulator)
+import LinkPresentation
+#endif
 import AVFoundation
 import VaporML
 import VaporMacCore
@@ -1264,7 +1267,47 @@ extension MobileRecording.Access {
     }
 }
 
+#if DEBUG && targetEnvironment(simulator)
+// Give the real activity sheet a single URL. Its local preview is header
+// metadata only, so the extension never has to interpret a preview item.
+private struct SampleLinkSheet: UIViewControllerRepresentable {
+    let id: UUID
+
+    private final class Source: NSObject, UIActivityItemSource {
+        let address: URL
+        init(_ address: URL) { self.address = address }
+
+        func activityViewControllerPlaceholderItem(_ controller: UIActivityViewController) -> Any {
+            address as NSURL
+        }
+
+        func activityViewController(_ controller: UIActivityViewController,
+                                    itemForActivityType type: UIActivity.ActivityType?) -> Any? {
+            address as NSURL
+        }
+
+        func activityViewControllerLinkMetadata(_ controller: UIActivityViewController) -> LPLinkMetadata? {
+            let metadata = LPLinkMetadata()
+            metadata.originalURL = address
+            metadata.url = address
+            metadata.title = "Sample link"
+            return metadata
+        }
+    }
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let address = URL(string: "https://example.test/" + id.uuidString + ".")!
+        return UIActivityViewController(activityItems: [Source(address)], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+#endif
+
 private struct IOSNewTaskSheet: View {
+    #if DEBUG && targetEnvironment(simulator)
+    @State private var sharingLink = false
+    #endif
     @Environment(\.scenePhase) private var scenePhase
     let store: IOSPoolStore
     @Binding var requestPromptFocus: Bool
@@ -1546,12 +1589,10 @@ private struct IOSNewTaskSheet: View {
     @ViewBuilder private var sharedContent: some View {
         #if DEBUG && targetEnvironment(simulator)
         if store.isPreview, IOSPreviewScenario.sharePhase == .source, let id = IOSPreviewScenario.shareTestID {
-            // The synthetic domain has no metadata server. Give the system
-            // sheet its preview locally while still sharing the URL itself.
-            ShareLink("Share sample link", item: URL(string: "https://example.test/" + id.uuidString + ".")!,
-                      preview: SharePreview("Sample link"))
+            Button("Share sample link") { sharingLink = true }
                 .buttonStyle(IOSButtonStyle(variant: .ghost, minimumTouch: IOSMetric.sheetTouch))
                 .accessibilityIdentifier("vapor.fixture.share-link")
+                .sheet(isPresented: $sharingLink) { SampleLinkSheet(id: id) }
             ShareLink("Share sample text", item: "A note from the share sheet.")
                 .buttonStyle(IOSButtonStyle(variant: .ghost, minimumTouch: IOSMetric.sheetTouch))
                 .accessibilityIdentifier("vapor.fixture.share-text")
