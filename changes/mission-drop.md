@@ -1,1 +1,0 @@
-- Drag a Mission onto another card to move it. If the grid changes during the drag, the old drop can no longer move a replacement card.

@@ -1,1 +1,0 @@
-- In a session on iPhone, open Music to compare .vmusic projects, play a WAV from Files, save a desktop copy or copy a link for one score. Long scores now use the web player’s share format on both iPhone and Mac.

@@ -1,1 +1,0 @@
-- Load the next page of older sessions faster with Full Keyboard Access or assistive navigation enabled.
