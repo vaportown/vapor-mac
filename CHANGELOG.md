@@ -2,6 +2,14 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.87
+
+- On iPhone, rename, move or unpin tabs above a session or Mission. Return to that conversation during the same visit to find its pinned tabs.
+- Choose a computer in Settings → Computers. When you steer a running turn, its receipt stays separate from the next queued prompt.
+- Check Sessions can recover a Mission chat after a lost reply. Open it on iPhone or also bring it forward on a Mac that can confirm the exact session.
+- Vapor does less work to keep session summaries up to date when your usage changes.
+- As you scroll through sessions, Vapor checks each new card’s conversation once when preparing its summary request.
+
 ## 0.14.86
 
 - Catch up on notifications faster after reconnecting to a Mac with a long session history.

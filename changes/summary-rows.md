@@ -1,1 +1,0 @@
-- As you scroll through sessions, Vapor checks each new card’s conversation once when preparing its summary request.
