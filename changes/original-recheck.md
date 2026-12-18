@@ -1,2 +1,0 @@
-- Keep your draft when an open reply or its media changes on the Mac. Choose Try again to review the updated original.
-- Read a session update once when the same wording appears in the status, chapter, and latest turn.
