@@ -73,7 +73,7 @@ targets:
         UIBackgroundModes: [processing, audio]
         NSBonjourServices: ["_vapor-tab._tcp", "_vapor-reads._tcp", "_vapor-edit._tcp"]
         NSLocalNetworkUsageDescription: "Connect to your nearby Mac to review Mission schedules and prompts or to open shared items and Vapor Browser tabs."
-        NSCameraUsageDescription: "Scan a Mac code to open a shared item, continue a session or review a Mission. You can also attach a photo to a prompt."
+        NSCameraUsageDescription: "Scan a Mac code to open a shared item, continue a session, or review a Mission. You can also attach a photo to a prompt."
         NSFaceIDUsageDescription: "Confirm it’s you when pairing with Vapor Browser or opening a shared tab."
         NSLocationWhenInUseUsageDescription: "Preview your location for a prompt or set a Mission reminder for when you arrive or leave."
         NSCalendarsFullAccessUsageDescription: "Vapor checks calendar blocks on this device so you can preview your busy time before adding it to a prompt."

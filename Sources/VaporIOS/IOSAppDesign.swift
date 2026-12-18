@@ -223,7 +223,7 @@ struct IOSAppDesign: View {
         }
 
         @ViewBuilder private func reviewTabs(_ reader: NearbyPanelReview.Reader, _ destination: NearbyPanelReview.Destination) -> some View {
-            Text("Only tab names, order, pins and selection will be copied. No files, app data or web pages are shared.")
+            Text("Only tab names, order, pins, and selection will be copied. No files, app data, or web pages are shared.")
                 .accessibilityIdentifier("ios.layout.scope")
             if destination.replacing > 0 {
                 Text("This replaces previously shared tabs. Tabs you added or edited on this iPhone stay in place.")

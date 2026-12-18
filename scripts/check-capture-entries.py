@@ -675,7 +675,7 @@ def scan_plists(root=ROOT):
     walk(phone)
     compare(problems, "phone Info.plist keys", keys, PHONE_PLIST_KEYS)
     if phone.get("NSBonjourServices") != PHONE_SERVICES:
-        problems.append("phone discovery: expected only the tab, sharing and Mission schedule services")
+        problems.append("phone discovery: expected only the tab, sharing, and Mission schedule services")
     share = plistlib.loads((root / "ios/Share/Info.plist").read_bytes())
     expected = {"NSExtensionPointIdentifier": "com.apple.share-services",
                 "NSExtensionPrincipalClass": "$(PRODUCT_MODULE_NAME).ShareViewController",
