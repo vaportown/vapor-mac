@@ -14,15 +14,52 @@ extension EnvironmentValues {
 @MainActor @Observable
 final class SessionScrollActivity {
     let controller = VaporScrollController(wheelTargetsViewport: true)
-    private(set) var displayTime: UInt64?
+    @ObservationIgnored private var shown: UInt64?
     @ObservationIgnored private var scrolling = false
     @ObservationIgnored private weak var latestGrid: MainWindowModel.GridArrangement?
     @ObservationIgnored private var latestTime: UInt64?
     @ObservationIgnored private var pending: (id: String, target: Binding<Bool>)?
 
+    var displayTime: UInt64? {
+        access(keyPath: \.displayTime)
+        return shown
+    }
+
+    // After the first minute, relative labels can change only when the
+    // clock crosses the second within the minute at which the event occurred.
+    private subscript(minute second: UInt64) -> UInt64? {
+        access(keyPath: \.[minute: second])
+        return shown
+    }
+
+    func displayTime(relativeTo timestamp: UInt64?) -> UInt64? {
+        guard let timestamp, let shown, shown >= timestamp, shown - timestamp >= 60 else {
+            return displayTime
+        }
+        return self[minute: timestamp % 60]
+    }
+
+    private func show(_ time: UInt64) {
+        guard time != shown else { return }
+        let previous = shown
+        withMutation(keyPath: \.displayTime) { shown = time }
+        guard let previous else { return }
+        // Invalidate every elapsed minute boundary crossed while scrolling.
+        // A clock correction or a long pause can affect all sixty groups.
+        if time > previous, time - previous < 60 {
+            for tick in (previous + 1)...time {
+                withMutation(keyPath: \.[minute: tick % 60]) {}
+            }
+        } else {
+            for second in UInt64(0)..<60 {
+                withMutation(keyPath: \.[minute: second]) {}
+            }
+        }
+    }
+
     func tick(_ time: UInt64) {
         latestTime = time
-        if !scrolling { displayTime = time }
+        if !scrolling { show(time) }
     }
 
     func begin(grid: MainWindowModel.GridArrangement? = nil) {
@@ -54,7 +91,7 @@ final class SessionScrollActivity {
     func finish(cancelled: Bool = false) {
         follow(nil)
         scrolling = false
-        displayTime = latestTime
+        if let latestTime { show(latestTime) }
         if !cancelled { pending?.target.wrappedValue = true }
         pending = nil
     }

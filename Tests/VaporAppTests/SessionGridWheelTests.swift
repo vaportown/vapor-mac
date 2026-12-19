@@ -150,6 +150,93 @@ final class SessionGridWheelTests: XCTestCase {
         }
     }
 
+    // spec[verify session.grid.layout]
+    func testElapsedMinuteLabelsOnlyWakeWhenTheClockCrossesTheirSecond() {
+        let clock = SessionScrollActivity()
+        let minute: UInt64 = 1_799_222_400
+        let previous = minute - 180
+        let stamps = [previous, previous + 1, previous + 2, previous + 59, minute - 59, minute + 3]
+        func check(_ start: UInt64, _ finish: UInt64, _ expected: [Int], scrolling: Bool = false) {
+            clock.tick(start)
+            nonisolated(unsafe) var changed = Set<Int>()
+            for (i, timestamp) in stamps.enumerated() {
+                let value = withObservationTracking {
+                    clock.displayTime(relativeTo: timestamp)
+                } onChange: { changed.insert(i) }
+                XCTAssertEqual(value, start)
+            }
+            nonisolated(unsafe) var secondChanged = false
+            withObservationTracking { _ = clock.displayTime(relativeTo: nil) } onChange: { secondChanged = true }
+            if scrolling {
+                clock.begin()
+                clock.tick(start + 1)
+                clock.tick(finish)
+                XCTAssertTrue(changed.isEmpty)
+                XCTAssertFalse(secondChanged)
+                XCTAssertEqual(clock.displayTime(relativeTo: previous), start)
+                clock.finish()
+            } else {
+                clock.tick(finish)
+            }
+            XCTAssertEqual(changed, Set(expected))
+            XCTAssertEqual(secondChanged, start != finish)
+            for stamp in stamps {
+                XCTAssertEqual(clock.displayTime(relativeTo: stamp), finish)
+            }
+        }
+
+        check(minute, minute, [])
+        check(minute, minute + 1, [1, 4, 5])
+        check(minute + 1, minute + 2, [2, 5])
+        check(minute + 58, minute + 62, [0, 1, 2, 3, 4, 5], scrolling: true)
+        check(minute, minute + 4, [1, 2, 4, 5], scrolling: true)
+        check(minute, minute + 60, [0, 1, 2, 3, 4, 5], scrolling: true)
+        check(minute + 7, minute, [0, 1, 2, 3, 4, 5])
+        check(.max - 1, .max, [])
+    }
+
+#if DEBUG
+    // spec[verify session.grid.layout]
+    func testOldSessionLabelsSkipUnchangedTicksAndCatchUpAtTheMinute() async {
+        _ = NSApplication.shared
+        for density: GridDensity in [.standard, .overview] {
+            let now: UInt64 = 1_799_222_400
+            let tasks = (0..<16).map { index in
+                TaskRecord(id: "clock-\(index)", prompt: "Build", title: "Session \(index)", provider: .codex,
+                           cwd: "/work/app", project: "app", rexSession: "fixture", state: .working,
+                           headline: "Reading", createdAtSecs: now - 500, updatedAtSecs: now - 118)
+            }
+            let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
+            let model = MainWindowModel(defaults: nil)
+            model.chooseOrder(.latest)
+            model.chooseDensity(density)
+            let grid = SessionGridView(store: store, model: model, overlayCoordinator: VaporOverlayCoordinator())
+            let host = NSHostingView(rootView: grid)
+            host.sizingOptions = []
+            let window = FixtureWindow(contentRect: CGRect(x: 0, y: 0, width: 1_180, height: 680),
+                                       styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            defer { window.close() }
+            await settle(host)
+            let previous = SessionGridMeasurement.active
+            let measurement = SessionGridMeasurement()
+            SessionGridMeasurement.active = measurement
+            defer { SessionGridMeasurement.active = previous }
+            store.nowSecs = now + 1
+            await settle(host)
+            XCTAssertNil(measurement.gridTime)
+            store.nowSecs = now + 2
+            await settle(host)
+            XCTAssertEqual(measurement.gridTime, now + 2)
+            store.nowSecs = now + 3
+            await settle(host)
+            XCTAssertEqual(measurement.gridTime, now + 2)
+            XCTAssertFalse(window.isVisible)
+        }
+    }
+#endif
+
     func testSelectionWakesOnlyTheOldAndNewHighlights() {
         let model = MainWindowModel(defaults: nil)
         let ids = ["first", "second", "third"]

@@ -1043,7 +1043,8 @@ struct SessionCell: View {
                 markView.frame(width: side, height: side)
                 let label = Text(verbatim: state)
                 if (display.progress == nil || model.sessionMap.order == .latest) && !showsHoverActions {
-                    LiveClock(store: store) { now in
+                    let timestamp = model.sessionMap.order == .latest ? task.updatedAtSecs : since
+                    LiveClock(store: store, relativeTo: timestamp) { now in
                         #if DEBUG
                         let _ = SessionGridMeasurement.active?.recordClock(now)
                         #endif
@@ -1051,8 +1052,7 @@ struct SessionCell: View {
                             HStack(spacing: 3) {
                                 label
                                 Spacer(minLength: 0)
-                                Text(VaporTheme.relativeTime(since: model.sessionMap.order == .latest ? task.updatedAtSecs : since,
-                                                             nowSecs: now))
+                                Text(VaporTheme.relativeTime(since: timestamp, nowSecs: now))
                                     .foregroundStyle(VaporTheme.inkSubtle)
                             }
                             label
@@ -1123,7 +1123,7 @@ struct SessionCell: View {
                 progressText(display.progress ?? SessionMarkView.spokenState(mark))
                     .frame(minWidth: 24, alignment: .trailing).opacity(showsHoverActions ? 0 : 1)
             } else {
-                LiveClock(store: store) { now in
+                LiveClock(store: store, relativeTo: since) { now in
                     #if DEBUG
                     let _ = SessionGridMeasurement.active?.recordClock(now)
                     #endif
