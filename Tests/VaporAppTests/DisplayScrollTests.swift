@@ -129,7 +129,7 @@ private final class FirstScrollWork {
     init(frames: Int) {
         steps = (0..<frames).map { _ in SessionGridMeasurement() }
         appKit = Array(repeating: AppKitWork(), count: frames)
-        overlap = appKit
+        overlap = Array(repeating: AppKitWork(), count: frames)
         moveMs.reserveCapacity(frames)
     }
 
@@ -169,17 +169,20 @@ private final class FirstScrollWork {
     func event<T>(_ field: WritableKeyPath<AppKitWork, Double>,
                   stamp: () -> AppKitWork.Stamp = { FirstScrollWork.sample() },
                   _ perform: () -> T) -> T {
-        guard let index = current, activeCall == nil else { return perform() }
+        guard !complete, activeCall == nil else { return perform() }
+        // A call begun during warmup can also deliver the first measured
+        // move. Its first timed segment starts when that move returns.
+        let index = current
         activeCall = field
-        partStart = stamp()
+        partStart = index == nil ? nil : stamp()
         let result = perform()
-        let end = stamp()
+        let end = index == nil && partStart == nil ? nil : stamp()
         if current != index {
-            appKit[index].acrossMoves += 1
-            if let current, let partStart {
+            if let index { appKit[index].acrossMoves += 1 }
+            if let current, let partStart, let end {
                 overlap[current].add(field, from: partStart, to: end)
             }
-        } else if let partStart {
+        } else if let index, let partStart, let end {
             appKit[index].add(field, from: partStart, to: end)
         }
         activeCall = nil
@@ -445,6 +448,29 @@ final class DisplayScrollTests: XCTestCase {
         XCTAssertEqual(report["eventWallMs"] as? [Double], [500, 500])
         XCTAssertEqual(report["eventCalls"] as? [Int], [2, 1])
         XCTAssertEqual(report["eventsAcrossMoves"] as? [Int], [1, 0])
+    }
+
+    // spec[verify session.grid.layout]
+    func testWarmupEventStartsCountingAfterTheFirstMoveReturns() throws {
+        let trace = FirstScrollWork(frames: 2)
+        defer { SessionGridMeasurement.active = nil }
+        var clockReads = 0
+        trace.event(\.sendEventMs, stamp: { clockReads += 1; return (16_000_000, 0.875) }) {
+            XCTAssertTrue(trace.begin(0, at: (1_000_000, 0.125)))
+            trace.moved(from: 1_000_000, to: 2_000_000)
+            trace.returned(at: (3_000_000, 0.25))
+            XCTAssertTrue(trace.begin(1, at: (11_000_000, 0.5)))
+            trace.moved(from: 11_000_000, to: 13_000_000)
+            trace.returned(at: (14_000_000, 0.75))
+        }
+        XCTAssertFalse(trace.begin(2))
+        let report = try XCTUnwrap(trace.report())
+        XCTAssertEqual(clockReads, 1)
+        XCTAssertEqual(report["eventsAcrossMoves"] as? [Int], [0, 0])
+        XCTAssertEqual(report["overlapParts"] as? [Int], [1, 1])
+        XCTAssertEqual(report["overlapSendEventMs"] as? [Double], [8, 2])
+        XCTAssertEqual(report["overlapWallMs"] as? [Double], [250, 125])
+        XCTAssertEqual(report["eventCalls"] as? [Int], [0, 0])
     }
 
     // spec[verify session.grid.layout]
@@ -912,6 +938,8 @@ private final class ScrollDisplayProbe: NSObject {
         let wall = CACurrentMediaTime()
         guard let move = run.advance(at: wall, cpu: cpu) else { return }
 #if DEBUG
+        // Keep the original sample point after the visibility query.
+        // The event clock excludes work from this sample through return.
         if let firstPass, !firstPass.begin(run.intervals.count, at: (cpu, wall)) { self.firstPass = nil }
         defer { firstPass?.returned() }
         if let trace, !trace.sample(cpu: cpu) {
