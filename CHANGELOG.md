@@ -2,6 +2,11 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.99
+
+- Scroll through sessions with fewer repeat reads of idle replies. When a turn ends, Vapor can pick up its summary while you keep reading the reply.
+- Open Settings > Intelligence to see whether Vapor has recorded a summary with your settings and when the last one arrived.
+
 ## 0.14.98
 
 - Jump through a long session list with fewer card updates. Vapor keeps the selected session and its menu in place when it reuses offscreen cards.
