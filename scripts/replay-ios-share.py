@@ -273,12 +273,25 @@ def run_xctest(arguments, device, deadline, **options):
         "session-details": ("SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse",
                             "SessionRowActionTests/testForumOpensOnlyTheReferencedShareAndReturnsAfterWithdrawal"),
         "session-media": ("SessionRowActionTests/testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage",),
+        "session-actions": ("SessionRowActionTests/testReviewSessionTabsAfterAChangeAndKeepPersonalEdits",),
     }.get(journey, ())
     groups = [names for case, names in selected if case in cases and "-only-testing:VaporIOSUITests/" + case in arguments]
     recovery = "-only-testing:VaporIOSUITests/CompanionRecoveryTests"
     resumed = recovery + "/testAccessRetryThenSwitchMacAndChooseADifferentDestinationForTheDraft"
     if journey == "host-access" and (recovery in arguments or resumed in arguments):
         groups.append(ACCESS_RECOVERY_FRAMES)
+    draft = "-only-testing:VaporIOSUITests/PromptDraftRecoveryTests"
+    meeting = draft + "/testInterruptedMeetingSaveOpensTheReviewedTranscriptAndPreservesPrompt"
+    if journey == "draft-recovery" and (draft in arguments or meeting in arguments):
+        # Only the interrupted meeting method holds its screens for simctl.
+        names = dict(selected)["PromptDraftRecoveryTests"]
+        groups.append(tuple(name for name in names if name.startswith("ios-notes-")))
+    # Only the shared-tab replay in this class drives the viewer. A launch
+    # recovery can select just that method, without the layout replay.
+    tabs = "-only-testing:VaporIOSUITests/IOSTabScreenTests"
+    viewer = tabs + "/testSharedMacTabInPortraitAndLandscape"
+    if journey == "session-actions" and (tabs in arguments or viewer in arguments):
+        groups.append(dict(selected)["IOSTabScreenTests"])
     if not groups:
         return subprocess.run(arguments, **options)
     record = json.loads((output / "runner.json").read_bytes())
@@ -521,7 +534,10 @@ if journey in ("ci", "access", "session-actions"):
     if int(runtime.split(".")[0]) >= 26:
         selected.append(("IOSTabTests", ()))
         selected.append(("IOSTabScreenTests", (
-            "Shared tab portrait", "Shared tab landscape", "Shared tab returned", "Shared tab stopped",
+            "Shared tab on Studio", "Shared tab local setup", "Shared tab portrait",
+            "Review handoff portrait initial", "Review handoff panned", "Review handoff portrait 9 am",
+            "Review handoff portrait 11 am", "Review handoff portrait 10 am", "Shared tab zoomed",
+            "Shared tab landscape", "Review handoff landscape", "Shared tab returned", "Shared tab stopped",
         )))
 suites = ["-only-testing:VaporIOSUITests/" + suite for suite, _ in selected]
 checkpoints = [name for _, names in selected for name in names]
@@ -552,11 +568,12 @@ def checkpoint_attachment(records, name):
     return matches[0]["exportedFileName"]
 
 
-def check_png(header, name, *, media_replay):
+def check_png(header, name, *, host_capture):
     if header[:8] != b"\x89PNG\r\n\x1a\n":
         sys.exit("Expected a PNG screenshot for " + name)
-    # Only prebuilt media captures lack XCUIScreen's orientation metadata.
-    if media_replay and name in ("ios-turn-image-wide", "ios-turn-image-withdrawn"):
+    # Simulator captures can lack XCUIScreen's orientation metadata.
+    if host_capture and name in ("ios-turn-image-wide", "ios-turn-image-withdrawn",
+                                 "Shared tab landscape", "Review handoff landscape"):
         width = int.from_bytes(header[16:20], "big")
         height = int.from_bytes(header[20:24], "big")
         if len(header) < 24 or header[12:16] != b"IHDR" or not width > height > 0:
@@ -643,8 +660,9 @@ with tempfile.TemporaryDirectory() as temp:
             label = f"ios-{field}-first-read"
             delayed = sum(a["suggestedHumanReadableName"].startswith(label) for a in records)
             print(f"Draft recovery: {delayed} delayed {field} readings")
+    host_capture = journey in ("session-media", "session-actions") and os.environ.get("VAPOR_IOS_PREBUILT") == "1"
     for name in checkpoints:
         source = images / checkpoint_attachment(records, name)
         with source.open("rb") as f:
-            check_png(f.read(24), name, media_replay=journey == "session-media" and os.environ.get("VAPOR_IOS_PREBUILT") == "1")
+            check_png(f.read(24), name, host_capture=host_capture)
         save_attachment(source, name)

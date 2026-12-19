@@ -130,6 +130,27 @@ final class PromptDraftRecoveryTests: XCTestCase {
     // spec[verify writing.meeting.recovery]
     func testInterruptedMeetingSaveOpensTheReviewedTranscriptAndPreservesPrompt() {
         let app = newSession(meeting: true)
+        // Hold the same screen through the host's capture on the owned simulator.
+        // Other draft tests and failure diagnostics still use the app screenshot.
+        func captureNote(_ name: String, onScreen: () -> Bool) {
+            guard app.state == .runningForeground, onScreen() else {
+                return XCTFail("Missing the expected screen before \(name).")
+            }
+            do {
+                if let png = try QuestionFrame.request(name) {
+                    let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+                    attachment.name = name
+                    attachment.lifetime = .keepAlways
+                    add(attachment)
+                } else {
+                    capture(name, in: app)
+                }
+            } catch {
+                return XCTFail("Could not capture \(name). \(error)")
+            }
+            XCTAssertEqual(app.state, .runningForeground, "Vapor left the foreground during \(name).")
+            XCTAssertTrue(onScreen(), "Lost the expected screen during \(name).")
+        }
         let first = "Pat opened the call. Ana reviewed the build."
         let full = first + " Jae closed the call."
         let prompt = app.textViews["vapor.compose.prompt"]
@@ -172,7 +193,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
         XCTAssertEqual(interrupted.label, "Recording was interrupted. Review the transcript for gaps before saving.")
         tap("Review unsaved meeting")
         XCTAssertTrue(app.staticTexts[first].waitForExistence(timeout: 5))
-        capture("ios-notes-recovered", in: app)
+        captureNote("ios-notes-recovered") { app.staticTexts[first].exists }
         tap("vapor.meeting.resume")
         XCTAssertFalse(status.exists)
         tap("vapor.meeting.start")
@@ -186,7 +207,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
         let retry = app.buttons["vapor.notes.save"]
         XCTAssertTrue(retry.wait(for: \.label, toEqual: "Retry save and open", timeout: 6))
         XCTAssertEqual(prompt.value as? String, "sample")
-        capture("ios-notes-interrupted", in: app)
+        captureNote("ios-notes-interrupted") { retry.label == "Retry save and open" }
         tap("vapor.notes.save")
         // The list of notes stays behind the opened note, disabled. Read the note itself.
         func shown(_ label: String) -> XCUIElement {
@@ -201,7 +222,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
         XCTAssertTrue(app.buttons["vapor.notes.back"].exists)
         XCTAssertTrue(app.staticTexts[full].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["A different meeting."].exists)
-        capture("ios-notes-opened", in: app)
+        captureNote("ios-notes-opened") { app.buttons["vapor.notes.back"].exists && app.staticTexts[full].exists }
         tap("vapor.notes.back")
         let notes = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "vapor.notes.open.studio-build."))
         XCTAssertTrue(notes.element(boundBy: 1).waitForExistence(timeout: 6))
@@ -223,7 +244,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
         // The interrupted handoff inserted Later meeting ahead of this one.
         let saved = notes.element(boundBy: 1).identifier
         XCTAssertNotEqual(saved, notes.element(boundBy: 0).identifier)
-        capture("ios-notes-pinned", in: app)
+        captureNote("ios-notes-pinned") { notes.count == 2 && notes.element(boundBy: 1).identifier == saved }
         tapSheetTarget(app.buttons["Back"], in: app, "Leave Notes")
         let compose = app.buttons["New session"]
         XCTAssertTrue(compose.waitForExistence(timeout: 6))
@@ -257,7 +278,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
             XCTAssertEqual(prompt.value as? String, "sample")
         }
         recover()
-        capture("ios-notes-removed", in: app)
+        captureNote("ios-notes-removed") { app.staticTexts[full].exists && !app.staticTexts["A different meeting."].exists }
         let picker = app.buttons["ios.target.mac"]
         func choose(_ id: String, _ name: String) {
             let page = app.scrollViews.containing(.button, identifier: "ios.target.mac").firstMatch
@@ -286,7 +307,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
         choose("ios.target.auto", "Auto")
         XCTAssertFalse(library.exists)
         XCTAssertTrue(guidance.waitForExistence(timeout: 5))
-        capture("ios-notes-auto", in: app)
+        captureNote("ios-notes-auto") { guidance.exists && !library.exists }
         choose("ios.target.host.studio", "Mac Studio")
         recover()
         choose("ios.target.host.laptop", "MacBook")
