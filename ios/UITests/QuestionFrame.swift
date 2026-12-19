@@ -1,14 +1,28 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import CoreImage
 import Foundation
 
-/// The prebuilt session-details replay pairs one request with a fresh
+/// The prebuilt detail and media replays pair each request with a fresh
 /// simulator screenshot. No UI action continues while the host captures it.
 enum QuestionFrame {
     struct Failure: Error, CustomStringConvertible {
         let description: String
         init(_ reason: String) { description = reason }
+    }
+
+    /// simctl can return the portrait framebuffer without the rotation tag
+    /// supplied by XCUIScreen. Store these two checkpoints upright in the PNG.
+    static func landscapeLeft(_ bytes: Data) throws -> Data {
+        guard let image = CIImage(data: bytes) else { throw Failure("Invalid simulator frame.") }
+        if image.extent.width > image.extent.height { return bytes }
+        let rotated = image.oriented(.left)
+        guard rotated.extent.width > rotated.extent.height,
+              let png = CIContext(options: [.useSoftwareRenderer: true]).pngRepresentation(
+                  of: rotated, format: .RGBA8, colorSpace: image.colorSpace ?? CGColorSpaceCreateDeviceRGB()
+              ) else { throw Failure("Could not rotate the landscape checkpoint.") }
+        return png
     }
 
     static func request(_ name: String) throws -> Data? {
@@ -31,7 +45,7 @@ enum QuestionFrame {
         try data.write(to: request, options: .atomic)
         // The host gives the first simctl io command up to 90 seconds.
         // Hold the screen for its response plus a short handoff allowance.
-        let first = name == "ios-question-review" || name == "ios-forum-image-copy"
+        let first = name == "ios-question-review" || name == "ios-forum-image-copy" || name == "ios-turn-image-confirm"
         let seconds = first ? 95 : 50
         let deadline = ContinuousClock.now + .seconds(seconds)
         while ContinuousClock.now < deadline {

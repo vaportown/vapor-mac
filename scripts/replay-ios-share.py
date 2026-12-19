@@ -211,7 +211,7 @@ def capture_checkpoints(frames, device, groups, stop, deadline, saved):
     # A cold XCUIScreen query can fail an otherwise healthy test in XCTest.
     # Take one actual screen per request while the runner holds that step.
     request = frames / "request"
-    # XCTest chooses the order of the two methods. Once either starts,
+    # XCTest chooses the method order. Once a method starts,
     # require every checkpoint of that method in order and exactly once.
     pending = list(groups)
     current = ()
@@ -259,10 +259,13 @@ def capture_checkpoints(frames, device, groups, stop, deadline, saved):
 
 
 def run_xctest(arguments, device, deadline, **options):
-    cases = ("SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse",
-             "SessionRowActionTests/testForumOpensOnlyTheReferencedShareAndReturnsAfterWithdrawal")
+    cases = {
+        "session-details": ("SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse",
+                            "SessionRowActionTests/testForumOpensOnlyTheReferencedShareAndReturnsAfterWithdrawal"),
+        "session-media": ("SessionRowActionTests/testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage",),
+    }.get(journey, ())
     groups = [names for case, names in selected if case in cases and "-only-testing:VaporIOSUITests/" + case in arguments]
-    if journey != "session-details" or not groups:
+    if not groups:
         return subprocess.run(arguments, **options)
     record = json.loads((output / "runner.json").read_bytes())
     if (record.get("previewBuild") != "Debug" or record.get("ownedSimulator") != device
@@ -536,6 +539,17 @@ def checkpoint_attachment(records, name):
     return matches[0]["exportedFileName"]
 
 
+def check_png(header, name, *, media_replay):
+    if header[:8] != b"\x89PNG\r\n\x1a\n":
+        sys.exit("Expected a PNG screenshot for " + name)
+    # Only prebuilt media captures lack XCUIScreen's orientation metadata.
+    if media_replay and name in ("ios-turn-image-wide", "ios-turn-image-withdrawn"):
+        width = int.from_bytes(header[16:20], "big")
+        height = int.from_bytes(header[20:24], "big")
+        if len(header) < 24 or header[12:16] != b"IHDR" or not width > height > 0:
+            sys.exit("Expected an upright landscape PNG for " + name)
+
+
 def validate_attachment(path, name):
     # XCTest already performed the user action. On decoder timeout only,
     # reopen the same saved screenshot at byte zero for one bounded retry.
@@ -619,6 +633,5 @@ with tempfile.TemporaryDirectory() as temp:
     for name in checkpoints:
         source = images / checkpoint_attachment(records, name)
         with source.open("rb") as f:
-            if f.read(8) != b"\x89PNG\r\n\x1a\n":
-                sys.exit("Expected a PNG screenshot for " + name)
+            check_png(f.read(24), name, media_replay=journey == "session-media" and os.environ.get("VAPOR_IOS_PREBUILT") == "1")
         save_attachment(source, name)
