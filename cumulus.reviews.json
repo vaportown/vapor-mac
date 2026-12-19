@@ -139,9 +139,9 @@
   },
   "share.draft": {
     "assessment": "supported",
-    "date": "2026-12-18",
-    "evidence": "Only the wait for the sample button changed, from 5 to 15 seconds. Share staging, review before append and the three captures are unchanged. In run 50364104378 the Save note phase failed because one reading of the sample button took five seconds on the hosted simulator, from 90.04 to 95.35 seconds, and the helper needs two stable readings. Main run 50360287116 failed the same way. The scope test pins the same structure with the new bound: one source lookup, one tap and no loop. All 51 scope tests passed. Both native share groups wait for this pull request CI on fresh simulators.",
-    "fingerprint": "447102aba1624f138f98fc6a2a49e07b3adf7123c29083afbd33725daa9348b1"
+    "date": "2026-12-19",
+    "evidence": "At 14d05024, finishShare taps Save once and checks dismissal before it checks the editor. In run 50455731294, the link, review, and restored prompt captures show one link after the original text. Their order matches the runner and journey. ShareViewController stages the selection. IOSSessionsView places IOSSharedPromptReview above the editor. Add to draft calls PromptShareTransfer.append. All 38 Mac inbox and draft tests passed on the same core sources, including interruption before and after writing, failed saves, retries, and a different pairing. Eleven simulated return cases passed. The dedicated simulator checks the revised wait.",
+    "fingerprint": "21baf21ba5fcfbb23126253b3924d30a6ef4cac3985592adee318a4acf1cebeb"
   },
   "shortcut.notation": {
     "assessment": "supported",
